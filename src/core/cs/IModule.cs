@@ -13,7 +13,7 @@ public interface IModule
     // Called by Engine.Shutdown in reverse recorded init order -- only for modules whose Initialize actually completed. Resource teardown goes here; process exit without Shutdown leaves cleanup to the OS.
     void Shutdown();
 
-    // Called by Engine.PumpEvents -- but only after this module's Initialize has completed (pinned contract: the init pump runs NO module pumps; if async init ever spans multiple pumps, the initialized-prefix question gets settled against this floor). The platform module's winit pump rides here; pump/tick separation means events can flow while the sim is paused. An explicit member rather than a default interface method: matches Tick's shape and stays born-convertible for the future #[buck_trait] vtable.
+    // Called by Engine.PumpEvents -- but only after this module's Initialize has completed (pinned contract: the init pump runs NO module pumps; if async init ever spans multiple pumps, the initialized-prefix question gets settled against this floor). The platform module's winit pump rides here; pump/tick separation means events can flow while the sim is paused. An explicit member rather than a default interface method: matches Tick's shape and stays born-convertible for the future #[buckminster_trait] vtable.
     void PumpEvents();
 
     void Tick(double dt);

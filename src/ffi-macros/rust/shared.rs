@@ -123,7 +123,7 @@ impl Elem {
         }
         Err(syn::Error::new_spanned(
             ty,
-            "unsupported element type: expected a scalar or a #[buck_struct]-mirrored type",
+            "unsupported element type: expected a scalar or a #[buckminster_struct]-mirrored type",
         ))
     }
 
@@ -144,8 +144,8 @@ impl Elem {
                 quote!(::buckminster_core::ffi::meta::MetaType::Scalar { scalar: #scalar })
             }
             Elem::Mirror(path) => quote!(::buckminster_core::ffi::meta::MetaType::Mirror {
-                crate_name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::CRATE,
-                name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::NAME,
+                crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE,
+                name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME,
             }),
         }
     }
@@ -158,7 +158,7 @@ impl Elem {
     }
 }
 
-/// The parameter vocabulary of #[buck_export] fns.
+/// The parameter vocabulary of #[buckminster_export] fns.
 pub enum ParamKind {
     Scalar(Scalar),
     Rid,
@@ -179,7 +179,7 @@ pub fn classify_param(ty: &Type) -> syn::Result<ParamKind> {
         return Ok(ParamKind::Rid);
     }
     match ty {
-        // A bare non-scalar path is an enum-by-value: structs pass by reference, so this is the only thing a bare mirror can mean. A struct written bare fails on the BuckEnum bound -- loud, if less prosaic than a macro message could be (syntax alone cannot tell the two apart).
+        // A bare non-scalar path is an enum-by-value: structs pass by reference, so this is the only thing a bare mirror can mean. A struct written bare fails on the BuckminsterEnum bound -- loud, if less prosaic than a macro message could be (syntax alone cannot tell the two apart).
         Type::Path(path) => Ok(ParamKind::EnumVal(path.path.clone())),
         Type::Reference(reference) => {
             let mutable = reference.mutability.is_some();
@@ -325,7 +325,7 @@ fn result_payload(ty: &Type) -> Option<&Type> {
     Some(payload)
 }
 
-/// The parsed `(public, internal, ret_names(...))` attribute arguments; ret_names is only legal on #[buck_export], internal only on #[buck_trait] (whose default is public).
+/// The parsed `(public, internal, ret_names(...))` attribute arguments; ret_names is only legal on #[buckminster_export], internal only on #[buckminster_trait] (whose default is public).
 pub struct MacroArgs {
     pub public: bool,
     pub internal: bool,
@@ -444,11 +444,11 @@ pub fn discriminant_value(expr: &Expr) -> syn::Result<i64> {
     }
 }
 
-/// The always-on BuckMirrored assertion for a mirrored type mentioned in a signature: unmarked types fail every build, not just dump builds.
+/// The always-on BuckminsterMirrored assertion for a mirrored type mentioned in a signature: unmarked types fail every build, not just dump builds.
 pub fn mirror_assertion(path: &syn::Path) -> TokenStream {
     quote! {
         const _: () = {
-            const fn assert_mirrored<T: ::buckminster_core::ffi::BuckMirrored>() {}
+            const fn assert_mirrored<T: ::buckminster_core::ffi::BuckminsterMirrored>() {}
             assert_mirrored::<#path>();
         };
     }

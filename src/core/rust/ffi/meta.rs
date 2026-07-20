@@ -1,4 +1,4 @@
-//! Dump-only FFI metadata: #[buck_export]/#[buck_struct]/#[buck_enum] register these via inventory, and buckminster-ffi-dump serializes them for the C# generator. Never compiled into shipped artifacts -- this module exists only under the ffi-dump feature, which only the dump bin enables.
+//! Dump-only FFI metadata: #[buckminster_export]/#[buckminster_struct]/#[buckminster_enum] register these via inventory, and buckminster-ffi-dump serializes them for the C# generator. Never compiled into shipped artifacts -- this module exists only under the ffi-dump feature, which only the dump bin enables.
 //!
 //! The raw extern "C" signature is recorded here too (raw_params), authored by the macro at expansion time: the C# emitter consumes it verbatim instead of re-deriving it, so the expansion rules live in exactly one place and a rules mismatch between the Rust extern and the C# import cannot happen.
 
@@ -45,14 +45,14 @@ pub enum MetaType {
     RefInOut {
         inner: &'static MetaType,
     },
-    /// A mirrored type, identified through the BuckMirror trait (no token stringification). #[buck_enum] types implement BuckMirror too, so the emitter resolves the name against BOTH the structs and enums sections and fails loudly on a miss -- the kind is deliberately not duplicated here.
+    /// A mirrored type, identified through the BuckminsterMirror trait (no token stringification). #[buckminster_enum] types implement BuckminsterMirror too, so the emitter resolves the name against BOTH the structs and enums sections and fails loudly on a miss -- the kind is deliberately not duplicated here.
     Mirror {
         crate_name: &'static str,
         name: &'static str,
     },
     /// A registry handle: typed `Rid` in Rust, plain u64 at the raw layer, `ulong` in C# today -- the distinct kind is what lets the emitter grow typed C# handles later without touching Rust.
     Rid,
-    /// An extern "C" fn pointer inside a #[buck_trait] vtable; C# sees IntPtr (the standing wasm binding constraint). Never appears in #[buck_struct] fields or export signatures.
+    /// An extern "C" fn pointer inside a #[buckminster_trait] vtable; C# sees IntPtr (the standing wasm binding constraint). Never appears in #[buckminster_struct] fields or export signatures.
     FnPtr,
 }
 
@@ -90,7 +90,7 @@ pub struct MetaParam {
     pub ty: MetaType,
 }
 
-/// One value produced by an export: none = unit, one = return value, several = named tuple (names from #[buck_export(ret_names(...))]).
+/// One value produced by an export: none = unit, one = return value, several = named tuple (names from #[buckminster_export(ret_names(...))]).
 #[derive(Serialize, Debug)]
 pub struct MetaReturn {
     pub name: &'static str,
@@ -148,7 +148,7 @@ pub struct MetaEnum {
     pub variants: &'static [MetaVariant],
 }
 
-/// One method of a #[buck_trait] trait: the same param/return/raw model as an export, but the raw signature describes the vtable's fn pointer (userdata leads implicitly; the emitter prepends it).
+/// One method of a #[buckminster_trait] trait: the same param/return/raw model as an export, but the raw signature describes the vtable's fn pointer (userdata leads implicitly; the emitter prepends it).
 #[derive(Serialize, Debug)]
 pub struct MetaMethod {
     pub name: &'static str,
@@ -158,7 +158,7 @@ pub struct MetaMethod {
     pub raw_params: &'static [MetaRawParam],
 }
 
-/// A #[buck_trait] trait: C# implements the generated public interface, and the vtable (registered separately as a MetaStruct with FnPtr fields) carries it across.
+/// A #[buckminster_trait] trait: C# implements the generated public interface, and the vtable (registered separately as a MetaStruct with FnPtr fields) carries it across.
 #[derive(Serialize, Debug)]
 pub struct MetaTrait {
     pub crate_name: &'static str,
@@ -169,8 +169,8 @@ pub struct MetaTrait {
     pub methods: &'static [MetaMethod],
 }
 
-/// Type identity for mirrored types in export signatures: #[buck_struct]/#[buck_enum] implement this (dump builds only), and #[buck_export] metadata references the consts instead of stringifying tokens.
-pub trait BuckMirror {
+/// Type identity for mirrored types in export signatures: #[buckminster_struct]/#[buckminster_enum] implement this (dump builds only), and #[buckminster_export] metadata references the consts instead of stringifying tokens.
+pub trait BuckminsterMirror {
     const CRATE: &'static str;
     const NAME: &'static str;
 }

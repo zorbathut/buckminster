@@ -1,4 +1,4 @@
-//! The desktop platform layer (PLAN.md M5; hoisted here from core at M5.75 -- platform code is host territory, and the wasm builds now carry no windowing symbols at all): winit wrapped in pump mode behind flat buck_platform_*/buck_window_* exports. Events buffer as plain #[repr(C)] records (core's PlatformEventRaw vocabulary) and C# PULLS them via bulk poll -- no Rust->C# callback ever fires from in here, which is what keeps callback rule 4 trivially honest against winit's own dispatch reentrancy.
+//! The desktop platform layer (PLAN.md M5; hoisted here from core at M5.75 -- platform code is host territory, and the wasm builds now carry no windowing symbols at all): winit wrapped in pump mode behind flat buckminster_platform_*/buckminster_window_* exports. Events buffer as plain #[repr(C)] records (core's PlatformEventRaw vocabulary) and C# PULLS them via bulk poll -- no Rust->C# callback ever fires from in here, which is what keeps callback rule 4 trivially honest against winit's own dispatch reentrancy.
 //!
 //! The platform layer is a PROCESS SINGLETON (one winit event loop, one event buffer) and is THREAD-BOUND: the first platform call claims the calling thread, every later platform call must come from it (winit's EventLoop is !Send; the loop is built with with_any_thread so "owner" is simply whoever called first). This is stricter than the engine's general threading model; ARCHITECTURE.md's threading section carries the contract.
 //!
@@ -18,7 +18,7 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 
-use buckminster_core::ffi::{FfiCode, FfiError, buck_export};
+use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
 use buckminster_core::keycode::KeyCode;
 use buckminster_core::platform::{
     EVENT_KIND_CLOSE_REQUESTED, EVENT_KIND_FOCUS_CHANGED, EVENT_KIND_KEY, EVENT_KIND_RESIZED,
@@ -136,7 +136,7 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        // The only place &ActiveEventLoop exists, hence the only place windows can be created; buck_window_create queues a command and pumps once to flush through here.
+        // The only place &ActiveEventLoop exists, hence the only place windows can be created; buckminster_window_create queues a command and pumps once to flush through here.
         for command in self.create_queue.drain(..) {
             let attributes = Window::default_attributes()
                 .with_title(&command.title)
@@ -244,7 +244,7 @@ fn claim_or_verify_owner() -> Result<(), FfiError> {
         Err(owner) if owner == token => Ok(()),
         Err(_) => Err(FfiError::new(
             FfiCode::InvalidArgument,
-            "platform windowing is thread-bound: all buck_platform_*/buck_window_* calls must come from the thread that made the first one",
+            "platform windowing is thread-bound: all buckminster_platform_*/buckminster_window_* calls must come from the thread that made the first one",
         )),
     }
 }
@@ -292,7 +292,7 @@ fn pump_once(state: &mut PlatformState) {
 }
 
 /// Drives the platform event loop exactly one non-blocking pump. See the module doc for the thread-affinity contract.
-#[buck_export]
+#[buckminster_export]
 fn platform_pump() -> Result<(), FfiError> {
     with_platform(|state| {
         pump_once(state);
@@ -308,7 +308,7 @@ fn platform_pump() -> Result<(), FfiError> {
 }
 
 /// Polls buffered platform events into `buf`: returns how many were written and how many remain buffered (per-frame bulk pull; no callback ever fires from the platform layer).
-#[buck_export(ret_names(written, remaining))]
+#[buckminster_export(ret_names(written, remaining))]
 fn platform_events_poll(buf: &mut [PlatformEventRaw]) -> Result<(u32, u32), FfiError> {
     with_platform(|state| {
         let take = buf.len().min(state.app.events.len());
@@ -320,7 +320,7 @@ fn platform_events_poll(buf: &mut [PlatformEventRaw]) -> Result<(u32, u32), FfiE
 }
 
 /// Creates a native window and returns its handle. Creation is synchronous: the command queues into winit's about_to_wait and is flushed by an immediate pump, and a command that cannot drain (dead loop) is a loud error, never a garbage handle.
-#[buck_export(ret_names(window))]
+#[buckminster_export(ret_names(window))]
 fn window_create(title: &str, width: u32, height: u32) -> Result<Rid, FfiError> {
     with_platform(|state| {
         let token = state.app.next_create_token;
@@ -361,7 +361,7 @@ fn window_create(title: &str, width: u32, height: u32) -> Result<Rid, FfiError> 
 }
 
 /// Destroys a native window. Cooperative close: CloseRequested is advisory, this is what actually tears down.
-#[buck_export]
+#[buckminster_export]
 fn window_destroy(window: Rid) -> Result<(), FfiError> {
     with_platform(|state| {
         match state.app.windows.remove(window) {
@@ -383,7 +383,7 @@ fn window_destroy(window: Rid) -> Result<(), FfiError> {
 }
 
 /// Sets a native window's title.
-#[buck_export]
+#[buckminster_export]
 fn window_set_title(window: Rid, title: &str) -> Result<(), FfiError> {
     with_platform(|state| match state.app.windows.get(window) {
         Some(entry) => {
@@ -401,7 +401,7 @@ fn window_set_title(window: Rid, title: &str) -> Result<(), FfiError> {
 }
 
 /// Reads a native window's inner (client) size in physical pixels.
-#[buck_export(ret_names(width, height))]
+#[buckminster_export(ret_names(width, height))]
 fn window_size(window: Rid) -> Result<(u32, u32), FfiError> {
     with_platform(|state| match state.app.windows.get(window) {
         Some(entry) => {

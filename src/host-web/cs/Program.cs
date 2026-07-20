@@ -21,8 +21,8 @@ public partial class ExportsTest
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "WasmHost.props publishes untrimmed (PublishTrimmed=false) and roots this assembly besides; no fixture can be trimmed away")]
     internal static string RunTests()
     {
-        // The final line is the driver's sentinel (tools/lib/wasmbrowser.py): the report ends with BUCK-TEST-EXIT:<0|1>.
+        // The final line is the driver's sentinel (tools/lib/wasmbrowser.py): the report ends with BUCKMINSTER-TEST-EXIT:<0|1>.
         (int failures, string report) = RunnerWasm.Run(typeof(ExportsTest).Assembly);
-        return report + "\nBUCK-TEST-EXIT:" + (failures > 0 ? "1" : "0");
+        return report + "\nBUCKMINSTER-TEST-EXIT:" + (failures > 0 ? "1" : "0");
     }
 }

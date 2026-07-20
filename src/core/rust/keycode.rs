@@ -1,14 +1,14 @@
-//! Buckminster's raw-key vocabulary: physical (layout-independent) key codes mirroring the W3C UI Events `code` set. One macro LIST is the single source of truth: `keycode_list!` (exported) feeds both this module's enum/name/from_raw and the host-desktop crate's winit translation (winit's `KeyCode` also mirrors W3C, so that mapping is name-identical; core itself has no winit dependency since the M5.75 hoist -- the winit column here is just identifiers to core). The C# mirror is verified exhaustively against `buck_test_keycode_name` rather than trusted.
+//! Buckminster's raw-key vocabulary: physical (layout-independent) key codes mirroring the W3C UI Events `code` set. One macro LIST is the single source of truth: `keycode_list!` (exported) feeds both this module's enum/name/from_raw and the host-desktop crate's winit translation (winit's `KeyCode` also mirrors W3C, so that mapping is name-identical; core itself has no winit dependency since the M5.75 hoist -- the winit column here is just identifiers to core). The C# mirror is verified exhaustively against `buckminster_test_keycode_name` rather than trusted.
 //!
 //! Discriminants are sequential and arbitrary but STABLE: they cross the FFI inside PlatformEventRaw and will someday live in recorded input traces, so reordering or renumbering is a breaking change, and new codes append.
 
-use crate::ffi::{FfiCode, FfiError, buck_export};
+use crate::ffi::{FfiCode, FfiError, buckminster_export};
 
 // One entry per key: (VariantName, discriminant, WinitVariantName). This consumer generates the enum, name(), from_raw(), and COUNT; the host-desktop crate's winit_mapping consumer generates the translation from the SAME list via keycode_list! below -- a single list nothing can drift from. The winit column is explicit because the names are ALMOST all identical by shared W3C ancestry: winit alone calls the OS key Super (SuperLeft/SuperRight) where W3C and we say Meta.
 macro_rules! keycodes {
     ($(($name:ident, $value:literal, $winit:ident)),* $(,)?) => {
         /// Physical key code (W3C UI Events `code` semantics): identifies the key's position, not its layout-dependent meaning. `Unidentified = 0` is the loud fallback for anything the platform layer can't name.
-        #[crate::ffi::buck_enum(public)]
+        #[crate::ffi::buckminster_enum(public)]
         #[repr(u32)]
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         pub enum KeyCode {
@@ -243,8 +243,8 @@ macro_rules! keycode_list {
 
 crate::keycode_list!(keycodes);
 
-/// Exhaustive keycode-sync probe: writes the Rust-side name for `value` into `buf` and returns its byte length (InvalidArgument for values outside the enum, and a too-small buffer is a loud error rather than a silent truncation). Permanent test export, buck_test_* family.
-#[buck_export(ret_names(length))]
+/// Exhaustive keycode-sync probe: writes the Rust-side name for `value` into `buf` and returns its byte length (InvalidArgument for values outside the enum, and a too-small buffer is a loud error rather than a silent truncation). Permanent test export, buckminster_test_* family.
+#[buckminster_export(ret_names(length))]
 fn test_keycode_name(value: u32, buf: &mut [u8]) -> Result<usize, FfiError> {
     let Some(code) = KeyCode::from_raw(value) else {
         return Err(FfiError::new(
@@ -268,7 +268,7 @@ fn test_keycode_name(value: u32, buf: &mut [u8]) -> Result<usize, FfiError> {
 }
 
 /// The keycode count for the C# mirror's both-ways check.
-#[buck_export(ret_names(count))]
+#[buckminster_export(ret_names(count))]
 fn test_keycode_count() -> u32 {
     KeyCode::COUNT
 }

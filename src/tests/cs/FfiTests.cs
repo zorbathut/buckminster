@@ -40,7 +40,7 @@ public class FfiTests
     [Test]
     public void AddReturnsSum()
     {
-        FfiCode code = NativeMethods.buck_add(2, 3, out int sum);
+        FfiCode code = NativeMethods.buckminster_add(2, 3, out int sum);
         Assert.That(code, Is.EqualTo(FfiCode.Ok));
         Assert.That(sum, Is.EqualTo(5));
         Assert.That(NativeMethods.LastErrorMessage(), Is.Null);
@@ -49,7 +49,7 @@ public class FfiTests
     [Test]
     public void AddOverflowReturnsError()
     {
-        FfiCode code = NativeMethods.buck_add(int.MaxValue, 1, out _);
+        FfiCode code = NativeMethods.buckminster_add(int.MaxValue, 1, out _);
         Assert.That(code, Is.EqualTo(FfiCode.InvalidArgument));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("overflow"));
     }
@@ -57,12 +57,12 @@ public class FfiTests
     [Test]
     public void PanicIsContained()
     {
-        FfiCode code = NativeMethods.buck_test_panic();
+        FfiCode code = NativeMethods.buckminster_test_panic();
         Assert.That(code, Is.EqualTo(FfiCode.Panic));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("deliberate panic"));
 
         // The runtime survived the contained panic: a subsequent call works normally.
-        FfiCode addCode = NativeMethods.buck_add(1, 1, out int sum);
+        FfiCode addCode = NativeMethods.buckminster_add(1, 1, out int sum);
         Assert.That(addCode, Is.EqualTo(FfiCode.Ok));
         Assert.That(sum, Is.EqualTo(2));
     }
@@ -70,17 +70,17 @@ public class FfiTests
     [Test]
     public void LastErrorClearsOnSuccess()
     {
-        NativeMethods.buck_test_panic();
+        NativeMethods.buckminster_test_panic();
         Assert.That(NativeMethods.LastErrorMessage(), Is.Not.Null);
-        NativeMethods.buck_add(1, 2, out _);
+        NativeMethods.buckminster_add(1, 2, out _);
         Assert.That(NativeMethods.LastErrorMessage(), Is.Null);
     }
 
     [Test]
     public void LastErrorSurvivesReads()
     {
-        // Pins the non-destructive-read carve-out: buck_last_error_message must not route through the guard (which clears on success) or the first read would destroy the error.
-        NativeMethods.buck_test_panic();
+        // Pins the non-destructive-read carve-out: buckminster_last_error_message must not route through the guard (which clears on success) or the first read would destroy the error.
+        NativeMethods.buckminster_test_panic();
         string? first = NativeMethods.LastErrorMessage();
         string? second = NativeMethods.LastErrorMessage();
         Assert.That(first, Is.Not.Null);
@@ -106,7 +106,7 @@ public class FfiTests
     {
         CallbackExceptionStash.Take();
         CallbackDemoVtable vtable = CallbackDemoThunks.Create(new DemoThrows());
-        FfiCode code = NativeMethods.buck_test_callback_demo(in vtable, 5, out _);
+        FfiCode code = NativeMethods.buckminster_test_callback_demo(in vtable, 5, out _);
 
         Assert.That(code, Is.EqualTo(FfiCode.CallbackError));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("CallbackDemo::invoke returned error code 1"));
@@ -118,7 +118,7 @@ public class FfiTests
         Assert.That(() => CallbackTable.Get(vtable.Userdata), Throws.TypeOf<KeyNotFoundException>());
 
         // The runtime survived the contained exception: a subsequent call works normally.
-        FfiCode addCode = NativeMethods.buck_add(2, 2, out int sum);
+        FfiCode addCode = NativeMethods.buckminster_add(2, 2, out int sum);
         Assert.That(addCode, Is.EqualTo(FfiCode.Ok));
         Assert.That(sum, Is.EqualTo(4));
     }
@@ -126,8 +126,8 @@ public class FfiTests
     [Test]
     public void CallbackReentersFfi()
     {
-        // Pins guard nesting: a callback calling back into buck_* on the same thread is the normal future state (PLAN.md: callbacks used freely), not an edge case. The pre-existing error proves nested success handles LAST_ERROR sanely.
-        NativeMethods.buck_test_panic();
+        // Pins guard nesting: a callback calling back into buckminster_* on the same thread is the normal future state (PLAN.md: callbacks used freely), not an edge case. The pre-existing error proves nested success handles LAST_ERROR sanely.
+        NativeMethods.buckminster_test_panic();
         CallbackDemoVtable vtable = CallbackDemoThunks.Create(new DemoReenters());
         int result = Native.TestCallbackDemo(in vtable, 5);
 

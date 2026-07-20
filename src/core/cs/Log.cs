@@ -3,7 +3,7 @@ using Buckminster.Ffi;
 
 namespace Buckminster;
 
-// C#'s one point of access for logging: every record round-trips through the Rust core (buck_log), so C# and Rust records share one buffer, one ordering, one set of thresholds, one stderr echo, and one delivery path to the engine's log sink. A record emitted here is delivered to the log sink synchronously, by this very call's exit-drain -- causal stacks preserved. Logging is process-scoped, hence static. Calling before any engine has been created is a loud error, not silence.
+// C#'s one point of access for logging: every record round-trips through the Rust core (buckminster_log), so C# and Rust records share one buffer, one ordering, one set of thresholds, one stderr echo, and one delivery path to the engine's log sink. A record emitted here is delivered to the log sink synchronously, by this very call's exit-drain -- causal stacks preserved. Logging is process-scoped, hence static. Calling before any engine has been created is a loud error, not silence.
 public static class Log
 {
     public static void Error(string message)

@@ -14,8 +14,8 @@ def run(args: list[str]) -> None:
         sys.exit(1)
     tc = toolchains.ensure_toolchains()
     env = dict(os.environ)
-    env["BUCK_CARGO"] = tc.cargo
-    env["BUCK_DOTNET"] = tc.dotnet
+    env["BUCKMINSTER_CARGO"] = tc.cargo
+    env["BUCKMINSTER_DOTNET"] = tc.dotnet
     util.run(["scons"], cwd=util.repo_root(), env=env)
     # cwd src/: cargo workspace + rust-toolchain.toml discovery, same as the build target. Separate invocations: default-members exclude buckminster-ffi-dump (feature-unification isolation, src/Cargo.toml) and the native-only buckminster-host-desktop, so both test explicitly.
     util.run([tc.cargo, "test"], cwd=os.path.join(util.repo_root(), "src"))

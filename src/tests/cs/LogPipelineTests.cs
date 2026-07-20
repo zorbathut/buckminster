@@ -6,7 +6,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The unified log pipeline: C# and Rust records share one buffer and one delivery path, and the exit-drain at the tail of every buck_* call delivers records synchronously within the emitting call -- causal C# stacks, records-before-result on failures. Log.* is the C# entry point and round-trips through Rust (buck_log), so these tests exercise the real pipeline end to end.
+// The unified log pipeline: C# and Rust records share one buffer and one delivery path, and the exit-drain at the tail of every buckminster_* call delivers records synchronously within the emitting call -- causal C# stacks, records-before-result on failures. Log.* is the C# entry point and round-trips through Rust (buckminster_log), so these tests exercise the real pipeline end to end.
 [TestFixture]
 public class LogPipelineTests
 {
@@ -33,30 +33,30 @@ public class LogPipelineTests
     {
         List<string> received = new List<string>();
         using EngineScope engine = CreateEngine((level, message) => received.Add(message));
-        Assert.That(NativeMethods.buck_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
         // The probe logs two records then panics: both must reach the log sink, in emission order, BEFORE the Panic code comes back -- in-order reporting is the hard guarantee, and a failed call's diagnostics deserve delivery MORE, not less.
-        FfiCode code = NativeMethods.buck_demesne_test_log_then_panic(rawDemesne);
+        FfiCode code = NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne);
         Assert.That(code, Is.EqualTo(FfiCode.Panic));
         Assert.That(received, Is.EqualTo(new[] { "first record before the panic", "second record before the panic" }));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("deliberate panic after logging"));
         // And the panic still poisoned the demesne (delivery is orthogonal to the poison policy).
-        Assert.That(NativeMethods.buck_demesne_test_panic(rawDemesne), Is.EqualTo(FfiCode.Poisoned));
-        Assert.That(NativeMethods.buck_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_test_panic(rawDemesne), Is.EqualTo(FfiCode.Poisoned));
+        Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
     }
 
     [Test]
     public void LastErrorSurvivesASinkThatReentersTheFfi()
     {
-        // The write-last sequencing rule made distinguishable: a sink that re-enters buck_* during a failing call's drain runs a nested guard whose own exit updates the thread's last-error state -- so the outer failure's message survives ONLY because it is stored after the drain. An implementation storing it before the drain passes every other test in this fixture.
+        // The write-last sequencing rule made distinguishable: a sink that re-enters buckminster_* during a failing call's drain runs a nested guard whose own exit updates the thread's last-error state -- so the outer failure's message survives ONLY because it is stored after the drain. An implementation storing it before the drain passes every other test in this fixture.
         List<FfiCode> nestedCodes = new List<FfiCode>();
-        using EngineScope engine = CreateEngine((level, message) => nestedCodes.Add(NativeMethods.buck_add(1, 2, out _)));
-        Assert.That(NativeMethods.buck_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
-        Assert.That(NativeMethods.buck_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
+        using EngineScope engine = CreateEngine((level, message) => nestedCodes.Add(NativeMethods.buckminster_add(1, 2, out _)));
+        Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("deliberate panic after logging"));
         // Journal-style check that the nested calls really ran and succeeded (asserting inside the sink would surface as CallbackError and muddy the path under test).
         Assert.That(nestedCodes, Is.Not.Empty);
         Assert.That(nestedCodes, Is.All.EqualTo(FfiCode.Ok));
-        Assert.That(NativeMethods.buck_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
     }
 
     [Test]
@@ -70,7 +70,7 @@ public class LogPipelineTests
             if (!nested)
             {
                 nested = true;
-                // A sink that logs: the nested buck_log's own exit-drain must skip (draining flag), the record waits for the next exit -- no recursion, no loss.
+                // A sink that logs: the nested buckminster_log's own exit-drain must skip (draining flag), the record waits for the next exit -- no recursion, no loss.
                 Log.Info("from inside the sink");
             }
         });
@@ -157,16 +157,16 @@ public class LogPipelineTests
             received.Add(message);
         });
         // Stranding needs a multi-record batch whose sink fails partway (a single Log call's batch is one record -- its failure leaves no tail). The two-record probe delivers exactly that: sink fails on record one (lost), record two is pushed back stranded.
-        Assert.That(NativeMethods.buck_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
         sinkHealthy = false;
-        Assert.That(NativeMethods.buck_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
+        Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
         // The sink's exception is stashed (the body's Panic won the return code); take it so it can't misattribute to a later call.
         Assert.That(CallbackExceptionStash.Take(), Is.Not.Null);
         sinkHealthy = true;
         // Disposing the scope (Engine.Shutdown) destroys first; destroy's own exit-drain delivers the stranded tail through the still-registered sink. The raw probe demesne is destroyed after (its exit sees a cleared sink and delivers nothing).
         engine.Dispose();
         Assert.That(received, Is.EqualTo(new[] { "second record before the panic" }));
-        Assert.That(NativeMethods.buck_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
     }
 
     [Test]
@@ -211,16 +211,16 @@ public class LogPipelineTests
             }
             received.Add(message);
         });
-        Assert.That(NativeMethods.buck_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
         sinkHealthy = false;
         // Probe batch of two: sink fails on record one (lost), record two is the pushed-back tail.
-        Assert.That(NativeMethods.buck_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
+        Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
         Assert.That(CallbackExceptionStash.Take(), Is.Not.Null);
         sinkHealthy = true;
         // One batch, two records: the redelivered tail must precede the fresh record -- it is chronologically older.
         Log.Info("fresh");
         Assert.That(received, Is.EqualTo(new[] { "second record before the panic", "fresh" }));
-        Assert.That(NativeMethods.buck_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
     }
 
     [Test]
@@ -240,13 +240,13 @@ public class LogPipelineTests
         ulong[] rawDemesnes = new ulong[3];
         for (int i = 0; i < rawDemesnes.Length; i++)
         {
-            Assert.That(NativeMethods.buck_demesne_create(out rawDemesnes[i]), Is.EqualTo(FfiCode.Ok));
+            Assert.That(NativeMethods.buckminster_demesne_create(out rawDemesnes[i]), Is.EqualTo(FfiCode.Ok));
         }
         sinkHealthy = false;
         // Three probe rounds: each drain loses exactly one record to the down sink and pushes the rest back, netting a growing tail. After round three the tail is three records; shutting down (loses one) leaves two -- enough residue to survive the rejecting sink below (which loses one more) and still prove delivery to the healthy create.
         foreach (ulong rawDemesne in rawDemesnes)
         {
-            Assert.That(NativeMethods.buck_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
+            Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
             Assert.That(CallbackExceptionStash.Take(), Is.Not.Null);
         }
         Assert.Throws<InvalidOperationException>(first.Dispose);
@@ -257,7 +257,7 @@ public class LogPipelineTests
         Assert.That(received, Does.Contain("second record before the panic"));
         foreach (ulong rawDemesne in rawDemesnes)
         {
-            Assert.That(NativeMethods.buck_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+            Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
         }
     }
 

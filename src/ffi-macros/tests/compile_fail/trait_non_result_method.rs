@@ -1,6 +1,6 @@
-use buckminster_ffi_macros::buck_trait;
+use buckminster_ffi_macros::buckminster_trait;
 
-#[buck_trait]
+#[buckminster_trait]
 trait Probe {
     fn poke(&mut self, value: i32) -> i32;
 }

@@ -1,4 +1,4 @@
-//! #[buck_export] expansion: the idiomatic fn stays untouched; alongside it lands the `#[no_mangle] extern "C" buck_*` wrapper (M1's guard rails mechanized) and, under the exporting crate's ffi-dump feature, the inventory metadata the C# emitter consumes.
+//! #[buckminster_export] expansion: the idiomatic fn stays untouched; alongside it lands the `#[no_mangle] extern "C" buckminster_*` wrapper (M1's guard rails mechanized) and, under the exporting crate's ffi-dump feature, the inventory metadata the C# emitter consumes.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -21,7 +21,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     if !sig.generics.params.is_empty() || sig.generics.where_clause.is_some() {
         return Err(syn::Error::new_spanned(
             &sig.generics,
-            "#[buck_export] fns cannot be generic",
+            "#[buckminster_export] fns cannot be generic",
         ));
     }
     if sig.constness.is_some()
@@ -32,13 +32,13 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     {
         return Err(syn::Error::new_spanned(
             sig,
-            "#[buck_export] fns are plain safe Rust fns",
+            "#[buckminster_export] fns are plain safe Rust fns",
         ));
     }
 
     let fn_name = sig.ident.clone();
     let name_str = fn_name.to_string();
-    let symbol = format_ident!("buck_{}", fn_name);
+    let symbol = format_ident!("buckminster_{}", fn_name);
     let symbol_str = symbol.to_string();
 
     // Returns first: they decide the out-param tail and the ret_names requirement.
@@ -52,7 +52,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         None => {
             return Err(syn::Error::new_spanned(
                 &sig.output,
-                "tuple returns require #[buck_export(ret_names(...))] so out-params and the C# named tuple get real names",
+                "tuple returns require #[buckminster_export(ret_names(...))] so out-params and the C# named tuple get real names",
             ));
         }
         Some(names) => {
@@ -86,13 +86,13 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         let FnArg::Typed(typed) = input else {
             return Err(syn::Error::new_spanned(
                 input,
-                "#[buck_export] fns take no self",
+                "#[buckminster_export] fns take no self",
             ));
         };
         let Pat::Ident(pat) = &*typed.pat else {
             return Err(syn::Error::new_spanned(
                 &typed.pat,
-                "#[buck_export] parameters must be plain identifiers",
+                "#[buckminster_export] parameters must be plain identifiers",
             ));
         };
         let name = pat.ident.clone();
@@ -135,12 +135,12 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 let message_prefix =
                     format!("{symbol_str}: {name_string}: invalid {enum_name} discriminant");
                 raw_params.push(RawParam {
-                    decl: quote!(#name: <#path as ::buckminster_core::ffi::BuckEnum>::Repr),
-                    meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaRawType::EnumRepr { crate_name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::NAME } }),
+                    decl: quote!(#name: <#path as ::buckminster_core::ffi::BuckminsterEnum>::Repr),
+                    meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaRawType::EnumRepr { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }),
                     is_pointer: false,
                 });
                 preludes.push(quote! {
-                    let #name = match <#path as ::buckminster_core::ffi::BuckEnum>::buck_from_raw(#name) {
+                    let #name = match <#path as ::buckminster_core::ffi::BuckminsterEnum>::buckminster_from_raw(#name) {
                         Some(value) => value,
                         None => {
                             return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!("{} {}", #message_prefix, #name)));
@@ -148,7 +148,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     };
                 });
                 assertions.push(shared::mirror_assertion(path));
-                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::NAME } }));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }));
             }
             ParamKind::Str => {
                 let ptr = format_ident!("{}_ptr", name);
@@ -195,10 +195,10 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         quote!(::buckminster_core::ffi::meta::MetaRawType::MutPtrScalar { scalar: #scalar })
                     }
                     (false, Elem::Mirror(path)) => {
-                        quote!(::buckminster_core::ffi::meta::MetaRawType::ConstPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::NAME })
+                        quote!(::buckminster_core::ffi::meta::MetaRawType::ConstPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME })
                     }
                     (true, Elem::Mirror(path)) => {
-                        quote!(::buckminster_core::ffi::meta::MetaRawType::MutPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::NAME })
+                        quote!(::buckminster_core::ffi::meta::MetaRawType::MutPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME })
                     }
                 };
                 let ptr_decl = if out {
@@ -253,7 +253,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 let message = format!("{symbol_str}: {name_string} is null");
                 raw_params.push(RawParam {
                     decl: quote!(#name: *const #path),
-                    meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaRawType::ConstPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::NAME } }),
+                    meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaRawType::ConstPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }),
                     is_pointer: true,
                 });
                 preludes.push(quote! {
@@ -263,7 +263,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     let #name = unsafe { &*#name };
                 });
                 assertions.push(shared::mirror_assertion(path));
-                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::NAME } }));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }));
             }
             ParamKind::RefInOut(elem) => {
                 let elem_ty = elem.rust_tokens();
@@ -275,7 +275,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         quote!(::buckminster_core::ffi::meta::MetaRawType::MutPtrScalar { scalar: #scalar })
                     }
                     Elem::Mirror(path) => {
-                        quote!(::buckminster_core::ffi::meta::MetaRawType::MutPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::NAME })
+                        quote!(::buckminster_core::ffi::meta::MetaRawType::MutPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME })
                     }
                 };
                 raw_params.push(RawParam {
@@ -335,8 +335,8 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 assertions.push(shared::mirror_assertion(path));
                 (
                     quote!(#path),
-                    quote!(::buckminster_core::ffi::meta::MetaRawType::MutPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::NAME }),
-                    quote!(::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckMirror>::NAME }),
+                    quote!(::buckminster_core::ffi::meta::MetaRawType::MutPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME }),
+                    quote!(::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME }),
                     quote!(#local),
                 )
             }
@@ -376,7 +376,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     let raw_decls: Vec<&TokenStream> = raw_params.iter().map(|param| &param.decl).collect();
     let raw_metas: Vec<&TokenStream> = raw_params.iter().map(|param| &param.meta).collect();
 
-    let wrapper_doc = format!(" FFI wrapper for `{name_str}`, generated by #[buck_export].");
+    let wrapper_doc = format!(" FFI wrapper for `{name_str}`, generated by #[buckminster_export].");
     let header = if has_pointers {
         quote! {
             #[doc = #wrapper_doc]
@@ -718,12 +718,13 @@ mod tests {
             },
         );
         assert!(
-            expansion
-                .contains("mode : < LogLevel as :: buckminster_core :: ffi :: BuckEnum > :: Repr"),
+            expansion.contains(
+                "mode : < LogLevel as :: buckminster_core :: ffi :: BuckminsterEnum > :: Repr"
+            ),
             "raw decl is the repr projection: {expansion}"
         );
         assert!(
-            expansion.contains("buck_from_raw (mode)"),
+            expansion.contains("buckminster_from_raw (mode)"),
             "validated construction glue: {expansion}"
         );
         assert!(

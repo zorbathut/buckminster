@@ -1,4 +1,4 @@
-//! The unified log pipeline, both languages through one path: Rust code logs via the `log` crate, C# logs via the `Log` facade over [`buck_log`] -- one buffer, one ordering, one filter, one echo channel, one delivery path. Two delivery channels: the immediate channel (stderr today; the seam for future network error reporting or editor-over-socket) fires at emit time, crash-proof and zero-latency; the registered log sink (C#) is delivered by the exit-drain at the tail of every `buck_*` call (ffi::guard), where every lock and borrow is provably released but the causal C# call is still on the stack. Buffering rather than a synchronous callback per statement is what keeps callback rule 4 honest: a `log::info!` deep inside borrowed engine state must not re-enter C#.
+//! The unified log pipeline, both languages through one path: Rust code logs via the `log` crate, C# logs via the `Log` facade over [`buckminster_log`] -- one buffer, one ordering, one filter, one echo channel, one delivery path. Two delivery channels: the immediate channel (stderr today; the seam for future network error reporting or editor-over-socket) fires at emit time, crash-proof and zero-latency; the registered log sink (C#) is delivered by the exit-drain at the tail of every `buckminster_*` call (ffi::guard), where every lock and borrow is provably released but the causal C# call is still on the stack. Buffering rather than a synchronous callback per statement is what keeps callback rule 4 honest: a `log::info!` deep inside borrowed engine state must not re-enter C#.
 //!
 //! Logging is process-scoped (the log crate's logger is a process global; per-demesne separation is a non-goal): config and sink registration are last-wins across globals-init cycles.
 
@@ -8,10 +8,12 @@ use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Mutex, Once};
 
-use crate::ffi::{BuckEnum, FfiCode, FfiError, buck_enum, buck_export, buck_trait};
+use crate::ffi::{
+    BuckminsterEnum, FfiCode, FfiError, buckminster_enum, buckminster_export, buckminster_trait,
+};
 
-/// The delivery target for buffered log records: C# implements the generated ILogSink (Engine.Initialize registers one over its sink delegate); the exit-drain invokes it at the tail of every buck_* call. The message span behind the write is valid only for the duration of the call.
-#[buck_trait]
+/// The delivery target for buffered log records: C# implements the generated ILogSink (Engine.Initialize registers one over its sink delegate); the exit-drain invokes it at the tail of every buckminster_* call. The message span behind the write is valid only for the duration of the call.
+#[buckminster_trait]
 pub trait LogSink {
     /// Delivers one record. A failure (a throwing C# sink) surfaces as CallbackError from the call whose exit-drain was delivering. Do NOT replace or clear the sink from inside Write: the drain invokes through a vtable copied before delivery, so the superseded registration dies mid-drain and the remaining records of that drain fail loudly against the dead key.
     fn write(&mut self, level: LogLevel, msg: &str) -> Result<(), FfiError>;
@@ -27,17 +29,17 @@ static BUFFER: Mutex<LogBuffer> = Mutex::new(LogBuffer {
     dropped: 0,
 });
 static LOG_SINK: Mutex<Option<LogSinkProxy>> = Mutex::new(None);
-// Per-channel thresholds and capacity, read on every log statement, written by every buck_globals_init (last-wins). Two independent thresholds: the log crate's single global max_level is set to the max of both, and each channel filters itself here -- otherwise configuring {buffer: Error, stderr: Trace} would silently cap stderr at Error.
+// Per-channel thresholds and capacity, read on every log statement, written by every buckminster_globals_init (last-wins). Two independent thresholds: the log crate's single global max_level is set to the max of both, and each channel filters itself here -- otherwise configuring {buffer: Error, stderr: Trace} would silently cap stderr at Error.
 static LEVEL_BUFFER: AtomicI32 = AtomicI32::new(0);
 static LEVEL_STDERR: AtomicI32 = AtomicI32::new(0);
 static CAPACITY: AtomicU32 = AtomicU32::new(0);
-// Distinguishes "never configured" (buck_log fails loudly -- a silent-success Log.Error before any engine exists is unacceptable) from configured-Off (legitimate, written-down silence).
+// Distinguishes "never configured" (buckminster_log fails loudly -- a silent-success Log.Error before any engine exists is unacceptable) from configured-Off (legitimate, written-down silence).
 static CONFIGURED: AtomicBool = AtomicBool::new(false);
 static INSTALL: Once = Once::new();
-static LOGGER: LoggerBuck = LoggerBuck;
+static LOGGER: LoggerBuckminster = LoggerBuckminster;
 
 thread_local! {
-    // True while the exit-drain is delivering on this thread: nested buck_* calls made by the log sink skip their own exit-drain (no recursion, no livelock; their records wait for the next exit). Managed only by DrainScopeGuard -- a panic leaving this set would silently kill all future delivery.
+    // True while the exit-drain is delivering on this thread: nested buckminster_* calls made by the log sink skip their own exit-drain (no recursion, no livelock; their records wait for the next exit). Managed only by DrainScopeGuard -- a panic leaving this set would silently kill all future delivery.
     static DRAINING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -63,7 +65,7 @@ impl Drop for DrainScopeGuard {
 }
 
 /// Log severity as it crosses the FFI: the log crate's Level values. 0 is reserved for "off" in the EngineConfig thresholds and never appears on a record. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.
-#[buck_enum(public)]
+#[buckminster_enum(public)]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LogLevel {
@@ -85,12 +87,12 @@ const _: () = assert!(
 
 // The immediate channel: fires at emit time, before buffering -- zero latency and crash-proof (the record is out before the log statement returns; a hard crash one instruction later can't lose it). stderr is today's only implementation; future channels (network error reporting, editor-over-socket) attach here. The write failure is deliberately discarded: the diagnostics channel of last resort discarding its own I/O failure is the one legitimate carve-out from the silent-error ban -- a panicking write (eprintln!) would fire per log line in a host with a dead stderr, poisoning scopes from inside globals- or demesne-scoped bodies.
 fn channel_immediate(level: i32, message: &str) {
-    let _ = writeln!(std::io::stderr(), "[buck:{level}] {message}");
+    let _ = writeln!(std::io::stderr(), "[buckminster:{level}] {message}");
 }
 
-struct LoggerBuck;
+struct LoggerBuckminster;
 
-impl log::Log for LoggerBuck {
+impl log::Log for LoggerBuckminster {
     fn enabled(&self, _metadata: &log::Metadata) -> bool {
         // The global max_level gate (max of both channel thresholds) runs before this; per-channel filtering happens in log().
         true
@@ -133,7 +135,7 @@ fn level_filter(value: i32, field: &str) -> Result<log::LevelFilter, FfiError> {
     }
 }
 
-/// Called by every buck_globals_init: installs the logger once, then re-applies thresholds and capacity (last-wins -- first-wins would make any multi-cycle process, including the whole test corpus, order-dependent on which cycle configured first).
+/// Called by every buckminster_globals_init: installs the logger once, then re-applies thresholds and capacity (last-wins -- first-wins would make any multi-cycle process, including the whole test corpus, order-dependent on which cycle configured first).
 pub fn configure(
     log_level_max: i32,
     log_stderr_level_max: i32,
@@ -167,7 +169,7 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
     let Some(_scope) = DrainScopeGuard::enter() else {
         return Ok(());
     };
-    // Copy the vtable out and invoke through it (the trait is implemented for the vtable itself): the owning proxy stays in the mutex, and no lock is held across the sink call (callback rule 4 -- a sink reentering buck_log_sink_set would otherwise deadlock).
+    // Copy the vtable out and invoke through it (the trait is implemented for the vtable itself): the owning proxy stays in the mutex, and no lock is held across the sink call (callback rule 4 -- a sink reentering buckminster_log_sink_set would otherwise deadlock).
     let Some(mut sink) = LOG_SINK
         .lock()
         .expect("log sink mutex poisoned")
@@ -190,8 +192,8 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
     }
     let mut drop_report_pending = dropped > 0;
     while let Some((level, message)) = records.pop_front() {
-        let level =
-            LogLevel::buck_from_raw(level).expect("buffered levels are log crate discriminants");
+        let level = LogLevel::buckminster_from_raw(level)
+            .expect("buffered levels are log crate discriminants");
         if let Err(error) = sink.write(level, &message) {
             let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
             while let Some(record) = records.pop_back() {
@@ -209,7 +211,7 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
 }
 
 /// Registers the process-wide log sink (last-wins, like all logging config): takes ownership of the vtable, so replacing or clearing releases the previous registration deterministically. Clearing is a separate export because there is no null vtable.
-#[buck_export]
+#[buckminster_export]
 fn log_sink_set(sink: &LogSinkVtable) -> Result<(), FfiError> {
     // replace(), not plain assignment: assigning would drop the superseded proxy INSIDE the MutexGuard's scope, firing its release thunk (a C# callback) while Rust holds the lock -- callback rule 4. The old proxy must drop after the guard is gone.
     let superseded = LOG_SINK
@@ -221,7 +223,7 @@ fn log_sink_set(sink: &LogSinkVtable) -> Result<(), FfiError> {
 }
 
 /// Clears the log sink registration (dropping the proxy releases the C#-side registration). This call's own exit-drain sees no sink and delivers nothing -- the last delivery point was the preceding call's exit; a stranded pushback tail stays buffered (stderr already carried it) until a new registration.
-#[buck_export]
+#[buckminster_export]
 fn log_sink_clear() -> Result<(), FfiError> {
     // take() for the same rule-4 reason as log_sink_set: the proxy's release thunk must fire after the lock is released, not during the assignment.
     let removed = LOG_SINK.lock().expect("log sink mutex poisoned").take();
@@ -230,7 +232,7 @@ fn log_sink_clear() -> Result<(), FfiError> {
 }
 
 /// The C#-logging entry point (the `Log` facade's other half): emits through the real `log::log!` path, so C# records take exactly the pipeline Rust records do -- same buffer, same ordering, same thresholds, same channels. Also serves the pipeline tests as their deterministic injection probe.
-#[buck_export]
+#[buckminster_export]
 fn log(level: LogLevel, msg: &str) -> Result<(), FfiError> {
     if !CONFIGURED.load(Ordering::Relaxed) {
         // Before any engine has configured logging, even the stderr echo is dead (the global max_level defaults to Off) -- a silent-success Log.Error would be unacceptable from a facade whose point is loudness.

@@ -58,8 +58,8 @@ internal static class Program
             }
         }
         Console.WriteLine($"Buckminster.Host.Desktop: usergame finished after {Engine.TickCount} ticks, shutting down clean");
-        // The machine-shaped sentinel the test-all smoke row matches exactly (BUCK-TEST-EXIT lineage); the human-readable line above is free to change. Exact at 100 because MainLoop stops a tick burst at ExitQueued -- a CI stall around tick 100 cannot overshoot.
-        Console.WriteLine($"BUCK-DEMO-EXIT ticks={Engine.TickCount}");
+        // The machine-shaped sentinel the test-all smoke row matches exactly (BUCKMINSTER-TEST-EXIT lineage); the human-readable line above is free to change. Exact at 100 because MainLoop stops a tick burst at ExitQueued -- a CI stall around tick 100 cannot overshoot.
+        Console.WriteLine($"BUCKMINSTER-DEMO-EXIT ticks={Engine.TickCount}");
         Engine.Shutdown();
         return 0;
     }

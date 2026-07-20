@@ -227,7 +227,7 @@ def _crate_of(data: dict[str, object], where: str) -> str:
     return crate
 
 
-# Mirror and trait definitions are fenced to core: a #[buck_struct]/#[buck_enum]/#[buck_trait] in another crate would need a cross-assembly mirror-definition story (which assembly declares the type, who layout-tests it) that stays undesigned until its first consumer forces it. References to core's mirrors from other crates' exports are fine -- that's ordinary cross-assembly type use via InternalsVisibleTo.
+# Mirror and trait definitions are fenced to core: a #[buckminster_struct]/#[buckminster_enum]/#[buckminster_trait] in another crate would need a cross-assembly mirror-definition story (which assembly declares the type, who layout-tests it) that stays undesigned until its first consumer forces it. References to core's mirrors from other crates' exports are fine -- that's ordinary cross-assembly type use via InternalsVisibleTo.
 def _require_core(crate: str, where: str, what: str) -> None:
     if crate != _CORE_CRATE:
         raise GenError(f"{where}: {what} definitions outside {_CORE_CRATE} have no consumer yet; the cross-assembly mirror-definition design lands with its first consumer")
@@ -581,7 +581,7 @@ def _emit_native_methods(crate: str, exports: list[Export], structs: list[Struct
     for struct in structs:
         lines.append("")
         lines.append("    [LibraryImport(Library)]")
-        lines.append(f"    internal static unsafe partial FfiCode buck_layout_{_snake(struct.name)}(ulong* bufPtr, nuint bufCap);")
+        lines.append(f"    internal static unsafe partial FfiCode buckminster_layout_{_snake(struct.name)}(ulong* bufPtr, nuint bufCap);")
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -615,7 +615,7 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
     return "\n".join(lines) + "\n"
 
 
-# Keep in step with pascal_to_snake in src/ffi-macros/rust/mirror.rs: both derive the buck_layout_* symbol, and divergence surfaces only as EntryPointNotFound in the generated layout test.
+# Keep in step with pascal_to_snake in src/ffi-macros/rust/mirror.rs: both derive the buckminster_layout_* symbol, and divergence surfaces only as EntryPointNotFound in the generated layout test.
 def _snake(pascal_name: str) -> str:
     snake = ""
     for index, character in enumerate(pascal_name):
@@ -631,7 +631,7 @@ def _field_cs_type(field: Field, struct: Struct, mirrors: _Mirrors) -> str:
             raise GenError(f"{struct.name}.{field.name}: bool fields are outside the vocabulary")
         return _scalar_cs(field.ty.scalar, struct.name)
     if field.ty.kind == "fn_ptr":
-        # #[buck_trait] vtable fields: fn pointers cross as IntPtr (the standing wasm binding constraint).
+        # #[buckminster_trait] vtable fields: fn pointers cross as IntPtr (the standing wasm binding constraint).
         return "IntPtr"
     if field.ty.kind == "mirror":
         raise GenError(f"{struct.name}.{field.name}: mirrored-struct fields have no converted consumer yet; their emission lands with their first consumer")
@@ -711,7 +711,7 @@ def _emit_layout_tests(structs: list[Struct]) -> str:
         lines.append("        {")
         lines.append("            fixed (ulong* pointer = layout)")
         lines.append("            {")
-        lines.append(f"                Assert.That(NativeMethods.buck_layout_{_snake(struct.name)}(pointer, (nuint)layout.Length), Is.EqualTo(FfiCode.Ok));")
+        lines.append(f"                Assert.That(NativeMethods.buckminster_layout_{_snake(struct.name)}(pointer, (nuint)layout.Length), Is.EqualTo(FfiCode.Ok));")
         lines.append("            }")
         lines.append("        }")
         lines.append(f"        Assert.That((ulong)Marshal.SizeOf<{struct.name}>(), Is.EqualTo(layout[0]));")
@@ -940,7 +940,7 @@ def generate(dump_path: str, repo_root: str) -> int:
                     raise GenError(f"wrapper name collision in {crate}: '{methods[method]}' and '{export.name}' both PascalCase to {method}")
                 methods[method] = export.name
 
-        # Every mapped crate gets its raw + wrapper files even if it currently has zero exports, so the per-project BuckCheckGenerated guards have a stable file to check. Mirror and trait definitions are core-fenced (_require_core), so those files emit only into core's dir.
+        # Every mapped crate gets its raw + wrapper files even if it currently has zero exports, so the per-project BuckminsterCheckGenerated guards have a stable file to check. Mirror and trait definitions are core-fenced (_require_core), so those files emit only into core's dir.
         for crate, info in _CRATES.items():
             crate_exports = [export for export in exports if export.crate == crate]
             code_files: dict[str, str] = {}

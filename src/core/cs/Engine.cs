@@ -46,14 +46,14 @@ public static class Engine
         LogSinkVtable vtable = LogSinkThunks.Create(new SinkAdapter(logSink));
         try
         {
-            // buck_log_sink_set's own exit is the first delivery point, and the buffer may hold residue (a previous cycle's pushback tail); if the new sink throws on it, the just-initialized Rust globals and the registration must not leak.
+            // buckminster_log_sink_set's own exit is the first delivery point, and the buffer may hold residue (a previous cycle's pushback tail); if the new sink throws on it, the just-initialized Rust globals and the registration must not leak.
             Native.LogSinkSet(in vtable);
         }
         catch
         {
             // Cleanup ORDER is load-bearing: clear the Rust registration FIRST (dropping the Rust-side proxy fires the release thunk, which unregisters the callback key deterministically), so nothing later can fire a dead key. The two return codes are deliberately unchecked raw calls: with the registration already cleared they can only fail via states that would themselves have thrown above, and the sink's original exception must win. Known narrow gap: if the set failed BEFORE storing (today only the poisoned-mutex panic path), the proxy was never registered Rust-side, clear releases nothing, and the key leaks -- accepted for a path that already means the process is broken.
-            NativeMethods.buck_log_sink_clear();
-            NativeMethods.buck_globals_shutdown();
+            NativeMethods.buckminster_log_sink_clear();
+            NativeMethods.buckminster_globals_shutdown();
             throw;
         }
         // Point of no return: reset every static to virgin AFTER the fallible work, so a failed Initialize leaves the previous cycle's post-Shutdown reads intact.

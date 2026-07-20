@@ -1,9 +1,9 @@
-//! The platform EVENT VOCABULARY -- the wire shapes any host's platform layer produces and C# consumes. The desktop implementation (winit wrapped in pump mode, the process-singleton thread-bound event loop, the buck_platform_*/buck_window_* exports) lives in the buckminster-host-desktop crate since the M5.75 hoist: platform code is host territory, and hoisting it is what lets the wasm builds carry no windowing symbols at all (no stubs -- the wasm executor simply never links the desktop platform crate).
+//! The platform EVENT VOCABULARY -- the wire shapes any host's platform layer produces and C# consumes. The desktop implementation (winit wrapped in pump mode, the process-singleton thread-bound event loop, the buckminster_platform_*/buckminster_window_* exports) lives in the buckminster-host-desktop crate since the M5.75 hoist: platform code is host territory, and hoisting it is what lets the wasm builds carry no windowing symbols at all (no stubs -- the wasm executor simply never links the desktop platform crate).
 
-use crate::ffi::buck_struct;
+use crate::ffi::buckminster_struct;
 
 /// The wire shape of one platform event. data0..data2 are per-kind: Resized(width, height, -); Key(keycode, key flags, modifiers); FocusChanged(0/1, -, -); CloseRequested(-, -, -). Field order is deliberate: the u64 first keeps the struct padding-free (24 bytes) -- kind-first would pad to 32.
-#[buck_struct]
+#[buckminster_struct]
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PlatformEventRaw {

@@ -27,12 +27,12 @@ def _build_rust() -> int:
     # cwd src/: that's where the cargo workspace, Cargo.lock, and rust-toolchain.toml live (walk-up discovery for all three starts at the cwd).
     #
     # Deliberately NOT --workspace: default-members excludes buckminster-ffi-dump, whose ffi-dump feature would otherwise unify into the shipped cdylib and compile dump-only metadata into it (src/Cargo.toml). The dump bin builds in its own invocation when codegen runs. host-desktop is the explicit -p: it is the desktop executor (its cdylib, lib name "buckminster", is what C# loads -- host-as-executor composition), kept out of default-members because it is native-only and the wasm cells run plain default-member cargo commands.
-    return _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCK_CARGO"), "build", "-p", "buckminster-host-desktop"])
+    return _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "build", "-p", "buckminster-host-desktop"])
 
 
 def _build_rust_wasm() -> int:
     # cargo rustc with a crate-type override: the staticlib is per-invocation because listing it in Cargo.toml would make wasm builds also attempt the cdylib link (which needs emcc at cargo time; an archive needs no linker at all). The wasm hosts link this archive via NativeFileReference (src/WasmHost.props).
-    code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCK_CARGO"), "rustc", "-p", "buckminster-core", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib"])
+    code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", "buckminster-core", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib"])
     if code != 0:
         return code
     # Copy to the DllImport-matching name: "buckminster" only resolves to statically-linked code when it matches a linked file's name, and the lib prefix is not stripped in that match (docs/wasm-toolchain.md). The rename also erases the root-crate difference: on wasm the archive is built from core (the wasm hosts have no Rust half), on desktop the cdylib from host-desktop -- C# sees one library name either way (host-as-executor composition).
@@ -62,7 +62,7 @@ def _check_and_heal_m2n() -> int:
             print("Error: m2n staleness survived a forced full relink; this is not incremental staleness, it is a real bug")
             return 1
         wasmnative.delete_wasm_obj_dirs([host for host in hosts if any(pair.startswith(host) for pair, _ in stale)])
-        code = _run_in(util.repo_root(), [_tool_env("BUCK_DOTNET"), "build", "Buckminster.slnx"])
+        code = _run_in(util.repo_root(), [_tool_env("BUCKMINSTER_DOTNET"), "build", "Buckminster.slnx"])
         if code != 0:
             return code
     return 1
@@ -72,14 +72,14 @@ def _check_and_heal_m2n() -> int:
 def _build_codegen() -> int:
     src = os.path.join(util.repo_root(), "src")
     dump_path = os.path.join(src, "target", "ffi-dump.json")
-    code = _run_in(src, [_tool_env("BUCK_CARGO"), "run", "-p", "buckminster-ffi-dump", "--", dump_path])
+    code = _run_in(src, [_tool_env("BUCKMINSTER_CARGO"), "run", "-p", "buckminster-ffi-dump", "--", dump_path])
     if code != 0:
         return code
     return ffigen.generate(dump_path, util.repo_root())
 
 
 def _build_dotnet() -> int:
-    code = _run_in(util.repo_root(), [_tool_env("BUCK_DOTNET"), "build", "Buckminster.slnx"])
+    code = _run_in(util.repo_root(), [_tool_env("BUCKMINSTER_DOTNET"), "build", "Buckminster.slnx"])
     if code != 0:
         return code
     return _check_and_heal_m2n()

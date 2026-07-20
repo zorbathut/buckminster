@@ -1,29 +1,31 @@
-//! The FFI entry-point rails: every fallible `buck_*` export is a thin `extern "C"` fn whose body runs inside [`guard`], which contains panics, maps errors to codes, and stores the message for [`buck_last_error_message`]. Public because macro-generated export wrappers (buckminster-ffi-macros) call these through the stable `::buckminster_core::ffi::` path -- from this crate and from any future module crate that depends on core alike.
+//! The FFI entry-point rails: every fallible `buckminster_*` export is a thin `extern "C"` fn whose body runs inside [`guard`], which contains panics, maps errors to codes, and stores the message for [`buckminster_last_error_message`]. Public because macro-generated export wrappers (buckminster-ffi-macros) call these through the stable `::buckminster_core::ffi::` path -- from this crate and from any future module crate that depends on core alike.
 
 use std::cell::RefCell;
 use std::ffi::{CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-// Re-exported so exporting code imports the attribute macros and the rails from one place (`use crate::ffi::{buck_export, guard, ...}`).
-pub use buckminster_ffi_macros::{buck_enum, buck_export, buck_struct, buck_trait};
+// Re-exported so exporting code imports the attribute macros and the rails from one place (`use crate::ffi::{buckminster_export, guard, ...}`).
+pub use buckminster_ffi_macros::{
+    buckminster_enum, buckminster_export, buckminster_struct, buckminster_trait,
+};
 
 #[cfg(feature = "ffi-dump")]
 pub use inventory;
 #[cfg(feature = "ffi-dump")]
 pub mod meta;
 
-/// Marker implemented by every #[buck_struct]/#[buck_enum] type. #[buck_export] asserts it for each mirrored type in a signature, so an unmarked type fails EVERY build with a trait error, not just dump builds.
-pub trait BuckMirrored {}
+/// Marker implemented by every #[buckminster_struct]/#[buckminster_enum] type. #[buckminster_export] asserts it for each mirrored type in a signature, so an unmarked type fails EVERY build with a trait error, not just dump builds.
+pub trait BuckminsterMirrored {}
 
-/// Conversion contract implemented by every #[buck_enum] type: the repr scalar it crosses the FFI as, with validated construction. The export macro's enum-param glue goes through this, so an out-of-range discriminant arriving from C# is InvalidArgument -- never a transmuted invalid enum value.
-pub trait BuckEnum: Copy {
+/// Conversion contract implemented by every #[buckminster_enum] type: the repr scalar it crosses the FFI as, with validated construction. The export macro's enum-param glue goes through this, so an out-of-range discriminant arriving from C# is InvalidArgument -- never a transmuted invalid enum value.
+pub trait BuckminsterEnum: Copy {
     type Repr: Copy + std::fmt::Display;
-    fn buck_from_raw(raw: Self::Repr) -> Option<Self>;
-    fn buck_raw(self) -> Self::Repr;
+    fn buckminster_from_raw(raw: Self::Repr) -> Option<Self>;
+    fn buckminster_raw(self) -> Self::Repr;
 }
 
-/// Error codes returned by every fallible buck_* export. Future codes append; no generic catch-all.
-#[buck_enum]
+/// Error codes returned by every fallible buckminster_* export. Future codes append; no generic catch-all.
+#[buckminster_enum]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FfiCode {
@@ -50,15 +52,15 @@ impl FfiError {
 }
 
 thread_local! {
-    // The message backing buck_last_error_message, per calling thread. None whenever the last guarded call on this thread succeeded.
+    // The message backing buckminster_last_error_message, per calling thread. None whenever the last guarded call on this thread succeeded.
     static LAST_ERROR: RefCell<Option<CString>> = const { RefCell::new(None) };
 }
 
-/// Runs an export body with the standard rails: `catch_unwind` so no panic crosses the FFI, the exit-drain (buffered log records deliver at the tail of EVERY export, records-before-result -- see logging::drain_at_exit), error-to-code mapping, and last-error storage. Success clears the stored error, so a null from `buck_last_error_message` always means "last call on this thread succeeded".
+/// Runs an export body with the standard rails: `catch_unwind` so no panic crosses the FFI, the exit-drain (buffered log records deliver at the tail of EVERY export, records-before-result -- see logging::drain_at_exit), error-to-code mapping, and last-error storage. Success clears the stored error, so a null from `buckminster_last_error_message` always means "last call on this thread succeeded".
 ///
-/// Sequencing is load-bearing: body, then drain, then LAST_ERROR as the FINAL act. The log sink is C# code whose nested `buck_*` calls clobber this thread's LAST_ERROR -- storing the body's error before draining would let a sink's successful nested call clear it, breaking "null means success" exactly on the failed-call-with-diagnostics case.
+/// Sequencing is load-bearing: body, then drain, then LAST_ERROR as the FINAL act. The log sink is C# code whose nested `buckminster_*` calls clobber this thread's LAST_ERROR -- storing the body's error before draining would let a sink's successful nested call clear it, breaking "null means success" exactly on the failed-call-with-diagnostics case.
 ///
-/// LAST_ERROR is only ever borrowed inside store_error/clear_error, never across `body()` or the drain -- a callback reentering `buck_*` on this thread nests `guard` (PLAN.md callback rule 4, applied to the wrapper itself).
+/// LAST_ERROR is only ever borrowed inside store_error/clear_error, never across `body()` or the drain -- a callback reentering `buckminster_*` on this thread nests `guard` (PLAN.md callback rule 4, applied to the wrapper itself).
 pub fn guard(body: impl FnOnce() -> Result<(), FfiError>) -> i32 {
     // The default panic hook stays installed: a contained panic still prints its backtrace to stderr, which is loud and intended.
     //
@@ -143,9 +145,9 @@ pub unsafe fn utf8_arg<'a>(ptr: *const u8, len: usize, what: &str) -> Result<&'a
         .map_err(|_| FfiError::new(FfiCode::InvalidArgument, format!("{what}: not valid UTF-8")))
 }
 
-/// Null if the last `buck_*` call on this thread succeeded; otherwise the error message, valid until the next `buck_*` call other than `buck_last_error_message` itself on the same thread (reading is non-destructive and repeatable). Callers copy immediately. This is the one deliberate exception to "every export runs inside guard": it is infallible, and routing it through guard would clear the very error it exists to read.
+/// Null if the last `buckminster_*` call on this thread succeeded; otherwise the error message, valid until the next `buckminster_*` call other than `buckminster_last_error_message` itself on the same thread (reading is non-destructive and repeatable). Callers copy immediately. This is the one deliberate exception to "every export runs inside guard": it is infallible, and routing it through guard would clear the very error it exists to read.
 #[unsafe(no_mangle)]
-pub extern "C" fn buck_last_error_message() -> *const c_char {
+pub extern "C" fn buckminster_last_error_message() -> *const c_char {
     LAST_ERROR.with(|slot| match slot.borrow().as_ref() {
         Some(message) => message.as_ptr(),
         None => std::ptr::null(),

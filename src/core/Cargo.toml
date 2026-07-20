@@ -11,11 +11,11 @@ path = "rust/lib.rs"
 crate-type = ["rlib"]
 
 [features]
-# Dump-only FFI metadata registration (the #[cfg] the buck_* macros emit, plus ffi::meta). Enabled exclusively by buckminster-ffi-dump, which lives outside the workspace default-members so feature unification can never switch this on in a shipped artifact.
+# Dump-only FFI metadata registration (the #[cfg] the buckminster_* macros emit, plus ffi::meta). Enabled exclusively by buckminster-ffi-dump, which lives outside the workspace default-members so feature unification can never switch this on in a shipped artifact.
 ffi-dump = ["dep:inventory", "dep:serde"]
 
 [dependencies]
-# The FFI binding macros (#[buck_export]/#[buck_struct]/#[buck_enum]); a separate crate only because proc-macro crates cannot carry runtime code -- the rails they call live right here in ffi.rs.
+# The FFI binding macros (#[buckminster_export]/#[buckminster_struct]/#[buckminster_enum]); a separate crate only because proc-macro crates cannot carry runtime code -- the rails they call live right here in ffi.rs.
 buckminster-ffi-macros = { path = "../ffi-macros" }
 # The logging facade (PLAN.md M4 item 4): records buffer behind it in logging.rs and drain to the C# sink.
 log = "0.4"

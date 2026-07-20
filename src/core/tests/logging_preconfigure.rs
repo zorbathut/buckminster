@@ -3,7 +3,8 @@
 #[test]
 fn log_before_configure_is_a_loud_error() {
     let message = b"too early";
-    let code = unsafe { buckminster_core::logging::buck_log(3, message.as_ptr(), message.len()) };
+    let code =
+        unsafe { buckminster_core::logging::buckminster_log(3, message.as_ptr(), message.len()) };
     // FfiCode::InvalidArgument = 3 (the enum lives in the crate-private ffi module; the raw code is the FFI contract anyway).
     assert_eq!(code, 3);
 }

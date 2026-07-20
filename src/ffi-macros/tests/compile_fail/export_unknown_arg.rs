@@ -1,8 +1,8 @@
-use buckminster_ffi_macros::buck_export;
+use buckminster_ffi_macros::buckminster_export;
 
 struct MyErr;
 
-#[buck_export(frobnicate)]
+#[buckminster_export(frobnicate)]
 fn probe() -> Result<(), MyErr> {
     Ok(())
 }

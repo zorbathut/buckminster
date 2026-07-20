@@ -1,14 +1,14 @@
 //! buckminster-host-desktop: the desktop executor's Rust half -- the native link root C# loads on desktop (host-as-executor composition: core is a library linked into this cdylib, not the other way around), and since the M5.75 hoist the home of the winit platform layer (platform.rs).
 
-// Core must be a hard reference of this crate: an unreferenced dependency is not linked into the cdylib at all, which would silently drop every buck_* export core defines. The macro-emitted ::buckminster_core:: paths below reference it too; this line is the explicit guarantee that survives refactors (underscore import: linkage only, no re-exported API).
+// Core must be a hard reference of this crate: an unreferenced dependency is not linked into the cdylib at all, which would silently drop every buckminster_* export core defines. The macro-emitted ::buckminster_core:: paths below reference it too; this line is the explicit guarantee that survives refactors (underscore import: linkage only, no re-exported API).
 use buckminster_core as _;
 
 pub mod platform;
 
-use buckminster_core::ffi::buck_export;
+use buckminster_core::ffi::buckminster_export;
 
-/// Permanent multi-crate canary: proves a non-core crate's #[buck_export] survives the whole macro -> dump -> ffigen -> pinvoke pipeline. The desktop host calls it once at startup and fails loudly on a wrong answer.
-#[buck_export]
+/// Permanent multi-crate canary: proves a non-core crate's #[buckminster_export] survives the whole macro -> dump -> ffigen -> pinvoke pipeline. The desktop host calls it once at startup and fails loudly on a wrong answer.
+#[buckminster_export]
 fn test_host_probe(x: i32) -> i32 {
     x.wrapping_mul(2).wrapping_add(1)
 }
@@ -19,7 +19,7 @@ mod tests {
 
     fn probe(x: i32) -> i32 {
         let mut out = 0i32;
-        let code = unsafe { super::buck_test_host_probe(x, &mut out) };
+        let code = unsafe { super::buckminster_test_host_probe(x, &mut out) };
         assert_eq!(code, FfiCode::Ok as i32);
         out
     }

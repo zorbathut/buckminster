@@ -12,7 +12,7 @@ name = "buckminster"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# Dump-only FFI metadata registration, forwarded: the #[cfg(feature = "ffi-dump")] the buck_* macros emit evaluates in the EXPORTING crate, so this crate needs its own switch; the metadata types it registers live behind core's.
+# Dump-only FFI metadata registration, forwarded: the #[cfg(feature = "ffi-dump")] the buckminster_* macros emit evaluates in the EXPORTING crate, so this crate needs its own switch; the metadata types it registers live behind core's.
 ffi-dump = ["buckminster-core/ffi-dump"]
 
 [dependencies]

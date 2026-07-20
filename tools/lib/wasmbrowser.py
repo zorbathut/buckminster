@@ -1,4 +1,4 @@
-"""Shared browser-test driver: serve a directory over localhost, load a page in headless Chrome, and read the DOM-sentinel protocol -- the page buffers all output into <pre id="out"> and appends BUCK-TEST-EXIT:<code> as its final line. Two producers (the Rust libtest harness page generated here, and the C# web host's main.js), one driver.
+"""Shared browser-test driver: serve a directory over localhost, load a page in headless Chrome, and read the DOM-sentinel protocol -- the page buffers all output into <pre id="out"> and appends BUCKMINSTER-TEST-EXIT:<code> as its final line. Two producers (the Rust libtest harness page generated here, and the C# web host's main.js), one driver.
 
 Why CDP instead of --dump-dom: --dump-dom's snapshot timing is coupled to virtual-time heuristics that promise nothing about async wasm work, so a page finishing "shortly after load" races the dump. Driving Chrome over --remote-debugging-pipe (CDP as \\0-framed JSON over inherited fds 3/4 -- no websockets, no extra binaries) replaces the race with an explicit contract: poll the live DOM until the sentinel appears or a real timeout expires, and a hung page fails loudly with whatever it did produce."""
 
@@ -27,7 +27,7 @@ class _HandlerQuiet(http.server.SimpleHTTPRequestHandler):
 
 
 def find_chrome() -> str | None:
-    override = os.environ.get("BUCK_CHROME")
+    override = os.environ.get("BUCKMINSTER_CHROME")
     if override is not None:
         return override
     for name in ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"]:
@@ -38,7 +38,7 @@ def find_chrome() -> str | None:
 
 
 def chrome_missing_message() -> str:
-    return "no Chrome/Chromium found -- install google-chrome-stable or chromium, or point BUCK_CHROME at a browser binary"
+    return "no Chrome/Chromium found -- install google-chrome-stable or chromium, or point BUCKMINSTER_CHROME at a browser binary"
 
 
 class _ChromePipe:
@@ -156,7 +156,7 @@ def run_page(chrome: str, serve_dir: str, page: str, timeout: float = 120) -> tu
             value = result.get("result")
             raw = value.get("value") if isinstance(value, dict) else None  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
             text = raw if isinstance(raw, str) else ""
-            sentinel = re.search(r"BUCK-TEST-EXIT:(-?\d+)\s*$", text.strip())
+            sentinel = re.search(r"BUCKMINSTER-TEST-EXIT:(-?\d+)\s*$", text.strip())
             if sentinel is not None:
                 code = int(sentinel.group(1))
                 break
@@ -176,15 +176,15 @@ _PAGE_RUST = """<!DOCTYPE html>
 <body>
 <pre id="out"></pre>
 <script>
-// buckTestOut, not "out": emscripten's shell.js declares a global `var out` (its print fn) in the same scope and clobbers any page variable of that name -- learned the hard way.
-var buckTestOut = document.getElementById('out');
-function append(line) {{ buckTestOut.textContent += line + "\\n"; }}
-window.onerror = function (message, source, line) {{ append("ONERROR: " + message + " @" + source + ":" + line); append("BUCK-TEST-EXIT:101"); }};
+// buckminsterTestOut, not "out": emscripten's shell.js declares a global `var out` (its print fn) in the same scope and clobbers any page variable of that name -- learned the hard way.
+var buckminsterTestOut = document.getElementById('out');
+function append(line) {{ buckminsterTestOut.textContent += line + "\\n"; }}
+window.onerror = function (message, source, line) {{ append("ONERROR: " + message + " @" + source + ":" + line); append("BUCKMINSTER-TEST-EXIT:101"); }};
 var Module = {{
     print: append,
     printErr: append,
-    onExit: function (code) {{ append("BUCK-TEST-EXIT:" + code); }},
-    onAbort: function (what) {{ append("ABORT: " + what); append("BUCK-TEST-EXIT:102"); }}
+    onExit: function (code) {{ append("BUCKMINSTER-TEST-EXIT:" + code); }},
+    onAbort: function (what) {{ append("ABORT: " + what); append("BUCKMINSTER-TEST-EXIT:102"); }}
 }};
 </script>
 <script src="{js}"></script>

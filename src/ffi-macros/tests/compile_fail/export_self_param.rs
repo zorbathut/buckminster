@@ -1,6 +1,6 @@
-use buckminster_ffi_macros::buck_export;
+use buckminster_ffi_macros::buckminster_export;
 
-#[buck_export]
+#[buckminster_export]
 fn probe(self) -> Result<(), ()> {
     Ok(())
 }

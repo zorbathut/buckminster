@@ -14,7 +14,7 @@ public class PlatformInteropTests
     [Test]
     public unsafe void KeyCodeMirrorsTheRustEnumExhaustively()
     {
-        Assert.That(NativeMethods.buck_test_keycode_count(out uint rustCount), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_test_keycode_count(out uint rustCount), Is.EqualTo(FfiCode.Ok));
         KeyCode[] values = Enum.GetValues<KeyCode>();
         Assert.That((uint)values.Length, Is.EqualTo(rustCount), "member counts must match both ways -- an extra or missing entry on either side fails here");
         HashSet<uint> seenValues = new HashSet<uint>();
@@ -22,12 +22,12 @@ public class PlatformInteropTests
         foreach (KeyCode code in values)
         {
             Assert.That(seenValues.Add((uint)code), Is.True, $"duplicate numeric value {(uint)code} in the C# enum");
-            Assert.That(NativeMethods.buck_test_keycode_name((uint)code, buf, 64, out nuint length), Is.EqualTo(FfiCode.Ok), $"Rust has no keycode with value {(uint)code} ({code})");
+            Assert.That(NativeMethods.buckminster_test_keycode_name((uint)code, buf, 64, out nuint length), Is.EqualTo(FfiCode.Ok), $"Rust has no keycode with value {(uint)code} ({code})");
             string rustName = Encoding.UTF8.GetString(buf, checked((int)length));
             Assert.That(code.ToString(), Is.EqualTo(rustName), $"value {(uint)code}: C# name {code} vs Rust name {rustName}");
         }
         // And a value beyond the enum must be loudly absent, not quietly named.
         byte* probe = stackalloc byte[64];
-        Assert.That(NativeMethods.buck_test_keycode_name(rustCount, probe, 64, out _), Is.EqualTo(FfiCode.InvalidArgument));
+        Assert.That(NativeMethods.buckminster_test_keycode_name(rustCount, probe, 64, out _), Is.EqualTo(FfiCode.InvalidArgument));
     }
 }

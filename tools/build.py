@@ -10,8 +10,8 @@ from lib import util
 def run(args: list[str]) -> None:
     tc = toolchains.ensure_toolchains()
     env = dict(os.environ)
-    env["BUCK_CARGO"] = tc.cargo
-    env["BUCK_DOTNET"] = tc.dotnet
+    env["BUCKMINSTER_CARGO"] = tc.cargo
+    env["BUCKMINSTER_DOTNET"] = tc.dotnet
     util.run(["scons"] + args, cwd=util.repo_root(), env=env)
 
 

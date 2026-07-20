@@ -38,7 +38,7 @@ def _run_browser_page(chrome: str | None, serve_dir: str, page: str, label: str)
         return False
     print(text)
     if code is None:
-        print(f"FAIL: {label}: the page never produced the BUCK-TEST-EXIT sentinel (see captured output above)")
+        print(f"FAIL: {label}: the page never produced the BUCKMINSTER-TEST-EXIT sentinel (see captured output above)")
         return False
     return code == 0
 
@@ -57,8 +57,8 @@ def _run_desktop_smoke(dotnet: str, src: str) -> bool:
         if completed.returncode != 0:
             print(f"FAIL: the desktop host exited with code {completed.returncode}")
             ok = False
-        if "BUCK-DEMO-EXIT ticks=100" not in completed.stdout.splitlines():
-            print("FAIL: the desktop host never printed the exact 'BUCK-DEMO-EXIT ticks=100' sentinel line; exit 0 without the demo provably running is not a pass")
+        if "BUCKMINSTER-DEMO-EXIT ticks=100" not in completed.stdout.splitlines():
+            print("FAIL: the desktop host never printed the exact 'BUCKMINSTER-DEMO-EXIT ticks=100' sentinel line; exit 0 without the demo provably running is not a pass")
             ok = False
     except subprocess.TimeoutExpired as error:
         # The exception carries whatever the host printed before hanging; swallowing it would make a hang undiagnosable.
@@ -80,8 +80,8 @@ def run(args: list[str]) -> None:
     tc = toolchains.ensure_toolchains()
     src = os.path.join(util.repo_root(), "src")
     env = dict(os.environ)
-    env["BUCK_CARGO"] = tc.cargo
-    env["BUCK_DOTNET"] = tc.dotnet
+    env["BUCKMINSTER_CARGO"] = tc.cargo
+    env["BUCKMINSTER_DOTNET"] = tc.dotnet
     util.run(["scons"], cwd=util.repo_root(), env=env)
     emsdk = toolchains.emsdk_env(tc.dotnet)
     chrome = wasmbrowser.find_chrome()

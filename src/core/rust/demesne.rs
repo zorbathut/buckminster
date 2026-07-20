@@ -3,7 +3,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 
-use crate::ffi::{FfiCode, FfiError, buck_export, panic_message};
+use crate::ffi::{FfiCode, FfiError, buckminster_export, panic_message};
 use crate::rid::{Rid, RidAllocator, RidError};
 
 pub struct Demesne {
@@ -27,7 +27,7 @@ fn invalid_handle_error(handle: Rid, why: RidError) -> FfiError {
 
 // Every demesne-scoped export goes through here. The inner catch_unwind runs INSIDE the lock scope: a panic in the body never unwinds through the MutexGuard (which would poison the std mutex and brick every later DEMESNES.lock() in the process, destroy included); instead it marks this one demesne poisoned and reports Panic through the normal rails.
 //
-// The body runs while the DEMESNES lock is held: it must not invoke callbacks into C# (callback rule 4) and must not re-enter ANY buck_* export -- not just demesne-scoped ones, because every export's exit-drain is a potential log-sink invocation, and invoking the sink under this lock is the rule-4 deadlock (and the mutex is not reentrant besides). This is the load-bearing constraint for M6 render work: work that calls out happens before the lock or after release.
+// The body runs while the DEMESNES lock is held: it must not invoke callbacks into C# (callback rule 4) and must not re-enter ANY buckminster_* export -- not just demesne-scoped ones, because every export's exit-drain is a potential log-sink invocation, and invoking the sink under this lock is the rule-4 deadlock (and the mutex is not reentrant besides). This is the load-bearing constraint for M6 render work: work that calls out happens before the lock or after release.
 //
 // The lock() expect can only fire if a panic escaped this containment. It then unwinds into guard's outer catch_unwind, so every subsequent demesne call returns Panic with this message (plus per-call stderr backtraces) -- degraded but loud, and it can't deadlock or alias state.
 fn with_demesne<R>(
@@ -66,7 +66,7 @@ fn with_demesne<R>(
 }
 
 /// Creates a demesne and returns its handle.
-#[buck_export(ret_names(demesne))]
+#[buckminster_export(ret_names(demesne))]
 fn demesne_create() -> Result<Rid, FfiError> {
     let demesne = Demesne { poisoned: false };
     let rid = DEMESNES
@@ -77,7 +77,7 @@ fn demesne_create() -> Result<Rid, FfiError> {
 }
 
 /// Destroys a demesne. Deliberately works on poisoned demesnes too -- explicit destroy is the teardown-ordering guarantee.
-#[buck_export]
+#[buckminster_export]
 fn demesne_destroy(demesne: Rid) -> Result<(), FfiError> {
     // Deliberately not with_demesne: destroy must work on poisoned demesnes, and remove gives the detailed RidError for the message.
     let mut demesnes = DEMESNES
@@ -89,8 +89,8 @@ fn demesne_destroy(demesne: Rid) -> Result<(), FfiError> {
     }
 }
 
-/// Permanent test-only export: panics inside the demesne scope, proving the per-instance poison mechanism against the shipped artifact (companions: buck_globals_test_panic for the global latch, buck_test_panic for bare containment).
-#[buck_export]
+/// Permanent test-only export: panics inside the demesne scope, proving the per-instance poison mechanism against the shipped artifact (companions: buckminster_globals_test_panic for the global latch, buckminster_test_panic for bare containment).
+#[buckminster_export]
 fn demesne_test_panic(demesne: Rid) -> Result<(), FfiError> {
     with_demesne(demesne, |_demesne| {
         panic!("deliberate panic for demesne poison testing")
@@ -98,7 +98,7 @@ fn demesne_test_panic(demesne: Rid) -> Result<(), FfiError> {
 }
 
 /// Permanent test-only export: logs two records then panics, proving the records-before-result guarantee against the shipped artifact -- the exit-drain must deliver both, in order, before the Panic code returns, and the demesne must be poisoned afterward.
-#[buck_export]
+#[buckminster_export]
 fn demesne_test_log_then_panic(demesne: Rid) -> Result<(), FfiError> {
     with_demesne(demesne, |_demesne| {
         log::error!("first record before the panic");

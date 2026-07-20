@@ -1,4 +1,4 @@
-//! buckminster-ffi-dump: links every buck_*-exporting crate with its ffi-dump feature on, collects the inventory metadata that #[buck_export]/#[buck_struct]/#[buck_enum] registered, and writes it as sorted, deterministic JSON for the C# emitter (tools/lib/ffigen.py).
+//! buckminster-ffi-dump: links every buckminster_*-exporting crate with its ffi-dump feature on, collects the inventory metadata that #[buckminster_export]/#[buckminster_struct]/#[buckminster_enum] registered, and writes it as sorted, deterministic JSON for the C# emitter (tools/lib/ffigen.py).
 
 use serde::Serialize;
 
@@ -97,15 +97,15 @@ mod tests {
         let value = parsed();
         let symbols = names_of(&value, "exports", "symbol");
         for expected in [
-            "buck_add",
-            "buck_demesne_create",
-            "buck_demesne_destroy",
-            "buck_demesne_test_log_then_panic",
-            "buck_demesne_test_panic",
-            "buck_globals_init",
-            "buck_globals_shutdown",
-            "buck_globals_tick",
-            "buck_test_panic",
+            "buckminster_add",
+            "buckminster_demesne_create",
+            "buckminster_demesne_destroy",
+            "buckminster_demesne_test_log_then_panic",
+            "buckminster_demesne_test_panic",
+            "buckminster_globals_init",
+            "buckminster_globals_shutdown",
+            "buckminster_globals_tick",
+            "buckminster_test_panic",
         ] {
             assert!(
                 symbols.iter().any(|symbol| symbol == expected),
@@ -120,8 +120,8 @@ mod tests {
         let exports = value["exports"].as_array().expect("exports is an array");
         let probe = exports
             .iter()
-            .find(|entry| entry["symbol"] == "buck_demesne_test_panic")
-            .expect("buck_demesne_test_panic present");
+            .find(|entry| entry["symbol"] == "buckminster_demesne_test_panic")
+            .expect("buckminster_demesne_test_panic present");
         let raw: Vec<(String, String)> = probe["raw_params"]
             .as_array()
             .expect("raw_params is an array")
@@ -137,11 +137,11 @@ mod tests {
             })
             .collect();
         assert_eq!(raw, vec![("demesne".to_string(), "scalar".to_string())]);
-        // The out-param/named-return encoding, pinned against buck_globals_tick (dt scalar in, tick_count out through a mut_ptr_scalar, return named).
+        // The out-param/named-return encoding, pinned against buckminster_globals_tick (dt scalar in, tick_count out through a mut_ptr_scalar, return named).
         let tick = exports
             .iter()
-            .find(|entry| entry["symbol"] == "buck_globals_tick")
-            .expect("buck_globals_tick present");
+            .find(|entry| entry["symbol"] == "buckminster_globals_tick")
+            .expect("buckminster_globals_tick present");
         let tick_raw: Vec<(String, String)> = tick["raw_params"]
             .as_array()
             .expect("raw_params is an array")
@@ -182,8 +182,8 @@ mod tests {
         let exports = value["exports"].as_array().expect("exports is an array");
         let probe = exports
             .iter()
-            .find(|entry| entry["symbol"] == "buck_test_host_probe")
-            .expect("buck_test_host_probe present");
+            .find(|entry| entry["symbol"] == "buckminster_test_host_probe")
+            .expect("buckminster_test_host_probe present");
         // The crate_name is what routes this export to the host-desktop assembly in ffigen's crate mapping; a wrong or missing name would silently merge it into core's bindings.
         assert_eq!(probe["crate_name"], "buckminster-host-desktop");
     }

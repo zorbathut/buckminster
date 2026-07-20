@@ -1,6 +1,6 @@
-use buckminster_ffi_macros::buck_enum;
+use buckminster_ffi_macros::buckminster_enum;
 
-#[buck_enum]
+#[buckminster_enum]
 enum Probe {
     A = 0,
 }
