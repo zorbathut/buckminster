@@ -10,7 +10,16 @@
         <PublishTrimmed>false</PublishTrimmed>
         <!-- buckminster.a, not cargo's libbuckminster_core.a: DllImport("buckminster") only resolves to statically-linked code when the module name matches a linked file's name, and the lib prefix is not stripped in that match; an unmatched name silently becomes an external wasm import that fails at runtime. build-rust-wasm copies the archive to this name (which also erases the root-crate difference between the wasm archive, built from core, and the desktop cdylib, built from host-desktop). -->
         <BuckminsterWasmStaticLib>$(MSBuildThisFileDirectory)target/wasm32-unknown-emscripten/debug/buckminster.a</BuckminsterWasmStaticLib>
+        <!-- Unsafe for both hosts' linked test sources (fn-pointer code), plus host-web's [JSExport] source generator, which emits unsafe code (SYSLIB1075 makes the permission mandatory, not stylistic). -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
+    <ItemGroup>
+        <!-- The M3 test matrix: the same test sources dotnet test runs natively, compiled INTO each wasm host (linked sources, not a ProjectReference to the MTP exe, which would drag the test-platform assemblies into a wasm AppBundle they can't run in). InternalsVisibleTo already covers the host assemblies. The General and Usergame.Demo references exist for these linked sources, not the hosts' own code. Paths are anchored to this file (matching BuckminsterWasmStaticLib above); also load-bearing for the glob, since wildcards in imported files expand relative to the declaring file's directory, not the project's. -->
+        <Compile Include="$(MSBuildThisFileDirectory)tests/cs/**/*.cs" Exclude="$(MSBuildThisFileDirectory)tests/cs/obj/**;$(MSBuildThisFileDirectory)tests/cs/bin/**" Link="Tests/%(Filename)%(Extension)" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)general/cs/Buckminster.General.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)usergame-demo/cs/Buckminster.Usergame.Demo.csproj" />
+        <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
+    </ItemGroup>
     <ItemGroup>
         <!-- NativeFileReference does not propagate through ProjectReference (dotnet/runtime #114724), so every wasm host must carry its own; this shared import beats copy-paste. -->
         <NativeFileReference Include="$(BuckminsterWasmStaticLib)" />
@@ -20,5 +29,9 @@
     <!-- Same loud-failure pattern as BuckminsterCheckNativeLibrary in Buckminster.Core.csproj, for the wasm staticlib. -->
     <Target Name="BuckminsterCheckWasmStaticLib" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
         <Error Condition="!Exists('$(BuckminsterWasmStaticLib)')" Text="Wasm native library not found at $(BuckminsterWasmStaticLib) -- run './tool.bat build' (or 'cargo rustc -p buckminster-core --target wasm32-unknown-emscripten --crate-type staticlib' with cwd src/) before building the wasm hosts." />
+    </Target>
+    <!-- The tests project guards this file for the native cell (BuckminsterCheckGeneratedTests); this is the same guard for the wasm cells, where the glob above would otherwise just compile without the generated layout fixtures and silently shrink the suite. -->
+    <Target Name="BuckminsterCheckGeneratedTestsWasm" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+        <Error Condition="!Exists('$(MSBuildThisFileDirectory)tests/cs/Generated/LayoutTests.g.cs')" Text="Generated test sources not found under tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm hosts." />
     </Target>
 </Project>

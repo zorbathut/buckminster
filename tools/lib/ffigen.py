@@ -940,7 +940,7 @@ def generate(dump_path: str, repo_root: str) -> int:
                     raise GenError(f"wrapper name collision in {crate}: '{methods[method]}' and '{export.name}' both PascalCase to {method}")
                 methods[method] = export.name
 
-        # Every mapped crate gets its raw + wrapper files even if it currently has zero exports, so the per-project BuckminsterCheckGenerated guards have a stable file to check. Mirror and trait definitions are core-fenced (_require_core), so those files emit only into core's dir.
+        # Every mapped crate gets its raw + wrapper files even if it currently has zero exports, so the shared BuckminsterCheckGeneratedFfi guard (src/Directory.Build.targets) has a stable file to check in every Rust-half module. Mirror and trait definitions are core-fenced (_require_core), so those files emit only into core's dir.
         for crate, info in _CRATES.items():
             crate_exports = [export for export in exports if export.crate == crate]
             code_files: dict[str, str] = {}

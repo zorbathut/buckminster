@@ -9,7 +9,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="NUnit" Version="4.6.1" />
+        <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
         <PackageReference Include="NUnit3TestAdapter" Version="6.2.0" />
     </ItemGroup>
 
@@ -19,8 +19,8 @@
         <ProjectReference Include="../../usergame-demo/cs/Buckminster.Usergame.Demo.csproj" />
     </ItemGroup>
 
-    <!-- Generated/ holds build artifacts (gitignored, emitted by the build-codegen step; the per-struct layout tests live there); fail loud and instructive when the tool hasn't run, same precedent as Core's native-library and generated-bindings checks. -->
-    <Target Name="BuckminsterCheckGenerated" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <!-- Generated/ holds build artifacts (gitignored, emitted by the build-codegen step; the per-struct layout tests live there); fail loud and instructive when the tool hasn't run, same precedent as Core's native-library check and the shared BuckminsterCheckGeneratedFfi (src/Directory.Build.targets, whose comment also explains this target's distinct name). -->
+    <Target Name="BuckminsterCheckGeneratedTests" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
         <Error Condition="!Exists('Generated/LayoutTests.g.cs')" Text="Generated test sources not found under Generated; run './tool.bat build' (the codegen step emits them) before building the .NET solution." />
     </Target>
 

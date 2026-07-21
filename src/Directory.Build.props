@@ -4,5 +4,14 @@
         <Nullable>enable</Nullable>
         <ImplicitUsings>disable</ImplicitUsings>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <!-- One pinned NUnit for every project that compiles the test sources (the native tests project and, via WasmHost.props, both wasm hosts): the M3 matrix's premise is the same suite everywhere, and a version skew between cells would quietly undermine it. -->
+        <BuckminsterNUnitVersion>4.6.1</BuckminsterNUnitVersion>
+    </PropertyGroup>
+
+    <!-- Rust-half autodetect: a module with a sibling Cargo.toml (src/<module>/Cargo.toml, next to this project's cs/ dir) is a crate+bindings pair, which makes its cs half FFI-bearing by construction. Keyed to checked-in structure so a clean checkout detects identically to a built tree; the workspace manifest at src/Cargo.toml is two levels up, out of the probe's reach. The convention's other half is ffigen's _CRATES table (tools/lib/ffigen.py), which decides where bindings emit; a new Rust-half module joins both, or overrides these properties in its csproj if its cs half genuinely has no FFI. -->
+    <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)/../Cargo.toml')">
+        <BuckminsterHasRustHalf>true</BuckminsterHasRustHalf>
+        <!-- FFI needs unsafe on both ends: delegate* unmanaged function pointers in the bindings, and the LibraryImport source generator refuses to run without unsafe permission (SYSLIB1062), pointer-bearing signatures or not. -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
 </Project>
