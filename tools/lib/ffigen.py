@@ -958,7 +958,7 @@ def generate(dump_path: str, repo_root: str) -> int:
 
         test_files: dict[str, str] = {}
         _add_file(test_files, "LayoutTests.g.cs", _emit_layout_tests(structs))
-        _write_owned_dir(os.path.join(repo_root, "src", "tests", "cs", "Generated"), test_files)
+        _write_owned_dir(os.path.join(repo_root, "src", "core", "tests", "cs", "Generated"), test_files)
         return 0
     except GenError as error:
         print(f"Error: ffigen: {error}")

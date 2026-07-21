@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Core's test project. OutputType/EnableNUnitRunner/unsafe/NUnit packages/the sibling Core reference all come from the test-project autodetect in src/Directory.Build.props (keyed to this dir ending in tests/cs). -->
+
+    <ItemGroup>
+        <ProjectReference Include="../../../test-support/cs/Buckminster.Tests.Support.csproj" />
+    </ItemGroup>
+
+    <!-- Generated/ holds build artifacts (gitignored, emitted by the build-codegen step; the per-struct layout tests live there); fail loud and instructive when the tool hasn't run, same precedent as Core's native-library check and the shared BuckminsterCheckGeneratedFfi (src/Directory.Build.targets, whose comment also explains this target's distinct name). -->
+    <Target Name="BuckminsterCheckGeneratedTests" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+        <Error Condition="!Exists('Generated/LayoutTests.g.cs')" Text="Generated test sources not found under Generated; run './tool.bat build' (the codegen step emits them) before building the .NET solution." />
+    </Target>
+
+</Project>

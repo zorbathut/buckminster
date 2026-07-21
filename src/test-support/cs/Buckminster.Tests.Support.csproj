@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Shared test infrastructure, deliberately NOT at a path ending in tests/cs (that would trip the test-project autodetect in src/Directory.Build.props): EngineScope (Core public API only, so no InternalsVisibleTo needed) and RunnerWasm (the in-host wasm runner; needs the NUnit engine). Referenced by the per-module test projects and, via WasmHost.props, both wasm hosts; that also means RunnerWasm compiles once here instead of once per host. -->
+
+    <ItemGroup>
+        <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
+        <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+    </ItemGroup>
+
+</Project>

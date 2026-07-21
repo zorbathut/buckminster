@@ -8,7 +8,9 @@
 
     <ItemGroup>
         <!-- Raw FFI stays internal, never public API; tests reach it through these. The wasm host entries exist because the test sources are glob-compiled INTO those host assemblies, so internals-touching fixtures run under the hosts' identities. -->
-        <InternalsVisibleTo Include="Buckminster.Tests" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Core" />
+        <!-- The demo usergame's tests drive frames through the internal MainLoop.IterateWithElapsed seam. -->
+        <InternalsVisibleTo Include="Buckminster.Tests.UsergameDemo" />
         <InternalsVisibleTo Include="Buckminster.Host.Web" />
         <InternalsVisibleTo Include="Buckminster.Host.WasmNode" />
         <!-- The host-desktop assembly's generated FFI plumbing calls core's internal FfiCall/FfiCode (multi-crate binding generation). -->

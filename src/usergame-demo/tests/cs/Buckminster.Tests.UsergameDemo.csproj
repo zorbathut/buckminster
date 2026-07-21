@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The demo usergame's test project. OutputType/EnableNUnitRunner/unsafe/NUnit packages/the sibling Usergame.Demo reference all come from the test-project autodetect in src/Directory.Build.props (keyed to this dir ending in tests/cs). -->
+
+    <ItemGroup>
+        <ProjectReference Include="../../../test-support/cs/Buckminster.Tests.Support.csproj" />
+    </ItemGroup>
+
+</Project>

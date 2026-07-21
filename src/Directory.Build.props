@@ -4,9 +4,26 @@
         <Nullable>enable</Nullable>
         <ImplicitUsings>disable</ImplicitUsings>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-        <!-- One pinned NUnit for every project that compiles the test sources (the native tests project and, via WasmHost.props, both wasm hosts): the M3 matrix's premise is the same suite everywhere, and a version skew between cells would quietly undermine it. -->
+        <!-- One pinned NUnit for every project that compiles or runs the test sources (the per-module test projects, Buckminster.Tests.Support, and via WasmHost.props both wasm hosts): the M3 matrix's premise is the same suite everywhere, and a version skew between cells would quietly undermine it. -->
         <BuckminsterNUnitVersion>4.6.1</BuckminsterNUnitVersion>
     </PropertyGroup>
+    <!-- Test-project autodetect: a project dir ending in tests/cs (src/<module>/tests/cs, the per-module C# test convention mirroring cargo's tests/ dirs) is an NUnit test runner. Precondition: a sibling module project exists at <module>/cs for the reference glob below. The wasm side of the convention is WasmHost.props' test-source glob, which matches exactly one module level; a test project nested deeper than src/<module>/ would autodetect natively but silently miss the wasm cells, so don't do that. The Replace handles Windows path separators. -->
+    <PropertyGroup Condition="$(MSBuildProjectDirectory.Replace('\', '/').EndsWith('/tests/cs'))">
+        <BuckminsterTestProject>true</BuckminsterTestProject>
+        <OutputType>Exe</OutputType>
+        <!-- All test code shares namespace Buckminster.Tests regardless of which test assembly it lands in. Also load-bearing: RootNamespace otherwise defaults to the assembly name, and the MTP-generated entry point in a namespace like Buckminster.Tests.UsergameDemo would shadow the UsergameDemo class from inside namespace Buckminster.Tests. -->
+        <RootNamespace>Buckminster.Tests</RootNamespace>
+        <!-- Run via the NUnit Microsoft.Testing.Platform runner, not legacy VSTest. The MTP opt-in must live in global.json's "test" key: the .NET 10 SDK removed the per-project VSTest bridge (TestingPlatformDotnetTestSupport errors at build), so there is no project-owned alternative. -->
+        <EnableNUnitRunner>true</EnableNUnitRunner>
+        <!-- Test code is not a product boundary, and the FFI-adjacent tests (PlatformInteropTests' stackalloc, the generated layout tests' fixed blocks) need unsafe; granted uniformly rather than per test project. -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(BuckminsterTestProject)' == 'true'">
+        <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
+        <PackageReference Include="NUnit3TestAdapter" Version="6.2.0" />
+        <!-- The sibling module's own project: by construction the thing a module's tests test. Anything else (Buckminster.Tests.Support, cross-module references) is declared per test project, where a missing reference fails loud with missing types. -->
+        <ProjectReference Include="$(MSBuildProjectDirectory)/../../cs/*.csproj" />
+    </ItemGroup>
 
     <!-- Rust-half autodetect: a module with a sibling Cargo.toml (src/<module>/Cargo.toml, next to this project's cs/ dir) is a crate+bindings pair, which makes its cs half FFI-bearing by construction. Keyed to checked-in structure so a clean checkout detects identically to a built tree; the workspace manifest at src/Cargo.toml is two levels up, out of the probe's reach. The convention's other half is ffigen's _CRATES table (tools/lib/ffigen.py), which decides where bindings emit; a new Rust-half module joins both, or overrides these properties in its csproj if its cs half genuinely has no FFI. -->
     <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)/../Cargo.toml')">

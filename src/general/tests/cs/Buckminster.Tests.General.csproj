@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- General's test project. OutputType/EnableNUnitRunner/unsafe/NUnit packages/the sibling General reference all come from the test-project autodetect in src/Directory.Build.props (keyed to this dir ending in tests/cs). Also hosts NUnitFeatureTests, the framework sanity checks; they exercise no module at all, and General is simply the closest thing to a misc home. -->
+
+</Project>
