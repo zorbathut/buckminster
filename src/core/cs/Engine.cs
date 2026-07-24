@@ -5,7 +5,7 @@ using Buckminster.Ffi;
 
 namespace Buckminster;
 
-// The static true-globals facade (M5.75: process-global concerns live here because they ARE process-global -- one log pipeline, one module list, one exit flag; the multi-instantiable render-residency unit is Demesne, arriving with the ABI split). Lifecycle: Initialize(config, sink, modules) -> pump until IsReady -> the host drives MainLoop -> Shutdown. Module init runs inside PumpEvents because init is async-shaped from the foundation up -- M4 completes it in one pump, but hosts must not assume that. Initialize/Shutdown are cyclable within a process: INITIALIZE is what returns every static (including the Lifecycle invocation list) to virgin, so post-Shutdown reads stay valid until the next cycle begins. All state is host-thread single-threaded; per-instance concurrency returns with Demesne.
+// The static true-globals facade: process-global concerns live here because they ARE process-global -- one log pipeline, one module list, one exit flag; the multi-instantiable render-residency unit is Demesne. Lifecycle: Initialize(config, sink, modules) -> pump until IsReady -> the host drives MainLoop -> Shutdown. Module init runs inside PumpEvents because init is async-shaped from the foundation up -- today it completes in one pump, but hosts must not assume that. Initialize/Shutdown are cyclable within a process: INITIALIZE is what returns every static (including the Lifecycle invocation list) to virgin, so post-Shutdown reads stay valid until the next cycle begins. All state is host-thread single-threaded; per-instance concurrency is a Demesne concern.
 public static class Engine
 {
     private static bool initialized;
@@ -17,7 +17,7 @@ public static class Engine
 
     public static bool IsReady { get; private set; }
 
-    // The deferred exit flag (GLFW WindowShouldClose lineage): QueueExit's caller is typically a module mid-Tick, sitting under the engine's own iteration, where synchronous teardown is impossible -- so the frame finishes and the host loop condition is what honors the flag. The engine itself never acts on it (ticking past it is legal and fully functional; MainLoop's mid-burst check is pacing policy, not engine policy). Read stays valid post-Shutdown like IsReady/TickCount.
+    // The deferred exit flag: QueueExit's caller is typically a module mid-Tick, sitting under the engine's own iteration, where synchronous teardown is impossible -- so the frame finishes and the host loop condition is what honors the flag. The engine itself never acts on it (ticking past it is legal and fully functional; MainLoop's mid-burst check is pacing policy, not engine policy). Read stays valid post-Shutdown like IsReady/TickCount.
     public static bool ExitQueued { get; private set; }
 
     // Completed ticks, assigned from the native counter's return after the modules and the native tick have all run -- a thrown module Tick advances neither side, and the two cannot desync.
@@ -73,7 +73,7 @@ public static class Engine
     {
         if (!initialized)
         {
-            // Idempotent like the old Dispose: teardown paths (finally blocks, scope helpers) may run it twice.
+            // Idempotent: teardown paths (finally blocks, scope helpers) may run it twice.
             return;
         }
         initialized = false;
@@ -170,7 +170,7 @@ public static class Engine
     public static void Render()
     {
         ThrowIfNotInitialized();
-        // No render layer until M6; the seam is the point (PLAN.md: Tick and Render are separate calls even though desktop always pairs them). Its per-demesne/per-window scoping is an M6 design input.
+        // No render layer yet; the seam is the point (PLAN.md: Tick and Render are separate calls even though desktop always pairs them). Its per-demesne/per-window scoping is a render-layer design input.
     }
 
     // Init in stable topological order: repeatedly take the first listed module whose dependencies are all initialized, so ordering is fully determined by declarations + boot-list order (deterministic, per the Determinism rules). Every completed Initialize is recorded into initOrder for Shutdown's reverse walk -- including ones that ran before a later module's init failure.

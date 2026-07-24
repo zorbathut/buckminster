@@ -4,7 +4,7 @@ using Buckminster.Ffi;
 
 namespace Buckminster;
 
-// The window abstraction module (PLAN.md M5, the owner's layering: a module that RELIES ON platform-specific modules). With a platform module wired, windows are native-backed and this module orchestrates the platform pump each engine PumpEvents; without one, windows are virtual and events arrive only by injection -- headless composition for free, and the same injection entry the future recorded-input trace replays through. Multiple windows are supported structurally; nothing defaults to creating one.
+// The window abstraction module (PLAN.md layering: a module that RELIES ON platform-specific modules). With a platform module wired, windows are native-backed and this module orchestrates the platform pump each engine PumpEvents; without one, windows are virtual and events arrive only by injection -- headless composition for free, and the same injection entry the future recorded-input trace replays through. Multiple windows are supported structurally; nothing defaults to creating one.
 public sealed class ModuleWindow : IModule
 {
     private readonly IPlatformWindowing? platform;
@@ -47,7 +47,7 @@ public sealed class ModuleWindow : IModule
         {
             return;
         }
-        // The window module orchestrates updates (owner's design): one platform pump, then drain the buffered events into per-window dispatch.
+        // One platform pump, then drain the buffered events into per-window dispatch.
         platform.Pump();
         Span<PlatformEventRaw> buffer = stackalloc PlatformEventRaw[32];
         while (true)

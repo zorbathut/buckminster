@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The static Engine globals lifecycle (M5.75): Initialize(config, sink, modules) / Shutdown, cyclable within one process -- Initialize returns every piece of static state to virgin, which is what lets each test own a full cycle. Shutdown runs module Shutdown in reverse recorded init order, then tears down native state; post-Shutdown reads stay valid until the next Initialize.
+// The static Engine globals lifecycle: Initialize(config, sink, modules) / Shutdown, cyclable within one process -- Initialize returns every piece of static state to virgin, which is what lets each test own a full cycle. Shutdown runs module Shutdown in reverse recorded init order, then tears down native state; post-Shutdown reads stay valid until the next Initialize.
 [TestFixture]
 public class EngineGlobalsTests
 {

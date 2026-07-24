@@ -10,9 +10,9 @@ using NUnit.Framework.Internal;
 
 namespace Buckminster.Tests;
 
-// The in-host test runner for the wasm targets: the real NUnit engine (NUnitTestAssemblyRunner, shipped inside nunit.framework itself) run in-process, so the wasm cells get the same test semantics as `dotnet test` -- [SetUp], [TestCase], [Values], Assert.Multiple, the works. Two package settings make the engine single-thread-safe: RunOnMainThread (work items execute synchronously on the calling thread) and SynchronousEvents (listener events delivered inline instead of via the EventPump thread, whose Thread.Start throws PlatformNotSupportedException on wasm). Approach proven in-browser by planefarer6's WebRun.cs.
+// The in-host test runner for the wasm targets: the real NUnit engine (NUnitTestAssemblyRunner, shipped inside nunit.framework itself) run in-process, so the wasm cells get the same test semantics as `dotnet test` -- [SetUp], [TestCase], [Values], Assert.Multiple, the works. Two package settings make the engine single-thread-safe: RunOnMainThread (work items execute synchronously on the calling thread) and SynchronousEvents (listener events delivered inline instead of via the EventPump thread, whose Thread.Start throws PlatformNotSupportedException on wasm).
 //
-// Known hazards, all loud: a genuinely-async test (one that actually yields to the JS event loop) deadlocks under RunOnMainThread and is killed by the harness timeouts (tools/test-all.py for the node cell, the CDP driver for the browser cell); [RequiresThread]/apartment tests throw PlatformNotSupportedException. And a ceiling: the browser main thread is blocked for the whole synchronous run, and the CDP driver's per-command timeout is 30s (wasmbrowser.py _ChromePipe.command) -- a suite exceeding ~30s of wasm execution starts failing the web cell. Escalation path when the suite grows: per-fixture JSExport calls chained via setTimeout (planefarer's chunking, adapted).
+// Known hazards, all loud: a genuinely-async test (one that actually yields to the JS event loop) deadlocks under RunOnMainThread and is killed by the harness timeouts (tools/test-all.py for the node cell, the CDP driver for the browser cell); [RequiresThread]/apartment tests throw PlatformNotSupportedException. And a ceiling: the browser main thread is blocked for the whole synchronous run, and the CDP driver's per-command timeout is 30s (wasmbrowser.py _ChromePipe.command) -- a suite exceeding ~30s of wasm execution starts failing the web cell. Escalation path when the suite grows: per-fixture JSExport calls chained via setTimeout.
 public static class RunnerWasm
 {
     // Trimming a fixture away would silently shrink the suite, so callers must root the test assembly (WasmHost.props sets TrimmerRootAssembly) and acknowledge with a suppression.
@@ -25,7 +25,7 @@ public static class RunnerWasm
             { NUnit.FrameworkPackageSettings.RunOnMainThread, true },
             { NUnit.FrameworkPackageSettings.SynchronousEvents, true },
         };
-        // Loading the Assembly directly is fine despite assembly.Location being empty on wasm (bundled assemblies aren't files): NUnit 4.6 falls back to the assembly name, so planefarer's load-by-name-string workaround for its 4.2-era failure is obsolete.
+        // Loading the Assembly directly is fine despite assembly.Location being empty on wasm (bundled assemblies aren't files): NUnit 4.6 falls back to the assembly name.
         ITest loaded = runner.Load(assembly, settings);
         if (loaded.RunState != RunState.Runnable)
         {

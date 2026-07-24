@@ -17,7 +17,7 @@ ffi-dump = ["dep:inventory", "dep:serde"]
 [dependencies]
 # The FFI binding macros (#[buckminster_export]/#[buckminster_struct]/#[buckminster_enum]); a separate crate only because proc-macro crates cannot carry runtime code -- the rails they call live right here in ffi.rs.
 buckminster-ffi-macros = { path = "../ffi-macros" }
-# The logging facade (PLAN.md M4 item 4): records buffer behind it in logging.rs and drain to the C# sink.
+# The logging facade: records buffer behind it in logging.rs and drain to the C# sink.
 log = "0.4"
 # Dump-only (see the ffi-dump feature): inventory carries the macros' metadata registrations, serde serializes them.
 inventory = { version = "0.3", optional = true }

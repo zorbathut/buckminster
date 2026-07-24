@@ -31,7 +31,7 @@ public static class Log
         Emit(LogLevel.Trace, message);
     }
 
-    // The "just log this exception" call (planefarer Dbg.Ex lineage): Error level, full ToString -- type, message, stack trace, inner exceptions.
+    // The "just log this exception" call: Error level, full ToString -- type, message, stack trace, inner exceptions.
     public static void Ex(Exception exception)
     {
         Emit(LogLevel.Error, exception.ToString());

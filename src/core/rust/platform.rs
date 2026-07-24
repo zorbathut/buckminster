@@ -1,4 +1,4 @@
-//! The platform EVENT VOCABULARY -- the wire shapes any host's platform layer produces and C# consumes. The desktop implementation (winit wrapped in pump mode, the process-singleton thread-bound event loop, the buckminster_platform_*/buckminster_window_* exports) lives in the buckminster-host-desktop crate since the M5.75 hoist: platform code is host territory, and hoisting it is what lets the wasm builds carry no windowing symbols at all (no stubs -- the wasm executor simply never links the desktop platform crate).
+//! The platform EVENT VOCABULARY -- the wire shapes any host's platform layer produces and C# consumes. The desktop implementation (winit wrapped in pump mode, the process-singleton thread-bound event loop, the buckminster_platform_*/buckminster_window_* exports) lives in the buckminster-host-desktop crate: platform code is host territory, which is what lets the wasm builds carry no windowing symbols at all (no stubs -- the wasm executor simply never links the desktop platform crate).
 
 use crate::ffi::buckminster_struct;
 

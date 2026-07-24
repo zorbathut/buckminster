@@ -1,4 +1,4 @@
-"""Tool-environment bootstrap: verifies and self-heals the tools venv, then dispatches to a command script. Runs under the system python; everything past this file runs inside the poetry-managed venv. Adapted from planefarer's tools/bootstrap.py, same owner."""
+"""Tool-environment bootstrap: verifies and self-heals the tools venv, then dispatches to a command script. Runs under the system python; everything past this file runs inside the poetry-managed venv."""
 
 import os
 import sys
@@ -74,7 +74,7 @@ def execute(token: str | None, args: list[str]) -> None:
         util.run([venv_python, "-I", "-m", "pip", "install", "--quiet", "poetry"])
 
     # Poetry runs under -I (isolated mode): without isolation python puts the cwd on sys.path, where our modules can shadow packages poetry imports (the command scripts shadow PyPA `build` and stdlib `test`). The dispatched script below deliberately keeps the normal path -- it needs `from lib import ...` to resolve.
-    # tools/lib/poetry.toml sets virtualenvs.in-project, so this installs into the same tools/lib/.venv poetry itself lives in (which is also where pyright looks for imports, per [tool.pyright] in tools/lib/pyproject.toml). If Windows ever hits python-poetry issue #10219 here, planefarer's workaround was `poetry config virtualenvs.use-poetry-python true --local`.
+    # tools/lib/poetry.toml sets virtualenvs.in-project, so this installs into the same tools/lib/.venv poetry itself lives in (which is also where pyright looks for imports, per [tool.pyright] in tools/lib/pyproject.toml). If Windows ever hits python-poetry issue #10219 here, the known workaround is `poetry config virtualenvs.use-poetry-python true --local`.
     util.run([venv_python, "-I", "-m", "poetry", "install", "--no-root", "--quiet"], cwd=os.path.join("tools", "lib"))
 
     # cwd is tools/lib (where poetry's pyproject lives); the command script is one level up. python puts the *script's* directory (tools/) on sys.path, which is what makes the commands' `from lib import ...` work. -u: unbuffered, so child output interleaves correctly under CI log capture.

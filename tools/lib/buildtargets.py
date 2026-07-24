@@ -68,7 +68,7 @@ def _check_and_heal_m2n() -> int:
     return 1
 
 
-# FFI codegen (M5.5): dump the macro-registered metadata (the dump bin lives outside default-members and enables the ffi-dump feature in its own resolution universe), then emit the generated C#. Output is a build artifact in gitignored Generated/ dirs, regenerated every build; ffigen owns those dirs outright.
+# FFI codegen: dump the macro-registered metadata (the dump bin lives outside default-members and enables the ffi-dump feature in its own resolution universe), then emit the generated C#. Output is a build artifact in gitignored Generated/ dirs, regenerated every build; ffigen owns those dirs outright.
 def _build_codegen() -> int:
     src = os.path.join(util.repo_root(), "src")
     dump_path = os.path.join(src, "target", "ffi-dump.json")

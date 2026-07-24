@@ -2,7 +2,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// Pins the NUnit engine features the wasm in-host runner must support beyond bare [TestFixture]/[Test] -- the exact capability gained by replacing RunnerMini with the real NUnit engine. Runs on all six matrix cells; if a wasm runner regression ever drops one of these features, this fixture is the loud proof.
+// Pins the NUnit engine features the wasm in-host runner must support beyond bare [TestFixture]/[Test]. Runs on all six matrix cells; if a wasm runner regression ever drops one of these features, this fixture is the loud proof.
 [TestFixture]
 public class NUnitFeatureTests
 {

@@ -2,7 +2,7 @@ using System;
 
 namespace Buckminster.Usergame.Demo;
 
-// The windowed demo: creates "a window" (the four-part discussions' phrase -- one explicit window, also the future WebGPU render target), logs every event kind it receives (the M5 observability proof: events provably reach C#), and ends the run on Escape or the close button. The ending models the full cooperative-close round trip: destroy the window explicitly, THEN queue exit -- windows not destroyed before process exit are torn down by the OS silently (ARCHITECTURE's shutdown contract), and the demo demonstrates the right behavior instead.
+// The windowed demo: creates one explicit window (also the future WebGPU render target), logs every event kind it receives (events provably reach C#), and ends the run on Escape or the close button. The ending models the full cooperative-close round trip: destroy the window explicitly, THEN queue exit -- windows not destroyed before process exit are torn down by the OS silently (ARCHITECTURE's shutdown contract), and the demo demonstrates the right behavior instead.
 public sealed class ModuleDemoWindowed : IModule
 {
     private readonly ModuleWindow moduleWindow;

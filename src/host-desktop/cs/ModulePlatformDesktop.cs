@@ -5,7 +5,7 @@ using PlatformEventRaw = Buckminster.Ffi.PlatformEventRaw;
 
 namespace Buckminster.Host.Desktop;
 
-// The desktop platform module: the thin managed face of this assembly's Rust winit layer (src/host-desktop/rust/platform.rs; hoisted out of core at M5.75 -- platform code is host territory). Implements core's IPlatformWindowing seam for ModuleWindow. Inherits the Rust layer's contracts: process singleton, thread-bound to the first-calling thread, loud error in headless environments.
+// The desktop platform module: the thin managed face of this assembly's Rust winit layer (src/host-desktop/rust/platform.rs; platform code is host territory, not core's). Implements core's IPlatformWindowing seam for ModuleWindow. Inherits the Rust layer's contracts: process singleton, thread-bound to the first-calling thread, loud error in headless environments.
 public sealed class ModulePlatformDesktop : IModule, IPlatformWindowing
 {
     public Type[] Dependencies

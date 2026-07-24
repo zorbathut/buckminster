@@ -1,4 +1,4 @@
-//! The desktop platform layer (PLAN.md M5; hoisted here from core at M5.75 -- platform code is host territory, and the wasm builds now carry no windowing symbols at all): winit wrapped in pump mode behind flat buckminster_platform_*/buckminster_window_* exports. Events buffer as plain #[repr(C)] records (core's PlatformEventRaw vocabulary) and C# PULLS them via bulk poll -- no Rust->C# callback ever fires from in here, which is what keeps callback rule 4 trivially honest against winit's own dispatch reentrancy.
+//! The desktop platform layer (platform code is host territory, which keeps the wasm builds free of windowing symbols): winit wrapped in pump mode behind flat buckminster_platform_*/buckminster_window_* exports. Events buffer as plain #[repr(C)] records (core's PlatformEventRaw vocabulary) and C# PULLS them via bulk poll -- no Rust->C# callback ever fires from in here, which is what keeps callback rule 4 trivially honest against winit's own dispatch reentrancy.
 //!
 //! The platform layer is a PROCESS SINGLETON (one winit event loop, one event buffer) and is THREAD-BOUND: the first platform call claims the calling thread, every later platform call must come from it (winit's EventLoop is !Send; the loop is built with with_any_thread so "owner" is simply whoever called first). This is stricter than the engine's general threading model; ARCHITECTURE.md's threading section carries the contract.
 //!
@@ -68,7 +68,7 @@ struct CommandCreate {
 // softbuffer 0RGB: dark slate -- obviously a window, obviously not rendering yet.
 const CLEAR_COLOR: u32 = 0x0020_2430;
 
-// A live window plus its interim clear presenter. Field order is drop order: surface before context before window. The presenter exists because Wayland MAPS a window only once a buffer is committed -- without a present, the window is a taskbar entry with no surface on screen (found live at M5); M6's WebGPU surface replaces the fill, the in-callback redraw handling is the permanent shape.
+// A live window plus its interim clear presenter. Field order is drop order: surface before context before window. The presenter exists because Wayland MAPS a window only once a buffer is committed -- without a present, the window is a taskbar entry with no surface on screen. The future WebGPU surface replaces the fill; the in-callback redraw handling is the permanent shape.
 struct WindowEntry {
     surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
     _context: softbuffer::Context<Rc<Window>>,
@@ -132,7 +132,7 @@ impl App {
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, _event_loop: &ActiveEventLoop) {
-        // Desktop fires this once at startup and window creation happens via the command queue in about_to_wait; Android-style surface lifecycles are a future-platform concern. NOTE the M6 cliff: winit requires RedrawRequested/Suspended/Resumed to be handled synchronously inside the callback, NOT buffered like our event set -- the render surface work must come back here.
+        // Desktop fires this once at startup and window creation happens via the command queue in about_to_wait; Android-style surface lifecycles are a future-platform concern. NOTE the render-work cliff: winit requires RedrawRequested/Suspended/Resumed to be handled synchronously inside the callback, NOT buffered like our event set -- the render surface work must come back here.
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
@@ -191,7 +191,7 @@ impl ApplicationHandler for App {
         };
         match event {
             WindowEvent::RedrawRequested => {
-                // Serviced synchronously in-callback per winit's pump contract (the noted M6 cliff, arrived early via the clear presenter).
+                // Serviced synchronously in-callback per winit's pump contract (the cliff noted in resumed, arrived early via the clear presenter).
                 if let Some(entry) = self.windows.get_mut(rid) {
                     entry.present_clear();
                 }
@@ -203,7 +203,7 @@ impl ApplicationHandler for App {
                 self.push(rid, EVENT_KIND_RESIZED, size.width, size.height, 0);
             }
             WindowEvent::CloseRequested => {
-                // Advisory only (Godot's cooperative close): C# decides whether to destroy; the platform layer never tears down a window on its own.
+                // Advisory only: C# decides whether to destroy; the platform layer never tears down a window on its own.
                 self.push(rid, EVENT_KIND_CLOSE_REQUESTED, 0, 0, 0);
             }
             WindowEvent::Focused(focused) => {

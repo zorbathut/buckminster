@@ -1,4 +1,4 @@
-//! Demesne lifecycle across the FFI: the multi-instantiable unit of render residency (device/resources/window attachments arrive at M6; the struct is deliberately near-empty until then -- this chunk's job is the registry, the handles, and the per-instance poison containment, all inherited from the retired per-instance engine). Simulation is further up the stack and is not a demesne concern. The handle crossing the FFI is a real RID from the registry's allocator, so stale and reused-slot handles fail loudly.
+//! Demesne lifecycle across the FFI: the multi-instantiable unit of render residency (device/resources/window attachments arrive with the render layer; the struct is deliberately near-empty until then -- what exists is the registry, the handles, and the per-instance poison containment). Simulation is further up the stack and is not a demesne concern. The handle crossing the FFI is a real RID from the registry's allocator, so stale and reused-slot handles fail loudly.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
@@ -27,7 +27,7 @@ fn invalid_handle_error(handle: Rid, why: RidError) -> FfiError {
 
 // Every demesne-scoped export goes through here. The inner catch_unwind runs INSIDE the lock scope: a panic in the body never unwinds through the MutexGuard (which would poison the std mutex and brick every later DEMESNES.lock() in the process, destroy included); instead it marks this one demesne poisoned and reports Panic through the normal rails.
 //
-// The body runs while the DEMESNES lock is held: it must not invoke callbacks into C# (callback rule 4) and must not re-enter ANY buckminster_* export -- not just demesne-scoped ones, because every export's exit-drain is a potential log-sink invocation, and invoking the sink under this lock is the rule-4 deadlock (and the mutex is not reentrant besides). This is the load-bearing constraint for M6 render work: work that calls out happens before the lock or after release.
+// The body runs while the DEMESNES lock is held: it must not invoke callbacks into C# (callback rule 4) and must not re-enter ANY buckminster_* export -- not just demesne-scoped ones, because every export's exit-drain is a potential log-sink invocation, and invoking the sink under this lock is the rule-4 deadlock (and the mutex is not reentrant besides). This is the load-bearing constraint for future render work: work that calls out happens before the lock or after release.
 //
 // The lock() expect can only fire if a panic escaped this containment. It then unwinds into guard's outer catch_unwind, so every subsequent demesne call returns Panic with this message (plus per-call stderr backtraces) -- degraded but loud, and it can't deadlock or alias state.
 fn with_demesne<R>(

@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The raw FFI globals lifecycle (M5.75 ABI split): init/tick/shutdown cycles and the GLOBAL poison-on-panic latch, whose recovery path is re-initialization -- the Rust half of the C# wedge-then-Shutdown-then-Initialize flow. Raw calls, no EngineScope: these tests own the Rust globals directly (the suite is sequential, and the C# facade's static state is untouched).
+// The raw FFI globals lifecycle: init/tick/shutdown cycles and the GLOBAL poison-on-panic latch, whose recovery path is re-initialization -- the Rust half of the C# wedge-then-Shutdown-then-Initialize flow. Raw calls, no EngineScope: these tests own the Rust globals directly (the suite is sequential, and the C# facade's static state is untouched).
 [TestFixture]
 public class GlobalsLifecycleTests
 {

@@ -3,7 +3,7 @@ using Buckminster.Ffi;
 
 namespace Buckminster;
 
-// The core-owned seam between ModuleWindow and a host's platform module (M5.75 hoist: the desktop implementation lives in the host-desktop assembly, so core can't name it). Exactly the operations ModuleWindow consumes, nothing speculative. Internal + InternalsVisibleTo by decision: platform providers are host assemblies, which are IVT'd; a future non-IVT'd provider is a named fence, not an accident.
+// The core-owned seam between ModuleWindow and a host's platform module (the desktop implementation lives in the host-desktop assembly, so core can't name it). Exactly the operations ModuleWindow consumes, nothing speculative. Internal + InternalsVisibleTo by decision: platform providers are host assemblies, which are IVT'd; a future non-IVT'd provider is a named fence, not an accident.
 internal interface IPlatformWindowing
 {
     void Pump();

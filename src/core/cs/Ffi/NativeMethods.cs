@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Buckminster.Ffi;
 
-// The hand-written residue of the raw import layer: exactly buckminster_last_error_message (deliberately guard-less -- see the Rust side). Everything #[buckminster_export]-converted, including the Library constant, lives in the generated partial (Generated/NativeMethods.g.cs). Convention unchanged: native snake_case names, FfiCode returns, out-params unspecified on a nonzero return.
+// The hand-written half of the raw import layer: exactly buckminster_last_error_message (deliberately guard-less -- see the Rust side). Everything #[buckminster_export]-generated, including the Library constant, lives in the generated partial (Generated/NativeMethods.g.cs). Convention: native snake_case names, FfiCode returns, out-params unspecified on a nonzero return.
 internal static partial class NativeMethods
 {
     [LibraryImport(Library)]

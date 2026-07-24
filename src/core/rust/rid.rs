@@ -86,7 +86,7 @@ pub struct RidAllocator<T> {
 }
 
 impl<T> RidAllocator<T> {
-    // const so a registry can live in a static (`static ENGINES: Mutex<RidAllocator<Engine>>` needs const construction).
+    // const so a registry can live in a static (`static DEMESNES: Mutex<RidAllocator<Demesne>>` needs const construction).
     pub const fn new(tag: u8) -> RidAllocator<T> {
         RidAllocator {
             tag,

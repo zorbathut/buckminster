@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <!-- cargo builds the debug profile today; profile selection becomes a property when a release path exists. The artifact is the desktop executor crate's cdylib (buckminster-host-desktop, lib name "buckminster": host-as-executor composition, with core's rlib linked into it). Host-OS conditional: cargo names it libbuckminster.so on Linux and buckminster.dll on Windows (DllImport("buckminster") resolves both); macOS (.dylib) waits for the mac target. -->
+        <!-- The desktop executor crate's cdylib (buckminster-host-desktop, lib name "buckminster", with core's rlib linked into it). cargo names it libbuckminster.so on Linux and buckminster.dll on Windows (DllImport("buckminster") resolves both); macOS (.dylib) waits for the mac target. -->
         <BuckminsterNativeLibrary>../../target/debug/libbuckminster.so</BuckminsterNativeLibrary>
         <BuckminsterNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">../../target/debug/buckminster.dll</BuckminsterNativeLibrary>
     </PropertyGroup>

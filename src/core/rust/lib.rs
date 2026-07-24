@@ -1,4 +1,4 @@
-//! buckminster-core: kernel primitives under a flat C FFI. M1 exports are the walking skeleton proving the FFI discipline; real engine surface arrives from M4 on.
+//! buckminster-core: kernel primitives under a flat C FFI.
 
 // The buckminster_* macros emit paths rooted at ::buckminster_core::ffi so the same expansion works from any exporting crate; this alias makes those paths resolve inside this crate too.
 extern crate self as buckminster_core;
@@ -16,7 +16,7 @@ use globals::EngineConfig;
 
 // Export conventions (see ARCHITECTURE.md, FFI section): fallible exports return an i32 FfiCode and write results through out-params; out-params are non-null by caller contract. #[buckminster_export] mechanizes all of this; buckminster_last_error_message (ffi.rs) is the one deliberate hand-written exception.
 
-/// Adds two i32s, erroring on overflow -- the M1 walking-skeleton demonstrator.
+/// Adds two i32s, erroring on overflow -- the permanent walking-skeleton demonstrator of the fallible-export path.
 #[buckminster_export(ret_names(sum))]
 fn add(a: i32, b: i32) -> Result<i32, FfiError> {
     a.checked_add(b).ok_or_else(|| {
@@ -27,7 +27,7 @@ fn add(a: i32, b: i32) -> Result<i32, FfiError> {
     })
 }
 
-/// Permanent test-only trait: the callback-machinery demonstrator (M1's buckminster_callback_invoke, generalized). Its C# test implementations do arithmetic, throw, and reenter the FFI, pinning the full round trip on every target. Internal: a test demonstrator must not appear in game-facing C# surface.
+/// Permanent test-only trait: the callback-machinery demonstrator. Its C# test implementations do arithmetic, throw, and reenter the FFI, pinning the full round trip on every target. Internal: a test demonstrator must not appear in game-facing C# surface.
 #[buckminster_trait(internal)]
 pub trait CallbackDemo {
     /// Transforms a value however the implementation likes.

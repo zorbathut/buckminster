@@ -1,4 +1,4 @@
-//! Integration tests for the #[buckminster_export]/#[buckminster_struct] expansion: each probe fn covers one shape of the type vocabulary, and the tests call the GENERATED buckminster_* externs the way C# will -- raw pointers, spans, codes -- proving the marshaling rails (null checks, UTF-8 validation, out-param writes, bool-as-u8) against real generated code. The pilot conversion in core covers scalars/RIDs/struct-ref in production; these cover the rest of the vocabulary so chunk 3's conversions land on proven rails.
+//! Integration tests for the #[buckminster_export]/#[buckminster_struct] expansion: each probe fn covers one shape of the type vocabulary, and the tests call the GENERATED buckminster_* externs the way C# will -- raw pointers, spans, codes -- proving the marshaling rails (null checks, UTF-8 validation, out-param writes, bool-as-u8) against real generated code. Production exports cover scalars/RIDs/struct-ref; these cover the rest of the vocabulary.
 
 use buckminster_core::ffi::{
     FfiCode, FfiError, buckminster_enum, buckminster_export, buckminster_struct,

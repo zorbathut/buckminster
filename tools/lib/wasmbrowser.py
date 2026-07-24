@@ -46,7 +46,7 @@ class _ChromePipe:
 
     def __init__(self, chrome: str) -> None:
         if sys.platform == "win32":
-            raise RuntimeError("the browser test driver is POSIX-only for now (CDP over inherited fds); the Windows story lands with the M5 CI build check at the earliest")
+            raise RuntimeError("the browser test driver is POSIX-only for now (CDP over inherited fds)")
         command_read, self._command_write = os.pipe()
         self._response_read, response_write = os.pipe()
         # Hoist every pipe fd above the 3/4 claim range: with few files open, os.pipe() hands out 3 and 4 themselves, and the claim loop below would close the very ends it's installing.
@@ -176,7 +176,7 @@ _PAGE_RUST = """<!DOCTYPE html>
 <body>
 <pre id="out"></pre>
 <script>
-// buckminsterTestOut, not "out": emscripten's shell.js declares a global `var out` (its print fn) in the same scope and clobbers any page variable of that name -- learned the hard way.
+// buckminsterTestOut, not "out": emscripten's shell.js declares a global `var out` (its print fn) in the same scope and clobbers any page variable of that name.
 var buckminsterTestOut = document.getElementById('out');
 function append(line) {{ buckminsterTestOut.textContent += line + "\\n"; }}
 window.onerror = function (message, source, line) {{ append("ONERROR: " + message + " @" + source + ":" + line); append("BUCKMINSTER-TEST-EXIT:101"); }};

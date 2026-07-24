@@ -60,7 +60,6 @@ def ensure_cc() -> None:
 
 
 def _ensure_msvc() -> None:
-    # vswhere check adapted from planefarer's tools/bootstrap.py, same owner.
     vswhere = os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe")
     if os.path.exists(vswhere):
         try:
@@ -163,7 +162,7 @@ def ensure_node() -> None:
         print(f"Warning: node is {version or 'unknown'}, verified pin is v{_NODE_PIN}.x; wasm-EH flavor support differs across V8 versions (docs/wasm-toolchain.md) -- run the re-verification checklist if wasm tests misbehave.")
 
 
-# --- .NET wasm workload (auto-provisioned when the SDK root is user-writable, e.g. the bootstrap's own ~/.dotnet -- the M0 policy; a root-owned system SDK gets instructions instead, never auto-sudo) ---
+# --- .NET wasm workload (auto-provisioned when the SDK root is user-writable, e.g. the bootstrap's own ~/.dotnet; a root-owned system SDK gets instructions instead, never auto-sudo) ---
 
 
 # The emscripten the repo is verified against -- one component of docs/wasm-toolchain.md's matched set. Audit-time drift tripwire only; real verification is always link-and-run per that doc.

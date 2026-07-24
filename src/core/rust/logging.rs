@@ -100,7 +100,7 @@ impl log::Log for LoggerBuckminster {
 
     fn log(&self, record: &log::Record) {
         let level = record.level() as i32;
-        // Format BEFORE taking the lock: a panicking Display impl must not poison the process-global buffer mutex (this global has no poison-containment machinery, unlike ENGINES).
+        // Format BEFORE taking the lock: a panicking Display impl must not poison the process-global buffer mutex (this global has no poison-containment machinery).
         let message = record.args().to_string();
         if level <= LEVEL_STDERR.load(Ordering::Relaxed) {
             channel_immediate(level, &message);

@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// IModule.PumpEvents: the per-pump hook that carries the platform module's winit pump (PLAN M5). The lifecycle contract pinned here: a module's PumpEvents is only ever called after its Initialize has completed -- in the current one-pump init world that means the init pump runs NO module pumps, and every later pump runs them in boot-list order.
+// IModule.PumpEvents: the per-pump hook that carries the platform module's winit pump. The lifecycle contract pinned here: a module's PumpEvents is only ever called after its Initialize has completed -- in the current one-pump init world that means the init pump runs NO module pumps, and every later pump runs them in boot-list order.
 [TestFixture]
 public class EnginePumpTests
 {

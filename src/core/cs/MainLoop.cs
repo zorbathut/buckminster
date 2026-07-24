@@ -3,7 +3,7 @@ using System.Diagnostics;
 
 namespace Buckminster;
 
-// The core-provided frame composition (M5.75; PLAN.md tick-as-callee refined): hosts have no interface -- each host drives Iterate() at whatever cadence its platform gives it (an owned loop on desktop, rAF on web, a display-link callback on mobile), and PACING LIVES HERE, not in hosts. Iterate turns real elapsed time into 0..N fixed-step ticks plus one render; the primitives (Engine.PumpEvents/Tick/Render) stay public as the granular seam for tests and the future replay harness. Heartbeat pacing (sleeping between iterates) remains the host's: this class converts elapsed to steps, it does not block.
+// The core-provided frame composition: hosts have no interface -- each host drives Iterate() at whatever cadence its platform gives it (an owned loop on desktop, rAF on web, a display-link callback on mobile), and PACING LIVES HERE, not in hosts. Iterate turns real elapsed time into 0..N fixed-step ticks plus one render; the primitives (Engine.PumpEvents/Tick/Render) stay public as the granular seam for tests and the future replay harness. Heartbeat pacing (sleeping between iterates) remains the host's: this class converts elapsed to steps, it does not block.
 public static class MainLoop
 {
     // The fixed sim step Iterate feeds to Engine.Tick. Reset to the default by Engine.Initialize (it is cycle state like everything else); a host wanting a different step sets it after Initialize, before the first Iterate. Guarded because a nonpositive step would silently corrupt the accumulator math into zero-ticks-forever.
@@ -27,7 +27,7 @@ public static class MainLoop
 
     private const double FixedStepDefault = 1.0 / 60.0;
 
-    // The spiral-of-death clamp (Godot max_physics_steps lineage): one iterate runs at most this many fixed steps, and the un-run excess is dropped -- a stall converts into slowed sim time, never an unbounded catch-up burst.
+    // The spiral-of-death clamp: one iterate runs at most this many fixed steps, and the un-run excess is dropped -- a stall converts into slowed sim time, never an unbounded catch-up burst.
     internal const int MaxStepsPerIterate = 8;
 
     private static readonly Stopwatch clock = new Stopwatch();

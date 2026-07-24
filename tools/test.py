@@ -9,7 +9,7 @@ from lib import util
 
 def run(args: list[str]) -> None:
     if args:
-        # cargo test and dotnet test share no argument vocabulary, so a blind pass-through to both can only break one of them. Per-suite selection is the M3 matrix command's job.
+        # cargo test and dotnet test share no argument vocabulary, so a blind pass-through to both can only break one of them.
         print(f"test takes no arguments (got: {' '.join(args)})")
         sys.exit(1)
     tc = toolchains.ensure_toolchains()

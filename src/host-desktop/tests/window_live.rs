@@ -1,4 +1,4 @@
-//! Live windowing smoke test -- needs a real display server, so it is #[ignore]d and never runs in CI or test-all; run manually with `cargo test --test window_live -- --ignored` (cwd src/) on a machine with a display. Chunk 3's host-level verification supersedes this for the milestone done-when; this exists so the winit wrapper's create/pump/destroy path is exercised the moment it's written.
+//! Live windowing smoke test -- needs a real display server, so it is #[ignore]d and never runs in CI or test-all; run manually with `cargo test --test window_live -- --ignored` (cwd src/) on a machine with a display.
 
 use buckminster_core::platform::PlatformEventRaw;
 

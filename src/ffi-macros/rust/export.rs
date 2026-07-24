@@ -1,4 +1,4 @@
-//! #[buckminster_export] expansion: the idiomatic fn stays untouched; alongside it lands the `#[no_mangle] extern "C" buckminster_*` wrapper (M1's guard rails mechanized) and, under the exporting crate's ffi-dump feature, the inventory metadata the C# emitter consumes.
+//! #[buckminster_export] expansion: the idiomatic fn stays untouched; alongside it lands the `#[no_mangle] extern "C" buckminster_*` wrapper (guard rails included) and, under the exporting crate's ffi-dump feature, the inventory metadata the C# emitter consumes.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -436,7 +436,7 @@ mod tests {
     use proc_macro2::TokenStream;
     use quote::quote;
 
-    // These tests pin the invariant the raw_params design exists for: the recorded raw metadata must describe the extern signature the macro actually generated, per vocabulary shape. The chunk-2 C# emitter consumes raw_params verbatim, so a decl/metadata disagreement here becomes a silent ABI mismatch there. Assertions match proc-macro2's token stringification (single spaces between tokens), which the pinned toolchain keeps stable.
+    // These tests pin the invariant the raw_params design exists for: the recorded raw metadata must describe the extern signature the macro actually generated, per vocabulary shape. The C# emitter consumes raw_params verbatim, so a decl/metadata disagreement here becomes a silent ABI mismatch there. Assertions match proc-macro2's token stringification (single spaces between tokens), which the pinned toolchain keeps stable.
 
     fn expand_string(attr: TokenStream, item: TokenStream) -> String {
         super::expand(attr, item)

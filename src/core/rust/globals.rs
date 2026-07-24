@@ -1,4 +1,4 @@
-//! The process-global engine lifecycle across the FFI (M5.75 ABI split: the old per-instance buckminster_engine_* surface split into this module's globals and demesne.rs's instances). `buckminster_globals_init`/`buckminster_globals_shutdown` bracket one engine cycle -- init configures the process-scoped log pipeline and resets the global state to virgin (which is also the poison-recovery path), shutdown marks it down; cycles within one process are the supported norm (the C# test suite runs one per test). The global tick counter lives here because ticking is a globals concern (one MainLoop, one sim clock); demesnes are render residency and do not tick.
+//! The process-global engine lifecycle across the FFI. `buckminster_globals_init`/`buckminster_globals_shutdown` bracket one engine cycle -- init configures the process-scoped log pipeline and resets the global state to virgin (which is also the poison-recovery path), shutdown marks it down; cycles within one process are the supported norm (the C# test suite runs one per test). The global tick counter lives here because ticking is a globals concern (one MainLoop, one sim clock); demesnes are render residency and do not tick.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
@@ -90,7 +90,7 @@ fn globals_shutdown() {
 #[buckminster_export(ret_names(tick_count))]
 fn globals_tick(dt: f64) -> Result<u64, FfiError> {
     with_globals(|globals| {
-        // dt is unused until a subsystem consumes it; the signature is the tick-as-callee contract from PLAN.md and is not going to churn per-milestone.
+        // dt is unused until a subsystem consumes it; the signature is the tick-as-callee contract from PLAN.md.
         let _ = dt;
         globals.tick_count += 1;
         Ok(globals.tick_count)

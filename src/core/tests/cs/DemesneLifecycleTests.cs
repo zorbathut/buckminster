@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The demesne lifecycle (M5.75 ABI split): the raw FFI registry contracts inherited from the retired per-instance engine -- create/destroy, handle staleness, per-instance poison-on-panic -- plus the near-empty C# Demesne class and its deliberately-dormant Current. The demesne is render residency; it grows real content at M6, and these tests are the registry armor waiting for it.
+// The demesne lifecycle: the raw FFI registry contracts -- create/destroy, handle staleness, per-instance poison-on-panic -- plus the near-empty C# Demesne class and its deliberately-dormant Current. The demesne is render residency; it grows real content with the render layer, and these tests are the registry armor waiting for it.
 [TestFixture]
 public class DemesneLifecycleTests
 {
@@ -81,7 +81,7 @@ public class DemesneLifecycleTests
     [Test]
     public void DemesneClassDisposesIdempotentlyAndCurrentIsSettable()
     {
-        // The C# face: create-through-ctor, idempotent Dispose, and the dormant thread-local Current slot (nothing engine-side reads it until M6; this pins the pattern).
+        // The C# face: create-through-ctor, idempotent Dispose, and the dormant thread-local Current slot (nothing engine-side reads it yet; this pins the pattern).
         Demesne demesne = new Demesne();
         Assert.That(Demesne.Current, Is.Null);
         Demesne.Current = demesne;

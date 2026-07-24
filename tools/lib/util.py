@@ -1,4 +1,4 @@
-"""Shared helpers for tools/ scripts. Adapted (trimmed) from planefarer's tools/util.py, same owner."""
+"""Shared helpers for tools/ scripts."""
 
 import os
 import subprocess

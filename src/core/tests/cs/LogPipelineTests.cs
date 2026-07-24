@@ -12,7 +12,7 @@ public class LogPipelineTests
 {
     private static EngineScope CreateEngine(Action<LogLevel, string> logSink, int levelMax = 5, uint capacity = 1024)
     {
-        // Stderr echo off in tests: the echo channel is verified by eye via the desktop host (and cheaply capturable in the chunk-6 two-process harness); asserting our own process stderr isn't worth the contortion.
+        // Stderr echo off in tests: the echo channel is verified by eye via the desktop host; asserting our own process stderr isn't worth the contortion.
         return new EngineScope(logSink, config: new EngineConfig { LogLevelMax = levelMax, LogBufferCapacity = capacity, LogStderrLevelMax = 0 });
     }
 
