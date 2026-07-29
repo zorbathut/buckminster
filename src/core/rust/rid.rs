@@ -1,6 +1,10 @@
-//! Generational slotmap RID allocator -- the one shared implementation behind PLAN.md's "every Rust-side object crossing the FFI boundary is an opaque u64". Instantiated per subsystem, never shared across subsystems (sim-visible RID values must not depend on render-side allocation timing).
+//! Generational slotmap RID allocator -- the one shared implementation behind PLAN.md's "every Rust-side object crossing the FFI boundary is an opaque u64". Instantiated per subsystem: a subsystem owns the lifetimes of the objects it allocates, and separate allocators are what make a handle leaking from one subsystem into another detectable at all.
+//!
+//! Each instance claims its type tag from a process-global registry at construction, so no crate coordinates tag numbers with any other and a module crate outside this repo declares an allocator without patching core. The consequence, and it is deliberate: RID values are stable within a process but not across runs or configurations, because tag values depend on which subsystems were constructed and in what order -- which in a test binary means test order. Nothing may assume a specific tag value, golden tests over error or leak-report text included.
 //!
 //! Ported from Godot's core/templates/rid_owner.h with deliberate deviations: per-slot generations instead of Godot's process-global counter (whose stale detection wraps program-wide at ~2^31 allocations), a plain Vec of enum slots instead of chunked storage + sentinel-value validator encodings (the chunking exists for Godot's lock-free readers, which we don't have; the sentinels collide at generation 0x7FFFFFFF), and a type tag actually stored in the RID (Godot's type safety is purely which-owner-you-ask, by convention).
+
+use std::sync::Mutex;
 
 /// Bit layout of a RID: low 32 bits slot index, next 8 bits allocator type tag, top 24 bits generation. Generation starts at 1 and the raw value 0 is reserved as null, so a live RID is never 0.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,11 +52,49 @@ impl Rid {
     }
 }
 
+// Process-global tag assignment. The vec index IS the tag, so there is no separate counter that could drift from the name list. Slot 0 is seeded None and never claimed: it keeps a zeroed or small-integer garbage handle attributable to nobody, and keeps tag_name's None branch meaningful. Tags are never recycled -- handing a dead allocator's tag to a live one is exactly the aliasing the tag exists to reject -- so the space is consumed monotonically and exhaustion is loud rather than wrapping.
+//
+// Leaf lock. Nothing is called while TAG_NAMES is held -- no `log::` macro above all, since the log path is the callback-rule-4 tripwire the demesne and platform lock-discipline comments exist for.
+static TAG_NAMES: Mutex<Vec<Option<&'static str>>> = Mutex::new(Vec::new());
+
+// The guard is released before the narrowing, so an exhaustion panic fires outside the lock. Narrowing first would panic while holding it, poisoning TAG_NAMES and replacing the exhaustion diagnostic with "mutex poisoned" on every construction after the first failure. The cost of this order is a recorded name at an index no tag can reach, on a path that has already panicked.
+fn claim_tag(name: &'static str) -> u8 {
+    let slot = {
+        let mut names = TAG_NAMES
+            .lock()
+            .expect("RID tag registry mutex poisoned: a panic escaped tag claiming");
+        if names.is_empty() {
+            names.push(None);
+        }
+        names.push(Some(name));
+        names.len() - 1
+    };
+    tag_slot_to_value(slot, name)
+}
+
+// Split out from claim_tag so exhaustion is testable without burning the process-global tag space.
+fn tag_slot_to_value(slot: usize, name: &str) -> u8 {
+    u8::try_from(slot).unwrap_or_else(|_| {
+        panic!("RID allocator tag space exhausted claiming a tag for {name}: 255 allocators can exist per process, and tags are never recycled (a recycled tag would let a dead allocator's handles alias a live one's). Allocators are meant to be long-lived subsystem singletons; if this is legitimate growth, widen the tag field in the RID bit layout.")
+    })
+}
+
+// The name of the allocator owning this tag. Resolved only when a mismatch error is formatted, never on a lookup path -- tags are never recycled, so a name is immutable once claimed and there is nothing to gain by resolving eagerly.
+fn tag_name(tag: u8) -> Option<&'static str> {
+    let names = TAG_NAMES
+        .lock()
+        .expect("RID tag registry mutex poisoned: a panic escaped tag claiming");
+    names.get(tag as usize).copied().flatten()
+}
+
 /// Why `remove` failures are loud errors while `get` failures are `None`: a stale lookup is a normal query the caller decides about, but a stale free is always a caller bug (double-free or cross-subsystem confusion) -- mirroring Godot's null-on-stale-lookup vs ERR_FAIL-on-stale-free split.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RidError {
     Null,
-    TagMismatch,
+    /// Carries the raw tag rather than the owning allocator's name: `get`/`get_mut` discard the error entirely, so resolving the name here would take the registry's lock on every failed lookup and throw the answer away. `Display` resolves it.
+    TagMismatch {
+        tag: u8,
+    },
     Stale,
 }
 
@@ -60,10 +102,10 @@ impl std::fmt::Display for RidError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             RidError::Null => write!(f, "null RID"),
-            RidError::TagMismatch => write!(
-                f,
-                "RID belongs to a different allocator (type tag mismatch)"
-            ),
+            RidError::TagMismatch { tag } => match tag_name(*tag) {
+                Some(owner) => write!(f, "that RID belongs to `{owner}`, not this allocator"),
+                None => write!(f, "that RID's type tag ({tag}) belongs to no allocator"),
+            },
             RidError::Stale => write!(f, "stale RID (already freed, or never allocated here)"),
         }
     }
@@ -78,6 +120,7 @@ enum Slot<T> {
 }
 
 pub struct RidAllocator<T> {
+    name: &'static str,
     tag: u8,
     slots: Vec<Slot<T>>,
     // LIFO free stack -- deterministic given deterministic call order, per the Determinism rules (nothing randomizes reuse).
@@ -86,10 +129,13 @@ pub struct RidAllocator<T> {
 }
 
 impl<T> RidAllocator<T> {
-    // const so a registry can live in a static (`static DEMESNES: Mutex<RidAllocator<Demesne>>` needs const construction).
-    pub const fn new(tag: u8) -> RidAllocator<T> {
+    /// The name is diagnostics-only: it identifies this allocator in its leak report, and in the mismatch errors other allocators raise against handles it minted. Names need not be unique -- two instances always get distinct tags regardless.
+    ///
+    /// Allocators are meant to be long-lived subsystem singletons. Construction claims a tag from a process-global space of 255 that is never recycled, so an allocator created per object, per demesne, or per init/shutdown cycle will eventually exhaust it and panic.
+    pub fn new(name: &'static str) -> RidAllocator<T> {
         RidAllocator {
-            tag,
+            name,
+            tag: claim_tag(name),
             slots: Vec::new(),
             free: Vec::new(),
             live: 0,
@@ -177,13 +223,31 @@ impl<T> RidAllocator<T> {
         leaked
     }
 
+    // Split out of Drop so the report is observable: a diagnostic that only ever fires from a destructor is otherwise untestable.
+    fn leak_report(&self) -> Option<String> {
+        let leaked = self.leaks();
+        if leaked.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "RidAllocator({}) dropped with {} live RID(s) leaked: {}",
+            self.name,
+            leaked.len(),
+            leaked
+                .iter()
+                .map(|rid| format!("{:#x}", rid.raw()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    }
+
     // The one validity check behind both lookup and removal: Ok(index into slots) only when the RID is this allocator's tag and the slot is occupied at exactly the RID's generation.
     fn resolve(&self, rid: Rid) -> Result<usize, RidError> {
         if rid.is_null() {
             return Err(RidError::Null);
         }
         if rid.tag() != self.tag {
-            return Err(RidError::TagMismatch);
+            return Err(RidError::TagMismatch { tag: rid.tag() });
         }
         let index = rid.index() as usize;
         match self.slots.get(index) {
@@ -193,21 +257,13 @@ impl<T> RidAllocator<T> {
     }
 }
 
-// Shutdown leak report, Godot's "%d RID allocations were leaked at exit" in spirit: raw IDs only for now, richer attribution (type names, allocation sites) later. Straight to stderr because this fires during teardown -- the buffered log pipeline may already be gone, and a leak report that can itself be leaked is no report at all.
+// Shutdown leak report, Godot's "%d RID allocations were leaked at exit" in spirit: raw IDs only for now, richer attribution (allocation sites) later. Straight to stderr because this fires during teardown -- the buffered log pipeline may already be gone, and a leak report that can itself be leaked is no report at all.
+//
+// The report reads self.name and never consults TAG_NAMES, for a harder reason than convenience: an allocator can live in a thread_local (host-desktop's window registry does), so this runs during thread teardown, possibly while a panic is already unwinding through ffi::guard. A lock panic there would be a double panic -- an abort, taking the FFI's whole panic-containment story with it.
 impl<T> Drop for RidAllocator<T> {
     fn drop(&mut self) {
-        let leaked = self.leaks();
-        if !leaked.is_empty() {
-            eprintln!(
-                "RidAllocator(tag {}) dropped with {} live RID(s) leaked: {}",
-                self.tag,
-                leaked.len(),
-                leaked
-                    .iter()
-                    .map(|rid| format!("{:#x}", rid.raw()))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
+        if let Some(report) = self.leak_report() {
+            eprintln!("{report}");
         }
     }
 }
@@ -216,21 +272,35 @@ impl<T> Drop for RidAllocator<T> {
 mod tests {
     use super::*;
 
+    // Tags are claimed from a process-global registry, so no assertion below hardcodes a tag value: the whole binary shares the space and tests run in parallel. The bit layout is pinned separately by bit_layout_roundtrip, which needs no allocator at all.
+    //
+    // The same sharing caps the whole test binary at 255 allocator constructions. A test that constructs them in a loop would not just fail itself -- it would exhaust the space and cascade tag-exhaustion panics into every other test that builds an allocator.
+
     #[test]
     fn insert_get_roundtrip() {
-        let mut allocator = RidAllocator::new(7);
+        let mut allocator = RidAllocator::new("test::insert_get_roundtrip");
         let rid = allocator.insert("hello");
         assert!(!rid.is_null());
         assert_eq!(allocator.get(rid), Some(&"hello"));
         assert_eq!(allocator.len(), 1);
-        assert_eq!(rid.tag(), 7);
         assert_eq!(rid.index(), 0);
         assert_eq!(rid.generation(), 1);
     }
 
+    // The one place the three fields' widths and offsets are pinned, using values that fill each field distinctly (tag 200 exercises the high bit of the 8-bit field). The literal raw value is the load-bearing assertion: the accessors alone would agree with themselves under any layout, since encode and the getters move together.
+    #[test]
+    fn bit_layout_roundtrip() {
+        let rid = Rid::encode(5, 200, 3);
+        assert_eq!(rid.raw(), 0x0000_03C8_0000_0005);
+        assert_eq!(rid.index(), 5);
+        assert_eq!(rid.tag(), 200);
+        assert_eq!(rid.generation(), 3);
+        assert_eq!(Rid::from_raw(rid.raw()), rid);
+    }
+
     #[test]
     fn get_mut_mutates() {
-        let mut allocator = RidAllocator::new(1);
+        let mut allocator = RidAllocator::new("test::get_mut_mutates");
         let rid = allocator.insert(10);
         *allocator.get_mut(rid).unwrap() += 5;
         assert_eq!(allocator.get(rid), Some(&15));
@@ -238,7 +308,7 @@ mod tests {
 
     #[test]
     fn remove_returns_value_and_stales_the_rid() {
-        let mut allocator = RidAllocator::new(1);
+        let mut allocator = RidAllocator::new("test::remove_returns_value");
         let rid = allocator.insert(42);
         assert_eq!(allocator.remove(rid), Ok(42));
         assert_eq!(allocator.get(rid), None);
@@ -247,7 +317,7 @@ mod tests {
 
     #[test]
     fn reuse_gets_new_generation_and_stale_rid_never_aliases() {
-        let mut allocator = RidAllocator::new(1);
+        let mut allocator = RidAllocator::new("test::reuse_gets_new_generation");
         let old = allocator.insert("old");
         allocator.remove(old).unwrap();
         let new = allocator.insert("new");
@@ -259,44 +329,120 @@ mod tests {
 
     #[test]
     fn double_free_is_a_loud_error() {
-        let mut allocator = RidAllocator::new(1);
+        let mut allocator = RidAllocator::new("test::double_free");
         let rid = allocator.insert(1);
         allocator.remove(rid).unwrap();
         assert_eq!(allocator.remove(rid), Err(RidError::Stale));
     }
 
+    // Both allocators hold i32: tags are claimed per instance, so two allocators over the SAME payload type are still distinguishable -- the sim-side/render-side case.
     #[test]
     fn tag_mismatch_rejected() {
-        let mut apples = RidAllocator::new(1);
-        let mut oranges: RidAllocator<i32> = RidAllocator::new(2);
+        let mut apples: RidAllocator<i32> = RidAllocator::new("test::apples");
+        let mut oranges: RidAllocator<i32> = RidAllocator::new("test::oranges");
+        assert_ne!(apples.tag, oranges.tag);
         let apple = apples.insert(1);
-        assert_eq!(oranges.get(apple), None);
-        assert_eq!(oranges.remove(apple), Err(RidError::TagMismatch));
-        // Same index and generation exist in oranges; only the tag differs -- the exact confusion the tag exists to reject.
         let orange = oranges.insert(2);
+        // Same index and generation in both; only the tag differs -- the exact confusion the tag exists to reject.
         assert_eq!(orange.index(), apple.index());
         assert_eq!(orange.generation(), apple.generation());
         assert_eq!(oranges.get(apple), None);
+        assert_eq!(apples.get(orange), None);
+        assert!(matches!(
+            oranges.remove(apple),
+            Err(RidError::TagMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn tag_mismatch_error_names_the_minting_allocator() {
+        let mut windows: RidAllocator<i32> = RidAllocator::new("test::windows");
+        let mut demesnes: RidAllocator<i32> = RidAllocator::new("test::demesnes");
+        let window = windows.insert(1);
+        let why = demesnes.remove(window).unwrap_err();
+        assert_eq!(why, RidError::TagMismatch { tag: windows.tag });
+        assert!(why.to_string().contains("test::windows"));
+    }
+
+    // Tag 0 is seeded and never claimed, so it is the one tag guaranteed to belong to nobody. A zeroed or small-integer garbage handle therefore reports as garbage rather than as some subsystem's.
+    #[test]
+    fn unclaimed_tag_reports_as_belonging_to_no_allocator() {
+        let mut allocator: RidAllocator<i32> = RidAllocator::new("test::unclaimed_tag");
+        assert_ne!(allocator.tag, 0);
+        let garbage = Rid::encode(0, 0, 1);
+        let why = allocator.remove(garbage).unwrap_err();
+        assert_eq!(why, RidError::TagMismatch { tag: 0 });
+        assert!(why.to_string().contains("belongs to no allocator"));
+    }
+
+    #[test]
+    fn tag_name_resolves_owners_and_rejects_the_unclaimed() {
+        let allocator: RidAllocator<i32> = RidAllocator::new("test::tag_name");
+        assert_eq!(tag_name(allocator.tag), Some("test::tag_name"));
+        assert_eq!(tag_name(0), None);
+    }
+
+    // The name is a diagnostic label, not an identity: new() promises two instances get distinct tags no matter what they are called.
+    #[test]
+    fn duplicate_names_still_get_distinct_tags() {
+        let first: RidAllocator<i32> = RidAllocator::new("test::same_name");
+        let second: RidAllocator<i32> = RidAllocator::new("test::same_name");
+        assert_ne!(first.tag, second.tag);
+    }
+
+    // The claim is what the process-global registry exists to make safe, and allocators are built from whatever thread reaches them first.
+    //
+    // Native-only: the emscripten cells are single-threaded, so thread::spawn fails there outright. Nothing is lost -- a single-threaded target cannot race this claim.
+    #[cfg(not(target_os = "emscripten"))]
+    #[test]
+    fn concurrent_claims_are_all_distinct() {
+        let claimed: Vec<u8> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let allocator: RidAllocator<i32> = RidAllocator::new("test::concurrent");
+                        allocator.tag
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("claim thread panicked"))
+                .collect()
+        });
+        let distinct: std::collections::HashSet<u8> = claimed.iter().copied().collect();
+        assert_eq!(distinct.len(), claimed.len());
+    }
+
+    #[test]
+    fn tag_slot_at_the_ceiling_is_valid() {
+        assert_eq!(tag_slot_to_value(255, "test::ceiling"), 255);
+    }
+
+    #[test]
+    #[should_panic(expected = "tag space exhausted")]
+    fn tag_space_exhaustion_is_loud() {
+        tag_slot_to_value(256, "test::one_too_many");
     }
 
     #[test]
     fn null_rid_rejected() {
-        let mut allocator: RidAllocator<i32> = RidAllocator::new(1);
+        let mut allocator: RidAllocator<i32> = RidAllocator::new("test::null_rid");
         assert_eq!(allocator.get(Rid::NULL), None);
         assert_eq!(allocator.remove(Rid::NULL), Err(RidError::Null));
     }
 
     #[test]
     fn out_of_range_index_is_stale_not_panic() {
-        let mut allocator: RidAllocator<i32> = RidAllocator::new(1);
-        let bogus = Rid::encode(999, 1, 1);
+        let mut allocator: RidAllocator<i32> = RidAllocator::new("test::out_of_range");
+        let bogus = Rid::encode(999, allocator.tag, 1);
         assert_eq!(allocator.get(bogus), None);
         assert_eq!(allocator.remove(bogus), Err(RidError::Stale));
     }
 
     #[test]
     fn free_list_is_lifo_and_order_pinned() {
-        let mut allocator = RidAllocator::new(1);
+        let mut allocator = RidAllocator::new("test::free_list_lifo");
         let a = allocator.insert("a");
         let b = allocator.insert("b");
         let c = allocator.insert("c");
@@ -314,14 +460,14 @@ mod tests {
 
     #[test]
     fn generation_exhaustion_retires_the_slot() {
-        let mut allocator = RidAllocator::new(1);
+        let mut allocator = RidAllocator::new("test::generation_exhaustion");
         let rid = allocator.insert("about to retire");
         // In-module test surgery: age the slot to the last usable generation instead of cycling it 16M times.
         allocator.slots[0] = Slot::Occupied {
             generation: GENERATION_MAX,
             value: "about to retire",
         };
-        let aged = Rid::encode(0, 1, GENERATION_MAX);
+        let aged = Rid::encode(0, allocator.tag, GENERATION_MAX);
         assert_eq!(allocator.get(aged), Some(&"about to retire"));
         assert_eq!(allocator.get(rid), None);
         allocator.remove(aged).unwrap();
@@ -337,7 +483,7 @@ mod tests {
 
     #[test]
     fn leaks_lists_live_rids_in_index_order() {
-        let mut allocator = RidAllocator::new(1);
+        let mut allocator = RidAllocator::new("test::leaks_in_index_order");
         let a = allocator.insert("a");
         let b = allocator.insert("b");
         let c = allocator.insert("c");
@@ -349,8 +495,20 @@ mod tests {
     }
 
     #[test]
+    fn leak_report_names_the_allocator() {
+        let mut allocator = RidAllocator::new("test::leak_report");
+        assert_eq!(allocator.leak_report(), None);
+        let rid = allocator.insert("leaked");
+        let report = allocator.leak_report().expect("one live RID is a leak");
+        assert!(report.contains("test::leak_report"));
+        assert!(report.contains(&format!("{:#x}", rid.raw())));
+        // Drain it so dropping this allocator does not print a leak report the test deliberately provoked.
+        allocator.remove(rid).unwrap();
+    }
+
+    #[test]
     fn raw_roundtrip_is_the_ffi_contract() {
-        let mut allocator = RidAllocator::new(3);
+        let mut allocator = RidAllocator::new("test::raw_roundtrip");
         let rid = allocator.insert("crossing");
         assert_eq!(Rid::from_raw(rid.raw()), rid);
         assert_eq!(allocator.get(Rid::from_raw(rid.raw())), Some(&"crossing"));

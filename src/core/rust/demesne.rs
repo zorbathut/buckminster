@@ -1,7 +1,7 @@
 //! Demesne lifecycle across the FFI: the multi-instantiable unit of render residency (device/resources/window attachments arrive with the render layer; the struct is deliberately near-empty until then -- what exists is the registry, the handles, and the per-instance poison containment). Simulation is further up the stack and is not a demesne concern. The handle crossing the FFI is a real RID from the registry's allocator, so stale and reused-slot handles fail loudly.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use crate::ffi::{FfiCode, FfiError, buckminster_export, panic_message};
 use crate::rid::{Rid, RidAllocator, RidError};
@@ -11,11 +11,11 @@ pub struct Demesne {
     pub poisoned: bool,
 }
 
-// The RID tag registry, one comment, every crate: 1 = demesne (core, here); 2 = window (buckminster-host-desktop, platform.rs). Tags are process-unique by convention -- a new allocator claims the next number and extends this list.
-const TAG_DEMESNE: u8 = 1;
-
 // Statics never drop, so the allocator's Drop leak report can't fire for this instance; demesne leak detection needs its own explicit check if it's ever wanted at process exit.
-static DEMESNES: Mutex<RidAllocator<Demesne>> = Mutex::new(RidAllocator::new(TAG_DEMESNE));
+//
+// RidAllocator::new claims a tag through the registry's lock, which is a runtime step, so it is not const and this static needs LazyLock to defer construction to first use.
+static DEMESNES: LazyLock<Mutex<RidAllocator<Demesne>>> =
+    LazyLock::new(|| Mutex::new(RidAllocator::new("core::demesnes")));
 
 fn invalid_handle_error(handle: Rid, why: RidError) -> FfiError {
     let raw = handle.raw();
@@ -29,7 +29,9 @@ fn invalid_handle_error(handle: Rid, why: RidError) -> FfiError {
 //
 // The body runs while the DEMESNES lock is held: it must not invoke callbacks into C# (callback rule 4) and must not re-enter ANY buckminster_* export -- not just demesne-scoped ones, because every export's exit-drain is a potential log-sink invocation, and invoking the sink under this lock is the rule-4 deadlock (and the mutex is not reentrant besides). This is the load-bearing constraint for future render work: work that calls out happens before the lock or after release.
 //
-// The lock() expect can only fire if a panic escaped this containment. It then unwinds into guard's outer catch_unwind, so every subsequent demesne call returns Panic with this message (plus per-call stderr backtraces) -- degraded but loud, and it can't deadlock or alias state.
+// One nesting of global locks exists here: formatting a RidError that turns out to be a tag mismatch resolves the owning allocator's name through the RID tag registry, and that happens while this DEMESNES guard is still held. It is safe because the tag registry is a leaf -- nothing is called while its lock is held, so it can never wait on this one. Keep it that way.
+//
+// The lock() expect fires if a panic escaped this containment. A second route to the same degraded state exists: tag exhaustion inside the LazyLock initializer poisons the LazyLock itself, and every later deref then panics before reaching this expect at all. It then unwinds into guard's outer catch_unwind, so every subsequent demesne call returns Panic with this message (plus per-call stderr backtraces) -- degraded but loud, and it can't deadlock or alias state.
 fn with_demesne<R>(
     rid: Rid,
     body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,

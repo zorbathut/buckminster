@@ -41,8 +41,6 @@ macro_rules! winit_mapping {
 
 buckminster_core::keycode_list!(winit_mapping);
 
-const TAG_WINDOW: u8 = 2;
-
 // Thread affinity: winit's EventLoop is !Send, so all platform state lives in a thread_local and an atomic owner token makes any wrong-thread call a loud error instead of an invisible second event loop. Thread tokens are process-unique counters (ThreadId::as_u64 is unstable).
 static NEXT_THREAD_TOKEN: AtomicU64 = AtomicU64::new(1);
 static OWNER_TOKEN: AtomicU64 = AtomicU64::new(0);
@@ -107,9 +105,10 @@ struct App {
 }
 
 impl App {
+    // Constructing the window allocator claims a process-global RID tag, so this panics if the tag space is exhausted -- the one way App::new can fail. Unwinding out of with_platform leaves the PLATFORM slot unassigned, so the next platform call builds a second EventLoop in a process that is supposed to have exactly one. Unreachable short of 255 allocators in one process, so it stays a panic rather than a fallible return.
     fn new() -> App {
         App {
-            windows: RidAllocator::new(TAG_WINDOW),
+            windows: RidAllocator::new("host-desktop::windows"),
             by_winit_id: HashMap::new(),
             events: Vec::new(),
             create_queue: Vec::new(),
@@ -375,7 +374,7 @@ fn window_destroy(window: Rid) -> Result<(), FfiError> {
                 let raw = window.raw();
                 Err(FfiError::new(
                     FfiCode::InvalidArgument,
-                    format!("window destroy: invalid handle {raw:#x}: {why:?}"),
+                    format!("window destroy: invalid handle {raw:#x}: {why}"),
                 ))
             }
         }
