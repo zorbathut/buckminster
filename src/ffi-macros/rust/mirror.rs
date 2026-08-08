@@ -96,6 +96,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
             .expect("named fields have idents")
             .to_string();
         let field_docs = shared::docs_tokens(&shared::doc_lines(&field.attrs));
+        shared::reject_rid_field(&field.ty, &field_name)?;
         let ty = match (Scalar::from_type(&field.ty), &field.ty) {
             (Some(Scalar::Bool), _) => {
                 return Err(syn::Error::new_spanned(

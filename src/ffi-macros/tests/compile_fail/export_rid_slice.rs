@@ -1,11 +1,13 @@
 use buckminster_ffi_macros::buckminster_export;
 
-struct Rid(u64);
+struct Rid<M>(std::marker::PhantomData<M>);
+
+struct Marker;
 
 struct MyErr;
 
 #[buckminster_export]
-fn probe(handles: &[Rid]) -> Result<(), MyErr> {
+fn probe(handles: &[Rid<Marker>]) -> Result<(), MyErr> {
     let _ = handles;
     Ok(())
 }

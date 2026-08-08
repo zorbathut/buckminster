@@ -1,0 +1,5 @@
+error: a Rid must name exactly what it points at: write Rid<Marker> literally, with one marker type from some crate's `handle` module. A type alias for it does not work -- the macro reads the signature as written, and an alias hides the Rid entirely.
+  --> tests/compile_fail/export_rid_two_markers.rs:12:18
+   |
+12 | fn probe(handle: Rid<MarkerA, MarkerB>) -> Result<(), MyErr> {
+   |                  ^^^^^^^^^^^^^^^^^^^^^

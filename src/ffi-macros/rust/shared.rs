@@ -99,12 +99,43 @@ pub enum Elem {
     Mirror(syn::Path),
 }
 
-/// True for the bare `Rid` handle type, recognized by token like the scalars. Misclassification of an unrelated type named Rid is loud, not silent: the emitted glue names `::buckminster_core::rid::Rid` explicitly, so the body's type mismatch fails the build.
-pub fn is_rid(ty: &Type) -> bool {
-    if let Type::Path(path) = ty {
-        return path.path.is_ident("Rid");
+/// The marker path out of a `Rid<Marker>` handle type, recognized by token like the scalars. Misclassification of an unrelated type named Rid is loud, not silent: the emitted glue names `::buckminster_core::rid::Rid` explicitly, so the body's type mismatch fails the build.
+pub fn rid_marker(ty: &Type) -> Option<syn::Path> {
+    let Type::Path(path) = ty else {
+        return None;
+    };
+    let segment = path.path.segments.last()?;
+    if segment.ident != "Rid" {
+        return None;
     }
-    false
+    let syn::PathArguments::AngleBracketed(args) = &segment.arguments else {
+        return None;
+    };
+    if args.args.len() != 1 {
+        return None;
+    }
+    match args.args.first()? {
+        syn::GenericArgument::Type(Type::Path(marker)) => Some(marker.path.clone()),
+        _ => None,
+    }
+}
+
+/// True for anything spelled `Rid` that `rid_marker` could not read a marker out of: a bare `Rid`, `Rid<A, B>`, `Rid<[u8; 4]>`. Every vocabulary branch checks this, because such a type otherwise falls through to the mirrored-type arms and fails on a `BuckminsterEnum`/`BuckminsterMirrored` bound -- the trait-bound soup this fence exists to prevent.
+fn is_unreadable_rid(ty: &Type) -> bool {
+    let Type::Path(path) = ty else {
+        return false;
+    };
+    match path.path.segments.last() {
+        Some(segment) => segment.ident == "Rid" && rid_marker(ty).is_none(),
+        None => false,
+    }
+}
+
+fn unreadable_rid_error(ty: &Type) -> syn::Error {
+    syn::Error::new_spanned(
+        ty,
+        "a Rid must name exactly what it points at: write Rid<Marker> literally, with one marker type from some crate's `handle` module. A type alias for it does not work -- the macro reads the signature as written, and an alias hides the Rid entirely.",
+    )
 }
 
 impl Elem {
@@ -112,7 +143,7 @@ impl Elem {
         if let Some(scalar) = Scalar::from_type(ty) {
             return Ok(Elem::Scalar(scalar));
         }
-        if is_rid(ty) {
+        if rid_marker(ty).is_some() || is_unreadable_rid(ty) {
             return Err(syn::Error::new_spanned(
                 ty,
                 "Rid slices and references are outside the FFI vocabulary; pass Rid by value (or use u64 for bulk handle spans)",
@@ -161,7 +192,7 @@ impl Elem {
 /// The parameter vocabulary of #[buckminster_export] fns.
 pub enum ParamKind {
     Scalar(Scalar),
-    Rid,
+    Rid(syn::Path),
     EnumVal(syn::Path),
     Str,
     SliceIn(Elem),
@@ -170,13 +201,29 @@ pub enum ParamKind {
     RefInOut(Elem),
 }
 
+/// Rejects handles in a context that has no consumer for them yet. Without this a `Rid<Marker>` field lands on the mirrored-type path and fails on a `BuckminsterMirrored` bound.
+pub fn reject_rid_field(ty: &Type, where_: &str) -> syn::Result<()> {
+    if rid_marker(ty).is_some() || is_unreadable_rid(ty) {
+        return Err(syn::Error::new_spanned(
+            ty,
+            format!(
+                "{where_}: RID handles in mirrored structs have no converted consumer yet; carry the handle as a u64 field until one exists"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 pub fn classify_param(ty: &Type) -> syn::Result<ParamKind> {
     if let Some(scalar) = Scalar::from_type(ty) {
         // Bool slices/refs are rejected above via Elem; a bare bool param is fine (crosses as u8).
         return Ok(ParamKind::Scalar(scalar));
     }
-    if is_rid(ty) {
-        return Ok(ParamKind::Rid);
+    if let Some(marker) = rid_marker(ty) {
+        return Ok(ParamKind::Rid(marker));
+    }
+    if is_unreadable_rid(ty) {
+        return Err(unreadable_rid_error(ty));
     }
     match ty {
         // A bare non-scalar path is an enum-by-value: structs pass by reference, so this is the only thing a bare mirror can mean. A struct written bare fails on the BuckminsterEnum bound -- loud, if less prosaic than a macro message could be (syntax alone cannot tell the two apart).
@@ -223,7 +270,7 @@ pub fn classify_param(ty: &Type) -> syn::Result<ParamKind> {
                         }
                         return Ok(ParamKind::RefInOut(Elem::Scalar(scalar)));
                     }
-                    if is_rid(&reference.elem) {
+                    if rid_marker(&reference.elem).is_some() || is_unreadable_rid(&reference.elem) {
                         return Err(syn::Error::new_spanned(
                             ty,
                             "pass Rid by value, not by reference (it is a plain u64 handle)",
@@ -260,8 +307,11 @@ impl RetItem {
         if let Some(scalar) = Scalar::from_type(ty) {
             return Ok(RetItem::Scalar(scalar));
         }
-        if is_rid(ty) {
+        if rid_marker(ty).is_some() {
             return Ok(RetItem::Rid);
+        }
+        if is_unreadable_rid(ty) {
+            return Err(unreadable_rid_error(ty));
         }
         if let Type::Path(path) = ty {
             return Ok(RetItem::Mirror(path.path.clone()));

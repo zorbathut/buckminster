@@ -3,6 +3,7 @@
 // Core must be a hard reference of this crate: an unreferenced dependency is not linked into the cdylib at all, which would silently drop every buckminster_* export core defines. The macro-emitted ::buckminster_core:: paths below reference it too; this line is the explicit guarantee that survives refactors (underscore import: linkage only, no re-exported API).
 use buckminster_core as _;
 
+pub mod handle;
 pub mod platform;
 
 use buckminster_core::ffi::buckminster_export;

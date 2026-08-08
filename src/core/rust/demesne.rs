@@ -4,6 +4,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{LazyLock, Mutex};
 
 use crate::ffi::{FfiCode, FfiError, buckminster_export, panic_message};
+use crate::handle;
 use crate::rid::{Rid, RidAllocator, RidError};
 
 pub struct Demesne {
@@ -14,11 +15,11 @@ pub struct Demesne {
 // Statics never drop, so the allocator's Drop leak report can't fire for this instance; demesne leak detection needs its own explicit check if it's ever wanted at process exit.
 //
 // RidAllocator::new claims a tag through the registry's lock, which is a runtime step, so it is not const and this static needs LazyLock to defer construction to first use.
-static DEMESNES: LazyLock<Mutex<RidAllocator<Demesne>>> =
+static DEMESNES: LazyLock<Mutex<RidAllocator<handle::Demesne, Demesne>>> =
     LazyLock::new(|| Mutex::new(RidAllocator::new("core::demesnes")));
 
-fn invalid_handle_error(handle: Rid, why: RidError) -> FfiError {
-    let raw = handle.raw();
+fn invalid_handle_error(rid: Rid<handle::Demesne>, why: RidError) -> FfiError {
+    let raw = rid.raw();
     FfiError::new(
         FfiCode::InvalidArgument,
         format!("invalid demesne handle {raw:#x}: {why}"),
@@ -33,7 +34,7 @@ fn invalid_handle_error(handle: Rid, why: RidError) -> FfiError {
 //
 // The lock() expect fires if a panic escaped this containment. A second route to the same degraded state exists: tag exhaustion inside the LazyLock initializer poisons the LazyLock itself, and every later deref then panics before reaching this expect at all. It then unwinds into guard's outer catch_unwind, so every subsequent demesne call returns Panic with this message (plus per-call stderr backtraces) -- degraded but loud, and it can't deadlock or alias state.
 fn with_demesne<R>(
-    rid: Rid,
+    rid: Rid<handle::Demesne>,
     body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,
 ) -> Result<R, FfiError> {
     let mut demesnes = DEMESNES
@@ -69,7 +70,7 @@ fn with_demesne<R>(
 
 /// Creates a demesne and returns its handle.
 #[buckminster_export(ret_names(demesne))]
-fn demesne_create() -> Result<Rid, FfiError> {
+fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError> {
     let demesne = Demesne { poisoned: false };
     let rid = DEMESNES
         .lock()
@@ -80,7 +81,7 @@ fn demesne_create() -> Result<Rid, FfiError> {
 
 /// Destroys a demesne. Deliberately works on poisoned demesnes too -- explicit destroy is the teardown-ordering guarantee.
 #[buckminster_export]
-fn demesne_destroy(demesne: Rid) -> Result<(), FfiError> {
+fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     // Deliberately not with_demesne: destroy must work on poisoned demesnes, and remove gives the detailed RidError for the message.
     let mut demesnes = DEMESNES
         .lock()
@@ -93,7 +94,7 @@ fn demesne_destroy(demesne: Rid) -> Result<(), FfiError> {
 
 /// Permanent test-only export: panics inside the demesne scope, proving the per-instance poison mechanism against the shipped artifact (companions: buckminster_globals_test_panic for the global latch, buckminster_test_panic for bare containment).
 #[buckminster_export]
-fn demesne_test_panic(demesne: Rid) -> Result<(), FfiError> {
+fn demesne_test_panic(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     with_demesne(demesne, |_demesne| {
         panic!("deliberate panic for demesne poison testing")
     })
@@ -101,7 +102,7 @@ fn demesne_test_panic(demesne: Rid) -> Result<(), FfiError> {
 
 /// Permanent test-only export: logs two records then panics, proving the records-before-result guarantee against the shipped artifact -- the exit-drain must deliver both, in order, before the Panic code returns, and the demesne must be poisoned afterward.
 #[buckminster_export]
-fn demesne_test_log_then_panic(demesne: Rid) -> Result<(), FfiError> {
+fn demesne_test_log_then_panic(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     with_demesne(demesne, |_demesne| {
         log::error!("first record before the panic");
         log::error!("second record before the panic");

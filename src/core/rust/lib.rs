@@ -6,6 +6,7 @@ extern crate self as buckminster_core;
 mod demesne;
 pub mod ffi;
 mod globals;
+pub mod handle;
 pub mod keycode;
 pub mod logging;
 pub mod platform;

@@ -3,6 +3,7 @@
 use buckminster_core::ffi::{
     FfiCode, FfiError, buckminster_enum, buckminster_export, buckminster_struct,
 };
+use buckminster_core::handle;
 use buckminster_core::rid::Rid;
 
 #[buckminster_struct]
@@ -234,7 +235,7 @@ fn mirror_ref_in_out_mutates_in_place() {
 
 /// Round-trips a Rid handle (typed Rid in Rust, plain u64 across the boundary; the macro hides the glue).
 #[buckminster_export]
-fn probe_rid_roundtrip(rid: Rid) -> Result<Rid, FfiError> {
+fn probe_rid_roundtrip(rid: Rid<handle::Demesne>) -> Result<Rid<handle::Demesne>, FfiError> {
     Ok(rid)
 }
 

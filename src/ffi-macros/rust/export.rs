@@ -115,14 +115,16 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 }
                 meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Scalar { scalar: #sem_scalar } }));
             }
-            ParamKind::Rid => {
+            ParamKind::Rid(marker) => {
                 raw_params.push(RawParam {
                     decl: quote!(#name: u64),
                     meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaRawType::Scalar { scalar: ::buckminster_core::ffi::meta::MetaScalar::U64 } }),
                     is_pointer: false,
                 });
-                // Naming the real Rid type here is the loudness guarantee: an unrelated local type called Rid mismatches in the body and fails the build.
-                preludes.push(quote!(let #name = ::buckminster_core::rid::Rid::from_raw(#name);));
+                // Naming the real Rid type here is the loudness guarantee: an unrelated local type called Rid mismatches in the body and fails the build. The marker rides along in the turbofish, so a handle for the wrong subsystem fails the same way.
+                preludes.push(
+                    quote!(let #name = ::buckminster_core::rid::Rid::<#marker>::from_raw(#name);),
+                );
                 meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Rid }));
             }
             ParamKind::EnumVal(path) => {
@@ -444,6 +446,12 @@ mod tests {
             .to_string()
     }
 
+    fn expand_err(attr: TokenStream, item: TokenStream) -> String {
+        super::expand(attr, item)
+            .expect_err("expansion should have been rejected")
+            .to_string()
+    }
+
     // raw_params is the LAST MetaExport field, so splitting at its key cleanly separates semantic metadata (before) from raw metadata (after).
     fn split_semantic_raw(expansion: &str) -> (&str, &str) {
         let start = expansion
@@ -649,7 +657,7 @@ mod tests {
         let expansion = expand_string(
             TokenStream::new(),
             quote! {
-                fn probe(engine: Rid) -> Result<Rid, FfiError> {
+                fn probe(engine: Rid<handle::Demesne>) -> Result<Rid<handle::Demesne>, FfiError> {
                     Ok(engine)
                 }
             },
@@ -663,7 +671,7 @@ mod tests {
             "raw out decl: {expansion}"
         );
         assert!(
-            expansion.contains("Rid :: from_raw (engine)"),
+            expansion.contains("Rid :: < handle :: Demesne > :: from_raw (engine)"),
             "param glue: {expansion}"
         );
         assert!(expansion.contains(". raw ()"), "return glue: {expansion}");
@@ -679,6 +687,23 @@ mod tests {
         assert!(
             semantic.contains("MetaType :: Rid"),
             "semantic metadata: {semantic}"
+        );
+    }
+
+    #[test]
+    fn bare_rid_is_rejected_by_name() {
+        let error = expand_err(
+            TokenStream::new(),
+            quote! {
+                fn probe(engine: Rid) -> Result<(), FfiError> {
+                    let _ = engine;
+                    Ok(())
+                }
+            },
+        );
+        assert!(
+            error.contains("Rid<Marker>"),
+            "bare Rid must be rejected by name rather than degrading into a trait-bound error: {error}"
         );
     }
 

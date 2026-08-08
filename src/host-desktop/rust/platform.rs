@@ -27,6 +27,8 @@ use buckminster_core::platform::{
 };
 use buckminster_core::rid::{Rid, RidAllocator};
 
+use crate::handle;
+
 // Consumes core's exported single-source keycode list to build the winit translation -- the same list core's enum is built from, so the two can never fork. winit's KeyCode is #[non_exhaustive], so the wildcard arm is mandatory: variants winit adds later degrade to Unidentified rather than failing the build -- accepted, since Unidentified is loud in name and the exhaustive C#<->Rust check still holds.
 macro_rules! winit_mapping {
     ($(($name:ident, $value:literal, $winit:ident)),* $(,)?) => {
@@ -94,11 +96,11 @@ impl WindowEntry {
 }
 
 struct App {
-    windows: RidAllocator<WindowEntry>,
-    by_winit_id: HashMap<WindowId, Rid>,
+    windows: RidAllocator<handle::Window, WindowEntry>,
+    by_winit_id: HashMap<WindowId, Rid<handle::Window>>,
     events: Vec<PlatformEventRaw>,
     create_queue: Vec<CommandCreate>,
-    create_results: Vec<(u64, Result<Rid, String>)>,
+    create_results: Vec<(u64, Result<Rid<handle::Window>, String>)>,
     next_create_token: u64,
     // Deliberately ONE field, not per-window, even though winit addresses ModifiersChanged to a window: the keyboard is one physical device, key events only reach the focused window, and winit re-delivers modifier state on focus change, so device-global self-corrects. (A ModifiersChanged for a just-destroyed window is dropped by the unknown-window gate above the match -- also self-correcting at the next focus.)
     modifiers: u32,
@@ -118,7 +120,7 @@ impl App {
         }
     }
 
-    fn push(&mut self, window: Rid, kind: i32, data0: u32, data1: u32, data2: u32) {
+    fn push(&mut self, window: Rid<handle::Window>, kind: i32, data0: u32, data1: u32, data2: u32) {
         self.events.push(PlatformEventRaw {
             kind,
             window: window.raw(),
@@ -320,7 +322,7 @@ fn platform_events_poll(buf: &mut [PlatformEventRaw]) -> Result<(u32, u32), FfiE
 
 /// Creates a native window and returns its handle. Creation is synchronous: the command queues into winit's about_to_wait and is flushed by an immediate pump, and a command that cannot drain (dead loop) is a loud error, never a garbage handle.
 #[buckminster_export(ret_names(window))]
-fn window_create(title: &str, width: u32, height: u32) -> Result<Rid, FfiError> {
+fn window_create(title: &str, width: u32, height: u32) -> Result<Rid<handle::Window>, FfiError> {
     with_platform(|state| {
         let token = state.app.next_create_token;
         state.app.next_create_token += 1;
@@ -361,7 +363,7 @@ fn window_create(title: &str, width: u32, height: u32) -> Result<Rid, FfiError> 
 
 /// Destroys a native window. Cooperative close: CloseRequested is advisory, this is what actually tears down.
 #[buckminster_export]
-fn window_destroy(window: Rid) -> Result<(), FfiError> {
+fn window_destroy(window: Rid<handle::Window>) -> Result<(), FfiError> {
     with_platform(|state| {
         match state.app.windows.remove(window) {
             Ok(entry) => {
@@ -383,7 +385,7 @@ fn window_destroy(window: Rid) -> Result<(), FfiError> {
 
 /// Sets a native window's title.
 #[buckminster_export]
-fn window_set_title(window: Rid, title: &str) -> Result<(), FfiError> {
+fn window_set_title(window: Rid<handle::Window>, title: &str) -> Result<(), FfiError> {
     with_platform(|state| match state.app.windows.get(window) {
         Some(entry) => {
             entry.window.set_title(title);
@@ -401,7 +403,7 @@ fn window_set_title(window: Rid, title: &str) -> Result<(), FfiError> {
 
 /// Reads a native window's inner (client) size in physical pixels.
 #[buckminster_export(ret_names(width, height))]
-fn window_size(window: Rid) -> Result<(u32, u32), FfiError> {
+fn window_size(window: Rid<handle::Window>) -> Result<(u32, u32), FfiError> {
     with_platform(|state| match state.app.windows.get(window) {
         Some(entry) => {
             let size = entry.window.inner_size();
