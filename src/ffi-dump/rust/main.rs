@@ -115,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn dump_records_the_pilot_raw_signature() {
+    fn dump_records_the_pilot_signature_and_handle_identity() {
         let value = parsed();
         let exports = value["exports"].as_array().expect("exports is an array");
         let probe = exports
@@ -164,8 +164,31 @@ mod tests {
             ]
         );
         assert_eq!(tick["returns"][0]["name"], "tick_count");
-        // The raw layer is plain u64 (asserted above); semantically the handle keeps its kind so the emitter can grow typed C# handles later.
+        // The raw layer is plain u64 (asserted above); semantically the handle carries its marker's identity, which is what lets the emitter name a typed C# handle.
         assert_eq!(probe["params"][0]["ty"]["kind"], "rid");
+        assert_eq!(probe["params"][0]["ty"]["crate_name"], "buckminster-core");
+        assert_eq!(probe["params"][0]["ty"]["name"], "Demesne");
+
+        // A handle owned by a non-core crate.
+        let window = exports
+            .iter()
+            .find(|entry| entry["symbol"] == "buckminster_window_destroy")
+            .expect("buckminster_window_destroy present");
+        assert_eq!(window["params"][0]["ty"]["kind"], "rid");
+        assert_eq!(
+            window["params"][0]["ty"]["crate_name"],
+            "buckminster-host-desktop"
+        );
+        assert_eq!(window["params"][0]["ty"]["name"], "Window");
+
+        // The load-bearing case: an export in host-desktop taking a handle core owns. Both assertions above hold even if the macro recorded the EXPORTING crate, because owner and exporter coincide there; this is the one that fails if identity stops following the marker -- and it decides which assembly the generated C# handle is declared in.
+        let cross = exports
+            .iter()
+            .find(|entry| entry["symbol"] == "buckminster_test_host_handle_probe")
+            .expect("buckminster_test_host_handle_probe present");
+        assert_eq!(cross["crate_name"], "buckminster-host-desktop");
+        assert_eq!(cross["params"][0]["ty"]["crate_name"], "buckminster-core");
+        assert_eq!(cross["params"][0]["ty"]["name"], "Demesne");
         // Doc comments written ABOVE the attribute must still flow into the dump (attribute macros see sibling attrs); the emitter turns them into C# XML docs.
         assert!(
             !probe["docs"]

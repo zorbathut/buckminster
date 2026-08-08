@@ -14,6 +14,14 @@ fn test_host_probe(x: i32) -> i32 {
     x.wrapping_mul(2).wrapping_add(1)
 }
 
+/// Permanent cross-crate handle canary: the marker belongs to core while the export lives here, which is the case that proves handle identity follows the MARKER's crate rather than the exporting one -- the distinction that decides which assembly the generated C# handle lands in, and which no same-crate export can exercise.
+#[buckminster_export(ret_names(raw))]
+fn test_host_handle_probe(
+    demesne: buckminster_core::rid::Rid<buckminster_core::handle::Demesne>,
+) -> u64 {
+    demesne.raw()
+}
+
 #[cfg(test)]
 mod tests {
     use buckminster_core::ffi::FfiCode;

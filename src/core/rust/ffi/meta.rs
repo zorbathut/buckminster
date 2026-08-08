@@ -50,8 +50,11 @@ pub enum MetaType {
         crate_name: &'static str,
         name: &'static str,
     },
-    /// A registry handle: typed `Rid` in Rust, plain u64 at the raw layer, `ulong` in C# today -- the distinct kind is what lets the emitter grow typed C# handles later without touching Rust.
-    Rid,
+    /// A registry handle: `Rid<Marker>` in Rust, plain u64 at the raw layer. The marker's identity travels here so the emitter can name a typed C# handle -- a parameter name is not type identity, and guessing from one would be wrong the first time a name and its marker disagreed.
+    Rid {
+        crate_name: &'static str,
+        name: &'static str,
+    },
     /// An extern "C" fn pointer inside a #[buckminster_trait] vtable; C# sees IntPtr (the standing wasm binding constraint). Never appears in #[buckminster_struct] fields or export signatures.
     FnPtr,
 }
@@ -171,6 +174,12 @@ pub struct MetaTrait {
 
 /// Type identity for mirrored types in export signatures: #[buckminster_struct]/#[buckminster_enum] implement this (dump builds only), and #[buckminster_export] metadata references the consts instead of stringifying tokens.
 pub trait BuckminsterMirror {
+    const CRATE: &'static str;
+    const NAME: &'static str;
+}
+
+/// The same, for RID handle markers. Implemented by hand on each marker in its crate's `handle` module rather than by an attribute: there is nothing to derive from: a marker is a bare ZST, so the impl IS the declaration.
+pub trait BuckminsterHandle {
     const CRATE: &'static str;
     const NAME: &'static str;
 }

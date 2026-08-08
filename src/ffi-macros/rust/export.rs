@@ -125,7 +125,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 preludes.push(
                     quote!(let #name = ::buckminster_core::rid::Rid::<#marker>::from_raw(#name);),
                 );
-                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Rid }));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Rid { crate_name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::CRATE, name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME } }));
             }
             ParamKind::EnumVal(path) => {
                 let enum_name = path
@@ -325,12 +325,12 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     write,
                 )
             }
-            RetItem::Rid => (
+            RetItem::Rid(marker) => (
                 quote!(u64),
                 quote!(::buckminster_core::ffi::meta::MetaRawType::MutPtrScalar {
                     scalar: ::buckminster_core::ffi::meta::MetaScalar::U64
                 }),
-                quote!(::buckminster_core::ffi::meta::MetaType::Rid),
+                quote!(::buckminster_core::ffi::meta::MetaType::Rid { crate_name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::CRATE, name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME }),
                 quote!(#local.raw()),
             ),
             RetItem::Mirror(path) => {

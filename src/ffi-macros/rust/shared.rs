@@ -298,7 +298,7 @@ pub fn classify_param(ty: &Type) -> syn::Result<ParamKind> {
 /// One value an export produces (a Result<T> payload, or one element of a tuple payload).
 pub enum RetItem {
     Scalar(Scalar),
-    Rid,
+    Rid(syn::Path),
     Mirror(syn::Path),
 }
 
@@ -307,8 +307,8 @@ impl RetItem {
         if let Some(scalar) = Scalar::from_type(ty) {
             return Ok(RetItem::Scalar(scalar));
         }
-        if rid_marker(ty).is_some() {
-            return Ok(RetItem::Rid);
+        if let Some(marker) = rid_marker(ty) {
+            return Ok(RetItem::Rid(marker));
         }
         if is_unreadable_rid(ty) {
             return Err(unreadable_rid_error(ty));
