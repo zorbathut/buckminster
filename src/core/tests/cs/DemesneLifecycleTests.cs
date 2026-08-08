@@ -24,6 +24,19 @@ public class DemesneLifecycleTests
         Assert.That(NativeMethods.buckminster_demesne_destroy(demesne), Is.EqualTo(FfiCode.Ok));
     }
 
+    // The raw NativeMethods layer traffics in ulong, the idiomatic Native layer in RidDemesne. Pin that they are the same handle by crossing between them in both directions: a typed handle destroyed through the raw layer, and a raw handle destroyed through the typed one.
+    [Test]
+    public void TypedAndRawLayersAgreeOnTheHandle()
+    {
+        RidDemesne typed = Native.DemesneCreate();
+        Assert.That(typed.Raw, Is.Not.Zero);
+        Assert.That(NativeMethods.buckminster_demesne_destroy(typed.Raw), Is.EqualTo(FfiCode.Ok));
+
+        NativeMethods.buckminster_demesne_create(out ulong raw);
+        Native.DemesneDestroy(new RidDemesne(raw));
+        Assert.That(NativeMethods.buckminster_demesne_destroy(raw), Is.EqualTo(FfiCode.InvalidArgument));
+    }
+
     [Test]
     public void DestroyTwiceIsInvalidArgument()
     {

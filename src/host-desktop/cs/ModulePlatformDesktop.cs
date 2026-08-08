@@ -42,18 +42,19 @@ public sealed class ModulePlatformDesktop : IModule, IPlatformWindowing
         return Native.PlatformEventsPoll(buffer);
     }
 
+    // IPlatformWindowing traffics in raw ulong handles, and this is the seam where the type goes back on. It cannot be typed: the interface lives in core, RidWindow is generated into this assembly, and core cannot reference a host.
     ulong IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
     {
-        return Native.WindowCreate(title, width, height);
+        return Native.WindowCreate(title, width, height).Raw;
     }
 
     void IPlatformWindowing.DestroyNativeWindow(ulong window)
     {
-        Native.WindowDestroy(window);
+        Native.WindowDestroy(new RidWindow(window));
     }
 
     void IPlatformWindowing.SetNativeWindowTitle(ulong window, string title)
     {
-        Native.WindowSetTitle(window, title);
+        Native.WindowSetTitle(new RidWindow(window), title);
     }
 }

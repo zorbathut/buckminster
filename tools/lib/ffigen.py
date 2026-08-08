@@ -110,6 +110,9 @@ class TypeRef:
     scalar: str = ""
     mirror_name: str = ""
     elem: "TypeRef | None" = None
+    # rid only: the marker's owning crate and name. The owning crate is not necessarily the exporting one, and it decides which assembly the generated handle lands in.
+    handle_crate: str = ""
+    handle_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -199,7 +202,13 @@ def _parse_type(data: dict[str, object], where: str) -> TypeRef:
     kind = _expect_str(data, "kind", where)
     if kind == "scalar":
         return TypeRef(kind=kind, scalar=_expect_str(data, "scalar", where))
-    if kind in ("str", "rid", "fn_ptr"):
+    if kind == "rid":
+        return TypeRef(
+            kind=kind,
+            handle_crate=_crate_of(data, where),
+            handle_name=_expect_str(data, "name", where),
+        )
+    if kind in ("str", "fn_ptr"):
         return TypeRef(kind=kind)
     if kind == "mirror":
         return TypeRef(kind=kind, mirror_name=_expect_str(data, "name", where))
@@ -470,8 +479,8 @@ def _wrapper(export: Export, mirrors: _Mirrors) -> list[str]:
             params.append(f"{_scalar_cs(param.ty.scalar, export.symbol)} {name}")
             arguments.append(name)
         elif param.ty.kind == "rid":
-            params.append(f"ulong {name}")
-            arguments.append(name)
+            params.append(f"{_handle_cs_name(param.ty)} {name}")
+            arguments.append(f"{name}.Raw")
         elif param.ty.kind == "mirror" and mirrors.is_enum(param.ty.mirror_name):
             params.append(f"{mirrors.enum_(param.ty.mirror_name, export.symbol).name} {name}")
             arguments.append(name)
@@ -513,8 +522,8 @@ def _wrapper(export: Export, mirrors: _Mirrors) -> list[str]:
             return_exprs.append(result)
         elif ret.ty.kind == "rid":
             arguments.append(f"out ulong {result}")
-            return_types.append("ulong")
-            return_exprs.append(result)
+            return_types.append(_handle_cs_name(ret.ty))
+            return_exprs.append(f"new {_handle_cs_name(ret.ty)}({result})")
         elif ret.ty.kind == "mirror":
             cs_type = mirrors.struct(ret.ty.mirror_name, export.symbol).name
             arguments.append(f"out {cs_type} {result}")
@@ -680,6 +689,40 @@ def _emit_enum(enum: Enum) -> str:
         lines.extend(_doc_lines(variant.docs, "    "))
         lines.append(f"    {variant.name} = {variant.value},")
     lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def _handle_cs_name(ty: TypeRef) -> str:
+    """The generated C# handle type for a rid. Category first per the naming convention, which also keeps RidWindow clear of the hand-written public Window class."""
+    return f"Rid{ty.handle_name}"
+
+
+def _collect_handles(exports: list[Export]) -> dict[str, list[TypeRef]]:
+    """Handle types per owning crate, deduped. There is no handles section in the dump -- a handle exists only inline in the signatures that mention it -- so the set is synthesized by scanning every export in every crate. Grouping is by the marker's crate, not the exporting one: an export in one crate may name a handle another crate owns, and the owner decides which assembly declares it."""
+    by_crate: dict[str, dict[str, TypeRef]] = {}
+    for export in exports:
+        for ty in [param.ty for param in export.params] + [ret.ty for ret in export.returns]:
+            if ty.kind != "rid":
+                continue
+            if export.public:
+                raise GenError(f"{export.symbol}: a public export cannot expose a RID handle yet -- generated handles are internal, so this would not compile (CS0051 for a parameter, CS0053 for a return). Design the public-handle opt-in when a public export actually needs one.")
+            # Assembly reachability, not just crate mapping. A handle is declared in its owner's assembly, so an export can only name one its own assembly can see: core is referenced by every host, but no host is referenced by core. Emitting anyway produces a C# build failure on generated code with nothing explaining it.
+            if ty.handle_crate != export.crate and export.crate == _CORE_CRATE:
+                raise GenError(f"{export.symbol}: exports in {_CORE_CRATE} cannot name the handle Rid{ty.handle_name}, which crate '{ty.handle_crate}' owns -- core's assembly does not reference a host's. Either move the export to the owning crate or pass the handle as a raw u64 across this seam, the way IPlatformWindowing does.")
+            by_crate.setdefault(ty.handle_crate, {})[_handle_cs_name(ty)] = ty
+    return {crate: [named[key] for key in sorted(named)] for crate, named in by_crate.items()}
+
+
+def _emit_handle(ty: TypeRef, namespace: str) -> str:
+    """A typed RID handle: a value, not a marshalled layout. Only the idiomatic wrapper layer uses it -- the raw NativeMethods layer keeps taking ulong -- so it never crosses the ABI and needs no StructLayout."""
+    name = _handle_cs_name(ty)
+    lines = [_HEADER]
+    lines.append(f"namespace {namespace};")
+    lines.append("")
+    lines.append(f"/// <summary>")
+    lines.append(f"/// An opaque handle to a Rust-side {ty.handle_name}. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.")
+    lines.append(f"/// </summary>")
+    lines.append(f"internal readonly record struct {name}(ulong Raw);")
     return "\n".join(lines) + "\n"
 
 
@@ -941,11 +984,14 @@ def generate(dump_path: str, repo_root: str) -> int:
                 methods[method] = export.name
 
         # Every mapped crate gets its raw + wrapper files even if it currently has zero exports, so the shared BuckminsterCheckGeneratedFfi guard (src/Directory.Build.targets) has a stable file to check in every Rust-half module. Mirror and trait definitions are core-fenced (_require_core), so those files emit only into core's dir.
+        handles = _collect_handles(exports)
         for crate, info in _CRATES.items():
             crate_exports = [export for export in exports if export.crate == crate]
             code_files: dict[str, str] = {}
             _add_file(code_files, "NativeMethods.g.cs", _emit_native_methods(crate, crate_exports, structs if crate == _CORE_CRATE else [], mirrors))
             _add_file(code_files, "Native.g.cs", _emit_native_wrappers(crate, crate_exports, mirrors))
+            for handle in handles.get(crate, []):
+                _add_file(code_files, f"{_handle_cs_name(handle)}.g.cs", _emit_handle(handle, info.ffi_namespace))
             if crate == _CORE_CRATE:
                 for struct in structs:
                     _add_file(code_files, f"{struct.name}.g.cs", _emit_struct(struct, mirrors))

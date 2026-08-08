@@ -10,6 +10,7 @@ internal interface IPlatformWindowing
 
     (uint Written, uint Remaining) Poll(Span<PlatformEventRaw> buffer);
 
+    // Native window handles cross this seam as raw ulong rather than a typed RID: the generated handle type belongs to whichever host assembly exports the windowing functions, and core cannot reference a host. The host-side implementation re-attaches the type immediately.
     ulong CreateNativeWindow(string title, uint width, uint height);
 
     void DestroyNativeWindow(ulong window);

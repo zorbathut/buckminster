@@ -17,7 +17,7 @@ public sealed class Demesne : IDisposable
         set { currentDemesne = value; }
     }
 
-    private ulong handle;
+    private RidDemesne handle;
     private bool disposed;
 
     public Demesne()
@@ -33,6 +33,6 @@ public sealed class Demesne : IDisposable
         }
         disposed = true;
         Native.DemesneDestroy(handle);
-        handle = 0;
+        handle = default;
     }
 }
