@@ -9,3 +9,25 @@ pub mod webgpu;
 // The vendor module must not exist where the provider is emdawnwebgpu: an accidentally-web-compiled extension call should fail at name resolution, not at link.
 #[cfg(not(target_os = "emscripten"))]
 pub mod wgpu_native;
+
+#[cfg(test)]
+mod tests {
+    use super::webgpu::*;
+
+    // Needs no GPU or adapter, so it runs on GPU-less CI -- what it proves is symbol resolution, shared-library loading, and that the provider initializes at all.
+    #[test]
+    fn instance_create_and_release() {
+        unsafe {
+            let instance = wgpuCreateInstance(core::ptr::null());
+            assert!(!instance.is_null());
+            wgpuInstanceRelease(instance);
+        }
+    }
+
+    // wgpuGetVersion lives in the vendor header: a nonzero return proves the wgpu_native module's symbols link too, pinning the two-module split end to end.
+    #[test]
+    fn wgpu_native_module_links() {
+        let version = unsafe { super::wgpu_native::wgpuGetVersion() };
+        assert_ne!(version, 0);
+    }
+}

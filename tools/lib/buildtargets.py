@@ -40,7 +40,11 @@ def _build_rust() -> int:
     # cwd src/: that's where the cargo workspace, Cargo.lock, and rust-toolchain.toml live (walk-up discovery for all three starts at the cwd).
     #
     # Deliberately NOT --workspace: default-members excludes buckminster-ffi-dump, whose ffi-dump feature would otherwise unify into the shipped cdylib and compile dump-only metadata into it (src/Cargo.toml). The dump bin builds in its own invocation when codegen runs. host-desktop is the explicit -p: it is the desktop executor (its cdylib, lib name "buckminster", is what C# loads -- host-as-executor composition), kept out of default-members because it is native-only and the wasm cells run plain default-member cargo commands.
-    return _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "build", "-p", "buckminster-host-desktop"])
+    code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "build", "-p", "buckminster-host-desktop"])
+    if code != 0:
+        return code
+    # Link the webgpu-sys test binaries without running them: the Windows CI job is build-only, and linking against wgpu-native's import library is exactly the risk that job exists to catch. The tests themselves run in the test commands.
+    return _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-webgpu-sys"])
 
 
 def _build_rust_wasm() -> int:
