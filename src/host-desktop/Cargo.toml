@@ -17,6 +17,10 @@ ffi-dump = ["buckminster-core/ffi-dump"]
 
 [dependencies]
 buckminster-core = { path = "../core" }
+# The RLL rides in the desktop executor: its render exports must exist in the cdylib C# loads (lib.rs carries the keep-linked reference).
+buckminster-rll = { path = "../rll" }
+# Direct on purpose despite also arriving through rll: cargo hands a links-key's DEP_ metadata to direct dependents only, and build.rs needs DEP_WGPU_NATIVE_LIBDIR.
+buckminster-webgpu-sys = { path = "../webgpu-sys" }
 # The logging facade: the platform layer's diagnostics ride the same process-global pipeline as everything else.
 log = "0.4"
 # winit, pinned exact: 0.31 is a breaking redesign in beta (dyn traits, moved pump module) and the pump-events surface is version-sensitive. This crate is native-only by construction (the wasm executor never links it), so no emscripten target-gating is needed.

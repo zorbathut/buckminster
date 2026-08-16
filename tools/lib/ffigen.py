@@ -31,6 +31,7 @@ class _CrateInfo:
 _CRATES = {
     _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Ffi"),
     "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Host.Desktop.Ffi"),
+    "buckminster-rll": _CrateInfo(out_dir=("src", "rll", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Rll.Ffi"),
 }
 
 # Semantic scalars (wrapper layer); raw signatures never contain bool (the macro records u8).

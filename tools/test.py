@@ -17,14 +17,15 @@ def run(args: list[str]) -> None:
     env["BUCKMINSTER_CARGO"] = tc.cargo
     env["BUCKMINSTER_DOTNET"] = tc.dotnet
     util.run(["scons"], cwd=util.repo_root(), env=env)
-    # cwd src/: cargo workspace + rust-toolchain.toml discovery, same as the build target. Separate invocations: default-members exclude buckminster-ffi-dump (feature-unification isolation, src/Cargo.toml), the native-only buckminster-host-desktop, and the native-until-M7 buckminster-webgpu-sys, so each tests explicitly.
+    # cwd src/: cargo workspace + rust-toolchain.toml discovery, same as the build target. Separate invocations: default-members exclude buckminster-ffi-dump (feature-unification isolation, src/Cargo.toml), the native-only buckminster-host-desktop, and the native-until-M7 buckminster-webgpu-sys and buckminster-rll, so each tests explicitly.
     util.run([tc.cargo, "test"], cwd=os.path.join(util.repo_root(), "src"))
     util.run([tc.cargo, "test", "-p", "buckminster-ffi-dump"], cwd=os.path.join(util.repo_root(), "src"))
     util.run([tc.cargo, "test", "-p", "buckminster-host-desktop"], cwd=os.path.join(util.repo_root(), "src"))
-    # webgpu-sys tests load the provisioned wgpu-native shared library at run time: linux/mac test binaries carry an rpath from build.rs, windows has no rpath so the lib dir joins PATH here. No BUCKMINSTER_WGPU_NATIVE export: build.rs resolves the same default cache path itself, and exporting it redundantly would make the env differ from bare cargo/rust-analyzer runs and rebuild the crate on every alternation (a user-set override flows through os.environ regardless).
+    # webgpu-sys and rll tests load the provisioned wgpu-native shared library at run time: linux/mac test binaries carry an rpath from their build scripts, windows has no rpath so the lib dir joins PATH here. No BUCKMINSTER_WGPU_NATIVE export: the build scripts resolve the same default cache path themselves, and exporting it redundantly would make the env differ from bare cargo/rust-analyzer runs and rebuild the crates on every alternation (a user-set override flows through os.environ regardless).
     webgpu_env = dict(os.environ)
     webgpu_env["PATH"] = os.pathsep.join([os.path.join(tc.wgpu_native, "lib"), webgpu_env.get("PATH", "")])
     util.run([tc.cargo, "test", "-p", "buckminster-webgpu-sys"], cwd=os.path.join(util.repo_root(), "src"), env=webgpu_env)
+    util.run([tc.cargo, "test", "-p", "buckminster-rll"], cwd=os.path.join(util.repo_root(), "src"), env=webgpu_env)
     # Microsoft.Testing.Platform mode (opted into via global.json "test.runner" -- the .NET 10 SDK offers no per-project alternative); its CLI takes --solution, not a bare path. --no-build: scons just built this exact configuration, and rebuilding would also re-run the wasm hosts' emcc link.
     util.run([tc.dotnet, "test", "--solution", "Buckminster.slnx", "--no-build"], cwd=util.repo_root())
 

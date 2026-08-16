@@ -15,7 +15,8 @@
     </PropertyGroup>
     <ItemGroup>
         <!-- The same test sources the per-module test runners execute natively, compiled INTO each wasm host: linked sources, not ProjectReferences to the MTP exes, which would drag the test-platform assemblies into a wasm AppBundle they can't run in. The General/Usergame.Demo/Tests.Support references exist for these linked sources; Tests.Support also supplies RunnerWasm for the hosts' Program.cs. Wildcards in imported files expand relative to the declaring file's directory, hence the MSBuildThisFileDirectory anchor. The glob is the wasm half of the test-project autodetect convention (src/Directory.Build.props) and matches exactly one module level. -->
-        <Compile Include="$(MSBuildThisFileDirectory)*/tests/cs/**/*.cs" Exclude="$(MSBuildThisFileDirectory)*/tests/cs/obj/**;$(MSBuildThisFileDirectory)*/tests/cs/bin/**" Link="Tests/%(Filename)%(Extension)" />
+        <!-- rll's tests are excluded until M7 links the RLL into the wasm archive: they reference the Buckminster.Rll assembly (which the wasm hosts don't) and call render exports whose symbols don't exist in the wasm build yet. The exclusion dies when M7's thin wasm root crate lands. -->
+        <Compile Include="$(MSBuildThisFileDirectory)*/tests/cs/**/*.cs" Exclude="$(MSBuildThisFileDirectory)*/tests/cs/obj/**;$(MSBuildThisFileDirectory)*/tests/cs/bin/**;$(MSBuildThisFileDirectory)rll/tests/cs/**" Link="Tests/%(Filename)%(Extension)" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)general/cs/Buckminster.General.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)usergame-demo/cs/Buckminster.Usergame.Demo.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support/cs/Buckminster.Tests.Support.csproj" />

@@ -93,10 +93,11 @@ def run(args: list[str]) -> None:
     rust_native_ok = _run_section([tc.cargo, "test"], cwd=src)
     rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-ffi-dump"], cwd=src) and rust_native_ok
     rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-desktop"], cwd=src) and rust_native_ok
-    # webgpu-sys tests load the provisioned wgpu-native shared library at run time: linux/mac test binaries carry an rpath from build.rs, windows has no rpath so the lib dir joins PATH here. No BUCKMINSTER_WGPU_NATIVE export: build.rs resolves the same default cache path itself, and exporting it redundantly would make the env differ from bare cargo/rust-analyzer runs and rebuild the crate on every alternation (a user-set override flows through os.environ regardless).
+    # webgpu-sys and rll tests load the provisioned wgpu-native shared library at run time: linux/mac test binaries carry an rpath from their build scripts, windows has no rpath so the lib dir joins PATH here. No BUCKMINSTER_WGPU_NATIVE export: the build scripts resolve the same default cache path themselves, and exporting it redundantly would make the env differ from bare cargo/rust-analyzer runs and rebuild the crates on every alternation (a user-set override flows through os.environ regardless).
     webgpu_env = dict(os.environ)
     webgpu_env["PATH"] = os.pathsep.join([os.path.join(tc.wgpu_native, "lib"), webgpu_env.get("PATH", "")])
     rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-webgpu-sys"], cwd=src, env=webgpu_env) and rust_native_ok
+    rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-rll"], cwd=src, env=webgpu_env) and rust_native_ok
     results.append(("rust-native", rust_native_ok))
 
     _banner("rust-wasm-node")

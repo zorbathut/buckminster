@@ -117,6 +117,8 @@ version = "0.1.0"
 dependencies = [
  "buckminster-core",
  "buckminster-host-desktop",
+ "buckminster-rll",
+ "buckminster-webgpu-sys",
  "serde",
  "serde_json",
 ]
@@ -136,9 +138,20 @@ name = "buckminster-host-desktop"
 version = "0.1.0"
 dependencies = [
  "buckminster-core",
+ "buckminster-rll",
+ "buckminster-webgpu-sys",
  "log",
  "softbuffer",
  "winit",
+]
+
+[[package]]
+name = "buckminster-rll"
+version = "0.1.0"
+dependencies = [
+ "buckminster-core",
+ "buckminster-webgpu-sys",
+ "log",
 ]
 
 [[package]]

@@ -1,7 +1,8 @@
 //! buckminster-host-desktop: the desktop executor's Rust half -- the native link root C# loads on desktop (host-as-executor composition: core is a library linked into this cdylib, not the other way around), and the home of the winit platform layer (platform.rs).
 
-// Core must be a hard reference of this crate: an unreferenced dependency is not linked into the cdylib at all, which would silently drop every buckminster_* export core defines. The macro-emitted ::buckminster_core:: paths below reference it too; this line is the explicit guarantee that survives refactors (underscore import: linkage only, no re-exported API).
+// Core and the RLL must be hard references of this crate: an unreferenced dependency is not linked into the cdylib at all, which would silently drop every buckminster_* export it defines. The macro-emitted ::buckminster_core:: paths below reference core too; these lines are the explicit guarantee that survives refactors (underscore imports: linkage only, no re-exported API).
 use buckminster_core as _;
+use buckminster_rll as _;
 
 pub mod handle;
 pub mod platform;

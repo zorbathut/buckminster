@@ -10,6 +10,8 @@ use crate::rid::{Rid, RidAllocator, RidError};
 pub struct Demesne {
     // Set when a panic was caught inside this demesne's scope: the state is suspect, so every subsequent op returns Poisoned -- except destroy, which must keep working (explicit destroy is the teardown-ordering guarantee the callback lifetime story leans on).
     pub poisoned: bool,
+    // The render layer's per-demesne state: the device/resources residency this struct's doc promises. Type-erased because core cannot depend on the crate that defines the state (the RLL downcasts); Send because the payload is shared as Arc<Mutex<Demesne>> across threads and teardown may drop it on the destroying thread.
+    pub render: Option<Box<dyn std::any::Any + Send>>,
     // Set by destroy under this demesne's own lock. A with_demesne that resolved the Arc before destroy removed the registry entry can still acquire the lock afterwards; this flag is what makes it error out instead of running a body on a destroyed demesne.
     destroying: bool,
     #[cfg(test)]
@@ -20,6 +22,7 @@ impl Demesne {
     fn new() -> Demesne {
         Demesne {
             poisoned: false,
+            render: None,
             destroying: false,
             #[cfg(test)]
             drop_probe: None,
@@ -71,7 +74,7 @@ fn stale_handle_error(rid: Rid<handle::Demesne>) -> FfiError {
 // One nesting of global locks exists in the destroy path: formatting a RidError that turns out to be a tag mismatch resolves the owning allocator's name through the RID tag registry while the DEMESNES guard is still held. It is safe because the tag registry is a leaf -- nothing is called while its lock is held, so it can never wait on this one. Keep it that way.
 //
 // The lock() expects fire if a panic escaped this containment. A second route to the same degraded state exists: tag exhaustion inside the LazyLock initializer poisons the LazyLock itself, and every later deref then panics before reaching the expect at all. It then unwinds into guard's outer catch_unwind, so every subsequent demesne call returns Panic with this message (plus per-call stderr backtraces) -- degraded but loud, and it can't deadlock or alias state.
-fn with_demesne<R>(
+pub fn with_demesne<R>(
     rid: Rid<handle::Demesne>,
     body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,
 ) -> Result<R, FfiError> {
@@ -108,7 +111,7 @@ fn with_demesne<R>(
 
 /// Creates a demesne and returns its handle.
 #[buckminster_export(ret_names(demesne))]
-fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError> {
+pub fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError> {
     let rid = DEMESNES
         .lock()
         .expect("DEMESNES mutex poisoned: a panic escaped the demesne-scoped containment")
@@ -118,7 +121,7 @@ fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError> {
 
 /// Destroys a demesne, waiting out any in-flight demesne-scoped call first. Deliberately works on poisoned demesnes too -- explicit destroy is the teardown-ordering guarantee.
 #[buckminster_export]
-fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
+pub fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     // Deliberately not with_demesne: destroy must work on poisoned demesnes, and remove gives the detailed RidError for the message.
     let cell = {
         let mut demesnes = DEMESNES
@@ -204,15 +207,14 @@ mod tests {
 
     #[test]
     fn destroy_waits_out_in_flight_body_and_drops_on_destroying_thread() {
-        // Inserted directly rather than via demesne_create so the payload carries the drop probe.
+        // Inserted directly rather than via demesne_create so the payload carries the drop probe (field assignment: struct-update syntax can't move out of a Drop type).
         let (probe_tx, probe_rx) = mpsc::channel();
+        let mut probed = Demesne::new();
+        probed.drop_probe = Some(probe_tx);
         let rid = DEMESNES
             .lock()
             .unwrap()
-            .insert(Arc::new(Mutex::new(Demesne {
-                drop_probe: Some(probe_tx),
-                ..Demesne::new()
-            })));
+            .insert(Arc::new(Mutex::new(probed)));
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let worker = thread::spawn(move || {

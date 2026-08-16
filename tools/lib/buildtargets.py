@@ -43,8 +43,11 @@ def _build_rust() -> int:
     code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "build", "-p", "buckminster-host-desktop"])
     if code != 0:
         return code
-    # Link the webgpu-sys test binaries without running them: the Windows CI job is build-only, and linking against wgpu-native's import library is exactly the risk that job exists to catch. The tests themselves run in the test commands.
-    return _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-webgpu-sys"])
+    # Link the webgpu-sys and rll test binaries without running them: the Windows CI job is build-only, and linking against wgpu-native's import library is exactly the risk that job exists to catch. The tests themselves run in the test commands.
+    code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-webgpu-sys"])
+    if code != 0:
+        return code
+    return _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-rll"])
 
 
 def _build_rust_wasm() -> int:

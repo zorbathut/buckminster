@@ -1,0 +1,21 @@
+[package]
+name = "buckminster-rll"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+# Module layout convention: language subdirs inside src/<module>/, so the crate root lives in rust/ rather than cargo's default src/.
+[lib]
+path = "rust/lib.rs"
+crate-type = ["rlib"]
+
+[features]
+# Dump-only FFI metadata registration, forwarded: the #[cfg(feature = "ffi-dump")] the buckminster_* macros emit evaluates in the EXPORTING crate, so this crate needs its own switch; the metadata types it registers live behind core's.
+ffi-dump = ["buckminster-core/ffi-dump"]
+
+[dependencies]
+buckminster-core = { path = "../core" }
+# The raw webgpu.h surface this crate is the safe layer over. Also the source of the DEP_WGPU_NATIVE_LIBDIR link metadata build.rs consumes -- cargo hands DEP_ metadata to direct dependents only, so this dep must stay direct.
+buckminster-webgpu-sys = { path = "../webgpu-sys" }
+# Diagnostics ride the process-global log pipeline; under the fail-soft convention the log record IS the error report.
+log = "0.4"

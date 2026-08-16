@@ -20,6 +20,12 @@ public sealed class Demesne : IDisposable
     private RidDemesne handle;
     private bool disposed;
 
+    // The raw handle for engine-internal layers in other assemblies (the RLL's generated exports take it); IVT-scoped, never public API.
+    internal RidDemesne Handle
+    {
+        get { return handle; }
+    }
+
     public Demesne()
     {
         handle = Native.DemesneCreate();

@@ -20,6 +20,9 @@ jobs:
           node-version: 24
       - name: Install the wasm-tools workload
         run: sudo dotnet workload install wasm-tools
+      # lavapipe (mesa's software Vulkan) is what gives the GPU-less runner a WebGPU adapter -- the render tests and the M6 golden tests are lavapipe-friendly by decree (PLAN.md M6 done-when).
+      - name: Install the software Vulkan driver
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - name: Static gates (pyright strict, rustfmt, clippy)
         run: ./tool.bat check
       - name: Full test matrix

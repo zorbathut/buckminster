@@ -5,6 +5,7 @@ use serde::Serialize;
 use buckminster_core::ffi::meta::{MetaEnum, MetaExport, MetaStruct, MetaTrait};
 // Inventory submissions only exist in crates the binary actually links; an unreferenced dependency is dropped and its exports silently vanish from the dump.
 use buckminster_host_desktop as _;
+use buckminster_rll as _;
 
 #[derive(Serialize)]
 struct Dump {

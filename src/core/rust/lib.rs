@@ -3,7 +3,7 @@
 // The buckminster_* macros emit paths rooted at ::buckminster_core::ffi so the same expansion works from any exporting crate; this alias makes those paths resolve inside this crate too.
 extern crate self as buckminster_core;
 
-mod demesne;
+pub mod demesne;
 pub mod ffi;
 mod globals;
 pub mod handle;

@@ -4,6 +4,9 @@
         <!-- The desktop executor crate's cdylib (buckminster-host-desktop, lib name "buckminster", with core's rlib linked into it). cargo names it libbuckminster.so on Linux and buckminster.dll on Windows (DllImport("buckminster") resolves both); macOS (.dylib) waits for the mac target. -->
         <BuckminsterNativeLibrary>../../target/debug/libbuckminster.so</BuckminsterNativeLibrary>
         <BuckminsterNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">../../target/debug/buckminster.dll</BuckminsterNativeLibrary>
+        <!-- The desktop WebGPU provider, dynamically linked into the cdylib above (its Rust-built static archive duplicate-symbol-collides with any Rust consumer). Staged into target/debug by webgpu-sys's build script from the provisioned artifact; the cdylib's $ORIGIN rpath finds it beside libbuckminster.so wherever this copy lands. -->
+        <BuckminsterWgpuNativeLibrary>../../target/debug/libwgpu_native.so</BuckminsterWgpuNativeLibrary>
+        <BuckminsterWgpuNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">../../target/debug/wgpu_native.dll</BuckminsterWgpuNativeLibrary>
     </PropertyGroup>
 
     <ItemGroup>
@@ -15,13 +18,18 @@
         <InternalsVisibleTo Include="Buckminster.Host.WasmNode" />
         <!-- The host-desktop assembly's generated FFI plumbing calls core's internal FfiCall/FfiCode (multi-crate binding generation). -->
         <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
-        <!-- None + CopyToOutputDirectory flows transitively through ProjectReference, so test and host projects get the native library with no wiring of their own. -->
+        <!-- The RLL assembly's generated plumbing calls core's internal FfiCall/FfiCode and its exports take the internal RidDemesne; its tests additionally read Demesne.Handle. -->
+        <InternalsVisibleTo Include="Buckminster.Rll" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
+        <!-- None + CopyToOutputDirectory flows transitively through ProjectReference, so test and host projects get the native libraries with no wiring of their own. -->
         <None Include="$(BuckminsterNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+        <None Include="$(BuckminsterWgpuNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     </ItemGroup>
 
     <!-- Loud, instructive failure when cargo hasn't run, instead of MSBuild's cryptic missing-file copy error. Skipped for IDE design-time builds so project load on a clean checkout doesn't half-fail with the message buried. -->
     <Target Name="BuckminsterCheckNativeLibrary" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
         <Error Condition="!Exists('$(BuckminsterNativeLibrary)')" Text="Native library not found at $(BuckminsterNativeLibrary) -- run './tool.bat build' (or 'cargo build' with cwd src/) before building the .NET solution." />
+        <Error Condition="!Exists('$(BuckminsterWgpuNativeLibrary)')" Text="wgpu-native library not found at $(BuckminsterWgpuNativeLibrary) -- run './tool.bat build' (webgpu-sys's build script stages it there from the provisioned artifact) before building the .NET solution." />
     </Target>
 
 </Project>

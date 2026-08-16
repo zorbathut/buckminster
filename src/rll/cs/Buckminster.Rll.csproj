@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <ItemGroup>
+        <!-- The RLL's C# surface is internal-only until M6 item 4 lands the first public consumer; its tests reach Native.*/handles through this. -->
+        <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
+        <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+    </ItemGroup>
+
+</Project>
