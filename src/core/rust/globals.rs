@@ -31,7 +31,7 @@ static GLOBALS: Mutex<Globals> = Mutex::new(Globals {
     poisoned: false,
 });
 
-// Every globals-scoped export goes through here; same containment discipline as demesne.rs's with_demesne (the doc there is the load-bearing one): the catch_unwind runs INSIDE the lock scope so a panic can never poison the std mutex, and the body must not invoke callbacks or re-enter any buckminster_* export while the lock is held.
+// Every globals-scoped export goes through here; same panic-containment discipline as demesne.rs's with_demesne: the catch_unwind runs INSIDE the lock scope so a panic can never poison the std mutex. Unlike with_demesne's two-phase locking, this ONE global lock is held across the whole body, so the strict form of the rule applies here: the body must not invoke callbacks into C# and must not re-enter ANY buckminster_* export while the lock is held.
 fn with_globals<R>(body: impl FnOnce(&mut Globals) -> Result<R, FfiError>) -> Result<R, FfiError> {
     let mut globals = GLOBALS
         .lock()
