@@ -3,4 +3,6 @@
 // Core must be a hard reference so its exports survive into any executor linking this crate (same guarantee host-desktop's lib.rs documents).
 use buckminster_core as _;
 
+pub mod handle;
 mod render;
+mod resource;

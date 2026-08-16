@@ -15,13 +15,54 @@ use buckminster_webgpu_sys::webgpu as wg;
 
 const SLOT_POISON: &str = "render completion slot poisoned: a panic escaped a completion callback";
 
-// Raw wgpu object handles are plain pointers, so Send doesn't derive; wgpu-native's objects are internally synchronized (wgpu's own Rust API exposes the same objects as Send+Sync), and commit A's destroy semantics may drop this state on the destroying thread, so Send is both required and sound.
-struct RenderState {
+// Raw wgpu object handles are plain pointers, so Send doesn't derive; wgpu-native's objects are internally synchronized (wgpu's own Rust API exposes the same objects as Send+Sync), and the demesne destroy semantics may drop this state on the destroying thread, so Send is both required and sound.
+pub(crate) struct RenderState {
     stage: Stage,
     completions: Arc<Mutex<Completions>>,
     instance: wg::WGPUInstance,
+    // The demesne's resource children, for O(children) teardown; the entries themselves live in resource.rs's per-type registries.
+    pub(crate) textures: Vec<Rid<crate::handle::Texture>>,
+    pub(crate) encoders: Vec<Rid<crate::handle::Encoder>>,
 }
 unsafe impl Send for RenderState {}
+
+impl RenderState {
+    fn new(
+        stage: Stage,
+        completions: Arc<Mutex<Completions>>,
+        instance: wg::WGPUInstance,
+    ) -> RenderState {
+        RenderState {
+            stage,
+            completions,
+            instance,
+            textures: Vec::new(),
+            encoders: Vec::new(),
+        }
+    }
+
+    // The device/queue pair, present exactly when init reached Ready; resource exports gate on it.
+    pub(crate) fn ready(&self) -> Option<(wg::WGPUDevice, wg::WGPUQueue)> {
+        match self.stage {
+            Stage::Ready { device, queue, .. } => Some((device, queue)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn instance(&self) -> wg::WGPUInstance {
+        self.instance
+    }
+}
+
+// The render slot's typed view. None when init was never started; the foreign-type expect can only fire if something other than the RLL populated the slot.
+pub(crate) fn state_mut(
+    demesne: &mut buckminster_core::demesne::Demesne,
+) -> Option<&mut RenderState> {
+    demesne.render.as_mut().map(|slot| {
+        slot.downcast_mut::<RenderState>()
+            .expect("the demesne render slot holds a foreign type; only the RLL may populate it")
+    })
+}
 
 // Copy so match arms and Drop can read variants out of borrowed state; every payload is a raw wgpu handle.
 #[derive(Clone, Copy)]
@@ -48,7 +89,9 @@ unsafe impl Send for Completions {}
 
 impl Drop for RenderState {
     fn drop(&mut self) {
-        // Release in reverse acquisition order. Releasing the instance with a request still in flight is the provider's cancellation path; the completion slot's Arc accounting tolerates the callback firing during release or never (see the callback comment).
+        // Children first (their entries live in resource.rs's registries), then the device chain in reverse acquisition order. Runs with no lock held beyond whatever destroy released already -- the resource teardown takes each registry lock briefly and releases wgpu objects outside it.
+        crate::resource::release_children(self);
+        // Releasing the instance with a request still in flight is the provider's cancellation path; the completion slot's Arc accounting tolerates the callback firing during release or never (see the callback comment).
         unsafe {
             match self.stage {
                 Stage::Ready {
@@ -95,7 +138,7 @@ impl Drop for RenderState {
 }
 
 // webgpu.h string views are only valid for the duration of the call that passes them; this copies one out. {null, WGPU_STRLEN} is the null value; WGPU_STRLEN length means nul-terminated; otherwise the length is explicit.
-fn string_view_owned(view: wg::WGPUStringView) -> String {
+pub(crate) fn string_view_owned(view: wg::WGPUStringView) -> String {
     if view.data.is_null() {
         return String::new();
     }
@@ -194,7 +237,7 @@ unsafe extern "C" fn device_lost(
 
 /// Starts this demesne's WebGPU initialization. Completion is asynchronous by design (browser adapter/device requests only resolve after control returns to the event loop): poll `render_pump` until it reports ready.
 #[buckminster_export]
-fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
+pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     with_demesne(demesne, |d| {
         if d.render.is_some() {
             // Fail-soft (errors are bugs; the log is the diagnostic): misuse logs and no-ops rather than growing an error taxonomy.
@@ -211,11 +254,11 @@ fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
                 "render_init_start: wgpuCreateInstance returned null on demesne {:#x}; render initialization failed",
                 demesne.raw()
             );
-            d.render = Some(Box::new(RenderState {
-                stage: Stage::Failed,
+            d.render = Some(Box::new(RenderState::new(
+                Stage::Failed,
                 completions,
                 instance,
-            }));
+            )));
             return Ok(());
         }
         let callback_info = wg::WGPURequestAdapterCallbackInfo {
@@ -230,18 +273,18 @@ fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
         // The returned future is only needed for wgpuInstanceWaitAny, which this crate never uses (ProcessEvents is the one pump shape both providers share).
         let _future =
             unsafe { wg::wgpuInstanceRequestAdapter(instance, ptr::null(), callback_info) };
-        d.render = Some(Box::new(RenderState {
-            stage: Stage::RequestingAdapter,
+        d.render = Some(Box::new(RenderState::new(
+            Stage::RequestingAdapter,
             completions,
             instance,
-        }));
+        )));
         Ok(())
     })
 }
 
 /// Pumps this demesne's asynchronous render work: fires completed WebGPU callbacks and advances initialization. `ready` reports the device is up; `failed` reports initialization can never complete (the log carries the diagnosis, including the never-started case).
 #[buckminster_export(ret_names(ready, failed))]
-fn render_pump(demesne: Rid<handle::Demesne>) -> Result<(bool, bool), FfiError> {
+pub(crate) fn render_pump(demesne: Rid<handle::Demesne>) -> Result<(bool, bool), FfiError> {
     with_demesne(demesne, |d| {
         let raw = demesne.raw();
         let Some(slot) = d.render.as_mut() else {
