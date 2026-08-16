@@ -18,6 +18,8 @@ def run(args: list[str]) -> None:
     if not webgpubindings.stamp_current():
         print("Error: the committed webgpu-sys bindings are stale (vendored headers, generation flags, or generated files changed -- tools/lib/webgpubindings.py); run ./tool.bat webgpu-bindgen and commit the diff.")
         sys.exit(1)
+    # clippy runs build scripts, and webgpu-sys's build.rs resolves the wgpu-native artifact -- provision it here so a fresh machine's check doesn't die inside cargo instead of in a provisioning step with real instructions.
+    toolchains.ensure_wgpu_native()
     # cargo through the pin (never PATH), cwd src/ for rust-toolchain.toml discovery -- same rules as every cargo invocation in this tree.
     cargo = toolchains.ensure_cargo()
     src = os.path.join(util.repo_root(), "src")

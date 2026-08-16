@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import zipfile
 
 from lib import util
 
@@ -19,6 +20,7 @@ from lib import util
 class Toolchains:
     cargo: str
     dotnet: str
+    wgpu_native: str
 
 
 def ensure_toolchains() -> Toolchains:
@@ -27,7 +29,8 @@ def ensure_toolchains() -> Toolchains:
     cargo = ensure_cargo()
     dotnet = ensure_dotnet()
     ensure_dotnet_wasm(dotnet)
-    return Toolchains(cargo=cargo, dotnet=dotnet)
+    wgpu_native = ensure_wgpu_native()
+    return Toolchains(cargo=cargo, dotnet=dotnet, wgpu_native=wgpu_native)
 
 
 def _exe(name: str) -> str:
@@ -273,6 +276,105 @@ def _warn_on_emscripten_drift(dotnet: str) -> None:
             found.append(name.removeprefix("Microsoft.NET.Runtime.Emscripten.").split(".Sdk")[0])
     if found and _EMSCRIPTEN_PIN not in found:
         print(f"Warning: the SDK's emscripten pack(s) {sorted(set(found))} differ from the verified pin {_EMSCRIPTEN_PIN}; run the re-verification checklist in docs/wasm-toolchain.md.")
+
+
+# --- wgpu-native (auto-provision user-local; the pin lives in src/webgpu-sys/wgpu-native-version) ---
+
+
+# Release-flavor assets only (the debug archives exist for debugging wgpu itself). Keyed like _RUSTUP_INIT_URLS; windows is the msvc build because the MSVC install floor makes x86_64-pc-windows-msvc the host triple.
+_WGPU_NATIVE_ASSETS = {
+    ("linux", "x86_64"): "wgpu-linux-x86_64-release.zip",
+    ("linux", "aarch64"): "wgpu-linux-aarch64-release.zip",
+    ("windows", "AMD64"): "wgpu-windows-x86_64-msvc-release.zip",
+    ("darwin", "x86_64"): "wgpu-macos-x86_64-release.zip",
+    ("darwin", "arm64"): "wgpu-macos-aarch64-release.zip",
+}
+
+_WGPU_HEADERS = ["webgpu.h", "wgpu.h"]
+
+
+def _wgpu_native_pin() -> str:
+    with open(os.path.join(util.repo_root(), "src", "webgpu-sys", "wgpu-native-version"), "r", encoding="utf-8") as handle:
+        return handle.read().strip()
+
+
+def _cache_root() -> str:
+    # Counterpart: src/webgpu-sys/build.rs computes this same per-platform path so bare cargo works after any one tool run -- the two must not drift.
+    return util.platformswitch(
+        linux=os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(os.path.expanduser("~"), ".cache")), "buckminster"),
+        windows=os.path.join(os.environ.get("LOCALAPPDATA", os.path.join(os.path.expanduser("~"), "AppData", "Local")), "buckminster"),
+        mac=os.path.join(os.path.expanduser("~"), "Library", "Caches", "buckminster"),
+    )
+
+
+def _wgpu_header_mismatches(artifact_dir: str) -> list[str]:
+    """Headers in the artifact that differ from the vendored copies, newline-normalized (the windows archives ship CRLF; gitattributes normalizes the vendored copies to LF)."""
+    vendor = os.path.join(util.repo_root(), "src", "webgpu-sys", "vendor")
+    mismatched: list[str] = []
+    for name in _WGPU_HEADERS:
+        try:
+            with open(os.path.join(artifact_dir, "include", "webgpu", name), "rb") as handle:
+                artifact_bytes = handle.read().replace(b"\r\n", b"\n")
+        except OSError:
+            mismatched.append(name)
+            continue
+        with open(os.path.join(vendor, name), "rb") as handle:
+            vendored_bytes = handle.read().replace(b"\r\n", b"\n")
+        if artifact_bytes != vendored_bytes:
+            mismatched.append(name)
+    return mismatched
+
+
+def ensure_wgpu_native() -> str:
+    """Resolve the wgpu-native prebuilt (the desktop WebGPU provider the RLL links against), fetching the pinned release archive user-local on first use. Every resolution re-verifies the artifact's headers against the vendored copies -- bindings generated from one header revision running against a library built from another is the ABI hazard the lockstep rule exists to prevent (PLAN.md, "webgpu.h divergence") -- so enforcement never depends on whether this machine's cache is warm."""
+    tag = _wgpu_native_pin()
+    override = os.environ.get("BUCKMINSTER_WGPU_NATIVE")
+    if override is not None:
+        # The override exists for testing custom wgpu-native builds, so header drift is a warning here rather than an error -- but it must be loud.
+        mismatched = _wgpu_header_mismatches(override)
+        if mismatched:
+            print(f"Warning: BUCKMINSTER_WGPU_NATIVE={override} ships {', '.join(mismatched)} differing from (or missing against) src/webgpu-sys/vendor; the committed bindings were generated from the vendored headers and may not match this library's ABI.")
+        return override
+    dest = os.path.join(_cache_root(), "wgpu-native", tag)
+    if not os.path.isdir(os.path.join(dest, "lib")):
+        # A dest without lib/ is a broken or pruned install; clear it so the staging rename below can land instead of "succeeding" against the wreckage forever.
+        shutil.rmtree(dest, ignore_errors=True)
+        _install_wgpu_native(tag, dest)
+    mismatched = _wgpu_header_mismatches(dest)
+    if mismatched:
+        print("--------")
+        print(f"Error: the wgpu-native artifact at {dest} ships {', '.join(mismatched)} differing from src/webgpu-sys/vendor.")
+        print("The vendored headers, the committed bindings, and the wgpu-native pin move in lockstep or not at all: after bumping src/webgpu-sys/wgpu-native-version, re-copy both headers from the new release archive and run ./tool.bat webgpu-bindgen (src/webgpu-sys/vendor/VERSION.txt has the steps).")
+        sys.exit(1)
+    return dest
+
+
+def _install_wgpu_native(tag: str, dest: str) -> None:
+    key = (util.platformswitch(linux="linux", windows="windows", mac="darwin"), platform.machine())
+    asset = _WGPU_NATIVE_ASSETS.get(key)
+    if asset is None:
+        print("--------")
+        print(f"Error: no wgpu-native release asset known for platform {key}.")
+        print(f"Download the matching archive for {tag} from https://github.com/gfx-rs/wgpu-native/releases, extract it, and point BUCKMINSTER_WGPU_NATIVE at the extracted directory.")
+        sys.exit(1)
+    url = f"https://github.com/gfx-rs/wgpu-native/releases/download/{tag}/{asset}"
+    print(f"wgpu-native {tag} not found; installing it user-local into {dest} (nothing system-wide is touched).")
+    # Staging inside the cache root rather than a system tempdir: the final rename must stay on one filesystem (/tmp is commonly tmpfs), and rename-into-place is what keeps an interrupted install from half-existing. mkdtemp rather than a fixed name so concurrent tool runs can't rmtree each other's half-written staging.
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    staging = tempfile.mkdtemp(prefix=".staging-", dir=os.path.dirname(dest))
+    archive = os.path.join(staging, asset)
+    _download(url, archive)
+    with zipfile.ZipFile(archive) as bundle:
+        bundle.extractall(staging)
+    os.remove(archive)
+    try:
+        os.rename(staging, dest)
+    except OSError:
+        # A concurrent tool run winning the rename race is success -- but only a dest with lib/ counts as won; anything else stays a loud failure.
+        if os.path.isdir(os.path.join(dest, "lib")):
+            shutil.rmtree(staging, ignore_errors=True)
+        else:
+            raise
 
 
 # --- .NET SDK (auto-provision user-local; the pin lives in global.json) ---
