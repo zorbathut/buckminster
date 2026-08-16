@@ -1,0 +1,7 @@
+Source: the wgpu-native release archive at the tag recorded in ../wgpu-native-version (https://github.com/gfx-rs/wgpu-native/releases), files include/webgpu/webgpu.h and include/webgpu/wgpu.h.
+
+webgpu.h is the standard WebGPU C header (upstream https://github.com/webgpu-native/webgpu-headers, BSD-3-Clause) at the revision wgpu-native vendors for that release; wgpu.h is wgpu-native's vendor-extension header. Both are unmodified copies -- no local patches. They are vendored as the bindgen input for the committed bindings in ../rust/ and as the greppable API reference for RLL work; provisioning (tools/lib/toolchains.py) diffs the fetched artifact's headers against these copies so a drifted pin cannot go unnoticed.
+
+Re-import from the release archive rather than editing: to bump, update ../wgpu-native-version, copy both headers from the new archive (the LF-ending Linux one), and run ./tool.bat webgpu-bindgen.
+
+Lockstep pairing (PLAN.md, "webgpu.h divergence" risk): the emdawnwebgpu release chosen at M7 must implement this same webgpu.h revision; the two providers' pins bump together or not at all.

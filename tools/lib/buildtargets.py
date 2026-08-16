@@ -8,6 +8,7 @@ from lib import ffigen
 from lib import sconsfacade
 from lib import util
 from lib import wasmnative
+from lib import webgpubindings
 
 
 def _tool_env(var: str) -> str:
@@ -21,6 +22,18 @@ def _tool_env(var: str) -> str:
 def _run_in(cwd: str, command: list[str]) -> int:
     print("Executing: " + " ".join(command))
     return subprocess.run(command, cwd=cwd).returncode
+
+
+# The committed-bindings staleness gate, auto-healing where check.py's twin errors: build is where mutation is expected, so a stale stamp regenerates in place when bindgen is available (the resulting diff wants committing) and turns into exact instructions when it is not.
+def _check_webgpu_bindings() -> int:
+    if webgpubindings.stamp_current():
+        return 0
+    print("webgpu-sys bindings are stale (vendored headers, generation flags, or generated files changed); regenerating.")
+    bindgen = webgpubindings.bindgen_path()
+    if bindgen is None:
+        print(webgpubindings.missing_bindgen_message())
+        return 1
+    return webgpubindings.regenerate(bindgen, _tool_env("BUCKMINSTER_CARGO"))
 
 
 def _build_rust() -> int:
@@ -86,13 +99,15 @@ def _build_dotnet() -> int:
 
 
 def define() -> None:
+    webgpu_bindings = sconsfacade.phony("check-webgpu-bindings", _check_webgpu_bindings)
     rust = sconsfacade.phony("build-rust", _build_rust)
     rust_wasm = sconsfacade.phony("build-rust-wasm", _build_rust_wasm)
     codegen = sconsfacade.phony("build-codegen", _build_codegen)
     dotnet = sconsfacade.phony("build-dotnet", _build_dotnet)
-    # dotnet copies the cargo-built native library into its output dirs, links the wasm staticlib into the wasm hosts, and compiles the codegen output, so all three must run first (alias-member order is not an ordering contract, especially under -j). codegen-after-rust is ordering only, not a data dependency: it keeps the dump's cargo run from fighting build-rust over the target-dir lock.
+    # dotnet copies the cargo-built native library into its output dirs, links the wasm staticlib into the wasm hosts, and compiles the codegen output, so all three must run first (alias-member order is not an ordering contract, especially under -j). codegen-after-rust is ordering only, not a data dependency: it keeps the dump's cargo run from fighting build-rust over the target-dir lock. The bindings staleness gate runs before rust so a regeneration is what cargo compiles, not what the next build picks up.
+    sconsfacade.depends(rust, webgpu_bindings)
     sconsfacade.depends(codegen, rust)
     sconsfacade.depends(dotnet, rust)
     sconsfacade.depends(dotnet, rust_wasm)
     sconsfacade.depends(dotnet, codegen)
-    sconsfacade.default(sconsfacade.group("build", [rust, rust_wasm, codegen, dotnet]))
+    sconsfacade.default(sconsfacade.group("build", [webgpu_bindings, rust, rust_wasm, codegen, dotnet]))

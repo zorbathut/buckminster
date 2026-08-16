@@ -1,0 +1,7 @@
+# Staleness stamp for the committed webgpu-sys bindings; maintained by ./tool.bat webgpu-bindgen (tools/lib/webgpubindings.py).
+bindgen-version: bindgen 0.72.1
+dab6a76b1d0c29cd0e5385eb9a08c6874d02cdcc0f038a99052eaa24b82985b8  generation-flags
+88d2b81d372eac326a37617bb6ca6f547175491f8ddc161835f4e6859cb0da0f  rust/webgpu.rs
+62d299fbcfc4b0693dcc0da4d059be8add50b6047c3f6a29f8cc008e1f4986e0  rust/wgpu_native.rs
+a483031c3fed05ea5dd1c74082a71676c46c5b2b820ccca10da515c033efc997  vendor/webgpu.h
+7bd23656d394f620a804b1f174444ea17082b6d330a2fca0c0e6b1121ec4b284  vendor/wgpu.h
