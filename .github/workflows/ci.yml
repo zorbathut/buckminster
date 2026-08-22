@@ -27,6 +27,14 @@ jobs:
         run: ./tool.bat check
       - name: Full test matrix
         run: ./tool.bat test-all
+      # A failed golden test dumps the actual image and a diff mask next to the test binary; without this upload the dumps are invisible exactly where they matter most.
+      - name: Upload golden-test failure dumps
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: src/*/tests/cs/bin/**/golden-failures/**
+          if-no-files-found: ignore
 
   # The Windows build check: build-only, not the test matrix -- the daily matrix stays Linux, Windows proves the toolchain and the .dll wiring compile+link. Runs tool.bat's cmd branch deliberately (the path a Windows user double-clicks); its on-failure pause is CI-defused inside tool.bat.
   build-windows:

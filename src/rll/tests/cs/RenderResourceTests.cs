@@ -7,7 +7,7 @@ using RllNative = Buckminster.Rll.Ffi.Native;
 
 namespace Buckminster.Tests;
 
-// The v0 resource surface through the generated bindings: texture create, clear pass, submit, readback -- the exact cycle the golden tests (M6 item 3) wrap in image-compare infrastructure -- plus the fail-soft null-handle convention's C#-visible shape.
+// The v0 resource surface through the generated bindings: texture create, clear pass, submit, readback, compared against the committed golden reference -- plus the fail-soft null-handle convention's C#-visible shape.
 [TestFixture]
 public class RenderResourceTests
 {
@@ -29,23 +29,21 @@ public class RenderResourceTests
     }
 
     [Test]
-    public void ClearReadbackRoundTripsThroughTheGeneratedBindings()
+    public void ClearMatchesTheCommittedGolden()
     {
         using Demesne demesne = new Demesne();
         RidDemesne handle = PumpToReady(demesne);
-        RidTexture texture = RllNative.RenderTextureCreate(handle, 8, 8);
+        // 6 wide keeps bytesPerRow off the 256-aligned staging stride, so the readback repack path stays under golden coverage.
+        RidTexture texture = RllNative.RenderTextureCreate(handle, 6, 4);
         Assert.That(texture.Raw, Is.Not.Zero);
         RidEncoder encoder = RllNative.RenderEncoderCreate(handle);
         Assert.That(encoder.Raw, Is.Not.Zero);
         RllNative.RenderEncoderClearPass(handle, encoder, texture, 0.0, 1.0, 0.5, 1.0);
         RllNative.RenderEncoderSubmit(handle, encoder);
-        byte[] pixels = new byte[8 * 8 * 4];
+        byte[] pixels = new byte[6 * 4 * 4];
         RllNative.RenderTextureReadRgba8(handle, texture, pixels);
-        // Unorm rounding latitude on the 0.5 channel only; 0 and 1 convert exactly.
-        Assert.That(pixels[0], Is.EqualTo(0), "red");
-        Assert.That(pixels[1], Is.EqualTo(255), "green");
-        Assert.That(pixels[2], Is.InRange(127, 129), "blue");
-        Assert.That(pixels[3], Is.EqualTo(255), "alpha");
+        // Tolerance 1: unorm rounding latitude on the 0.5 channel (127.5 legitimately rounds either way per driver); 0 and 1 convert exactly.
+        Golden.Check("clear-color", pixels, 6, 4, tolerance: 1);
     }
 
     [Test]
