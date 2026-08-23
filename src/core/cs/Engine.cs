@@ -170,7 +170,19 @@ public static class Engine
     public static void Render()
     {
         ThrowIfNotInitialized();
-        // No render layer yet; the seam is the point (PLAN.md: Tick and Render are separate calls even though desktop always pairs them). Its per-demesne/per-window scoping is a render-layer design input.
+        if (!IsReady)
+        {
+            // Same gate as Tick: pre-Ready no module's Initialize has run, and the host idiom pumps until Ready.
+            return;
+        }
+        // Fan-out over the boot list (registration order, same as PumpEvents/Tick -- deterministic and host-written), to exactly the modules that opted in; see IModuleRender for why the hook is opt-in.
+        foreach (IModule module in modules)
+        {
+            if (module is IModuleRender renderer)
+            {
+                renderer.Render();
+            }
+        }
     }
 
     // Init in stable topological order: repeatedly take the first listed module whose dependencies are all initialized, so ordering is fully determined by declarations + boot-list order (deterministic, per the Determinism rules). Every completed Initialize is recorded into initOrder for Shutdown's reverse walk -- including ones that ran before a later module's init failure.

@@ -131,6 +131,25 @@ public class ModuleWindowTests
     }
 
     [Test]
+    public void DestroyedFiresOnceAfterTheLatchAndBeforeModuleTeardown()
+    {
+        ModuleWindow module = new ModuleWindow();
+        Window window = module.CreateWindow("w", 320, 240);
+        int fired = 0;
+        window.Destroyed += w =>
+        {
+            fired += 1;
+            // The latch is already set when handlers run (a handler calling Destroy again must be a no-op, not a recursion) -- attachment owners tear down their state here, before the native window goes.
+            Assert.That(w.IsDestroyed, Is.True);
+            w.Destroy();
+        };
+        window.Destroy();
+        Assert.That(fired, Is.EqualTo(1));
+        window.Destroy();
+        Assert.That(fired, Is.EqualTo(1), "an already-destroyed window must not re-fire Destroyed");
+    }
+
+    [Test]
     public void ModuleWindowRegistersAndPumpsHeadlessly()
     {
         // As an engine module with no platform, PumpEvents is a no-op -- the composition the smoke row and every wasm cell run.

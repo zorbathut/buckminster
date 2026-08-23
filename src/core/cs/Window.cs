@@ -19,6 +19,8 @@ public sealed class Window
     public event Action<Window>? CloseRequested;
     public event Action<Window, KeyEventData>? Key;
     public event Action<Window, bool>? FocusChanged;
+    // Fires once, from inside Destroy, after the IsDestroyed latch but before the native teardown: attachment owners (a render surface holder) release what they hung on the window first, so teardown runs surface-then-window -- the order the platform layer documents as correct.
+    public event Action<Window>? Destroyed;
 
     internal Window(ModuleWindow module, uint id, ulong nativeRid, string title, uint width, uint height)
     {
@@ -37,7 +39,7 @@ public sealed class Window
         Title = title;
     }
 
-    // Idempotent, and legal from inside this window's own event handlers (dispatch targets one window and never iterates a collection this mutates).
+    // Idempotent, and legal from inside this window's own event handlers (dispatch targets one window and never iterates a collection this mutates). The latch is set before Destroyed fires, so a handler calling Destroy again is a no-op rather than a recursion.
     public void Destroy()
     {
         if (IsDestroyed)
@@ -45,7 +47,15 @@ public sealed class Window
             return;
         }
         IsDestroyed = true;
-        module.OnWindowDestroyed(this);
+        try
+        {
+            Destroyed?.Invoke(this);
+        }
+        finally
+        {
+            // A throwing handler must not leave the window half-destroyed (latched but still tracked, its native backing alive): the module teardown always runs, and the handler's exception surfaces after it.
+            module.OnWindowDestroyed(this);
+        }
     }
 
     internal void Dispatch(in WindowEventData data)

@@ -4,7 +4,7 @@ using RllNative = Buckminster.Rll.Ffi.Native;
 
 namespace Buckminster.Tests;
 
-// The RLL's async init shape through the generated C# bindings: Create kicks off the requests, pumping advances them, readiness is per-demesne polled state. This is the drive shape the golden tests (M6 item 3) build on. Internal-only surface by design until item 4; the Demesne.Handle accessor is the IVT-scoped bridge.
+// The RLL's async init shape through the generated C# bindings: Create kicks off the requests, pumping advances them, readiness is per-demesne polled state. This is the raw layer under the public RenderContext (RenderContextTests covers that face); the Demesne.Handle accessor is the IVT-scoped bridge.
 [TestFixture]
 public class RenderInitTests
 {

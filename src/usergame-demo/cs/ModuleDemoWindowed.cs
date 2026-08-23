@@ -17,10 +17,13 @@ public sealed class ModuleDemoWindowed : IModule
         get { return new[] { typeof(ModuleWindow) }; }
     }
 
+    // The demo's window, for modules that hang state on it (the host's surface demo). Null until Initialize runs; stays set after destroy (IsDestroyed carries that state).
+    public Window? Window { get; private set; }
+
     public void Initialize()
     {
-        // Local, not a field: ModuleWindow keeps the object alive and the handlers receive it as their parameter.
         Window window = moduleWindow.CreateWindow("Buckminster demo -- Escape or close button quits", 640, 360);
+        Window = window;
         Log.Info($"ModuleDemoWindowed: window {window.Id} created at {window.Width}x{window.Height}");
         window.Resized += (w, width, height) => Log.Info($"ModuleDemoWindowed: resized to {width}x{height}");
         window.FocusChanged += (w, focused) => Log.Info($"ModuleDemoWindowed: focus {(focused ? "gained" : "lost")}");

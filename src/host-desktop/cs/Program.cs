@@ -44,7 +44,16 @@ internal static class Program
             ModuleWindow moduleWindow = new ModuleWindow(platform);
             modules.Add(platform);
             modules.Add(moduleWindow);
-            modules.AddRange(UsergameDemo.ModulesWindowed(moduleWindow));
+            IModule[] usergame = UsergameDemo.ModulesWindowed(moduleWindow);
+            modules.AddRange(usergame);
+            // The render half of the windowed demo lives host-side (the usergame must stay Rll-free until M7); it hangs off the usergame's windowed module, found by type rather than position.
+            foreach (IModule module in usergame)
+            {
+                if (module is ModuleDemoWindowed windowed)
+                {
+                    modules.Add(new ModuleDemoSurface(windowed));
+                }
+            }
         }
         // Info, not Trace: the Rust log crate is process-global, so winit's internal Debug/Trace records (wayland globals, calloop dispatch) flow through the engine pipeline too -- one pipeline is the design, the level filter is the knob.
         Engine.Initialize(new EngineConfig { LogLevelMax = (int)LogLevel.Info, LogBufferCapacity = 1024, LogStderrLevelMax = (int)LogLevel.Warn }, (level, message) => Console.WriteLine($"[{level}] {message}"), modules);
