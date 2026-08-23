@@ -1,6 +1,6 @@
 //! RLL resources v0: render-target textures, command encoders carrying a clear pass, submission, and native-only blocking readback -- exactly the surface the M6 golden tests consume, nothing speculative. The texture format is hardcoded RGBA8Unorm: a one-variant format enum would be speculative API, and item 4 adds parameters where a real consumer can shape them.
 //!
-//! Storage is nested-in-parent: each demesne's RenderState owns one RidAllocator per child type (render.rs), so a child is reachable only through its own demesne -- a foreign demesne's handle fails the allocator-id check -- and its entry drops with the demesne (the Drop impls release the GPU objects; an undestroyed child at teardown is still released, plus reported by the allocator's leak report). Every export body runs under the demesne's mutex (with_demesne), which serializes all access to that demesne's children. The thin wrappers here are hand-written in exactly the shape #[buckminster_object] will generate -- access check, child accessor, handle resolution, dispatch -- and the entry methods are the bodies it will wrap.
+//! Storage is nested-in-parent: each demesne's RenderState owns one RidAllocator per child type (render.rs), so a child is reachable only through its own demesne -- a foreign demesne's handle fails the allocator-id check -- and its entry drops with the demesne (the Drop impls release the GPU objects; an undestroyed child at teardown is still released, plus reported by the allocator's leak report). Every export body runs under the demesne's mutex (with_demesne), which serializes all access to that demesne's children. #[buckminster_object] generates the per-method wrappers and exports -- access check, child accessor, handle resolution, dispatch -- around the entry methods below.
 //!
 //! Error split, per the errors-are-bugs convention: domain failures (no ready device, zero-size texture) log a descriptive record and return the null RID or no-op; lifecycle-level caller bugs (a never-initialized demesne, stale or foreign handles, a wrong-size readback buffer) are InvalidArgument. A null RID fed back into any export here takes the lifecycle branch -- the original failure was already delivered at its causal site, and the cascade failing hard one call later is the intended shape. Caveat the convention inherits from the log pipeline: records are delivered only once logging is configured (buckminster_globals_init) -- an engine-less consumer of this raw surface gets the fail-soft behavior with the diagnostics dropped.
 
@@ -9,9 +9,7 @@ use std::panic::catch_unwind;
 use std::ptr;
 use std::sync::{Arc, Mutex};
 
-use buckminster_core::demesne::{object_access_check, with_demesne};
-use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
-use buckminster_core::handle as core_handle;
+use buckminster_core::ffi::{FfiCode, FfiError, buckminster_object};
 use buckminster_core::rid::Rid;
 use buckminster_webgpu_sys::webgpu as wg;
 
@@ -68,8 +66,10 @@ fn null_string_view() -> wg::WGPUStringView {
     }
 }
 
+#[buckminster_object(prefix = render_texture, marker = crate::handle::Texture, access = crate::render::texture_children)]
 impl TextureEntry {
     /// Creates a render-target texture (RGBA8Unorm, renderable and copy-readable), owned by the demesne and released with it unless destroyed earlier. Returns the null handle -- with the reason logged -- when the demesne has no ready render device.
+    #[object(create)]
     fn create(ctx: TextureCtx, width: u32, height: u32) -> Option<TextureEntry> {
         let Some((_adapter, device, _queue)) = ctx.ready else {
             log::error!(
@@ -261,11 +261,14 @@ impl TextureEntry {
     }
 
     /// Destroys a texture, releasing its GPU object immediately rather than at demesne teardown.
+    #[object(destroy)]
     fn destroy(self) {}
 }
 
+#[buckminster_object(prefix = render_encoder, marker = crate::handle::Encoder, access = crate::render::encoder_children)]
 impl EncoderEntry {
     /// Creates a command encoder. Returns the null handle -- reason logged -- when the demesne has no ready render device.
+    #[object(create)]
     fn create(ctx: EncoderCtx<'_>) -> Option<EncoderEntry> {
         let Some((_adapter, device, _queue)) = ctx.ready else {
             log::error!(
@@ -329,6 +332,7 @@ impl EncoderEntry {
     }
 
     /// Finishes the encoder and submits it to the demesne's queue; the encoder handle is consumed and becomes stale.
+    #[object(consume)]
     fn submit(self, _encoder: Rid<handle::Encoder>, ctx: EncoderCtx<'_>) {
         let (_adapter, _device, queue) = ctx.ready.expect("a live encoder implies a ready device");
         unsafe {
@@ -338,166 +342,6 @@ impl EncoderEntry {
         }
         // `self` goes out of scope here; its Drop releases the encoder object.
     }
-}
-
-/// Creates a render-target texture (RGBA8Unorm, renderable and copy-readable), owned by the demesne and released with it unless destroyed earlier. Returns the null handle -- with the reason logged -- when the demesne has no ready render device.
-#[buckminster_export(ret_names(texture))]
-fn render_texture_create(
-    demesne: Rid<core_handle::Demesne>,
-    width: u32,
-    height: u32,
-) -> Result<Rid<handle::Texture>, FfiError> {
-    with_demesne(demesne, |d| {
-        object_access_check(d, "render_texture_create")?;
-        let Some((registry, ctx)) = crate::render::texture_children(demesne, d) else {
-            log::error!(
-                "render_texture_create: demesne {:#x} has no render state; returning the null handle",
-                demesne.raw()
-            );
-            return Ok(Rid::NULL);
-        };
-        let Some(entry) = TextureEntry::create(ctx, width, height) else {
-            return Ok(Rid::NULL);
-        };
-        Ok(registry.insert(entry))
-    })
-}
-
-/// Destroys a texture, releasing its GPU object immediately rather than at demesne teardown.
-#[buckminster_export]
-fn render_texture_destroy(
-    demesne: Rid<core_handle::Demesne>,
-    texture: Rid<handle::Texture>,
-) -> Result<(), FfiError> {
-    with_demesne(demesne, |d| {
-        object_access_check(d, "render_texture_destroy")?;
-        let Some((registry, _ctx)) = crate::render::texture_children(demesne, d) else {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "render_texture_destroy: demesne {:#x} has no render state",
-                    demesne.raw()
-                ),
-            ));
-        };
-        let entry = registry.remove(texture).map_err(|why| {
-            FfiError::new(
-                FfiCode::InvalidArgument,
-                format!("invalid texture handle {:#x}: {why}", texture.raw()),
-            )
-        })?;
-        entry.destroy();
-        Ok(())
-    })
-}
-
-/// Reads a texture back as tightly-packed RGBA8 bytes, blocking until the GPU completes. Native-only: the browser cannot block on a buffer map, so this exists for tests and tooling (readback never feeds sim -- the Determinism rules).
-#[buckminster_export]
-fn render_texture_read_rgba8(
-    demesne: Rid<core_handle::Demesne>,
-    texture: Rid<handle::Texture>,
-    pixels: &mut [u8],
-) -> Result<(), FfiError> {
-    with_demesne(demesne, |d| {
-        object_access_check(d, "render_texture_read_rgba8")?;
-        let Some((registry, ctx)) = crate::render::texture_children(demesne, d) else {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "render_texture_read_rgba8: demesne {:#x} has no render state",
-                    demesne.raw()
-                ),
-            ));
-        };
-        let entry = registry.try_get_mut(texture).map_err(|why| {
-            FfiError::new(
-                FfiCode::InvalidArgument,
-                format!("invalid texture handle {:#x}: {why}", texture.raw()),
-            )
-        })?;
-        entry.read_rgba8(texture, ctx, pixels)
-    })
-}
-
-/// Creates a command encoder. Returns the null handle -- reason logged -- when the demesne has no ready render device.
-#[buckminster_export(ret_names(encoder))]
-fn render_encoder_create(
-    demesne: Rid<core_handle::Demesne>,
-) -> Result<Rid<handle::Encoder>, FfiError> {
-    with_demesne(demesne, |d| {
-        object_access_check(d, "render_encoder_create")?;
-        let Some((registry, ctx)) = crate::render::encoder_children(demesne, d) else {
-            log::error!(
-                "render_encoder_create: demesne {:#x} has no render state; returning the null handle",
-                demesne.raw()
-            );
-            return Ok(Rid::NULL);
-        };
-        let Some(entry) = EncoderEntry::create(ctx) else {
-            return Ok(Rid::NULL);
-        };
-        Ok(registry.insert(entry))
-    })
-}
-
-/// Records a render pass onto the encoder that clears the texture to the given color and ends immediately. (A pass-encoder handle with zero recordable operations until draws exist would be speculative API; this is the honest v0 collapse.)
-#[buckminster_export]
-fn render_encoder_clear_pass(
-    demesne: Rid<core_handle::Demesne>,
-    encoder: Rid<handle::Encoder>,
-    texture: Rid<handle::Texture>,
-    r: f64,
-    g: f64,
-    b: f64,
-    a: f64,
-) -> Result<(), FfiError> {
-    with_demesne(demesne, |d| {
-        object_access_check(d, "render_encoder_clear_pass")?;
-        let Some((registry, ctx)) = crate::render::encoder_children(demesne, d) else {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "render_encoder_clear_pass: demesne {:#x} has no render state",
-                    demesne.raw()
-                ),
-            ));
-        };
-        let entry = registry.try_get_mut(encoder).map_err(|why| {
-            FfiError::new(
-                FfiCode::InvalidArgument,
-                format!("invalid encoder handle {:#x}: {why}", encoder.raw()),
-            )
-        })?;
-        entry.clear_pass(encoder, ctx, texture, r, g, b, a)
-    })
-}
-
-/// Finishes the encoder and submits it to the demesne's queue; the encoder handle is consumed and becomes stale.
-#[buckminster_export]
-fn render_encoder_submit(
-    demesne: Rid<core_handle::Demesne>,
-    encoder: Rid<handle::Encoder>,
-) -> Result<(), FfiError> {
-    with_demesne(demesne, |d| {
-        object_access_check(d, "render_encoder_submit")?;
-        let Some((registry, ctx)) = crate::render::encoder_children(demesne, d) else {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "render_encoder_submit: demesne {:#x} has no render state",
-                    demesne.raw()
-                ),
-            ));
-        };
-        let entry = registry.remove(encoder).map_err(|why| {
-            FfiError::new(
-                FfiCode::InvalidArgument,
-                format!("invalid encoder handle {:#x}: {why}", encoder.raw()),
-            )
-        })?;
-        entry.submit(encoder, ctx);
-        Ok(())
-    })
 }
 
 // The readback map completion slot: plain data (no raw handles), so Send derives and no unsafe impl is needed.
@@ -533,7 +377,8 @@ unsafe extern "C" fn buffer_map_done(
 mod tests {
     use std::sync::mpsc;
 
-    use buckminster_core::demesne::{demesne_create, demesne_destroy};
+    use buckminster_core::demesne::{demesne_create, demesne_destroy, with_demesne};
+    use buckminster_core::handle as core_handle;
 
     use crate::render::render_init_start;
     use crate::render::render_pump;

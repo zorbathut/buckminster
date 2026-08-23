@@ -1,0 +1,5 @@
+error: object methods returning values have no consumer yet; return () or Result<(), FfiError>
+  --> tests/compile_fail/object_method_returning_value.rs:12:69
+   |
+12 |     fn size(&mut self, widget: Rid<handle::Widget>, ctx: WidgetCtx) -> u32 {
+   |                                                                     ^^^^^^

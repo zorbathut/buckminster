@@ -1,14 +1,12 @@
 //! The window surface path: create a WGPUSurface from platform handles, configure it to the window size, clear-and-present frames, reconfigure on resize. Surface creation is the RLL's one platform-specific seam, kept isolated here: the platform host passes raw handles as data (`SurfaceSource`) plus an opaque keep-alive that pins the native window for the surface's lifetime, and `render_surface_create` is a plain Rust API -- platform pointers never cross the FFI. Init deliberately still picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch the capabilities query comes back unusable and configuration fails soft with a log record -- revisit if it ever bites.
 //!
-//! Same storage/wrapper discipline as resource.rs: entries live in the demesne's own RenderState registry (nested-in-parent), every body runs under the demesne mutex, the thin wrappers are hand-written in the exact shape #[buckminster_object] will generate, and a method body never releases what the entry's Drop owns. The frame path (`render_surface_clear`) is a single export for acquire -> clear -> submit -> present, the same collapse as the clear pass: a frame API with acquire/present handles and zero drawable operations would be speculative, and M8 reshapes it when draws exist.
+//! Same storage/wrapper discipline as resource.rs: entries live in the demesne's own RenderState registry (nested-in-parent), every body runs under the demesne mutex, #[buckminster_object] generates the per-method wrappers and exports, and a method body never releases what the entry's Drop owns. The frame path (`render_surface_clear`) is a single export for acquire -> clear -> submit -> present, the same collapse as the clear pass: a frame API with acquire/present handles and zero drawable operations would be speculative, and M8 reshapes it when draws exist.
 
 use std::any::Any;
 use std::ffi::c_void;
 use std::ptr;
 
-use buckminster_core::demesne::{object_access_check, with_demesne};
-use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
-use buckminster_core::handle as core_handle;
+use buckminster_core::ffi::buckminster_object;
 use buckminster_core::rid::Rid;
 use buckminster_webgpu_sys::webgpu as wg;
 
@@ -85,9 +83,11 @@ unsafe fn configure_raw(
     unsafe { wg::wgpuSurfaceConfigure(surface, &configuration) };
 }
 
+#[buckminster_object(prefix = render_surface, marker = crate::handle::Surface, access = crate::render::surface_children)]
 impl SurfaceEntry {
     /// Creates a WGPUSurface on the demesne's instance from raw platform handles. Not an FFI export: the platform host calls this Rust-to-Rust, keeping platform pointers off the FFI entirely. Fail-soft (null handle + log record) when the demesne has no ready render device -- the host attaches surfaces after pumping to Ready, and a surface on a dead instance could never be configured anyway. The keep-alive is dropped with the surface entry (or immediately on the fail-soft path).
-    pub(crate) fn create(
+    #[object(create(rust_only))]
+    pub fn create(
         ctx: SurfaceCtx,
         source: SurfaceSource,
         keep_alive: Box<dyn Any + Send>,
@@ -358,119 +358,8 @@ impl SurfaceEntry {
     }
 
     /// Destroys a surface, releasing its GPU object (and the platform keep-alive pinning the native window) immediately rather than at demesne teardown.
+    #[object(destroy)]
     fn destroy(self) {}
-}
-
-/// Creates a WGPUSurface on the demesne's instance from raw platform handles. Not an FFI export: the platform host calls this Rust-to-Rust, keeping platform pointers off the FFI entirely. Fail-soft (null handle + log record) when the demesne has no ready render device -- the host attaches surfaces after pumping to Ready, and a surface on a dead instance could never be configured anyway. The keep-alive is dropped with the surface entry (or immediately on the fail-soft path).
-pub fn render_surface_create(
-    demesne: Rid<core_handle::Demesne>,
-    source: SurfaceSource,
-    keep_alive: Box<dyn Any + Send>,
-) -> Result<Rid<handle::Surface>, FfiError> {
-    with_demesne(demesne, |d| {
-        object_access_check(d, "render_surface_create")?;
-        let Some((registry, ctx)) = crate::render::surface_children(demesne, d) else {
-            log::error!(
-                "render_surface_create: demesne {:#x} has no render state; returning the null handle",
-                demesne.raw()
-            );
-            return Ok(Rid::NULL);
-        };
-        let Some(entry) = SurfaceEntry::create(ctx, source, keep_alive) else {
-            return Ok(Rid::NULL);
-        };
-        Ok(registry.insert(entry))
-    })
-}
-
-/// Configures (or reconfigures, on resize) the surface to the given pixel size, using the surface's preferred format. A zero size parks the surface (the minimized state); frames silently skip until a nonzero reconfigure. Fail-soft when the demesne has no ready render device.
-#[buckminster_export]
-fn render_surface_configure(
-    demesne: Rid<core_handle::Demesne>,
-    surface: Rid<handle::Surface>,
-    width: u32,
-    height: u32,
-) -> Result<(), FfiError> {
-    with_demesne(demesne, |d| {
-        object_access_check(d, "render_surface_configure")?;
-        let Some((registry, ctx)) = crate::render::surface_children(demesne, d) else {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "render_surface_configure: demesne {:#x} has no render state",
-                    demesne.raw()
-                ),
-            ));
-        };
-        let entry = registry.try_get_mut(surface).map_err(|why| {
-            FfiError::new(
-                FfiCode::InvalidArgument,
-                format!("invalid surface handle {:#x}: {why}", surface.raw()),
-            )
-        })?;
-        entry.configure(surface, ctx, width, height);
-        Ok(())
-    })
-}
-
-/// Renders one frame: acquires the surface's current texture, clears it to the given color, submits, and presents. Skips the frame -- at debug level, this is normal churn -- when the surface is parked (zero-size), occluded, or mid-resize; a surface that was never configured is a caller bug (error record + skip).
-#[buckminster_export]
-fn render_surface_clear(
-    demesne: Rid<core_handle::Demesne>,
-    surface: Rid<handle::Surface>,
-    r: f64,
-    g: f64,
-    b: f64,
-    a: f64,
-) -> Result<(), FfiError> {
-    with_demesne(demesne, |d| {
-        object_access_check(d, "render_surface_clear")?;
-        let Some((registry, ctx)) = crate::render::surface_children(demesne, d) else {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "render_surface_clear: demesne {:#x} has no render state",
-                    demesne.raw()
-                ),
-            ));
-        };
-        let entry = registry.try_get_mut(surface).map_err(|why| {
-            FfiError::new(
-                FfiCode::InvalidArgument,
-                format!("invalid surface handle {:#x}: {why}", surface.raw()),
-            )
-        })?;
-        entry.clear(surface, ctx, r, g, b, a);
-        Ok(())
-    })
-}
-
-/// Destroys a surface, releasing its GPU object (and the platform keep-alive pinning the native window) immediately rather than at demesne teardown.
-#[buckminster_export]
-fn render_surface_destroy(
-    demesne: Rid<core_handle::Demesne>,
-    surface: Rid<handle::Surface>,
-) -> Result<(), FfiError> {
-    with_demesne(demesne, |d| {
-        object_access_check(d, "render_surface_destroy")?;
-        let Some((registry, _ctx)) = crate::render::surface_children(demesne, d) else {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "render_surface_destroy: demesne {:#x} has no render state",
-                    demesne.raw()
-                ),
-            ));
-        };
-        let entry = registry.remove(surface).map_err(|why| {
-            FfiError::new(
-                FfiCode::InvalidArgument,
-                format!("invalid surface handle {:#x}: {why}", surface.raw()),
-            )
-        })?;
-        entry.destroy();
-        Ok(())
-    })
 }
 
 // Native-only like the rest of the crate; the ready-demesne tests need a WebGPU adapter (CI installs mesa-vulkan-drivers). Real surfaces need a live window, so coverage here is exactly the headless-reachable set: fail-soft ordering, lifecycle errors, and keep-alive accounting.
@@ -479,7 +368,9 @@ fn render_surface_destroy(
 mod tests {
     use std::sync::mpsc;
 
-    use buckminster_core::demesne::{demesne_create, demesne_destroy};
+    use buckminster_core::demesne::{demesne_create, demesne_destroy, with_demesne};
+    use buckminster_core::ffi::{FfiCode, FfiError};
+    use buckminster_core::handle as core_handle;
 
     use crate::render::{render_init_start, render_pump};
 

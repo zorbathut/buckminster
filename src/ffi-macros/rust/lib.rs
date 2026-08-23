@@ -6,6 +6,7 @@ use proc_macro::TokenStream;
 
 mod export;
 mod mirror;
+mod object;
 mod shared;
 mod trait_gen;
 
@@ -29,6 +30,14 @@ pub fn buckminster_struct(attr: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn buckminster_enum(attr: TokenStream, item: TokenStream) -> TokenStream {
     mirror::expand_enum(attr.into(), item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// On an inherent impl of a demesne-child entry type: per method, generates the demesne-scoped wrapper fn (access check -> child-registry accessor -> handle resolution -> dispatch) and -- except for `create(rust_only)` -- runs it through the #[buckminster_export] expansion, so the extern wrapper and dump metadata match a hand-written export exactly; plus one MetaObject record joining methods to exports for the C# class emitter. Method kinds: `&mut self` = method, `#[object(create)]`/`#[object(create(rust_only))]` = constructor returning Option<Self> (None = fail-soft null handle), `#[object(consume)]` = self-by-value op, `#[object(destroy)]` = `fn destroy(self)` (the entry's Drop releases). Args: `prefix = <export name prefix>`, `marker = <handle marker path>`, `access = <accessor fn path>`.
+#[proc_macro_attribute]
+pub fn buckminster_object(attr: TokenStream, item: TokenStream) -> TokenStream {
+    object::expand(attr.into(), item.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

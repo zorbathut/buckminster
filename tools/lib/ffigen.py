@@ -191,6 +191,28 @@ class Trait:
 
 
 @dataclass(frozen=True)
+class ObjectMethod:
+    """One #[buckminster_object] method's join-table row: which export carries it and which role it plays in the class shape."""
+
+    name: str
+    kind: str
+    export: str
+
+
+@dataclass(frozen=True)
+class ObjectBinding:
+    """A #[buckminster_object] impl. The exports themselves are ordinary Exports; this adds the method-to-export join and the class-shape facts."""
+
+    crate: str
+    name: str
+    docs: tuple[str, ...]
+    cs_class: str | None
+    parent_crate: str
+    parent_name: str
+    methods: tuple[ObjectMethod, ...]
+
+
+@dataclass(frozen=True)
 class Variant:
     name: str
     value: int
@@ -250,7 +272,7 @@ def _require_core(crate: str, where: str, what: str) -> None:
         raise GenError(f"{where}: {what} definitions outside {_CORE_CRATE} have no consumer yet; the cross-assembly mirror-definition design lands with its first consumer")
 
 
-def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum], list[Trait]]:
+def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum], list[Trait], list[ObjectBinding]]:
     with open(dump_path, encoding="utf-8") as handle:
         parsed: object = json.load(handle)
     if not isinstance(parsed, dict):
@@ -318,7 +340,69 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
             methods.append(Method(name=_expect_str(entry, "name", name), docs=_expect_str_list(entry, "docs", method_name), params=tuple(method_params), returns=tuple(method_returns), raw_params=tuple(method_raws)))
         traits.append(Trait(name=name, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), vtable=_expect_str(data, "vtable", name), methods=tuple(methods)))
 
-    return exports, structs, enums, traits
+    objects: list[ObjectBinding] = []
+    for data in _expect_list(root, "objects", "dump"):
+        name = _expect_str(data, "name", "object")
+        crate = _crate_of(data, name)
+        cs_class = data.get("cs_class")
+        if cs_class is not None and not isinstance(cs_class, str):
+            raise GenError(f"{name}: cs_class must be a string or null, got {cs_class!r}")
+        object_methods = tuple(
+            ObjectMethod(name=_expect_str(entry, "name", name), kind=_expect_str(entry, "kind", name), export=_expect_str(entry, "export", name))
+            for entry in _expect_list(data, "methods", name)
+        )
+        objects.append(ObjectBinding(
+            crate=crate,
+            name=name,
+            docs=_expect_str_list(data, "docs", name),
+            cs_class=cs_class,
+            parent_crate=_expect_str(data, "parent_crate", name),
+            parent_name=_expect_str(data, "parent_name", name),
+            methods=object_methods,
+        ))
+
+    return exports, structs, enums, traits, objects
+
+
+_OBJECT_KINDS = ("create", "method", "consume", "destroy")
+
+
+def _validate_objects(objects: list[ObjectBinding], exports: list[Export]) -> None:
+    """The object join table is validated on every generation even while class emission is gated on cs_class: a method naming a missing export, a wrong kind, or an export whose leading params drift from the (parent, own-handle) shape the class emitter's trampoline skip leans on must fail the build that introduced it, not the one that first sets cs_class."""
+    by_key: dict[tuple[str, str], Export] = {(export.crate, export.name): export for export in exports}
+    for binding in objects:
+        where = f"object {binding.name} ({binding.crate})"
+        if binding.parent_crate not in _CRATES:
+            raise GenError(f"{where}: parent crate '{binding.parent_crate}' has no output mapping")
+        if sum(1 for method in binding.methods if method.kind == "destroy") > 1:
+            raise GenError(f"{where}: more than one destroy method")
+        if binding.cs_class is not None:
+            raise GenError(f"{where}: cs_class has no emitter yet; the C# object-class emitter lands with its first consumer")
+        for method in binding.methods:
+            method_where = f"{where}.{method.name}"
+            if method.kind not in _OBJECT_KINDS:
+                raise GenError(f"{method_where}: unknown object method kind '{method.kind}'")
+            export = by_key.get((binding.crate, method.export))
+            if export is None:
+                raise GenError(f"{method_where}: export '{method.export}' not found in crate {binding.crate}")
+            params = export.params
+            if not params or params[0].ty.kind != "rid" or (params[0].ty.handle_crate, params[0].ty.handle_name) != (binding.parent_crate, binding.parent_name):
+                raise GenError(f"{method_where}: export '{method.export}' must lead with the parent handle (Rid of {binding.parent_name})")
+            if method.kind == "create":
+                if len(export.returns) != 1 or export.returns[0].ty.kind != "rid" or export.returns[0].ty.handle_name != binding.name:
+                    raise GenError(f"{method_where}: a create export must return exactly the object's own handle (Rid of {binding.name})")
+                if export.returns[0].ty.handle_crate != binding.crate:
+                    raise GenError(f"{method_where}: the object's marker is owned by {export.returns[0].ty.handle_crate} but the impl lives in {binding.crate}; foreign-marker objects have no consumer yet")
+            else:
+                if len(params) < 2 or params[1].ty.kind != "rid" or params[1].ty.handle_name != binding.name:
+                    raise GenError(f"{method_where}: export '{method.export}' must take the object's own handle (Rid of {binding.name}) second")
+                if params[1].ty.handle_crate != binding.crate:
+                    raise GenError(f"{method_where}: the object's marker is owned by {params[1].ty.handle_crate} but the impl lives in {binding.crate}; foreign-marker objects have no consumer yet")
+                if export.returns:
+                    raise GenError(f"{method_where}: object methods returning values have no consumer yet")
+                if method.kind == "destroy" and len(params) != 2:
+                    # The class emitter's Destroy calls Native.X(demesne, handle) with nothing else; a wider destroy export would emit non-compiling C#, so distrust the dump here like everywhere.
+                    raise GenError(f"{method_where}: a destroy export takes exactly the parent and own handles")
 
 
 def _pascal(snake: str) -> str:
@@ -640,7 +724,7 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
     return "\n".join(lines) + "\n"
 
 
-# Keep in step with pascal_to_snake in src/ffi-macros/rust/mirror.rs: both derive the buckminster_layout_* symbol, and divergence surfaces only as EntryPointNotFound in the generated layout test.
+# Keep in step with pascal_to_snake in src/ffi-macros/rust/shared.rs: both derive the buckminster_layout_* symbol, and divergence surfaces only as EntryPointNotFound in the generated layout test.
 def _snake(pascal_name: str) -> str:
     snake = ""
     for index, character in enumerate(pascal_name):
@@ -980,8 +1064,9 @@ def _write_owned_dir(directory: str, files: dict[str, str]) -> None:
 def generate(dump_path: str, repo_root: str) -> int:
     """Emits all generated C# from the dump. Returns a process-style exit code; failures print a loud GenError."""
     try:
-        exports, structs, enums, traits = _parse_dump(dump_path)
+        exports, structs, enums, traits, objects = _parse_dump(dump_path)
         mirrors = _Mirrors(structs={struct.name: struct for struct in structs}, enums={enum.name: enum for enum in enums})
+        _validate_objects(objects, exports)
 
         # Native symbols share one flat namespace in the linked executor regardless of defining crate, so a cross-crate duplicate is a link-time trap the dump must refuse.
         symbols: dict[str, str] = {}

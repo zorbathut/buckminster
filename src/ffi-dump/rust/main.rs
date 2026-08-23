@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use buckminster_core::ffi::meta::{MetaEnum, MetaExport, MetaStruct, MetaTrait};
+use buckminster_core::ffi::meta::{MetaEnum, MetaExport, MetaObject, MetaStruct, MetaTrait};
 // Inventory submissions only exist in crates the binary actually links; an unreferenced dependency is dropped and its exports silently vanish from the dump.
 use buckminster_host_desktop as _;
 use buckminster_rll as _;
@@ -13,6 +13,7 @@ struct Dump {
     structs: Vec<&'static MetaStruct>,
     enums: Vec<&'static MetaEnum>,
     traits: Vec<&'static MetaTrait>,
+    objects: Vec<&'static MetaObject>,
 }
 
 /// The full dump, sorted by (crate, name) at every level -- inventory iteration order is link-dependent, and the emitter's write-if-changed discipline needs byte-stable output.
@@ -29,11 +30,15 @@ fn dump_json() -> String {
     let mut traits: Vec<&'static MetaTrait> =
         buckminster_core::ffi::inventory::iter::<MetaTrait>().collect();
     traits.sort_by_key(|item| (item.crate_name, item.name));
+    let mut objects: Vec<&'static MetaObject> =
+        buckminster_core::ffi::inventory::iter::<MetaObject>().collect();
+    objects.sort_by_key(|item| (item.crate_name, item.name));
     let dump = Dump {
         exports,
         structs,
         enums,
         traits,
+        objects,
     };
     let mut json =
         serde_json::to_string_pretty(&dump).expect("the meta types serialize infallibly");
@@ -72,7 +77,7 @@ mod tests {
     fn dump_is_deterministic_and_sorted() {
         assert_eq!(dump_json(), dump_json());
         let value = parsed();
-        for section in ["exports", "structs", "enums"] {
+        for section in ["exports", "structs", "enums", "objects"] {
             let keys: Vec<(String, String)> = value[section]
                 .as_array()
                 .expect("section is an array")
@@ -198,6 +203,116 @@ mod tests {
                 .is_empty(),
             "demesne_test_panic's doc comment should reach the dump"
         );
+    }
+
+    // The object join table: each RLL child's methods, kinds, and export names -- plus the name-stability pin that the conversion to #[buckminster_object] left every render_* symbol in place (C# call sites and tests bind these by name).
+    #[test]
+    fn dump_records_the_rll_objects_and_keeps_their_export_names() {
+        let value = parsed();
+        let objects = value["objects"].as_array().expect("objects is an array");
+        let methods_of = |name: &str| -> Vec<(String, String, String)> {
+            let object = objects
+                .iter()
+                .find(|entry| entry["name"] == name)
+                .unwrap_or_else(|| panic!("object {name} present"));
+            assert_eq!(object["crate_name"], "buckminster-rll");
+            assert_eq!(object["parent_crate"], "buckminster-core");
+            assert_eq!(object["parent_name"], "Demesne");
+            assert_eq!(object["cs_class"], serde_json::Value::Null);
+            object["methods"]
+                .as_array()
+                .expect("methods is an array")
+                .iter()
+                .map(|method| {
+                    (
+                        method["name"].as_str().expect("method name").to_string(),
+                        method["kind"].as_str().expect("method kind").to_string(),
+                        method["export"]
+                            .as_str()
+                            .expect("method export")
+                            .to_string(),
+                    )
+                })
+                .collect()
+        };
+        // Surface's rust_only create is deliberately absent from the join table: it has no export.
+        assert_eq!(
+            methods_of("Surface"),
+            vec![
+                (
+                    "configure".into(),
+                    "method".into(),
+                    "render_surface_configure".into()
+                ),
+                (
+                    "clear".into(),
+                    "method".into(),
+                    "render_surface_clear".into()
+                ),
+                (
+                    "destroy".into(),
+                    "destroy".into(),
+                    "render_surface_destroy".into()
+                ),
+            ]
+        );
+        assert_eq!(
+            methods_of("Texture"),
+            vec![
+                (
+                    "create".into(),
+                    "create".into(),
+                    "render_texture_create".into()
+                ),
+                (
+                    "read_rgba8".into(),
+                    "method".into(),
+                    "render_texture_read_rgba8".into()
+                ),
+                (
+                    "destroy".into(),
+                    "destroy".into(),
+                    "render_texture_destroy".into()
+                ),
+            ]
+        );
+        assert_eq!(
+            methods_of("Encoder"),
+            vec![
+                (
+                    "create".into(),
+                    "create".into(),
+                    "render_encoder_create".into()
+                ),
+                (
+                    "clear_pass".into(),
+                    "method".into(),
+                    "render_encoder_clear_pass".into()
+                ),
+                (
+                    "submit".into(),
+                    "consume".into(),
+                    "render_encoder_submit".into()
+                ),
+            ]
+        );
+        let symbols = names_of(&value, "exports", "symbol");
+        for expected in [
+            "buckminster_render_surface_configure",
+            "buckminster_render_surface_clear",
+            "buckminster_render_surface_destroy",
+            "buckminster_render_texture_create",
+            "buckminster_render_texture_destroy",
+            "buckminster_render_texture_read_rgba8",
+            "buckminster_render_encoder_create",
+            "buckminster_render_encoder_clear_pass",
+            "buckminster_render_encoder_submit",
+        ] {
+            assert!(
+                symbols.iter().any(|symbol| symbol == expected),
+                "missing export {expected} (have: {symbols:?})"
+            );
+        }
     }
 
     #[test]

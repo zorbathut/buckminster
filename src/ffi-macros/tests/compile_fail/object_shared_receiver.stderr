@@ -1,0 +1,5 @@
+error: object methods take &mut self (self-by-value is #[object(consume)] or #[object(destroy)])
+ --> tests/compile_fail/object_shared_receiver.rs:8:13
+  |
+8 |     fn peek(&self, widget: u64, ctx: WidgetCtx) {}
+  |             ^^^^^

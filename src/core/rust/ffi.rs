@@ -6,7 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 // Re-exported so exporting code imports the attribute macros and the rails from one place (`use crate::ffi::{buckminster_export, guard, ...}`).
 pub use buckminster_ffi_macros::{
-    buckminster_enum, buckminster_export, buckminster_struct, buckminster_trait,
+    buckminster_enum, buckminster_export, buckminster_object, buckminster_struct, buckminster_trait,
 };
 
 #[cfg(feature = "ffi-dump")]

@@ -1,0 +1,5 @@
+error: #[object(consume)] takes self by value (the entry is removed and dropped)
+ --> tests/compile_fail/object_consume_ref_receiver.rs:9:5
+  |
+9 |     fn submit(&mut self, widget: u64, ctx: WidgetCtx) {}
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,5 @@
+error: #[buckminster_object] impls cannot be generic
+ --> tests/compile_fail/object_generic_impl.rs:6:5
+  |
+6 | impl<T> WidgetEntry<T> {}
+  |     ^^^

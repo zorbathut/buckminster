@@ -1,0 +1,5 @@
+error: an object method without a #[object(...)] mark must take &mut self; associated fns need #[object(create)] (or create(rust_only))
+ --> tests/compile_fail/object_no_receiver_no_kind.rs:8:5
+  |
+8 |     fn helper(ctx: WidgetCtx) {}
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^

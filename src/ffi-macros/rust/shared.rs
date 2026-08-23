@@ -427,6 +427,18 @@ pub fn parse_args(
     Ok(args)
 }
 
+/// EngineConfig -> engine_config: the buckminster_layout_* symbols and #[buckminster_object]'s handle-parameter names both derive from a type name this way. Keep in step with _snake in tools/lib/ffigen.py: both sides derive the same names, and divergence surfaces only as EntryPointNotFound in the generated layout test.
+pub fn pascal_to_snake(name: &str) -> String {
+    let mut snake = String::new();
+    for (index, character) in name.chars().enumerate() {
+        if character.is_uppercase() && index != 0 {
+            snake.push('_');
+        }
+        snake.push(character.to_ascii_lowercase());
+    }
+    snake
+}
+
 /// Doc lines from `///` comments, one leading space trimmed, for dump metadata (the emitter turns them into C# XML docs).
 pub fn doc_lines(attrs: &[Attribute]) -> Vec<String> {
     let mut lines = Vec::new();

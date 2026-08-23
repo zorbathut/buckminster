@@ -1,0 +1,7 @@
+error: #[buckminster_object] requires `marker = ...`
+ --> tests/compile_fail/object_missing_args.rs:5:1
+  |
+5 | #[buckminster_object(prefix = render_widget)]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `buckminster_object` (in Nightly builds, run with -Z macro-backtrace for more info)

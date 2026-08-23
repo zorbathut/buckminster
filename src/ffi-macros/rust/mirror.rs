@@ -6,23 +6,11 @@ use syn::{Fields, Ident, ItemEnum, ItemStruct};
 
 use crate::shared::{self, Scalar};
 
-/// EngineConfig -> engine_config, for the buckminster_layout_* symbol. Keep in step with _snake in tools/lib/ffigen.py: both derive the same symbol, and divergence surfaces only as EntryPointNotFound in the generated layout test.
-fn pascal_to_snake(name: &str) -> String {
-    let mut snake = String::new();
-    for (index, character) in name.chars().enumerate() {
-        if character.is_uppercase() && index != 0 {
-            snake.push('_');
-        }
-        snake.push(character.to_ascii_lowercase());
-    }
-    snake
-}
-
 /// The layout-assertion seam, one export per mirrored struct (and per #[buckminster_trait] vtable): writes [size, offset per field] into the caller's buffer and demands the EXACT slot count, so a field-count drift between the two generated sides is loud instead of silently truncated.
 pub fn layout_export(struct_name: &Ident, field_names: &[Ident]) -> TokenStream {
     let symbol = format_ident!(
         "buckminster_layout_{}",
-        pascal_to_snake(&struct_name.to_string())
+        shared::pascal_to_snake(&struct_name.to_string())
     );
     let symbol_str = symbol.to_string();
     let expected = field_names.len() + 1;

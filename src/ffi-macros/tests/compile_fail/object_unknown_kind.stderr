@@ -1,0 +1,5 @@
+error: unsupported #[object(...)] kind: expected `create`, `create(rust_only)`, `consume`, or `destroy`
+ --> tests/compile_fail/object_unknown_kind.rs:8:14
+  |
+8 |     #[object(vaporize)]
+  |              ^^^^^^^^

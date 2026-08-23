@@ -1,0 +1,5 @@
+error: #[object(destroy)] is exactly `fn destroy(self)`: removal and the entry's Drop do the work
+ --> tests/compile_fail/object_destroy_with_params.rs:9:5
+  |
+9 |     fn destroy(self, ctx: WidgetCtx) {}
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

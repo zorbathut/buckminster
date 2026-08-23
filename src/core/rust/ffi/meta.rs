@@ -172,6 +172,39 @@ pub struct MetaTrait {
     pub methods: &'static [MetaMethod],
 }
 
+/// How one #[buckminster_object] method reaches C#: which export carries it, and which role it plays in the generated class shape.
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum MetaObjectKind {
+    Create,
+    Method,
+    Consume,
+    Destroy,
+}
+
+#[derive(Serialize, Debug)]
+pub struct MetaObjectMethod {
+    pub name: &'static str,
+    pub kind: MetaObjectKind,
+    /// Joins MetaExport.name within the same crate. `rust_only` creates have no export and are omitted from the list entirely.
+    pub export: &'static str,
+}
+
+/// A #[buckminster_object] impl: the join table between an object's methods and their exports, plus the class-shape facts the C# emitter needs. The exports themselves are ordinary MetaExports -- this record adds only what the flat export list cannot say.
+#[derive(Serialize, Debug)]
+pub struct MetaObject {
+    pub crate_name: &'static str,
+    /// The handle marker's name (BuckminsterHandle::NAME) -- the object's identity is its handle type.
+    pub name: &'static str,
+    pub docs: &'static [&'static str],
+    /// Some = emit a C# class of this name over the exports; None = the object stays Native.*-only.
+    pub cs_class: Option<&'static str>,
+    pub parent_crate: &'static str,
+    pub parent_name: &'static str,
+    /// Declaration order, which is also the generated class's member order.
+    pub methods: &'static [MetaObjectMethod],
+}
+
 /// Type identity for mirrored types in export signatures: #[buckminster_struct]/#[buckminster_enum] implement this (dump builds only), and #[buckminster_export] metadata references the consts instead of stringifying tokens.
 pub trait BuckminsterMirror {
     const CRATE: &'static str;
@@ -188,3 +221,4 @@ inventory::collect!(MetaExport);
 inventory::collect!(MetaStruct);
 inventory::collect!(MetaEnum);
 inventory::collect!(MetaTrait);
+inventory::collect!(MetaObject);
