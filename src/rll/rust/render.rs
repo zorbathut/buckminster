@@ -20,9 +20,10 @@ pub(crate) struct RenderState {
     stage: Stage,
     completions: Arc<Mutex<Completions>>,
     instance: wg::WGPUInstance,
-    // The demesne's resource children, for O(children) teardown; the entries themselves live in resource.rs's per-type registries.
+    // The demesne's resource children, for O(children) teardown; the entries themselves live in the per-type registries (resource.rs, surface.rs).
     pub(crate) textures: Vec<Rid<crate::handle::Texture>>,
     pub(crate) encoders: Vec<Rid<crate::handle::Encoder>>,
+    pub(crate) surfaces: Vec<Rid<crate::handle::Surface>>,
 }
 unsafe impl Send for RenderState {}
 
@@ -38,13 +39,18 @@ impl RenderState {
             instance,
             textures: Vec::new(),
             encoders: Vec::new(),
+            surfaces: Vec::new(),
         }
     }
 
-    // The device/queue pair, present exactly when init reached Ready; resource exports gate on it.
-    pub(crate) fn ready(&self) -> Option<(wg::WGPUDevice, wg::WGPUQueue)> {
+    // The adapter/device/queue triple, present exactly when init reached Ready; resource and surface exports gate on it (the adapter is what surface capability queries need).
+    pub(crate) fn ready(&self) -> Option<(wg::WGPUAdapter, wg::WGPUDevice, wg::WGPUQueue)> {
         match self.stage {
-            Stage::Ready { device, queue, .. } => Some((device, queue)),
+            Stage::Ready {
+                adapter,
+                device,
+                queue,
+            } => Some((adapter, device, queue)),
             _ => None,
         }
     }
@@ -89,8 +95,9 @@ unsafe impl Send for Completions {}
 
 impl Drop for RenderState {
     fn drop(&mut self) {
-        // Children first (their entries live in resource.rs's registries), then the device chain in reverse acquisition order. Runs with no lock held beyond whatever destroy released already -- the resource teardown takes each registry lock briefly and releases wgpu objects outside it.
+        // Children first (their entries live in the per-type registries), then the device chain in reverse acquisition order. Runs with no lock held beyond whatever destroy released already -- each teardown takes its registry lock briefly and releases wgpu objects outside it. Surfaces go before the device chain like every other child; their entries also pin the native window, released with them.
         crate::resource::release_children(self);
+        crate::surface::release_children(self);
         // Releasing the instance with a request still in flight is the provider's cancellation path; the completion slot's Arc accounting tolerates the callback firing during release or never (see the callback comment).
         unsafe {
             match self.stage {

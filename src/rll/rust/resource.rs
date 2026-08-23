@@ -131,7 +131,8 @@ fn render_texture_create(
     height: u32,
 ) -> Result<Rid<handle::Texture>, FfiError> {
     with_demesne(demesne, |d| {
-        let Some((device, _queue)) = render::state_mut(d).and_then(|state| state.ready()) else {
+        let Some((_adapter, device, _queue)) = render::state_mut(d).and_then(|state| state.ready())
+        else {
             log::error!(
                 "render_texture_create: demesne {:#x} has no ready render device; returning the null handle",
                 demesne.raw()
@@ -219,7 +220,8 @@ fn render_encoder_create(
     demesne: Rid<core_handle::Demesne>,
 ) -> Result<Rid<handle::Encoder>, FfiError> {
     with_demesne(demesne, |d| {
-        let Some((device, _queue)) = render::state_mut(d).and_then(|state| state.ready()) else {
+        let Some((_adapter, device, _queue)) = render::state_mut(d).and_then(|state| state.ready())
+        else {
             log::error!(
                 "render_encoder_create: demesne {:#x} has no ready render device; returning the null handle",
                 demesne.raw()
@@ -318,7 +320,7 @@ fn render_encoder_submit(
             }
         };
         let state = render::state_mut(d).expect("a live encoder implies render state");
-        let (_device, queue) = state
+        let (_adapter, _device, queue) = state
             .ready()
             .expect("a live encoder implies a ready device");
         unsafe {
@@ -376,7 +378,7 @@ fn render_texture_read_rgba8(
                 ),
             )
         })?;
-        let (device, queue) = state.ready().ok_or_else(|| {
+        let (_adapter, device, queue) = state.ready().ok_or_else(|| {
             FfiError::new(
                 FfiCode::InvalidArgument,
                 format!(
