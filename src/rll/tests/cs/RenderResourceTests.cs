@@ -42,6 +42,8 @@ public class RenderResourceTests
         RllNative.RenderEncoderSubmit(handle, encoder);
         byte[] pixels = new byte[6 * 4 * 4];
         RllNative.RenderTextureReadRgba8(handle, texture, pixels);
+        // Explicit destroy before the demesne goes: relying on teardown release is a warned backstop (it prints a leak report), not the contract.
+        RllNative.RenderTextureDestroy(handle, texture);
         // Tolerance 1: unorm rounding latitude on the 0.5 channel (127.5 legitimately rounds either way per driver); 0 and 1 convert exactly.
         Golden.Check("clear-color", pixels, 6, 4, tolerance: 1);
     }

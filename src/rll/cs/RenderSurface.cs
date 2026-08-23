@@ -5,7 +5,7 @@ using Native = Buckminster.Rll.Ffi.Native;
 
 namespace Buckminster;
 
-// A window-backed render target. Construction goes through the per-host creation seam (the desktop host's window-to-surface export today; M7's canvas host adds its own path into the same class), hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events -- the RLL owns the surface, the window module just reports. Clear renders one solid-color frame (acquire/clear/submit/present in one call; M8 reshapes the frame API when draws exist). Destroy is idempotent, and undestroyed surfaces are released by demesne teardown.
+// A window-backed render target. Construction goes through the per-host creation seam (the desktop host's window-to-surface export today; M7's canvas host adds its own path into the same class), hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events -- the RLL owns the surface, the window module just reports. Clear renders one solid-color frame (acquire/clear/submit/present in one call; M8 reshapes the frame API when draws exist). Destroy is idempotent; a surface left undestroyed is released at demesne teardown as a backstop, with a leak report -- destroy explicitly.
 public sealed class RenderSurface
 {
     private readonly RidDemesne demesne;

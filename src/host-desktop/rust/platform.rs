@@ -494,7 +494,8 @@ fn window_render_surface_create(
         return Ok(Rid::NULL);
     };
     // Phase 2, no platform state held: the RLL takes the demesne's own lock internally.
-    let surface = buckminster_rll::surface::surface_create(demesne, source, Box::new(keep_alive))?;
+    let surface =
+        buckminster_rll::surface::render_surface_create(demesne, source, Box::new(keep_alive))?;
     if surface.is_null() {
         return Ok(surface);
     }

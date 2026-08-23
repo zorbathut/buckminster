@@ -10,22 +10,26 @@ use std::sync::{Arc, Mutex};
 use buckminster_core::demesne::with_demesne;
 use buckminster_core::ffi::{FfiError, buckminster_export};
 use buckminster_core::handle;
-use buckminster_core::rid::Rid;
+use buckminster_core::rid::{Rid, RidAllocator};
 use buckminster_webgpu_sys::webgpu as wg;
 
 const SLOT_POISON: &str = "render completion slot poisoned: a panic escaped a completion callback";
 
-// Raw wgpu object handles are plain pointers, so Send doesn't derive; wgpu-native's objects are internally synchronized (wgpu's own Rust API exposes the same objects as Send+Sync), and the demesne destroy semantics may drop this state on the destroying thread, so Send is both required and sound.
+// The demesne's render residency: the child-object registries plus the device chain. Field order is drop order and drop order is teardown order -- load-bearing: child entries release their GPU objects (surfaces also their native-window keep-alives) before `core` releases the device chain.
 pub(crate) struct RenderState {
+    pub(crate) encoders: RidAllocator<crate::handle::Encoder, crate::resource::EncoderEntry>,
+    pub(crate) textures: RidAllocator<crate::handle::Texture, crate::resource::TextureEntry>,
+    pub(crate) surfaces: RidAllocator<crate::handle::Surface, crate::surface::SurfaceEntry>,
+    core: RenderCore,
+}
+
+// Raw wgpu object handles are plain pointers, so Send doesn't derive; wgpu-native's objects are internally synchronized (wgpu's own Rust API exposes the same objects as Send+Sync), and the demesne destroy semantics may drop this state on the destroying thread, so Send is both required and sound. (RenderState itself derives Send once this and the entry types carry it.)
+struct RenderCore {
     stage: Stage,
     completions: Arc<Mutex<Completions>>,
     instance: wg::WGPUInstance,
-    // The demesne's resource children, for O(children) teardown; the entries themselves live in the per-type registries (resource.rs, surface.rs).
-    pub(crate) textures: Vec<Rid<crate::handle::Texture>>,
-    pub(crate) encoders: Vec<Rid<crate::handle::Encoder>>,
-    pub(crate) surfaces: Vec<Rid<crate::handle::Surface>>,
 }
-unsafe impl Send for RenderState {}
+unsafe impl Send for RenderCore {}
 
 impl RenderState {
     fn new(
@@ -34,18 +38,20 @@ impl RenderState {
         instance: wg::WGPUInstance,
     ) -> RenderState {
         RenderState {
-            stage,
-            completions,
-            instance,
-            textures: Vec::new(),
-            encoders: Vec::new(),
-            surfaces: Vec::new(),
+            encoders: RidAllocator::new("rll::encoders"),
+            textures: RidAllocator::new("rll::textures"),
+            surfaces: RidAllocator::new("rll::surfaces"),
+            core: RenderCore {
+                stage,
+                completions,
+                instance,
+            },
         }
     }
 
-    // The adapter/device/queue triple, present exactly when init reached Ready; resource and surface exports gate on it (the adapter is what surface capability queries need).
+    // The adapter/device/queue triple, present exactly when init reached Ready; resource and surface bodies gate on it (the adapter is what surface capability queries need).
     pub(crate) fn ready(&self) -> Option<(wg::WGPUAdapter, wg::WGPUDevice, wg::WGPUQueue)> {
-        match self.stage {
+        match self.core.stage {
             Stage::Ready {
                 adapter,
                 device,
@@ -53,10 +59,6 @@ impl RenderState {
             } => Some((adapter, device, queue)),
             _ => None,
         }
-    }
-
-    pub(crate) fn instance(&self) -> wg::WGPUInstance {
-        self.instance
     }
 }
 
@@ -68,6 +70,80 @@ pub(crate) fn state_mut(
         slot.downcast_mut::<RenderState>()
             .expect("the demesne render slot holds a foreign type; only the RLL may populate it")
     })
+}
+
+// Per-call context handed to child-object method bodies by the generated wrappers: copies of what the parent state provides (the demesne rid for log messages, the readiness triple, the instance) -- never borrows, with the one deliberate exception of EncoderCtx's sibling-registry reference, a split borrow of disjoint RenderState fields that lets an encoder body resolve a texture while its wrapper holds the encoder registry mutably.
+pub(crate) struct SurfaceCtx {
+    pub(crate) demesne: Rid<handle::Demesne>,
+    pub(crate) ready: Option<(wg::WGPUAdapter, wg::WGPUDevice, wg::WGPUQueue)>,
+    pub(crate) instance: wg::WGPUInstance,
+}
+
+pub(crate) struct TextureCtx {
+    pub(crate) demesne: Rid<handle::Demesne>,
+    pub(crate) ready: Option<(wg::WGPUAdapter, wg::WGPUDevice, wg::WGPUQueue)>,
+    pub(crate) instance: wg::WGPUInstance,
+}
+
+pub(crate) struct EncoderCtx<'a> {
+    pub(crate) demesne: Rid<handle::Demesne>,
+    pub(crate) ready: Option<(wg::WGPUAdapter, wg::WGPUDevice, wg::WGPUQueue)>,
+    pub(crate) textures: &'a RidAllocator<crate::handle::Texture, crate::resource::TextureEntry>,
+}
+
+// The child accessors the generated wrappers name: given the demesne, its registry for one child type plus that type's ctx, or None exactly when render init was never started (the wrapper's no-render-state branch).
+pub(crate) fn surface_children(
+    demesne: Rid<handle::Demesne>,
+    d: &mut buckminster_core::demesne::Demesne,
+) -> Option<(
+    &mut RidAllocator<crate::handle::Surface, crate::surface::SurfaceEntry>,
+    SurfaceCtx,
+)> {
+    let state = state_mut(d)?;
+    let ctx = SurfaceCtx {
+        demesne,
+        ready: state.ready(),
+        instance: state.core.instance,
+    };
+    Some((&mut state.surfaces, ctx))
+}
+
+pub(crate) fn texture_children(
+    demesne: Rid<handle::Demesne>,
+    d: &mut buckminster_core::demesne::Demesne,
+) -> Option<(
+    &mut RidAllocator<crate::handle::Texture, crate::resource::TextureEntry>,
+    TextureCtx,
+)> {
+    let state = state_mut(d)?;
+    let ctx = TextureCtx {
+        demesne,
+        ready: state.ready(),
+        instance: state.core.instance,
+    };
+    Some((&mut state.textures, ctx))
+}
+
+pub(crate) fn encoder_children<'a>(
+    demesne: Rid<handle::Demesne>,
+    d: &'a mut buckminster_core::demesne::Demesne,
+) -> Option<(
+    &'a mut RidAllocator<crate::handle::Encoder, crate::resource::EncoderEntry>,
+    EncoderCtx<'a>,
+)> {
+    let state = state_mut(d)?;
+    let ready = state.ready();
+    let RenderState {
+        encoders, textures, ..
+    } = state;
+    Some((
+        encoders,
+        EncoderCtx {
+            demesne,
+            ready,
+            textures,
+        },
+    ))
 }
 
 // Copy so match arms and Drop can read variants out of borrowed state; every payload is a raw wgpu handle.
@@ -93,11 +169,9 @@ struct Completions {
 // Same justification as RenderState: the payloads are raw wgpu handles, internally synchronized by the provider.
 unsafe impl Send for Completions {}
 
-impl Drop for RenderState {
+// Runs after the child registries dropped (RenderState's field order), so every child entry already released its GPU objects; the device chain goes in reverse acquisition order.
+impl Drop for RenderCore {
     fn drop(&mut self) {
-        // Children first (their entries live in the per-type registries), then the device chain in reverse acquisition order. Runs with no lock held beyond whatever destroy released already -- each teardown takes its registry lock briefly and releases wgpu objects outside it. Surfaces go before the device chain like every other child; their entries also pin the native window, released with them.
-        crate::resource::release_children(self);
-        crate::surface::release_children(self);
         // Releasing the instance with a request still in flight is the provider's cancellation path; the completion slot's Arc accounting tolerates the callback firing during release or never (see the callback comment).
         unsafe {
             match self.stage {
@@ -294,18 +368,15 @@ pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), Ffi
 pub(crate) fn render_pump(demesne: Rid<handle::Demesne>) -> Result<(bool, bool), FfiError> {
     with_demesne(demesne, |d| {
         let raw = demesne.raw();
-        let Some(slot) = d.render.as_mut() else {
+        let Some(state) = state_mut(d) else {
             log::error!("render_pump: render initialization was never started on demesne {raw:#x}");
             return Ok((false, true));
         };
-        let state = slot
-            .downcast_mut::<RenderState>()
-            .expect("the demesne render slot holds a foreign type; only the RLL may populate it");
-        if !state.instance.is_null() {
-            unsafe { wg::wgpuInstanceProcessEvents(state.instance) };
+        if !state.core.instance.is_null() {
+            unsafe { wg::wgpuInstanceProcessEvents(state.core.instance) };
         }
-        advance(state, raw);
-        Ok(match state.stage {
+        advance(&mut state.core, raw);
+        Ok(match state.core.stage {
             Stage::Ready { .. } => (true, false),
             Stage::Failed => (false, true),
             Stage::RequestingAdapter | Stage::RequestingDevice { .. } => (false, false),
@@ -314,11 +385,11 @@ pub(crate) fn render_pump(demesne: Rid<handle::Demesne>) -> Result<(bool, bool),
 }
 
 // One state-machine step per pump: adapter completion kicks the device request (whose callback can only fire inside a LATER ProcessEvents, per AllowProcessEvents); device completion reaches Ready. Split from render_pump so tests can drive the machine with injected completions.
-fn advance(state: &mut RenderState, demesne_raw: u64) {
-    match state.stage {
+fn advance(core: &mut RenderCore, demesne_raw: u64) {
+    match core.stage {
         Stage::RequestingAdapter => {
             let Some((status, adapter, message)) =
-                state.completions.lock().expect(SLOT_POISON).adapter.take()
+                core.completions.lock().expect(SLOT_POISON).adapter.take()
             else {
                 return;
             };
@@ -326,7 +397,7 @@ fn advance(state: &mut RenderState, demesne_raw: u64) {
                 log::error!(
                     "render init failed on demesne {demesne_raw:#x}: adapter request ended with status {status}: {message}"
                 );
-                state.stage = Stage::Failed;
+                core.stage = Stage::Failed;
                 return;
             }
             let descriptor = wg::WGPUDeviceDescriptor {
@@ -357,18 +428,18 @@ fn advance(state: &mut RenderState, demesne_raw: u64) {
                 nextInChain: ptr::null_mut(),
                 mode: wg::WGPUCallbackMode_WGPUCallbackMode_AllowProcessEvents,
                 callback: Some(device_request_done),
-                userdata1: Arc::into_raw(Arc::clone(&state.completions))
+                userdata1: Arc::into_raw(Arc::clone(&core.completions))
                     .cast_mut()
                     .cast::<c_void>(),
                 userdata2: ptr::null_mut(),
             };
             let _future =
                 unsafe { wg::wgpuAdapterRequestDevice(adapter, &descriptor, callback_info) };
-            state.stage = Stage::RequestingDevice { adapter };
+            core.stage = Stage::RequestingDevice { adapter };
         }
         Stage::RequestingDevice { adapter } => {
             let Some((status, device, message)) =
-                state.completions.lock().expect(SLOT_POISON).device.take()
+                core.completions.lock().expect(SLOT_POISON).device.take()
             else {
                 return;
             };
@@ -377,11 +448,11 @@ fn advance(state: &mut RenderState, demesne_raw: u64) {
                     "render init failed on demesne {demesne_raw:#x}: device request ended with status {status}: {message}"
                 );
                 unsafe { wg::wgpuAdapterRelease(adapter) };
-                state.stage = Stage::Failed;
+                core.stage = Stage::Failed;
                 return;
             }
             let queue = unsafe { wg::wgpuDeviceGetQueue(device) };
-            state.stage = Stage::Ready {
+            core.stage = Stage::Ready {
                 adapter,
                 device,
                 queue,
@@ -446,7 +517,7 @@ mod tests {
                     .expect("init_start populated the slot")
                     .downcast_mut::<RenderState>()
                     .expect("the slot holds RenderState");
-                state.completions.lock().expect(SLOT_POISON).adapter = Some((
+                state.core.completions.lock().expect(SLOT_POISON).adapter = Some((
                     wg::WGPURequestAdapterStatus_WGPURequestAdapterStatus_Error,
                     ptr::null_mut(),
                     String::from("injected failure"),

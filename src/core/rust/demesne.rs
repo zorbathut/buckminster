@@ -71,7 +71,7 @@ fn stale_handle_error(rid: Rid<handle::Demesne>) -> FfiError {
 //
 // The inner catch_unwind runs INSIDE the demesne lock scope: a panic in the body never unwinds through the MutexGuard (which would poison this demesne's mutex and turn every later call into the containment-failure expect below); instead it marks the demesne poisoned and reports Panic through the normal rails.
 //
-// One nesting of global locks exists in the destroy path: formatting a RidError that turns out to be an allocator mismatch resolves the owning allocator's name through the RID allocator-id registry while the DEMESNES guard is still held. It is safe because the id registry is a leaf -- nothing is called while its lock is held, so it can never wait on this one. Keep it that way.
+// Nestings of global locks, enumerated -- all safe because the RID allocator-id registry is a leaf (nothing is called while its lock is held, so it can never wait on any other; keep it that way). Under the DEMESNES guard: the destroy path formatting a mismatch RidError resolves the owning allocator's name through it. Under a demesne's own mutex: bodies that construct RidAllocators (the RLL's per-demesne child registries at render-init) claim allocator ids through it, and bodies that format RidErrors (the object wrappers' handle-resolution failures) resolve names through it.
 //
 // The lock() expects fire if a panic escaped this containment. A second route to the same degraded state exists: allocator-id exhaustion inside the LazyLock initializer poisons the LazyLock itself, and every later deref then panics before reaching the expect at all. It then unwinds into guard's outer catch_unwind, so every subsequent demesne call returns Panic with this message (plus per-call stderr backtraces) -- degraded but loud, and it can't deadlock or alias state.
 pub fn with_demesne<R>(
@@ -107,6 +107,11 @@ pub fn with_demesne<R>(
             Err(FfiError::new(FfiCode::Panic, panic_message(&payload)))
         }
     }
+}
+
+/// The per-call access-check seam for object bindings: every child-object export calls this first inside its with_demesne body, before the child accessor and handle resolution, so a future wrong-thread or conformance failure reports as itself rather than as a stale handle. Empty by design until a policy exists -- thread-affinity checks and a stricter-than-necessary portability conformance mode (run the web backend's rules natively to catch violations before porting) attach here, and retrofitting a per-call hook after a dozen resource types exist is the expensive version.
+pub fn object_access_check(_demesne: &Demesne, _export: &'static str) -> Result<(), FfiError> {
+    Ok(())
 }
 
 /// Creates a demesne and returns its handle.
