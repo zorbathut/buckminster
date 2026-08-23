@@ -1,6 +1,6 @@
 //! RLL resources v0: render-target textures, command encoders carrying a clear pass, submission, and native-only blocking readback -- exactly the surface the M6 golden tests consume, nothing speculative. The texture format is hardcoded RGBA8Unorm: a one-variant format enum would be speculative API, and item 4 adds parameters where a real consumer can shape them.
 //!
-//! Registries are per-resource-type process-global statics: an allocator per demesne would exhaust the never-recycled 255-tag budget (rid.rs documents the constraint). Entries carry their owning demesne for foreignness checks, and each demesne's RenderState keeps a children list for O(children) teardown. Lock order: the demesne's own mutex (held by every export body here) -> one resource registry at a time, taken briefly and never while calling anything -- the leaf discipline the threading model records.
+//! Registries are per-resource-type process-global statics. Entries carry their owning demesne for foreignness checks, and each demesne's RenderState keeps a children list for O(children) teardown. Lock order: the demesne's own mutex (held by every export body here) -> one resource registry at a time, taken briefly and never while calling anything -- the leaf discipline the threading model records.
 //!
 //! Error split, per the errors-are-bugs convention: domain failures (no ready device, zero-size texture) log a descriptive record and return the null RID or no-op; lifecycle-level caller bugs (stale or foreign handles, a wrong-size readback buffer) are InvalidArgument. A null RID fed back into any export here takes the lifecycle branch -- the original failure was already delivered at its causal site, and the cascade failing hard one call later is the intended shape. Caveat the convention inherits from the log pipeline: records are delivered only once logging is configured (buckminster_globals_init) -- an engine-less consumer of this raw surface gets the fail-soft behavior with the diagnostics dropped.
 
@@ -57,7 +57,7 @@ fn invalid_encoder_error(rid: Rid<handle::Encoder>, why: RidError) -> FfiError {
     )
 }
 
-// get() reports absence without the reason; reconstruct the distinction the messages lean on -- the null handle (the fail-soft cascade's canonical value) must not read as "stale". A tag mismatch degrades to stale here, acceptably: the typed C# handles make cross-type confusion unrepresentable without deliberate raw juggling.
+// get() reports absence without the reason; reconstruct the distinction the messages lean on -- the null handle (the fail-soft cascade's canonical value) must not read as "stale". An allocator mismatch degrades to stale here, acceptably: the typed C# handles make cross-type confusion unrepresentable without deliberate raw juggling.
 fn lookup_failure<M>(rid: Rid<M>) -> RidError {
     if rid.is_null() {
         RidError::Null

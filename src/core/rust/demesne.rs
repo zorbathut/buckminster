@@ -45,7 +45,7 @@ impl Drop for Demesne {
 //
 // Statics never drop, so the allocator's Drop leak report can't fire for this instance; demesne leak detection needs its own explicit check if it's ever wanted at process exit.
 //
-// RidAllocator::new claims a tag through the registry's lock, which is a runtime step, so it is not const and this static needs LazyLock to defer construction to first use.
+// RidAllocator::new claims an allocator id through the registry's lock, which is a runtime step, so it is not const and this static needs LazyLock to defer construction to first use.
 static DEMESNES: LazyLock<Mutex<RidAllocator<handle::Demesne, Arc<Mutex<Demesne>>>>> =
     LazyLock::new(|| Mutex::new(RidAllocator::new("core::demesnes")));
 
@@ -71,9 +71,9 @@ fn stale_handle_error(rid: Rid<handle::Demesne>) -> FfiError {
 //
 // The inner catch_unwind runs INSIDE the demesne lock scope: a panic in the body never unwinds through the MutexGuard (which would poison this demesne's mutex and turn every later call into the containment-failure expect below); instead it marks the demesne poisoned and reports Panic through the normal rails.
 //
-// One nesting of global locks exists in the destroy path: formatting a RidError that turns out to be a tag mismatch resolves the owning allocator's name through the RID tag registry while the DEMESNES guard is still held. It is safe because the tag registry is a leaf -- nothing is called while its lock is held, so it can never wait on this one. Keep it that way.
+// One nesting of global locks exists in the destroy path: formatting a RidError that turns out to be an allocator mismatch resolves the owning allocator's name through the RID allocator-id registry while the DEMESNES guard is still held. It is safe because the id registry is a leaf -- nothing is called while its lock is held, so it can never wait on this one. Keep it that way.
 //
-// The lock() expects fire if a panic escaped this containment. A second route to the same degraded state exists: tag exhaustion inside the LazyLock initializer poisons the LazyLock itself, and every later deref then panics before reaching the expect at all. It then unwinds into guard's outer catch_unwind, so every subsequent demesne call returns Panic with this message (plus per-call stderr backtraces) -- degraded but loud, and it can't deadlock or alias state.
+// The lock() expects fire if a panic escaped this containment. A second route to the same degraded state exists: allocator-id exhaustion inside the LazyLock initializer poisons the LazyLock itself, and every later deref then panics before reaching the expect at all. It then unwinds into guard's outer catch_unwind, so every subsequent demesne call returns Panic with this message (plus per-call stderr backtraces) -- degraded but loud, and it can't deadlock or alias state.
 pub fn with_demesne<R>(
     rid: Rid<handle::Demesne>,
     body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,

@@ -116,7 +116,7 @@ struct App {
 }
 
 impl App {
-    // Constructing the window allocator claims a process-global RID tag, so this panics if the tag space is exhausted -- the one way App::new can fail. Unwinding out of with_platform leaves the PLATFORM slot unassigned, so the next platform call builds a second EventLoop in a process that is supposed to have exactly one. Unreachable short of 255 allocators in one process, so it stays a panic rather than a fallible return.
+    // Constructing the window allocator claims a process-global RID allocator id, so this panics if the id space is exhausted -- the one way App::new can fail. Unwinding out of with_platform leaves the PLATFORM slot unassigned, so the next platform call builds a second EventLoop in a process that is supposed to have exactly one. Unreachable short of ~16.7M allocators in one process, so it stays a panic rather than a fallible return.
     fn new() -> App {
         App {
             windows: RidAllocator::new("host-desktop::windows"),
