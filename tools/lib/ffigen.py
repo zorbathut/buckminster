@@ -34,6 +34,13 @@ _CRATES = {
     "buckminster-rll": _CrateInfo(out_dir=("src", "rll", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Rll.Ffi"),
 }
 
+# Which other exporting crates' assemblies each crate's assembly references -- the ProjectReference facts, mirrored here because handle reachability is an assembly property: an export may only name a RID handle whose owning marker's assembly its own assembly can see (the handle type is generated internal into the owner, reached via InternalsVisibleTo). Growing an edge here means also adding the csproj ProjectReference and the owner's InternalsVisibleTo, or the generated code fails the C# build with nothing explaining it.
+_ASSEMBLY_REFS: dict[str, set[str]] = {
+    _CORE_CRATE: set(),
+    "buckminster-host-desktop": {_CORE_CRATE, "buckminster-rll"},
+    "buckminster-rll": {_CORE_CRATE},
+}
+
 # Semantic scalars (wrapper layer); raw signatures never contain bool (the macro records u8).
 _SCALAR_CS = {
     "i8": "sbyte",
@@ -605,10 +612,18 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
         lines.append("using System;")
     if "str" in kinds:
         lines.append("using System.Text;")
+    # Cross-assembly usings: core's plumbing namespace (FfiCall and the internal mirrors) for every non-core crate, plus the owning namespace of any foreign RID handle a signature names (reachability already enforced in _collect_handles).
+    cross_assembly: set[str] = set()
     if crate != _CORE_CRATE:
-        # FfiCall and the internal mirrors live in core's plumbing namespace; see _emit_native_methods.
-        lines.append("using Buckminster.Ffi;")
-    if kinds & {"slice_out", "str"} or crate != _CORE_CRATE:
+        cross_assembly.add("Buckminster.Ffi")
+    for export in exports:
+        for ty in [param.ty for param in export.params] + [ret.ty for ret in export.returns]:
+            if ty.kind == "rid" and ty.handle_crate != crate:
+                cross_assembly.add(_CRATES[ty.handle_crate].ffi_namespace)
+    cross_assembly.discard(info.ffi_namespace)
+    for namespace in sorted(cross_assembly):
+        lines.append(f"using {namespace};")
+    if kinds & {"slice_out", "str"} or cross_assembly:
         lines.append("")
     lines.append(f"namespace {info.ffi_namespace};")
     lines.append("")
@@ -700,6 +715,8 @@ def _handle_cs_name(ty: TypeRef) -> str:
 
 def _collect_handles(exports: list[Export]) -> dict[str, list[TypeRef]]:
     """Handle types per owning crate, deduped. There is no handles section in the dump -- a handle exists only inline in the signatures that mention it -- so the set is synthesized by scanning every export in every crate. Grouping is by the marker's crate, not the exporting one: an export in one crate may name a handle another crate owns, and the owner decides which assembly declares it."""
+    if _CRATES.keys() != _ASSEMBLY_REFS.keys():
+        raise GenError("ffigen's _CRATES and _ASSEMBLY_REFS tables list different crates; both change together when onboarding an exporting crate")
     by_crate: dict[str, dict[str, TypeRef]] = {}
     for export in exports:
         for ty in [param.ty for param in export.params] + [ret.ty for ret in export.returns]:
@@ -707,9 +724,9 @@ def _collect_handles(exports: list[Export]) -> dict[str, list[TypeRef]]:
                 continue
             if export.public:
                 raise GenError(f"{export.symbol}: a public export cannot expose a RID handle yet -- generated handles are internal, so this would not compile (CS0051 for a parameter, CS0053 for a return). Design the public-handle opt-in when a public export actually needs one.")
-            # Assembly reachability, not just crate mapping. A handle is declared in its owner's assembly, so an export can only name one its own assembly can see: core is referenced by every host, but no host is referenced by core. Emitting anyway produces a C# build failure on generated code with nothing explaining it.
-            if ty.handle_crate != export.crate and export.crate == _CORE_CRATE:
-                raise GenError(f"{export.symbol}: exports in {_CORE_CRATE} cannot name the handle Rid{ty.handle_name}, which crate '{ty.handle_crate}' owns -- core's assembly does not reference a host's. Either move the export to the owning crate or pass the handle as a raw u64 across this seam, the way IPlatformWindowing does.")
+            # Assembly reachability, not just crate mapping. A handle is declared in its owner's assembly, so an export can only name one its own assembly can see -- _ASSEMBLY_REFS carries the reference facts. Emitting anyway produces a C# build failure on generated code with nothing explaining it.
+            if ty.handle_crate != export.crate and ty.handle_crate not in _ASSEMBLY_REFS[export.crate]:
+                raise GenError(f"{export.symbol}: cannot name the handle Rid{ty.handle_name}, which crate '{ty.handle_crate}' owns -- '{export.crate}' does not reference that assembly (ffigen's _ASSEMBLY_REFS). Either wire the reference (csproj ProjectReference + the owner's InternalsVisibleTo + the _ASSEMBLY_REFS edge) or pass the handle as a raw u64 across this seam, the way IPlatformWindowing does.")
             by_crate.setdefault(ty.handle_crate, {})[_handle_cs_name(ty)] = ty
     return {crate: [named[key] for key in sorted(named)] for crate, named in by_crate.items()}
 

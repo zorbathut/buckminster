@@ -6,8 +6,9 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ffi::c_void;
 use std::num::NonZeroU32;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -68,24 +69,32 @@ struct CommandCreate {
 // softbuffer 0RGB: dark slate -- obviously a window, obviously not rendering yet.
 const CLEAR_COLOR: u32 = 0x0020_2430;
 
-// A live window plus its interim clear presenter. Field order is drop order: surface before context before window. The presenter exists because Wayland MAPS a window only once a buffer is committed -- without a present, the window is a taskbar entry with no surface on screen. The future WebGPU surface replaces the fill; the in-callback redraw handling is the permanent shape.
+// The interim clear presenter. Field order is drop order: surface before context. It exists because Wayland MAPS a window only once a buffer is committed -- without a present, the window is a taskbar entry with no surface on screen.
+struct Presenter {
+    surface: softbuffer::Surface<Arc<Window>, Arc<Window>>,
+    _context: softbuffer::Context<Arc<Window>>,
+}
+
+// A live window plus its presentation state. The window is an Arc because a WebGPU render surface clones it as a keep-alive (the RLL pins the native window for the surface's lifetime; a demesne destroyed off the platform thread then drops the winit Window there -- sound by winit's Send+Sync contract, though Windows' thread-affine HWND destruction is the case the build-only Windows CI never exercises). The presenter is None once a render surface owns presentation -- dropped at attach and never restored, so it doubles as a one-attach-per-window-EVER guard: two live swapchains on one native window is compositor-level breakage, and surface RE-creation (the device-loss recovery path) is deliberately unbuilt until M7/M8 brings that story.
 struct WindowEntry {
-    surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
-    _context: softbuffer::Context<Rc<Window>>,
-    window: Rc<Window>,
+    presenter: Option<Presenter>,
+    window: Arc<Window>,
 }
 
 impl WindowEntry {
-    // A present failure is diagnostics, not a crash: log and let the next redraw retry.
+    // A present failure is diagnostics, not a crash: log and let the next redraw retry. No-op once a render surface owns presentation (frames are C#-driven from then on).
     fn present_clear(&mut self) {
+        let Some(presenter) = self.presenter.as_mut() else {
+            return;
+        };
         let size = self.window.inner_size();
         let (Some(width), Some(height)) =
             (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
         else {
             return;
         };
-        let result = self.surface.resize(width, height).and_then(|()| {
-            let mut buffer = self.surface.buffer_mut()?;
+        let result = presenter.surface.resize(width, height).and_then(|()| {
+            let mut buffer = presenter.surface.buffer_mut()?;
             buffer.fill(CLEAR_COLOR);
             buffer.present()
         });
@@ -144,7 +153,7 @@ impl ApplicationHandler for App {
                 .with_inner_size(PhysicalSize::new(command.width, command.height));
             match event_loop.create_window(attributes) {
                 Ok(window) => {
-                    let window = Rc::new(window);
+                    let window = Arc::new(window);
                     let winit_id = window.id();
                     match softbuffer::Context::new(window.clone()).and_then(|context| {
                         softbuffer::Surface::new(&context, window.clone())
@@ -154,8 +163,10 @@ impl ApplicationHandler for App {
                             // The first present happens on the RedrawRequested this triggers; until then the window is unmapped on Wayland.
                             window.request_redraw();
                             let rid = self.windows.insert(WindowEntry {
-                                surface,
-                                _context: context,
+                                presenter: Some(Presenter {
+                                    surface,
+                                    _context: context,
+                                }),
                                 window,
                             });
                             self.by_winit_id.insert(winit_id, rid);
@@ -368,7 +379,7 @@ fn window_destroy(window: Rid<handle::Window>) -> Result<(), FfiError> {
         match state.app.windows.remove(window) {
             Ok(entry) => {
                 state.app.by_winit_id.remove(&entry.window.id());
-                // Dropping the entry (surface, then context, then the winit Window) closes it.
+                // Dropping the entry (presenter, then the window Arc) closes it -- unless a live render surface still holds the keep-alive Arc, in which case the native window survives untracked until that surface is destroyed. Correct order is surface-then-window; the keep-alive makes the wrong order safe, not invisible.
                 drop(entry);
                 Ok(())
             }
@@ -399,6 +410,102 @@ fn window_set_title(window: Rid<handle::Window>, title: &str) -> Result<(), FfiE
             ))
         }
     })
+}
+
+/// Creates a WebGPU render surface for the window on the given demesne. The platform seam runs Rust-to-Rust into the RLL (platform pointers never cross the FFI); on success the interim clear presenter is dropped and the render surface owns presentation. Fail-soft null handle -- reason logged -- when the window is already surfaced, the platform's handle flavor is unsupported, or the demesne has no ready render device.
+#[buckminster_export(ret_names(surface))]
+fn window_render_surface_create(
+    window: Rid<handle::Window>,
+    demesne: Rid<buckminster_core::handle::Demesne>,
+) -> Result<Rid<buckminster_rll::handle::Surface>, FfiError> {
+    use buckminster_rll::surface::SurfaceSource;
+    use winit::raw_window_handle::{
+        HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle,
+    };
+    // Phase 1, under the platform borrow: resolve the entry, copy the raw handles out as data, clone the keep-alive Arc. The borrow is released before the RLL call so no cross-module lock edge exists (the platform is thread-bound, so nothing races the entry in between).
+    let resolved = with_platform(|state| {
+        let Some(entry) = state.app.windows.get(window) else {
+            let raw = window.raw();
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!("window render surface create: invalid handle {raw:#x}"),
+            ));
+        };
+        if entry.presenter.is_none() {
+            log::error!(
+                "window render surface create: window {:#x} already had a render surface attached (one attach per window until the device-loss recovery story); returning the null handle",
+                window.raw()
+            );
+            return Ok(None);
+        }
+        let handles = entry.window.display_handle().and_then(|display| {
+            entry
+                .window
+                .window_handle()
+                .map(|w| (display.as_raw(), w.as_raw()))
+        });
+        let (display, window_handle) = match handles {
+            Ok(pair) => pair,
+            Err(error) => {
+                log::error!(
+                    "window render surface create: raw handles unavailable for window {:#x} ({error}); returning the null handle",
+                    window.raw()
+                );
+                return Ok(None);
+            }
+        };
+        let source = match (display, window_handle) {
+            (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(surface)) => {
+                SurfaceSource::Wayland {
+                    display: display.display.as_ptr(),
+                    surface: surface.surface.as_ptr(),
+                }
+            }
+            (RawDisplayHandle::Xlib(display), RawWindowHandle::Xlib(xlib_window)) => {
+                SurfaceSource::Xlib {
+                    display: display
+                        .display
+                        .map_or(std::ptr::null_mut(), |pointer| pointer.as_ptr()),
+                    // Not useless everywhere: rwh's Xlib window id is c_ulong, which is only u64 on this target's family; the lossless conversion is what keeps other widths compiling.
+                    #[allow(clippy::useless_conversion)]
+                    window: u64::from(xlib_window.window),
+                }
+            }
+            (RawDisplayHandle::Windows(_), RawWindowHandle::Win32(win32)) => {
+                SurfaceSource::WindowsHwnd {
+                    // hinstance may legitimately be absent; wgpu-native falls back to GetModuleHandle on null.
+                    hinstance: win32
+                        .hinstance
+                        .map_or(std::ptr::null_mut(), |value| value.get() as *mut c_void),
+                    hwnd: win32.hwnd.get() as *mut c_void,
+                }
+            }
+            _ => {
+                log::error!(
+                    "window render surface create: unsupported platform handle flavor for window {:#x}; returning the null handle",
+                    window.raw()
+                );
+                return Ok(None);
+            }
+        };
+        Ok(Some((source, entry.window.clone())))
+    })?;
+    let Some((source, keep_alive)) = resolved else {
+        return Ok(Rid::NULL);
+    };
+    // Phase 2, no platform state held: the RLL takes the demesne's own lock internally.
+    let surface = buckminster_rll::surface::surface_create(demesne, source, Box::new(keep_alive))?;
+    if surface.is_null() {
+        return Ok(surface);
+    }
+    // Phase 3: the render surface owns presentation now; drop the interim presenter (kept on every failure path above, so a surfaceless window never goes permanently unpainted).
+    with_platform(|state| {
+        if let Some(entry) = state.app.windows.get_mut(window) {
+            entry.presenter = None;
+        }
+        Ok(())
+    })?;
+    Ok(surface)
 }
 
 /// Reads a native window's inner (client) size in physical pixels.

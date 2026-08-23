@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
-        <!-- The RLL's C# surface is internal-only until M6 item 4 lands the first public consumer; its tests reach Native.*/handles through this. -->
+        <!-- Tests reach the internal Native.*/handles; the desktop host reaches the internal RidSurface its generated surface-create wrapper names, plus the RenderSurface internal constructor (surface creation is the per-host seam). -->
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
+        <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
     </ItemGroup>
 
