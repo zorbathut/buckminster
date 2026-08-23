@@ -210,34 +210,35 @@ mod tests {
     fn dump_records_the_rll_objects_and_keeps_their_export_names() {
         let value = parsed();
         let objects = value["objects"].as_array().expect("objects is an array");
-        let methods_of = |name: &str| -> Vec<(String, String, String)> {
-            let object = objects
-                .iter()
-                .find(|entry| entry["name"] == name)
-                .unwrap_or_else(|| panic!("object {name} present"));
-            assert_eq!(object["crate_name"], "buckminster-rll");
-            assert_eq!(object["parent_crate"], "buckminster-core");
-            assert_eq!(object["parent_name"], "Demesne");
-            assert_eq!(object["cs_class"], serde_json::Value::Null);
-            object["methods"]
-                .as_array()
-                .expect("methods is an array")
-                .iter()
-                .map(|method| {
-                    (
-                        method["name"].as_str().expect("method name").to_string(),
-                        method["kind"].as_str().expect("method kind").to_string(),
-                        method["export"]
-                            .as_str()
-                            .expect("method export")
-                            .to_string(),
-                    )
-                })
-                .collect()
-        };
-        // Surface's rust_only create is deliberately absent from the join table: it has no export.
+        let methods_of =
+            |name: &str, cs_class: serde_json::Value| -> Vec<(String, String, String)> {
+                let object = objects
+                    .iter()
+                    .find(|entry| entry["name"] == name)
+                    .unwrap_or_else(|| panic!("object {name} present"));
+                assert_eq!(object["crate_name"], "buckminster-rll");
+                assert_eq!(object["parent_crate"], "buckminster-core");
+                assert_eq!(object["parent_name"], "Demesne");
+                assert_eq!(object["cs_class"], cs_class);
+                object["methods"]
+                    .as_array()
+                    .expect("methods is an array")
+                    .iter()
+                    .map(|method| {
+                        (
+                            method["name"].as_str().expect("method name").to_string(),
+                            method["kind"].as_str().expect("method kind").to_string(),
+                            method["export"]
+                                .as_str()
+                                .expect("method export")
+                                .to_string(),
+                        )
+                    })
+                    .collect()
+            };
+        // Surface's rust_only create is deliberately absent from the join table: it has no export. Surface is also the one object with a C# class (the cs_class flag, name derived from the prefix); textures/encoders stay Native.*-only until M8 reshapes them.
         assert_eq!(
-            methods_of("Surface"),
+            methods_of("Surface", serde_json::Value::from("RenderSurface")),
             vec![
                 (
                     "configure".into(),
@@ -257,7 +258,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            methods_of("Texture"),
+            methods_of("Texture", serde_json::Value::Null),
             vec![
                 (
                     "create".into(),
@@ -277,7 +278,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            methods_of("Encoder"),
+            methods_of("Encoder", serde_json::Value::Null),
             vec![
                 (
                     "create".into(),

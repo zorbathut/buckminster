@@ -13,19 +13,27 @@ struct ObjectArgs {
     prefix: Ident,
     marker: syn::Path,
     access: syn::Path,
+    cs_class: bool,
 }
 
 fn parse_object_args(attr: TokenStream) -> syn::Result<ObjectArgs> {
     let mut prefix: Option<Ident> = None;
     let mut marker: Option<syn::Path> = None;
     let mut access: Option<syn::Path> = None;
+    let mut cs_class = false;
     let metas: Punctuated<Meta, Token![,]> =
         syn::parse::Parser::parse2(Punctuated::parse_terminated, attr)?;
     for meta in metas {
+        if let Meta::Path(path) = &meta
+            && path.is_ident("cs_class")
+        {
+            cs_class = true;
+            continue;
+        }
         let Meta::NameValue(pair) = &meta else {
             return Err(syn::Error::new_spanned(
                 meta,
-                "unsupported argument: expected `prefix = <ident>`, `marker = <path>`, `access = <path>`",
+                "unsupported argument: expected `prefix = <ident>`, `marker = <path>`, `access = <path>`, or the `cs_class` flag",
             ));
         };
         let syn::Expr::Path(value) = &pair.value else {
@@ -43,7 +51,7 @@ fn parse_object_args(attr: TokenStream) -> syn::Result<ObjectArgs> {
         } else {
             return Err(syn::Error::new_spanned(
                 &pair.path,
-                "unsupported argument: expected `prefix`, `marker`, or `access`",
+                "unsupported argument: expected `prefix`, `marker`, `access`, or the `cs_class` flag",
             ));
         }
     }
@@ -57,6 +65,7 @@ fn parse_object_args(attr: TokenStream) -> syn::Result<ObjectArgs> {
         prefix: prefix.ok_or_else(|| missing("prefix"))?,
         marker: marker.ok_or_else(|| missing("marker"))?,
         access: access.ok_or_else(|| missing("access"))?,
+        cs_class,
     })
 }
 
@@ -443,6 +452,13 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         }
     }
 
+    // The derived class name removes a drift-capable free string: cs_class is a flag, and the name is Pascal(prefix) -- render_surface -> RenderSurface.
+    let cs_class = if args.cs_class {
+        let class_name = shared::snake_to_pascal(&prefix);
+        quote!(::core::option::Option::Some(#class_name))
+    } else {
+        quote!(::core::option::Option::None)
+    };
     let metadata = quote! {
         #[cfg(feature = "ffi-dump")]
         ::buckminster_core::ffi::inventory::submit! {
@@ -450,7 +466,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 crate_name: ::core::env!("CARGO_PKG_NAME"),
                 name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME,
                 docs: #object_docs,
-                cs_class: ::core::option::Option::None,
+                cs_class: #cs_class,
                 parent_crate: <::buckminster_core::handle::Demesne as ::buckminster_core::ffi::meta::BuckminsterHandle>::CRATE,
                 parent_name: <::buckminster_core::handle::Demesne as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME,
                 methods: &[#(#meta_methods),*],
@@ -709,6 +725,28 @@ mod tests {
         assert!(
             expansion.contains("cs_class : :: core :: option :: Option :: None"),
             "no C# class until the flag exists: {expansion}"
+        );
+    }
+
+    #[test]
+    fn cs_class_flag_derives_the_class_name_from_the_prefix() {
+        let expansion = expand_string(
+            quote!(
+                prefix = render_widget,
+                marker = crate::handle::Widget,
+                access = crate::render::widget_children,
+                cs_class
+            ),
+            quote! {
+                impl WidgetEntry {
+                    #[object(destroy)]
+                    fn destroy(self) {}
+                }
+            },
+        );
+        assert!(
+            expansion.contains("cs_class : :: core :: option :: Option :: Some (\"RenderWidget\")"),
+            "derived class name: {expansion}"
         );
     }
 

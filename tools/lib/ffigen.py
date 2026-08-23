@@ -367,9 +367,9 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
 _OBJECT_KINDS = ("create", "method", "consume", "destroy")
 
 
-def _validate_objects(objects: list[ObjectBinding], exports: list[Export]) -> None:
-    """The object join table is validated on every generation even while class emission is gated on cs_class: a method naming a missing export, a wrong kind, or an export whose leading params drift from the (parent, own-handle) shape the class emitter's trampoline skip leans on must fail the build that introduced it, not the one that first sets cs_class."""
-    by_key: dict[tuple[str, str], Export] = {(export.crate, export.name): export for export in exports}
+def _validate_objects(objects: list[ObjectBinding], exports_by_key: dict[tuple[str, str], Export]) -> None:
+    """The object join table is validated on every generation even where class emission is gated on cs_class: a method naming a missing export, a wrong kind, or an export whose leading params drift from the (parent, own-handle) shape the class emitter's trampoline skip leans on must fail the build that introduced it, not the one that first sets cs_class."""
+    by_key = exports_by_key
     for binding in objects:
         where = f"object {binding.name} ({binding.crate})"
         if binding.parent_crate not in _CRATES:
@@ -377,7 +377,12 @@ def _validate_objects(objects: list[ObjectBinding], exports: list[Export]) -> No
         if sum(1 for method in binding.methods if method.kind == "destroy") > 1:
             raise GenError(f"{where}: more than one destroy method")
         if binding.cs_class is not None:
-            raise GenError(f"{where}: cs_class has no emitter yet; the C# object-class emitter lands with its first consumer")
+            # The emitted class shape today is exactly trampolines-plus-Destroy: creation stays a per-host seam (the internal constructor), and consume methods would need a consumed-state story on the class.
+            if not any(method.kind == "destroy" for method in binding.methods):
+                raise GenError(f"{where}: cs_class requires a destroy method (it becomes the emitted class's idempotent Destroy)")
+            for method in binding.methods:
+                if method.kind in ("create", "consume"):
+                    raise GenError(f"{where}.{method.name}: {method.kind} methods inside a cs_class emission have no consumer yet")
         for method in binding.methods:
             method_where = f"{where}.{method.name}"
             if method.kind not in _OBJECT_KINDS:
@@ -792,6 +797,82 @@ def _emit_enum(enum: Enum) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, str], Export]) -> str:
+    """The public C# class over one #[buckminster_object(cs_class)]: handle fields, the internal per-host-seam constructor, one trampoline per method (docs from the Rust method docs), and the idempotent Destroy latch. Everything the class does is delegation -- API design that goes beyond delegation stays hand-written, per the binding-generation doctrine."""
+    if binding.cs_class is None:
+        raise GenError(f"object {binding.name}: _emit_object_class called without cs_class")
+    cs_class = binding.cs_class
+    info = _CRATES[binding.crate]
+    parent_handle = f"Rid{binding.parent_name}"
+    own_handle = f"Rid{binding.name}"
+    # "RenderSurface" -> "render surface", for the ThrowIfDestroyed message.
+    spaced = _snake(cs_class).replace("_", " ")
+
+    lines = [_HEADER]
+    lines.append("using System;")
+    namespaces = {_CRATES[binding.parent_crate].ffi_namespace, info.ffi_namespace}
+    for namespace in sorted(namespaces):
+        lines.append(f"using {namespace};")
+    # Aliased even when only one Ffi namespace is imported: with both core's and the owning crate's in scope (the usual case), a bare `Native` is ambiguous between their two static classes.
+    lines.append(f"using Native = {info.ffi_namespace}.Native;")
+    lines.append("")
+    lines.append("namespace Buckminster;")
+    lines.append("")
+    lines.extend(_doc_lines(binding.docs, ""))
+    lines.append(f"public sealed class {cs_class}")
+    lines.append("{")
+    lines.append(f"    private readonly {parent_handle} demesne;")
+    lines.append(f"    private {own_handle} handle;")
+    lines.append("    private bool destroyed;")
+    lines.append("")
+    lines.append(f"    internal {cs_class}({parent_handle} demesne, {own_handle} handle)")
+    lines.append("    {")
+    lines.append("        this.demesne = demesne;")
+    lines.append("        this.handle = handle;")
+    lines.append("    }")
+    for method in binding.methods:
+        export = exports_by_key[(binding.crate, method.export)]
+        lines.append("")
+        lines.extend(_doc_lines(export.docs, "    "))
+        wrapper_name = _pascal(export.name)
+        if method.kind == "destroy":
+            lines.append("    public void Destroy()")
+            lines.append("    {")
+            lines.append("        if (destroyed)")
+            lines.append("        {")
+            lines.append("            return;")
+            lines.append("        }")
+            lines.append("        destroyed = true;")
+            lines.append(f"        Native.{wrapper_name}(demesne, handle);")
+            lines.append("        handle = default;")
+            lines.append("    }")
+            continue
+        # Trampoline params are the export's semantic params minus the leading (parent, own-handle) pair the class fields supply; the validator already pinned that pair's presence and identity.
+        decls: list[str] = []
+        args: list[str] = []
+        for param in export.params[2:]:
+            if param.ty.kind != "scalar":
+                raise GenError(f"object {binding.name}.{method.name}: cs_class trampolines for '{param.ty.kind}' params have no consumer yet; their emission lands with their first consumer")
+            name = _camel(param.name)
+            decls.append(f"{_scalar_cs(param.ty.scalar, method.export)} {name}")
+            args.append(name)
+        lines.append(f"    public void {_pascal(method.name)}({', '.join(decls)})")
+        lines.append("    {")
+        lines.append("        ThrowIfDestroyed();")
+        lines.append(f"        Native.{wrapper_name}({', '.join(['demesne', 'handle', *args])});")
+        lines.append("    }")
+    lines.append("")
+    lines.append("    private void ThrowIfDestroyed()")
+    lines.append("    {")
+    lines.append("        if (destroyed)")
+    lines.append("        {")
+    lines.append(f"            throw new InvalidOperationException(\"the {spaced} is destroyed\");")
+    lines.append("        }")
+    lines.append("    }")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
 def _handle_cs_name(ty: TypeRef) -> str:
     """The generated C# handle type for a rid. Category first per the naming convention, which also keeps RidWindow clear of the hand-written public Window class."""
     return f"Rid{ty.handle_name}"
@@ -1066,7 +1147,8 @@ def generate(dump_path: str, repo_root: str) -> int:
     try:
         exports, structs, enums, traits, objects = _parse_dump(dump_path)
         mirrors = _Mirrors(structs={struct.name: struct for struct in structs}, enums={enum.name: enum for enum in enums})
-        _validate_objects(objects, exports)
+        exports_by_key: dict[tuple[str, str], Export] = {(export.crate, export.name): export for export in exports}
+        _validate_objects(objects, exports_by_key)
 
         # Native symbols share one flat namespace in the linked executor regardless of defining crate, so a cross-crate duplicate is a link-time trap the dump must refuse.
         symbols: dict[str, str] = {}
@@ -1095,6 +1177,9 @@ def generate(dump_path: str, repo_root: str) -> int:
             _add_file(code_files, "Native.g.cs", _emit_native_wrappers(crate, crate_exports, mirrors))
             for handle in handles.get(crate, []):
                 _add_file(code_files, f"{_handle_cs_name(handle)}.g.cs", _emit_handle(handle, info.ffi_namespace))
+            for binding in objects:
+                if binding.crate == crate and binding.cs_class is not None:
+                    _add_file(code_files, f"{binding.cs_class}.g.cs", _emit_object_class(binding, exports_by_key))
             if crate == _CORE_CRATE:
                 for struct in structs:
                     _add_file(code_files, f"{struct.name}.g.cs", _emit_struct(struct, mirrors))

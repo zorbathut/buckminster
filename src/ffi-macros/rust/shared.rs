@@ -427,6 +427,19 @@ pub fn parse_args(
     Ok(args)
 }
 
+/// render_surface -> RenderSurface: the derived C# class name for #[buckminster_object(cs_class)]. Keep in step with _pascal in tools/lib/ffigen.py.
+pub fn snake_to_pascal(name: &str) -> String {
+    name.split('_')
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => first.to_ascii_uppercase().to_string() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect()
+}
+
 /// EngineConfig -> engine_config: the buckminster_layout_* symbols and #[buckminster_object]'s handle-parameter names both derive from a type name this way. Keep in step with _snake in tools/lib/ffigen.py: both sides derive the same names, and divergence surfaces only as EntryPointNotFound in the generated layout test.
 pub fn pascal_to_snake(name: &str) -> String {
     let mut snake = String::new();
