@@ -31,4 +31,10 @@
         <!-- FFI needs unsafe on both ends: delegate* function pointers in the bindings, and the LibraryImport source generator refuses to run without unsafe permission (SYSLIB1062), pointer-bearing signatures or not. -->
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
+
+    <!-- XML doc files feed ./tool.bat api's C# extractor (reflection cannot see doc comments). CS1591 (undocumented public member) and CS1573 (partially documented parameter list) are silenced because TreatWarningsAsErrors would otherwise make them build errors: summary lines are reviewed in the committed docs/api dump instead, and per-parameter docs are enforced nowhere. Test projects skip it; nothing dumps them. -->
+    <PropertyGroup Condition="'$(BuckminsterTestProject)' != 'true'">
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    </PropertyGroup>
 </Project>

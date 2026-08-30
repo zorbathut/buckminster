@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Runner/package/reference plumbing comes from the test-project autodetect in src/Directory.Build.props. Native-only tooling tests: this project is excluded from the wasm hosts' test-source glob (src/WasmHost.props) permanently, because the dump tool never runs on wasm. -->
+
+</Project>
