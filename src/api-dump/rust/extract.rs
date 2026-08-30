@@ -1,0 +1,993 @@
+//! Source-level extraction of a crate's reachable public API. Parses lib.rs, follows the module tree through both file forms (`x.rs`, `x/mod.rs`), and keeps an item iff it is unrestricted `pub` through an all-`pub` module chain -- `pub` inside a private module is not API, and `pub(crate)` never is. Impl blocks are collected from every module (coherence makes them API wherever they live) and attached to the type they implement; anything outside the handled vocabulary is a loud error, never a silent omission.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+use crate::render;
+
+/// Source access seam: the walker reads files through this so tests can feed in-memory trees.
+pub trait SourceLoader {
+    fn load(&self, path: &Path) -> Result<String, String>;
+}
+
+pub struct LoaderFs;
+
+impl SourceLoader for LoaderFs {
+    fn load(&self, path: &Path) -> Result<String, String> {
+        std::fs::read_to_string(path)
+            .map_err(|error| format!("failed to read {}: {error}", path.display()))
+    }
+}
+
+/// In-memory tree for tests.
+#[cfg(test)]
+pub struct LoaderMap(pub HashMap<PathBuf, String>);
+
+#[cfg(test)]
+impl SourceLoader for LoaderMap {
+    fn load(&self, path: &Path) -> Result<String, String> {
+        self.0
+            .get(path)
+            .cloned()
+            .ok_or_else(|| format!("no such file in the test tree: {}", path.display()))
+    }
+}
+
+#[derive(serde::Serialize, Debug)]
+pub struct DumpedCrate {
+    #[serde(rename = "crate")]
+    pub crate_name: String,
+    pub modules: Vec<DumpedModule>,
+}
+
+#[derive(serde::Serialize, Debug)]
+pub struct DumpedModule {
+    pub path: String,
+    pub doc: Option<String>,
+    pub items: Vec<String>,
+}
+
+// Module-level invocations of these macros only ever declare private plumbing (statics, registry glue), so they get no elision marker. Anything else at module scope may generate public items and is marked; a wrong guess here shows up in the reviewed dump, not in silence.
+const PRIVATE_ITEM_MACROS: &[&str] = &["thread_local", "inventory::collect", "inventory::submit"];
+
+struct ModuleAcc {
+    doc: Option<String>,
+    entries: Vec<String>,
+}
+
+struct TypeSite {
+    module: String,
+    // Some(index into that module's entries) when the type itself is dumped; None for local types that are not API.
+    entry_index: Option<usize>,
+}
+
+struct Walker<'a> {
+    loader: &'a dyn SourceLoader,
+    // The crate's declared dependency names (underscore-normalized), the positive fence for `pub use`: a re-export may only lead with a declared dependency (or std/core/alloc), because an intra-crate re-export would silently hide the item's signature behind a use line -- and a leading ident this walker cannot classify is exactly the case that must be loud.
+    dependencies: &'a BTreeSet<String>,
+    modules: BTreeMap<String, ModuleAcc>,
+    types: HashMap<String, Vec<TypeSite>>,
+    impls: Vec<(String, syn::ItemImpl)>,
+}
+
+pub fn extract_crate(
+    loader: &dyn SourceLoader,
+    crate_name: &str,
+    root_file: &Path,
+    dependencies: &BTreeSet<String>,
+) -> Result<DumpedCrate, String> {
+    let source = loader.load(root_file)?;
+    let file = syn::parse_file(&source)
+        .map_err(|error| format!("failed to parse {}: {error}", root_file.display()))?;
+    let mut walker = Walker {
+        loader,
+        dependencies,
+        modules: BTreeMap::new(),
+        types: HashMap::new(),
+        impls: Vec::new(),
+    };
+    let root_dir = root_file
+        .parent()
+        .expect("a crate root file always has a parent directory")
+        .to_path_buf();
+    walker.walk_module(
+        &root_dir,
+        "crate",
+        true,
+        file.items,
+        first_doc_line(&file.attrs, true),
+    )?;
+    let attachments = walker.attach_impls()?;
+    let modules = walker
+        .modules
+        .into_iter()
+        .map(|(path, acc)| {
+            let mut items = Vec::new();
+            for (index, entry) in acc.entries.into_iter().enumerate() {
+                items.push(entry);
+                if let Some(extra) = attachments.get(&(path.clone(), index)) {
+                    items.extend(extra.iter().cloned());
+                }
+            }
+            DumpedModule {
+                path,
+                doc: acc.doc,
+                items,
+            }
+        })
+        .collect();
+    Ok(DumpedCrate {
+        crate_name: crate_name.to_string(),
+        modules,
+    })
+}
+
+impl Walker<'_> {
+    fn walk_module(
+        &mut self,
+        dir: &Path,
+        mod_path: &str,
+        reachable: bool,
+        items: Vec<syn::Item>,
+        inner_doc: Option<String>,
+    ) -> Result<(), String> {
+        if reachable {
+            self.modules.insert(
+                mod_path.to_string(),
+                ModuleAcc {
+                    doc: inner_doc,
+                    entries: Vec::new(),
+                },
+            );
+        }
+        for item in items {
+            self.walk_item(dir, mod_path, reachable, item)?;
+        }
+        Ok(())
+    }
+
+    fn walk_item(
+        &mut self,
+        dir: &Path,
+        mod_path: &str,
+        reachable: bool,
+        item: syn::Item,
+    ) -> Result<(), String> {
+        match item {
+            syn::Item::Mod(m) => self.walk_mod_decl(dir, mod_path, reachable, m),
+            syn::Item::Use(u) => {
+                if reachable && is_pub(&u.vis) {
+                    self.check_use_is_cross_crate(mod_path, &u)?;
+                    let mut pruned = u;
+                    pruned.attrs = prepared_attrs(&pruned.attrs);
+                    self.push_entry(mod_path, render::item(syn::Item::Use(pruned)));
+                }
+                Ok(())
+            }
+            syn::Item::Fn(mut f) => {
+                if reachable && is_pub(&f.vis) {
+                    f.attrs = prepared_attrs(&f.attrs);
+                    f.block = Box::new(render::elided_body());
+                    self.push_entry(mod_path, render::item(syn::Item::Fn(f)));
+                }
+                Ok(())
+            }
+            syn::Item::Struct(mut s) => {
+                let dumped = reachable && is_pub(&s.vis);
+                let ident = s.ident.to_string();
+                let entry_index = if dumped {
+                    s.attrs = prepared_attrs(&s.attrs);
+                    prune_struct_fields(&mut s);
+                    Some(self.push_entry(mod_path, render::item(syn::Item::Struct(s))))
+                } else {
+                    None
+                };
+                self.register_type(ident, mod_path, entry_index);
+                Ok(())
+            }
+            syn::Item::Enum(mut e) => {
+                let dumped = reachable && is_pub(&e.vis);
+                let ident = e.ident.to_string();
+                let entry_index = if dumped {
+                    e.attrs = prepared_attrs(&e.attrs);
+                    for variant in &mut e.variants {
+                        variant.attrs = prepared_attrs(&variant.attrs);
+                    }
+                    Some(self.push_entry(mod_path, render::item(syn::Item::Enum(e))))
+                } else {
+                    None
+                };
+                self.register_type(ident, mod_path, entry_index);
+                Ok(())
+            }
+            syn::Item::Trait(mut t) => {
+                let dumped = reachable && is_pub(&t.vis);
+                let ident = t.ident.to_string();
+                let entry_index = if dumped {
+                    t.attrs = prepared_attrs(&t.attrs);
+                    for entry in &mut t.items {
+                        if let syn::TraitItem::Fn(method) = entry {
+                            method.attrs = prepared_attrs(&method.attrs);
+                            // Default bodies are implementation, not signature.
+                            if method.default.take().is_some() {
+                                method.semi_token = Some(Default::default());
+                            }
+                        }
+                    }
+                    Some(self.push_entry(mod_path, render::item(syn::Item::Trait(t))))
+                } else {
+                    None
+                };
+                self.register_type(ident, mod_path, entry_index);
+                Ok(())
+            }
+            syn::Item::Type(mut t) => {
+                let dumped = reachable && is_pub(&t.vis);
+                let ident = t.ident.to_string();
+                let entry_index = if dumped {
+                    t.attrs = prepared_attrs(&t.attrs);
+                    Some(self.push_entry(mod_path, render::item(syn::Item::Type(t))))
+                } else {
+                    None
+                };
+                self.register_type(ident, mod_path, entry_index);
+                Ok(())
+            }
+            syn::Item::Const(mut c) => {
+                if reachable && is_pub(&c.vis) {
+                    c.attrs = prepared_attrs(&c.attrs);
+                    self.push_entry(mod_path, render::item(syn::Item::Const(c)));
+                }
+                Ok(())
+            }
+            syn::Item::Static(mut s) => {
+                if reachable && is_pub(&s.vis) {
+                    s.attrs = prepared_attrs(&s.attrs);
+                    self.push_entry(mod_path, render::item(syn::Item::Static(s)));
+                }
+                Ok(())
+            }
+            syn::Item::Impl(i) => {
+                if cfg_test_status(&i.attrs, &format!("an impl block in {mod_path}"))? {
+                    return Ok(());
+                }
+                // A buckminster_* attribute on an impl marks a binding-generator input block. Its self type is typically crate-private (the entries live behind accessors), so type attachment would drop it -- but the block itself, attribute line included, IS the module's API declaration: it generates module-level fns and the C# surface. Render it in place with every method signature.
+                if i.attrs.iter().any(is_buckminster_attr) {
+                    if reachable {
+                        let rendered = render_generator_impl(i);
+                        self.push_entry(mod_path, rendered);
+                    }
+                    return Ok(());
+                }
+                self.impls.push((mod_path.to_string(), i));
+                Ok(())
+            }
+            syn::Item::Macro(m) => {
+                if !reachable {
+                    return Ok(());
+                }
+                match &m.ident {
+                    // A macro_rules definition: only #[macro_export] ones are API (crate-root-public regardless of module visibility -- close enough to dump them where they live).
+                    Some(name) => {
+                        if m.attrs
+                            .iter()
+                            .any(|attr| attr.path().is_ident("macro_export"))
+                        {
+                            let mut text = String::new();
+                            if let Some(line) = first_doc_line(&m.attrs, false) {
+                                text.push_str(&format!("///{line}\n"));
+                            }
+                            text.push_str(&format!(
+                                "#[macro_export]\nmacro_rules! {name} {{ /* body elided */ }}"
+                            ));
+                            self.push_entry(mod_path, text);
+                        }
+                        Ok(())
+                    }
+                    // A module-level invocation: it may generate public items this source walk cannot see, so leave an honest marker instead of expanding (the generated surface shows up in the C# half of the dump).
+                    None => {
+                        let path_text = path_to_string(&m.mac.path);
+                        if !PRIVATE_ITEM_MACROS.contains(&path_text.as_str()) {
+                            let mut text = String::new();
+                            if let Some(line) = first_doc_line(&m.attrs, false) {
+                                text.push_str(&format!("///{line}\n"));
+                            }
+                            text.push_str(&format!(
+                                "{path_text}! {{ /* generated items elided */ }}"
+                            ));
+                            self.push_entry(mod_path, text);
+                        }
+                        Ok(())
+                    }
+                }
+            }
+            syn::Item::ExternCrate(e) => {
+                if reachable && is_pub(&e.vis) {
+                    let mut pruned = e;
+                    pruned.attrs = prepared_attrs(&pruned.attrs);
+                    self.push_entry(mod_path, render::item(syn::Item::ExternCrate(pruned)));
+                }
+                Ok(())
+            }
+            other => {
+                // Outside the handled vocabulary (unions, trait aliases, extern blocks, verbatim). None exist in the dumped crates; erroring beats silently dropping API the day one appears.
+                if reachable {
+                    return Err(format!(
+                        "unsupported module-level item in {mod_path}: {}",
+                        item_kind_name(&other)
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn walk_mod_decl(
+        &mut self,
+        dir: &Path,
+        mod_path: &str,
+        reachable: bool,
+        m: syn::ItemMod,
+    ) -> Result<(), String> {
+        if cfg_test_status(&m.attrs, &format!("mod {} in {mod_path}", m.ident))? {
+            return Ok(());
+        }
+        let child_reachable = reachable && is_pub(&m.vis);
+        if child_reachable {
+            // The declaration line (`pub mod name;`, cfg and doc line included) belongs to the parent's section.
+            let decl = syn::ItemMod {
+                attrs: prepared_attrs(&m.attrs),
+                vis: m.vis.clone(),
+                unsafety: m.unsafety,
+                mod_token: m.mod_token,
+                ident: m.ident.clone(),
+                content: None,
+                semi: Some(Default::default()),
+            };
+            self.push_entry(mod_path, render::item(syn::Item::Mod(decl)));
+        }
+        let child_path = format!("{mod_path}::{}", m.ident);
+        let child_dir = dir.join(m.ident.to_string());
+        match m.content {
+            Some((_, items)) => self.walk_module(
+                &child_dir,
+                &child_path,
+                child_reachable,
+                items,
+                first_doc_line(&m.attrs, true),
+            ),
+            None => {
+                let file_path = self.resolve_module_file(dir, &m)?;
+                let source = self.loader.load(&file_path)?;
+                let file = syn::parse_file(&source)
+                    .map_err(|error| format!("failed to parse {}: {error}", file_path.display()))?;
+                self.walk_module(
+                    &child_dir,
+                    &child_path,
+                    child_reachable,
+                    file.items,
+                    first_doc_line(&file.attrs, true),
+                )
+            }
+        }
+    }
+
+    fn resolve_module_file(&self, dir: &Path, m: &syn::ItemMod) -> Result<PathBuf, String> {
+        for attr in &m.attrs {
+            if attr.path().is_ident("path") {
+                if let syn::Meta::NameValue(nv) = &attr.meta
+                    && let syn::Expr::Lit(syn::ExprLit {
+                        lit: syn::Lit::Str(s),
+                        ..
+                    }) = &nv.value
+                {
+                    return Ok(dir.join(s.value()));
+                }
+                return Err(format!("unparseable #[path] attribute on mod {}", m.ident));
+            }
+        }
+        let name = m.ident.to_string();
+        let flat = dir.join(format!("{name}.rs"));
+        let nested = dir.join(&name).join("mod.rs");
+        if self.loader.load(&flat).is_ok() {
+            return Ok(flat);
+        }
+        if self.loader.load(&nested).is_ok() {
+            return Ok(nested);
+        }
+        Err(format!(
+            "cannot resolve module file for mod {} (tried {} and {})",
+            m.ident,
+            flat.display(),
+            nested.display()
+        ))
+    }
+
+    fn check_use_is_cross_crate(&self, mod_path: &str, u: &syn::ItemUse) -> Result<(), String> {
+        if contains_glob(&u.tree) {
+            return Err(format!(
+                "glob re-export in {mod_path}: `pub use ...::*` is not supported (the dump cannot see what it exposes)"
+            ));
+        }
+        if u.leading_colon.is_some() {
+            return Ok(());
+        }
+        let mut leading = Vec::new();
+        collect_leading_idents(&u.tree, &mut leading);
+        for ident in leading {
+            let name = ident.to_string();
+            let is_dependency = self.dependencies.contains(&name)
+                || name == "std"
+                || name == "core"
+                || name == "alloc";
+            if !is_dependency {
+                return Err(format!(
+                    "re-export in {mod_path}: `pub use {name}::...` does not lead with a declared dependency, so it is (or cannot be told apart from) an intra-crate re-export, which would hide the re-exported item's signature from the dump; dump the item where it is defined instead"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn attach_impls(&mut self) -> Result<HashMap<(String, usize), Vec<String>>, String> {
+        let mut attachments: HashMap<(String, usize), Vec<String>> = HashMap::new();
+        for (found_in, impl_item) in std::mem::take(&mut self.impls) {
+            let ident = impl_self_ident(&found_in, &impl_item)?;
+            let Some(sites) = self.types.get(&ident) else {
+                return Err(format!(
+                    "impl block in {found_in} targets `{ident}`, which is not a type defined in this crate; foreign-type impls have no attachment rule yet"
+                ));
+            };
+            let dumped: Vec<&TypeSite> = sites
+                .iter()
+                .filter(|site| site.entry_index.is_some())
+                .collect();
+            let site = match dumped.len() {
+                // The type is crate-local but not API (private module or restricted visibility) -- its impls are not API either.
+                0 => continue,
+                1 => dumped[0],
+                _ => {
+                    return Err(format!(
+                        "impl attachment for `{ident}` is ambiguous: the ident names a dumped type in more than one module"
+                    ));
+                }
+            };
+            let key = (
+                site.module.clone(),
+                site.entry_index.expect("dumped sites carry an entry index"),
+            );
+            let mut pruned = impl_item;
+            pruned.attrs = prepared_attrs(&pruned.attrs);
+            if pruned.trait_.is_some() {
+                pruned.items.clear();
+                attachments
+                    .entry(key)
+                    .or_default()
+                    .push(render::trait_impl_header(pruned));
+            } else {
+                pruned.items.retain(|entry| match entry {
+                    syn::ImplItem::Fn(method) => is_pub(&method.vis),
+                    syn::ImplItem::Const(constant) => is_pub(&constant.vis),
+                    syn::ImplItem::Type(alias) => is_pub(&alias.vis),
+                    _ => false,
+                });
+                if pruned.items.is_empty() {
+                    continue;
+                }
+                for entry in &mut pruned.items {
+                    if let syn::ImplItem::Fn(method) = entry {
+                        method.attrs = prepared_attrs(&method.attrs);
+                        method.block = render::elided_body();
+                    }
+                }
+                attachments
+                    .entry(key)
+                    .or_default()
+                    .push(render::item(syn::Item::Impl(pruned)));
+            }
+        }
+        Ok(attachments)
+    }
+
+    fn push_entry(&mut self, mod_path: &str, text: String) -> usize {
+        let acc = self.modules.get_mut(mod_path).expect(
+            "entries are only pushed into reachable modules, which are always registered first",
+        );
+        acc.entries.push(text);
+        acc.entries.len() - 1
+    }
+
+    fn register_type(&mut self, ident: String, mod_path: &str, entry_index: Option<usize>) {
+        self.types.entry(ident).or_default().push(TypeSite {
+            module: mod_path.to_string(),
+            entry_index,
+        });
+    }
+}
+
+/// Renders a `#[buckminster_*]`-attributed impl block as generator input: every method signature (any visibility -- the visibilities are part of the generator grammar), bodies elided, kind marks and doc lines kept.
+fn render_generator_impl(mut impl_item: syn::ItemImpl) -> String {
+    impl_item.attrs = prepared_attrs(&impl_item.attrs);
+    for entry in &mut impl_item.items {
+        if let syn::ImplItem::Fn(method) = entry {
+            method.attrs = prepared_attrs(&method.attrs);
+            method.block = render::elided_body();
+        }
+    }
+    render::item(syn::Item::Impl(impl_item))
+}
+
+fn impl_self_ident(found_in: &str, impl_item: &syn::ItemImpl) -> Result<String, String> {
+    let syn::Type::Path(type_path) = impl_item.self_ty.as_ref() else {
+        return Err(format!(
+            "impl block in {found_in} has a non-path self type; only local nominal types are supported"
+        ));
+    };
+    if type_path.qself.is_some() {
+        return Err(format!(
+            "impl block in {found_in} has a qualified self type; only local nominal types are supported"
+        ));
+    }
+    let ident = type_path
+        .path
+        .segments
+        .last()
+        .expect("a type path always has at least one segment")
+        .ident
+        .to_string();
+    let is_blanket = impl_item
+        .generics
+        .params
+        .iter()
+        .any(|param| matches!(param, syn::GenericParam::Type(t) if t.ident == ident));
+    if is_blanket {
+        return Err(format!(
+            "blanket impl over a type parameter in {found_in}; there is no type to attach it to"
+        ));
+    }
+    Ok(ident)
+}
+
+fn is_pub(vis: &syn::Visibility) -> bool {
+    matches!(vis, syn::Visibility::Public(_))
+}
+
+fn is_buckminster_attr(attr: &syn::Attribute) -> bool {
+    attr.path()
+        .segments
+        .last()
+        .is_some_and(|segment| segment.ident.to_string().starts_with("buckminster_"))
+}
+
+/// Ok(true) for a plain `#[cfg(test)]`. A compound cfg mentioning `test` (`all(test, ...)`) is a loud error rather than a silent misclassification: the walker only understands the plain form, and guessing either way would quietly include test-only items or drop real ones.
+fn cfg_test_status(attrs: &[syn::Attribute], what: &str) -> Result<bool, String> {
+    for attr in attrs {
+        if !attr.path().is_ident("cfg") {
+            continue;
+        }
+        if attr
+            .parse_args::<syn::Ident>()
+            .is_ok_and(|ident| ident == "test")
+        {
+            return Ok(true);
+        }
+        let tokens = attr
+            .meta
+            .require_list()
+            .map(|list| list.tokens.to_string())
+            .unwrap_or_default();
+        let mentions_test = tokens
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .any(|word| word == "test");
+        if mentions_test {
+            return Err(format!(
+                "compound cfg involving `test` on {what}; only plain #[cfg(test)] is understood, and misclassifying this would silently include or drop items"
+            ));
+        }
+    }
+    Ok(false)
+}
+
+/// First non-empty doc line: raw (unparsed leading space and all) so re-rendering matches the source, trimmed by callers that want prose.
+fn first_doc_line(attrs: &[syn::Attribute], inner: bool) -> Option<String> {
+    for attr in attrs {
+        let style_matches = match attr.style {
+            syn::AttrStyle::Inner(_) => inner,
+            syn::AttrStyle::Outer => !inner,
+        };
+        if !style_matches || !attr.path().is_ident("doc") {
+            continue;
+        }
+        if let syn::Meta::NameValue(nv) = &attr.meta
+            && let syn::Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(s),
+                ..
+            }) = &nv.value
+            && !s.value().trim().is_empty()
+        {
+            return Some(s.value());
+        }
+    }
+    None
+}
+
+/// Keeps outer non-doc attributes and the first doc line; drops the rest of the docs (the dump wants a summary, not the manual) and any inner attributes (they cannot render on a declaration line).
+fn prepared_attrs(attrs: &[syn::Attribute]) -> Vec<syn::Attribute> {
+    let mut result: Vec<syn::Attribute> = Vec::new();
+    if let Some(line) = first_doc_line(attrs, false) {
+        result.push(syn::parse_quote!(#[doc = #line]));
+    }
+    for attr in attrs {
+        if matches!(attr.style, syn::AttrStyle::Outer) && !attr.path().is_ident("doc") {
+            result.push(attr.clone());
+        }
+    }
+    result
+}
+
+fn prune_struct_fields(s: &mut syn::ItemStruct) {
+    match &mut s.fields {
+        syn::Fields::Named(named) => {
+            let total = named.named.len();
+            let mut kept: syn::punctuated::Punctuated<syn::Field, syn::token::Comma> = named
+                .named
+                .iter()
+                .filter(|field| is_pub(&field.vis))
+                .cloned()
+                .collect();
+            for field in &mut kept {
+                field.attrs = prepared_attrs(&field.attrs);
+            }
+            if kept.len() != total {
+                kept.push(render::private_fields_named());
+            }
+            named.named = kept;
+        }
+        syn::Fields::Unnamed(unnamed) => {
+            let total = unnamed.unnamed.len();
+            let mut kept: syn::punctuated::Punctuated<syn::Field, syn::token::Comma> = unnamed
+                .unnamed
+                .iter()
+                .filter(|field| is_pub(&field.vis))
+                .cloned()
+                .collect();
+            for field in &mut kept {
+                field.attrs = prepared_attrs(&field.attrs);
+            }
+            if kept.len() != total {
+                kept.push(render::private_fields_unnamed());
+            }
+            unnamed.unnamed = kept;
+        }
+        syn::Fields::Unit => {}
+    }
+}
+
+fn contains_glob(tree: &syn::UseTree) -> bool {
+    match tree {
+        syn::UseTree::Glob(_) => true,
+        syn::UseTree::Path(p) => contains_glob(&p.tree),
+        syn::UseTree::Group(g) => g.items.iter().any(contains_glob),
+        syn::UseTree::Name(_) | syn::UseTree::Rename(_) => false,
+    }
+}
+
+fn collect_leading_idents<'t>(tree: &'t syn::UseTree, out: &mut Vec<&'t syn::Ident>) {
+    match tree {
+        syn::UseTree::Path(p) => out.push(&p.ident),
+        syn::UseTree::Name(n) => out.push(&n.ident),
+        syn::UseTree::Rename(r) => out.push(&r.ident),
+        syn::UseTree::Group(g) => {
+            for entry in &g.items {
+                collect_leading_idents(entry, out);
+            }
+        }
+        syn::UseTree::Glob(_) => {}
+    }
+}
+
+fn path_to_string(path: &syn::Path) -> String {
+    path.segments
+        .iter()
+        .map(|segment| segment.ident.to_string())
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+fn item_kind_name(item: &syn::Item) -> &'static str {
+    match item {
+        syn::Item::Union(_) => "union",
+        syn::Item::TraitAlias(_) => "trait alias",
+        syn::Item::ForeignMod(_) => "extern block",
+        syn::Item::Verbatim(_) => "verbatim (unparsed) item",
+        _ => "unrecognized item kind",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tree(files: &[(&str, &str)]) -> LoaderMap {
+        LoaderMap(
+            files
+                .iter()
+                .map(|(path, text)| (PathBuf::from(format!("/t/{path}")), text.to_string()))
+                .collect(),
+        )
+    }
+
+    fn extract(files: &[(&str, &str)]) -> Result<DumpedCrate, String> {
+        let dependencies: BTreeSet<String> = BTreeSet::from(["other_crate".to_string()]);
+        extract_crate(
+            &tree(files),
+            "test-crate",
+            Path::new("/t/lib.rs"),
+            &dependencies,
+        )
+    }
+
+    fn module<'c>(dump: &'c DumpedCrate, path: &str) -> &'c DumpedModule {
+        dump.modules
+            .iter()
+            .find(|m| m.path == path)
+            .unwrap_or_else(|| {
+                panic!(
+                    "module {path} missing; have: {:?}",
+                    dump.modules.iter().map(|m| &m.path).collect::<Vec<_>>()
+                )
+            })
+    }
+
+    #[test]
+    fn pub_items_in_private_modules_are_unreachable_and_absent() {
+        let dump = extract(&[
+            ("lib.rs", "mod hidden;\npub mod open;"),
+            ("hidden.rs", "pub struct Secret;"),
+            ("open.rs", "pub struct Shown;"),
+        ])
+        .unwrap();
+        assert_eq!(
+            dump.modules
+                .iter()
+                .map(|m| m.path.as_str())
+                .collect::<Vec<_>>(),
+            vec!["crate", "crate::open"]
+        );
+        assert!(!format!("{dump:?}").contains("Secret"));
+        assert_eq!(
+            module(&dump, "crate::open").items,
+            vec!["pub struct Shown;"]
+        );
+    }
+
+    #[test]
+    fn restricted_visibility_is_not_api() {
+        let dump = extract(&[(
+            "lib.rs",
+            "pub(crate) fn hidden() {}\npub(crate) struct AlsoHidden;\npub fn shown() {}",
+        )])
+        .unwrap();
+        assert_eq!(module(&dump, "crate").items, vec!["pub fn shown();"]);
+    }
+
+    #[test]
+    fn cfg_test_modules_are_excluded_entirely() {
+        let dump = extract(&[(
+            "lib.rs",
+            "pub fn real() {}\n#[cfg(test)]\nmod tests { pub fn helper() {} pub struct T; }",
+        )])
+        .unwrap();
+        assert_eq!(module(&dump, "crate").items, vec!["pub fn real();"]);
+        assert!(!format!("{dump:?}").contains("helper"));
+    }
+
+    #[test]
+    fn both_module_file_forms_resolve() {
+        let dump = extract(&[
+            ("lib.rs", "pub mod flat;\npub mod nested;"),
+            ("flat.rs", "pub mod deeper;\npub const A: u32 = 1;"),
+            ("flat/deeper.rs", "pub const B: u32 = 2;"),
+            ("nested/mod.rs", "pub const C: u32 = 3;"),
+        ])
+        .unwrap();
+        assert_eq!(
+            module(&dump, "crate::flat::deeper").items,
+            vec!["pub const B: u32 = 2;"]
+        );
+        assert_eq!(
+            module(&dump, "crate::nested").items,
+            vec!["pub const C: u32 = 3;"]
+        );
+    }
+
+    #[test]
+    fn impls_attach_after_their_type_across_modules() {
+        let dump = extract(&[("lib.rs", "pub mod a;\nmod b;"), ("a.rs", "pub struct Thing { secret: u32 }"), ("b.rs", "use crate::a::Thing;\nimpl Thing { pub fn get(&self) -> u32 { self.secret } fn private(&self) {} }\nimpl Clone for Thing { fn clone(&self) -> Self { Thing { secret: self.secret } } }")]).unwrap();
+        let items = &module(&dump, "crate::a").items;
+        assert_eq!(items[0], "pub struct Thing {\n    /* private fields */\n}");
+        assert_eq!(items[1], "impl Thing {\n    pub fn get(&self) -> u32;\n}");
+        assert_eq!(items[2], "impl Clone for Thing;");
+    }
+
+    #[test]
+    fn impls_on_non_api_local_types_are_skipped() {
+        let dump = extract(&[("lib.rs", "pub(crate) struct Entry;\nimpl Entry { pub fn touch(&self) {} }\nimpl Drop for Entry { fn drop(&mut self) {} }")]).unwrap();
+        assert!(module(&dump, "crate").items.is_empty());
+    }
+
+    #[test]
+    fn foreign_type_and_blanket_impls_are_loud() {
+        let foreign =
+            extract(&[("lib.rs", "impl SomethingElse { pub fn x(&self) {} }")]).unwrap_err();
+        assert!(foreign.contains("SomethingElse"), "got: {foreign}");
+        let blanket =
+            extract(&[("lib.rs", "pub trait Marker {}\nimpl<T> Marker for T {}")]).unwrap_err();
+        assert!(blanket.contains("blanket"), "got: {blanket}");
+    }
+
+    #[test]
+    fn ambiguous_impl_attachment_is_loud() {
+        let error = extract(&[
+            (
+                "lib.rs",
+                "pub mod a;\npub mod b;\nimpl Twin { pub fn x(&self) {} }",
+            ),
+            ("a.rs", "pub struct Twin;"),
+            ("b.rs", "pub struct Twin;"),
+        ])
+        .unwrap_err();
+        assert!(error.contains("ambiguous"), "got: {error}");
+    }
+
+    #[test]
+    fn docs_keep_only_the_first_line_and_derives_survive() {
+        let dump = extract(&[("lib.rs", "/// Summary line.\n/// Detail that the dump elides.\n#[derive(Clone, Copy)]\npub struct Neat { pub value: u32 }")]).unwrap();
+        assert_eq!(
+            module(&dump, "crate").items[0],
+            "/// Summary line.\n#[derive(Clone, Copy)]\npub struct Neat {\n    pub value: u32,\n}"
+        );
+    }
+
+    #[test]
+    fn associated_consts_and_trait_signatures_survive() {
+        let dump = extract(&[("lib.rs", "pub struct Rid;\nimpl Rid { pub const NULL: u64 = 0; pub fn raw(&self) -> u64 { 0 } }\npub trait Sink { fn write(&mut self, level: i32); fn flush(&mut self) { let _ = self; } }")]).unwrap();
+        let items = &module(&dump, "crate").items;
+        assert_eq!(
+            items[1],
+            "impl Rid {\n    pub const NULL: u64 = 0;\n    pub fn raw(&self) -> u64;\n}"
+        );
+        assert_eq!(
+            items[2],
+            "pub trait Sink {\n    fn write(&mut self, level: i32);\n    fn flush(&mut self);\n}"
+        );
+    }
+
+    #[test]
+    fn cfg_gated_pub_mod_keeps_its_cfg_on_the_declaration() {
+        let dump = extract(&[
+            ("lib.rs", "#[cfg(feature = \"extra\")]\npub mod meta;"),
+            ("meta.rs", "pub struct Meta;"),
+        ])
+        .unwrap();
+        assert_eq!(
+            module(&dump, "crate").items[0],
+            "#[cfg(feature = \"extra\")]\npub mod meta;"
+        );
+        assert_eq!(module(&dump, "crate::meta").items, vec!["pub struct Meta;"]);
+    }
+
+    #[test]
+    fn macro_markers_are_emitted_and_private_macros_are_not() {
+        let source = "#[macro_export]\nmacro_rules! exported { () => {}; }\nmacro_rules! private_helper { () => {}; }\nsome_generator!(A, B);\nthread_local! { static X: u32 = 0; }";
+        let dump = extract(&[("lib.rs", source)]).unwrap();
+        let items = &module(&dump, "crate").items;
+        assert_eq!(
+            items,
+            &vec![
+                "#[macro_export]\nmacro_rules! exported { /* body elided */ }".to_string(),
+                "some_generator! { /* generated items elided */ }".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn cross_crate_reexports_render_and_intra_crate_ones_are_loud() {
+        let dump = extract(&[("lib.rs", "pub use other_crate::{a, b};")]).unwrap();
+        assert_eq!(
+            module(&dump, "crate").items,
+            vec!["pub use other_crate::{a, b};"]
+        );
+        let intra = extract(&[
+            ("lib.rs", "mod inner;\npub use inner::Thing;"),
+            ("inner.rs", "pub struct Thing;"),
+        ])
+        .unwrap_err();
+        assert!(intra.contains("intra-crate"), "got: {intra}");
+        let glob = extract(&[("lib.rs", "pub use other_crate::*;")]).unwrap_err();
+        assert!(glob.contains("glob"), "got: {glob}");
+    }
+
+    #[test]
+    fn non_dependency_reexports_are_loud_even_from_nested_modules() {
+        // The leading ident here is a *child* module of crate::a, which no top-level-only fence would catch.
+        let error = extract(&[
+            ("lib.rs", "pub mod a;"),
+            ("a.rs", "pub mod b;\npub use b::Thing;"),
+            ("a/b.rs", "pub struct Thing;"),
+        ])
+        .unwrap_err();
+        assert!(error.contains("declared dependency"), "got: {error}");
+    }
+
+    #[test]
+    fn std_reexports_pass_the_dependency_fence() {
+        let dump = extract(&[("lib.rs", "pub use std::fmt::Debug;")]).unwrap();
+        assert_eq!(
+            module(&dump, "crate").items,
+            vec!["pub use std::fmt::Debug;"]
+        );
+    }
+
+    #[test]
+    fn compound_cfg_involving_test_is_loud() {
+        let error = extract(&[(
+            "lib.rs",
+            "#[cfg(all(test, feature = \"x\"))]\nmod maybe_tests {}",
+        )])
+        .unwrap_err();
+        assert!(error.contains("compound cfg"), "got: {error}");
+    }
+
+    #[test]
+    fn generator_impl_blocks_render_in_place_with_all_method_signatures() {
+        let source = "pub(crate) struct SurfaceEntry;\n#[buckminster_object(prefix = render_surface, cs_class)]\nimpl SurfaceEntry {\n    /// Creates.\n    #[object(create(rust_only))]\n    pub fn create(x: u32) -> Option<SurfaceEntry> { None }\n    pub(crate) fn configure(&mut self, w: u32) { let _ = w; }\n}";
+        let dump = extract(&[("lib.rs", source)]).unwrap();
+        let items = &module(&dump, "crate").items;
+        assert_eq!(items.len(), 1);
+        let block = &items[0];
+        assert!(
+            block.starts_with("#[buckminster_object(prefix = render_surface, cs_class)]"),
+            "got: {block}"
+        );
+        assert!(
+            block.contains("pub fn create(x: u32) -> Option<SurfaceEntry>;"),
+            "got: {block}"
+        );
+        assert!(
+            block.contains("#[object(create(rust_only))]"),
+            "got: {block}"
+        );
+        assert!(block.contains("/// Creates."), "got: {block}");
+        assert!(
+            block.contains("pub(crate) fn configure(&mut self, w: u32);"),
+            "got: {block}"
+        );
+    }
+
+    #[test]
+    fn module_docs_carry_the_first_inner_line() {
+        let dump = extract(&[
+            (
+                "lib.rs",
+                "//! The crate summary.\n//! More detail.\npub mod sub;",
+            ),
+            ("sub.rs", "//! Sub summary.\npub fn f() {}"),
+        ])
+        .unwrap();
+        assert_eq!(
+            module(&dump, "crate").doc.as_deref(),
+            Some(" The crate summary.")
+        );
+        assert_eq!(
+            module(&dump, "crate::sub").doc.as_deref(),
+            Some(" Sub summary.")
+        );
+    }
+
+    #[test]
+    fn unsupported_public_items_are_loud() {
+        let error = extract(&[("lib.rs", "pub union U { f: u32 }")]).unwrap_err();
+        assert!(error.contains("union"), "got: {error}");
+    }
+}

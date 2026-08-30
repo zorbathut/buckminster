@@ -1,0 +1,270 @@
+//! buckminster-api-dump: the Rust half of `./tool.bat api`. Walks each library crate's source and emits the reachable public API -- rendered signatures with first doc lines, grouped per module (modules sorted by path, items in authored source order) -- as JSON for tools/lib/apigen.py to lay out into the committed docs/api files. Source-level on purpose: the toolchain pin has no nightly rustdoc, and the source view shows the API as authored (macro-generated items appear as their invocation/attribute lines; the resulting public surface is visible in the dump's C# half).
+
+mod extract;
+mod render;
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+enum Disposition {
+    Dump { package: &'static str },
+    Skip { reason: &'static str },
+}
+
+// One entry per workspace member, validated against src/Cargo.toml below: a new crate must take a stance here before the dump runs again -- never a silent omission. (Mirrors ffigen's _CRATES discipline.)
+const CRATES: &[(&str, Disposition)] = &[
+    (
+        "api-dump",
+        Disposition::Skip {
+            reason: "tool bin, no library API",
+        },
+    ),
+    (
+        "core",
+        Disposition::Dump {
+            package: "buckminster-core",
+        },
+    ),
+    (
+        "ffi-dump",
+        Disposition::Skip {
+            reason: "tool bin, no library API",
+        },
+    ),
+    (
+        "ffi-macros",
+        Disposition::Dump {
+            package: "buckminster-ffi-macros",
+        },
+    ),
+    (
+        "host-desktop",
+        Disposition::Dump {
+            package: "buckminster-host-desktop",
+        },
+    ),
+    (
+        "rll",
+        Disposition::Dump {
+            package: "buckminster-rll",
+        },
+    ),
+    (
+        "webgpu-sys",
+        Disposition::Skip {
+            reason: "committed bindgen output, guarded by its checksum stamp; dumping ~1900 generated pub items would drown the reviewable files",
+        },
+    ),
+];
+
+#[derive(serde::Serialize)]
+struct Dump {
+    crates: Vec<extract::DumpedCrate>,
+    // What was deliberately excluded rides along in the artifact, so a reader of the dump never has to wonder whether an absence is a decision or a bug.
+    skipped: Vec<SkippedCrate>,
+}
+
+#[derive(serde::Serialize)]
+struct SkippedCrate {
+    member: &'static str,
+    reason: &'static str,
+}
+
+fn workspace_members(src_dir: &Path) -> Result<BTreeSet<String>, String> {
+    let manifest_path = src_dir.join("Cargo.toml");
+    let text = std::fs::read_to_string(&manifest_path)
+        .map_err(|error| format!("failed to read {}: {error}", manifest_path.display()))?;
+    let value: toml::Value = toml::from_str(&text)
+        .map_err(|error| format!("failed to parse {}: {error}", manifest_path.display()))?;
+    let members = value
+        .get("workspace")
+        .and_then(|w| w.get("members"))
+        .and_then(|m| m.as_array())
+        .ok_or_else(|| format!("{} has no workspace.members array", manifest_path.display()))?;
+    members
+        .iter()
+        .map(|entry| {
+            entry
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| "non-string entry in workspace.members".to_string())
+        })
+        .collect()
+}
+
+/// A crate's declared dependency names (underscore-normalized, as code spells them -- a renamed dependency's key IS the in-code name), the `pub use` fence's reference set.
+fn crate_dependencies(src_dir: &Path, member: &str) -> Result<BTreeSet<String>, String> {
+    let manifest_path = src_dir.join(member).join("Cargo.toml");
+    let text = std::fs::read_to_string(&manifest_path)
+        .map_err(|error| format!("failed to read {}: {error}", manifest_path.display()))?;
+    let value: toml::Value = toml::from_str(&text)
+        .map_err(|error| format!("failed to parse {}: {error}", manifest_path.display()))?;
+    let mut dependencies = BTreeSet::new();
+    for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        if let Some(table) = value.get(section).and_then(|entry| entry.as_table()) {
+            for key in table.keys() {
+                dependencies.insert(key.replace('-', "_"));
+            }
+        }
+    }
+    Ok(dependencies)
+}
+
+fn run(output_path: &str) -> Result<(), String> {
+    // The workspace src/ dir, located from this crate's own manifest dir so the tool works regardless of invocation cwd.
+    let src_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the api-dump crate always lives one level under the workspace root")
+        .to_path_buf();
+    let members = workspace_members(&src_dir)?;
+    let table: BTreeSet<String> = CRATES
+        .iter()
+        .map(|(member, _)| member.to_string())
+        .collect();
+    if members != table {
+        let missing: Vec<&String> = members.difference(&table).collect();
+        let stale: Vec<&String> = table.difference(&members).collect();
+        return Err(format!(
+            "the crate table in api-dump/rust/main.rs disagrees with workspace.members (not in table: {missing:?}; not in workspace: {stale:?}); every member needs an explicit dump-or-skip stance"
+        ));
+    }
+    let mut crates = Vec::new();
+    let mut skipped = Vec::new();
+    for (member, disposition) in CRATES {
+        match disposition {
+            Disposition::Dump { package } => {
+                // Crate root by repo convention (src/<module>/rust/lib.rs) -- deliberately not read from [lib] name, which can differ from the package name (host-desktop's lib is "buckminster").
+                let root = src_dir.join(member).join("rust").join("lib.rs");
+                let dependencies = crate_dependencies(&src_dir, member)?;
+                crates.push(extract::extract_crate(
+                    &extract::LoaderFs,
+                    package,
+                    &root,
+                    &dependencies,
+                )?);
+            }
+            Disposition::Skip { reason } => {
+                skipped.push(SkippedCrate { member, reason });
+            }
+        }
+    }
+    crates.sort_by(|a, b| a.crate_name.cmp(&b.crate_name));
+    let dump = Dump { crates, skipped };
+    let json = serde_json::to_string_pretty(&dump)
+        .map_err(|error| format!("failed to serialize the dump: {error}"))?;
+    std::fs::write(output_path, json + "\n")
+        .map_err(|error| format!("failed to write {output_path}: {error}"))?;
+    Ok(())
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [output_path] = args.as_slice() else {
+        eprintln!("usage: buckminster-api-dump <output-path>");
+        std::process::exit(1);
+    };
+    if let Err(error) = run(output_path) {
+        eprintln!("Error: api-dump: {error}");
+        std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The real-workspace integration slice: a handful of load-bearing facts that pin the extractor against the actual tree (the committed docs/api files and their CI gate carry the exhaustive pinning).
+    #[test]
+    fn real_workspace_extraction_holds_the_load_bearing_facts() {
+        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let members = workspace_members(src_dir).expect("workspace members must parse");
+        assert!(members.contains("api-dump"));
+
+        let core = extract::extract_crate(
+            &extract::LoaderFs,
+            "buckminster-core",
+            &src_dir.join("core/rust/lib.rs"),
+            &crate_dependencies(src_dir, "core").expect("core deps must parse"),
+        )
+        .expect("core must extract");
+        let rid = core
+            .modules
+            .iter()
+            .find(|m| m.path == "crate::rid")
+            .expect("core must have a rid module");
+        assert!(
+            rid.items
+                .iter()
+                .any(|item| item.contains("pub struct Rid<")),
+            "Rid missing from crate::rid"
+        );
+        assert!(
+            rid.items.iter().any(|item| item.contains("pub const NULL")),
+            "the associated const Rid::NULL must survive impl pruning"
+        );
+        // EngineConfig is `pub` inside the private globals module: reachability must exclude the declaration (its API is the generated C# mirror; doc prose may still mention the name).
+        assert!(
+            !format!("{core:?}").contains("struct EngineConfig"),
+            "EngineConfig leaked out of the private globals module"
+        );
+
+        let rll = extract::extract_crate(
+            &extract::LoaderFs,
+            "buckminster-rll",
+            &src_dir.join("rll/rust/lib.rs"),
+            &crate_dependencies(src_dir, "rll").expect("rll deps must parse"),
+        )
+        .expect("rll must extract");
+        let surface = rll
+            .modules
+            .iter()
+            .find(|m| m.path == "crate::surface")
+            .expect("rll must have a surface module");
+        assert!(
+            surface
+                .items
+                .iter()
+                .any(|item| item.contains("buckminster_object")),
+            "the surface generator impl block must render in place"
+        );
+        assert!(
+            !rll.modules.iter().any(|m| m.path == "crate::resource"),
+            "the private resource module must not be dumped"
+        );
+
+        let host = extract::extract_crate(
+            &extract::LoaderFs,
+            "buckminster-host-desktop",
+            &src_dir.join("host-desktop/rust/lib.rs"),
+            &crate_dependencies(src_dir, "host-desktop").expect("host-desktop deps must parse"),
+        )
+        .expect("host-desktop must extract");
+        assert!(
+            host.modules.iter().any(|m| m.path == "crate::platform"),
+            "host-desktop's platform module must be present (thin is correct; absent is not)"
+        );
+
+        let macros = extract::extract_crate(
+            &extract::LoaderFs,
+            "buckminster-ffi-macros",
+            &src_dir.join("ffi-macros/rust/lib.rs"),
+            &crate_dependencies(src_dir, "ffi-macros").expect("ffi-macros deps must parse"),
+        )
+        .expect("ffi-macros must extract");
+        let root = macros
+            .modules
+            .iter()
+            .find(|m| m.path == "crate")
+            .expect("ffi-macros must have a crate root");
+        assert!(
+            root.items
+                .iter()
+                .any(|item| item.contains("pub fn buckminster_export")),
+            "the proc-macro attributes are ffi-macros' public API"
+        );
+        assert!(
+            !format!("{macros:?}").contains("pascal_to_snake"),
+            "the private shared module leaked"
+        );
+    }
+}

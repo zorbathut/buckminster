@@ -17,9 +17,10 @@ def run(args: list[str]) -> None:
     env["BUCKMINSTER_CARGO"] = tc.cargo
     env["BUCKMINSTER_DOTNET"] = tc.dotnet
     util.run(["scons"], cwd=util.repo_root(), env=env)
-    # cwd src/: cargo workspace + rust-toolchain.toml discovery, same as the build target. Separate invocations: default-members exclude buckminster-ffi-dump (feature-unification isolation, src/Cargo.toml), the native-only buckminster-host-desktop, and the native-until-M7 buckminster-webgpu-sys and buckminster-rll, so each tests explicitly.
+    # cwd src/: cargo workspace + rust-toolchain.toml discovery, same as the build target. Separate invocations: default-members exclude buckminster-ffi-dump (feature-unification isolation, src/Cargo.toml), the host-native buckminster-api-dump tooling, the native-only buckminster-host-desktop, and the native-until-M7 buckminster-webgpu-sys and buckminster-rll, so each tests explicitly.
     util.run([tc.cargo, "test"], cwd=os.path.join(util.repo_root(), "src"))
     util.run([tc.cargo, "test", "-p", "buckminster-ffi-dump"], cwd=os.path.join(util.repo_root(), "src"))
+    util.run([tc.cargo, "test", "-p", "buckminster-api-dump"], cwd=os.path.join(util.repo_root(), "src"))
     util.run([tc.cargo, "test", "-p", "buckminster-host-desktop"], cwd=os.path.join(util.repo_root(), "src"))
     # webgpu-sys and rll tests load the provisioned wgpu-native shared library at run time: linux/mac test binaries carry an rpath from their build scripts, windows has no rpath so the lib dir joins PATH here. No BUCKMINSTER_WGPU_NATIVE export: the build scripts resolve the same default cache path themselves, and exporting it redundantly would make the env differ from bare cargo/rust-analyzer runs and rebuild the crates on every alternation (a user-set override flows through os.environ regardless).
     webgpu_env = dict(os.environ)

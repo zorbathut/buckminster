@@ -89,9 +89,10 @@ def run(args: list[str]) -> None:
     results: list[tuple[str, bool]] = []
 
     _banner("rust-native")
-    # Separate invocations, deliberately: plain `cargo test` covers the default-members (which exclude buckminster-ffi-dump so its ffi-dump feature can't unify into shipped artifacts, the native-only buckminster-host-desktop, and the native-until-M7 buckminster-webgpu-sys -- src/Cargo.toml); the explicit -p runs cover each in its own resolution universe.
+    # Separate invocations, deliberately: plain `cargo test` covers the default-members (which exclude buckminster-ffi-dump so its ffi-dump feature can't unify into shipped artifacts, the host-native buckminster-api-dump tooling, the native-only buckminster-host-desktop, and the native-until-M7 buckminster-webgpu-sys -- src/Cargo.toml); the explicit -p runs cover each in its own resolution universe.
     rust_native_ok = _run_section([tc.cargo, "test"], cwd=src)
     rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-ffi-dump"], cwd=src) and rust_native_ok
+    rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-api-dump"], cwd=src) and rust_native_ok
     rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-desktop"], cwd=src) and rust_native_ok
     # webgpu-sys and rll tests load the provisioned wgpu-native shared library at run time: linux/mac test binaries carry an rpath from their build scripts, windows has no rpath so the lib dir joins PATH here. No BUCKMINSTER_WGPU_NATIVE export: the build scripts resolve the same default cache path themselves, and exporting it redundantly would make the env differ from bare cargo/rust-analyzer runs and rebuild the crates on every alternation (a user-set override flows through os.environ regardless).
     webgpu_env = dict(os.environ)
