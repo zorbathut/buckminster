@@ -27,6 +27,9 @@ jobs:
         run: ./tool.bat check
       - name: Full test matrix
         run: ./tool.bat test-all
+      # After the matrix on purpose: every build this triggers internally is a warm no-op by then, and a test failure (the more important signal) surfaces before a staleness failure.
+      - name: API surface dump staleness gate
+        run: ./tool.bat api --check
       # A failed golden test dumps the actual image and a diff mask next to the test binary; without this upload the dumps are invisible exactly where they matter most.
       - name: Upload golden-test failure dumps
         if: failure()

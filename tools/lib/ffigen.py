@@ -6,6 +6,9 @@ import json
 import os
 from dataclasses import dataclass
 
+from lib import dumpjson
+from lib import owneddir
+
 
 class GenError(Exception):
     """A loud codegen failure: vocabulary violation, dump/derivation mismatch, or schema drift."""
@@ -58,56 +61,13 @@ _SCALAR_CS = {
 }
 
 
-def _expect_str(data: dict[str, object], key: str, where: str) -> str:
-    value = data.get(key)
-    if not isinstance(value, str):
-        raise GenError(f"{where}: expected string '{key}', got {value!r}")
-    return value
-
-
-def _expect_bool(data: dict[str, object], key: str, where: str) -> bool:
-    value = data.get(key)
-    if not isinstance(value, bool):
-        raise GenError(f"{where}: expected bool '{key}', got {value!r}")
-    return value
-
-
-def _expect_int(data: dict[str, object], key: str, where: str) -> int:
-    value = data.get(key)
-    if not isinstance(value, int) or isinstance(value, bool):
-        raise GenError(f"{where}: expected int '{key}', got {value!r}")
-    return value
-
-
-def _expect_list(data: dict[str, object], key: str, where: str) -> list[dict[str, object]]:
-    value = data.get(key)
-    if not isinstance(value, list):
-        raise GenError(f"{where}: expected list '{key}', got {value!r}")
-    items: list[dict[str, object]] = []
-    for entry in value:  # pyright: ignore[reportUnknownVariableType]
-        if not isinstance(entry, dict):
-            raise GenError(f"{where}: '{key}' entries must be objects, got {entry!r}")
-        items.append({str(k): v for k, v in entry.items()})  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
-    return items
-
-
-def _expect_str_list(data: dict[str, object], key: str, where: str) -> tuple[str, ...]:
-    value = data.get(key)
-    if not isinstance(value, list):
-        raise GenError(f"{where}: expected string list '{key}', got {value!r}")
-    result: list[str] = []
-    for entry in value:  # pyright: ignore[reportUnknownVariableType]
-        if not isinstance(entry, str):
-            raise GenError(f"{where}: '{key}' entries must be strings, got {entry!r}")
-        result.append(entry)
-    return tuple(result)
-
-
-def _expect_obj(data: dict[str, object], key: str, where: str) -> dict[str, object]:
-    value = data.get(key)
-    if not isinstance(value, dict):
-        raise GenError(f"{where}: expected object '{key}', got {value!r}")
-    return {str(k): v for k, v in value.items()}  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+# The strict-walker helpers live in tools/lib/dumpjson.py, shared with apigen; their SchemaError joins GenError in generate()'s catch.
+_expect_str = dumpjson.expect_str
+_expect_bool = dumpjson.expect_bool
+_expect_int = dumpjson.expect_int
+_expect_list = dumpjson.expect_list
+_expect_str_list = dumpjson.expect_str_list
+_expect_obj = dumpjson.expect_obj
 
 
 @dataclass(frozen=True)
@@ -1123,23 +1083,7 @@ def _emit_trait_thunks(trait: Trait, mirrors: _Mirrors) -> str:
 
 
 def _write_owned_dir(directory: str, files: dict[str, str]) -> None:
-    """Writes the exact file set into the owned directory (write-if-changed so identical regeneration doesn't dirty dotnet; LF, UTF-8-no-BOM) and deletes strays."""
-    os.makedirs(directory, exist_ok=True)
-    for name, content in files.items():
-        path = os.path.join(directory, name)
-        if os.path.exists(path):
-            with open(path, encoding="utf-8", newline="") as handle:
-                if handle.read() == content:
-                    continue
-        with open(path, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(content)
-    for name in sorted(os.listdir(directory)):
-        if name not in files:
-            stray = os.path.join(directory, name)
-            if not os.path.isfile(stray):
-                raise GenError(f"unexpected non-file '{stray}' in an owned Generated/ directory; remove it by hand")
-            print(f"ffigen: removing stray {stray}")
-            os.remove(stray)
+    owneddir.write(directory, files, "ffigen")
 
 
 def generate(dump_path: str, repo_root: str) -> int:
@@ -1194,6 +1138,6 @@ def generate(dump_path: str, repo_root: str) -> int:
         _add_file(test_files, "LayoutTests.g.cs", _emit_layout_tests(structs))
         _write_owned_dir(os.path.join(repo_root, "src", "core", "tests", "cs", "Generated"), test_files)
         return 0
-    except GenError as error:
+    except (GenError, dumpjson.SchemaError, owneddir.OwnedDirError) as error:
         print(f"Error: ffigen: {error}")
         return 1
