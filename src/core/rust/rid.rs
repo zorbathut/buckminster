@@ -359,6 +359,25 @@ impl<M, P> Drop for RidAllocator<M, P> {
     }
 }
 
+/// Declares RID handle markers: the ZST plus, in dump builds, the identity the C# emitter names the generated handle type after. Each crate's roster lives in its `handle` module.
+///
+/// The identity comes from `stringify!` rather than a hand-written string on purpose. A marker's whole job is to be an identity, so a `NAME` that could silently disagree with the type it sits on would be the one drift this system cannot tolerate -- and it is the same reason `BuckminsterMirror`'s identity is macro-derived rather than authored.
+#[macro_export]
+macro_rules! buckminster_handle_markers {
+    ($($(#[$attr:meta])* $name:ident),* $(,)?) => {
+        $(
+            $(#[$attr])*
+            pub struct $name;
+
+            #[cfg(feature = "ffi-dump")]
+            impl $crate::ffi::meta::BuckminsterHandle for $name {
+                const CRATE: &'static str = ::core::env!("CARGO_PKG_NAME");
+                const NAME: &'static str = ::core::stringify!($name);
+            }
+        )*
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
