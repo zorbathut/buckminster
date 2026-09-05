@@ -8,7 +8,7 @@
         <EmccLinkOptimizationFlag>-O1</EmccLinkOptimizationFlag>
         <!-- Trimming a reflection-reached test fixture would silently shrink the suite, and nunit.framework's own trim warnings break the build; bundle size is not what these test hosts optimize for. Revisit when a shipped web game cares. -->
         <PublishTrimmed>false</PublishTrimmed>
-        <!-- buckminster.a, not cargo's libbuckminster_core.a: DllImport("buckminster") only resolves to statically-linked code when the module name matches a linked file's name, and the lib prefix is not stripped in that match; an unmatched name silently becomes an external wasm import that fails at runtime. build-rust-wasm copies the archive to this name. -->
+        <!-- buckminster.a, not cargo's libbuckminster_wasm_root.a: DllImport("buckminster") only resolves to statically-linked code when the module name matches a linked file's name, and the lib prefix is not stripped in that match; an unmatched name silently becomes an external wasm import that fails at runtime. build-rust-wasm copies the archive to this name. -->
         <BuckminsterWasmStaticLib>$(MSBuildThisFileDirectory)target/wasm32-unknown-emscripten/debug/buckminster.a</BuckminsterWasmStaticLib>
         <!-- Unsafe for the hosts' linked test sources (fn-pointer code) and host-web's [JSExport] source generator, which emits unsafe code (SYSLIB1075 makes the permission mandatory). -->
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -29,7 +29,7 @@
         <TrimmerRootAssembly Include="$(AssemblyName)" />
     </ItemGroup>
     <Target Name="BuckminsterCheckWasmStaticLib" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
-        <Error Condition="!Exists('$(BuckminsterWasmStaticLib)')" Text="Wasm native library not found at $(BuckminsterWasmStaticLib) -- run './tool.bat build' (or 'cargo rustc -p buckminster-core --target wasm32-unknown-emscripten --crate-type staticlib' with cwd src/) before building the wasm hosts." />
+        <Error Condition="!Exists('$(BuckminsterWasmStaticLib)')" Text="Wasm native library not found at $(BuckminsterWasmStaticLib) -- run './tool.bat build' (or 'cargo rustc -p buckminster-wasm-root --target wasm32-unknown-emscripten --crate-type staticlib' with cwd src/) before building the wasm hosts." />
     </Target>
     <!-- Without this guard the test-source glob would just compile without the generated layout fixtures and silently shrink the wasm suite. -->
     <Target Name="BuckminsterCheckGeneratedTestsWasm" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">

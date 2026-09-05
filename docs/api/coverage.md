@@ -8,6 +8,7 @@ Everything with a public surface is dumped into the sibling per-module files, ex
 
 - `api-dump` -- tool bin, no library API
 - `ffi-dump` -- tool bin, no library API
+- `wasm-root` -- wasm executor root, no library API of its own
 - `webgpu-sys` -- committed bindgen output, guarded by its checksum stamp; dumping ~1900 generated pub items would drown the reviewable files
 
 ## C# assemblies

@@ -7,7 +7,7 @@ license = "MIT"
 # Module layout convention: language subdirs inside src/<module>/, so the crate root lives in rust/ rather than cargo's default src/.
 [lib]
 path = "rust/lib.rs"
-# rlib only: core is a library, not an executor. The desktop cdylib C# loads is built from buckminster-host-desktop (host-as-executor composition), with this rlib linked in. The emscripten staticlib is still produced FROM CORE per-invocation via `cargo rustc --crate-type staticlib` (build-rust-wasm) -- the wasm hosts have no Rust half, so core stays the wasm link root; listing staticlib here would make native builds attempt it too.
+# rlib only: core is a library, not an executor. The desktop cdylib C# loads is built from buckminster-host-desktop (host-as-executor composition), with this rlib linked in. The emscripten staticlib the wasm hosts link is built from buckminster-wasm-root (the wasm executor root), with this rlib linked in.
 crate-type = ["rlib"]
 
 [features]

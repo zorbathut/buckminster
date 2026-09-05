@@ -26,6 +26,8 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- The wasm staticlib is now built from `buckminster-wasm-root`, a dedicated executor-root crate, instead of directly from core -- required because a staticlib built FROM core cannot carry the exports of crates that depend ON core (the input module's next, rll at M7). The archive keeps its `buckminster.a` name; nothing changes for the wasm hosts.
+
 - Behavior change: a platform module wired to `ModuleEvents` in a composition without a `ModuleWindow` is now pumped every frame and its events dropped (Warn once per unseen type id, Debug after); previously a platform module without a ModuleWindow was never pumped per-frame. This is the honest generic-router behavior -- the dispatcher cannot know which families a composition consumes.
 
 - The FFI binding generator now supports `#[buckminster_struct]`/`#[buckminster_enum]` definitions in any onboarded crate, not just core: mirrors emit into the owning crate's assembly, layout tests into that crate's test project (per-crate class names, since the wasm hosts merge all test sources into one assembly), and a new cross-crate mirror-name collision check is a loud generator error. Trait definitions remain core-only, with the diagnostic updated to say so.

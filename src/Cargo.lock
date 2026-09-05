@@ -167,6 +167,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "buckminster-wasm-root"
+version = "0.1.0"
+dependencies = [
+ "buckminster-core",
+]
+
+[[package]]
 name = "buckminster-webgpu-sys"
 version = "0.1.0"
 

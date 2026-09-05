@@ -1,0 +1,12 @@
+[package]
+name = "buckminster-wasm-root"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "rust/lib.rs"
+# rlib in Cargo.toml; the emscripten staticlib is produced per-invocation via `cargo rustc --crate-type staticlib` (build-rust-wasm): listing staticlib here would make native builds attempt it too.
+crate-type = ["rlib"]
+
+[dependencies]
+buckminster-core = { path = "../core" }

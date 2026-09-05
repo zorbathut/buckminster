@@ -52,12 +52,12 @@ def _build_rust() -> int:
 
 def _build_rust_wasm() -> int:
     # cargo rustc with a crate-type override: the staticlib is per-invocation because listing it in Cargo.toml would make wasm builds also attempt the cdylib link (which needs emcc at cargo time; an archive needs no linker at all). The wasm hosts link this archive via NativeFileReference (src/WasmHost.props).
-    code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", "buckminster-core", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib"])
+    code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", "buckminster-wasm-root", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib"])
     if code != 0:
         return code
     # Copy to the DllImport-matching name: "buckminster" only resolves to statically-linked code when it matches a linked file's name, and the lib prefix is not stripped in that match (docs/wasm-toolchain.md). The rename also erases the root-crate difference: on wasm the archive is built from core (the wasm hosts have no Rust half), on desktop the cdylib from host-desktop -- C# sees one library name either way (host-as-executor composition).
     out_dir = os.path.join(util.repo_root(), "src", "target", "wasm32-unknown-emscripten", "debug")
-    shutil.copy2(os.path.join(out_dir, "libbuckminster_core.a"), os.path.join(out_dir, "buckminster.a"))
+    shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
     return 0
 
 

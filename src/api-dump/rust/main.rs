@@ -50,6 +50,12 @@ const CRATES: &[(&str, Disposition)] = &[
         },
     ),
     (
+        "wasm-root",
+        Disposition::Skip {
+            reason: "wasm executor root, no library API of its own",
+        },
+    ),
+    (
         "webgpu-sys",
         Disposition::Skip {
             reason: "committed bindgen output, guarded by its checksum stamp; dumping ~1900 generated pub items would drown the reviewable files",
