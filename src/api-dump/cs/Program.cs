@@ -65,6 +65,7 @@ internal static class Program
         ("Buckminster.Core", typeof(Buckminster.Engine)),
         ("Buckminster.General", typeof(Buckminster.RngStream)),
         ("Buckminster.Rll", typeof(Buckminster.RenderContext)),
+        ("Buckminster.Windowing", typeof(Buckminster.Window)),
         ("Buckminster.Usergame.Demo", typeof(Buckminster.Usergame.Demo.UsergameDemo)),
         ("Buckminster.Host.Desktop", typeof(Buckminster.Host.Desktop.ModuleDemoSurface)),
         ("Buckminster.Tests.Support", typeof(Buckminster.Tests.EngineScope)),

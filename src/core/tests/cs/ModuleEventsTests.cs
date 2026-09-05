@@ -6,77 +6,35 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// A scripted IPlatformEventSource: buffers whole event-wire records and drains them with the same whole-records-only framing the Rust queue implements. An IModule too, so tests can boot-list it the way a real platform module is (ModuleEvents declares a by-type dependency on its source). Shared with ModuleWindowTests' end-to-end wiring test.
-internal sealed class EventSourceFake : IModule, IPlatformEventSource
-{
-    private readonly List<byte[]> records = new List<byte[]>();
-    internal int Pumps;
-
-    public Type[] Dependencies
-    {
-        get { return Type.EmptyTypes; }
-    }
-
-    public void Initialize()
-    {
-    }
-
-    public void Shutdown()
-    {
-    }
-
-    public void PumpEvents()
-    {
-    }
-
-    public void Tick(double dt)
-    {
-    }
-
-    public void Push<T>(in T e) where T : unmanaged, IEventPayload
-    {
-        int size = System.Runtime.CompilerServices.Unsafe.SizeOf<T>();
-        byte[] record = new byte[12 + size];
-        MemoryMarshal.Write(record.AsSpan(0, 8), T.BuckminsterTypeId);
-        MemoryMarshal.Write(record.AsSpan(8, 4), (uint)size);
-        MemoryMarshal.Write(record.AsSpan(12, size), in e);
-        records.Add(record);
-    }
-
-    // A raw record with a lying header, for the loud-mismatch paths.
-    public void PushRaw(ulong typeId, byte[] payload)
-    {
-        byte[] record = new byte[12 + payload.Length];
-        MemoryMarshal.Write(record.AsSpan(0, 8), typeId);
-        MemoryMarshal.Write(record.AsSpan(8, 4), (uint)payload.Length);
-        payload.CopyTo(record.AsSpan(12));
-        records.Add(record);
-    }
-
-    public void Pump()
-    {
-        Pumps += 1;
-    }
-
-    public (uint Written, uint Remaining) Poll(Span<byte> buffer)
-    {
-        int written = 0;
-        while (records.Count > 0 && records[0].Length <= buffer.Length - written)
-        {
-            records[0].CopyTo(buffer.Slice(written));
-            written += records[0].Length;
-            records.RemoveAt(0);
-        }
-        return ((uint)written, (uint)records.Count);
-    }
-}
-
 [TestFixture]
 public class ModuleEventsTests
 {
-    private static EventWindowResized Resized(ulong window)
+    // Test-local payloads rather than any real module's event types: the dispatcher is generic and routes by id, so these pin exactly that -- the ids are arbitrary distinct values (identity honesty is the macro's contract, not the dispatcher's).
+    private struct EventTestAlpha : IEventPayload
     {
-        return new EventWindowResized { Window = window, Width = 100, Height = 50 };
+        public static ulong BuckminsterTypeId
+        {
+            get { return 0xA1FA; }
+        }
+
+        public ulong Window;
+        public uint Width;
+        public uint Height;
+    }
+
+    private struct EventTestBeta : IEventPayload
+    {
+        public static ulong BuckminsterTypeId
+        {
+            get { return 0xBE7A; }
+        }
+
+        public uint Keycode;
+    }
+
+    private static EventTestAlpha Resized(ulong window)
+    {
+        return new EventTestAlpha { Window = window, Width = 100, Height = 50 };
     }
 
     [Test]
@@ -85,12 +43,12 @@ public class ModuleEventsTests
         EventSourceFake source = new EventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         List<string> journal = new List<string>();
-        events.Register<EventWindowResized>((in EventWindowResized e) => journal.Add($"resized:{e.Window}:{e.Width}x{e.Height}"));
-        events.Register<EventKey>((in EventKey e) => journal.Add($"key:{e.Keycode}"));
+        events.Register<EventTestAlpha>((in EventTestAlpha e) => journal.Add($"resized:{e.Window}:{e.Width}x{e.Height}"));
+        events.Register<EventTestBeta>((in EventTestBeta e) => journal.Add($"key:{e.Keycode}"));
 
-        source.Push(Resized(7));
-        source.Push(new EventKey { Window = 7, Keycode = 42, Flags = 1, Modifiers = 0 });
-        source.Push(Resized(9));
+        source.Push(EventTestAlpha.BuckminsterTypeId, Resized(7));
+        source.Push(EventTestBeta.BuckminsterTypeId, new EventTestBeta { Keycode = 42 });
+        source.Push(EventTestAlpha.BuckminsterTypeId, Resized(9));
         events.PumpEvents();
 
         Assert.That(source.Pumps, Is.EqualTo(1));
@@ -104,10 +62,10 @@ public class ModuleEventsTests
         EventSourceFake source = new EventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         List<uint> seen = new List<uint>();
-        events.Register<EventWindowResized>((in EventWindowResized e) => seen.Add(e.Width));
+        events.Register<EventTestAlpha>((in EventTestAlpha e) => seen.Add(e.Width));
         for (uint i = 0; i < 200; i++)
         {
-            source.Push(new EventWindowResized { Window = 1, Width = i, Height = 0 });
+            source.Push(EventTestAlpha.BuckminsterTypeId, new EventTestAlpha { Window = 1, Width = i, Height = 0 });
         }
         events.PumpEvents();
         Assert.That(seen.Count, Is.EqualTo(200));
@@ -121,8 +79,8 @@ public class ModuleEventsTests
     public void DuplicateRegistrationThrows()
     {
         ModuleEvents events = new ModuleEvents();
-        events.Register<EventWindowResized>((in EventWindowResized e) => { });
-        Assert.Throws<InvalidOperationException>(() => events.Register<EventWindowResized>((in EventWindowResized e) => { }));
+        events.Register<EventTestAlpha>((in EventTestAlpha e) => { });
+        Assert.Throws<InvalidOperationException>(() => events.Register<EventTestAlpha>((in EventTestAlpha e) => { }));
     }
 
     [Test]
@@ -130,7 +88,7 @@ public class ModuleEventsTests
     {
         EventSourceFake source = new EventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
-        source.Push(Resized(1));
+        source.Push(EventTestAlpha.BuckminsterTypeId, Resized(1));
         Assert.DoesNotThrow(events.PumpEvents);
     }
 
@@ -140,8 +98,8 @@ public class ModuleEventsTests
         // MemoryMarshal.Read alone would silently ignore excess bytes; a size disagreement is always our own bug.
         EventSourceFake source = new EventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
-        events.Register<EventWindowResized>((in EventWindowResized e) => { });
-        source.PushRaw(EventWindowResized.BuckminsterTypeId, new byte[3]);
+        events.Register<EventTestAlpha>((in EventTestAlpha e) => { });
+        source.PushRaw(EventTestAlpha.BuckminsterTypeId, new byte[3]);
         Assert.Throws<InvalidOperationException>(events.PumpEvents);
     }
 
@@ -153,11 +111,11 @@ public class ModuleEventsTests
         Assert.DoesNotThrow(events.PumpEvents);
         // Dispatch is the envelope-level entry (the future trace-replay seam) and works without any source.
         int received = 0;
-        events.Register<EventWindowResized>((in EventWindowResized e) => received += 1);
-        Span<byte> payload = stackalloc byte[System.Runtime.CompilerServices.Unsafe.SizeOf<EventWindowResized>()];
-        EventWindowResized e = Resized(3);
+        events.Register<EventTestAlpha>((in EventTestAlpha e) => received += 1);
+        Span<byte> payload = stackalloc byte[System.Runtime.CompilerServices.Unsafe.SizeOf<EventTestAlpha>()];
+        EventTestAlpha e = Resized(3);
         MemoryMarshal.Write(payload, in e);
-        events.Dispatch(EventWindowResized.BuckminsterTypeId, payload);
+        events.Dispatch(EventTestAlpha.BuckminsterTypeId, payload);
         Assert.That(received, Is.EqualTo(1));
     }
 
@@ -175,12 +133,12 @@ public class ModuleEventsTests
         EventSourceFake source = new EventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         int received = 0;
-        events.Register<EventWindowResized>((in EventWindowResized e) => received += 1);
+        events.Register<EventTestAlpha>((in EventTestAlpha e) => received += 1);
         IModule[] modules = { source, events };
         for (int cycle = 0; cycle < 2; cycle++)
         {
             using EngineScope scope = new EngineScope(modules: modules);
-            source.Push(Resized(1));
+            source.Push(EventTestAlpha.BuckminsterTypeId, Resized(1));
             Engine.PumpEvents();
             Engine.PumpEvents();
         }

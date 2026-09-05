@@ -109,33 +109,6 @@ impl EventQueue {
 
 impl Default for EventQueue;
 
-/// A window's client area was resized.
-#[crate::ffi::buckminster_struct(event)]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EventWindowResized {
-    pub window: u64,
-    pub width: u32,
-    pub height: u32,
-}
-
-/// The user asked the window to close. Advisory only: the consumer decides whether to destroy.
-#[crate::ffi::buckminster_struct(event)]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EventWindowCloseRequested {
-    pub window: u64,
-}
-
-/// Keyboard focus entered (focused = 1) or left (focused = 0) a window.
-#[crate::ffi::buckminster_struct(event)]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EventWindowFocusChanged {
-    pub window: u64,
-    pub focused: u32,
-}
-
 /// A physical key went down or up in the focused window.
 #[crate::ffi::buckminster_struct(event)]
 #[repr(C)]
@@ -548,7 +521,7 @@ macro_rules! buckminster_handle_markers { /* body elided */ }
 
 ## C# -- assembly `Buckminster.Core`
 
-InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckminster.Rll`, `Buckminster.Tests.Core`, `Buckminster.Tests.Rll`, `Buckminster.Tests.UsergameDemo`
+InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckminster.Rll`, `Buckminster.Tests.Core`, `Buckminster.Tests.Rll`, `Buckminster.Tests.Support`, `Buckminster.Tests.UsergameDemo`, `Buckminster.Tests.Windowing`, `Buckminster.Windowing`
 
 ### namespace `Buckminster`
 
@@ -857,53 +830,5 @@ public static class MainLoop
 {
     public static double FixedStep { get; set; }
     public static void Iterate();
-}
-
-public sealed class ModuleWindow : IModule
-{
-    public ModuleWindow();
-    public Type[] Dependencies { get; }
-    public Window CreateWindow(string title, uint width, uint height);
-    public void Initialize();
-    public void InjectEvent(Window window, in WindowEventData data);
-    public void PumpEvents();
-    public void Shutdown();
-    public void Tick(double dt);
-}
-
-public sealed class Window
-{
-    public uint Height { get; }
-    public uint Id { get; }
-    public bool IsDestroyed { get; }
-    public string Title { get; }
-    public uint Width { get; }
-    public event Action<Window>? CloseRequested;
-    public event Action<Window>? Destroyed;
-    public event Action<Window, bool>? FocusChanged;
-    public event Action<Window, KeyEventData>? Key;
-    public event Action<Window, uint, uint>? Resized;
-    public void Destroy();
-    public void SetTitle(string title);
-}
-
-public readonly struct WindowEventData
-{
-    public uint Data0 { get; }
-    public uint Data1 { get; }
-    public uint Data2 { get; }
-    public WindowEventKind Kind { get; }
-    public static WindowEventData CloseRequested();
-    public static WindowEventData FocusChanged(bool focused);
-    public static WindowEventData Key(KeyCode code, bool pressed, bool repeat, KeyModifiers modifiers);
-    public static WindowEventData Resized(uint width, uint height);
-}
-
-public enum WindowEventKind
-{
-    Resized = 1,
-    CloseRequested = 2,
-    FocusChanged = 3,
-    Key = 4,
 }
 ```

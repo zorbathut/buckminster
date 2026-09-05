@@ -20,13 +20,15 @@ use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 
 use buckminster_core::event::{
-    EventDrainError, EventKey, EventQueue, EventWindowCloseRequested, EventWindowFocusChanged,
-    EventWindowResized, KEY_FLAG_PRESSED, KEY_FLAG_REPEAT, MODIFIER_ALT, MODIFIER_CONTROL,
-    MODIFIER_META, MODIFIER_SHIFT,
+    EventDrainError, EventKey, EventQueue, KEY_FLAG_PRESSED, KEY_FLAG_REPEAT, MODIFIER_ALT,
+    MODIFIER_CONTROL, MODIFIER_META, MODIFIER_SHIFT,
 };
 use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
 use buckminster_core::keycode::KeyCode;
 use buckminster_core::rid::{Rid, RidAllocator};
+use buckminster_windowing::{
+    EventWindowCloseRequested, EventWindowFocusChanged, EventWindowResized,
+};
 
 use crate::handle;
 

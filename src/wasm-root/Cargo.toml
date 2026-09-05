@@ -10,3 +10,4 @@ crate-type = ["rlib"]
 
 [dependencies]
 buckminster-core = { path = "../core" }
+buckminster-windowing = { path = "../windowing" }

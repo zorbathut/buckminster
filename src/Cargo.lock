@@ -131,6 +131,7 @@ dependencies = [
  "buckminster-host-desktop",
  "buckminster-rll",
  "buckminster-webgpu-sys",
+ "buckminster-windowing",
  "serde",
  "serde_json",
 ]
@@ -152,6 +153,7 @@ dependencies = [
  "buckminster-core",
  "buckminster-rll",
  "buckminster-webgpu-sys",
+ "buckminster-windowing",
  "log",
  "softbuffer",
  "winit",
@@ -171,11 +173,19 @@ name = "buckminster-wasm-root"
 version = "0.1.0"
 dependencies = [
  "buckminster-core",
+ "buckminster-windowing",
 ]
 
 [[package]]
 name = "buckminster-webgpu-sys"
 version = "0.1.0"
+
+[[package]]
+name = "buckminster-windowing"
+version = "0.1.0"
+dependencies = [
+ "buckminster-core",
+]
 
 [[package]]
 name = "bumpalo"

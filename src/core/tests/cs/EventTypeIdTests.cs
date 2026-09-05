@@ -10,16 +10,6 @@ public class EventTypeIdTests
     [Test]
     public void GeneratedTypeIdsMatchTheNativeHash()
     {
-        Assert.That(Native.TestEventTypeId("buckminster-core::EventWindowResized"), Is.EqualTo(EventWindowResized.BuckminsterTypeId));
-        Assert.That(Native.TestEventTypeId("buckminster-core::EventWindowCloseRequested"), Is.EqualTo(EventWindowCloseRequested.BuckminsterTypeId));
-        Assert.That(Native.TestEventTypeId("buckminster-core::EventWindowFocusChanged"), Is.EqualTo(EventWindowFocusChanged.BuckminsterTypeId));
         Assert.That(Native.TestEventTypeId("buckminster-core::EventKey"), Is.EqualTo(EventKey.BuckminsterTypeId));
-    }
-
-    [Test]
-    public void TypeIdsAreDistinct()
-    {
-        ulong[] ids = { EventWindowResized.BuckminsterTypeId, EventWindowCloseRequested.BuckminsterTypeId, EventWindowFocusChanged.BuckminsterTypeId, EventKey.BuckminsterTypeId };
-        Assert.That(ids, Is.Unique);
     }
 }

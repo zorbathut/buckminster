@@ -111,14 +111,18 @@ public class ModuleWindowTests
         List<string> journal = new List<string>();
         window.Resized += (w, width, height) => journal.Add($"resized:{width}x{height}");
         window.Key += (w, key) => journal.Add($"key:{key.Code}:{(key.Pressed ? "down" : "up")}");
+        window.FocusChanged += (w, focused) => journal.Add($"focus:{focused}");
+        window.CloseRequested += w => journal.Add("close-requested");
 
-        source.Push(new Buckminster.Ffi.EventWindowResized { Window = window.NativeRid, Width = 800, Height = 600 });
-        source.Push(new Buckminster.Ffi.EventKey { Window = window.NativeRid, Keycode = (uint)KeyCode.Escape, Flags = 1, Modifiers = 0 });
+        source.Push(Buckminster.Windowing.Ffi.EventWindowResized.BuckminsterTypeId, new Buckminster.Windowing.Ffi.EventWindowResized { Window = window.NativeRid, Width = 800, Height = 600 });
+        source.Push(Buckminster.Ffi.EventKey.BuckminsterTypeId, new Buckminster.Ffi.EventKey { Window = window.NativeRid, Keycode = (uint)KeyCode.Escape, Flags = 1, Modifiers = 0 });
+        source.Push(Buckminster.Windowing.Ffi.EventWindowFocusChanged.BuckminsterTypeId, new Buckminster.Windowing.Ffi.EventWindowFocusChanged { Window = window.NativeRid, Focused = 1 });
+        source.Push(Buckminster.Windowing.Ffi.EventWindowCloseRequested.BuckminsterTypeId, new Buckminster.Windowing.Ffi.EventWindowCloseRequested { Window = window.NativeRid });
         // An event for a window nobody knows: dropped with a debug line, never a throw.
-        source.Push(new Buckminster.Ffi.EventWindowResized { Window = 0xDEAD, Width = 1, Height = 1 });
+        source.Push(Buckminster.Windowing.Ffi.EventWindowResized.BuckminsterTypeId, new Buckminster.Windowing.Ffi.EventWindowResized { Window = 0xDEAD, Width = 1, Height = 1 });
         events.PumpEvents();
 
-        Assert.That(journal, Is.EqualTo(new[] { "resized:800x600", "key:Escape:down" }));
+        Assert.That(journal, Is.EqualTo(new[] { "resized:800x600", "key:Escape:down", "focus:True", "close-requested" }));
         Assert.That(window.Width, Is.EqualTo(800u));
     }
 

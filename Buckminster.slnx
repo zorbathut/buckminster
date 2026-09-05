@@ -6,6 +6,8 @@
     <Project Path="src/general/tests/cs/Buckminster.Tests.General.csproj" />
     <Project Path="src/usergame-demo/tests/cs/Buckminster.Tests.UsergameDemo.csproj" />
     <Project Path="src/usergame-demo/cs/Buckminster.Usergame.Demo.csproj" />
+    <Project Path="src/windowing/cs/Buckminster.Windowing.csproj" />
+    <Project Path="src/windowing/tests/cs/Buckminster.Tests.Windowing.csproj" />
     <Project Path="src/rll/cs/Buckminster.Rll.csproj" />
     <Project Path="src/rll/tests/cs/Buckminster.Tests.Rll.csproj" />
     <Project Path="src/host-desktop/cs/Buckminster.Host.Desktop.csproj" />

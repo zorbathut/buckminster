@@ -31,6 +31,7 @@ _MODULES: dict[str, _ModuleInfo] = {
     "rll": _ModuleInfo(crate="buckminster-rll", assemblies=("Buckminster.Rll",)),
     "test-support": _ModuleInfo(crate=None, assemblies=("Buckminster.Tests.Support",)),
     "usergame-demo": _ModuleInfo(crate=None, assemblies=("Buckminster.Usergame.Demo",)),
+    "windowing": _ModuleInfo(crate="buckminster-windowing", assemblies=("Buckminster.Windowing",)),
 }
 
 # Every non-test csproj must appear either in a module row above or here -- enforced against the actual src/*/cs tree, so a brand-new assembly cannot slip into existence unreviewed and unrecorded.

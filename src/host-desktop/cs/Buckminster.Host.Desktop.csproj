@@ -8,6 +8,7 @@
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
         <!-- The generated window_render_surface_create wrapper names RidSurface from the RLL assembly; ffigen's _ASSEMBLY_REFS records this edge. -->
         <ProjectReference Include="../../rll/cs/Buckminster.Rll.csproj" />
+        <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
         <ProjectReference Include="../../usergame-demo/cs/Buckminster.Usergame.Demo.csproj" />
     </ItemGroup>
 

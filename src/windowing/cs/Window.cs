@@ -6,7 +6,7 @@ namespace Buckminster;
 public sealed class Window
 {
     private readonly ModuleWindow module;
-    // Untyped for the same reason IPlatformWindowing is: the typed handle lives in the host assembly that exports the windowing functions, and core cannot name it.
+    // Untyped for the same reason IPlatformWindowing is: the typed handle lives in the host assembly that exports the windowing functions, and this assembly cannot name it.
     internal ulong NativeRid { get; }
 
     public uint Id { get; }

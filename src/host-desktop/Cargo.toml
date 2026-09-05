@@ -17,6 +17,7 @@ ffi-dump = ["buckminster-core/ffi-dump"]
 
 [dependencies]
 buckminster-core = { path = "../core" }
+buckminster-windowing = { path = "../windowing" }
 # The RLL rides in the desktop executor: its render exports must exist in the cdylib C# loads (lib.rs carries the keep-linked reference).
 buckminster-rll = { path = "../rll" }
 # Direct on purpose despite also arriving through rll: cargo hands a links-key's DEP_ metadata to direct dependents only, and build.rs needs DEP_WGPU_NATIVE_LIBDIR.

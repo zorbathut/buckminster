@@ -20,6 +20,7 @@
         <ProjectReference Include="$(MSBuildThisFileDirectory)general/cs/Buckminster.General.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)usergame-demo/cs/Buckminster.Usergame.Demo.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support/cs/Buckminster.Tests.Support.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)windowing/cs/Buckminster.Windowing.csproj" />
         <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
     </ItemGroup>
     <ItemGroup>

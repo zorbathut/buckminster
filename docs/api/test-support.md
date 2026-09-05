@@ -15,6 +15,19 @@ public sealed class EngineScope : IDisposable
     public void Dispose();
 }
 
+public sealed class EventSourceFake : IModule
+{
+    public EventSourceFake();
+    public Type[] Dependencies { get; }
+    public int Pumps { get; }
+    public void Initialize();
+    public void PumpEvents();
+    public void Push<T>(ulong typeId, in T e);
+    public void PushRaw(ulong typeId, byte[] payload);
+    public void Shutdown();
+    public void Tick(double dt);
+}
+
 public static class RunnerWasm
 {
     [RequiresUnreferencedCode("NUnit discovery reflects over the whole test assembly; the caller must root it against trimming (TrimmerRootAssembly)")]

@@ -56,6 +56,12 @@ const CRATES: &[(&str, Disposition)] = &[
         },
     ),
     (
+        "windowing",
+        Disposition::Dump {
+            package: "buckminster-windowing",
+        },
+    ),
+    (
         "webgpu-sys",
         Disposition::Skip {
             reason: "committed bindgen output, guarded by its checksum stamp; dumping ~1900 generated pub items would drown the reviewable files",

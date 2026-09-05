@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Buckminster.Ffi;
+using Buckminster.Windowing.Ffi;
 
 namespace Buckminster;
 
@@ -12,7 +13,7 @@ public sealed class ModuleWindow : IModule
     private readonly Dictionary<ulong, Window> byNativeRid = new Dictionary<ulong, Window>();
     private uint nextWindowId = 1;
 
-    // Two constructors rather than one defaulted parameter because the seam types are internal: the public surface (games and tests build virtual-window compositions) must not name them, while hosts -- IVT'd by core -- wire their platform module through the internal one.
+    // Two constructors rather than one defaulted parameter because the seam types are internal: the public surface (games and tests build virtual-window compositions) must not name them, while hosts -- IVT'd by this assembly -- wire their platform module through the internal one.
     public ModuleWindow()
     {
     }

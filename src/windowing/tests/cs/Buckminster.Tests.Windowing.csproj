@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Runner/package/reference plumbing comes from the test-project autodetect in src/Directory.Build.props. -->
+
+    <ItemGroup>
+        <ProjectReference Include="../../../test-support/cs/Buckminster.Tests.Support.csproj" />
+    </ItemGroup>
+
+    <!-- Generated/ holds gitignored codegen output (the per-struct layout tests); fail loud and instructive when the tool hasn't run. -->
+    <Target Name="BuckminsterCheckGeneratedTestsBuckminsterWindowing" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+        <Error Condition="!Exists('Generated/LayoutTestsBuckminsterWindowing.g.cs')" Text="Generated test sources not found under Generated; run './tool.bat build' (the codegen step emits them) before building the .NET solution." />
+    </Target>
+
+</Project>

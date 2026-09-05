@@ -12,35 +12,7 @@ public enum WindowEventKind
     Key = 4,
 }
 
-// Mirrors the Rust MODIFIER_* bits (declared beside EventKey).
-[Flags]
-public enum KeyModifiers : uint
-{
-    None = 0,
-    Shift = 1,
-    Control = 2,
-    Alt = 4,
-    Meta = 8,
-}
-
-public readonly struct KeyEventData
-{
-    public KeyCode Code { get; }
-    public bool Pressed { get; }
-    // True for OS auto-repeat while the key is held -- a flag on the same event, not a separate kind.
-    public bool Repeat { get; }
-    public KeyModifiers Modifiers { get; }
-
-    public KeyEventData(KeyCode code, bool pressed, bool repeat, KeyModifiers modifiers)
-    {
-        Code = code;
-        Pressed = pressed;
-        Repeat = repeat;
-        Modifiers = modifiers;
-    }
-}
-
-// One event as injectable data: a kind plus three raw words whose meaning is per-kind. Construct through the per-kind factories; Window decodes when dispatching.
+// One event as injectable data: a kind plus three raw words whose meaning is per-kind. Construct through the per-kind factories; Window decodes when dispatching. The opaque-words shape is kept deliberately for public-API stability -- collapsing InjectEvent/Dispatch onto the typed wire structs is a worthwhile follow-up the day an API break is on the table anyway.
 public readonly struct WindowEventData
 {
     public WindowEventKind Kind { get; }
