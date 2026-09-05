@@ -375,18 +375,14 @@ fn result_payload(ty: &Type) -> Option<&Type> {
     Some(payload)
 }
 
-/// The parsed `(public, internal, ret_names(...))` attribute arguments; ret_names is only legal on #[buckminster_export], internal only on #[buckminster_trait] (whose default is public).
+/// The parsed attribute arguments; each macro passes parse_args the set it accepts (`ret_names` is only legal on #[buckminster_export], `internal` only on #[buckminster_trait], whose default is public).
 pub struct MacroArgs {
     pub public: bool,
     pub internal: bool,
     pub ret_names: Option<Vec<Ident>>,
 }
 
-pub fn parse_args(
-    attr: TokenStream,
-    allow_ret_names: bool,
-    allow_internal: bool,
-) -> syn::Result<MacroArgs> {
+pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs> {
     let mut args = MacroArgs {
         public: false,
         internal: false,
@@ -399,27 +395,31 @@ pub fn parse_args(
         syn::parse::Parser::parse2(Punctuated::parse_terminated, attr)?;
     for meta in metas {
         match &meta {
-            Meta::Path(path) if !allow_internal && path.is_ident("public") => {
+            Meta::Path(path) if allowed.contains(&"public") && path.is_ident("public") => {
                 args.public = true;
             }
-            Meta::Path(path) if allow_internal && path.is_ident("internal") => {
+            Meta::Path(path) if allowed.contains(&"internal") && path.is_ident("internal") => {
                 args.internal = true;
             }
-            Meta::List(list) if allow_ret_names && list.path.is_ident("ret_names") => {
+            Meta::List(list)
+                if allowed.contains(&"ret_names") && list.path.is_ident("ret_names") =>
+            {
                 let names: Punctuated<Ident, Token![,]> =
                     list.parse_args_with(Punctuated::parse_terminated)?;
                 args.ret_names = Some(names.into_iter().collect());
             }
             _ => {
+                let expected = allowed
+                    .iter()
+                    .map(|name| match *name {
+                        "ret_names" => "`ret_names(...)`".to_string(),
+                        other => format!("`{other}`"),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" or ");
                 return Err(syn::Error::new_spanned(
                     meta,
-                    if allow_ret_names {
-                        "unsupported argument: expected `public` or `ret_names(...)`"
-                    } else if allow_internal {
-                        "unsupported argument: expected `internal`"
-                    } else {
-                        "unsupported argument: expected `public`"
-                    },
+                    format!("unsupported argument: expected {expected}"),
                 ));
             }
         }

@@ -27,7 +27,7 @@ struct Method {
 
 pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     // Trait interfaces default PUBLIC (they exist to be implemented by game code -- they ARE API); `internal` is the explicit, written-down exception for test/infra demonstrators that must not appear in game-facing surface.
-    let args = shared::parse_args(attr, false, true)?;
+    let args = shared::parse_args(attr, &["internal"])?;
     let item: ItemTrait = syn::parse2(item)?;
     if !item.generics.params.is_empty() {
         return Err(syn::Error::new_spanned(
