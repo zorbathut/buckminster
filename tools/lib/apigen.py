@@ -27,6 +27,7 @@ _MODULES: dict[str, _ModuleInfo] = {
     "core": _ModuleInfo(crate="buckminster-core", assemblies=("Buckminster.Core",)),
     "ffi-macros": _ModuleInfo(crate="buckminster-ffi-macros", assemblies=()),
     "general": _ModuleInfo(crate=None, assemblies=("Buckminster.General",)),
+    "input": _ModuleInfo(crate="buckminster-input", assemblies=("Buckminster.Input",)),
     "host-desktop": _ModuleInfo(crate="buckminster-host-desktop", assemblies=("Buckminster.Host.Desktop",)),
     "rll": _ModuleInfo(crate="buckminster-rll", assemblies=("Buckminster.Rll",)),
     "test-support": _ModuleInfo(crate=None, assemblies=("Buckminster.Tests.Support",)),

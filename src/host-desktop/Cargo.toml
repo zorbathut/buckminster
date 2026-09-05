@@ -17,6 +17,7 @@ ffi-dump = ["buckminster-core/ffi-dump"]
 
 [dependencies]
 buckminster-core = { path = "../core" }
+buckminster-input = { path = "../input" }
 buckminster-windowing = { path = "../windowing" }
 # The RLL rides in the desktop executor: its render exports must exist in the cdylib C# loads (lib.rs carries the keep-linked reference).
 buckminster-rll = { path = "../rll" }

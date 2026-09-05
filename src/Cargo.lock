@@ -129,6 +129,7 @@ version = "0.1.0"
 dependencies = [
  "buckminster-core",
  "buckminster-host-desktop",
+ "buckminster-input",
  "buckminster-rll",
  "buckminster-webgpu-sys",
  "buckminster-windowing",
@@ -151,12 +152,20 @@ name = "buckminster-host-desktop"
 version = "0.1.0"
 dependencies = [
  "buckminster-core",
+ "buckminster-input",
  "buckminster-rll",
  "buckminster-webgpu-sys",
  "buckminster-windowing",
  "log",
  "softbuffer",
  "winit",
+]
+
+[[package]]
+name = "buckminster-input"
+version = "0.1.0"
+dependencies = [
+ "buckminster-core",
 ]
 
 [[package]]
@@ -173,6 +182,7 @@ name = "buckminster-wasm-root"
 version = "0.1.0"
 dependencies = [
  "buckminster-core",
+ "buckminster-input",
  "buckminster-windowing",
 ]
 

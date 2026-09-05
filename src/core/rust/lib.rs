@@ -8,7 +8,6 @@ pub mod event;
 pub mod ffi;
 mod globals;
 pub mod handle;
-pub mod keycode;
 pub mod logging;
 pub mod rid;
 

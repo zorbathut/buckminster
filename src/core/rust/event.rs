@@ -132,30 +132,6 @@ impl Default for EventQueue {
     }
 }
 
-// EventKey is core-resident as a deliberate interim: the input module that will own it is the next step of this restructure, and the type id changes with the crate move -- free only while no recorded traces or external producers exist, which is now. (The window-family events already live in buckminster-windowing.)
-
-/// A physical key went down or up in the focused window.
-#[crate::ffi::buckminster_struct(event)]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EventKey {
-    pub window: u64,
-    /// A `keycode::KeyCode` discriminant. Deliberately not the enum type itself: mirrored-enum fields are outside the emitter's field vocabulary, and crossing as the raw repr means an out-of-range value is the consumer's explicit decode decision rather than a transmuted invalid enum.
-    pub keycode: u32,
-    /// KEY_FLAG_* bits.
-    pub flags: u32,
-    /// MODIFIER_* bits.
-    pub modifiers: u32,
-}
-
-pub const KEY_FLAG_PRESSED: u32 = 1;
-pub const KEY_FLAG_REPEAT: u32 = 2;
-
-pub const MODIFIER_SHIFT: u32 = 1;
-pub const MODIFIER_CONTROL: u32 = 2;
-pub const MODIFIER_ALT: u32 = 4;
-pub const MODIFIER_META: u32 = 8;
-
 /// Permanent test export, buckminster_test_* family: the event-type-id hash of one identity string (`"<package>::<TypeName>"`), so C# tests can verify every generated TypeId constant against the live native library -- a stale library or a hash-algorithm drift fails here instead of silently mis-routing events.
 #[crate::ffi::buckminster_export]
 pub fn test_event_type_id(identity: &str) -> u64 {

@@ -115,7 +115,7 @@ public class ModuleWindowTests
         window.CloseRequested += w => journal.Add("close-requested");
 
         source.Push(Buckminster.Windowing.Ffi.EventWindowResized.BuckminsterTypeId, new Buckminster.Windowing.Ffi.EventWindowResized { Window = window.NativeRid, Width = 800, Height = 600 });
-        source.Push(Buckminster.Ffi.EventKey.BuckminsterTypeId, new Buckminster.Ffi.EventKey { Window = window.NativeRid, Keycode = (uint)KeyCode.Escape, Flags = 1, Modifiers = 0 });
+        source.Push(Buckminster.Input.Ffi.EventKey.BuckminsterTypeId, new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = (uint)KeyCode.Escape, Flags = 1, Modifiers = 0 });
         source.Push(Buckminster.Windowing.Ffi.EventWindowFocusChanged.BuckminsterTypeId, new Buckminster.Windowing.Ffi.EventWindowFocusChanged { Window = window.NativeRid, Focused = 1 });
         source.Push(Buckminster.Windowing.Ffi.EventWindowCloseRequested.BuckminsterTypeId, new Buckminster.Windowing.Ffi.EventWindowCloseRequested { Window = window.NativeRid });
         // An event for a window nobody knows: dropped with a debug line, never a throw.

@@ -64,6 +64,7 @@ internal static class Program
     {
         ("Buckminster.Core", typeof(Buckminster.Engine)),
         ("Buckminster.General", typeof(Buckminster.RngStream)),
+        ("Buckminster.Input", typeof(Buckminster.KeyEventData)),
         ("Buckminster.Rll", typeof(Buckminster.RenderContext)),
         ("Buckminster.Windowing", typeof(Buckminster.Window)),
         ("Buckminster.Usergame.Demo", typeof(Buckminster.Usergame.Demo.UsergameDemo)),

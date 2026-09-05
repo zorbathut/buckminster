@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <ItemGroup>
+        <!-- Tests reach the internal Native.* plumbing; the windowing assembly's ModuleWindow registers for the internal EventKey mirror (and its test fakes construct it); the wasm hosts glob-compile the test sources under their own identities. -->
+        <InternalsVisibleTo Include="Buckminster.Tests.Input" />
+        <InternalsVisibleTo Include="Buckminster.Windowing" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Windowing" />
+        <InternalsVisibleTo Include="Buckminster.Host.Web" />
+        <InternalsVisibleTo Include="Buckminster.Host.WasmNode" />
+        <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+    </ItemGroup>
+
+</Project>

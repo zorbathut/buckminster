@@ -12,6 +12,7 @@
         <!-- The dumped assemblies. host-web and host-wasmnode are absent by necessity, not oversight: their wasm SDK build wiring cannot be ProjectReferenced from a plain console app, so their (host-entry-only) public surface goes unreviewed; recorded in tools/lib/apigen.py's module table. -->
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
         <ProjectReference Include="../../general/cs/Buckminster.General.csproj" />
+        <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />
         <ProjectReference Include="../../rll/cs/Buckminster.Rll.csproj" />
         <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
         <ProjectReference Include="../../usergame-demo/cs/Buckminster.Usergame.Demo.csproj" />

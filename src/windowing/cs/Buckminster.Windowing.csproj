@@ -7,6 +7,7 @@
         <InternalsVisibleTo Include="Buckminster.Host.Web" />
         <InternalsVisibleTo Include="Buckminster.Host.WasmNode" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />
     </ItemGroup>
 
 </Project>

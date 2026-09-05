@@ -1,14 +1,14 @@
-//! Buckminster's raw-key vocabulary: physical (layout-independent) key codes mirroring the W3C UI Events `code` set. One macro LIST is the single source of truth: `keycode_list!` (exported) feeds both this module's enum/name/from_raw and the host-desktop crate's winit translation (winit's `KeyCode` also mirrors W3C, so that mapping is name-identical; core itself has no winit dependency -- the winit column here is just identifiers to core). The C# mirror is verified exhaustively against `buckminster_test_keycode_name` rather than trusted.
+//! Buckminster's raw-key vocabulary: physical (layout-independent) key codes mirroring the W3C UI Events `code` set. One macro LIST is the single source of truth: `keycode_list!` (exported) feeds both this module's enum/name/from_raw and the host-desktop crate's winit translation (winit's `KeyCode` also mirrors W3C, so that mapping is name-identical; this crate has no winit dependency -- the winit column here is just identifiers). The C# mirror is verified exhaustively against `buckminster_test_keycode_name` rather than trusted.
 //!
 //! Discriminants are sequential and arbitrary but STABLE: they cross the FFI inside EventKey records and will someday live in recorded input traces, so reordering or renumbering is a breaking change, and new codes append.
 
-use crate::ffi::{FfiCode, FfiError, buckminster_export};
+use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
 
 // One entry per key: (VariantName, discriminant, WinitVariantName). This consumer generates the enum, name(), from_raw(), and COUNT; the host-desktop crate's winit_mapping consumer generates the translation from the SAME list via keycode_list! below -- a single list nothing can drift from. The winit column is explicit because the names are ALMOST all identical by shared W3C ancestry: winit alone calls the OS key Super (SuperLeft/SuperRight) where W3C and we say Meta.
 macro_rules! keycodes {
     ($(($name:ident, $value:literal, $winit:ident)),* $(,)?) => {
         /// Physical key code (W3C UI Events `code` semantics): identifies the key's position, not its layout-dependent meaning. `Unidentified = 0` is the loud fallback for anything the platform layer can't name.
-        #[crate::ffi::buckminster_enum(public)]
+        #[buckminster_core::ffi::buckminster_enum(public)]
         #[repr(u32)]
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         pub enum KeyCode {

@@ -19,8 +19,6 @@ pub mod ffi;
 
 pub mod handle;
 
-pub mod keycode;
-
 pub mod logging;
 
 pub mod rid;
@@ -100,7 +98,7 @@ pub struct EventQueue {
 impl EventQueue {
     pub fn new() -> EventQueue;
     pub fn push<T: EventPayload>(&mut self, event: &T);
-    /// Copies as many WHOLE records as fit into `out`, front of the queue first, and returns (bytes written, records remaining). A record that does not fit the remaining space stays queued for the next call -- unless it cannot fit even an empty `out`, the oversize error case above.
+    /// Copies as many WHOLE records as fit into `out`, front of the queue first, and returns (bytes written, records remaining). A record that does not fit the remaining space stays queued for the next call -- unless it could never fit `out` at all, the oversize error case above. An empty `out` is a sizing probe, not an oversize condition: it drains nothing and drops nothing.
     pub fn drain_into(
         &mut self,
         out: &mut [u8],
@@ -108,32 +106,6 @@ impl EventQueue {
 }
 
 impl Default for EventQueue;
-
-/// A physical key went down or up in the focused window.
-#[crate::ffi::buckminster_struct(event)]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EventKey {
-    pub window: u64,
-    /// A `keycode::KeyCode` discriminant. Deliberately not the enum type itself: mirrored-enum fields are outside the emitter's field vocabulary, and crossing as the raw repr means an out-of-range value is the consumer's explicit decode decision rather than a transmuted invalid enum.
-    pub keycode: u32,
-    /// KEY_FLAG_* bits.
-    pub flags: u32,
-    /// MODIFIER_* bits.
-    pub modifiers: u32,
-}
-
-pub const KEY_FLAG_PRESSED: u32 = 1;
-
-pub const KEY_FLAG_REPEAT: u32 = 2;
-
-pub const MODIFIER_SHIFT: u32 = 1;
-
-pub const MODIFIER_CONTROL: u32 = 2;
-
-pub const MODIFIER_ALT: u32 = 4;
-
-pub const MODIFIER_META: u32 = 8;
 
 /// Permanent test export, buckminster_test_* family: the event-type-id hash of one identity string (`"<package>::<TypeName>"`), so C# tests can verify every generated TypeId constant against the live native library -- a stale library or a hash-algorithm drift fails here instead of silently mis-routing events.
 #[crate::ffi::buckminster_export]
@@ -406,17 +378,6 @@ pub trait BuckminsterHandle {
 crate::buckminster_handle_markers! { /* generated items elided */ }
 ```
 
-### `crate::keycode`
-
-> Buckminster's raw-key vocabulary: physical (layout-independent) key codes mirroring the W3C UI Events `code` set. One macro LIST is the single source of truth: `keycode_list!` (exported) feeds both this module's enum/name/from_raw and the host-desktop crate's winit translation (winit's `KeyCode` also mirrors W3C, so that mapping is name-identical; core itself has no winit dependency -- the winit column here is just identifiers to core). The C# mirror is verified exhaustively against `buckminster_test_keycode_name` rather than trusted.
-
-```rust
-#[macro_export]
-macro_rules! keycode_list { /* body elided */ }
-
-crate::keycode_list! { /* generated items elided */ }
-```
-
 ### `crate::logging`
 
 > The unified log pipeline, both languages through one path: Rust code logs via the `log` crate, C# logs via the `Log` facade over [`buckminster_log`] -- one buffer, one ordering, one filter, one echo channel, one delivery path. Two delivery channels: the immediate channel (stderr today; the seam for future network error reporting or editor-over-socket) fires at emit time, crash-proof and zero-latency; the registered log sink (C#) is delivered by the exit-drain at the tail of every `buckminster_*` call (ffi::guard), where every lock and borrow is provably released but the causal C# call is still on the stack. Buffering rather than a synchronous callback per statement is what keeps callback rule 4 honest: a `log::info!` deep inside borrowed engine state must not re-enter C#.
@@ -521,7 +482,7 @@ macro_rules! buckminster_handle_markers { /* body elided */ }
 
 ## C# -- assembly `Buckminster.Core`
 
-InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckminster.Rll`, `Buckminster.Tests.Core`, `Buckminster.Tests.Rll`, `Buckminster.Tests.Support`, `Buckminster.Tests.UsergameDemo`, `Buckminster.Tests.Windowing`, `Buckminster.Windowing`
+InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckminster.Input`, `Buckminster.Rll`, `Buckminster.Tests.Core`, `Buckminster.Tests.Input`, `Buckminster.Tests.Rll`, `Buckminster.Tests.Support`, `Buckminster.Tests.UsergameDemo`, `Buckminster.Tests.Windowing`, `Buckminster.Windowing`
 
 ### namespace `Buckminster`
 
@@ -578,224 +539,6 @@ public interface IModule
 public interface IModuleRender
 {
     void Render();
-}
-
-/// Physical key code (W3C UI Events `code` semantics): identifies the key's position, not its layout-dependent meaning. `Unidentified = 0` is the loud fallback for anything the platform layer can't name.
-public enum KeyCode : uint
-{
-    Unidentified = 0,
-    Backquote = 1,
-    Backslash = 2,
-    BracketLeft = 3,
-    BracketRight = 4,
-    Comma = 5,
-    Digit0 = 6,
-    Digit1 = 7,
-    Digit2 = 8,
-    Digit3 = 9,
-    Digit4 = 10,
-    Digit5 = 11,
-    Digit6 = 12,
-    Digit7 = 13,
-    Digit8 = 14,
-    Digit9 = 15,
-    Equal = 16,
-    IntlBackslash = 17,
-    IntlRo = 18,
-    IntlYen = 19,
-    KeyA = 20,
-    KeyB = 21,
-    KeyC = 22,
-    KeyD = 23,
-    KeyE = 24,
-    KeyF = 25,
-    KeyG = 26,
-    KeyH = 27,
-    KeyI = 28,
-    KeyJ = 29,
-    KeyK = 30,
-    KeyL = 31,
-    KeyM = 32,
-    KeyN = 33,
-    KeyO = 34,
-    KeyP = 35,
-    KeyQ = 36,
-    KeyR = 37,
-    KeyS = 38,
-    KeyT = 39,
-    KeyU = 40,
-    KeyV = 41,
-    KeyW = 42,
-    KeyX = 43,
-    KeyY = 44,
-    KeyZ = 45,
-    Minus = 46,
-    Period = 47,
-    Quote = 48,
-    Semicolon = 49,
-    Slash = 50,
-    AltLeft = 51,
-    AltRight = 52,
-    Backspace = 53,
-    CapsLock = 54,
-    ContextMenu = 55,
-    ControlLeft = 56,
-    ControlRight = 57,
-    Enter = 58,
-    MetaLeft = 59,
-    MetaRight = 60,
-    ShiftLeft = 61,
-    ShiftRight = 62,
-    Space = 63,
-    Tab = 64,
-    Convert = 65,
-    KanaMode = 66,
-    Lang1 = 67,
-    Lang2 = 68,
-    Lang3 = 69,
-    Lang4 = 70,
-    Lang5 = 71,
-    NonConvert = 72,
-    Delete = 73,
-    End = 74,
-    Help = 75,
-    Home = 76,
-    Insert = 77,
-    PageDown = 78,
-    PageUp = 79,
-    ArrowDown = 80,
-    ArrowLeft = 81,
-    ArrowRight = 82,
-    ArrowUp = 83,
-    NumLock = 84,
-    Numpad0 = 85,
-    Numpad1 = 86,
-    Numpad2 = 87,
-    Numpad3 = 88,
-    Numpad4 = 89,
-    Numpad5 = 90,
-    Numpad6 = 91,
-    Numpad7 = 92,
-    Numpad8 = 93,
-    Numpad9 = 94,
-    NumpadAdd = 95,
-    NumpadBackspace = 96,
-    NumpadClear = 97,
-    NumpadClearEntry = 98,
-    NumpadComma = 99,
-    NumpadDecimal = 100,
-    NumpadDivide = 101,
-    NumpadEnter = 102,
-    NumpadEqual = 103,
-    NumpadHash = 104,
-    NumpadMemoryAdd = 105,
-    NumpadMemoryClear = 106,
-    NumpadMemoryRecall = 107,
-    NumpadMemoryStore = 108,
-    NumpadMemorySubtract = 109,
-    NumpadMultiply = 110,
-    NumpadParenLeft = 111,
-    NumpadParenRight = 112,
-    NumpadStar = 113,
-    NumpadSubtract = 114,
-    Escape = 115,
-    Fn = 116,
-    FnLock = 117,
-    PrintScreen = 118,
-    ScrollLock = 119,
-    Pause = 120,
-    BrowserBack = 121,
-    BrowserFavorites = 122,
-    BrowserForward = 123,
-    BrowserHome = 124,
-    BrowserRefresh = 125,
-    BrowserSearch = 126,
-    BrowserStop = 127,
-    Eject = 128,
-    LaunchApp1 = 129,
-    LaunchApp2 = 130,
-    LaunchMail = 131,
-    MediaPlayPause = 132,
-    MediaSelect = 133,
-    MediaStop = 134,
-    MediaTrackNext = 135,
-    MediaTrackPrevious = 136,
-    Power = 137,
-    Sleep = 138,
-    AudioVolumeDown = 139,
-    AudioVolumeMute = 140,
-    AudioVolumeUp = 141,
-    WakeUp = 142,
-    Meta = 143,
-    Hyper = 144,
-    Turbo = 145,
-    Abort = 146,
-    Resume = 147,
-    Suspend = 148,
-    Again = 149,
-    Copy = 150,
-    Cut = 151,
-    Find = 152,
-    Open = 153,
-    Paste = 154,
-    Props = 155,
-    Select = 156,
-    Undo = 157,
-    Hiragana = 158,
-    Katakana = 159,
-    F1 = 160,
-    F2 = 161,
-    F3 = 162,
-    F4 = 163,
-    F5 = 164,
-    F6 = 165,
-    F7 = 166,
-    F8 = 167,
-    F9 = 168,
-    F10 = 169,
-    F11 = 170,
-    F12 = 171,
-    F13 = 172,
-    F14 = 173,
-    F15 = 174,
-    F16 = 175,
-    F17 = 176,
-    F18 = 177,
-    F19 = 178,
-    F20 = 179,
-    F21 = 180,
-    F22 = 181,
-    F23 = 182,
-    F24 = 183,
-    F25 = 184,
-    F26 = 185,
-    F27 = 186,
-    F28 = 187,
-    F29 = 188,
-    F30 = 189,
-    F31 = 190,
-    F32 = 191,
-    F33 = 192,
-    F34 = 193,
-    F35 = 194,
-}
-
-public readonly struct KeyEventData
-{
-    public KeyEventData(KeyCode code, bool pressed, bool repeat, KeyModifiers modifiers);
-    public KeyCode Code { get; }
-    public KeyModifiers Modifiers { get; }
-    public bool Pressed { get; }
-    public bool Repeat { get; }
-}
-
-public enum KeyModifiers : uint
-{
-    None = 0,
-    Shift = 1,
-    Control = 2,
-    Alt = 4,
-    Meta = 8,
 }
 
 public enum LifecycleEvent

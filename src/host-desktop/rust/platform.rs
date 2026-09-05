@@ -19,20 +19,21 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 
-use buckminster_core::event::{
-    EventDrainError, EventKey, EventQueue, KEY_FLAG_PRESSED, KEY_FLAG_REPEAT, MODIFIER_ALT,
-    MODIFIER_CONTROL, MODIFIER_META, MODIFIER_SHIFT,
-};
+use buckminster_core::event::{EventDrainError, EventQueue};
 use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
-use buckminster_core::keycode::KeyCode;
 use buckminster_core::rid::{Rid, RidAllocator};
+use buckminster_input::keycode::KeyCode;
+use buckminster_input::{
+    EventKey, KEY_FLAG_PRESSED, KEY_FLAG_REPEAT, MODIFIER_ALT, MODIFIER_CONTROL, MODIFIER_META,
+    MODIFIER_SHIFT,
+};
 use buckminster_windowing::{
     EventWindowCloseRequested, EventWindowFocusChanged, EventWindowResized,
 };
 
 use crate::handle;
 
-// Consumes core's exported single-source keycode list to build the winit translation -- the same list core's enum is built from, so the two can never fork. winit's KeyCode is #[non_exhaustive], so the wildcard arm is mandatory: variants winit adds later degrade to Unidentified rather than failing the build -- accepted, since Unidentified is loud in name and the exhaustive C#<->Rust check still holds.
+// Consumes the input module's exported single-source keycode list to build the winit translation -- the same list its KeyCode enum is built from, so the two can never fork. winit's KeyCode is #[non_exhaustive], so the wildcard arm is mandatory: variants winit adds later degrade to Unidentified rather than failing the build -- accepted, since Unidentified is loud in name and the exhaustive C#<->Rust check still holds.
 macro_rules! winit_mapping {
     ($(($name:ident, $value:literal, $winit:ident)),* $(,)?) => {
         fn keycode_from_winit(code: winit::keyboard::KeyCode) -> KeyCode {
@@ -44,7 +45,7 @@ macro_rules! winit_mapping {
     };
 }
 
-buckminster_core::keycode_list!(winit_mapping);
+buckminster_input::keycode_list!(winit_mapping);
 
 // Thread affinity: winit's EventLoop is !Send, so all platform state lives in a thread_local and an atomic owner token makes any wrong-thread call a loud error instead of an invisible second event loop. Thread tokens are process-unique counters (ThreadId::as_u64 is unstable).
 static NEXT_THREAD_TOKEN: AtomicU64 = AtomicU64::new(1);
@@ -543,7 +544,7 @@ mod tests {
 
     #[test]
     fn winit_mapping_is_name_faithful() {
-        // Every winit code we map must land on the identically-named Buckminster code -- spot anchors plus the structural guarantee from core's shared keycode_list.
+        // Every winit code we map must land on the identically-named Buckminster code -- spot anchors plus the structural guarantee from the shared keycode_list.
         assert_eq!(
             keycode_from_winit(winit::keyboard::KeyCode::Escape),
             KeyCode::Escape

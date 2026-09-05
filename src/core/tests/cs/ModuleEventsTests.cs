@@ -92,6 +92,50 @@ public class ModuleEventsTests
         Assert.DoesNotThrow(events.PumpEvents);
     }
 
+    // A source whose framing lies: the declared size overruns the polled bytes.
+    private sealed class SourceCorrupt : IPlatformEventSource
+    {
+        private bool served;
+
+        public void Pump()
+        {
+        }
+
+        public (uint Written, uint Remaining) Poll(Span<byte> buffer)
+        {
+            if (served)
+            {
+                return (0, 0);
+            }
+            served = true;
+            MemoryMarshal.Write(buffer.Slice(0, 8), 0xF00DUL);
+            MemoryMarshal.Write(buffer.Slice(8, 4), 100u);
+            return (16, 0);
+        }
+    }
+
+    [Test]
+    public void CorruptFramingIsLoud()
+    {
+        ModuleEvents events = new ModuleEvents(new SourceCorrupt());
+        Assert.Throws<InvalidOperationException>(events.PumpEvents);
+    }
+
+    [Test]
+    public void AnOversizeSourceRecordThrowsAndTheQueueKeepsDraining()
+    {
+        // The fake mirrors the real queue's report-and-drop contract, which is what keeps the drain loop's written==0-means-transient invariant true; the record behind the dropped one still arrives.
+        EventSourceFake source = new EventSourceFake();
+        ModuleEvents events = new ModuleEvents(source);
+        int received = 0;
+        events.Register<EventTestAlpha>((in EventTestAlpha e) => received += 1);
+        source.PushRaw(0xB16, new byte[2048]);
+        source.Push(EventTestAlpha.BuckminsterTypeId, Resized(1));
+        Assert.Throws<InvalidOperationException>(events.PumpEvents);
+        events.PumpEvents();
+        Assert.That(received, Is.EqualTo(1));
+    }
+
     [Test]
     public void PayloadSizeMismatchIsLoud()
     {
