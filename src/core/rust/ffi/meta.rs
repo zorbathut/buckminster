@@ -131,7 +131,20 @@ pub struct MetaStruct {
     pub name: &'static str,
     pub docs: &'static [&'static str],
     pub public: bool,
+    /// Some for #[buckminster_struct(event)] types: the EventTypeId the macro derived. Serialized as a hex string, not a JSON number -- ids exceed 2^53 and a double-parsing dump consumer would corrupt them silently.
+    #[serde(serialize_with = "serialize_type_id")]
+    pub type_id: Option<u64>,
     pub fields: &'static [MetaField],
+}
+
+fn serialize_type_id<S: serde::Serializer>(
+    value: &Option<u64>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match value {
+        Some(id) => serializer.serialize_some(&format!("{id:#018x}")),
+        None => serializer.serialize_none(),
+    }
 }
 
 #[derive(Serialize, Debug)]

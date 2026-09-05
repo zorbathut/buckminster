@@ -379,6 +379,7 @@ fn result_payload(ty: &Type) -> Option<&Type> {
 pub struct MacroArgs {
     pub public: bool,
     pub internal: bool,
+    pub event: bool,
     pub ret_names: Option<Vec<Ident>>,
 }
 
@@ -386,6 +387,7 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
     let mut args = MacroArgs {
         public: false,
         internal: false,
+        event: false,
         ret_names: None,
     };
     if attr.is_empty() {
@@ -400,6 +402,9 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
             }
             Meta::Path(path) if allowed.contains(&"internal") && path.is_ident("internal") => {
                 args.internal = true;
+            }
+            Meta::Path(path) if allowed.contains(&"event") && path.is_ident("event") => {
+                args.event = true;
             }
             Meta::List(list)
                 if allowed.contains(&"ret_names") && list.path.is_ident("ret_names") =>

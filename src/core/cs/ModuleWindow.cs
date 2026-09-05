@@ -4,7 +4,7 @@ using Buckminster.Ffi;
 
 namespace Buckminster;
 
-// The window abstraction module (PLAN.md layering: a module that RELIES ON platform-specific modules). With a platform module wired, windows are native-backed and this module orchestrates the platform pump each engine PumpEvents; without one, windows are virtual and events arrive only by injection -- headless composition for free, and the same injection entry the future recorded-input trace replays through. Multiple windows are supported structurally; nothing defaults to creating one.
+// The window abstraction module (PLAN.md layering: a module that RELIES ON platform-specific modules). With a platform wired, windows are native-backed and this module registers for the window-addressed event families on ModuleEvents -- window-addressed families route through windowing because target/focus resolution is windowing's job, so future per-window families (pointer, text) register here too, while windowless families (gamepad) register from their own modules. Without a platform, windows are virtual and events arrive only by injection -- headless composition for free. Multiple windows are supported structurally; nothing defaults to creating one.
 public sealed class ModuleWindow : IModule
 {
     private readonly IPlatformWindowing? platform;
@@ -12,20 +12,25 @@ public sealed class ModuleWindow : IModule
     private readonly Dictionary<ulong, Window> byNativeRid = new Dictionary<ulong, Window>();
     private uint nextWindowId = 1;
 
-    // Two constructors rather than one defaulted parameter because the seam type is internal: the public surface (games and tests build virtual-window compositions) must not name it, while hosts -- IVT'd by core -- wire their platform module through the internal one.
+    // Two constructors rather than one defaulted parameter because the seam types are internal: the public surface (games and tests build virtual-window compositions) must not name them, while hosts -- IVT'd by core -- wire their platform module through the internal one.
     public ModuleWindow()
     {
     }
 
-    // Known edge, documented rather than machined away: the dependency below is validated by TYPE, so a platform instance that was never listed in the boot list would pass validation while wired here -- forgetting to list it fails loudly via the missing-dependency error, the wrong-instance case waits for a registry lookup API.
-    internal ModuleWindow(IPlatformWindowing platform)
+    // Known edge, documented rather than machined away: the dependencies below are validated by TYPE, so a platform instance that was never listed in the boot list would pass validation while wired here -- forgetting to list it fails loudly via the missing-dependency error, the wrong-instance case waits for a registry lookup API.
+    internal ModuleWindow(ModuleEvents events, IPlatformWindowing platform)
     {
         this.platform = platform;
+        // Registered in the constructor, once per instance, so Initialize/Shutdown cycling never double-registers.
+        events.Register<EventWindowResized>(OnResized);
+        events.Register<EventWindowCloseRequested>(OnCloseRequested);
+        events.Register<EventWindowFocusChanged>(OnFocusChanged);
+        events.Register<EventKey>(OnKey);
     }
 
     public Type[] Dependencies
     {
-        get { return platform != null ? new[] { platform.GetType() } : Type.EmptyTypes; }
+        get { return platform != null ? new[] { typeof(ModuleEvents), platform.GetType() } : Type.EmptyTypes; }
     }
 
     public void Initialize()
@@ -43,25 +48,6 @@ public sealed class ModuleWindow : IModule
 
     public void PumpEvents()
     {
-        if (platform == null)
-        {
-            return;
-        }
-        // One platform pump, then drain the buffered events into per-window dispatch.
-        platform.Pump();
-        Span<PlatformEventRaw> buffer = stackalloc PlatformEventRaw[32];
-        while (true)
-        {
-            (uint written, uint remaining) = platform.Poll(buffer);
-            for (int i = 0; i < written; i++)
-            {
-                DispatchRaw(in buffer[i]);
-            }
-            if (remaining == 0)
-            {
-                break;
-            }
-        }
     }
 
     public void Tick(double dt)
@@ -85,7 +71,7 @@ public sealed class ModuleWindow : IModule
         return window;
     }
 
-    // The single entry for event data: the platform producer resolves-and-drops unknown windows before calling this, tests and future trace replay call it directly. Injecting into a destroyed window is a caller bug.
+    // The per-window event entry: the typed handlers below resolve-and-drop unknown windows before calling this, tests and virtual-window compositions call it directly. Note the trace boundary: events injected here bypass ModuleEvents.Dispatch, so they are OUTSIDE any future recorded envelope trace -- fine for tests, but this is not a replay-equivalent entry. Injecting into a destroyed window is a caller bug.
     public void InjectEvent(Window window, in WindowEventData data)
     {
         if (window.IsDestroyed)
@@ -113,15 +99,49 @@ public sealed class ModuleWindow : IModule
         }
     }
 
-    private void DispatchRaw(in PlatformEventRaw raw)
+    private void OnResized(in EventWindowResized e)
     {
-        if (!byNativeRid.TryGetValue(raw.Window, out Window? window))
+        if (Resolve(e.Window, out Window? window))
         {
-            // Queued native events can outlive an explicit destroy by a pump; written-down drop, never silent.
-            Log.Debug($"platform event kind {raw.Kind} for unknown native window {raw.Window:x} dropped (destroyed last frame?)");
-            return;
+            InjectEvent(window, WindowEventData.Resized(e.Width, e.Height));
         }
-        // Through InjectEvent, not a private shortcut: the single-entry claim is the determinism seam's load-bearing invariant (recorded traces must flow exactly the path live events flow), and the destroyed-check is a free assertion here (a destroyed window is never in byNativeRid).
-        InjectEvent(window, WindowEventData.FromRaw(raw.Kind, raw.Data0, raw.Data1, raw.Data2));
+    }
+
+    private void OnCloseRequested(in EventWindowCloseRequested e)
+    {
+        if (Resolve(e.Window, out Window? window))
+        {
+            InjectEvent(window, WindowEventData.CloseRequested());
+        }
+    }
+
+    private void OnFocusChanged(in EventWindowFocusChanged e)
+    {
+        if (Resolve(e.Window, out Window? window))
+        {
+            InjectEvent(window, WindowEventData.FocusChanged(e.Focused != 0));
+        }
+    }
+
+    private void OnKey(in EventKey e)
+    {
+        if (Resolve(e.Window, out Window? window))
+        {
+            // Flag and modifier bits mirror the Rust KEY_FLAG_*/MODIFIER_* constants next to EventKey.
+            InjectEvent(window, WindowEventData.Key((KeyCode)e.Keycode, (e.Flags & 1) != 0, (e.Flags & 2) != 0, (KeyModifiers)e.Modifiers));
+        }
+    }
+
+    private bool Resolve(ulong nativeRid, out Window window)
+    {
+        if (byNativeRid.TryGetValue(nativeRid, out Window? found))
+        {
+            window = found;
+            return true;
+        }
+        // Queued native events can outlive an explicit destroy by a pump; written-down drop, never silent.
+        Log.Debug($"platform event for unknown native window {nativeRid:x} dropped (destroyed last frame?)");
+        window = null!;
+        return false;
     }
 }

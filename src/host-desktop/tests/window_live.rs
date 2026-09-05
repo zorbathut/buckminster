@@ -1,7 +1,5 @@
 //! Live windowing smoke test -- needs a real display server, so it is #[ignore]d and never runs in CI or test-all; run manually with `cargo test --test window_live -- --ignored` (cwd src/) on a machine with a display.
 
-use buckminster_core::platform::PlatformEventRaw;
-
 #[test]
 #[ignore = "needs a display server; run manually"]
 fn create_pump_destroy_round_trip() {
@@ -26,13 +24,7 @@ fn create_pump_destroy_round_trip() {
     let mut seen_any = false;
     for _ in 0..20 {
         assert_eq!(buckminster::platform::buckminster_platform_pump(), 0);
-        let mut buf = [PlatformEventRaw {
-            window: 0,
-            kind: 0,
-            data0: 0,
-            data1: 0,
-            data2: 0,
-        }; 32];
+        let mut buf = [0u8; 1024];
         let mut written: u32 = 0;
         let mut remaining: u32 = 0;
         let poll = unsafe {
@@ -44,13 +36,20 @@ fn create_pump_destroy_round_trip() {
             )
         };
         assert_eq!(poll, 0);
-        for event in &buf[..written as usize] {
+        // Walk the record stream: type_id u64 + size u32 header, then the payload, whose first field is the window rid for every windowing/key event today.
+        let mut cursor = 0;
+        while cursor < written as usize {
+            let size =
+                u32::from_ne_bytes(buf[cursor + 8..cursor + 12].try_into().unwrap()) as usize;
+            let target = u64::from_ne_bytes(buf[cursor + 12..cursor + 20].try_into().unwrap());
             assert_eq!(
-                event.window, window,
+                target, window,
                 "events should attach to the one live window"
             );
             seen_any = true;
+            cursor += 12 + size;
         }
+        assert_eq!(cursor, written as usize, "poll writes whole records only");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 

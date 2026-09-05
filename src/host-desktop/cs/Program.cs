@@ -41,8 +41,10 @@ internal static class Program
         else
         {
             ModulePlatformDesktop platform = new ModulePlatformDesktop();
-            ModuleWindow moduleWindow = new ModuleWindow(platform);
+            ModuleEvents events = new ModuleEvents(platform);
+            ModuleWindow moduleWindow = new ModuleWindow(events, platform);
             modules.Add(platform);
+            modules.Add(events);
             modules.Add(moduleWindow);
             IModule[] usergame = UsergameDemo.ModulesWindowed(moduleWindow);
             modules.AddRange(usergame);

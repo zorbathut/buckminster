@@ -70,19 +70,10 @@ public class ModuleWindowTests
         Assert.Throws<InvalidOperationException>(() => module.InjectEvent(window, WindowEventData.CloseRequested()));
     }
 
-    // A fake platform provider for the seam (the real one lives in the host-desktop assembly, which tests can't reference -- it would drag pinvoke-bearing code into the wasm publishes, the exact thing the hoist removed). These tests only exercise wiring, never a live platform.
+    // A fake window-ops provider for the seam (the real one lives in the host-desktop assembly, which tests can't reference -- it would drag pinvoke-bearing code into the wasm publishes, the exact thing the hoist removed). These tests only exercise wiring, never a live platform.
     private sealed class PlatformFake : IPlatformWindowing
     {
         private ulong nextRid = 1;
-
-        public void Pump()
-        {
-        }
-
-        public (uint Written, uint Remaining) Poll(Span<Buckminster.Ffi.PlatformEventRaw> buffer)
-        {
-            return (0, 0);
-        }
 
         public ulong CreateNativeWindow(string title, uint width, uint height)
         {
@@ -102,11 +93,33 @@ public class ModuleWindowTests
     [Test]
     public void DependenciesFollowThePlatformWiring()
     {
-        // The registry's topo behavior itself is pinned by ModuleRegistryTests; this pins that the wiring drives the dependency declaration -- by the provider's concrete type.
+        // The registry's topo behavior itself is pinned by ModuleRegistryTests; this pins that the wiring drives the dependency declaration -- by the provider's concrete type, plus the dispatcher the handlers registered on.
         ModuleWindow headless = new ModuleWindow();
         Assert.That(headless.Dependencies, Is.Empty);
-        ModuleWindow windowed = new ModuleWindow(new PlatformFake());
-        Assert.That(windowed.Dependencies, Is.EqualTo(new[] { typeof(PlatformFake) }));
+        ModuleWindow windowed = new ModuleWindow(new ModuleEvents(), new PlatformFake());
+        Assert.That(windowed.Dependencies, Is.EqualTo(new[] { typeof(ModuleEvents), typeof(PlatformFake) }));
+    }
+
+    [Test]
+    public void WireEventsFlowThroughModuleEventsToTheWindow()
+    {
+        // The path live platform events take, minus the pinvoke: a scripted source feeding a REAL ModuleEvents, fanning out to ModuleWindow's typed handlers, landing on the public Window events.
+        EventSourceFake source = new EventSourceFake();
+        ModuleEvents events = new ModuleEvents(source);
+        ModuleWindow module = new ModuleWindow(events, new PlatformFake());
+        Window window = module.CreateWindow("w", 320, 240);
+        List<string> journal = new List<string>();
+        window.Resized += (w, width, height) => journal.Add($"resized:{width}x{height}");
+        window.Key += (w, key) => journal.Add($"key:{key.Code}:{(key.Pressed ? "down" : "up")}");
+
+        source.Push(new Buckminster.Ffi.EventWindowResized { Window = window.NativeRid, Width = 800, Height = 600 });
+        source.Push(new Buckminster.Ffi.EventKey { Window = window.NativeRid, Keycode = (uint)KeyCode.Escape, Flags = 1, Modifiers = 0 });
+        // An event for a window nobody knows: dropped with a debug line, never a throw.
+        source.Push(new Buckminster.Ffi.EventWindowResized { Window = 0xDEAD, Width = 1, Height = 1 });
+        events.PumpEvents();
+
+        Assert.That(journal, Is.EqualTo(new[] { "resized:800x600", "key:Escape:down" }));
+        Assert.That(window.Width, Is.EqualTo(800u));
     }
 
     [Test]

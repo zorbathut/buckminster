@@ -1,6 +1,6 @@
 //! Buckminster's raw-key vocabulary: physical (layout-independent) key codes mirroring the W3C UI Events `code` set. One macro LIST is the single source of truth: `keycode_list!` (exported) feeds both this module's enum/name/from_raw and the host-desktop crate's winit translation (winit's `KeyCode` also mirrors W3C, so that mapping is name-identical; core itself has no winit dependency -- the winit column here is just identifiers to core). The C# mirror is verified exhaustively against `buckminster_test_keycode_name` rather than trusted.
 //!
-//! Discriminants are sequential and arbitrary but STABLE: they cross the FFI inside PlatformEventRaw and will someday live in recorded input traces, so reordering or renumbering is a breaking change, and new codes append.
+//! Discriminants are sequential and arbitrary but STABLE: they cross the FFI inside EventKey records and will someday live in recorded input traces, so reordering or renumbering is a breaking change, and new codes append.
 
 use crate::ffi::{FfiCode, FfiError, buckminster_export};
 

@@ -1,4 +1,4 @@
-//! The desktop platform layer (platform code is host territory, which keeps the wasm builds free of windowing symbols): winit wrapped in pump mode behind flat buckminster_platform_*/buckminster_window_* exports. Events buffer as plain #[repr(C)] records (core's PlatformEventRaw vocabulary) and C# PULLS them via bulk poll -- no Rust->C# callback ever fires from in here, which is what keeps callback rule 4 trivially honest against winit's own dispatch reentrancy.
+//! The desktop platform layer (platform code is host territory, which keeps the wasm builds free of windowing symbols): winit wrapped in pump mode behind flat buckminster_platform_*/buckminster_window_* exports. Events buffer as typed records on core's event wire (buckminster_core::event) and C# PULLS them via bulk poll -- no Rust->C# callback ever fires from in here, which is what keeps callback rule 4 trivially honest against winit's own dispatch reentrancy.
 //!
 //! The platform layer is a PROCESS SINGLETON (one winit event loop, one event buffer) and is THREAD-BOUND: the first platform call claims the calling thread, every later platform call must come from it (winit's EventLoop is !Send; the loop is built with with_any_thread so "owner" is simply whoever called first). This is stricter than the engine's general threading model; ARCHITECTURE.md's threading section carries the contract.
 //!
@@ -19,13 +19,13 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 
+use buckminster_core::event::{
+    EventDrainError, EventKey, EventQueue, EventWindowCloseRequested, EventWindowFocusChanged,
+    EventWindowResized, KEY_FLAG_PRESSED, KEY_FLAG_REPEAT, MODIFIER_ALT, MODIFIER_CONTROL,
+    MODIFIER_META, MODIFIER_SHIFT,
+};
 use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
 use buckminster_core::keycode::KeyCode;
-use buckminster_core::platform::{
-    EVENT_KIND_CLOSE_REQUESTED, EVENT_KIND_FOCUS_CHANGED, EVENT_KIND_KEY, EVENT_KIND_RESIZED,
-    KEY_FLAG_PRESSED, KEY_FLAG_REPEAT, MODIFIER_ALT, MODIFIER_CONTROL, MODIFIER_META,
-    MODIFIER_SHIFT, PlatformEventRaw,
-};
 use buckminster_core::rid::{Rid, RidAllocator};
 
 use crate::handle;
@@ -107,7 +107,7 @@ impl WindowEntry {
 struct App {
     windows: RidAllocator<handle::Window, WindowEntry>,
     by_winit_id: HashMap<WindowId, Rid<handle::Window>>,
-    events: Vec<PlatformEventRaw>,
+    events: EventQueue,
     create_queue: Vec<CommandCreate>,
     create_results: Vec<(u64, Result<Rid<handle::Window>, String>)>,
     next_create_token: u64,
@@ -121,22 +121,12 @@ impl App {
         App {
             windows: RidAllocator::new("host-desktop::windows"),
             by_winit_id: HashMap::new(),
-            events: Vec::new(),
+            events: EventQueue::new(),
             create_queue: Vec::new(),
             create_results: Vec::new(),
             next_create_token: 1,
             modifiers: 0,
         }
-    }
-
-    fn push(&mut self, window: Rid<handle::Window>, kind: i32, data0: u32, data1: u32, data2: u32) {
-        self.events.push(PlatformEventRaw {
-            kind,
-            window: window.raw(),
-            data0,
-            data1,
-            data2,
-        });
     }
 }
 
@@ -212,14 +202,22 @@ impl ApplicationHandler for App {
                 if let Some(entry) = self.windows.get(rid) {
                     entry.window.request_redraw();
                 }
-                self.push(rid, EVENT_KIND_RESIZED, size.width, size.height, 0);
+                self.events.push(&EventWindowResized {
+                    window: rid.raw(),
+                    width: size.width,
+                    height: size.height,
+                });
             }
             WindowEvent::CloseRequested => {
                 // Advisory only: C# decides whether to destroy; the platform layer never tears down a window on its own.
-                self.push(rid, EVENT_KIND_CLOSE_REQUESTED, 0, 0, 0);
+                self.events
+                    .push(&EventWindowCloseRequested { window: rid.raw() });
             }
             WindowEvent::Focused(focused) => {
-                self.push(rid, EVENT_KIND_FOCUS_CHANGED, focused as u32, 0, 0);
+                self.events.push(&EventWindowFocusChanged {
+                    window: rid.raw(),
+                    focused: focused as u32,
+                });
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 let state = modifiers.state();
@@ -242,7 +240,12 @@ impl ApplicationHandler for App {
                 } else {
                     0
                 }) | (if event.repeat { KEY_FLAG_REPEAT } else { 0 });
-                self.push(rid, EVENT_KIND_KEY, keycode as u32, flags, self.modifiers);
+                self.events.push(&EventKey {
+                    window: rid.raw(),
+                    keycode: keycode as u32,
+                    flags,
+                    modifiers: self.modifiers,
+                });
             }
             _ => {}
         }
@@ -319,15 +322,20 @@ fn platform_pump() -> Result<(), FfiError> {
     })
 }
 
-/// Polls buffered platform events into `buf`: returns how many were written and how many remain buffered (per-frame bulk pull; no callback ever fires from the platform layer).
+/// Polls buffered platform events into `buf` as whole event-wire records (the format contract lives on buckminster_core::event): returns the bytes written and how many records remain buffered (per-frame bulk pull; no callback ever fires from the platform layer).
 #[buckminster_export(ret_names(written, remaining))]
-fn platform_events_poll(buf: &mut [PlatformEventRaw]) -> Result<(u32, u32), FfiError> {
-    with_platform(|state| {
-        let take = buf.len().min(state.app.events.len());
-        for (slot, event) in buf.iter_mut().zip(state.app.events.drain(..take)) {
-            *slot = event;
-        }
-        Ok((take as u32, state.app.events.len() as u32))
+fn platform_events_poll(buf: &mut [u8]) -> Result<(u32, u32), FfiError> {
+    with_platform(|state| match state.app.events.drain_into(buf) {
+        Ok((written, remaining)) => Ok((written as u32, remaining as u32)),
+        Err(EventDrainError::RecordOversize {
+            type_id,
+            record_len,
+        }) => Err(FfiError::new(
+            FfiCode::InvalidArgument,
+            format!(
+                "event record (type id {type_id:#018x}, {record_len} bytes) cannot fit the poll buffer and was dropped; grow the buffer"
+            ),
+        )),
     })
 }
 

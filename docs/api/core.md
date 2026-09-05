@@ -23,8 +23,6 @@ pub mod keycode;
 
 pub mod logging;
 
-pub mod platform;
-
 pub mod rid;
 
 /// Permanent test-only trait: the callback-machinery demonstrator. Its C# test implementations do arithmetic, throw, and reenter the FFI, pinning the full round trip on every target. Internal: a test demonstrator must not appear in game-facing C# surface.
@@ -110,6 +108,59 @@ impl EventQueue {
 }
 
 impl Default for EventQueue;
+
+/// A window's client area was resized.
+#[crate::ffi::buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventWindowResized {
+    pub window: u64,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The user asked the window to close. Advisory only: the consumer decides whether to destroy.
+#[crate::ffi::buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventWindowCloseRequested {
+    pub window: u64,
+}
+
+/// Keyboard focus entered (focused = 1) or left (focused = 0) a window.
+#[crate::ffi::buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventWindowFocusChanged {
+    pub window: u64,
+    pub focused: u32,
+}
+
+/// A physical key went down or up in the focused window.
+#[crate::ffi::buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventKey {
+    pub window: u64,
+    /// A `keycode::KeyCode` discriminant. Deliberately not the enum type itself: mirrored-enum fields are outside the emitter's field vocabulary, and crossing as the raw repr means an out-of-range value is the consumer's explicit decode decision rather than a transmuted invalid enum.
+    pub keycode: u32,
+    /// KEY_FLAG_* bits.
+    pub flags: u32,
+    /// MODIFIER_* bits.
+    pub modifiers: u32,
+}
+
+pub const KEY_FLAG_PRESSED: u32 = 1;
+
+pub const KEY_FLAG_REPEAT: u32 = 2;
+
+pub const MODIFIER_SHIFT: u32 = 1;
+
+pub const MODIFIER_CONTROL: u32 = 2;
+
+pub const MODIFIER_ALT: u32 = 4;
+
+pub const MODIFIER_META: u32 = 8;
 
 /// Permanent test export, buckminster_test_* family: the event-type-id hash of one identity string (`"<package>::<TypeName>"`), so C# tests can verify every generated TypeId constant against the live native library -- a stale library or a hash-algorithm drift fails here instead of silently mis-routing events.
 #[crate::ffi::buckminster_export]
@@ -284,6 +335,9 @@ pub struct MetaStruct {
     pub name: &'static str,
     pub docs: &'static [&'static str],
     pub public: bool,
+    /// Some for #[buckminster_struct(event)] types: the EventTypeId the macro derived. Serialized as a hex string, not a JSON number -- ids exceed 2^53 and a double-parsing dump consumer would corrupt them silently.
+    #[serde(serialize_with = "serialize_type_id")]
+    pub type_id: Option<u64>,
     pub fields: &'static [MetaField],
 }
 
@@ -423,44 +477,6 @@ pub fn configure(
 
 /// The exit-drain, called from ffi::guard at the tail of every export: deliver buffered records to the registered log sink, records-before-result, unconditionally (a routine error return or a contained panic deserves its diagnostics MORE, not less). Returns Ok(()) when there is nothing to do (no sink, empty buffer, or already draining on this thread).
 pub fn drain_at_exit() -> Result<(), FfiError>;
-```
-
-### `crate::platform`
-
-> The platform EVENT VOCABULARY -- the wire shapes any host's platform layer produces and C# consumes. The desktop implementation (winit wrapped in pump mode, the process-singleton thread-bound event loop, the buckminster_platform_*/buckminster_window_* exports) lives in the buckminster-host-desktop crate: platform code is host territory, which is what lets the wasm builds carry no windowing symbols at all (no stubs -- the wasm executor simply never links the desktop platform crate).
-
-```rust
-/// The wire shape of one platform event. data0..data2 are per-kind: Resized(width, height, -); Key(keycode, key flags, modifiers); FocusChanged(0/1, -, -); CloseRequested(-, -, -). Field order is deliberate: the u64 first keeps the struct padding-free (24 bytes) -- kind-first would pad to 32.
-#[buckminster_struct]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PlatformEventRaw {
-    pub window: u64,
-    pub kind: i32,
-    pub data0: u32,
-    pub data1: u32,
-    pub data2: u32,
-}
-
-pub const EVENT_KIND_RESIZED: i32 = 1;
-
-pub const EVENT_KIND_CLOSE_REQUESTED: i32 = 2;
-
-pub const EVENT_KIND_FOCUS_CHANGED: i32 = 3;
-
-pub const EVENT_KIND_KEY: i32 = 4;
-
-pub const KEY_FLAG_PRESSED: u32 = 1;
-
-pub const KEY_FLAG_REPEAT: u32 = 2;
-
-pub const MODIFIER_SHIFT: u32 = 1;
-
-pub const MODIFIER_CONTROL: u32 = 2;
-
-pub const MODIFIER_ALT: u32 = 4;
-
-pub const MODIFIER_META: u32 = 8;
 ```
 
 ### `crate::rid`

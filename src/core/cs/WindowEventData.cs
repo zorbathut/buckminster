@@ -2,7 +2,7 @@ using System;
 
 namespace Buckminster;
 
-// The window event vocabulary: plain data, host-injectable by design -- ModulePlatformDesktop is merely the desktop producer, tests inject directly, and the future recorded-input trace replays through the same shapes (PLAN.md determinism rules: events are recorded input). Kind values mirror the Rust EVENT_KIND_* constants in src/core/rust/platform.rs.
+// The window event vocabulary: plain data, host-injectable by design -- ModuleWindow's typed wire handlers are merely one producer, tests inject directly.
 
 public enum WindowEventKind
 {
@@ -12,7 +12,7 @@ public enum WindowEventKind
     Key = 4,
 }
 
-// Mirrors the Rust MODIFIER_* bits in src/core/rust/platform.rs.
+// Mirrors the Rust MODIFIER_* bits (declared beside EventKey).
 [Flags]
 public enum KeyModifiers : uint
 {
@@ -40,7 +40,7 @@ public readonly struct KeyEventData
     }
 }
 
-// One event as injectable data: a kind plus three raw words whose meaning is per-kind (matching the wire shape, so a recorded trace is trivially this). Construct through the per-kind factories; ModuleWindow decodes when dispatching.
+// One event as injectable data: a kind plus three raw words whose meaning is per-kind. Construct through the per-kind factories; Window decodes when dispatching.
 public readonly struct WindowEventData
 {
     public WindowEventKind Kind { get; }
@@ -76,11 +76,5 @@ public readonly struct WindowEventData
         // Flag bits mirror the Rust KEY_FLAG_* constants.
         uint flags = (pressed ? 1u : 0u) | (repeat ? 2u : 0u);
         return new WindowEventData(WindowEventKind.Key, (uint)code, flags, (uint)modifiers);
-    }
-
-    // The wire side of the same shape: what ModuleWindow builds from a polled PlatformEventRaw. An unknown kind flows through and fails loudly at dispatch (it can only come from our own Rust, so it is a real bug, not input).
-    internal static WindowEventData FromRaw(int kind, uint data0, uint data1, uint data2)
-    {
-        return new WindowEventData((WindowEventKind)kind, data0, data1, data2);
     }
 }

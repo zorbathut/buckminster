@@ -26,7 +26,7 @@ buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
 
 ### `crate::platform`
 
-> The desktop platform layer (platform code is host territory, which keeps the wasm builds free of windowing symbols): winit wrapped in pump mode behind flat buckminster_platform_*/buckminster_window_* exports. Events buffer as plain #[repr(C)] records (core's PlatformEventRaw vocabulary) and C# PULLS them via bulk poll -- no Rust->C# callback ever fires from in here, which is what keeps callback rule 4 trivially honest against winit's own dispatch reentrancy.
+> The desktop platform layer (platform code is host territory, which keeps the wasm builds free of windowing symbols): winit wrapped in pump mode behind flat buckminster_platform_*/buckminster_window_* exports. Events buffer as typed records on core's event wire (buckminster_core::event) and C# PULLS them via bulk poll -- no Rust->C# callback ever fires from in here, which is what keeps callback rule 4 trivially honest against winit's own dispatch reentrancy.
 
 ```rust
 buckminster_core::keycode_list! { /* generated items elided */ }

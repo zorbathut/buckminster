@@ -33,6 +33,7 @@ fn dump_json() -> String {
     let mut objects: Vec<&'static MetaObject> =
         buckminster_core::ffi::inventory::iter::<MetaObject>().collect();
     objects.sort_by_key(|item| (item.crate_name, item.name));
+    validate_event_ids(&structs);
     let dump = Dump {
         exports,
         structs,
@@ -44,6 +45,21 @@ fn dump_json() -> String {
         serde_json::to_string_pretty(&dump).expect("the meta types serialize infallibly");
     json.push('\n');
     json
+}
+
+/// Event-type-id collision fence: the hash is the type's identity on the wire and this binary is the one place that sees every registered event type, so a collision dies here -- at codegen time -- rather than as cross-routed events at runtime.
+fn validate_event_ids(structs: &[&'static MetaStruct]) {
+    let mut ids: std::collections::HashMap<u64, (&str, &str)> = std::collections::HashMap::new();
+    for item in structs {
+        if let Some(type_id) = item.type_id
+            && let Some((crate_name, name)) = ids.insert(type_id, (item.crate_name, item.name))
+        {
+            panic!(
+                "event type id collision: {crate_name}::{name} and {}::{} both hash to {type_id:#018x}; rename one",
+                item.crate_name, item.name
+            );
+        }
+    }
 }
 
 fn main() {
@@ -361,5 +377,59 @@ mod tests {
             195
         );
         assert_eq!(key_code["public"], true);
+    }
+
+    #[test]
+    fn event_structs_carry_type_ids_and_plain_structs_do_not() {
+        let value = parsed();
+        let structs = value["structs"].as_array().expect("structs is an array");
+        for (name, expect_id) in [
+            ("EventKey", true),
+            ("EventWindowResized", true),
+            ("EventWindowCloseRequested", true),
+            ("EventWindowFocusChanged", true),
+            ("EngineConfig", false),
+        ] {
+            let entry = structs
+                .iter()
+                .find(|entry| entry["name"] == name)
+                .unwrap_or_else(|| panic!("struct {name} missing from the dump"));
+            if expect_id {
+                let id = entry["type_id"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{name} should carry a hex type_id string"));
+                assert!(
+                    id.starts_with("0x") && id.len() == 18,
+                    "{name} type_id {id} is not 0x + 16 hex digits"
+                );
+            } else {
+                assert!(
+                    entry["type_id"].is_null(),
+                    "{name} should have a null type_id"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "event type id collision")]
+    fn colliding_event_ids_are_a_loud_error() {
+        static A: MetaStruct = MetaStruct {
+            crate_name: "crate-a",
+            name: "EventSame",
+            docs: &[],
+            public: false,
+            type_id: Some(7),
+            fields: &[],
+        };
+        static B: MetaStruct = MetaStruct {
+            crate_name: "crate-b",
+            name: "EventOther",
+            docs: &[],
+            public: false,
+            type_id: Some(7),
+            fields: &[],
+        };
+        validate_event_ids(&[&A, &B]);
     }
 }

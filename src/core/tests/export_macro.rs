@@ -193,7 +193,7 @@ fn struct_ref_in_and_struct_return() {
     assert_eq!((made.a, made.b), (6, 7));
 }
 
-/// Fills a mirror-element slice-out buffer (the PlatformEventRaw poll shape in miniature).
+/// Fills a mirror-element slice-out buffer.
 #[buckminster_export(ret_names(written))]
 fn probe_pairs_fill(buf: &mut [ProbePair]) -> Result<u32, FfiError> {
     for (index, slot) in buf.iter_mut().enumerate() {

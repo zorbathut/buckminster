@@ -46,7 +46,7 @@ pub fn layout_export(struct_name: &Ident, field_names: &[Ident]) -> TokenStream 
 }
 
 pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    let args = shared::parse_args(attr, &["public"])?;
+    let args = shared::parse_args(attr, &["public", "event"])?;
     let item: ItemStruct = syn::parse2(item)?;
     if !shared::has_repr(&item.attrs, "C") {
         return Err(syn::Error::new_spanned(
@@ -97,6 +97,12 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
                 quote!(::buckminster_core::ffi::meta::MetaType::Scalar { scalar: #scalar })
             }
             (None, syn::Type::Path(path)) => {
+                if args.event {
+                    return Err(syn::Error::new_spanned(
+                        &field.ty,
+                        "event payload fields must be scalars: the generated write_wire serializes field-by-field with to_ne_bytes, and nested mirrors have no consumer on the event wire",
+                    ));
+                }
                 let path = &path.path;
                 assertions.push(shared::mirror_assertion(path));
                 quote!(::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME })
@@ -111,6 +117,29 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         meta_fields.push(quote!(::buckminster_core::ffi::meta::MetaField { name: #field_name, ty: #ty, docs: #field_docs }));
     }
 
+    // #[buckminster_struct(event)]: the EventPayload impl -- the macro-derived TYPE_ID (id and type cannot drift) and the per-field write_wire (padding bytes on the wire stay zeroed; a whole-struct byte copy would leak uninitialized padding).
+    let event_impl = if args.event {
+        quote! {
+            unsafe impl ::buckminster_core::event::EventPayload for #name {
+                const TYPE_ID: ::buckminster_core::event::EventTypeId = ::buckminster_core::event::EventTypeId::of(::core::env!("CARGO_PKG_NAME"), #name_str);
+
+                fn write_wire(&self, out: &mut [u8]) {
+                    #({
+                        let bytes = self.#field_names.to_ne_bytes();
+                        out[::std::mem::offset_of!(#name, #field_names)..][..bytes.len()].copy_from_slice(&bytes);
+                    })*
+                }
+            }
+        }
+    } else {
+        quote!()
+    };
+    let type_id_meta = if args.event {
+        quote!(::core::option::Option::Some(<#name as ::buckminster_core::event::EventPayload>::TYPE_ID.raw()))
+    } else {
+        quote!(::core::option::Option::None)
+    };
+
     let docs = shared::docs_tokens(&shared::doc_lines(&item.attrs));
     let public = args.public;
     Ok(quote! {
@@ -121,6 +150,8 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         #layout
 
         #(#assertions)*
+
+        #event_impl
 
         #[cfg(feature = "ffi-dump")]
         impl ::buckminster_core::ffi::meta::BuckminsterMirror for #name {
@@ -135,6 +166,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
                 name: #name_str,
                 docs: #docs,
                 public: #public,
+                type_id: #type_id_meta,
                 fields: &[#(#meta_fields),*],
             }
         }
@@ -228,4 +260,72 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use quote::quote;
+
+    #[test]
+    fn event_structs_gain_the_payload_impl() {
+        let expansion = super::expand_struct(
+            quote!(event),
+            quote! {
+                #[repr(C)]
+                #[derive(Clone, Copy)]
+                struct EventProbe {
+                    window: u64,
+                    value: u32,
+                }
+            },
+        )
+        .expect("a scalar-only event struct expands")
+        .to_string();
+        assert!(expansion.contains("EventPayload"), "{expansion}");
+        assert!(
+            expansion.contains("EventTypeId :: of"),
+            "the id is macro-derived from package + name: {expansion}"
+        );
+        assert!(expansion.contains("write_wire"), "{expansion}");
+        assert!(
+            expansion.contains("type_id : :: core :: option :: Option :: Some"),
+            "the dump metadata carries the id: {expansion}"
+        );
+    }
+
+    #[test]
+    fn non_event_structs_record_no_type_id() {
+        let expansion = super::expand_struct(
+            quote!(),
+            quote! {
+                #[repr(C)]
+                struct Plain {
+                    value: u32,
+                }
+            },
+        )
+        .expect("a plain mirrored struct expands")
+        .to_string();
+        assert!(!expansion.contains("EventPayload"), "{expansion}");
+        assert!(
+            expansion.contains("type_id : :: core :: option :: Option :: None"),
+            "{expansion}"
+        );
+    }
+
+    #[test]
+    fn event_structs_reject_mirror_fields() {
+        let error = super::expand_struct(
+            quote!(event),
+            quote! {
+                #[repr(C)]
+                #[derive(Clone, Copy)]
+                struct EventBad {
+                    inner: SomeMirror,
+                }
+            },
+        )
+        .expect_err("mirror fields have no event-wire serialization");
+        assert!(error.to_string().contains("scalars"), "{error}");
+    }
 }

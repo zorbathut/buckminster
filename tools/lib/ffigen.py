@@ -131,6 +131,8 @@ class Struct:
     crate: str
     docs: tuple[str, ...]
     public: bool
+    # The EventTypeId hex string for #[buckminster_struct(event)] types (verbatim from the dump -- the macro computed it, this emitter only copies), None for plain mirrors.
+    type_id: str | None
     fields: tuple[Field, ...]
 
 
@@ -271,10 +273,13 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
     for data in _expect_list(root, "structs", "dump"):
         name = _expect_str(data, "name", "struct")
         crate = _crate_of(data, name)
+        type_id = dumpjson.expect_str_or_null(data, "type_id", name)
+        if type_id is not None and not (type_id.startswith("0x") and len(type_id) == 18):
+            raise GenError(f"{name}: type_id '{type_id}' is not an 0x-prefixed 16-digit hex string (drifted dump?)")
         fields: list[Field] = []
         for field in _expect_list(data, "fields", name):
             fields.append(Field(name=_expect_str(field, "name", name), ty=_parse_type(_expect_obj(field, "ty", name), name), docs=_expect_str_list(field, "docs", name)))
-        structs.append(Struct(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), fields=tuple(fields)))
+        structs.append(Struct(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), type_id=type_id, fields=tuple(fields)))
 
     enums: list[Enum] = []
     for data in _expect_list(root, "enums", "dump"):
@@ -758,8 +763,19 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
     lines.append("")
     lines.extend(_doc_lines(struct.docs, ""))
     lines.append("[StructLayout(LayoutKind.Sequential)]")
-    lines.append(f"{visibility} struct {struct.name}")
+    # Event payloads implement core's registration contract; the interface is static-member-only, so it never perturbs the sequential layout. Fully qualified rather than a using: resolves identically from namespace Buckminster and from every crate's ffi namespace.
+    interface = " : Buckminster.Ffi.IEventPayload" if struct.type_id is not None else ""
+    lines.append(f"{visibility} struct {struct.name}{interface}")
     lines.append("{")
+    if struct.type_id is not None:
+        lines.append("    public static ulong BuckminsterTypeId")
+        lines.append("    {")
+        lines.append("        get")
+        lines.append("        {")
+        lines.append(f"            return {struct.type_id}UL;")
+        lines.append("        }")
+        lines.append("    }")
+        lines.append("")
     for index, field in enumerate(struct.fields):
         if index != 0:
             lines.append("")

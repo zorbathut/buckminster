@@ -10,7 +10,6 @@ mod globals;
 pub mod handle;
 pub mod keycode;
 pub mod logging;
-pub mod platform;
 pub mod rid;
 
 use ffi::{FfiCode, FfiError, buckminster_export, buckminster_trait};
