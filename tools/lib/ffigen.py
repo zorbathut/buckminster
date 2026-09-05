@@ -475,7 +475,8 @@ def _elem_cs(elem: "TypeRef | None", mirrors: "_Mirrors", where: str) -> str:
             raise GenError(f"{where}: bool slices are outside the vocabulary")
         return _scalar_cs(elem.scalar, where)
     if elem.kind == "mirror":
-        return mirrors.struct(elem.mirror_name, where).name
+        # In the Rust macro's vocabulary, but the last dump consumer (the old fixed-record event poll) is gone -- per the no-unexercised-emitter-lines doctrine this errors until a consumer returns.
+        raise GenError(f"{where}: mirror-element slices have no converted consumer yet; their emission lands with their first consumer")
     raise GenError(f"{where}: unsupported slice element kind '{elem.kind}'")
 
 
@@ -517,10 +518,7 @@ def _import_params(export: Export, mirrors: _Mirrors) -> list[str]:
         elif param.ty.kind == "slice_out":
             elem = param.ty.elem
             elem_cs = _elem_cs(elem, mirrors, export.symbol)
-            if elem is not None and elem.kind == "mirror":
-                take(f"{param.name}_ptr", "mut_ptr_mirror", expected_mirror=elem.mirror_name)
-            else:
-                take(f"{param.name}_ptr", "mut_ptr_scalar", expected_scalar=elem.scalar if elem else "")
+            take(f"{param.name}_ptr", "mut_ptr_scalar", expected_scalar=elem.scalar if elem else "")
             take(f"{param.name}_cap", "scalar", expected_scalar="usize")
             declarations.append(f"{elem_cs}* {_camel(param.name)}Ptr")
             declarations.append(f"nuint {_camel(param.name)}Cap")
