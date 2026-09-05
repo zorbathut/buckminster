@@ -20,6 +20,8 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- The FFI binding generator now supports `#[buckminster_struct]`/`#[buckminster_enum]` definitions in any onboarded crate, not just core: mirrors emit into the owning crate's assembly, layout tests into that crate's test project (per-crate class names, since the wasm hosts merge all test sources into one assembly), and a new cross-crate mirror-name collision check is a loud generator error. Trait definitions remain core-only, with the diagnostic updated to say so.
+
 - The `buckminster_handle_markers!` macro definition moved from core's `handle` module into `rid`, putting the mechanism beside the `Rid`/`RidAllocator` machinery it belongs to; each crate's `handle` module is now purely its marker roster. The macro's invocation path is unchanged (`#[macro_export]` puts it at the crate root regardless).
 
 - RLL child storage is nested-in-parent: each demesne's render state owns one registry per child type (surfaces, textures, encoders) instead of sharing process-global statics, so a foreign demesne's handle now fails structurally on the allocator-id check (with an error naming the owning allocator) rather than via a per-entry ownership field, and children drop with their demesne. Every child export runs an `object_access_check` hook first -- a no-op today, the seam where thread-affinity checks and a portability conformance mode attach. The hand-written per-child plumbing now has exactly the shape the `#[buckminster_object]` generator emits.

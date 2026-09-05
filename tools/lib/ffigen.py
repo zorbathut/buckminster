@@ -24,17 +24,18 @@ _CORE_CRATE = "buckminster-core"
 
 @dataclass(frozen=True)
 class _CrateInfo:
-    """Where one exporting crate's generated C# lands: the owned output directory (components under the repo root) and the namespace its raw/wrapper plumbing lives in."""
+    """Where one exporting crate's generated C# lands: the owned output directory (components under the repo root), the namespace its raw/wrapper plumbing lives in, and the owned test directory its layout tests land in (None until the crate defines its first mirrored struct -- the emitter errors with a pointer here rather than guessing a path)."""
 
     out_dir: tuple[str, ...]
     ffi_namespace: str
+    tests_dir: tuple[str, ...] | None
 
 
-# The crate->output mapping, keyed on CARGO_PKG_NAME as the macros record it. An exporting crate absent from this table is a loud GenError, never a silent merge into some other crate's files. Onboarding a crate here also means core adds InternalsVisibleTo for its assembly (the generated plumbing calls core's internal FfiCall/FfiCode). Mirror/trait DEFINITIONS are additionally fenced to core (see _parse_dump) -- generated non-core code references core's mirror types across assemblies through that same IVT.
+# The crate->output mapping, keyed on CARGO_PKG_NAME as the macros record it. An exporting crate absent from this table is a loud GenError, never a silent merge into some other crate's files. Onboarding a crate here also means core adds InternalsVisibleTo for its assembly (the generated plumbing calls core's internal FfiCall/FfiCode). Trait DEFINITIONS are additionally fenced to core (see _parse_dump); mirror struct/enum definitions may live in any mapped crate, and generated code references them across assemblies through that same IVT.
 _CRATES = {
-    _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Ffi"),
-    "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Host.Desktop.Ffi"),
-    "buckminster-rll": _CrateInfo(out_dir=("src", "rll", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Rll.Ffi"),
+    _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Ffi", tests_dir=("src", "core", "tests", "cs", "Generated")),
+    "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Host.Desktop.Ffi", tests_dir=None),
+    "buckminster-rll": _CrateInfo(out_dir=("src", "rll", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Rll.Ffi", tests_dir=None),
 }
 
 # Which other exporting crates' assemblies each crate's assembly references -- the ProjectReference facts, mirrored here because handle reachability is an assembly property: an export may only name a RID handle whose owning marker's assembly its own assembly can see (the handle type is generated internal into the owner, reached via InternalsVisibleTo). Growing an edge here means also adding the csproj ProjectReference and the owner's InternalsVisibleTo, or the generated code fails the C# build with nothing explaining it.
@@ -127,6 +128,7 @@ class Field:
 @dataclass(frozen=True)
 class Struct:
     name: str
+    crate: str
     docs: tuple[str, ...]
     public: bool
     fields: tuple[Field, ...]
@@ -182,6 +184,7 @@ class Variant:
 @dataclass(frozen=True)
 class Enum:
     name: str
+    crate: str
     docs: tuple[str, ...]
     public: bool
     repr_scalar: str
@@ -226,10 +229,10 @@ def _crate_of(data: dict[str, object], where: str) -> str:
     return crate
 
 
-# Mirror and trait definitions are fenced to core: a #[buckminster_struct]/#[buckminster_enum]/#[buckminster_trait] in another crate would need a cross-assembly mirror-definition story (which assembly declares the type, who layout-tests it) that stays undesigned until its first consumer forces it. References to core's mirrors from other crates' exports are fine -- that's ordinary cross-assembly type use via InternalsVisibleTo.
+# Trait definitions are fenced to core: the generated thunks call core-internal CallbackTable/CallbackExceptionStash and hardcode its namespace, and no non-core trait consumer exists to force that design. Mirror struct/enum definitions are NOT fenced -- they emit into their owning crate's assembly.
 def _require_core(crate: str, where: str, what: str) -> None:
     if crate != _CORE_CRATE:
-        raise GenError(f"{where}: {what} definitions outside {_CORE_CRATE} have no consumer yet; the cross-assembly mirror-definition design lands with its first consumer")
+        raise GenError(f"{where}: {what} definitions outside {_CORE_CRATE} have no consumer yet; the cross-assembly trait-definition design lands with its first consumer")
 
 
 def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum], list[Trait], list[ObjectBinding]]:
@@ -267,18 +270,25 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
     structs: list[Struct] = []
     for data in _expect_list(root, "structs", "dump"):
         name = _expect_str(data, "name", "struct")
-        _require_core(_crate_of(data, name), name, "mirror struct")
+        crate = _crate_of(data, name)
         fields: list[Field] = []
         for field in _expect_list(data, "fields", name):
             fields.append(Field(name=_expect_str(field, "name", name), ty=_parse_type(_expect_obj(field, "ty", name), name), docs=_expect_str_list(field, "docs", name)))
-        structs.append(Struct(name=name, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), fields=tuple(fields)))
+        structs.append(Struct(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), fields=tuple(fields)))
 
     enums: list[Enum] = []
     for data in _expect_list(root, "enums", "dump"):
         name = _expect_str(data, "name", "enum")
-        _require_core(_crate_of(data, name), name, "mirror enum")
+        crate = _crate_of(data, name)
         variants = tuple(Variant(name=_expect_str(v, "name", name), value=_expect_int(v, "value", name), docs=_expect_str_list(v, "docs", name)) for v in _expect_list(data, "variants", name))
-        enums.append(Enum(name=name, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), repr_scalar=_expect_str(data, "repr", name), variants=variants))
+        enums.append(Enum(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), repr_scalar=_expect_str(data, "repr", name), variants=variants))
+
+    # Cross-crate mirror-name fence: public mirrors all land in namespace Buckminster, so their C# names must be globally unique, and the name-keyed mirror-resolution tables below assume the same for internal ones (keying by (crate, name) is the future relaxation if a collision ever has a legitimate claim). Two crates minting the same mirror name is a loud generator error, never a resolution coin-flip.
+    mirror_owners: dict[str, str] = {}
+    for mirror_name, mirror_crate in [(s.name, s.crate) for s in structs] + [(e.name, e.crate) for e in enums]:
+        if mirror_name in mirror_owners:
+            raise GenError(f"mirror name collision: '{mirror_name}' is defined by both {mirror_owners[mirror_name]} and {mirror_crate}")
+        mirror_owners[mirror_name] = mirror_crate
 
     traits: list[Trait] = []
     for data in _expect_list(root, "traits", "dump"):
@@ -423,6 +433,15 @@ class _Mirrors:
         if found is None:
             raise GenError(f"{where}: mirror '{name}' is not a generated enum (drifted dump?)")
         return found
+
+    def using_for(self, name: str, from_crate: str, where: str) -> str | None:
+        """The using directive a reference to this mirror needs from another crate's generated code, or None. Public mirrors live in namespace Buckminster and resolve from any Buckminster.* namespace by nesting; internal ones live in their owner's ffi namespace, which is a sibling branch needing an explicit using when the referrer is a different crate."""
+        found: Struct | Enum | None = self.structs.get(name) or self.enums.get(name)
+        if found is None:
+            raise GenError(f"{where}: mirror '{name}' is not a generated struct or enum (drifted dump?)")
+        if found.public or found.crate == from_crate:
+            return None
+        return _CRATES[found.crate].ffi_namespace
 
 
 def _scalar_cs(scalar: str, where: str) -> str:
@@ -627,9 +646,19 @@ def _emit_native_methods(crate: str, exports: list[Export], structs: list[Struct
     info = _CRATES[crate]
     lines = [_HEADER]
     lines.append("using System.Runtime.InteropServices;")
+    # Cross-assembly usings: core's plumbing namespace for every non-core crate (FfiCode lives there), plus the owning namespace of any internal mirror a raw signature names that a different crate defines. InternalsVisibleTo makes them reachable; the using makes them nameable.
+    cross_assembly: set[str] = set()
     if crate != _CORE_CRATE:
-        # Non-core plumbing references core's FfiCode (and its internal mirrors) across assemblies -- InternalsVisibleTo from core makes them reachable, this using makes them nameable.
-        lines.append("using Buckminster.Ffi;")
+        cross_assembly.add("Buckminster.Ffi")
+    for export in exports:
+        for raw in export.raw_params:
+            if raw.kind in ("const_ptr_mirror", "mut_ptr_mirror", "enum_repr"):
+                namespace = mirrors.using_for(raw.mirror_name, crate, export.symbol)
+                if namespace is not None:
+                    cross_assembly.add(namespace)
+    cross_assembly.discard(info.ffi_namespace)
+    for namespace in sorted(cross_assembly):
+        lines.append(f"using {namespace};")
     lines.append("")
     lines.append(f"namespace {info.ffi_namespace};")
     lines.append("")
@@ -661,7 +690,7 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
         lines.append("using System;")
     if "str" in kinds:
         lines.append("using System.Text;")
-    # Cross-assembly usings: core's plumbing namespace (FfiCall and the internal mirrors) for every non-core crate, plus the owning namespace of any foreign RID handle a signature names (reachability already enforced in _collect_handles).
+    # Cross-assembly usings: core's plumbing namespace (FfiCall) for every non-core crate, the owning namespace of any foreign RID handle a signature names (reachability already enforced in _collect_handles), and the owning namespace of any internal mirror defined by a different crate.
     cross_assembly: set[str] = set()
     if crate != _CORE_CRATE:
         cross_assembly.add("Buckminster.Ffi")
@@ -669,6 +698,11 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
         for ty in [param.ty for param in export.params] + [ret.ty for ret in export.returns]:
             if ty.kind == "rid" and ty.handle_crate != crate:
                 cross_assembly.add(_CRATES[ty.handle_crate].ffi_namespace)
+            mirror_name = ty.elem.mirror_name if ty.kind in ("slice_in", "slice_out") and ty.elem is not None and ty.elem.kind == "mirror" else (ty.mirror_name if ty.kind == "mirror" else "")
+            if mirror_name:
+                namespace = mirrors.using_for(mirror_name, crate, export.symbol)
+                if namespace is not None:
+                    cross_assembly.add(namespace)
     cross_assembly.discard(info.ffi_namespace)
     for namespace in sorted(cross_assembly):
         lines.append(f"using {namespace};")
@@ -713,7 +747,7 @@ def _field_cs_type(field: Field, struct: Struct, mirrors: _Mirrors) -> str:
 
 
 def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
-    namespace = "Buckminster" if struct.public else "Buckminster.Ffi"
+    namespace = "Buckminster" if struct.public else _CRATES[struct.crate].ffi_namespace
     visibility = "public" if struct.public else "internal"
     lines = [_HEADER]
     if any(field.ty.kind == "fn_ptr" for field in struct.fields):
@@ -736,7 +770,7 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
 
 
 def _emit_enum(enum: Enum) -> str:
-    namespace = "Buckminster" if enum.public else "Buckminster.Ffi"
+    namespace = "Buckminster" if enum.public else _CRATES[enum.crate].ffi_namespace
     visibility = "public" if enum.public else "internal"
     underlying = {"i32": "int", "u32": "uint"}.get(enum.repr_scalar)
     if underlying is None:
@@ -869,19 +903,27 @@ def _emit_handle(ty: TypeRef, namespace: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _emit_layout_tests(structs: list[Struct]) -> str:
+def _layout_tests_class(crate: str) -> str:
+    """The per-crate layout-test class name. Core keeps the original bare name (two staleness guards -- Tests.Core.csproj's BuckminsterCheckGeneratedTests and WasmHost.props' wasm twin -- name its file, and its history predates the per-crate scheme); every other crate gets a crate-derived suffix because the wasm hosts glob ALL modules' test sources into one assembly, where class names must be globally unique."""
+    if crate == _CORE_CRATE:
+        return "LayoutTests"
+    return "LayoutTests" + _pascal(crate.replace("-", "_"))
+
+
+def _emit_layout_tests(crate: str, structs: list[Struct]) -> str:
+    info = _CRATES[crate]
     lines = [_HEADER]
     lines.append("using System;")
     lines.append("using System.Runtime.InteropServices;")
     lines.append("using Buckminster;")
-    lines.append("using Buckminster.Ffi;")
+    lines.append(f"using {info.ffi_namespace};")
     lines.append("using NUnit.Framework;")
     lines.append("")
     lines.append("namespace Buckminster.Tests;")
     lines.append("")
     lines.append("// The layout-assertion seam, generated per mirrored struct: both sides derive from one Rust definition, but the comparison is rustc's computed layout against the CLR's -- an emitter bug or ABI disagreement still fails loudly, on every target.")
     lines.append("[TestFixture]")
-    lines.append("public class LayoutTests")
+    lines.append(f"public class {_layout_tests_class(crate)}")
     lines.append("{")
     first = True
     for struct in structs:
@@ -1112,31 +1154,38 @@ def generate(dump_path: str, repo_root: str) -> int:
                     raise GenError(f"wrapper name collision in {crate}: '{methods[method]}' and '{export.name}' both PascalCase to {method}")
                 methods[method] = export.name
 
-        # Every mapped crate gets its raw + wrapper files even if it currently has zero exports, so the shared BuckminsterCheckGeneratedFfi guard (src/Directory.Build.targets) has a stable file to check in every Rust-half module. Mirror and trait definitions are core-fenced (_require_core), so those files emit only into core's dir.
+        # Every mapped crate gets its raw + wrapper files even if it currently has zero exports, so the shared BuckminsterCheckGeneratedFfi guard (src/Directory.Build.targets) has a stable file to check in every Rust-half module. Mirror struct/enum definitions emit into their OWNING crate's dir (and its layout tests into that crate's tests dir); trait definitions stay core-fenced (_require_core).
         handles = _collect_handles(exports)
         for crate, info in _CRATES.items():
             crate_exports = [export for export in exports if export.crate == crate]
+            crate_structs = [struct for struct in structs if struct.crate == crate]
             code_files: dict[str, str] = {}
-            _add_file(code_files, "NativeMethods.g.cs", _emit_native_methods(crate, crate_exports, structs if crate == _CORE_CRATE else [], mirrors))
+            _add_file(code_files, "NativeMethods.g.cs", _emit_native_methods(crate, crate_exports, crate_structs, mirrors))
             _add_file(code_files, "Native.g.cs", _emit_native_wrappers(crate, crate_exports, mirrors))
             for handle in handles.get(crate, []):
                 _add_file(code_files, f"{_handle_cs_name(handle)}.g.cs", _emit_handle(handle, info.ffi_namespace))
             for binding in objects:
                 if binding.crate == crate and binding.cs_class is not None:
                     _add_file(code_files, f"{binding.cs_class}.g.cs", _emit_object_class(binding, exports_by_key))
-            if crate == _CORE_CRATE:
-                for struct in structs:
-                    _add_file(code_files, f"{struct.name}.g.cs", _emit_struct(struct, mirrors))
-                for enum in enums:
+            for struct in crate_structs:
+                _add_file(code_files, f"{struct.name}.g.cs", _emit_struct(struct, mirrors))
+            for enum in enums:
+                if enum.crate == crate:
                     _add_file(code_files, f"{enum.name}.g.cs", _emit_enum(enum))
+            if crate == _CORE_CRATE:
                 for trait in traits:
                     _add_file(code_files, f"I{trait.name}.g.cs", _emit_trait_interface(trait, mirrors))
                     _add_file(code_files, f"{trait.name}Thunks.g.cs", _emit_trait_thunks(trait, mirrors))
             _write_owned_dir(os.path.join(repo_root, *info.out_dir), code_files)
 
-        test_files: dict[str, str] = {}
-        _add_file(test_files, "LayoutTests.g.cs", _emit_layout_tests(structs))
-        _write_owned_dir(os.path.join(repo_root, "src", "core", "tests", "cs", "Generated"), test_files)
+            # Layout tests land in the defining crate's tests dir (core always writes -- its staleness guards expect the file). A struct-defining crate without a tests_dir is an onboarding error, not a guess; a crate WITH a tests_dir writes its owned dir even with zero structs, so dropping a crate's last mirror deletes the stale test file instead of leaving it to fail at EntryPointNotFound.
+            if crate_structs and info.tests_dir is None:
+                raise GenError(f"crate '{crate}' defines mirrored structs but has no tests_dir in ffigen's _CRATES table; point it at the module's tests/cs/Generated directory (and make sure that test project exists) before defining mirrors there")
+            if info.tests_dir is not None:
+                test_files: dict[str, str] = {}
+                if crate_structs or crate == _CORE_CRATE:
+                    _add_file(test_files, f"{_layout_tests_class(crate)}.g.cs", _emit_layout_tests(crate, crate_structs))
+                _write_owned_dir(os.path.join(repo_root, *info.tests_dir), test_files)
         return 0
     except (GenError, dumpjson.SchemaError, owneddir.OwnedDirError) as error:
         print(f"Error: ffigen: {error}")
