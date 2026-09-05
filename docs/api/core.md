@@ -13,6 +13,8 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ```rust
 pub mod demesne;
 
+pub mod event;
+
 pub mod ffi;
 
 pub mod handle;
@@ -62,6 +64,56 @@ pub fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError>;
 /// Destroys a demesne, waiting out any in-flight demesne-scoped call first. Deliberately works on poisoned demesnes too -- explicit destroy is the teardown-ordering guarantee.
 #[buckminster_export]
 pub fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError>;
+```
+
+### `crate::event`
+
+> The platform-event wire: a type-erased record stream between event producers (a host's platform layer) and C#'s dispatcher, carrying event types core never has to know about.
+
+```rust
+/// Stable cross-language event-type identity: FNV-1a 64 over `"<CARGO_PKG_NAME>::<TypeName>"`, exactly as spelled (package names keep their hyphens). Derived by the buckminster_struct macro from the compiling crate, never hand-written, so the id cannot drift from the type; buckminster-ffi-dump validates global uniqueness across every registered event type, which is what makes 64 bits collision-safe in practice.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct EventTypeId(/* private fields */);
+
+impl EventTypeId {
+    pub const fn of(package: &str, name: &str) -> EventTypeId;
+    pub const fn raw(self) -> u64;
+}
+
+/// A type that crosses the event wire.
+pub unsafe trait EventPayload: crate::ffi::BuckminsterMirrored + Copy {
+    const TYPE_ID: EventTypeId;
+    /// Writes the payload into `out`, which is exactly `size_of::<Self>()` zeroed bytes.
+    fn write_wire(&self, out: &mut [u8]);
+}
+
+/// Why the failed drain also DROPS the record: the C# drain loop treats written == 0 with records remaining as "come back with the same buffer", so a permanently undrainable record would spin it forever -- dropping is what re-arms progress, and the error (mapped to InvalidArgument at the export) is what makes the bug loud instead of silent.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EventDrainError {
+    /// The head record can never fit the caller's buffer; it has been dropped. Carries the raw id and full record length -- type names are not retained at runtime.
+    RecordOversize { type_id: u64, record_len: usize },
+}
+
+/// The byte-stream event queue a host's platform layer fills and its poll export drains.
+pub struct EventQueue {
+    /* private fields */
+}
+
+impl EventQueue {
+    pub fn new() -> EventQueue;
+    pub fn push<T: EventPayload>(&mut self, event: &T);
+    /// Copies as many WHOLE records as fit into `out`, front of the queue first, and returns (bytes written, records remaining). A record that does not fit the remaining space stays queued for the next call -- unless it cannot fit even an empty `out`, the oversize error case above.
+    pub fn drain_into(
+        &mut self,
+        out: &mut [u8],
+    ) -> Result<(usize, usize), EventDrainError>;
+}
+
+impl Default for EventQueue;
+
+/// Permanent test export, buckminster_test_* family: the event-type-id hash of one identity string (`"<package>::<TypeName>"`), so C# tests can verify every generated TypeId constant against the live native library -- a stale library or a hash-algorithm drift fails here instead of silently mis-routing events.
+#[crate::ffi::buckminster_export]
+pub fn test_event_type_id(identity: &str) -> u64;
 ```
 
 ### `crate::ffi`
