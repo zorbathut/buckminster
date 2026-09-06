@@ -498,8 +498,8 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
     let (mut records, dropped) = {
         let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
         let records = std::mem::take(&mut buffer.records);
-        // Deliberately read, not reset: the count clears only after the synthesized report is successfully delivered.
-        (records, buffer.dropped)
+        // TAKEN, not read: two concurrent drains reading the same count and both subtracting it later would underflow. Each drain owns the count it took; an undelivered report re-adds its share below.
+        (records, std::mem::take(&mut buffer.dropped))
     };
     if records.is_empty() && dropped == 0 {
         return Ok(());
@@ -540,13 +540,14 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
             while let Some(record) = records.pop_back() {
                 buffer.records.push_front(record);
             }
+            if drop_report_pending {
+                // The taken count goes back: the loudness invariant (the loss reports until actually delivered) survives a throwing sink, and drops accrued meanwhile keep accumulating on top.
+                buffer.dropped += dropped;
+            }
             return Err(error);
         }
-        if drop_report_pending {
-            // The report landed; clear exactly what it reported (drops accrued during this drain keep accumulating for the next one).
-            drop_report_pending = false;
-            BUFFER.lock().expect("log buffer mutex poisoned").dropped -= dropped;
-        }
+        // Once the report has landed nothing needs clearing -- the count was taken at the snapshot.
+        drop_report_pending = false;
     }
     Ok(())
 }
