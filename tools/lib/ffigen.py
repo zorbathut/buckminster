@@ -1004,6 +1004,12 @@ def _thunk_pieces(trait: Trait, method: Method, mirrors: _Mirrors) -> tuple[list
         name = _camel(param.name)
         if param.ty.kind == "scalar" and param.ty.scalar == "bool":
             raise GenError(f"{where}: bool trait-method params have no consumer yet; their emission lands with their first consumer")
+        elif param.ty.kind == "slice_in" and param.ty.elem is not None and param.ty.elem.kind == "scalar" and param.ty.elem.scalar == "u8":
+            take(f"{param.name}_ptr", "const_ptr_scalar", expected_scalar="u8")
+            take(f"{param.name}_len", "scalar", expected_scalar="usize")
+            thunk_params.append(f"byte* {name}Ptr")
+            thunk_params.append(f"nuint {name}Len")
+            call_args.append(f"new ReadOnlySpan<byte>({name}Ptr, checked((int){name}Len))")
         elif param.ty.kind == "scalar":
             head = take(param.name, "scalar", expected_scalar=param.ty.scalar)
             thunk_params.append(f"{_raw_scalar_cs(head.scalar, where)} {name}")
@@ -1050,6 +1056,8 @@ def _interface_params(trait: Trait, method: Method, mirrors: _Mirrors) -> list[s
         name = _camel(param.name)
         if param.ty.kind == "scalar" and param.ty.scalar == "bool":
             raise GenError(f"{where}: bool trait-method params have no consumer yet; their emission lands with their first consumer")
+        elif param.ty.kind == "slice_in" and param.ty.elem is not None and param.ty.elem.kind == "scalar" and param.ty.elem.scalar == "u8":
+            declarations.append(f"ReadOnlySpan<byte> {name}")
         elif param.ty.kind == "scalar":
             declarations.append(f"{_scalar_cs(param.ty.scalar, where)} {name}")
         elif param.ty.kind == "mirror" and mirrors.is_enum(param.ty.mirror_name):
@@ -1066,6 +1074,9 @@ def _emit_trait_interface(trait: Trait, mirrors: _Mirrors) -> str:
     namespace = "Buckminster" if trait.public else "Buckminster.Ffi"
     visibility = "public" if trait.public else "internal"
     lines = [_HEADER]
+    if any(param.ty.kind == "slice_in" for method in trait.methods for param in method.params):
+        lines.append("using System;")
+        lines.append("")
     lines.append(f"namespace {namespace};")
     lines.append("")
     lines.extend(_doc_lines(trait.docs, ""))

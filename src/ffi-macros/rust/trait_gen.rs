@@ -6,7 +6,7 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::{FnArg, Ident, ItemTrait, Pat, TraitItem};
 
-use crate::shared::{self, ParamKind, RetItem, Scalar};
+use crate::shared::{self, Elem, ParamKind, RetItem, Scalar};
 
 struct Method {
     name: Ident,
@@ -349,6 +349,21 @@ fn parse_method(method: &syn::TraitItemFn, trait_name: &str) -> syn::Result<Meth
                 idiomatic_params.push(quote!(#param_name: &str));
                 meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #param_name_string, ty: ::buckminster_core::ffi::meta::MetaType::Str }));
             }
+            // Byte-slice params only: a wider element vocabulary lands with its first consumer, and u8 is the one with a real user (the log record wire).
+            ParamKind::SliceIn(Elem::Scalar(Scalar::U8)) => {
+                let ptr = format_ident!("{}_ptr", param_name);
+                let len = format_ident!("{}_len", param_name);
+                let ptr_string = ptr.to_string();
+                let len_string = len.to_string();
+                raw_param_decls.push(quote!(#ptr: *const u8));
+                raw_param_decls.push(quote!(#len: usize));
+                raw_metas.push(quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #ptr_string, ty: ::buckminster_core::ffi::meta::MetaRawType::ConstPtrScalar { scalar: ::buckminster_core::ffi::meta::MetaScalar::U8 } }));
+                raw_metas.push(quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #len_string, ty: ::buckminster_core::ffi::meta::MetaRawType::Scalar { scalar: ::buckminster_core::ffi::meta::MetaScalar::USize } }));
+                forward_args.push(quote!(#param_name.as_ptr()));
+                forward_args.push(quote!(#param_name.len()));
+                idiomatic_params.push(quote!(#param_name: &[u8]));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #param_name_string, ty: ::buckminster_core::ffi::meta::MetaType::SliceIn { elem: &::buckminster_core::ffi::meta::MetaType::Scalar { scalar: ::buckminster_core::ffi::meta::MetaScalar::U8 } } }));
+            }
             _ => {
                 return Err(syn::Error::new_spanned(
                     ty,
@@ -486,6 +501,31 @@ mod tests {
         assert!(
             expansion.contains("public : false"),
             "internal traits record public: false for the emitter: {expansion}"
+        );
+    }
+
+    #[test]
+    fn byte_slice_param_crosses_as_ptr_len() {
+        let expansion = expand_string(quote! {
+            trait Probe {
+                fn ingest(&mut self, payload: &[u8]) -> Result<(), FfiError>;
+            }
+        });
+        assert!(
+            expansion.contains("payload_ptr : * const u8"),
+            "slice raw ptr param: {expansion}"
+        );
+        assert!(
+            expansion.contains("payload_len : usize"),
+            "slice raw len param: {expansion}"
+        );
+        assert!(
+            expansion.contains("payload . as_ptr ()") && expansion.contains("payload . len ()"),
+            "forwarding splits the slice: {expansion}"
+        );
+        assert!(
+            expansion.contains("MetaType :: SliceIn"),
+            "semantic metadata records the slice: {expansion}"
         );
     }
 
