@@ -652,6 +652,7 @@ def _wrapper(export: Export, mirrors: _Mirrors) -> list[str]:
 def _emit_native_methods(crate: str, exports: list[Export], structs: list[Struct], mirrors: _Mirrors) -> str:
     info = _CRATES[crate]
     lines = [_HEADER]
+    lines.append("using System.Diagnostics;")
     lines.append("using System.Runtime.InteropServices;")
     # Cross-assembly usings: core's plumbing namespace for every non-core crate (FfiCode lives there), plus the owning namespace of any internal mirror a raw signature names that a different crate defines. InternalsVisibleTo makes them reachable; the using makes them nameable.
     cross_assembly: set[str] = set()
@@ -670,6 +671,8 @@ def _emit_native_methods(crate: str, exports: list[Export], structs: list[Struct
     lines.append(f"namespace {info.ffi_namespace};")
     lines.append("")
     lines.append("// The generated raw import layer: native snake_case names for 1:1 greppability against the Rust exports, FfiCode returns, out-params unspecified on nonzero return.")
+    # StackTraceHidden: these are interop plumbing frames -- a managed stack spliced onto a log record should start at the caller, not at the marshalling.
+    lines.append("[StackTraceHidden]")
     lines.append("internal static partial class NativeMethods")
     lines.append("{")
     lines.append("    // The one agreed executor-artifact name (host-as-executor composition): every target's native library carries it, whichever crate was the link root.")
@@ -695,6 +698,7 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
     kinds = {param.ty.kind for export in exports for param in export.params}
     if "slice_out" in kinds:
         lines.append("using System;")
+    lines.append("using System.Diagnostics;")
     if "str" in kinds:
         lines.append("using System.Text;")
     # Cross-assembly usings: core's plumbing namespace (FfiCall) for every non-core crate, the owning namespace of any foreign RID handle a signature names (reachability already enforced in _collect_handles), and the owning namespace of any internal mirror defined by a different crate.
@@ -713,11 +717,11 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
     cross_assembly.discard(info.ffi_namespace)
     for namespace in sorted(cross_assembly):
         lines.append(f"using {namespace};")
-    if kinds & {"slice_out", "str"} or cross_assembly:
-        lines.append("")
+    lines.append("")
     lines.append(f"namespace {info.ffi_namespace};")
     lines.append("")
     lines.append("// The generated idiomatic layer over NativeMethods: PascalCase, values in, return values out, failures as exceptions (FfiCall.ThrowOnError -- the FFI-problem channel; domain outcomes are ordinary returned data by convention).")
+    lines.append("[StackTraceHidden]")
     lines.append("internal static partial class Native")
     lines.append("{")
     first = True
@@ -1097,6 +1101,7 @@ def _emit_trait_interface(trait: Trait, mirrors: _Mirrors) -> str:
 def _emit_trait_thunks(trait: Trait, mirrors: _Mirrors) -> str:
     lines = [_HEADER]
     lines.append("using System;")
+    lines.append("using System.Diagnostics;")
     lines.append("using System.Runtime.InteropServices;")
     if any(param.ty.kind == "str" for method in trait.methods for param in method.params):
         lines.append("using System.Text;")
@@ -1104,6 +1109,7 @@ def _emit_trait_thunks(trait: Trait, mirrors: _Mirrors) -> str:
     lines.append("namespace Buckminster.Ffi;")
     lines.append("")
     lines.append(f"// Bridges a C# I{trait.name} implementation into the {trait.vtable} Rust consumes: the canonical thunk shape (no exception escapes -- failures stash and return nonzero), CallbackTable registration, and a release thunk that unregisters (invoked by the Rust proxy's Drop: deterministic lifetime, no GC timing).")
+    lines.append("[StackTraceHidden]")
     lines.append(f"internal static class {trait.name}Thunks")
     lines.append("{")
     lines.append(f"    internal static unsafe {trait.vtable} Create(I{trait.name} implementation)")

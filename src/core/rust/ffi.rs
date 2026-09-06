@@ -1,6 +1,6 @@
 //! The FFI entry-point rails -- every fallible `buckminster_*` export is a thin `extern "C"` fn whose body runs inside [`guard`], which contains panics, maps errors to codes, and stores the message for [`buckminster_last_error_message`] -- plus the per-call seams generated wrappers invoke from inside those bodies ([`object_access_check`]). Public because macro-generated export wrappers (buckminster-ffi-macros) call these through the stable `::buckminster_core::ffi::` path -- from this crate and from any future module crate that depends on core alike.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -57,6 +57,35 @@ impl FfiError {
 thread_local! {
     // The message backing buckminster_last_error_message, per calling thread. None whenever the last guarded call on this thread succeeded.
     static LAST_ERROR: RefCell<Option<CString>> = const { RefCell::new(None) };
+    // The per-thread FFI-call token: nonzero while a guard is live on this thread, unique per (thread, call). Log records stamp it at emit; the drain compares it to decide whether the delivery-time managed stack was captured under the very call that emitted the record. Plain thread-locals, no global atomic: the token is only ever compared alongside the thread id, so per-thread uniqueness suffices and the per-call cost stays at a Cell bump. INVARIANT the C# side leans on: the counter never resets for the process lifetime -- the engine's per-drain managed-capture cache keys on the token alone, and a cycle-scoped counter would let a stale cached stack masquerade as fresh.
+    static CALL_TOKEN: Cell<u64> = const { Cell::new(0) };
+    static CALL_COUNTER: Cell<u64> = const { Cell::new(0) };
+}
+
+// Scopes one guard's call token: enter stamps a fresh token, drop RESTORES the previous one -- never clears. Guards nest (a log sink re-entering buckminster_* mid-drain runs a nested guard), and a clear-on-exit would zero the outer call's token halfway through its own drain, killing correlation for the rest of the batch. 0 is only ever the base of the stack ("outside any export").
+struct CallTokenScope {
+    previous: u64,
+}
+
+impl CallTokenScope {
+    fn enter() -> CallTokenScope {
+        let previous = CALL_TOKEN.get();
+        let next = CALL_COUNTER.get() + 1;
+        CALL_COUNTER.set(next);
+        CALL_TOKEN.set(next);
+        CallTokenScope { previous }
+    }
+}
+
+impl Drop for CallTokenScope {
+    fn drop(&mut self) {
+        CALL_TOKEN.set(self.previous);
+    }
+}
+
+/// The current FFI-call token for this thread (0 = not inside any export). Public within the crate's logging seam only in spirit -- it exists for record stamping and drain correlation.
+pub(crate) fn current_call_token() -> u64 {
+    CALL_TOKEN.get()
 }
 
 /// Runs an export body with the standard rails: `catch_unwind` so no panic crosses the FFI, the exit-drain (buffered log records deliver at the tail of EVERY export, records-before-result -- see logging::drain_at_exit), error-to-code mapping, and last-error storage. Success clears the stored error, so a null from `buckminster_last_error_message` always means "last call on this thread succeeded".
@@ -68,6 +97,8 @@ pub fn guard(body: impl FnOnce() -> Result<(), FfiError>) -> i32 {
     // The default panic hook stays installed: a contained panic still prints its backtrace to stderr, which is loud and intended.
     //
     // AssertUnwindSafe is justified because the only state this module observes after a caught panic is LAST_ERROR, which is written after everything else. The rail's contract for callers: Panic means the state the body was mutating is suspect. For globals- and demesne-scoped exports that suspicion is enforced -- globals.rs/demesne.rs catch the panic inside their lock scopes and mark the scope poisoned (every later op but shutdown/destroy returns Poisoned), then re-report it through this rail as an FfiError; a panic reaching the catch_unwind below is one from outside any such scope.
+    // The token scope must outlive the DRAIN, not just the body: the drain is where records are compared against the live token, and it runs inside this guard.
+    let _call_token = CallTokenScope::enter();
     let body_outcome = catch_unwind(AssertUnwindSafe(body));
     // The drain runs unconditionally (a routine error return or a contained panic deserves its diagnostics more, not less) and under its own catch_unwind: it executes outside the body's containment, and an unwind from here would cross the extern "C" boundary and abort the process.
     let drain_outcome = catch_unwind(AssertUnwindSafe(crate::logging::drain_at_exit));

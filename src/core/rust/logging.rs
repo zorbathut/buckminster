@@ -368,8 +368,7 @@ fn emit_record(
             tick: TICK.load(Ordering::Relaxed),
             time_micros: time_micros_now(),
             thread: current_thread_id(),
-            // Stamped by the FFI-call correlation token once the trace splice lands; 0 = not correlated with any call.
-            call_id: 0,
+            call_id: crate::ffi::current_call_token(),
             trace,
             message,
         });
@@ -478,7 +477,12 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
         let trace_text = record.trace.as_ref().map_or_else(String::new, |trace| {
             prune_trace(&trace.to_string(), trace.status())
         });
-        serialize_record(&record, false, &trace_text, &mut wire);
+        // The splice decision is made HERE, entirely Rust-side, so C# holds zero policy: the delivery-time managed stack belongs to a record only if it was emitted on this thread, under this very guard (the token scope covers the drain), and its level clears the stacktrace threshold. A record from a worker thread or an earlier call delivers without a splice -- a wrong managed stack is worse than none.
+        let splice_managed = record.level <= LEVEL_STACKTRACE.load(Ordering::Relaxed)
+            && record.call_id != 0
+            && record.call_id == crate::ffi::current_call_token()
+            && record.thread == current_thread_id();
+        serialize_record(&record, splice_managed, &trace_text, &mut wire);
         if let Err(error) = sink.write(&wire) {
             let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
             while let Some(record) = records.pop_back() {
@@ -556,6 +560,18 @@ fn log_category_levels_clear() -> Result<(), FfiError> {
         .clear();
     OVERRIDES_PRESENT.store(false, Ordering::Relaxed);
     apply_global_max_level();
+    Ok(())
+}
+
+/// Permanent test-only export: logs one Error record from a spawned-and-joined worker thread, proving the correlation negative -- a record emitted off the FFI thread must deliver WITHOUT a managed-stack splice (its call token is 0 and its thread is not the draining one), while still carrying its own native trace where the platform supports capture.
+#[buckminster_export]
+fn log_test_emit_off_thread(msg: &str) -> Result<(), FfiError> {
+    let message = msg.to_string();
+    std::thread::spawn(move || {
+        log::error!("{message}");
+    })
+    .join()
+    .map_err(|_| FfiError::new(FfiCode::Panic, "off-thread log emitter panicked"))?;
     Ok(())
 }
 

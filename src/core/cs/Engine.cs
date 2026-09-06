@@ -1,7 +1,8 @@
 using System;
-using System.Text;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using Buckminster.Ffi;
 
 namespace Buckminster;
@@ -26,6 +27,9 @@ public static class Engine
 
     // App-lifecycle notifications (LifecycleEvent doc): hosts call NotifyLifecycle, modules and the game subscribe here (typically in their Initialize). The invocation list is cleared by the next Initialize, so cycle N-1's subscribers can never ghost into cycle N.
     public static event Action<LifecycleEvent>? Lifecycle;
+
+    // Test observability for the per-drain managed-capture cache: the identical-halves assertion alone cannot distinguish one capture from two identical ones.
+    internal static int ManagedStackCaptures;
 
     // The log sink is mandatory: silent log dropping is banned and there is no principled "absent" value -- a host that truly wants to discard logs writes that decision down as a discarding delegate. The sink registration is process-global last-wins on the Rust side; raw-FFI tests that register their own sinks around an initialized Engine inherit that contract knowingly.
     public static void Initialize(EngineConfig config, Action<LogRecord> logSink, IReadOnlyList<IModule> bootModules)
@@ -278,9 +282,18 @@ public static class Engine
         return cycle.ToString();
     }
 
-    // Adapts the host's sink delegate to the generated ILogSink interface; LogSinkThunks carries it across the boundary. Decodes the serialized record per the wire format documented on the Rust LogSink trait -- the producer is our own in-process drain, so a malformed buffer is an engine bug and the span slicing's own exceptions are its loud report.
+    // Adapts the host's sink delegate to the generated ILogSink interface; LogSinkThunks carries it across the boundary. Decodes the serialized record per the wire format documented on the Rust LogSink trait -- the producer is our own in-process drain, so a malformed buffer is an engine bug and the span slicing's own exceptions are its loud report. StackTraceHidden so a spliced managed stack starts at the record's causal caller, not here.
+    [StackTraceHidden]
     private sealed class SinkAdapter : ILogSink
     {
+        private const uint FlagSpliceManaged = 1;
+
+        // Per-drain managed-capture cache: every splice-flagged record of one drain batch sees the identical live stack (one delivery point, one loop, one depth), and the call id uniquely names the batch (one guard call, at most one drain) -- sound only because the Rust-side token counter NEVER resets within a process (documented on CALL_TOKEN in ffi.rs). ThreadStatic because the sink is invoked concurrently from multiple threads under concurrent demesnes.
+        [ThreadStatic]
+        private static ulong cachedCallId;
+        [ThreadStatic]
+        private static string? cachedManagedStack;
+
         private readonly Action<LogRecord> sink;
 
         public SinkAdapter(Action<LogRecord> sink)
@@ -302,7 +315,7 @@ public static class Engine
             cursor += 8;
             ulong thread = MemoryMarshal.Read<ulong>(record.Slice(cursor, 8));
             cursor += 8;
-            // The call id is decode-relevant only alongside the splice flag; the flag alone crosses into the LogRecord for now.
+            ulong callId = MemoryMarshal.Read<ulong>(record.Slice(cursor, 8));
             cursor += 8;
             uint flags = MemoryMarshal.Read<uint>(record.Slice(cursor, 4));
             cursor += 4;
@@ -310,9 +323,41 @@ public static class Engine
             string file = ReadString(record, ref cursor);
             string trace = ReadString(record, ref cursor);
             string msg = ReadString(record, ref cursor);
-            // "" means no trace on the wire; null means it in the record. The splice flag is consumed here once managed-stack capture lands.
-            _ = flags;
-            sink(new LogRecord(level, category, msg, file, (int)line, tick, timeMicros, thread, trace.Length == 0 ? null : trace));
+            if (cursor != record.Length)
+            {
+                // Same stance as the event wire's framing check: a size disagreement can only be our own producer's bug, and decoding past it silently would be worse than failing here.
+                throw new InvalidOperationException($"log record decoded {cursor} bytes but the wire carried {record.Length}: producer and consumer disagree on the record layout");
+            }
+            // The splice flag is Rust's verdict that the live managed stack belongs to this record (same thread, same FFI call, level cleared the threshold) -- C# holds no policy of its own. fNeedFileInfo: the PDB read is per-assembly-cached and this path is level-gated and per-batch-cached, so file:line parity with the native half is worth it.
+            string? managed = null;
+            if ((flags & FlagSpliceManaged) != 0)
+            {
+                if (cachedCallId != callId || cachedManagedStack == null)
+                {
+                    cachedManagedStack = new StackTrace(fNeedFileInfo: true).ToString().TrimEnd();
+                    cachedCallId = callId;
+                    Engine.ManagedStackCaptures++;
+                }
+                managed = cachedManagedStack;
+            }
+            string? full;
+            if (trace.Length != 0 && managed != null)
+            {
+                full = trace + "\n--- managed ---\n" + managed;
+            }
+            else if (trace.Length != 0)
+            {
+                full = trace;
+            }
+            else if (managed != null)
+            {
+                full = "--- managed ---\n" + managed;
+            }
+            else
+            {
+                full = null;
+            }
+            sink(new LogRecord(level, category, msg, file, (int)line, tick, timeMicros, thread, full));
         }
 
         private static string ReadString(ReadOnlySpan<byte> record, ref int cursor)

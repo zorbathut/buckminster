@@ -379,8 +379,9 @@ public class LogPipelineTests
         Assert.That(received, Has.Count.GreaterThanOrEqualTo(2));
         if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
         {
-            // Graceful degradation is the wasm contract: backtrace capture is Unsupported there, every other field still flows.
-            Assert.That(received[0].Trace, Is.Null);
+            // Native capture is Unsupported on wasm, but Mono's walker crosses the reverse-P/Invoke, so a same-call record still carries the MANAGED half (proven empirically -- the plan expected neither).
+            Assert.That(received[0].Trace, Does.StartWith("--- managed ---"));
+            Assert.That(received[0].Trace, Does.Not.Contain("ffi::guard"));
             return;
         }
         // The probe's Error records cleared the default threshold: a symbolized trace naming the emitting Rust code, with the capture noise and FFI rails pruned away.
@@ -404,13 +405,103 @@ public class LogPipelineTests
             Assert.That(received.TrueForAll(record => record.Trace == null), Is.True);
         }
         received.Clear();
-        // Managed-originated records skip native capture even at Error under a permissive threshold: their interesting stack is managed, and the native side would only photograph the log export's plumbing.
+        // Managed-originated records skip NATIVE capture even under a permissive threshold -- their interesting stack is managed and arrives via the splice; the native side would only photograph the log export's plumbing, so the trace is the managed block alone.
         using (EngineScope open = CreateEngine(record => received.Add(record), stacktraceMax: 5))
         {
             Log.Error("managed error");
             Assert.That(received, Has.Count.EqualTo(1));
-            Assert.That(received[0].Trace, Is.Null);
+            Assert.That(received[0].Trace, Does.StartWith("--- managed ---"));
         }
+    }
+
+    [Test]
+    public void SpliceAttachesTheManagedStackToSameCallRecords()
+    {
+        List<LogRecord> received = new List<LogRecord>();
+        using EngineScope engine = CreateEngine(record => received.Add(record));
+        if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
+        {
+            // Mono's wasm walker crosses the reverse-P/Invoke in practice, so the managed splice holds here too; only the native half is absent (backtrace Unsupported).
+            Log.Error("wasm managed splice");
+            Assert.That(received, Has.Count.EqualTo(1));
+            Assert.That(received[0].Trace, Does.StartWith("--- managed ---"));
+            Assert.That(received[0].Trace, Does.Contain(nameof(SpliceAttachesTheManagedStackToSameCallRecords)));
+            return;
+        }
+        // A managed Error record: no native half, but the delivery-time managed stack is provably this call's -- the trace is the managed block alone, naming this test method and not the engine glue.
+        Log.Error("managed spliced");
+        Assert.That(received, Has.Count.EqualTo(1));
+        Assert.That(received[0].Trace, Is.Not.Null);
+        Assert.That(received[0].Trace, Does.StartWith("--- managed ---"));
+        Assert.That(received[0].Trace, Does.Contain(nameof(SpliceAttachesTheManagedStackToSameCallRecords)));
+        Assert.That(received[0].Trace, Does.Not.Contain("SinkAdapter"));
+        Assert.That(received[0].Trace, Does.Not.Contain("NativeMethods"));
+        received.Clear();
+        // A Rust-side Error record emitted under this same call: both halves, native first, seam marked.
+        int capturesBefore = Engine.ManagedStackCaptures;
+        Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
+        Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(received[0].Trace, Is.Not.Null);
+        Assert.That(received[0].Trace, Does.Contain("demesne"));
+        Assert.That(received[0].Trace, Does.Contain("--- managed ---"));
+        Assert.That(received[0].Trace, Does.Contain(nameof(SpliceAttachesTheManagedStackToSameCallRecords)));
+        // Both probe records rode one drain batch: exactly ONE managed capture happened (the counter is the proof -- identical strings alone cannot distinguish one capture from two identical ones), and both records carry it.
+        Assert.That(received, Has.Count.EqualTo(2));
+        Assert.That(Engine.ManagedStackCaptures - capturesBefore, Is.EqualTo(1));
+        string ManagedHalf(string trace)
+        {
+            int seam = trace.IndexOf("--- managed ---", StringComparison.Ordinal);
+            Assert.That(seam, Is.GreaterThanOrEqualTo(0));
+            return trace.Substring(seam);
+        }
+        Assert.That(ManagedHalf(received[1].Trace!), Is.EqualTo(ManagedHalf(received[0].Trace!)));
+    }
+
+    [Test]
+    public void OffThreadRecordsNeverGetAManagedSplice()
+    {
+        if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
+        {
+            // std::thread::spawn fails on this emscripten configuration (no thread support); the probe export is native-cell machinery.
+            Assert.Pass("no threads on wasm");
+        }
+        List<LogRecord> received = new List<LogRecord>();
+        using EngineScope engine = CreateEngine(record => received.Add(record));
+        Native.LogTestEmitOffThread("from a worker");
+        Assert.That(received, Has.Count.EqualTo(1));
+        Assert.That(received[0].Message, Is.EqualTo("from a worker"));
+        if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
+        {
+            Assert.That(received[0].Trace, Is.Null);
+            return;
+        }
+        // The worker's record carries its own native trace but no managed block: the delivery-time managed stack belongs to THIS call, not to the emitter, and a wrong splice is worse than none.
+        Assert.That(received[0].Trace, Is.Not.Null);
+        Assert.That(received[0].Trace, Does.Not.Contain("--- managed ---"));
+    }
+
+    [Test]
+    public void ReentrantSinkDoesNotBreakBatchCorrelation()
+    {
+        List<LogRecord> received = new List<LogRecord>();
+        bool reentered = false;
+        using EngineScope engine = CreateEngine(record =>
+        {
+            received.Add(record);
+            if (!reentered)
+            {
+                reentered = true;
+                // A nested FFI call mid-drain runs a nested guard; its token scope must RESTORE the outer token, or the batch's remaining records lose their splice.
+                NativeMethods.buckminster_add(1, 2, out _);
+            }
+        });
+        Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
+        Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(received, Has.Count.EqualTo(2));
+        Assert.That(received[0].Trace, Does.Contain("--- managed ---"));
+        Assert.That(received[1].Trace, Does.Contain("--- managed ---"));
     }
 
     [Test]
