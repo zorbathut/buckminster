@@ -2,26 +2,67 @@
 //!
 //! Logging is process-scoped (the log crate's logger is a process global; per-demesne separation is a non-goal): config and sink registration are last-wins across globals-init cycles.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
-use std::sync::{Mutex, Once};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Mutex, Once, OnceLock};
+use std::time::Instant;
 
 use crate::ffi::{
     BuckminsterEnum, FfiCode, FfiError, buckminster_enum, buckminster_export, buckminster_trait,
 };
 
-/// The delivery target for buffered log records: C# implements the generated ILogSink (Engine.Initialize registers one over its sink delegate); the exit-drain invokes it at the tail of every buckminster_* call. The message span behind the write is valid only for the duration of the call.
-#[buckminster_trait]
+/// The delivery target for buffered log records: the engine's sink adapter implements the generated ILogSink over the host's LogRecord delegate; the exit-drain invokes it at the tail of every buckminster_* call. Internal: the public sink surface is the record delegate -- this wire-shaped interface is plumbing. The record span behind the write is valid only for the duration of the call.
+#[buckminster_trait(internal)]
 pub trait LogSink {
-    /// Delivers one record. A failure (a throwing C# sink) surfaces as CallbackError from the call whose exit-drain was delivering. Do NOT replace or clear the sink from inside Write: the drain invokes through a vtable copied before delivery, so the superseded registration dies mid-drain and the remaining records of that drain fail loudly against the dead key.
-    fn write(&mut self, level: LogLevel, msg: &str) -> Result<(), FfiError>;
+    /// Delivers one serialized record. One byte buffer rather than flat parameters for the same reason as the event wire -- and load-bearingly so: Mono-wasm's native-to-interp trampolines reject the wide flat signature outright, and a single buffer also means growing the record never changes this signature again.
+    ///
+    /// Wire format (native-endian, packed, decode by copy): `level: i32` (a validated LogLevel discriminant), `line: u32`, `tick: u64`, `time_micros: u64`, `thread: u64`, `call_id: u64`, `flags: u32` (bit 0: splice_managed -- the delivery-time managed stack was captured under the very call that emitted this record; capture and splice it), then four length-prefixed UTF-8 strings (`len: u32` + bytes each): category, file, trace ("" = none), message.
+    ///
+    /// A failure (a throwing C# sink) surfaces as CallbackError from the call whose exit-drain was delivering. Do NOT replace or clear the sink from inside Write: the drain invokes through a vtable copied before delivery, so the superseded registration dies mid-drain and the remaining records of that drain fail loudly against the dead key.
+    fn write(&mut self, record: &[u8]) -> Result<(), FfiError>;
 }
 
-// One buffered log record, the unit the drain delivers. Grows with the pipeline (site fields, traces); the tuple it replaced could not.
+// Bit 0 of the wire flags word; the remaining bits are reserved (zero).
+const WIRE_FLAG_SPLICE_MANAGED: u32 = 1;
+
+// Serializes one record into the reusable wire buffer, per the format documented on LogSink::write. The trace is passed separately from the record: it exists only in symbolized form at drain time.
+fn serialize_record(record: &BufferedRecord, splice_managed: bool, trace: &str, out: &mut Vec<u8>) {
+    fn push_str(out: &mut Vec<u8>, value: &str) {
+        out.extend_from_slice(&(value.len() as u32).to_ne_bytes());
+        out.extend_from_slice(value.as_bytes());
+    }
+    out.clear();
+    out.extend_from_slice(&record.level.to_ne_bytes());
+    out.extend_from_slice(&record.line.to_ne_bytes());
+    out.extend_from_slice(&record.tick.to_ne_bytes());
+    out.extend_from_slice(&record.time_micros.to_ne_bytes());
+    out.extend_from_slice(&record.thread.to_ne_bytes());
+    out.extend_from_slice(&record.call_id.to_ne_bytes());
+    let flags = if splice_managed {
+        WIRE_FLAG_SPLICE_MANAGED
+    } else {
+        0
+    };
+    out.extend_from_slice(&flags.to_ne_bytes());
+    push_str(out, &record.category);
+    push_str(out, &record.file);
+    push_str(out, trace);
+    push_str(out, &record.message);
+}
+
+// One buffered log record, the unit the drain delivers.
 struct BufferedRecord {
     level: i32,
+    category: String,
+    file: Cow<'static, str>,
+    line: u32,
+    tick: u64,
+    time_micros: u64,
+    thread: u64,
+    call_id: u64,
     message: String,
 }
 
@@ -43,6 +84,38 @@ static CAPACITY: AtomicU32 = AtomicU32::new(0);
 static CONFIGURED: AtomicBool = AtomicBool::new(false);
 static INSTALL: Once = Once::new();
 static LOGGER: LoggerBuckminster = LoggerBuckminster;
+// The engine tick at emit time, mirrored from globals as an atomic rather than read from GLOBALS: with_globals holds the GLOBALS mutex across bodies that log, so a lock read here would deadlock.
+static TICK: AtomicU64 = AtomicU64::new(0);
+// The process log epoch: first initialization wins (config is last-wins, but the timebase must not move mid-process). Record timestamps are process-relative; a host cannot recover wall-clock time for a buffered record.
+static EPOCH: OnceLock<Instant> = OnceLock::new();
+// Engine-assigned per-thread record ids, lazily handed out on first log. 0 is never assigned (it reads as "unknown thread" in a record).
+static THREAD_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    static THREAD_ID: Cell<u64> = const { Cell::new(0) };
+}
+
+fn current_thread_id() -> u64 {
+    THREAD_ID.with(|slot| {
+        let mut id = slot.get();
+        if id == 0 {
+            id = THREAD_COUNTER.fetch_add(1, Ordering::Relaxed);
+            slot.set(id);
+        }
+        id
+    })
+}
+
+/// Mirrors the globals tick counter for log records; called by globals_init (reset) and globals_tick (advance) inside their locked bodies so the mirror cannot diverge from the counter.
+pub(crate) fn store_tick(value: u64) {
+    TICK.store(value, Ordering::Relaxed);
+}
+
+fn time_micros_now() -> u64 {
+    EPOCH
+        .get()
+        .map_or(0, |epoch| epoch.elapsed().as_micros() as u64)
+}
 
 thread_local! {
     // True while the exit-drain is delivering on this thread: nested buckminster_* calls made by the log sink skip their own exit-drain (no recursion, no livelock; their records wait for the next exit). Managed only by DrainScopeGuard -- a panic leaving this set would silently kill all future delivery.
@@ -105,15 +178,26 @@ impl log::Log for LoggerBuckminster {
     }
 
     fn log(&self, record: &log::Record) {
+        // file_static() is free for macro-emitted records (a &'static str baked by file!()); the owned fallback only fires for hand-built Records.
+        let file = match record.file_static() {
+            Some(file) => Cow::Borrowed(file),
+            None => Cow::Owned(record.file().unwrap_or("").to_string()),
+        };
         // Format BEFORE any lock is taken (inside emit_record): a panicking Display impl must not poison the process-global buffer mutex (this global has no poison-containment machinery).
-        emit_record(record.level() as i32, record.args().to_string());
+        emit_record(
+            record.level() as i32,
+            record.target().to_string(),
+            file,
+            record.line().unwrap_or(0),
+            record.args().to_string(),
+        );
     }
 
     fn flush(&self) {}
 }
 
 // The convergence point of both producers -- the log-crate logger above and the buckminster_log export below: one echo, one buffer, one overflow policy. Callers have already passed the log crate's global max_level gate (the macros apply it; the export re-applies it explicitly).
-fn emit_record(level: i32, message: String) {
+fn emit_record(level: i32, category: String, file: Cow<'static, str>, line: u32, message: String) {
     if level <= LEVEL_STDERR.load(Ordering::Relaxed) {
         channel_immediate(level, &message);
     }
@@ -125,7 +209,18 @@ fn emit_record(level: i32, message: String) {
             buffer.records.pop_front();
             buffer.dropped += 1;
         }
-        buffer.records.push_back(BufferedRecord { level, message });
+        buffer.records.push_back(BufferedRecord {
+            level,
+            category,
+            file,
+            line,
+            tick: TICK.load(Ordering::Relaxed),
+            time_micros: time_micros_now(),
+            thread: current_thread_id(),
+            // Stamped by the FFI-call correlation token once the trace splice lands; 0 = not correlated with any call.
+            call_id: 0,
+            message,
+        });
     }
 }
 
@@ -162,6 +257,7 @@ pub fn configure(
     LEVEL_BUFFER.store(log_level_max, Ordering::Relaxed);
     LEVEL_STDERR.store(log_stderr_level_max, Ordering::Relaxed);
     CAPACITY.store(log_buffer_capacity, Ordering::Relaxed);
+    EPOCH.get_or_init(Instant::now);
     INSTALL.call_once(|| {
         log::set_logger(&LOGGER)
             .expect("a logger was already installed by something else in the process");
@@ -197,16 +293,27 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
         return Ok(());
     }
     if dropped > 0 {
+        // The report is synthesized at drain time, so its tick/time are NEWER than the records it is pushed in front of; its thread is the draining thread, not any emitter's.
         records.push_front(BufferedRecord {
             level: log::Level::Warn as i32,
+            category: "buckminster_core::logging".to_string(),
+            file: Cow::Borrowed(""),
+            line: 0,
+            tick: TICK.load(Ordering::Relaxed),
+            time_micros: time_micros_now(),
+            thread: current_thread_id(),
+            call_id: 0,
             message: format!("{dropped} log record(s) never reached the log sink: buffer capacity exceeded (stderr may have carried them)"),
         });
     }
     let mut drop_report_pending = dropped > 0;
+    let mut wire = Vec::new();
     while let Some(record) = records.pop_front() {
-        let level = LogLevel::buckminster_from_raw(record.level)
+        // Level validation stays on this side of the wire: the C# decoder casts the i32 straight to LogLevel on the strength of this check.
+        LogLevel::buckminster_from_raw(record.level)
             .expect("buffered levels are log crate discriminants");
-        if let Err(error) = sink.write(level, &record.message) {
+        serialize_record(&record, false, "", &mut wire);
+        if let Err(error) = sink.write(&wire) {
             let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
             while let Some(record) = records.pop_back() {
                 buffer.records.push_front(record);
@@ -243,9 +350,9 @@ fn log_sink_clear() -> Result<(), FfiError> {
     Ok(())
 }
 
-/// The C#-logging entry point (the `Log` facade's other half): converges on the same emit_record path Rust records take -- same buffer, same ordering, same thresholds, same channels. Also serves the pipeline tests as their deterministic injection probe.
+/// The C#-logging entry point (the `Log` facade's other half): converges on the same emit_record path Rust records take -- same buffer, same ordering, same thresholds, same channels. Category and file/line are supplied by the managed caller (the facade's caller-info attributes). Also serves the pipeline tests as their deterministic injection probe.
 #[buckminster_export]
-fn log(level: LogLevel, msg: &str) -> Result<(), FfiError> {
+fn log(level: LogLevel, category: &str, msg: &str, file: &str, line: u32) -> Result<(), FfiError> {
     if !CONFIGURED.load(Ordering::Relaxed) {
         // Before any engine has configured logging, even the stderr echo is dead (the global max_level defaults to Off) -- a silent-success Log.Error would be unacceptable from a facade whose point is loudness.
         return Err(FfiError::new(
@@ -263,7 +370,13 @@ fn log(level: LogLevel, msg: &str) -> Result<(), FfiError> {
     };
     // The macro path isn't used (it stamps its own callsite metadata), so the log crate's global max_level gate is re-applied explicitly -- C# records must honor set_max_level exactly as Rust records do.
     if log_level <= log::max_level() {
-        emit_record(level.buckminster_raw(), msg.to_string());
+        emit_record(
+            level.buckminster_raw(),
+            category.to_string(),
+            Cow::Owned(file.to_string()),
+            line,
+            msg.to_string(),
+        );
     }
     Ok(())
 }

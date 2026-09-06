@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Buckminster.Ffi;
 
 namespace Buckminster;
@@ -27,7 +28,7 @@ public static class Engine
     public static event Action<LifecycleEvent>? Lifecycle;
 
     // The log sink is mandatory: silent log dropping is banned and there is no principled "absent" value -- a host that truly wants to discard logs writes that decision down as a discarding delegate. The sink registration is process-global last-wins on the Rust side; raw-FFI tests that register their own sinks around an initialized Engine inherit that contract knowingly.
-    public static void Initialize(EngineConfig config, Action<LogLevel, string> logSink, IReadOnlyList<IModule> bootModules)
+    public static void Initialize(EngineConfig config, Action<LogRecord> logSink, IReadOnlyList<IModule> bootModules)
     {
         if (initialized)
         {
@@ -276,19 +277,50 @@ public static class Engine
         return cycle.ToString();
     }
 
-    // Adapts the host's sink delegate to the generated ILogSink interface; LogSinkThunks carries it across the boundary.
+    // Adapts the host's sink delegate to the generated ILogSink interface; LogSinkThunks carries it across the boundary. Decodes the serialized record per the wire format documented on the Rust LogSink trait -- the producer is our own in-process drain, so a malformed buffer is an engine bug and the span slicing's own exceptions are its loud report.
     private sealed class SinkAdapter : ILogSink
     {
-        private readonly Action<LogLevel, string> sink;
+        private readonly Action<LogRecord> sink;
 
-        public SinkAdapter(Action<LogLevel, string> sink)
+        public SinkAdapter(Action<LogRecord> sink)
         {
             this.sink = sink;
         }
 
-        public void Write(LogLevel level, string msg)
+        public void Write(ReadOnlySpan<byte> record)
         {
-            sink(level, msg);
+            int cursor = 0;
+            // The cast is safe by construction: the drain validates every buffered level against the LogLevel discriminants before serializing.
+            LogLevel level = (LogLevel)MemoryMarshal.Read<int>(record.Slice(cursor, 4));
+            cursor += 4;
+            uint line = MemoryMarshal.Read<uint>(record.Slice(cursor, 4));
+            cursor += 4;
+            ulong tick = MemoryMarshal.Read<ulong>(record.Slice(cursor, 8));
+            cursor += 8;
+            ulong timeMicros = MemoryMarshal.Read<ulong>(record.Slice(cursor, 8));
+            cursor += 8;
+            ulong thread = MemoryMarshal.Read<ulong>(record.Slice(cursor, 8));
+            cursor += 8;
+            // The call id is decode-relevant only alongside the splice flag; the flag alone crosses into the LogRecord for now.
+            cursor += 8;
+            uint flags = MemoryMarshal.Read<uint>(record.Slice(cursor, 4));
+            cursor += 4;
+            string category = ReadString(record, ref cursor);
+            string file = ReadString(record, ref cursor);
+            string trace = ReadString(record, ref cursor);
+            string msg = ReadString(record, ref cursor);
+            // "" means no trace on the wire; null means it in the record. The splice flag is consumed here once managed-stack capture lands.
+            _ = flags;
+            sink(new LogRecord(level, category, msg, file, (int)line, tick, timeMicros, thread, trace.Length == 0 ? null : trace));
+        }
+
+        private static string ReadString(ReadOnlySpan<byte> record, ref int cursor)
+        {
+            int length = checked((int)MemoryMarshal.Read<uint>(record.Slice(cursor, 4)));
+            cursor += 4;
+            string value = length == 0 ? "" : Encoding.UTF8.GetString(record.Slice(cursor, length));
+            cursor += length;
+            return value;
         }
     }
 

@@ -80,7 +80,7 @@ public class MainLoopTests
     public void PreReadyElapsedIsDiscardedAndAccumulationIsFixedStep()
     {
         ModuleCounter module = new ModuleCounter();
-        Engine.Initialize(Config, (level, message) => { }, new IModule[] { module });
+        Engine.Initialize(Config, record => { }, new IModule[] { module });
         double step = MainLoop.FixedStep;
         // First iterate latches Ready (init pump); its elapsed is init time, not sim time -- a huge value here must convert into ZERO ticks.
         MainLoop.IterateWithElapsed(step * 1000.0);
@@ -104,7 +104,7 @@ public class MainLoopTests
     [Test]
     public void FixedStepRejectsNonpositiveValues()
     {
-        Engine.Initialize(Config, (level, message) => { }, Array.Empty<IModule>());
+        Engine.Initialize(Config, record => { }, Array.Empty<IModule>());
         Assert.Throws<ArgumentOutOfRangeException>(() => MainLoop.FixedStep = 0.0);
         Assert.Throws<ArgumentOutOfRangeException>(() => MainLoop.FixedStep = -1.0);
         Engine.Shutdown();
@@ -114,7 +114,7 @@ public class MainLoopTests
     public void StepClampBoundsASingleIterateAndDropsTheExcess()
     {
         ModuleCounter module = new ModuleCounter();
-        Engine.Initialize(Config, (level, message) => { }, new IModule[] { module });
+        Engine.Initialize(Config, record => { }, new IModule[] { module });
         MainLoop.IterateWithElapsed(0.0);
         // A giant stall (or debugger pause) must not spiral: one iterate runs at most MaxStepsPerIterate ticks, and the un-run excess is DROPPED, not carried into the next iterate.
         MainLoop.IterateWithElapsed(MainLoop.FixedStep * 100.0);
@@ -129,7 +129,7 @@ public class MainLoopTests
     {
         // The smoke-sentinel guarantee: a module that queues exit during a tick must end the burst THERE -- a CI stall around the exit tick must not produce extra ticks past it.
         ModuleQueuesExitOnFirstTick module = new ModuleQueuesExitOnFirstTick();
-        Engine.Initialize(Config, (level, message) => { }, new IModule[] { module });
+        Engine.Initialize(Config, record => { }, new IModule[] { module });
         MainLoop.IterateWithElapsed(0.0);
         MainLoop.IterateWithElapsed(MainLoop.FixedStep * 3.0);
         Assert.That(module.Ticks, Is.EqualTo(1));
@@ -141,7 +141,7 @@ public class MainLoopTests
     public void PreReadyIterateRunsTheInitPumpOnly()
     {
         ModuleCounter module = new ModuleCounter();
-        Engine.Initialize(Config, (level, message) => { }, new IModule[] { module });
+        Engine.Initialize(Config, record => { }, new IModule[] { module });
         // The init pump runs no module pumps (the IModule contract); post-Ready iterates run one module pump each.
         MainLoop.IterateWithElapsed(0.0);
         Assert.That(module.Pumps, Is.Zero);

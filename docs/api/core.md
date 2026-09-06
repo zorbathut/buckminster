@@ -385,11 +385,11 @@ crate::buckminster_handle_markers! { /* generated items elided */ }
 > The unified log pipeline, both languages through one path: Rust code logs via the `log` crate, C# logs via the `Log` facade over [`buckminster_log`] -- one buffer, one ordering, one filter, one echo channel, one delivery path. Two delivery channels: the immediate channel (stderr today; the seam for future network error reporting or editor-over-socket) fires at emit time, crash-proof and zero-latency; the registered log sink (C#) is delivered by the exit-drain at the tail of every `buckminster_*` call (ffi::guard), where every lock and borrow is provably released but the causal C# call is still on the stack. Buffering rather than a synchronous callback per statement is what keeps callback rule 4 honest: a `log::info!` deep inside borrowed engine state must not re-enter C#.
 
 ```rust
-/// The delivery target for buffered log records: C# implements the generated ILogSink (Engine.Initialize registers one over its sink delegate); the exit-drain invokes it at the tail of every buckminster_* call. The message span behind the write is valid only for the duration of the call.
-#[buckminster_trait]
+/// The delivery target for buffered log records: the engine's sink adapter implements the generated ILogSink over the host's LogRecord delegate; the exit-drain invokes it at the tail of every buckminster_* call. Internal: the public sink surface is the record delegate -- this wire-shaped interface is plumbing. The record span behind the write is valid only for the duration of the call.
+#[buckminster_trait(internal)]
 pub trait LogSink {
-    /// Delivers one record. A failure (a throwing C# sink) surfaces as CallbackError from the call whose exit-drain was delivering. Do NOT replace or clear the sink from inside Write: the drain invokes through a vtable copied before delivery, so the superseded registration dies mid-drain and the remaining records of that drain fail loudly against the dead key.
-    fn write(&mut self, level: LogLevel, msg: &str) -> Result<(), FfiError>;
+    /// Delivers one serialized record. One byte buffer rather than flat parameters for the same reason as the event wire -- and load-bearingly so: Mono-wasm's native-to-interp trampolines reject the wide flat signature outright, and a single buffer also means growing the record never changes this signature again.
+    fn write(&mut self, record: &[u8]) -> Result<(), FfiError>;
 }
 
 /// Log severity as it crosses the FFI: the log crate's Level values. 0 is reserved for "off" in the EngineConfig thresholds and never appears on a record. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.
@@ -502,7 +502,7 @@ public static class Engine
     public static bool IsReady { get; }
     public static ulong TickCount { get; }
     public static event Action<LifecycleEvent>? Lifecycle;
-    public static void Initialize(EngineConfig config, Action<LogLevel, string> logSink, IReadOnlyList<IModule> bootModules);
+    public static void Initialize(EngineConfig config, Action<LogRecord> logSink, IReadOnlyList<IModule> bootModules);
     public static void NotifyLifecycle(LifecycleEvent lifecycleEvent);
     public static void PumpEvents();
     public static void QueueExit();
@@ -520,13 +520,6 @@ public struct EngineConfig
     public int LogLevelMax;
     /// Threshold for the immediate stderr echo (0 = off .. 5 = trace), independent of log_level_max: records clearing this go to stderr at emit time, before buffering -- the zero-latency, crash-proof diagnostics channel.
     public int LogStderrLevelMax;
-}
-
-/// The delivery target for buffered log records: C# implements the generated ILogSink (Engine.Initialize registers one over its sink delegate); the exit-drain invokes it at the tail of every buckminster_* call. The message span behind the write is valid only for the duration of the call.
-public interface ILogSink
-{
-    /// Delivers one record. A failure (a throwing C# sink) surfaces as CallbackError from the call whose exit-drain was delivering. Do NOT replace or clear the sink from inside Write: the drain invokes through a vtable copied before delivery, so the superseded registration dies mid-drain and the remaining records of that drain fail loudly against the dead key.
-    void Write(LogLevel level, string msg);
 }
 
 public interface IModule
@@ -553,12 +546,12 @@ public enum LifecycleEvent
 
 public static class Log
 {
-    public static void Debug(string message);
-    public static void Error(string message);
-    public static void Ex(Exception exception);
-    public static void Info(string message);
-    public static void Trace(string message);
-    public static void Warn(string message);
+    public static void Debug(string message, string? category = null, string file = "", int line = 0);
+    public static void Error(string message, string? category = null, string file = "", int line = 0);
+    public static void Ex(Exception exception, string? category = null, string file = "", int line = 0);
+    public static void Info(string message, string? category = null, string file = "", int line = 0);
+    public static void Trace(string message, string? category = null, string file = "", int line = 0);
+    public static void Warn(string message, string? category = null, string file = "", int line = 0);
 }
 
 /// Log severity as it crosses the FFI: the log crate's Level values. 0 is reserved for "off" in the EngineConfig thresholds and never appears on a record. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.
@@ -569,6 +562,22 @@ public enum LogLevel
     Info = 3,
     Debug = 4,
     Trace = 5,
+}
+
+/// One delivered log record: severity and message plus the site and context the engine stamps at emit -- category (the log target: Rust module path or the C# caller's category), source file and line (""/0 when unknown; repo-relative paths), the engine tick, a process-relative microsecond timestamp (wall-clock time is not recoverable), the emitting thread's engine-assigned id (comparable only to other Buckminster records), and the stacktrace when one was captured.
+public readonly struct LogRecord
+{
+    public string Category { get; }
+    public string File { get; }
+    public LogLevel Level { get; }
+    public int Line { get; }
+    public string Message { get; }
+    public ulong ThreadId { get; }
+    public ulong Tick { get; }
+    public ulong TimeMicros { get; }
+    public string? Trace { get; }
+    /// The standard one-line rendering (site fields included when known); the multi-line Trace is deliberately excluded -- a sink that wants it prints it separately.
+    public string Format();
 }
 
 public static class MainLoop

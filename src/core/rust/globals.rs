@@ -74,6 +74,8 @@ fn globals_init(config: &EngineConfig) -> Result<(), FfiError> {
         tick_count: 0,
         poisoned: false,
     };
+    // The log-record tick mirror resets with the counter, inside the same lock scope, so the two cannot diverge across cycles.
+    crate::logging::store_tick(0);
     Ok(())
 }
 
@@ -93,6 +95,7 @@ fn globals_tick(dt: f64) -> Result<u64, FfiError> {
         // dt is unused until a subsystem consumes it; the signature is the tick-as-callee contract from PLAN.md.
         let _ = dt;
         globals.tick_count += 1;
+        crate::logging::store_tick(globals.tick_count);
         Ok(globals.tick_count)
     })
 }

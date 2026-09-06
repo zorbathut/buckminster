@@ -11,7 +11,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ```csharp
 public sealed class EngineScope : IDisposable
 {
-    public EngineScope(Action<LogLevel, string>? logSink = null, IReadOnlyList<IModule>? modules = null, EngineConfig? config = null);
+    public EngineScope(Action<LogRecord>? logSink = null, IReadOnlyList<IModule>? modules = null, EngineConfig? config = null);
     public void Dispose();
 }
 

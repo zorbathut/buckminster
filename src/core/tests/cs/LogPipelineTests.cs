@@ -10,7 +10,7 @@ namespace Buckminster.Tests;
 [TestFixture]
 public class LogPipelineTests
 {
-    private static EngineScope CreateEngine(Action<LogLevel, string> logSink, int levelMax = 5, uint capacity = 1024)
+    private static EngineScope CreateEngine(Action<LogRecord> logSink, int levelMax = 5, uint capacity = 1024)
     {
         // Stderr echo off in tests: the echo channel is verified by eye via the desktop host; asserting our own process stderr isn't worth the contortion.
         return new EngineScope(logSink, config: new EngineConfig { LogLevelMax = levelMax, LogBufferCapacity = capacity, LogStderrLevelMax = 0 });
@@ -20,7 +20,7 @@ public class LogPipelineTests
     public void DeliveryIsSynchronousWithinTheEmittingCall()
     {
         List<(LogLevel Level, string Message)> received = new List<(LogLevel, string)>();
-        using EngineScope engine = CreateEngine((level, message) => received.Add((level, message)));
+        using EngineScope engine = CreateEngine(record => received.Add((record.Level, record.Message)));
         Log.Info("first");
         // The record arrived before Log.Info returned -- delivered by that call's own exit-drain, not some later pump.
         Assert.That(received, Is.EqualTo(new[] { (LogLevel.Info, "first") }));
@@ -32,7 +32,7 @@ public class LogPipelineTests
     public void RecordsDeliverBeforeTheFailureResultInOrder()
     {
         List<string> received = new List<string>();
-        using EngineScope engine = CreateEngine((level, message) => received.Add(message));
+        using EngineScope engine = CreateEngine(record => received.Add(record.Message));
         Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
         // The probe logs two records then panics: both must reach the log sink, in emission order, BEFORE the Panic code comes back -- in-order reporting is the hard guarantee, and a failed call's diagnostics deserve delivery MORE, not less.
         FfiCode code = NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne);
@@ -49,7 +49,7 @@ public class LogPipelineTests
     {
         // The write-last sequencing rule made distinguishable: a sink that re-enters buckminster_* during a failing call's drain runs a nested guard whose own exit updates the thread's last-error state -- so the outer failure's message survives ONLY because it is stored after the drain. An implementation storing it before the drain passes every other test in this fixture.
         List<FfiCode> nestedCodes = new List<FfiCode>();
-        using EngineScope engine = CreateEngine((level, message) => nestedCodes.Add(NativeMethods.buckminster_add(1, 2, out _)));
+        using EngineScope engine = CreateEngine(record => nestedCodes.Add(NativeMethods.buckminster_add(1, 2, out _)));
         Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
         Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("deliberate panic after logging"));
@@ -64,9 +64,9 @@ public class LogPipelineTests
     {
         List<string> received = new List<string>();
         bool nested = false;
-        using EngineScope engine = CreateEngine((level, message) =>
+        using EngineScope engine = CreateEngine(record =>
         {
-            received.Add(message);
+            received.Add(record.Message);
             if (!nested)
             {
                 nested = true;
@@ -84,7 +84,7 @@ public class LogPipelineTests
     public void LevelFilterDropsBelowThreshold()
     {
         List<LogLevel> received = new List<LogLevel>();
-        using EngineScope engine = CreateEngine((level, message) => received.Add(level), levelMax: (int)LogLevel.Warn);
+        using EngineScope engine = CreateEngine(record => received.Add(record.Level), levelMax: (int)LogLevel.Warn);
         Log.Error("kept");
         Log.Warn("kept");
         Log.Info("filtered");
@@ -97,10 +97,10 @@ public class LogPipelineTests
     {
         // Overflow requires records to accumulate without a drain between them; the natural accumulation point under exit-drain is nested emission (a sink that logs runs under the draining flag, so its records buffer for the next exit).
         List<(LogLevel Level, string Message)> received = new List<(LogLevel, string)>();
-        using EngineScope engine = CreateEngine((level, message) =>
+        using EngineScope engine = CreateEngine(record =>
         {
-            received.Add((level, message));
-            if (message == "outer")
+            received.Add((record.Level, record.Message));
+            if (record.Message == "outer")
             {
                 Log.Info("nested-one");
                 Log.Info("nested-two");
@@ -124,13 +124,13 @@ public class LogPipelineTests
     {
         List<string> received = new List<string>();
         bool sinkHealthy = true;
-        using EngineScope engine = CreateEngine((level, message) =>
+        using EngineScope engine = CreateEngine(record =>
         {
-            if (!sinkHealthy && message == "boom")
+            if (!sinkHealthy && record.Message == "boom")
             {
                 throw new InvalidOperationException("sink deliberately failing");
             }
-            received.Add(message);
+            received.Add(record.Message);
         });
         sinkHealthy = false;
         Log.Info("before");
@@ -148,13 +148,13 @@ public class LogPipelineTests
     {
         List<string> received = new List<string>();
         bool sinkHealthy = true;
-        EngineScope engine = CreateEngine((level, message) =>
+        EngineScope engine = CreateEngine(record =>
         {
             if (!sinkHealthy)
             {
                 throw new InvalidOperationException("sink down");
             }
-            received.Add(message);
+            received.Add(record.Message);
         });
         // Stranding needs a multi-record batch whose sink fails partway (a single Log call's batch is one record -- its failure leaves no tail). The two-record probe delivers exactly that: sink fails on record one (lost), record two is pushed back stranded.
         Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
@@ -175,14 +175,14 @@ public class LogPipelineTests
         // The one record whose loss would defeat the loudness invariant: if the sink throws on the synthesized drop-report itself, the count must persist and be re-reported (with any accrued additions) once delivery works.
         List<string> received = new List<string>();
         bool reportBlocked = true;
-        using EngineScope engine = CreateEngine((level, message) =>
+        using EngineScope engine = CreateEngine(record =>
         {
-            if (reportBlocked && message.Contains("never reached the log sink"))
+            if (reportBlocked && record.Message.Contains("never reached the log sink"))
             {
                 throw new InvalidOperationException("report rejected");
             }
-            received.Add(message);
-            if (message == "outer")
+            received.Add(record.Message);
+            if (record.Message == "outer")
             {
                 Log.Info("nested-one");
                 Log.Info("nested-two");
@@ -203,13 +203,13 @@ public class LogPipelineTests
     {
         List<string> received = new List<string>();
         bool sinkHealthy = true;
-        using EngineScope engine = CreateEngine((level, message) =>
+        using EngineScope engine = CreateEngine(record =>
         {
             if (!sinkHealthy)
             {
                 throw new InvalidOperationException("sink down");
             }
-            received.Add(message);
+            received.Add(record.Message);
         });
         Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
         sinkHealthy = false;
@@ -229,7 +229,7 @@ public class LogPipelineTests
         // The regression test for the create-failure path: a new sink that throws on buffered residue during registration must leave NO dangling Rust-side registration -- reversed cleanup order once left a dead key installed, breaking every subsequent create in the process.
         List<string> received = new List<string>();
         bool sinkHealthy = true;
-        EngineScope first = CreateEngine((level, message) =>
+        EngineScope first = CreateEngine(record =>
         {
             if (!sinkHealthy)
             {
@@ -251,9 +251,9 @@ public class LogPipelineTests
         }
         Assert.Throws<InvalidOperationException>(first.Dispose);
         // Residue is in the buffer, no sink registered. A create whose sink rejects the residue must fail cleanly...
-        Assert.Throws<InvalidOperationException>(() => new EngineScope((level, message) => throw new InvalidOperationException("rejects residue"), config: new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 16, LogStderrLevelMax = 0 }));
+        Assert.Throws<InvalidOperationException>(() => new EngineScope(record => throw new InvalidOperationException("rejects residue"), config: new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 16, LogStderrLevelMax = 0 }));
         // ...and the process must remain fully usable: a healthy create succeeds and receives the residue at registration.
-        using EngineScope second = new EngineScope((level, message) => received.Add(message), config: new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 16, LogStderrLevelMax = 0 });
+        using EngineScope second = new EngineScope(record => received.Add(record.Message), config: new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 16, LogStderrLevelMax = 0 });
         Assert.That(received, Does.Contain("second record before the panic"));
         foreach (ulong rawDemesne in rawDemesnes)
         {
@@ -265,7 +265,7 @@ public class LogPipelineTests
     public void ExLogsTheFullExceptionAtErrorLevel()
     {
         List<(LogLevel Level, string Message)> received = new List<(LogLevel, string)>();
-        using EngineScope engine = CreateEngine((level, message) => received.Add((level, message)));
+        using EngineScope engine = CreateEngine(record => received.Add((record.Level, record.Message)));
         Log.Ex(new InvalidOperationException("the thing broke"));
         Assert.That(received, Has.Count.EqualTo(1));
         Assert.That(received[0].Level, Is.EqualTo(LogLevel.Error));
@@ -278,23 +278,76 @@ public class LogPipelineTests
     {
         // C#'s fixed on an empty array pins NULL; the Rust side must handle (null, 0) without touching the pointer (from_raw_parts(null, 0) is a non-unwinding abort no guard can contain).
         List<string> received = new List<string>();
-        using EngineScope engine = CreateEngine((level, message) => received.Add(message));
+        using EngineScope engine = CreateEngine(record => received.Add(record.Message));
         Log.Info("");
         Assert.That(received, Is.EqualTo(new[] { "" }));
     }
 
     [Test]
+    public void ManagedRecordsCarrySiteAndContextFields()
+    {
+        List<LogRecord> received = new List<LogRecord>();
+        using EngineScope engine = CreateEngine(record => received.Add(record));
+        Log.Info("sited");
+        Log.Info("categorized", category: "Game");
+        Assert.That(received, Has.Count.EqualTo(2));
+        // Relational, not exact: the caller attributes must name THIS file (repo-relative via PathMap, so no absolute build path) at a real line, and two call sites must differ.
+        Assert.That(received[0].Category, Is.EqualTo("cs"));
+        Assert.That(received[0].File, Does.Contain("LogPipelineTests.cs"));
+        Assert.That(received[0].File, Does.Not.StartWith("/"));
+        Assert.That(received[0].Line, Is.GreaterThan(0));
+        Assert.That(received[0].ThreadId, Is.Not.Zero);
+        Assert.That(received[0].Trace, Is.Null);
+        Assert.That(received[1].Category, Is.EqualTo("Game"));
+        Assert.That(received[1].Line, Is.Not.EqualTo(received[0].Line));
+        // The one-line rendering carries the site; the trace never rides it.
+        Assert.That(received[0].Format(), Does.Contain("LogPipelineTests.cs"));
+        Assert.That(received[0].Format(), Does.Contain("sited"));
+    }
+
+    [Test]
+    public void RustRecordsCarryTheirOwnSite()
+    {
+        List<LogRecord> received = new List<LogRecord>();
+        using EngineScope engine = CreateEngine(record => received.Add(record));
+        Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
+        // The probe's records were emitted by log::error! in demesne.rs: category is the Rust module path, file the Rust source -- stamped by the macro, not by anything C# passed.
+        Assert.That(received, Has.Count.EqualTo(2));
+        Assert.That(received[0].Category, Is.EqualTo("buckminster_core::demesne"));
+        Assert.That(received[0].File, Does.Contain("demesne.rs"));
+        Assert.That(received[0].Line, Is.GreaterThan(0));
+        Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+    }
+
+    [Test]
+    public void TickAndTimestampFlowIntoRecords()
+    {
+        List<LogRecord> received = new List<LogRecord>();
+        using EngineScope engine = CreateEngine(record => received.Add(record));
+        Log.Info("at tick zero");
+        Assert.That(NativeMethods.buckminster_globals_tick(0.016, out ulong tickCount), Is.EqualTo(FfiCode.Ok));
+        Assert.That(tickCount, Is.EqualTo(1));
+        Log.Info("at tick one");
+        Assert.That(received, Has.Count.EqualTo(2));
+        Assert.That(received[0].Tick, Is.Zero);
+        Assert.That(received[1].Tick, Is.EqualTo(1));
+        // Process-relative microseconds: monotonic across records, no wall-clock claim.
+        Assert.That(received[1].TimeMicros, Is.GreaterThanOrEqualTo(received[0].TimeMicros));
+    }
+
+    [Test]
     public void InvalidConfigLevelsAreRejected()
     {
-        Assert.Throws<InvalidOperationException>(() => CreateEngine((level, message) => { }, levelMax: 6));
-        Assert.Throws<InvalidOperationException>(() => CreateEngine((level, message) => { }, levelMax: -1));
-        Assert.Throws<InvalidOperationException>(() => new EngineScope((level, message) => { }, config: new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 16, LogStderrLevelMax = 9 }));
+        Assert.Throws<InvalidOperationException>(() => CreateEngine(record => { }, levelMax: 6));
+        Assert.Throws<InvalidOperationException>(() => CreateEngine(record => { }, levelMax: -1));
+        Assert.Throws<InvalidOperationException>(() => new EngineScope(record => { }, config: new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 16, LogStderrLevelMax = 9 }));
     }
 
     // A deliberately-discarding sink: silent log dropping is banned as a DEFAULT, and writing the discard down as an implementation is the sanctioned form.
     private sealed class SinkNull : ILogSink
     {
-        public void Write(LogLevel level, string msg)
+        public void Write(ReadOnlySpan<byte> record)
         {
         }
     }

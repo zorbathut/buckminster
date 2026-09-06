@@ -103,7 +103,7 @@ public class EngineGlobalsTests
         // Cycle 1: dirty every piece of static state -- ticks, exit flag, a lifecycle subscriber, ready latch.
         List<string> journal = new List<string>();
         List<LifecycleEvent> firstCycleObserved = new List<LifecycleEvent>();
-        Engine.Initialize(Config, (level, message) => { }, new IModule[] { new ModuleAlpha(journal) });
+        Engine.Initialize(Config, record => { }, new IModule[] { new ModuleAlpha(journal) });
         Engine.Lifecycle += firstCycleObserved.Add;
         MainLoop.FixedStep = 1.0 / 30.0;
         Engine.PumpEvents();
@@ -116,7 +116,7 @@ public class EngineGlobalsTests
 
         // Cycle 2: Initialize must present virgin state -- and the cycle-1 subscriber must be gone (ghost delegates across cycles are the named hazard).
         List<string> secondJournal = new List<string>();
-        Engine.Initialize(Config, (level, message) => { }, new IModule[] { new ModuleAlpha(secondJournal) });
+        Engine.Initialize(Config, record => { }, new IModule[] { new ModuleAlpha(secondJournal) });
         Assert.That(Engine.IsReady, Is.False);
         Assert.That(Engine.TickCount, Is.Zero);
         Assert.That(Engine.ExitQueued, Is.False);
@@ -138,7 +138,7 @@ public class EngineGlobalsTests
     {
         List<string> journal = new List<string>();
         // Registered dependent-first: init reorders to alpha, bravo; shutdown must run the reverse of what actually ran -- bravo, alpha.
-        Engine.Initialize(Config, (level, message) => { }, new IModule[] { new ModuleBravo(journal), new ModuleAlpha(journal) });
+        Engine.Initialize(Config, record => { }, new IModule[] { new ModuleBravo(journal), new ModuleAlpha(journal) });
         Engine.PumpEvents();
         Engine.Shutdown();
         Assert.That(journal, Is.EqualTo(new[] { "init alpha", "init bravo", "shutdown bravo", "shutdown alpha" }));
@@ -149,7 +149,7 @@ public class EngineGlobalsTests
     {
         // Modules whose Initialize never ran must not see Shutdown -- the teardown list is the RECORDED init order, not the registration list.
         List<string> journal = new List<string>();
-        Engine.Initialize(Config, (level, message) => { }, new IModule[] { new ModuleAlpha(journal) });
+        Engine.Initialize(Config, record => { }, new IModule[] { new ModuleAlpha(journal) });
         Engine.Shutdown();
         Assert.That(journal, Is.Empty);
     }
@@ -157,7 +157,7 @@ public class EngineGlobalsTests
     [Test]
     public void ShutdownIsIdempotentAndCallsAfterShutdownThrow()
     {
-        Engine.Initialize(Config, (level, message) => { }, Array.Empty<IModule>());
+        Engine.Initialize(Config, record => { }, Array.Empty<IModule>());
         Engine.PumpEvents();
         Engine.Shutdown();
         Engine.Shutdown();
@@ -171,15 +171,15 @@ public class EngineGlobalsTests
     [Test]
     public void InitializeTwiceWithoutShutdownThrows()
     {
-        Engine.Initialize(Config, (level, message) => { }, Array.Empty<IModule>());
-        Assert.Throws<InvalidOperationException>(() => Engine.Initialize(Config, (level, message) => { }, Array.Empty<IModule>()));
+        Engine.Initialize(Config, record => { }, Array.Empty<IModule>());
+        Assert.Throws<InvalidOperationException>(() => Engine.Initialize(Config, record => { }, Array.Empty<IModule>()));
         Engine.Shutdown();
     }
 
     [Test]
     public void PostShutdownReadsStayValidUntilTheNextInitialize()
     {
-        Engine.Initialize(Config, (level, message) => { }, Array.Empty<IModule>());
+        Engine.Initialize(Config, record => { }, Array.Empty<IModule>());
         Engine.PumpEvents();
         Engine.Tick(0.016);
         Engine.QueueExit();
@@ -195,7 +195,7 @@ public class EngineGlobalsTests
     {
         // The consumer proof for the lifecycle vocabulary: no host produces these yet (recorded in CHANGELOG), but the channel itself is exercised -- host-called NotifyLifecycle, module-subscribed delivery.
         ModuleObservesLifecycle module = new ModuleObservesLifecycle();
-        Engine.Initialize(Config, (level, message) => { }, new IModule[] { module });
+        Engine.Initialize(Config, record => { }, new IModule[] { module });
         Engine.PumpEvents();
         Engine.NotifyLifecycle(LifecycleEvent.FocusLost);
         Engine.NotifyLifecycle(LifecycleEvent.Suspended);
@@ -269,7 +269,7 @@ public class EngineGlobalsTests
     {
         // The recorded-prefix semantic, pinned: alpha's Initialize completed before the failure, so Shutdown runs exactly "shutdown alpha" -- the failed module's own Shutdown must never run (its Shutdown throws if it does).
         List<string> journal = new List<string>();
-        Engine.Initialize(Config, (level, message) => { }, new IModule[] { new ModuleAlpha(journal), new ModuleThrowsInInit() });
+        Engine.Initialize(Config, record => { }, new IModule[] { new ModuleAlpha(journal), new ModuleThrowsInInit() });
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(Engine.PumpEvents)!;
         Assert.That(error.Message, Does.Contain("deliberate init failure"));
         Engine.Shutdown();
@@ -282,7 +282,7 @@ public class EngineGlobalsTests
         // The policy pinned: a throwing module Shutdown is reported through the log pipeline and the reverse walk continues -- earlier-inited modules still tear down, and Shutdown itself completes.
         List<string> journal = new List<string>();
         List<string> reported = new List<string>();
-        Engine.Initialize(Config, (level, message) => reported.Add(message), new IModule[] { new ModuleAlpha(journal), new ModuleShutdownThrows(journal) });
+        Engine.Initialize(Config, record => reported.Add(record.Message), new IModule[] { new ModuleAlpha(journal), new ModuleShutdownThrows(journal) });
         Engine.PumpEvents();
         Engine.Shutdown();
         Assert.That(journal, Is.EqualTo(new[] { "init alpha", "init thrower", "shutdown thrower", "shutdown alpha" }));
@@ -341,7 +341,7 @@ public class EngineGlobalsTests
     [Test]
     public void FailedInitWedgesUntilShutdownAndReinitializeRecovers()
     {
-        Engine.Initialize(Config, (level, message) => { }, new IModule[] { new ModuleCycleA(), new ModuleCycleB() });
+        Engine.Initialize(Config, record => { }, new IModule[] { new ModuleCycleA(), new ModuleCycleB() });
         Assert.Throws<InvalidOperationException>(Engine.PumpEvents);
         // Re-pumping must not silently re-run whatever initialized before the failure; the wedge says so explicitly.
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(Engine.PumpEvents)!;
@@ -349,7 +349,7 @@ public class EngineGlobalsTests
         Assert.That(Engine.IsReady, Is.False);
         // The recovery path the static lifecycle adds: Shutdown + a fresh Initialize works.
         Engine.Shutdown();
-        Engine.Initialize(Config, (level, message) => { }, Array.Empty<IModule>());
+        Engine.Initialize(Config, record => { }, Array.Empty<IModule>());
         Engine.PumpEvents();
         Assert.That(Engine.IsReady, Is.True);
         Engine.Shutdown();
