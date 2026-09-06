@@ -206,7 +206,7 @@ public class GoldenInfraTests
     {
         // The end-to-end pin on the safety property: with the variable set, Check must write the reference AND fail; with "0" it must compare, not bless. Check resolves its goldens dir from this file's location, so the bless leg writes into the real src/rll/tests/goldens/ -- GUID-unique name, removed in finally.
         string name = "routing-pin-" + Guid.NewGuid().ToString("N");
-        string referencePath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFilePath())!, "..", "goldens", name + ".png"));
+        string referencePath = Path.GetFullPath(Path.Combine(Golden.RepoRoot(), Path.GetDirectoryName(ThisFilePath())!, "..", "goldens", name + ".png"));
         string dumpedActualPath = Path.Combine(AppContext.BaseDirectory, "golden-failures", name + ".actual.png");
         string? saved = Environment.GetEnvironmentVariable(Golden.UpdateEnvVar);
         try

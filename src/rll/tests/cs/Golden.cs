@@ -13,7 +13,8 @@ internal static class Golden
     internal static void Check(string name, byte[] rgba, int width, int height, int tolerance, [CallerFilePath] string callerFilePath = "")
     {
         string callerDir = Path.GetDirectoryName(callerFilePath) ?? throw new InvalidOperationException($"caller file path '{callerFilePath}' has no directory to resolve the goldens dir from");
-        string goldensDir = Path.GetFullPath(Path.Combine(callerDir, "..", "goldens"));
+        // Compile-time paths are repo-relative (the build-wide PathMap), so resolve against the repo root found from the test binary; Path.Combine passes an absolute callerDir through untouched, so a build without the map still works.
+        string goldensDir = Path.GetFullPath(Path.Combine(RepoRoot(), callerDir, "..", "goldens"));
         string dumpDir = Path.Combine(AppContext.BaseDirectory, "golden-failures");
         string? update = Environment.GetEnvironmentVariable(UpdateEnvVar);
         string? failure = string.IsNullOrEmpty(update) || update == "0"
@@ -106,6 +107,16 @@ internal static class Golden
         string expected = $"({referenceRgba[worstPixel * 4]}, {referenceRgba[worstPixel * 4 + 1]}, {referenceRgba[worstPixel * 4 + 2]}, {referenceRgba[worstPixel * 4 + 3]})";
         string actual = $"({rgba[worstPixel * 4]}, {rgba[worstPixel * 4 + 1]}, {rgba[worstPixel * 4 + 2]}, {rgba[worstPixel * 4 + 3]})";
         return $"golden '{name}': {failingCount} of {width * height} pixels exceed tolerance {tolerance}; worst at ({x}, {y}): expected rgba {expected}, got {actual}; reference {referencePath}, actual {actualPath}, diff mask {diffPath}";
+    }
+
+    internal static string RepoRoot()
+    {
+        DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "Buckminster.slnx")))
+        {
+            dir = dir.Parent;
+        }
+        return dir?.FullName ?? throw new InvalidOperationException($"could not locate the repo root (Buckminster.slnx) above {AppContext.BaseDirectory}; golden references resolve relative to it");
     }
 
     private static void Dump(string path, byte[] rgba, int width, int height)
