@@ -337,6 +337,45 @@ public class LogPipelineTests
     }
 
     [Test]
+    public void CategoryOverridesFilterAndOpenTheBufferedChannel()
+    {
+        List<LogRecord> received = new List<LogRecord>();
+        // Base threshold Warn: Info is normally dropped, so an override ABOVE the base proves the global gate widens, and one below proves per-category quieting.
+        using EngineScope engine = CreateEngine(record => received.Add(record), levelMax: (int)LogLevel.Warn);
+        Log.CategoryLevelSet("chatty", (int)LogLevel.Trace);
+        Log.CategoryLevelSet("noisy", 0);
+        Log.Debug("opened above base", category: "chatty");
+        Log.Error("silenced entirely", category: "noisy");
+        Log.Warn("base still applies", category: "other");
+        Log.Info("base still drops", category: "other");
+        Log.CategoryLevelsClear();
+        Log.Debug("cleared", category: "chatty");
+        Assert.That(received.ConvertAll(record => record.Message), Is.EqualTo(new[] { "opened above base", "base still applies" }));
+    }
+
+    [Test]
+    public void CategoryOverridesMatchBySegmentPrefixLongestFirst()
+    {
+        List<LogRecord> received = new List<LogRecord>();
+        using EngineScope engine = CreateEngine(record => received.Add(record));
+        Log.CategoryLevelSet("game", 0);
+        Log.CategoryLevelSet("game::ui", (int)LogLevel.Trace);
+        Log.Info("parent silenced", category: "game::net");
+        Log.Info("child reopened", category: "game::ui::button");
+        Log.Info("not a segment match", category: "gameplay");
+        Log.CategoryLevelsClear();
+        Assert.That(received.ConvertAll(record => record.Message), Is.EqualTo(new[] { "child reopened", "not a segment match" }));
+    }
+
+    [Test]
+    public void CategoryOverrideRejectsInvalidLevels()
+    {
+        using EngineScope engine = CreateEngine(record => { });
+        Assert.Throws<InvalidOperationException>(() => Log.CategoryLevelSet("x", 6));
+        Assert.Throws<InvalidOperationException>(() => Log.CategoryLevelSet("x", -1));
+    }
+
+    [Test]
     public void InvalidConfigLevelsAreRejected()
     {
         Assert.Throws<InvalidOperationException>(() => CreateEngine(record => { }, levelMax: 6));

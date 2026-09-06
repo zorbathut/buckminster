@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::collections::VecDeque;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Mutex, Once, OnceLock};
+use std::sync::{Mutex, Once, OnceLock, RwLock};
 use std::time::Instant;
 
 use crate::ffi::{
@@ -90,6 +90,9 @@ static TICK: AtomicU64 = AtomicU64::new(0);
 static EPOCH: OnceLock<Instant> = OnceLock::new();
 // Engine-assigned per-thread record ids, lazily handed out on first log. 0 is never assigned (it reads as "unknown thread" in a record).
 static THREAD_COUNTER: AtomicU64 = AtomicU64::new(1);
+// Per-category max-level overrides for the BUFFER channel only -- the stderr threshold's independence is a deliberate carve-out and stays sovereign. A Vec, not a map: lookup is a longest-prefix scan and the entry count is small. The atomic emptiness flag keeps the no-overrides emit path free of the lock.
+static CATEGORY_OVERRIDES: RwLock<Vec<(String, i32)>> = RwLock::new(Vec::new());
+static OVERRIDES_PRESENT: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static THREAD_ID: Cell<u64> = const { Cell::new(0) };
@@ -115,6 +118,49 @@ fn time_micros_now() -> u64 {
     EPOCH
         .get()
         .map_or(0, |epoch| epoch.elapsed().as_micros() as u64)
+}
+
+// Segment-aware prefix matching: an override on "winit" governs "winit" and "winit::event_loop", never "winit_extras" -- a plain string prefix would make "Render" swallow "Renderer".
+fn override_applies(key: &str, target: &str) -> bool {
+    target == key
+        || (target.len() > key.len()
+            && target.starts_with(key)
+            && target[key.len()..].starts_with("::"))
+}
+
+// The buffer-channel threshold for one record: the longest-matching category override, else the base threshold. Longest wins so "game::ui" can open up inside a quieted "game".
+fn effective_buffer_level(category: &str) -> i32 {
+    if !OVERRIDES_PRESENT.load(Ordering::Relaxed) {
+        return LEVEL_BUFFER.load(Ordering::Relaxed);
+    }
+    let overrides = CATEGORY_OVERRIDES
+        .read()
+        .expect("category overrides lock poisoned");
+    let mut best: Option<(usize, i32)> = None;
+    for (key, level) in overrides.iter() {
+        if override_applies(key, category) && best.is_none_or(|(len, _)| key.len() > len) {
+            best = Some((key.len(), *level));
+        }
+    }
+    best.map_or_else(|| LEVEL_BUFFER.load(Ordering::Relaxed), |(_, level)| level)
+}
+
+// The one place the log crate's global max_level is computed: max of both base thresholds and every override, so a category opened above the base ceiling actually emits. Called by configure and the override exports; splitting the computation across them is how an override-raised ceiling would get clobbered.
+fn apply_global_max_level() {
+    let mut max = LEVEL_BUFFER
+        .load(Ordering::Relaxed)
+        .max(LEVEL_STDERR.load(Ordering::Relaxed));
+    for (_, level) in CATEGORY_OVERRIDES
+        .read()
+        .expect("category overrides lock poisoned")
+        .iter()
+    {
+        max = max.max(*level);
+    }
+    log::set_max_level(
+        level_filter(max, "computed max level")
+            .expect("stored levels were validated at their seams"),
+    );
 }
 
 thread_local! {
@@ -201,7 +247,7 @@ fn emit_record(level: i32, category: String, file: Cow<'static, str>, line: u32,
     if level <= LEVEL_STDERR.load(Ordering::Relaxed) {
         channel_immediate(level, &message);
     }
-    if level <= LEVEL_BUFFER.load(Ordering::Relaxed) {
+    if level <= effective_buffer_level(&category) {
         let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
         let capacity = CAPACITY.load(Ordering::Relaxed) as usize;
         while buffer.records.len() >= capacity {
@@ -252,17 +298,23 @@ pub fn configure(
             "log_buffer_capacity must be at least 1 (a zero-capacity buffer would drop every record)",
         ));
     }
-    let buffer_filter = level_filter(log_level_max, "log_level_max")?;
-    let stderr_filter = level_filter(log_stderr_level_max, "log_stderr_level_max")?;
+    level_filter(log_level_max, "log_level_max")?;
+    level_filter(log_stderr_level_max, "log_stderr_level_max")?;
     LEVEL_BUFFER.store(log_level_max, Ordering::Relaxed);
     LEVEL_STDERR.store(log_stderr_level_max, Ordering::Relaxed);
     CAPACITY.store(log_buffer_capacity, Ordering::Relaxed);
+    // Category overrides are runtime tuning within one config cycle, not config: each configure starts them clean, so a test's (or previous cycle's) overrides can never leak forward.
+    CATEGORY_OVERRIDES
+        .write()
+        .expect("category overrides lock poisoned")
+        .clear();
+    OVERRIDES_PRESENT.store(false, Ordering::Relaxed);
     EPOCH.get_or_init(Instant::now);
     INSTALL.call_once(|| {
         log::set_logger(&LOGGER)
             .expect("a logger was already installed by something else in the process");
     });
-    log::set_max_level(buffer_filter.max(stderr_filter));
+    apply_global_max_level();
     CONFIGURED.store(true, Ordering::Relaxed);
     Ok(())
 }
@@ -350,6 +402,49 @@ fn log_sink_clear() -> Result<(), FfiError> {
     Ok(())
 }
 
+/// Sets a per-category max level for the buffered channel (the stderr echo keeps its own independent threshold). Matching is segment-aware longest-prefix: "winit" governs "winit" and "winit::event_loop" but never "winit_extras", and a longer key wins over a shorter one, so a subcategory can open up inside a quieted parent. 0 silences the category; levels above the base threshold really deliver (the global gate widens to cover every override). Last-wins per category; runtime tuning within one config cycle -- the next globals-init starts clean.
+#[buckminster_export]
+fn log_category_level_set(category: &str, level_max: i32) -> Result<(), FfiError> {
+    if !CONFIGURED.load(Ordering::Relaxed) {
+        return Err(FfiError::new(
+            FfiCode::InvalidArgument,
+            "logging is not configured; initialize the engine first (category overrides are runtime tuning on a configured pipeline)",
+        ));
+    }
+    level_filter(level_max, "level_max")?;
+    {
+        let mut overrides = CATEGORY_OVERRIDES
+            .write()
+            .expect("category overrides lock poisoned");
+        match overrides.iter_mut().find(|(key, _)| key == category) {
+            Some(entry) => entry.1 = level_max,
+            None => overrides.push((category.to_string(), level_max)),
+        }
+        OVERRIDES_PRESENT.store(true, Ordering::Relaxed);
+    }
+    apply_global_max_level();
+    Ok(())
+}
+
+/// Removes every per-category override, returning the buffered channel to its base threshold alone.
+#[buckminster_export]
+fn log_category_levels_clear() -> Result<(), FfiError> {
+    if !CONFIGURED.load(Ordering::Relaxed) {
+        // Same gate as the set export: there is nothing legitimate to clear before a pipeline exists, and recomputing the global max_level on an unconfigured process would be a silent side effect.
+        return Err(FfiError::new(
+            FfiCode::InvalidArgument,
+            "logging is not configured; initialize the engine first (category overrides are runtime tuning on a configured pipeline)",
+        ));
+    }
+    CATEGORY_OVERRIDES
+        .write()
+        .expect("category overrides lock poisoned")
+        .clear();
+    OVERRIDES_PRESENT.store(false, Ordering::Relaxed);
+    apply_global_max_level();
+    Ok(())
+}
+
 /// The C#-logging entry point (the `Log` facade's other half): converges on the same emit_record path Rust records take -- same buffer, same ordering, same thresholds, same channels. Category and file/line are supplied by the managed caller (the facade's caller-info attributes). Also serves the pipeline tests as their deterministic injection probe.
 #[buckminster_export]
 fn log(level: LogLevel, category: &str, msg: &str, file: &str, line: u32) -> Result<(), FfiError> {
@@ -379,4 +474,43 @@ fn log(level: LogLevel, category: &str, msg: &str, file: &str, line: u32) -> Res
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn override_matching_is_segment_aware() {
+        assert!(override_applies("winit", "winit"));
+        assert!(override_applies("winit", "winit::event_loop"));
+        assert!(override_applies("game::ui", "game::ui::button"));
+        assert!(!override_applies("winit", "winit_extras"));
+        assert!(!override_applies("Render", "Renderer"));
+        assert!(!override_applies("winit::event_loop", "winit"));
+    }
+
+    // The one test that touches the process-global override state: nothing else in this binary reads it (configure never runs here), and it restores emptiness on the way out.
+    #[test]
+    fn longest_override_wins_and_absent_falls_back() {
+        LEVEL_BUFFER.store(2, Ordering::Relaxed);
+        {
+            let mut overrides = CATEGORY_OVERRIDES
+                .write()
+                .expect("category overrides lock poisoned");
+            overrides.push(("game".to_string(), 1));
+            overrides.push(("game::ui".to_string(), 5));
+        }
+        OVERRIDES_PRESENT.store(true, Ordering::Relaxed);
+        assert_eq!(effective_buffer_level("game::net"), 1);
+        assert_eq!(effective_buffer_level("game::ui::button"), 5);
+        assert_eq!(effective_buffer_level("physics"), 2);
+        CATEGORY_OVERRIDES
+            .write()
+            .expect("category overrides lock poisoned")
+            .clear();
+        OVERRIDES_PRESENT.store(false, Ordering::Relaxed);
+        assert_eq!(effective_buffer_level("game::net"), 2);
+        LEVEL_BUFFER.store(0, Ordering::Relaxed);
+    }
 }

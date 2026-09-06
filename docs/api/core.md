@@ -145,6 +145,7 @@ pub enum FfiCode {
 }
 
 /// The FFI-problem channel: stale/destroyed handles, poisoned scopes, wrong-thread calls, protocol violations (bad pointers, invalid UTF-8), unconfigured subsystems. Surfaced to C# as exceptions because hitting one means a bug or a dead object -- never expected control flow. Domain failures (an operation that can legitimately not succeed) are NOT FfiErrors: model them as ordinary returned data, and give the export the plain non-Result form when it has no FFI-lifecycle concerns at all.
+#[derive(Debug)]
 pub struct FfiError {
     pub code: FfiCode,
     pub message: String,
@@ -546,6 +547,8 @@ public enum LifecycleEvent
 
 public static class Log
 {
+    public static void CategoryLevelSet(string category, int levelMax);
+    public static void CategoryLevelsClear();
     public static void Debug(string message, string? category = null, string file = "", int line = 0);
     public static void Error(string message, string? category = null, string file = "", int line = 0);
     public static void Ex(Exception exception, string? category = null, string file = "", int line = 0);

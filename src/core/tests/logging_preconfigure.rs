@@ -20,3 +20,22 @@ fn log_before_configure_is_a_loud_error() {
     // FfiCode::InvalidArgument = 3 (the enum lives in the crate-private ffi module; the raw code is the FFI contract anyway).
     assert_eq!(code, 3);
 }
+
+#[test]
+fn category_clear_before_configure_is_a_loud_error() {
+    let code = unsafe { buckminster_core::logging::buckminster_log_category_levels_clear() };
+    assert_eq!(code, 3);
+}
+
+#[test]
+fn category_override_before_configure_is_a_loud_error() {
+    let category = b"early";
+    let code = unsafe {
+        buckminster_core::logging::buckminster_log_category_level_set(
+            category.as_ptr(),
+            category.len(),
+            1,
+        )
+    };
+    assert_eq!(code, 3);
+}
