@@ -19,8 +19,14 @@ pub trait LogSink {
     fn write(&mut self, level: LogLevel, msg: &str) -> Result<(), FfiError>;
 }
 
+// One buffered log record, the unit the drain delivers. Grows with the pipeline (site fields, traces); the tuple it replaced could not.
+struct BufferedRecord {
+    level: i32,
+    message: String,
+}
+
 struct LogBuffer {
-    records: VecDeque<(i32, String)>,
+    records: VecDeque<BufferedRecord>,
     dropped: u64,
 }
 
@@ -99,25 +105,28 @@ impl log::Log for LoggerBuckminster {
     }
 
     fn log(&self, record: &log::Record) {
-        let level = record.level() as i32;
-        // Format BEFORE taking the lock: a panicking Display impl must not poison the process-global buffer mutex (this global has no poison-containment machinery).
-        let message = record.args().to_string();
-        if level <= LEVEL_STDERR.load(Ordering::Relaxed) {
-            channel_immediate(level, &message);
-        }
-        if level <= LEVEL_BUFFER.load(Ordering::Relaxed) {
-            let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
-            let capacity = CAPACITY.load(Ordering::Relaxed) as usize;
-            while buffer.records.len() >= capacity {
-                // Drop-oldest and count: the drain reports the loss loudly instead of the buffer growing without bound under a host that never calls in.
-                buffer.records.pop_front();
-                buffer.dropped += 1;
-            }
-            buffer.records.push_back((level, message));
-        }
+        // Format BEFORE any lock is taken (inside emit_record): a panicking Display impl must not poison the process-global buffer mutex (this global has no poison-containment machinery).
+        emit_record(record.level() as i32, record.args().to_string());
     }
 
     fn flush(&self) {}
+}
+
+// The convergence point of both producers -- the log-crate logger above and the buckminster_log export below: one echo, one buffer, one overflow policy. Callers have already passed the log crate's global max_level gate (the macros apply it; the export re-applies it explicitly).
+fn emit_record(level: i32, message: String) {
+    if level <= LEVEL_STDERR.load(Ordering::Relaxed) {
+        channel_immediate(level, &message);
+    }
+    if level <= LEVEL_BUFFER.load(Ordering::Relaxed) {
+        let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
+        let capacity = CAPACITY.load(Ordering::Relaxed) as usize;
+        while buffer.records.len() >= capacity {
+            // Drop-oldest and count: the drain reports the loss loudly instead of the buffer growing without bound under a host that never calls in.
+            buffer.records.pop_front();
+            buffer.dropped += 1;
+        }
+        buffer.records.push_back(BufferedRecord { level, message });
+    }
 }
 
 fn level_filter(value: i32, field: &str) -> Result<log::LevelFilter, FfiError> {
@@ -188,13 +197,16 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
         return Ok(());
     }
     if dropped > 0 {
-        records.push_front((log::Level::Warn as i32, format!("{dropped} log record(s) never reached the log sink: buffer capacity exceeded (stderr may have carried them)")));
+        records.push_front(BufferedRecord {
+            level: log::Level::Warn as i32,
+            message: format!("{dropped} log record(s) never reached the log sink: buffer capacity exceeded (stderr may have carried them)"),
+        });
     }
     let mut drop_report_pending = dropped > 0;
-    while let Some((level, message)) = records.pop_front() {
-        let level = LogLevel::buckminster_from_raw(level)
+    while let Some(record) = records.pop_front() {
+        let level = LogLevel::buckminster_from_raw(record.level)
             .expect("buffered levels are log crate discriminants");
-        if let Err(error) = sink.write(level, &message) {
+        if let Err(error) = sink.write(level, &record.message) {
             let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
             while let Some(record) = records.pop_back() {
                 buffer.records.push_front(record);
@@ -231,7 +243,7 @@ fn log_sink_clear() -> Result<(), FfiError> {
     Ok(())
 }
 
-/// The C#-logging entry point (the `Log` facade's other half): emits through the real `log::log!` path, so C# records take exactly the pipeline Rust records do -- same buffer, same ordering, same thresholds, same channels. Also serves the pipeline tests as their deterministic injection probe.
+/// The C#-logging entry point (the `Log` facade's other half): converges on the same emit_record path Rust records take -- same buffer, same ordering, same thresholds, same channels. Also serves the pipeline tests as their deterministic injection probe.
 #[buckminster_export]
 fn log(level: LogLevel, msg: &str) -> Result<(), FfiError> {
     if !CONFIGURED.load(Ordering::Relaxed) {
@@ -242,13 +254,16 @@ fn log(level: LogLevel, msg: &str) -> Result<(), FfiError> {
         ));
     }
     // Discriminant validation happened in the generated glue; this match is the total LogLevel -> log::Level bridge.
-    let level = match level {
+    let log_level = match level {
         LogLevel::Error => log::Level::Error,
         LogLevel::Warn => log::Level::Warn,
         LogLevel::Info => log::Level::Info,
         LogLevel::Debug => log::Level::Debug,
         LogLevel::Trace => log::Level::Trace,
     };
-    log::log!(level, "{msg}");
+    // The macro path isn't used (it stamps its own callsite metadata), so the log crate's global max_level gate is re-applied explicitly -- C# records must honor set_max_level exactly as Rust records do.
+    if log_level <= log::max_level() {
+        emit_record(level.buckminster_raw(), msg.to_string());
+    }
     Ok(())
 }
