@@ -8,7 +8,7 @@ public sealed class EngineScope : IDisposable
 {
     public EngineScope(Action<LogRecord>? logSink = null, IReadOnlyList<IModule>? modules = null, EngineConfig? config = null)
     {
-        Engine.Initialize(config ?? new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 1024, LogStderrLevelMax = 0 }, logSink ?? (record => { }), modules ?? Array.Empty<IModule>());
+        Engine.Initialize(config ?? new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 1024, LogStderrLevelMax = 0, LogStacktraceLevelMax = 1 }, logSink ?? (record => { }), modules ?? Array.Empty<IModule>());
     }
 
     public void Dispose()

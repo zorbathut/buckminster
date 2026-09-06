@@ -361,7 +361,7 @@ mod tests {
             .find(|entry| entry["name"] == "EngineConfig")
             .expect("EngineConfig present");
         assert_eq!(engine_config["public"], true);
-        assert_eq!(engine_config["fields"].as_array().expect("fields").len(), 3);
+        assert_eq!(engine_config["fields"].as_array().expect("fields").len(), 4);
 
         let enums = value["enums"].as_array().expect("enums is an array");
         let ffi_code = enums

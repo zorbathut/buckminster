@@ -58,7 +58,7 @@ internal static class Program
             }
         }
         // Info, not Trace: the Rust log crate is process-global, so winit's internal Debug/Trace records (wayland globals, calloop dispatch) flow through the engine pipeline too -- one pipeline is the design, the level filter is the knob.
-        Engine.Initialize(new EngineConfig { LogLevelMax = (int)LogLevel.Info, LogBufferCapacity = 1024, LogStderrLevelMax = (int)LogLevel.Warn }, record => Console.WriteLine(record.Format()), modules);
+        Engine.Initialize(new EngineConfig { LogLevelMax = (int)LogLevel.Info, LogBufferCapacity = 1024, LogStderrLevelMax = (int)LogLevel.Warn, LogStacktraceLevelMax = (int)LogLevel.Error }, record => Console.WriteLine(record.Format()), modules);
         while (!Engine.ExitQueued)
         {
             MainLoop.Iterate();

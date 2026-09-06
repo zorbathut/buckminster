@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Buckminster;
 using Buckminster.Ffi;
 using NUnit.Framework;
@@ -10,10 +11,10 @@ namespace Buckminster.Tests;
 [TestFixture]
 public class LogPipelineTests
 {
-    private static EngineScope CreateEngine(Action<LogRecord> logSink, int levelMax = 5, uint capacity = 1024)
+    private static EngineScope CreateEngine(Action<LogRecord> logSink, int levelMax = 5, uint capacity = 1024, int stacktraceMax = 1)
     {
         // Stderr echo off in tests: the echo channel is verified by eye via the desktop host; asserting our own process stderr isn't worth the contortion.
-        return new EngineScope(logSink, config: new EngineConfig { LogLevelMax = levelMax, LogBufferCapacity = capacity, LogStderrLevelMax = 0 });
+        return new EngineScope(logSink, config: new EngineConfig { LogLevelMax = levelMax, LogBufferCapacity = capacity, LogStderrLevelMax = 0, LogStacktraceLevelMax = stacktraceMax });
     }
 
     [Test]
@@ -368,6 +369,51 @@ public class LogPipelineTests
     }
 
     [Test]
+    public void RustErrorRecordsCarryAPrunedNativeTrace()
+    {
+        List<LogRecord> received = new List<LogRecord>();
+        using EngineScope engine = CreateEngine(record => received.Add(record));
+        Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
+        Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(received, Has.Count.GreaterThanOrEqualTo(2));
+        if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
+        {
+            // Graceful degradation is the wasm contract: backtrace capture is Unsupported there, every other field still flows.
+            Assert.That(received[0].Trace, Is.Null);
+            return;
+        }
+        // The probe's Error records cleared the default threshold: a symbolized trace naming the emitting Rust code, with the capture noise and FFI rails pruned away.
+        Assert.That(received[0].Trace, Is.Not.Null);
+        Assert.That(received[0].Trace, Does.Contain("demesne"));
+        Assert.That(received[0].Trace, Does.Not.Contain("ffi::guard"));
+        Assert.That(received[0].Trace, Does.Not.Contain("force_capture"));
+    }
+
+    [Test]
+    public void TraceCaptureHonorsTheThresholdAndSkipsManagedRecords()
+    {
+        List<LogRecord> received = new List<LogRecord>();
+        // Threshold 0: never capture -- the same Rust Error records now arrive bare on every cell.
+        using (EngineScope quiet = CreateEngine(record => received.Add(record), stacktraceMax: 0))
+        {
+            Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
+            Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
+            Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+            Assert.That(received, Is.Not.Empty);
+            Assert.That(received.TrueForAll(record => record.Trace == null), Is.True);
+        }
+        received.Clear();
+        // Managed-originated records skip native capture even at Error under a permissive threshold: their interesting stack is managed, and the native side would only photograph the log export's plumbing.
+        using (EngineScope open = CreateEngine(record => received.Add(record), stacktraceMax: 5))
+        {
+            Log.Error("managed error");
+            Assert.That(received, Has.Count.EqualTo(1));
+            Assert.That(received[0].Trace, Is.Null);
+        }
+    }
+
+    [Test]
     public void OnceVariantsFireOncePerSiteAndKey()
     {
         List<LogRecord> received = new List<LogRecord>();
@@ -435,6 +481,8 @@ public class LogPipelineTests
         Assert.Throws<InvalidOperationException>(() => CreateEngine(record => { }, levelMax: 6));
         Assert.Throws<InvalidOperationException>(() => CreateEngine(record => { }, levelMax: -1));
         Assert.Throws<InvalidOperationException>(() => new EngineScope(record => { }, config: new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 16, LogStderrLevelMax = 9 }));
+        Assert.Throws<InvalidOperationException>(() => CreateEngine(record => { }, stacktraceMax: 6));
+        Assert.Throws<InvalidOperationException>(() => CreateEngine(record => { }, stacktraceMax: -1));
     }
 
     // A deliberately-discarding sink: silent log dropping is banned as a DEFAULT, and writing the discard down as an implementation is the sanctioned form.

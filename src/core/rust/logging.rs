@@ -53,6 +53,58 @@ fn serialize_record(record: &BufferedRecord, splice_managed: bool, trace: &str, 
     push_str(out, &record.message);
 }
 
+// Prunes a symbolized backtrace down to the frames that belong to the emitting code, as a pure function over the Display text (unit-testable; a format drift breaks a test, not production, silently). Top: capture/logging/log-crate machinery is stripped until the first real frame. Bottom: the walk stops at the FFI rails (guard and the catch_unwind plumbing above it) -- frames past our own extern entry are JIT territory the unwinder cannot describe -- or at the first unresolvable frame. Anything non-Captured (wasm: Unsupported) prunes to "".
+fn prune_trace(formatted: &str, status: std::backtrace::BacktraceStatus) -> String {
+    if status != std::backtrace::BacktraceStatus::Captured {
+        return String::new();
+    }
+    fn frame_symbol(line: &str) -> Option<&str> {
+        let trimmed = line.trim_start();
+        let (index, rest) = trimmed.split_once(": ")?;
+        if !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit()) {
+            Some(rest)
+        } else {
+            None
+        }
+    }
+    fn is_top_noise(symbol: &str) -> bool {
+        // The ::tests exclusion keeps this module's own unit tests able to exercise the pruner on real captures.
+        (symbol.contains("buckminster_core::logging") && !symbol.contains("::tests::"))
+            || symbol.starts_with("log::")
+            || symbol.contains("std::backtrace")
+            || symbol.starts_with("backtrace::")
+    }
+    fn is_stop(symbol: &str) -> bool {
+        // Deliberately NOT a stop: core::ops::function::FnOnce -- closure dispatch appears mid-stack in ordinary Rust (thread bodies, boxed callbacks), and truncating there would silently eat legitimate callers. The rails below it (__rust_try, std::panicking) still end the walk, at the cost of occasionally showing one dispatch frame.
+        symbol.contains("buckminster_core::ffi::guard")
+            || symbol.starts_with("std::panicking")
+            || symbol.contains("__rust_try")
+            || symbol.starts_with("std::panic::catch_unwind")
+            || symbol == "<unknown>"
+    }
+    let mut kept: Vec<&str> = Vec::new();
+    let mut in_top = true;
+    let mut keep_continuations = false;
+    for line in formatted.lines() {
+        if let Some(symbol) = frame_symbol(line) {
+            if is_stop(symbol) {
+                break;
+            }
+            if in_top && is_top_noise(symbol) {
+                keep_continuations = false;
+                continue;
+            }
+            in_top = false;
+            keep_continuations = true;
+            kept.push(line);
+        } else if keep_continuations {
+            // The "at file:line" continuation belongs to the frame above it.
+            kept.push(line);
+        }
+    }
+    kept.join("\n")
+}
+
 // One buffered log record, the unit the drain delivers.
 struct BufferedRecord {
     level: i32,
@@ -63,6 +115,8 @@ struct BufferedRecord {
     time_micros: u64,
     thread: u64,
     call_id: u64,
+    // Captured raw at emit (frames only); symbolized and pruned at drain, only when a delivery actually happens.
+    trace: Option<std::backtrace::Backtrace>,
     message: String,
 }
 
@@ -79,6 +133,8 @@ static LOG_SINK: Mutex<Option<LogSinkProxy>> = Mutex::new(None);
 // Per-channel thresholds and capacity, read on every log statement, written by every buckminster_globals_init (last-wins). Two independent thresholds: the log crate's single global max_level is set to the max of both, and each channel filters itself here -- otherwise configuring {buffer: Error, stderr: Trace} would silently cap stderr at Error.
 static LEVEL_BUFFER: AtomicI32 = AtomicI32::new(0);
 static LEVEL_STDERR: AtomicI32 = AtomicI32::new(0);
+// Native stacktrace capture threshold for buffered Rust-side records (0 = never); capture at emit is microseconds, symbolization waits for the drain.
+static LEVEL_STACKTRACE: AtomicI32 = AtomicI32::new(0);
 static CAPACITY: AtomicU32 = AtomicU32::new(0);
 // Distinguishes "never configured" (buckminster_log fails loudly -- a silent-success Log.Error before any engine exists is unacceptable) from configured-Off (legitimate, written-down silence).
 static CONFIGURED: AtomicBool = AtomicBool::new(false);
@@ -232,9 +288,19 @@ const _: () = assert!(
         && log::Level::Trace as i32 == LogLevel::Trace as i32
 );
 
-// The immediate channel: fires at emit time, before buffering -- zero latency and crash-proof (the record is out before the log statement returns; a hard crash one instruction later can't lose it). stderr is today's only implementation; future channels (network error reporting, editor-over-socket) attach here. The write failure is deliberately discarded: the diagnostics channel of last resort discarding its own I/O failure is the one legitimate carve-out from the silent-error ban -- a panicking write (eprintln!) would fire per log line in a host with a dead stderr, poisoning scopes from inside globals- or demesne-scoped bodies.
-fn channel_immediate(level: i32, message: &str) {
-    let _ = writeln!(std::io::stderr(), "[buckminster:{level}] {message}");
+// The immediate channel: fires at emit time, before buffering -- zero latency and crash-proof (the record is out before the log statement returns; a hard crash one instruction later can't lose it). stderr is today's only implementation; future channels (network error reporting, editor-over-socket) attach here. Site fields ride the echo (nearly free, and the crash-proof channel deserves them most); the TRACE deliberately does not -- symbolization at emit would cost the very milliseconds the drain-time design defers, on the channel whose contract is zero latency. The write failure is deliberately discarded: the diagnostics channel of last resort discarding its own I/O failure is the one legitimate carve-out from the silent-error ban -- a panicking write (eprintln!) would fire per log line in a host with a dead stderr, poisoning scopes from inside globals- or demesne-scoped bodies.
+fn channel_immediate(level: i32, category: &str, file: &str, line: u32, message: &str) {
+    if file.is_empty() {
+        let _ = writeln!(
+            std::io::stderr(),
+            "[buckminster:{level}] {category} {message}"
+        );
+    } else {
+        let _ = writeln!(
+            std::io::stderr(),
+            "[buckminster:{level}] {category} {file}:{line} {message}"
+        );
+    }
 }
 
 struct LoggerBuckminster;
@@ -257,6 +323,7 @@ impl log::Log for LoggerBuckminster {
             record.target().to_string(),
             file,
             record.line().unwrap_or(0),
+            true,
             record.args().to_string(),
         );
     }
@@ -264,12 +331,28 @@ impl log::Log for LoggerBuckminster {
     fn flush(&self) {}
 }
 
-// The convergence point of both producers -- the log-crate logger above and the buckminster_log export below: one echo, one buffer, one overflow policy. Callers have already passed the log crate's global max_level gate (the macros apply it; the export re-applies it explicitly).
-fn emit_record(level: i32, category: String, file: Cow<'static, str>, line: u32, message: String) {
+// The convergence point of both producers -- the log-crate logger above and the buckminster_log export below: one echo, one buffer, one overflow policy. Callers have already passed the log crate's global max_level gate (the macros apply it; the export re-applies it explicitly). native_capture distinguishes Rust-side records (capture a backtrace when the level clears the threshold) from managed-originated ones (the interesting half of their stack is managed, spliced at delivery -- a native capture here would only photograph the log export's own plumbing).
+fn emit_record(
+    level: i32,
+    category: String,
+    file: Cow<'static, str>,
+    line: u32,
+    native_capture: bool,
+    message: String,
+) {
     if level <= LEVEL_STDERR.load(Ordering::Relaxed) {
-        channel_immediate(level, &message);
+        channel_immediate(level, &category, &file, line, &message);
     }
     if level <= effective_buffer_level(&category) {
+        // Capture inside the buffer branch (a record bound only for the stderr echo never pays it) but BEFORE the buffer lock, same discipline as the formatting above -- the microsecond walk must not serialize concurrent emitters through the global mutex. force_capture, not capture: the env-var gate caches a process-global decision from the HOST process environment, and this knob must answer to EngineConfig alone. Frames only; symbolization waits for the drain. Wasm skips outright -- capture is Unsupported there and even the no-op walk allocates.
+        let trace = if cfg!(not(target_os = "emscripten"))
+            && native_capture
+            && level <= LEVEL_STACKTRACE.load(Ordering::Relaxed)
+        {
+            Some(std::backtrace::Backtrace::force_capture())
+        } else {
+            None
+        };
         let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
         let capacity = CAPACITY.load(Ordering::Relaxed) as usize;
         while buffer.records.len() >= capacity {
@@ -287,6 +370,7 @@ fn emit_record(level: i32, category: String, file: Cow<'static, str>, line: u32,
             thread: current_thread_id(),
             // Stamped by the FFI-call correlation token once the trace splice lands; 0 = not correlated with any call.
             call_id: 0,
+            trace,
             message,
         });
     }
@@ -307,10 +391,11 @@ fn level_filter(value: i32, field: &str) -> Result<log::LevelFilter, FfiError> {
     }
 }
 
-/// Called by every buckminster_globals_init: installs the logger once, then re-applies thresholds and capacity (last-wins -- first-wins would make any multi-cycle process, including the whole test corpus, order-dependent on which cycle configured first).
+/// Called by every buckminster_globals_init: installs the logger and the panic-hook wrap once (both process-permanent), clears the per-category overrides (runtime tuning starts fresh each cycle), then re-applies thresholds and capacity (last-wins -- first-wins would make any multi-cycle process, including the whole test corpus, order-dependent on which cycle configured first).
 pub fn configure(
     log_level_max: i32,
     log_stderr_level_max: i32,
+    log_stacktrace_level_max: i32,
     log_buffer_capacity: u32,
 ) -> Result<(), FfiError> {
     if log_buffer_capacity == 0 {
@@ -322,8 +407,10 @@ pub fn configure(
     }
     level_filter(log_level_max, "log_level_max")?;
     level_filter(log_stderr_level_max, "log_stderr_level_max")?;
+    level_filter(log_stacktrace_level_max, "log_stacktrace_level_max")?;
     LEVEL_BUFFER.store(log_level_max, Ordering::Relaxed);
     LEVEL_STDERR.store(log_stderr_level_max, Ordering::Relaxed);
+    LEVEL_STACKTRACE.store(log_stacktrace_level_max, Ordering::Relaxed);
     CAPACITY.store(log_buffer_capacity, Ordering::Relaxed);
     // Category overrides are runtime tuning within one config cycle, not config: each configure starts them clean, so a test's (or previous cycle's) overrides can never leak forward.
     CATEGORY_OVERRIDES
@@ -377,6 +464,7 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
             time_micros: time_micros_now(),
             thread: current_thread_id(),
             call_id: 0,
+            trace: None,
             message: format!("{dropped} log record(s) never reached the log sink: buffer capacity exceeded (stderr may have carried them)"),
         });
     }
@@ -386,7 +474,11 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
         // Level validation stays on this side of the wire: the C# decoder casts the i32 straight to LogLevel on the strength of this check.
         LogLevel::buckminster_from_raw(record.level)
             .expect("buffered levels are log crate discriminants");
-        serialize_record(&record, false, "", &mut wire);
+        // Symbolization happens here and only here -- at delivery, outside every engine lock (capture may run under GLOBALS; a slow symbolization there would serialize the engine). First trace in a process builds the DWARF context (tens of ms); later ones are ~100us.
+        let trace_text = record.trace.as_ref().map_or_else(String::new, |trace| {
+            prune_trace(&trace.to_string(), trace.status())
+        });
+        serialize_record(&record, false, &trace_text, &mut wire);
         if let Err(error) = sink.write(&wire) {
             let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
             while let Some(record) = records.pop_back() {
@@ -492,6 +584,7 @@ fn log(level: LogLevel, category: &str, msg: &str, file: &str, line: u32) -> Res
             category.to_string(),
             Cow::Owned(file.to_string()),
             line,
+            false,
             msg.to_string(),
         );
     }
@@ -561,6 +654,86 @@ mod tests {
                 (log::Level::Error as i32, "error site".to_string()),
                 (log::Level::Error as i32, "error site sibling".to_string())
             ]
+        );
+    }
+
+    // A REAL capture from this module: the pruner sees genuine std Backtrace text, not a hand-invented fixture. Dev builds carry full debug info, so symbol names resolve.
+    fn capture_here() -> std::backtrace::Backtrace {
+        std::backtrace::Backtrace::force_capture()
+    }
+
+    #[test]
+    #[cfg(not(target_os = "emscripten"))]
+    fn prune_strips_capture_noise_and_test_runner_rails() {
+        let trace = capture_here();
+        assert_eq!(trace.status(), std::backtrace::BacktraceStatus::Captured);
+        let pruned = prune_trace(&trace.to_string(), trace.status());
+        assert!(
+            pruned.contains("capture_here"),
+            "the emitting frame survives: {pruned}"
+        );
+        assert!(
+            !pruned.contains("force_capture"),
+            "capture machinery stripped: {pruned}"
+        );
+        assert!(
+            !pruned.contains("__rust_try"),
+            "runner rails truncated: {pruned}"
+        );
+    }
+
+    #[test]
+    fn prune_stops_at_the_guard_and_keeps_continuation_lines() {
+        // Recorded-shape fixture: the frame/at line structure of a real std Backtrace Display, with the rail frames a guarded export capture ends in.
+        let formatted = "   0: buckminster_core::logging::emit_record
+             at core/rust/logging.rs:1:1
+   1: game::simulate
+             at game/src/lib.rs:10:5
+   2: buckminster_log::{{closure}}
+   3: std::panicking::try::do_call
+   4: __rust_try
+   5: buckminster_core::ffi::guard
+   6: buckminster_log
+";
+        let pruned = prune_trace(formatted, std::backtrace::BacktraceStatus::Captured);
+        assert!(
+            pruned.contains("game::simulate"),
+            "user frame kept: {pruned}"
+        );
+        assert!(
+            pruned.contains("game/src/lib.rs:10:5"),
+            "continuation line rides its frame: {pruned}"
+        );
+        assert!(
+            pruned.contains("{{closure}}"),
+            "the export body closure is legitimate code: {pruned}"
+        );
+        assert!(
+            !pruned.contains("emit_record"),
+            "top noise stripped: {pruned}"
+        );
+        assert!(!pruned.contains("guard"), "rails truncated: {pruned}");
+        assert!(
+            !pruned.contains("panicking"),
+            "unwind plumbing truncated: {pruned}"
+        );
+    }
+
+    #[test]
+    fn prune_stops_at_the_first_unresolvable_frame_and_empties_unsupported() {
+        let formatted = "   0: game::simulate
+   1: <unknown>
+   2: also_unreachable
+";
+        let pruned = prune_trace(formatted, std::backtrace::BacktraceStatus::Captured);
+        assert_eq!(pruned, "   0: game::simulate");
+        assert_eq!(
+            prune_trace(
+                "   0: anything
+",
+                std::backtrace::BacktraceStatus::Unsupported
+            ),
+            ""
         );
     }
 

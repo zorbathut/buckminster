@@ -16,6 +16,8 @@ pub struct EngineConfig {
     pub log_buffer_capacity: u32,
     /// Threshold for the immediate stderr echo (0 = off .. 5 = trace), independent of log_level_max: records clearing this go to stderr at emit time, before buffering -- the zero-latency, crash-proof diagnostics channel.
     pub log_stderr_level_max: i32,
+    /// Threshold for native stacktrace capture on buffered Rust-side records (0 = never .. 5 = every record): a record at or below this level carries a captured backtrace, symbolized at delivery. Capture is a few microseconds; symbolization (tens of ms the first time, ~100us after) is paid at delivery, only for records that captured. On wasm only the native half is absent (capture is Unsupported there); a record delivered under its own FFI call still carries the spliced managed stack.
+    pub log_stacktrace_level_max: i32,
 }
 
 struct Globals {
@@ -64,6 +66,7 @@ fn globals_init(config: &EngineConfig) -> Result<(), FfiError> {
     crate::logging::configure(
         config.log_level_max,
         config.log_stderr_level_max,
+        config.log_stacktrace_level_max,
         config.log_buffer_capacity,
     )?;
     let mut globals = GLOBALS
