@@ -15,8 +15,6 @@ internal sealed class ModuleEvents : IModule
 
     private readonly IPlatformEventSource? source;
     private readonly Dictionary<ulong, Decoder> handlers = new Dictionary<ulong, Decoder>();
-    // Warn-once bookkeeping: an unregistered id is legitimate composition (a producer emitting a family nothing consumes) but also the exact symptom of an id drift bug, so the first sighting is loud and the rest stay out of the per-frame log.
-    private readonly HashSet<ulong> warnedUnregistered = new HashSet<ulong>();
 
     // Sourceless: nothing pumps, but Dispatch still routes -- composition tests and the future trace replay enter there.
     internal ModuleEvents()
@@ -104,11 +102,8 @@ internal sealed class ModuleEvents : IModule
             decoder(payload);
             return;
         }
-        if (warnedUnregistered.Add(typeId))
-        {
-            Log.Warn($"event type id {typeId:x16} has no registered handler; dropping it (and logging later drops of this id at Debug)");
-        }
-        else
+        // An unregistered id is legitimate composition (a producer emitting a family nothing consumes) but also the exact symptom of an id drift bug: keyed by type id, the first sighting is loud and the rest stay out of the per-frame log.
+        if (!Log.WarnOnce($"event type id {typeId:x16} has no registered handler; dropping it (and logging later drops of this id at Debug)", key: typeId))
         {
             Log.Debug($"event type id {typeId:x16} has no registered handler; dropped");
         }

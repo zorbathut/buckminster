@@ -64,6 +64,7 @@ public static class Engine
         ExitQueued = false;
         TickCount = 0;
         Lifecycle = null;
+        Log.ResetOnceLatches();
         modules.Clear();
         modules.AddRange(bootModules);
         initOrder.Clear();

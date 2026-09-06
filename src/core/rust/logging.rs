@@ -120,6 +120,28 @@ fn time_micros_now() -> u64 {
         .map_or(0, |epoch| epoch.elapsed().as_micros() as u64)
 }
 
+/// Logs through `log::warn!` the first time this call site executes in the process (a per-site static latch, the UE ensure shape); later executions are free no-ops. Process-lifetime, deliberately: a per-callsite static cannot reset, so unlike the C# once-latches these do NOT clear per engine cycle. All `log::warn!` argument forms pass through.
+#[macro_export]
+macro_rules! warn_once {
+    ($($arg:tt)*) => {{
+        static FIRED: ::std::sync::atomic::AtomicBool = ::std::sync::atomic::AtomicBool::new(false);
+        if !FIRED.swap(true, ::std::sync::atomic::Ordering::Relaxed) {
+            ::log::warn!($($arg)*);
+        }
+    }};
+}
+
+/// The Error-level twin of [`warn_once!`].
+#[macro_export]
+macro_rules! error_once {
+    ($($arg:tt)*) => {{
+        static FIRED: ::std::sync::atomic::AtomicBool = ::std::sync::atomic::AtomicBool::new(false);
+        if !FIRED.swap(true, ::std::sync::atomic::Ordering::Relaxed) {
+            ::log::error!($($arg)*);
+        }
+    }};
+}
+
 // Segment-aware prefix matching: an override on "winit" governs "winit" and "winit::event_loop", never "winit_extras" -- a plain string prefix would make "Render" swallow "Renderer".
 fn override_applies(key: &str, target: &str) -> bool {
     target == key
@@ -488,6 +510,58 @@ mod tests {
         assert!(!override_applies("winit", "winit_extras"));
         assert!(!override_applies("Render", "Renderer"));
         assert!(!override_applies("winit::event_loop", "winit"));
+    }
+
+    struct LoggerCapture;
+
+    static CAPTURED: Mutex<Vec<(i32, String)>> = Mutex::new(Vec::new());
+
+    impl log::Log for LoggerCapture {
+        fn enabled(&self, _metadata: &log::Metadata) -> bool {
+            true
+        }
+
+        fn log(&self, record: &log::Record) {
+            CAPTURED
+                .lock()
+                .expect("capture mutex poisoned")
+                .push((record.level() as i32, record.args().to_string()));
+        }
+
+        fn flush(&self) {}
+    }
+
+    // The unit-test process never runs configure, so the process-global logger slot is free for a capturing logger; a second test wanting one must share this install (set_logger is once-per-process, loudly).
+    #[test]
+    fn once_macros_fire_exactly_once_per_site() {
+        log::set_logger(&LoggerCapture)
+            .expect("no other logger installed in the unit-test process");
+        log::set_max_level(log::LevelFilter::Trace);
+        for _ in 0..3 {
+            crate::warn_once!("repeat site");
+        }
+        for _ in 0..2 {
+            crate::error_once!("error site");
+        }
+        // A distinct call site is a distinct latch, even with identical text.
+        crate::error_once!("error site sibling");
+        // Other tests in this binary log through the same process-global logger; only this test's own messages are in scope.
+        let captured = CAPTURED.lock().expect("capture mutex poisoned");
+        let mine: Vec<(i32, String)> = captured
+            .iter()
+            .filter(|(_, message)| {
+                message.starts_with("repeat site") || message.starts_with("error site")
+            })
+            .cloned()
+            .collect();
+        assert_eq!(
+            mine.as_slice(),
+            &[
+                (log::Level::Warn as i32, "repeat site".to_string()),
+                (log::Level::Error as i32, "error site".to_string()),
+                (log::Level::Error as i32, "error site sibling".to_string())
+            ]
+        );
     }
 
     // The one test that touches the process-global override state: nothing else in this binary reads it (configure never runs here), and it restores emptiness on the way out.

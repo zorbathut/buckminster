@@ -393,6 +393,14 @@ pub trait LogSink {
     fn write(&mut self, record: &[u8]) -> Result<(), FfiError>;
 }
 
+/// Logs through `log::warn!` the first time this call site executes in the process (a per-site static latch, the UE ensure shape); later executions are free no-ops. Process-lifetime, deliberately: a per-callsite static cannot reset, so unlike the C# once-latches these do NOT clear per engine cycle. All `log::warn!` argument forms pass through.
+#[macro_export]
+macro_rules! warn_once { /* body elided */ }
+
+/// The Error-level twin of [`warn_once!`].
+#[macro_export]
+macro_rules! error_once { /* body elided */ }
+
 /// Log severity as it crosses the FFI: the log crate's Level values. 0 is reserved for "off" in the EngineConfig thresholds and never appears on a record. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.
 #[buckminster_enum(public)]
 #[repr(i32)]
@@ -551,10 +559,12 @@ public static class Log
     public static void CategoryLevelsClear();
     public static void Debug(string message, string? category = null, string file = "", int line = 0);
     public static void Error(string message, string? category = null, string file = "", int line = 0);
+    public static bool ErrorOnce(string message, string? category = null, object? key = null, string file = "", int line = 0);
     public static void Ex(Exception exception, string? category = null, string file = "", int line = 0);
     public static void Info(string message, string? category = null, string file = "", int line = 0);
     public static void Trace(string message, string? category = null, string file = "", int line = 0);
     public static void Warn(string message, string? category = null, string file = "", int line = 0);
+    public static bool WarnOnce(string message, string? category = null, object? key = null, string file = "", int line = 0);
 }
 
 /// Log severity as it crosses the FFI: the log crate's Level values. 0 is reserved for "off" in the EngineConfig thresholds and never appears on a record. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.

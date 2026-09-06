@@ -368,6 +368,60 @@ public class LogPipelineTests
     }
 
     [Test]
+    public void OnceVariantsFireOncePerSiteAndKey()
+    {
+        List<LogRecord> received = new List<LogRecord>();
+        using EngineScope engine = CreateEngine(record => received.Add(record));
+        bool firstFired = false;
+        for (int i = 0; i < 3; i++)
+        {
+            // One call site executed three times: exactly one delivery, and the return value reports who fired.
+            bool fired = Log.WarnOnce("site-latched");
+            firstFired = firstFired || (i == 0 && fired);
+            if (i > 0)
+            {
+                Assert.That(fired, Is.False);
+            }
+        }
+        Assert.That(firstFired, Is.True);
+        for (int i = 0; i < 2; i++)
+        {
+            // Same site, two keys: the key partitions the latch.
+            Log.WarnOnce("keyed", key: 1UL);
+            Log.WarnOnce("keyed", key: 2UL);
+        }
+        Log.ErrorOnce("error latched");
+        Assert.That(received.ConvertAll(record => (record.Level, record.Message)), Is.EqualTo(new[]
+        {
+            (LogLevel.Warn, "site-latched"),
+            (LogLevel.Warn, "keyed"),
+            (LogLevel.Warn, "keyed"),
+            (LogLevel.Error, "error latched"),
+        }));
+    }
+
+    [Test]
+    public void OnceLatchesResetPerInitialize()
+    {
+        static void EmitFromOneSite()
+        {
+            Log.WarnOnce("cycle-scoped");
+        }
+        List<LogRecord> received = new List<LogRecord>();
+        using (EngineScope first = CreateEngine(record => received.Add(record)))
+        {
+            EmitFromOneSite();
+            EmitFromOneSite();
+        }
+        using (EngineScope second = CreateEngine(record => received.Add(record)))
+        {
+            // Same call site, fresh engine cycle: Initialize cleared the latch.
+            EmitFromOneSite();
+        }
+        Assert.That(received.ConvertAll(record => record.Message), Is.EqualTo(new[] { "cycle-scoped", "cycle-scoped" }));
+    }
+
+    [Test]
     public void CategoryOverrideRejectsInvalidLevels()
     {
         using EngineScope engine = CreateEngine(record => { });

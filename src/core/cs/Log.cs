@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Buckminster.Ffi;
@@ -40,6 +41,35 @@ public static class Log
     public static void Ex(Exception exception, string? category = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         Emit(LogLevel.Error, exception.ToString(), category, file, line);
+    }
+
+    // One latch per (call site, key): the compiler-filled site alone for the plain "warn once ever here" case, plus the optional key for once-per-thing-from-one-site (a resource id, an event type id). The parameter order matches the plain siblings (message, category, ...) so a positional second argument means the same thing on every Log method; the key rides third. Cleared by Engine.Initialize -- latch lifetime is the engine cycle.
+    private static readonly ConcurrentDictionary<(string File, int Line, object? Key), byte> onceLatches = new ConcurrentDictionary<(string, int, object?), byte>();
+
+    // Logs at Warn the first time this call site (and key) is hit in the current engine cycle; returns whether it fired, so callers can route the repeat case elsewhere (a quieter level, a counter) instead of losing it.
+    public static bool WarnOnce(string message, string? category = null, object? key = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        if (!onceLatches.TryAdd((file, line, key), 0))
+        {
+            return false;
+        }
+        Emit(LogLevel.Warn, message, category, file, line);
+        return true;
+    }
+
+    public static bool ErrorOnce(string message, string? category = null, object? key = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        if (!onceLatches.TryAdd((file, line, key), 0))
+        {
+            return false;
+        }
+        Emit(LogLevel.Error, message, category, file, line);
+        return true;
+    }
+
+    internal static void ResetOnceLatches()
+    {
+        onceLatches.Clear();
     }
 
     // Per-category runtime max level for the buffered channel (the stderr echo keeps its own threshold). Segment-aware longest-prefix matching: "winit" governs "winit" and "winit::event_loop", never "winit_extras", and a longer key wins, so a subcategory can open up inside a quieted parent. 0 silences the category; levels above the engine config's base threshold really deliver. Runtime tuning within one engine cycle -- the next Initialize starts clean.
