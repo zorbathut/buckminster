@@ -99,9 +99,12 @@ pub fn guard(body: impl FnOnce() -> Result<(), FfiError>) -> i32 {
     // AssertUnwindSafe is justified because the only state this module observes after a caught panic is LAST_ERROR, which is written after everything else. The rail's contract for callers: Panic means the state the body was mutating is suspect. For globals- and demesne-scoped exports that suspicion is enforced -- globals.rs/demesne.rs catch the panic inside their lock scopes and mark the scope poisoned (every later op but shutdown/destroy returns Poisoned), then re-report it through this rail as an FfiError; a panic reaching the catch_unwind below is one from outside any such scope.
     // The token scope must outlive the DRAIN, not just the body: the drain is where records are compared against the live token, and it runs inside this guard.
     let _call_token = CallTokenScope::enter();
-    let body_outcome = catch_unwind(AssertUnwindSafe(body));
+    // Each catch maps its payload to a message IMMEDIATELY: panic_message takes the hook's stashed capture, and deferring the body's take past the drain would let a drain panic overwrite the stash -- decorating the body's panic with the drain's location and trace.
+    let body_outcome =
+        catch_unwind(AssertUnwindSafe(body)).map_err(|payload| panic_message(&payload));
     // The drain runs unconditionally (a routine error return or a contained panic deserves its diagnostics more, not less) and under its own catch_unwind: it executes outside the body's containment, and an unwind from here would cross the extern "C" boundary and abort the process.
-    let drain_outcome = catch_unwind(AssertUnwindSafe(crate::logging::drain_at_exit));
+    let drain_outcome = catch_unwind(AssertUnwindSafe(crate::logging::drain_at_exit))
+        .map_err(|payload| panic_message(&payload));
     // Precedence: the body's outcome always wins the return code. A drain failure surfaces as this call's result only when the body succeeded; when both fail, the body's code and message return and the sink's exception is still in the C# stash (FfiCall takes it unconditionally and attaches it -- true for the standard thunk, which always stashes before returning nonzero; a hypothetical non-stashing registrant would lose its drain error here), while a drain PANIC alongside a body failure is reported only by the panic hook's stderr backtrace -- accepted, the body's error must not be masked.
     match body_outcome {
         Ok(Ok(())) => match drain_outcome {
@@ -113,8 +116,8 @@ pub fn guard(body: impl FnOnce() -> Result<(), FfiError>) -> i32 {
                 store_error(error.message);
                 error.code as i32
             }
-            Err(payload) => {
-                store_error(panic_message(&payload));
+            Err(message) => {
+                store_error(message);
                 FfiCode::Panic as i32
             }
         },
@@ -127,8 +130,8 @@ pub fn guard(body: impl FnOnce() -> Result<(), FfiError>) -> i32 {
             store_error(error.message);
             error.code as i32
         }
-        Err(payload) => {
-            store_error(panic_message(&payload));
+        Err(message) => {
+            store_error(message);
             FfiCode::Panic as i32
         }
     }
@@ -156,15 +159,29 @@ fn clear_error() {
     });
 }
 
-/// The human-readable text of a caught panic payload. Shared by `guard` and the scoped inner catches (globals.rs, demesne.rs), which convert a panic into a poison + Panic-coded FfiError instead of letting it unwind through the held MutexGuard.
+/// The human-readable text of a caught panic payload, enriched with the hook's capture when one is stashed: the panic's source location and its symbolized, pruned native trace ride the message into the FfiError -- so the exception FfiCall raises C#-side carries the Rust half of the story in its message, and its own managed stack carries the other. Shared by `guard` and the scoped inner catches (globals.rs, demesne.rs), which convert a panic into a poison + Panic-coded FfiError instead of letting it unwind through the held MutexGuard; every catch site calling this exactly once per caught panic is the stash's take discipline.
 pub fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
-    if let Some(text) = payload.downcast_ref::<&str>() {
+    let text = if let Some(text) = payload.downcast_ref::<&str>() {
         (*text).to_string()
     } else if let Some(text) = payload.downcast_ref::<String>() {
         text.clone()
     } else {
         "panic payload of unknown type".to_string()
+    };
+    let Some(capture) = crate::logging::take_panic_capture() else {
+        // No capture means the hook never saw this panic (logging was never configured); the payload text alone is still the honest report.
+        return text;
+    };
+    let mut message = text;
+    if !capture.location.is_empty() {
+        message.push_str(&format!("\npanicked at {}", capture.location));
     }
+    let trace = capture.trace_text();
+    if !trace.is_empty() {
+        message.push('\n');
+        message.push_str(&trace);
+    }
+    message
 }
 
 /// The (ptr, len) span contract for string-taking exports, with the empty-span null pointer allowance (C#'s fixed on an empty array pins null; from_raw_parts(null, 0) is UB-adjacent and must never be constructed). Shared by hand-written exports and macro-generated wrappers alike.

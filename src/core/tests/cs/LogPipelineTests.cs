@@ -471,11 +471,6 @@ public class LogPipelineTests
         Native.LogTestEmitOffThread("from a worker");
         Assert.That(received, Has.Count.EqualTo(1));
         Assert.That(received[0].Message, Is.EqualTo("from a worker"));
-        if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
-        {
-            Assert.That(received[0].Trace, Is.Null);
-            return;
-        }
         // The worker's record carries its own native trace but no managed block: the delivery-time managed stack belongs to THIS call, not to the emitter, and a wrong splice is worse than none.
         Assert.That(received[0].Trace, Is.Not.Null);
         Assert.That(received[0].Trace, Does.Not.Contain("--- managed ---"));
@@ -502,6 +497,22 @@ public class LogPipelineTests
         Assert.That(received, Has.Count.EqualTo(2));
         Assert.That(received[0].Trace, Does.Contain("--- managed ---"));
         Assert.That(received[1].Trace, Does.Contain("--- managed ---"));
+    }
+
+    [Test]
+    public void PanicErrorsCarryLocationAndRustTrace()
+    {
+        using EngineScope engine = CreateEngine(record => { });
+        Assert.That(NativeMethods.buckminster_test_panic(), Is.EqualTo(FfiCode.Panic));
+        string message = NativeMethods.LastErrorMessage()!;
+        // The payload text leads unchanged; the hook's capture appends the panic's source location, and (where capture is supported) the pruned Rust frames -- so the exception a panic becomes C#-side carries the Rust half of the story alongside its own managed stack.
+        Assert.That(message, Does.Contain("deliberate panic for FFI containment testing"));
+        Assert.That(message, Does.Contain("panicked at"));
+        Assert.That(message, Does.Contain("lib.rs"));
+        if (RuntimeInformation.ProcessArchitecture != Architecture.Wasm)
+        {
+            Assert.That(message, Does.Contain("test_panic"));
+        }
     }
 
     [Test]

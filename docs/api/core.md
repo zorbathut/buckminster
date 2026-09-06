@@ -166,7 +166,7 @@ pub fn object_access_check(
     export: &'static str,
 ) -> Result<(), FfiError>;
 
-/// The human-readable text of a caught panic payload. Shared by `guard` and the scoped inner catches (globals.rs, demesne.rs), which convert a panic into a poison + Panic-coded FfiError instead of letting it unwind through the held MutexGuard.
+/// The human-readable text of a caught panic payload, enriched with the hook's capture when one is stashed: the panic's source location and its symbolized, pruned native trace ride the message into the FfiError -- so the exception FfiCall raises C#-side carries the Rust half of the story in its message, and its own managed stack carries the other. Shared by `guard` and the scoped inner catches (globals.rs, demesne.rs), which convert a panic into a poison + Panic-coded FfiError instead of letting it unwind through the held MutexGuard; every catch site calling this exactly once per caught panic is the stash's take discipline.
 pub fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String;
 
 /// The (ptr, len) span contract for string-taking exports, with the empty-span null pointer allowance (C#'s fixed on an empty array pins null; from_raw_parts(null, 0) is UB-adjacent and must never be constructed). Shared by hand-written exports and macro-generated wrappers alike.

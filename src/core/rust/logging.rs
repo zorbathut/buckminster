@@ -73,6 +73,16 @@ fn prune_trace(formatted: &str, status: std::backtrace::BacktraceStatus) -> Stri
             || symbol.starts_with("log::")
             || symbol.contains("std::backtrace")
             || symbol.starts_with("backtrace::")
+            || is_panic_noise(symbol)
+    }
+    // Panic-hook captures lead with the panic machinery instead of the logging machinery; sharing one top-noise set keeps the pruner a single function, and none of these can be a legitimate first user frame in either mode.
+    fn is_panic_noise(symbol: &str) -> bool {
+        // PanicHookInfo catches the boxed hook-invocation frame (Box<dyn Fn(&PanicHookInfo)>::call), which inlining sometimes leaves standing as its own symbol.
+        symbol.contains("core::panicking")
+            || symbol.contains("std::sys::backtrace")
+            || symbol == "rust_begin_unwind"
+            || symbol.contains("panic_fmt")
+            || symbol.contains("PanicHookInfo")
     }
     fn is_stop(symbol: &str) -> bool {
         // Deliberately NOT a stop: core::ops::function::FnOnce -- closure dispatch appears mid-stack in ordinary Rust (thread bodies, boxed callbacks), and truncating there would silently eat legitimate callers. The rails below it (__rust_try, std::panicking) still end the walk, at the cost of occasionally showing one dispatch frame.
@@ -87,12 +97,13 @@ fn prune_trace(formatted: &str, status: std::backtrace::BacktraceStatus) -> Stri
     let mut keep_continuations = false;
     for line in formatted.lines() {
         if let Some(symbol) = frame_symbol(line) {
-            if is_stop(symbol) {
-                break;
-            }
-            if in_top && is_top_noise(symbol) {
+            // Ordering is load-bearing: a panic capture LEADS with std::panicking frames (hook machinery) that must strip as top noise, while the same symbols at the bottom (catch_unwind plumbing) are the stop -- so the stop check only applies once a real frame has been kept.
+            if in_top && (is_top_noise(symbol) || symbol.starts_with("std::panicking")) {
                 keep_continuations = false;
                 continue;
+            }
+            if is_stop(symbol) {
+                break;
             }
             in_top = false;
             keep_continuations = true;
@@ -174,6 +185,46 @@ fn time_micros_now() -> u64 {
     EPOCH
         .get()
         .map_or(0, |epoch| epoch.elapsed().as_micros() as u64)
+}
+
+// The panic capture stash, written by the installed hook and taken by ffi::panic_message: the hook OVERWRITES unconditionally (every caught panic fired it, so a take always pairs with the latest panic), every catch site takes exactly once via panic_message, and a take that finds None appends nothing rather than guessing.
+pub(crate) struct PanicCapture {
+    pub(crate) location: String,
+    trace: std::backtrace::Backtrace,
+}
+
+impl PanicCapture {
+    /// The symbolized, pruned trace. Symbolization here can run under a poisoned scope's lock (the scoped catches call panic_message while holding it) -- a deliberate exception to the symbolize-outside-locks rule: the scope is already dead, panics are rare, and the diagnostics are worth tens of milliseconds once.
+    pub(crate) fn trace_text(&self) -> String {
+        prune_trace(&self.trace.to_string(), self.trace.status())
+    }
+}
+
+thread_local! {
+    static PANIC_STASH: std::cell::RefCell<Option<PanicCapture>> = const { std::cell::RefCell::new(None) };
+}
+
+static PANIC_HOOK: Once = Once::new();
+
+// Wraps the current panic hook once per process (take_hook/set_hook -- update_hook is unstable on the pinned toolchain): stash a capture for panic_message, then run the previous hook, so the default hook's stderr report (which ffi::guard's containment deliberately relies on) is untouched. force_capture: panics are never hot, and the env-var gate must not decide engine diagnostics.
+fn install_panic_hook() {
+    PANIC_HOOK.call_once(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let capture = PanicCapture {
+                location: info
+                    .location()
+                    .map_or_else(String::new, |location| location.to_string()),
+                trace: std::backtrace::Backtrace::force_capture(),
+            };
+            PANIC_STASH.with(|stash| *stash.borrow_mut() = Some(capture));
+            previous(info);
+        }));
+    });
+}
+
+pub(crate) fn take_panic_capture() -> Option<PanicCapture> {
+    PANIC_STASH.with(|stash| stash.borrow_mut().take())
 }
 
 /// Logs through `log::warn!` the first time this call site executes in the process (a per-site static latch, the UE ensure shape); later executions are free no-ops. Process-lifetime, deliberately: a per-callsite static cannot reset, so unlike the C# once-latches these do NOT clear per engine cycle. All `log::warn!` argument forms pass through.
@@ -422,6 +473,7 @@ pub fn configure(
         log::set_logger(&LOGGER)
             .expect("a logger was already installed by something else in the process");
     });
+    install_panic_hook();
     apply_global_max_level();
     CONFIGURED.store(true, Ordering::Relaxed);
     Ok(())
@@ -750,6 +802,35 @@ mod tests {
                 std::backtrace::BacktraceStatus::Unsupported
             ),
             ""
+        );
+    }
+
+    #[test]
+    fn panic_capture_stashes_location_and_pruned_trace() {
+        install_panic_hook();
+        let result = std::panic::catch_unwind(|| panic!("stash probe"));
+        assert!(result.is_err());
+        let capture = take_panic_capture().expect("the hook stashed a capture");
+        assert!(
+            capture.location.contains("logging.rs"),
+            "location names this file: {}",
+            capture.location
+        );
+        #[cfg(not(target_os = "emscripten"))]
+        {
+            let pruned = capture.trace_text();
+            assert!(
+                pruned.contains("panic_capture_stashes"),
+                "the panicking frame survives: {pruned}"
+            );
+            assert!(
+                !pruned.contains("std::panicking"),
+                "panic machinery stripped top and bottom: {pruned}"
+            );
+        }
+        assert!(
+            take_panic_capture().is_none(),
+            "a take leaves None -- no stale stash for the next panic_message"
         );
     }
 
