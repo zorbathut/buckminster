@@ -307,7 +307,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         #(#extra_decls),*
                     ) -> ::core::result::Result<::buckminster_core::rid::Rid<#marker>, ::buckminster_core::ffi::FfiError> {
                         ::buckminster_core::demesne::with_demesne(demesne, |__d| {
-                            ::buckminster_core::demesne::object_access_check(__d, #free_name)?;
+                            ::buckminster_core::ffi::object_access_check(__d, #free_name)?;
                             let ::core::option::Option::Some((__registry, __ctx)) = #access(demesne, __d) else {
                                 ::log::error!(#no_state_null, demesne.raw());
                                 return Ok(::buckminster_core::rid::Rid::NULL);
@@ -396,7 +396,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         #(#extra_decls),*
                     ) -> ::core::result::Result<(), ::buckminster_core::ffi::FfiError> {
                         ::buckminster_core::demesne::with_demesne(demesne, |__d| {
-                            ::buckminster_core::demesne::object_access_check(__d, #free_name)?;
+                            ::buckminster_core::ffi::object_access_check(__d, #free_name)?;
                             let ::core::option::Option::Some((__registry, __ctx)) = #access(demesne, __d) else {
                                 return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#no_state_error, demesne.raw())));
                             };
@@ -436,7 +436,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         #handle_ident: ::buckminster_core::rid::Rid<#marker>,
                     ) -> ::core::result::Result<(), ::buckminster_core::ffi::FfiError> {
                         ::buckminster_core::demesne::with_demesne(demesne, |__d| {
-                            ::buckminster_core::demesne::object_access_check(__d, #free_name)?;
+                            ::buckminster_core::ffi::object_access_check(__d, #free_name)?;
                             let ::core::option::Option::Some((__registry, _)) = #access(demesne, __d) else {
                                 return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#no_state_error, demesne.raw())));
                             };
@@ -532,6 +532,11 @@ mod tests {
         assert!(
             expansion.contains("extern \"C\" fn buckminster_render_widget_resize"),
             "the wrapper goes through the export expansion: {expansion}"
+        );
+        // The absolute path is the load-bearing property: it must resolve from a foreign consuming crate.
+        assert!(
+            expansion.contains(":: buckminster_core :: ffi :: object_access_check"),
+            "the hook resolves through the stable ffi path: {expansion}"
         );
         // Hook-first ordering: the access check runs before the accessor, so a future wrong-thread failure reports as itself rather than as no-state or stale.
         let hook = expansion

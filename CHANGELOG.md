@@ -52,6 +52,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- `object_access_check` moves from `buckminster_core::demesne` to `buckminster_core::ffi`, alongside `guard` and the other rails that are public because macro-generated wrappers call them through the stable `::buckminster_core::ffi::` path. The macro expansion is what calls it, so `#[buckminster_object]` users are unaffected.
+
 - Behavior change: a platform module wired to `ModuleEvents` in a composition without a `ModuleWindow` is now pumped every frame and its events dropped (Warn once per unseen type id, Debug after); previously a platform module without a ModuleWindow was never pumped per-frame. This is the honest generic-router behavior -- the dispatcher cannot know which families a composition consumes.
 
 - The platform-event wire protocol is fully replaced: `PlatformEventRaw` (fixed 24-byte kind+words records) and the `EVENT_KIND_*` constants are gone; events now cross as typed variable-length records -- a `{type_id: u64, size: u32}` header plus the `#[repr(C)]` bytes of one per-event mirrored struct (`EventWindowResized`/`EventWindowCloseRequested`/`EventWindowFocusChanged`/`EventKey`), identified by hashed type identity instead of allocated kind numbers. `buckminster_platform_events_poll` takes a byte buffer and returns bytes written; an oversize record is reported loudly (InvalidArgument) and dropped. The public C# API (`Window` events, `WindowEventData`, `KeyEventData`, `KeyCode`) is unchanged; `WindowEventData.FromRaw` (internal decode) is gone and `WindowEventKind`'s numeric values are now arbitrary pure-C# values.

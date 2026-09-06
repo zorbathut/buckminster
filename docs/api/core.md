@@ -47,12 +47,6 @@ pub fn with_demesne<R>(
     body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,
 ) -> Result<R, FfiError>;
 
-/// The per-call access-check seam for object bindings: every child-object export calls this first inside its with_demesne body, before the child accessor and handle resolution, so a future wrong-thread or conformance failure reports as itself rather than as a stale handle. Empty by design until a policy exists -- thread-affinity checks and a stricter-than-necessary portability conformance mode (run the web backend's rules natively to catch violations before porting) attach here, and retrofitting a per-call hook after a dozen resource types exist is the expensive version.
-pub fn object_access_check(
-    _demesne: &Demesne,
-    _export: &'static str,
-) -> Result<(), FfiError>;
-
 /// Creates a demesne and returns its handle.
 #[buckminster_export(ret_names(demesne))]
 pub fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError>;
@@ -114,7 +108,7 @@ pub fn test_event_type_id(identity: &str) -> u64;
 
 ### `crate::ffi`
 
-> The FFI entry-point rails: every fallible `buckminster_*` export is a thin `extern "C"` fn whose body runs inside [`guard`], which contains panics, maps errors to codes, and stores the message for [`buckminster_last_error_message`]. Public because macro-generated export wrappers (buckminster-ffi-macros) call these through the stable `::buckminster_core::ffi::` path -- from this crate and from any future module crate that depends on core alike.
+> The FFI entry-point rails -- every fallible `buckminster_*` export is a thin `extern "C"` fn whose body runs inside [`guard`], which contains panics, maps errors to codes, and stores the message for [`buckminster_last_error_message`] -- plus the per-call seams generated wrappers invoke from inside those bodies ([`object_access_check`]). Public because macro-generated export wrappers (buckminster-ffi-macros) call these through the stable `::buckminster_core::ffi::` path -- from this crate and from any future module crate that depends on core alike.
 
 ```rust
 pub use buckminster_ffi_macros::{
@@ -162,6 +156,14 @@ impl FfiError {
 
 /// Runs an export body with the standard rails: `catch_unwind` so no panic crosses the FFI, the exit-drain (buffered log records deliver at the tail of EVERY export, records-before-result -- see logging::drain_at_exit), error-to-code mapping, and last-error storage. Success clears the stored error, so a null from `buckminster_last_error_message` always means "last call on this thread succeeded".
 pub fn guard(body: impl FnOnce() -> Result<(), FfiError>) -> i32;
+
+/// The per-call access-check seam for object bindings: every child-object export calls this first inside its [`crate::demesne::with_demesne`] body, before the child accessor and handle resolution, so a future wrong-thread or conformance failure reports as itself rather than as a stale handle. Empty by design until a policy exists -- thread-affinity checks and a stricter-than-necessary portability conformance mode (run the web backend's rules natively to catch violations before porting) attach here, and retrofitting a per-call hook after a dozen resource types exist is the expensive version. When that policy lands, expose the per-demesne state it reads as `pub(crate)`, not `pub` -- widening `Demesne`'s public surface would undo the point of housing the check here.
+#[expect(unused_variables)]
+#[inline]
+pub fn object_access_check(
+    demesne: &Demesne,
+    export: &'static str,
+) -> Result<(), FfiError>;
 
 /// The human-readable text of a caught panic payload. Shared by `guard` and the scoped inner catches (globals.rs, demesne.rs), which convert a panic into a poison + Panic-coded FfiError instead of letting it unwind through the held MutexGuard.
 pub fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String;

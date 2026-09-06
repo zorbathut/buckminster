@@ -109,11 +109,6 @@ pub fn with_demesne<R>(
     }
 }
 
-/// The per-call access-check seam for object bindings: every child-object export calls this first inside its with_demesne body, before the child accessor and handle resolution, so a future wrong-thread or conformance failure reports as itself rather than as a stale handle. Empty by design until a policy exists -- thread-affinity checks and a stricter-than-necessary portability conformance mode (run the web backend's rules natively to catch violations before porting) attach here, and retrofitting a per-call hook after a dozen resource types exist is the expensive version.
-pub fn object_access_check(_demesne: &Demesne, _export: &'static str) -> Result<(), FfiError> {
-    Ok(())
-}
-
 /// Creates a demesne and returns its handle.
 #[buckminster_export(ret_names(demesne))]
 pub fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError> {

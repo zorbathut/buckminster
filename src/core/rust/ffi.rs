@@ -1,8 +1,10 @@
-//! The FFI entry-point rails: every fallible `buckminster_*` export is a thin `extern "C"` fn whose body runs inside [`guard`], which contains panics, maps errors to codes, and stores the message for [`buckminster_last_error_message`]. Public because macro-generated export wrappers (buckminster-ffi-macros) call these through the stable `::buckminster_core::ffi::` path -- from this crate and from any future module crate that depends on core alike.
+//! The FFI entry-point rails -- every fallible `buckminster_*` export is a thin `extern "C"` fn whose body runs inside [`guard`], which contains panics, maps errors to codes, and stores the message for [`buckminster_last_error_message`] -- plus the per-call seams generated wrappers invoke from inside those bodies ([`object_access_check`]). Public because macro-generated export wrappers (buckminster-ffi-macros) call these through the stable `::buckminster_core::ffi::` path -- from this crate and from any future module crate that depends on core alike.
 
 use std::cell::RefCell;
 use std::ffi::{CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use crate::demesne::Demesne;
 
 // Re-exported so exporting code imports the attribute macros and the rails from one place (`use crate::ffi::{buckminster_export, guard, ...}`).
 pub use buckminster_ffi_macros::{
@@ -98,6 +100,13 @@ pub fn guard(body: impl FnOnce() -> Result<(), FfiError>) -> i32 {
             FfiCode::Panic as i32
         }
     }
+}
+
+/// The per-call access-check seam for object bindings: every child-object export calls this first inside its [`crate::demesne::with_demesne`] body, before the child accessor and handle resolution, so a future wrong-thread or conformance failure reports as itself rather than as a stale handle. Empty by design until a policy exists -- thread-affinity checks and a stricter-than-necessary portability conformance mode (run the web backend's rules natively to catch violations before porting) attach here, and retrofitting a per-call hook after a dozen resource types exist is the expensive version. When that policy lands, expose the per-demesne state it reads as `pub(crate)`, not `pub` -- widening `Demesne`'s public surface would undo the point of housing the check here.
+#[expect(unused_variables)]
+#[inline]
+pub fn object_access_check(demesne: &Demesne, export: &'static str) -> Result<(), FfiError> {
+    Ok(())
 }
 
 // CString::new fails on interior NULs; the message must never be silently lost, so sanitize instead.
