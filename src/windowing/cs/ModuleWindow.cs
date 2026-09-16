@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Buckminster.Ffi;
 using Buckminster.Input.Ffi;
 using Buckminster.Windowing.Ffi;
 
@@ -73,16 +72,6 @@ public sealed class ModuleWindow : IModule
         return window;
     }
 
-    // The per-window event entry: the typed handlers below resolve-and-drop unknown windows before calling this, tests and virtual-window compositions call it directly. Note the trace boundary: events injected here bypass ModuleEvents.Dispatch, so they are OUTSIDE any future recorded envelope trace -- fine for tests, but this is not a replay-equivalent entry. Injecting into a destroyed window is a caller bug.
-    public void InjectEvent(Window window, in WindowEventData data)
-    {
-        if (window.IsDestroyed)
-        {
-            throw new InvalidOperationException($"cannot inject an event into destroyed window {window.Id}");
-        }
-        window.Dispatch(in data);
-    }
-
     internal void SetWindowTitle(Window window, string title)
     {
         if (window.NativeRid != 0)
@@ -105,7 +94,7 @@ public sealed class ModuleWindow : IModule
     {
         if (Resolve(e.Window, out Window? window))
         {
-            InjectEvent(window, WindowEventData.Resized(e.Width, e.Height));
+            window.InjectResized(e.Width, e.Height);
         }
     }
 
@@ -113,7 +102,7 @@ public sealed class ModuleWindow : IModule
     {
         if (Resolve(e.Window, out Window? window))
         {
-            InjectEvent(window, WindowEventData.CloseRequested());
+            window.InjectCloseRequested();
         }
     }
 
@@ -121,7 +110,7 @@ public sealed class ModuleWindow : IModule
     {
         if (Resolve(e.Window, out Window? window))
         {
-            InjectEvent(window, WindowEventData.FocusChanged(e.Focused != 0));
+            window.InjectFocusChanged(e.Focused != 0);
         }
     }
 
@@ -130,7 +119,7 @@ public sealed class ModuleWindow : IModule
         if (Resolve(e.Window, out Window? window))
         {
             // Flag and modifier bits mirror the Rust KEY_FLAG_*/MODIFIER_* constants next to EventKey.
-            InjectEvent(window, WindowEventData.Key((KeyCode)e.Keycode, (e.Flags & 1) != 0, (e.Flags & 2) != 0, (KeyModifiers)e.Modifiers));
+            window.InjectKey(new KeyEventData((KeyCode)e.Keycode, (e.Flags & 1) != 0, (e.Flags & 2) != 0, (KeyModifiers)e.Modifiers));
         }
     }
 

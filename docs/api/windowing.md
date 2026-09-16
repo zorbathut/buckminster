@@ -52,7 +52,6 @@ public sealed class ModuleWindow : IModule
     public Type[] Dependencies { get; }
     public Window CreateWindow(string title, uint width, uint height);
     public void Initialize();
-    public void InjectEvent(Window window, in WindowEventData data);
     public void PumpEvents();
     public void Shutdown();
     public void Tick(double dt);
@@ -72,25 +71,5 @@ public sealed class Window
     public event Action<Window, uint, uint>? Resized;
     public void Destroy();
     public void SetTitle(string title);
-}
-
-public readonly struct WindowEventData
-{
-    public uint Data0 { get; }
-    public uint Data1 { get; }
-    public uint Data2 { get; }
-    public WindowEventKind Kind { get; }
-    public static WindowEventData CloseRequested();
-    public static WindowEventData FocusChanged(bool focused);
-    public static WindowEventData Key(KeyCode code, bool pressed, bool repeat, KeyModifiers modifiers);
-    public static WindowEventData Resized(uint width, uint height);
-}
-
-public enum WindowEventKind
-{
-    Resized = 1,
-    CloseRequested = 2,
-    FocusChanged = 3,
-    Key = 4,
 }
 ```

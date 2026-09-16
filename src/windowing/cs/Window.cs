@@ -2,7 +2,7 @@ using System;
 
 namespace Buckminster;
 
-// A window as ModuleWindow manages it: platform-backed (native RID set) or virtual (no native backing -- headless tests and the recorded-trace future). Id is the stable per-module creation-order index that injected/recorded events name a window by; the native RID is a platform detail. Close is cooperative: CloseRequested is advisory and Destroy is the explicit teardown -- calling it from inside a CloseRequested handler is the expected idiom and works.
+// A window as ModuleWindow manages it: platform-backed (native RID set) or virtual (no native backing -- headless tests and the recorded-trace future). Id is the per-module creation-order index, stable across runs where native RIDs are not -- which is why a future recorded trace would key on it; the native RID is a platform detail. Close is cooperative: CloseRequested is advisory and Destroy is the explicit teardown -- calling it from inside a CloseRequested handler is the expected idiom and works.
 public sealed class Window
 {
     private readonly ModuleWindow module;
@@ -58,28 +58,32 @@ public sealed class Window
         }
     }
 
-    internal void Dispatch(in WindowEventData data)
+    // Typed event injection, internal by design: the consumers are ModuleWindow's wire handlers and IVT'd tests driving virtual-window compositions -- a public injection story, if one is ever wanted, arrives as its own seam rather than as public methods here. Injecting into a destroyed window is a caller bug (every inject method guards). These feed the C# event path only, never the platform: injecting a resize into a native-backed window desyncs Width/Height from what the OS actually has, and whatever hangs off Resized (a surface reconfigure, say) follows the lie. Injection also bypasses ModuleEvents.Dispatch, so injected events are OUTSIDE any future recorded envelope trace; the replay-equivalent entry is an IPlatformEventSource pushing wire records.
+    internal void InjectResized(uint width, uint height)
     {
-        switch (data.Kind)
-        {
-            case WindowEventKind.Resized:
-                // The window's own size updates before the event fires, so handlers reading window.Width see the new value.
-                Width = data.Data0;
-                Height = data.Data1;
-                Resized?.Invoke(this, data.Data0, data.Data1);
-                break;
-            case WindowEventKind.CloseRequested:
-                CloseRequested?.Invoke(this);
-                break;
-            case WindowEventKind.FocusChanged:
-                FocusChanged?.Invoke(this, data.Data0 != 0);
-                break;
-            case WindowEventKind.Key:
-                Key?.Invoke(this, new KeyEventData((KeyCode)data.Data0, (data.Data1 & 1) != 0, (data.Data1 & 2) != 0, (KeyModifiers)data.Data2));
-                break;
-            default:
-                throw new InvalidOperationException($"unknown window event kind {(int)data.Kind}");
-        }
+        ThrowIfDestroyed();
+        // The window's own size updates before the event fires, so handlers reading window.Width see the new value.
+        Width = width;
+        Height = height;
+        Resized?.Invoke(this, width, height);
+    }
+
+    internal void InjectCloseRequested()
+    {
+        ThrowIfDestroyed();
+        CloseRequested?.Invoke(this);
+    }
+
+    internal void InjectFocusChanged(bool focused)
+    {
+        ThrowIfDestroyed();
+        FocusChanged?.Invoke(this, focused);
+    }
+
+    internal void InjectKey(KeyEventData key)
+    {
+        ThrowIfDestroyed();
+        Key?.Invoke(this, key);
     }
 
     private void ThrowIfDestroyed()

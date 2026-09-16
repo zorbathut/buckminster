@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// ModuleWindow with no platform module: windows are virtual (no native backing) and events arrive only by injection -- which is exactly what makes the event plumbing testable headlessly on every cell, and what the future recorded-input trace injects through. Window.Id (per-module creation-order index) is the identity events name a window by; native RIDs are a platform detail virtual windows don't have.
+// ModuleWindow with no platform module: windows are virtual (no native backing) and events arrive only by injection -- which is exactly what makes the event plumbing testable headlessly on every cell. (The future recorded-input trace is a separate concern: it taps and replays through ModuleEvents.Dispatch, and injection is outside it.) Window.Id (per-module creation-order index) is run-stable where native RIDs are not -- the identity a future recorded trace would key on; native RIDs are a platform detail virtual windows don't have.
 [TestFixture]
 public class ModuleWindowTests
 {
@@ -38,12 +38,12 @@ public class ModuleWindowTests
         window.Key += (w, key) => journal.Add($"key:{key.Code}:{(key.Pressed ? "down" : "up")}:{(key.Repeat ? "repeat" : "fresh")}:{(int)key.Modifiers}");
         window.FocusChanged += (w, focused) => journal.Add($"focus:{focused}");
 
-        module.InjectEvent(window, WindowEventData.Resized(800, 600));
+        window.InjectResized(800, 600);
         Assert.That(window.Width, Is.EqualTo(800u));
         Assert.That(window.Height, Is.EqualTo(600u));
-        module.InjectEvent(window, WindowEventData.Key(KeyCode.Escape, pressed: true, repeat: false, KeyModifiers.Control));
-        module.InjectEvent(window, WindowEventData.FocusChanged(true));
-        module.InjectEvent(window, WindowEventData.CloseRequested());
+        window.InjectKey(new KeyEventData(KeyCode.Escape, pressed: true, repeat: false, KeyModifiers.Control));
+        window.InjectFocusChanged(true);
+        window.InjectCloseRequested();
         Assert.That(journal, Is.EqualTo(new[] { "resized:800x600", "key:Escape:down:fresh:2", "focus:True", "close-requested" }));
     }
 
@@ -54,7 +54,7 @@ public class ModuleWindowTests
         ModuleWindow module = new ModuleWindow();
         Window window = module.CreateWindow("w", 320, 240);
         window.CloseRequested += w => w.Destroy();
-        module.InjectEvent(window, WindowEventData.CloseRequested());
+        window.InjectCloseRequested();
         Assert.That(window.IsDestroyed, Is.True);
     }
 
@@ -66,8 +66,11 @@ public class ModuleWindowTests
         window.Destroy();
         window.Destroy();
         Assert.That(window.IsDestroyed, Is.True);
-        // Injecting into a destroyed window is a caller bug (the platform producer resolves-and-drops unknown windows BEFORE injecting, so it can never hit this).
-        Assert.Throws<InvalidOperationException>(() => module.InjectEvent(window, WindowEventData.CloseRequested()));
+        // Injecting into a destroyed window is a caller bug (the platform producer resolves-and-drops unknown windows BEFORE injecting, so it can never hit this). Every inject method guards -- the convention each future event family's method must follow, so all four are pinned.
+        Assert.Throws<InvalidOperationException>(() => window.InjectResized(1, 1));
+        Assert.Throws<InvalidOperationException>(() => window.InjectCloseRequested());
+        Assert.Throws<InvalidOperationException>(() => window.InjectFocusChanged(true));
+        Assert.Throws<InvalidOperationException>(() => window.InjectKey(new KeyEventData(KeyCode.Space, pressed: true, repeat: false, KeyModifiers.None)));
     }
 
     // A fake window-ops provider for the seam (the real one lives in the host-desktop assembly, which tests can't reference -- it would drag pinvoke-bearing code into the wasm publishes, the exact thing the hoist removed). These tests only exercise wiring, never a live platform.
