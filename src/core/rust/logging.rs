@@ -206,8 +206,8 @@ thread_local! {
 
 static PANIC_HOOK: Once = Once::new();
 
-// Wraps the current panic hook once per process (take_hook/set_hook -- update_hook is unstable on the pinned toolchain): stash a capture for panic_message, then run the previous hook, so the default hook's stderr report (which ffi::guard's containment deliberately relies on) is untouched. force_capture: panics are never hot, and the env-var gate must not decide engine diagnostics.
-fn install_panic_hook() {
+// Wraps the current panic hook once per process (take_hook/set_hook -- update_hook is unstable on the pinned toolchain): stash a capture for panic_message, then run the previous hook, so the default hook's stderr report (which ffi::guard's containment deliberately relies on) is untouched. force_capture: panics are never hot, and the env-var gate must not decide engine diagnostics. pub(crate) for tests that assert panic-message shape: the hook is process-global, so such a test must install it explicitly to see the enriched shape deterministically instead of racing whichever test configures logging first.
+pub(crate) fn install_panic_hook() {
     PANIC_HOOK.call_once(|| {
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {

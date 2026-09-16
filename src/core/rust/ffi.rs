@@ -229,9 +229,13 @@ mod tests {
 
     #[test]
     fn guard_contains_panic_and_captures_message() {
+        // The panic hook is process-global; without this explicit install the enrichment below would depend on whether some other test configured logging first (installing is Once-idempotent, so this is race-free with configure). Any test asserting panic-message shape must do the same.
+        crate::logging::install_panic_hook();
         let code = guard(|| panic!("test panic message"));
         assert_eq!(code, FfiCode::Panic as i32);
-        assert_eq!(stored_error().as_deref(), Some("test panic message"));
+        let error = stored_error().unwrap();
+        assert!(error.starts_with("test panic message"), "panic payload must lead the stored error: {error}");
+        assert!(error.contains("panicked at"), "the hook's location enrichment must follow the payload: {error}");
     }
 
     #[test]
