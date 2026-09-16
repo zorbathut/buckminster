@@ -44,6 +44,8 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- `./tool.bat test` and `./tool.bat test-all` end with the static gates: `./tool.bat check` (rustfmt, clippy `-D warnings`, pyright) and `./tool.bat api --check` (api-dump staleness) run after the test suites -- as their own rows in the matrix summary -- so the one command a commit has to pass can no longer be green while CI's check step would fail. `check` and `api --check` remain standalone commands.
+
 - `./tool.bat api`'s Rust extractor attaches a trait impl on a foreign type (`impl From<Local> for Foreign`) to the local type among the trait's arguments instead of refusing the crate; a foreign target naming no local type, or several, is still a loud error.
 
 - `EventKey.keycode` is a typed `KeyCode` field end to end: the desktop producer pushes the enum it already held, and `ModuleWindow` reads `e.Keycode` instead of casting a raw `uint` -- an unvalidated cast that would have handed game code a garbage `KeyCode` had any producer ever emitted an undeclared value.

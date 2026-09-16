@@ -1,4 +1,4 @@
-"""`./tool.bat test-all` -- the full test matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser), with a per-target summary. Every section runs even after a failure; the exit code is nonzero if anything failed. `./tool.bat test` remains the quick native slice."""
+"""`./tool.bat test-all` -- the full test matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser), plus the static gates (`./tool.bat check`, `./tool.bat api --check`) as their own rows, with a per-row summary. Every section runs even after a failure; the exit code is nonzero if anything failed. `./tool.bat test` remains the quick native slice."""
 
 import os
 import shutil
@@ -156,6 +156,13 @@ def run(args: list[str]) -> None:
                     published = False
     wwwroot = os.path.join(src, "host-web", "cs", "bin", "Debug", "net10.0", "publish", "wwwroot")
     results.append(("cs-wasm-browser", published and _run_browser_page(chrome, wwwroot, "index.html", "host-web test page")))
+
+    # The static gates are matrix rows like any other cell, so the matrix can never be green while a commit would fail CI's check or api staleness steps. Last, so the behavior cells report first.
+    tools = os.path.join(util.repo_root(), "tools")
+    _banner("static-check")
+    results.append(("static-check", _run_section([sys.executable, "-u", os.path.join(tools, "check.py")], cwd=tools)))
+    _banner("api-check")
+    results.append(("api-check", _run_section([sys.executable, "-u", os.path.join(tools, "api.py"), "--check"], cwd=tools)))
 
     _banner("summary")
     failed = False

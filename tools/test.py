@@ -1,4 +1,4 @@
-"""`./tool.bat test` -- build, then run the Rust and C# test suites natively: the quick slice. The full multi-target matrix is `./tool.bat test-all`."""
+"""`./tool.bat test` -- build, run the Rust and C# test suites natively, then the static gates (`./tool.bat check`, `./tool.bat api --check`): the quick slice, and the one command a commit has to pass. The full multi-target matrix is `./tool.bat test-all`."""
 
 import os
 import sys
@@ -29,6 +29,10 @@ def run(args: list[str]) -> None:
     util.run([tc.cargo, "test", "-p", "buckminster-rll"], cwd=os.path.join(util.repo_root(), "src"), env=webgpu_env)
     # Microsoft.Testing.Platform mode (opted into via global.json "test.runner" -- the .NET 10 SDK offers no per-project alternative); its CLI takes --solution, not a bare path. --no-build: scons just built this exact configuration, and rebuilding would also re-run the wasm hosts' emcc link.
     util.run([tc.dotnet, "test", "--solution", "Buckminster.slnx", "--no-build"], cwd=util.repo_root())
+    # The static gates run LAST: a red test is the thing to see first, and check's never-mutate contract holds because the build's own mutations (bindings, m2n healing) are already done. Subprocesses rather than imports: both scripts sys.exit on failure. Neither gate is part of the test suites, and forgetting them is exactly how fmt/clippy-dirty commits and stale api dumps landed before this tail existed.
+    tools = os.path.join(util.repo_root(), "tools")
+    util.run([sys.executable, "-u", os.path.join(tools, "check.py")], cwd=tools)
+    util.run([sys.executable, "-u", os.path.join(tools, "api.py"), "--check"], cwd=tools)
 
 
 if __name__ == "__main__":
