@@ -321,3 +321,175 @@ fn enum_param_validates_discriminants() {
         last_error()
     );
 }
+
+#[buckminster_struct]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ProbeTagged {
+    mode: ProbeMode,
+    value: u32,
+}
+
+// The u8 forces interior padding before the nested struct, so the nested walk lands on a real offset.
+#[buckminster_struct]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ProbeNested {
+    tag: u8,
+    inner: ProbeTagged,
+}
+
+/// Reads an enum-bearing struct by reference (the fields are validated before the reference forms).
+#[buckminster_export]
+fn probe_tagged_value(tagged: &ProbeTagged) -> Result<u32, FfiError> {
+    Ok(tagged.mode as u32 * 100 + tagged.value)
+}
+
+/// Flips the enum in place (&mut Struct in-out: validated on entry, since the caller promises a value).
+#[buckminster_export]
+fn probe_tagged_flip(tagged: &mut ProbeTagged) -> Result<(), FfiError> {
+    tagged.mode = match tagged.mode {
+        ProbeMode::Alpha => ProbeMode::Beta,
+        ProbeMode::Beta => ProbeMode::Alpha,
+    };
+    Ok(())
+}
+
+/// Sums an enum-bearing slice-in (every element validated before the slice forms).
+#[buckminster_export]
+fn probe_tagged_sum(items: &[ProbeTagged]) -> Result<u32, FfiError> {
+    Ok(items
+        .iter()
+        .map(|item| item.mode as u32 * 100 + item.value)
+        .sum())
+}
+
+/// Reads a nested enum-bearing struct by reference (an error names both levels of the field path).
+#[buckminster_export]
+fn probe_nested_value(nested: &ProbeNested) -> Result<u32, FfiError> {
+    Ok(u32::from(nested.tag) * 1000 + nested.inner.mode as u32 * 100 + nested.inner.value)
+}
+
+// Raw, aligned byte images of the probe structs, so an INVALID discriminant is only ever bytes on the test's side and never a Rust enum value (constructing one would be the very UB the rails exist to prevent). u32 words give 4-byte alignment; fields land at their offset_of! offsets.
+fn tagged_words(mode: u32, value: u32) -> [u32; 2] {
+    assert_eq!(std::mem::size_of::<ProbeTagged>(), 8);
+    let mut words = [0u32; 2];
+    write_at(&mut words, std::mem::offset_of!(ProbeTagged, mode), mode);
+    write_at(&mut words, std::mem::offset_of!(ProbeTagged, value), value);
+    words
+}
+
+fn nested_words(tag: u8, mode: u32, value: u32) -> [u32; 3] {
+    assert_eq!(std::mem::size_of::<ProbeNested>(), 12);
+    let mut words = [0u32; 3];
+    write_at(&mut words, std::mem::offset_of!(ProbeNested, tag), tag);
+    let inner = std::mem::offset_of!(ProbeNested, inner);
+    write_at(
+        &mut words,
+        inner + std::mem::offset_of!(ProbeTagged, mode),
+        mode,
+    );
+    write_at(
+        &mut words,
+        inner + std::mem::offset_of!(ProbeTagged, value),
+        value,
+    );
+    words
+}
+
+fn write_at<T: Copy>(words: &mut [u32], offset: usize, value: T) {
+    assert!(offset + std::mem::size_of::<T>() <= std::mem::size_of_val(words));
+    unsafe {
+        words
+            .as_mut_ptr()
+            .cast::<u8>()
+            .add(offset)
+            .cast::<T>()
+            .write_unaligned(value)
+    };
+}
+
+#[test]
+fn enum_field_in_a_struct_ref_validates_before_the_reference_forms() {
+    let mut out = 0u32;
+    let words = tagged_words(2, 5);
+    let code = unsafe { buckminster_probe_tagged_value(words.as_ptr().cast(), &mut out) };
+    assert_eq!(code, FfiCode::Ok as i32);
+    assert_eq!(out, 205);
+
+    let words = tagged_words(7, 5);
+    let code = unsafe { buckminster_probe_tagged_value(words.as_ptr().cast(), &mut out) };
+    assert_eq!(code, FfiCode::InvalidArgument as i32);
+    assert!(
+        last_error().contains(
+            "buckminster_probe_tagged_value: tagged: mode: invalid ProbeMode discriminant 7"
+        ),
+        "unexpected message: {}",
+        last_error()
+    );
+}
+
+#[test]
+fn enum_field_in_a_struct_ref_in_out_validates_on_entry() {
+    let mut words = tagged_words(1, 0);
+    let code = unsafe { buckminster_probe_tagged_flip(words.as_mut_ptr().cast()) };
+    assert_eq!(code, FfiCode::Ok as i32);
+    assert_eq!(words, tagged_words(2, 0));
+
+    let mut words = tagged_words(9, 0);
+    let code = unsafe { buckminster_probe_tagged_flip(words.as_mut_ptr().cast()) };
+    assert_eq!(code, FfiCode::InvalidArgument as i32);
+    assert!(
+        last_error().contains("tagged: mode: invalid ProbeMode discriminant 9"),
+        "unexpected message: {}",
+        last_error()
+    );
+    assert_eq!(
+        words,
+        tagged_words(9, 0),
+        "a rejected in-out value is left untouched"
+    );
+}
+
+#[test]
+fn enum_field_in_a_slice_in_validates_every_element_before_the_slice_forms() {
+    let mut out = 0u32;
+    let items = [tagged_words(1, 1), tagged_words(2, 2)];
+    let code =
+        unsafe { buckminster_probe_tagged_sum(items.as_ptr().cast(), items.len(), &mut out) };
+    assert_eq!(code, FfiCode::Ok as i32);
+    assert_eq!(out, 101 + 202);
+
+    let items = [tagged_words(1, 1), tagged_words(9, 2)];
+    let code =
+        unsafe { buckminster_probe_tagged_sum(items.as_ptr().cast(), items.len(), &mut out) };
+    assert_eq!(code, FfiCode::InvalidArgument as i32);
+    assert!(
+        last_error().contains("items: [1]: mode: invalid ProbeMode discriminant 9"),
+        "unexpected message: {}",
+        last_error()
+    );
+
+    // The empty-slice path stays a no-op with no pointer to validate.
+    let code = unsafe { buckminster_probe_tagged_sum(std::ptr::null(), 0, &mut out) };
+    assert_eq!(code, FfiCode::Ok as i32);
+    assert_eq!(out, 0);
+}
+
+#[test]
+fn nested_struct_fields_validate_with_the_full_path() {
+    let mut out = 0u32;
+    let words = nested_words(3, 2, 4);
+    let code = unsafe { buckminster_probe_nested_value(words.as_ptr().cast(), &mut out) };
+    assert_eq!(code, FfiCode::Ok as i32);
+    assert_eq!(out, 3204);
+
+    let words = nested_words(3, 7, 4);
+    let code = unsafe { buckminster_probe_nested_value(words.as_ptr().cast(), &mut out) };
+    assert_eq!(code, FfiCode::InvalidArgument as i32);
+    assert!(
+        last_error().contains("nested: inner: mode: invalid ProbeMode discriminant 7"),
+        "unexpected message: {}",
+        last_error()
+    );
+}

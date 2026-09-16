@@ -296,6 +296,71 @@ mod tests {
         assert_eq!(decode::<EventTiny>(&out[..RECORD_HEADER + 4]).value, 5);
     }
 
+    #[crate::ffi::buckminster_enum]
+    #[repr(u32)]
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum ProbeMode {
+        Alpha = 1,
+        Beta = 2,
+    }
+
+    #[crate::ffi::buckminster_struct]
+    #[repr(C)]
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    struct ProbeTagged {
+        mode: ProbeMode,
+        value: u32,
+    }
+
+    // The u8 forces three padding bytes before the nested struct: the padding contract now has to hold across a nesting boundary too.
+    #[crate::ffi::buckminster_struct(event)]
+    #[repr(C)]
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    struct EventNested {
+        tag: u8,
+        inner: ProbeTagged,
+    }
+
+    #[test]
+    fn enum_and_nested_struct_fields_write_their_bytes_and_leave_padding_zero() {
+        assert_eq!(
+            size_of::<EventNested>(),
+            12,
+            "tag, 3 padding bytes, then the 8-byte inner"
+        );
+        let mut queue = EventQueue::new();
+        queue.push(&EventNested {
+            tag: 0xFF,
+            inner: ProbeTagged {
+                mode: ProbeMode::Beta,
+                value: u32::MAX,
+            },
+        });
+        let mut out = [0xAAu8; 64];
+        let (written, _) = queue.drain_into(&mut out).unwrap();
+        assert_eq!(written, RECORD_HEADER + 12);
+        let payload = &out[RECORD_HEADER..RECORD_HEADER + 12];
+        assert_eq!(payload[0], 0xFF);
+        assert_eq!(
+            &payload[1..4],
+            &[0, 0, 0],
+            "interior padding before the nested field stays zero"
+        );
+        let inner = std::mem::offset_of!(EventNested, inner);
+        let mode = inner + std::mem::offset_of!(ProbeTagged, mode);
+        assert_eq!(
+            &payload[mode..mode + 4],
+            &2u32.to_ne_bytes(),
+            "the enum writes its repr"
+        );
+        let value = inner + std::mem::offset_of!(ProbeTagged, value);
+        assert_eq!(&payload[value..value + 4], &u32::MAX.to_ne_bytes());
+        assert_eq!(
+            decode::<EventNested>(&out[..written]).inner.mode,
+            ProbeMode::Beta
+        );
+    }
+
     #[test]
     fn draining_an_empty_queue_is_a_quiet_no_op() {
         let mut queue = EventQueue::new();

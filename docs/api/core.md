@@ -137,6 +137,14 @@ pub unsafe trait BuckminsterWire {
 
 scalar_wire! { /* generated items elided */ }
 
+/// Validation of raw bytes BEFORE they are ever read as Self, implemented by every mirrored type: scalars are always valid, a #[buckminster_enum] checks its discriminant, a #[buckminster_struct] walks its fields naming the offending one. The export macro runs it on every pointer-crossing mirror (`&T`, `&mut T`, `&[T]`) before forming the reference, so an out-of-range discriminant arriving from C# is InvalidArgument -- never a transmuted invalid enum value, which would be UB the moment the reference existed.
+pub unsafe trait BuckminsterValidate {
+    /// Ok if the bytes at `ptr` are a valid `Self`; Err names the offending field path and value.
+    unsafe fn buckminster_validate_raw(ptr: *const Self) -> Result<(), String>;
+}
+
+scalar_validate! { /* generated items elided */ }
+
 /// Error codes returned by every fallible buckminster_* export. Future codes append; no generic catch-all.
 #[buckminster_enum]
 #[repr(i32)]

@@ -219,6 +219,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     is_pointer: false,
                 });
                 if out {
+                    // Deliberately unvalidated: an out-buffer is caller memory to be FILLED, and its contents are nobody's promise -- validating would reject C#'s zero-filled stackalloc for any element enum without a 0 variant. That leaves from_raw_parts_mut over uninitialized enum-bearing elements as an unclosed hole with no consumer (the emitter stubs mirror slices), written down here rather than papered over.
                     preludes.push(quote! {
                         let #name: &mut [#elem_ty] = if #count == 0 {
                             &mut []
@@ -229,12 +230,25 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         };
                     });
                 } else {
+                    // Every element validates on the raw pointer BEFORE the slice forms: from_raw_parts already asserts every element is a valid T. Scalar elements have nothing to check.
+                    let validate = match elem.mirror_path() {
+                        Some(path) => {
+                            let validate_prefix = format!("{symbol_str}: {name_string}:");
+                            quote! {
+                                for index in 0..#count {
+                                    unsafe { <#path as ::buckminster_core::ffi::BuckminsterValidate>::buckminster_validate_raw(#ptr.add(index)) }.map_err(|error| ::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!("{} [{}]: {}", #validate_prefix, index, error)))?;
+                                }
+                            }
+                        }
+                        None => quote!(),
+                    };
                     preludes.push(quote! {
                         let #name: &[#elem_ty] = if #count == 0 {
                             &[]
                         } else if #ptr.is_null() {
                             return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, #message));
                         } else {
+                            #validate
                             unsafe { ::std::slice::from_raw_parts(#ptr, #count) }
                         };
                     });
@@ -253,15 +267,18 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
             }
             ParamKind::MirrorRef(path) => {
                 let message = format!("{symbol_str}: {name_string} is null");
+                let validate_prefix = format!("{symbol_str}: {name_string}:");
                 raw_params.push(RawParam {
                     decl: quote!(#name: *const #path),
                     meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaRawType::ConstPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }),
                     is_pointer: true,
                 });
+                // Validate the raw bytes BEFORE the reference exists: forming &T over an invalid enum discriminant is already UB.
                 preludes.push(quote! {
                     if #name.is_null() {
                         return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, #message));
                     }
+                    unsafe { <#path as ::buckminster_core::ffi::BuckminsterValidate>::buckminster_validate_raw(#name) }.map_err(|error| ::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!("{} {}", #validate_prefix, error)))?;
                     let #name = unsafe { &*#name };
                 });
                 assertions.push(shared::mirror_assertion(path));
@@ -285,10 +302,21 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #name_string, ty: #raw_meta }),
                     is_pointer: true,
                 });
+                // In-out means the caller promises a value on entry, so a mirror validates before &mut T forms (the *mut coerces to the *const the validator takes); a scalar has nothing to check.
+                let validate = match elem.mirror_path() {
+                    Some(path) => {
+                        let validate_prefix = format!("{symbol_str}: {name_string}:");
+                        quote! {
+                            unsafe { <#path as ::buckminster_core::ffi::BuckminsterValidate>::buckminster_validate_raw(#name) }.map_err(|error| ::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!("{} {}", #validate_prefix, error)))?;
+                        }
+                    }
+                    None => quote!(),
+                };
                 preludes.push(quote! {
                     if #name.is_null() {
                         return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, #message));
                     }
+                    #validate
                     let #name = unsafe { &mut *#name };
                 });
                 if let Some(path) = elem.mirror_path() {
@@ -764,6 +792,84 @@ mod tests {
         assert!(
             semantic.contains("MetaType :: Mirror"),
             "semantic metadata: {semantic}"
+        );
+    }
+
+    fn assert_before(expansion: &str, first: &str, second: &str) {
+        let a = expansion
+            .find(first)
+            .unwrap_or_else(|| panic!("missing {first:?} in {expansion}"));
+        let b = expansion
+            .find(second)
+            .unwrap_or_else(|| panic!("missing {second:?} in {expansion}"));
+        assert!(a < b, "{first:?} must precede {second:?}: {expansion}");
+    }
+
+    #[test]
+    fn mirror_ref_validates_raw_bytes_before_the_reference_forms() {
+        let expansion = expand_string(
+            TokenStream::new(),
+            quote! {
+                fn probe(pair: &Pair) -> Result<(), FfiError> {
+                    Ok(())
+                }
+            },
+        );
+        assert_before(&expansion, "buckminster_validate_raw (pair)", "& * pair");
+        assert!(
+            expansion.contains("\"buckminster_probe: pair:\""),
+            "the field path is prefixed by the parameter: {expansion}"
+        );
+    }
+
+    #[test]
+    fn mirror_ref_in_out_validates_raw_bytes_before_the_reference_forms() {
+        let expansion = expand_string(
+            TokenStream::new(),
+            quote! {
+                fn probe(pair: &mut Pair) -> Result<(), FfiError> {
+                    Ok(())
+                }
+            },
+        );
+        assert_before(
+            &expansion,
+            "buckminster_validate_raw (pair)",
+            "& mut * pair",
+        );
+    }
+
+    #[test]
+    fn mirror_slice_in_validates_every_element_before_the_slice_forms() {
+        let expansion = expand_string(
+            TokenStream::new(),
+            quote! {
+                fn probe(items: &[Pair]) -> Result<(), FfiError> {
+                    Ok(())
+                }
+            },
+        );
+        assert_before(
+            &expansion,
+            "buckminster_validate_raw (items_ptr . add (index))",
+            "from_raw_parts (items_ptr",
+        );
+    }
+
+    #[test]
+    fn mirror_slice_out_and_scalar_shapes_do_not_validate() {
+        // An out-buffer is memory to be FILLED -- its contents are nobody's promise.
+        let expansion = expand_string(
+            TokenStream::new(),
+            quote! {
+                fn probe(buf: &mut [Pair], values: &[u32], value: &mut u64) -> Result<(), FfiError> {
+                    Ok(())
+                }
+            },
+        );
+        assert!(
+            !expansion.contains("buckminster_validate_raw"),
+            "{expansion}"
         );
     }
 

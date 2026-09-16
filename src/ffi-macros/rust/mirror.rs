@@ -1,4 +1,4 @@
-//! #[buckminster_struct] / #[buckminster_enum] expansion: the item stays untouched; alongside it land the BuckminsterMirrored marker (always), the struct's layout-assertion export (always -- it verifies the generator's output at runtime on every target), and, under the exporting crate's ffi-dump feature, the BuckminsterMirror identity impl plus inventory metadata for the C# emitter.
+//! #[buckminster_struct] / #[buckminster_enum] expansion: the item stays untouched; alongside it land the BuckminsterMirrored marker (always), the BuckminsterWire and BuckminsterValidate impls (always -- the wire walk and the raw-bytes validation walk, both per field and dispatched through each field type's own impl, which is how a field may be a scalar, a mirrored enum, or a nested mirrored struct without the macro telling them apart), the struct's layout-assertion export (always -- it verifies the generator's output at runtime on every target), and, under the exporting crate's ffi-dump feature, the BuckminsterMirror identity impl plus inventory metadata for the C# emitter.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -75,6 +75,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         .map(|field| field.ident.clone().expect("named fields have idents"))
         .collect();
     let field_types: Vec<syn::Type> = fields.named.iter().map(|field| field.ty.clone()).collect();
+    let field_name_strs: Vec<String> = field_names.iter().map(|name| name.to_string()).collect();
     let layout = layout_export(&name, &field_names);
     let mut meta_fields: Vec<TokenStream> = Vec::new();
     let mut assertions: Vec<TokenStream> = Vec::new();
@@ -98,12 +99,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
                 quote!(::buckminster_core::ffi::meta::MetaType::Scalar { scalar: #scalar })
             }
             (None, syn::Type::Path(path)) => {
-                if args.event {
-                    return Err(syn::Error::new_spanned(
-                        &field.ty,
-                        "event payload fields must be scalars: the generated write_wire serializes field-by-field with to_ne_bytes, and nested mirrors have no consumer on the event wire",
-                    ));
-                }
+                // A mirrored enum or a nested mirrored struct: syntax cannot tell them apart and the dump deliberately does not record which (the emitter resolves the name against both sections), so the generated impls below dispatch through the field type's own BuckminsterWire/BuckminsterValidate. Known sharp edge: a #[buckminster_trait] vtable as a field fails to resolve BuckminsterWire inside the expanded wire walk (vtables never go on the wire), so the error points at generated tokens; nothing does that.
                 let path = &path.path;
                 assertions.push(shared::mirror_assertion(path));
                 quote!(::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME })
@@ -111,7 +107,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
             _ => {
                 return Err(syn::Error::new_spanned(
                     &field.ty,
-                    "unsupported field type: mirrored struct fields are scalars or other mirrored structs",
+                    "unsupported field type: mirrored struct fields are scalars, mirrored enums, or mirrored structs",
                 ));
             }
         };
@@ -123,6 +119,15 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         unsafe impl ::buckminster_core::ffi::BuckminsterWire for #name {
             fn buckminster_write_wire(&self, out: &mut [u8]) {
                 #(<#field_types as ::buckminster_core::ffi::BuckminsterWire>::buckminster_write_wire(&self.#field_names, &mut out[::std::mem::offset_of!(#name, #field_names)..][..::std::mem::size_of::<#field_types>()]);)*
+            }
+        }
+    };
+    // The validation walk: each field validates its own raw bytes at its offset -- through `*const FieldType`, never a reference, because the whole point is that the bytes may not be a valid Self yet -- and a failure is prefixed with the field name so a nested error reads as the full path.
+    let validate_impl = quote! {
+        unsafe impl ::buckminster_core::ffi::BuckminsterValidate for #name {
+            unsafe fn buckminster_validate_raw(ptr: *const Self) -> ::core::result::Result<(), ::std::string::String> {
+                #(unsafe { <#field_types as ::buckminster_core::ffi::BuckminsterValidate>::buckminster_validate_raw(ptr.byte_add(::std::mem::offset_of!(#name, #field_names)).cast::<#field_types>()) }.map_err(|error| format!("{}: {}", #field_name_strs, error))?;)*
+                Ok(())
             }
         }
     };
@@ -154,6 +159,8 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         #(#assertions)*
 
         #wire_impl
+
+        #validate_impl
 
         #event_impl
 
@@ -226,6 +233,8 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
     let docs = shared::docs_tokens(&shared::doc_lines(&item.attrs));
     let public = args.public;
     let repr_meta = repr.meta_tokens();
+    // The validate impl reads the REPR at the pointer and never Self: the bytes may hold no variant at all, and materializing an invalid enum value is UB before any match runs.
+    let invalid_message = format!("invalid {name_str} discriminant {{}}");
     Ok(quote! {
         #item
 
@@ -243,6 +252,22 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
 
             fn buckminster_raw(self) -> #repr_ty {
                 self as #repr_ty
+            }
+        }
+
+        unsafe impl ::buckminster_core::ffi::BuckminsterWire for #name {
+            fn buckminster_write_wire(&self, out: &mut [u8]) {
+                <#repr_ty as ::buckminster_core::ffi::BuckminsterWire>::buckminster_write_wire(&(*self as #repr_ty), out)
+            }
+        }
+
+        unsafe impl ::buckminster_core::ffi::BuckminsterValidate for #name {
+            unsafe fn buckminster_validate_raw(ptr: *const Self) -> ::core::result::Result<(), ::std::string::String> {
+                let raw = unsafe { ::std::ptr::read(ptr.cast::<#repr_ty>()) };
+                match <#name as ::buckminster_core::ffi::BuckminsterEnum>::buckminster_from_raw(raw) {
+                    Some(_) => Ok(()),
+                    None => Err(format!(#invalid_message, raw)),
+                }
             }
         }
 
@@ -325,18 +350,63 @@ mod tests {
     }
 
     #[test]
-    fn event_structs_reject_mirror_fields() {
-        let error = super::expand_struct(
+    fn event_structs_accept_mirror_fields_and_every_struct_validates() {
+        let expansion = super::expand_struct(
             quote!(event),
             quote! {
                 #[repr(C)]
                 #[derive(Clone, Copy)]
-                struct EventBad {
+                struct EventNested {
+                    tag: u8,
                     inner: SomeMirror,
                 }
             },
         )
-        .expect_err("mirror fields have no event-wire serialization");
-        assert!(error.to_string().contains("scalars"), "{error}");
+        .expect("mirror fields serialize and validate through their own impls")
+        .to_string();
+        assert!(
+            expansion.contains("BuckminsterWire > :: buckminster_write_wire (& self . inner"),
+            "the nested field writes itself: {expansion}"
+        );
+        assert!(
+            expansion.contains("BuckminsterValidate for EventNested"),
+            "every mirrored struct validates its raw bytes: {expansion}"
+        );
+        assert!(
+            expansion.contains("\"inner\""),
+            "the walk names the offending field: {expansion}"
+        );
+    }
+
+    #[test]
+    fn enums_gain_wire_and_validate_impls() {
+        let expansion = super::expand_enum(
+            quote!(),
+            quote! {
+                #[repr(u32)]
+                enum Mode {
+                    Alpha = 1,
+                    Beta = 2,
+                }
+            },
+        )
+        .expect("an enum expands")
+        .to_string();
+        assert!(
+            expansion.contains("BuckminsterWire for Mode"),
+            "{expansion}"
+        );
+        assert!(
+            expansion.contains("BuckminsterValidate for Mode"),
+            "{expansion}"
+        );
+        assert!(
+            expansion.contains(":: std :: ptr :: read (ptr . cast :: < u32 > ())"),
+            "the repr is read, never Self: {expansion}"
+        );
+        assert!(
+            expansion.contains("invalid Mode discriminant"),
+            "{expansion}"
+        );
     }
 }

@@ -15,7 +15,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 #[proc_macro_attribute]
 pub fn buckminster_export(attr: TokenStream, item: TokenStream) -> TokenStream;
 
-/// On a `#[repr(C)]` struct: marks it mirrored (BuckminsterMirrored + dump metadata). Fields must be scalars or other mirrored structs. Args: `public` (generated C# mirror visibility).
+/// On a `#[repr(C)]` struct: marks it mirrored (BuckminsterMirrored + dump metadata). Fields may be scalars, mirrored enums, or other mirrored structs (each serializes and validates through its own impl). Args: `public` (generated C# mirror visibility).
 #[proc_macro_attribute]
 pub fn buckminster_struct(attr: TokenStream, item: TokenStream) -> TokenStream;
 
