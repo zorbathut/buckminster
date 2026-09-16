@@ -432,7 +432,7 @@ macro_rules! warn_once { /* body elided */ }
 #[macro_export]
 macro_rules! error_once { /* body elided */ }
 
-/// Log severity as it crosses the FFI: the log crate's Level values. 0 is reserved for "off" in the EngineConfig thresholds and never appears on a record. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.
+/// Log severity as it crosses the FFI: the log crate's Level values. A record's level is never "off" -- thresholds are the LogLevelFilter below, this plus Off. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.
 #[buckminster_enum(public)]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -444,11 +444,26 @@ pub enum LogLevel {
     Trace = 5,
 }
 
+/// A log threshold as it crosses the FFI: the log crate's LevelFilter values -- LogLevel plus Off. This is the domain of every EngineConfig threshold and of per-category overrides (Off silences); a record's own severity is a LogLevel, which has no Off. Validated wherever it crosses: as a struct field by the generated raw-bytes walk, as a parameter by the generated enum glue.
+#[buckminster_enum(public)]
+#[repr(i32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LogLevelFilter {
+    Off = 0,
+    Error = 1,
+    Warn = 2,
+    Info = 3,
+    Debug = 4,
+    Trace = 5,
+}
+
+impl From<LogLevelFilter> for log::LevelFilter;
+
 /// Called by every buckminster_globals_init: installs the logger and the panic-hook wrap once (both process-permanent), clears the per-category overrides (runtime tuning starts fresh each cycle), then re-applies thresholds and capacity (last-wins -- first-wins would make any multi-cycle process, including the whole test corpus, order-dependent on which cycle configured first).
 pub fn configure(
-    log_level_max: i32,
-    log_stderr_level_max: i32,
-    log_stacktrace_level_max: i32,
+    log_level_max: LogLevelFilter,
+    log_stderr_level_max: LogLevelFilter,
+    log_stacktrace_level_max: LogLevelFilter,
     log_buffer_capacity: u32,
 ) -> Result<(), FfiError>;
 
@@ -557,12 +572,12 @@ public struct EngineConfig
 {
     /// Capacity of the log record buffer; oldest records drop (loudly reported) when a host never drains. Must be at least 1.
     public uint LogBufferCapacity;
-    /// Threshold for the buffered log channel delivered to the log sink (0 = off .. 5 = trace).
-    public int LogLevelMax;
-    /// Threshold for native stacktrace capture on buffered Rust-side records (0 = never .. 5 = every record): a record at or below this level carries a captured backtrace, symbolized at delivery. Capture is a few microseconds; symbolization (tens of ms the first time, ~100us after) is paid at delivery, only for records that captured. On wasm only the native half is absent (capture is Unsupported there); a record delivered under its own FFI call still carries the spliced managed stack.
-    public int LogStacktraceLevelMax;
-    /// Threshold for the immediate stderr echo (0 = off .. 5 = trace), independent of log_level_max: records clearing this go to stderr at emit time, before buffering -- the zero-latency, crash-proof diagnostics channel.
-    public int LogStderrLevelMax;
+    /// Threshold for the buffered log channel delivered to the log sink: records at or below it are buffered (Off disables the channel).
+    public LogLevelFilter LogLevelMax;
+    /// Threshold for native stacktrace capture on buffered Rust-side records (Off = never): a record at or below this level carries a captured backtrace, symbolized at delivery. Capture is a few microseconds; symbolization (tens of ms the first time, ~100us after) is paid at delivery, only for records that captured. On wasm only the native half is absent (capture is Unsupported there); a record delivered under its own FFI call still carries the spliced managed stack.
+    public LogLevelFilter LogStacktraceLevelMax;
+    /// Threshold for the immediate stderr echo, independent of log_level_max: records clearing this go to stderr at emit time, before buffering -- the zero-latency, crash-proof diagnostics channel.
+    public LogLevelFilter LogStderrLevelMax;
 }
 
 public interface IModule
@@ -589,7 +604,7 @@ public enum LifecycleEvent
 
 public static class Log
 {
-    public static void CategoryLevelSet(string category, int levelMax);
+    public static void CategoryLevelSet(string category, LogLevelFilter levelMax);
     public static void CategoryLevelsClear();
     public static void Debug(string message, string? category = null, string file = "", int line = 0);
     public static void Error(string message, string? category = null, string file = "", int line = 0);
@@ -601,9 +616,20 @@ public static class Log
     public static bool WarnOnce(string message, string? category = null, object? key = null, string file = "", int line = 0);
 }
 
-/// Log severity as it crosses the FFI: the log crate's Level values. 0 is reserved for "off" in the EngineConfig thresholds and never appears on a record. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.
+/// Log severity as it crosses the FFI: the log crate's Level values. A record's level is never "off" -- thresholds are the LogLevelFilter below, this plus Off. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.
 public enum LogLevel
 {
+    Error = 1,
+    Warn = 2,
+    Info = 3,
+    Debug = 4,
+    Trace = 5,
+}
+
+/// A log threshold as it crosses the FFI: the log crate's LevelFilter values -- LogLevel plus Off. This is the domain of every EngineConfig threshold and of per-category overrides (Off silences); a record's own severity is a LogLevel, which has no Off. Validated wherever it crosses: as a struct field by the generated raw-bytes walk, as a parameter by the generated enum glue.
+public enum LogLevelFilter
+{
+    Off = 0,
     Error = 1,
     Warn = 2,
     Info = 3,

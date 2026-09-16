@@ -171,12 +171,16 @@ public class FfiTests
     [Test]
     public void GeneratedStructReturnRoundTrips()
     {
-        // Same for the struct-by-ref parameter and struct-by-value return paths.
-        EngineConfig config = new EngineConfig { LogLevelMax = 3, LogBufferCapacity = 64, LogStderrLevelMax = 1 };
+        // Same for the struct-by-ref parameter and struct-by-value return paths -- and, since the thresholds are enum fields, for the generated raw-bytes validation on the way in: an undeclared discriminant is InvalidArgument naming the field, before Rust ever forms a reference.
+        EngineConfig config = new EngineConfig { LogLevelMax = LogLevelFilter.Info, LogBufferCapacity = 64, LogStderrLevelMax = LogLevelFilter.Error };
         EngineConfig echoed = Native.TestConfigEcho(config);
-        Assert.That(echoed.LogLevelMax, Is.EqualTo(3));
+        Assert.That(echoed.LogLevelMax, Is.EqualTo(LogLevelFilter.Info));
         Assert.That(echoed.LogBufferCapacity, Is.EqualTo((uint)64));
-        Assert.That(echoed.LogStderrLevelMax, Is.EqualTo(1));
+        Assert.That(echoed.LogStderrLevelMax, Is.EqualTo(LogLevelFilter.Error));
+
+        config.LogLevelMax = (LogLevelFilter)9;
+        Assert.That(NativeMethods.buckminster_test_config_echo(in config, out _), Is.EqualTo(FfiCode.InvalidArgument));
+        Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("config: log_level_max: invalid LogLevelFilter discriminant 9"));
     }
 
     [Test]

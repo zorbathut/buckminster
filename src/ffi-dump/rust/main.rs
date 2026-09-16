@@ -362,6 +362,29 @@ mod tests {
             .expect("EngineConfig present");
         assert_eq!(engine_config["public"], true);
         assert_eq!(engine_config["fields"].as_array().expect("fields").len(), 4);
+        // The whole typed-field vocabulary turns on mirror fields reaching the dump with a resolvable name: an enum field on a plain mirror, a nested struct field on an event.
+        let level_max = engine_config["fields"]
+            .as_array()
+            .expect("fields")
+            .iter()
+            .find(|field| field["name"] == "log_level_max")
+            .expect("log_level_max present");
+        assert_eq!(level_max["ty"]["kind"], "mirror");
+        assert_eq!(level_max["ty"]["name"], "LogLevelFilter");
+        let nested = value["structs"]
+            .as_array()
+            .expect("structs is an array")
+            .iter()
+            .find(|entry| entry["name"] == "EventTestNested")
+            .expect("EventTestNested present");
+        let inner = nested["fields"]
+            .as_array()
+            .expect("fields")
+            .iter()
+            .find(|field| field["name"] == "inner")
+            .expect("inner present");
+        assert_eq!(inner["ty"]["kind"], "mirror");
+        assert_eq!(inner["ty"]["name"], "TestInner");
 
         let enums = value["enums"].as_array().expect("enums is an array");
         let ffi_code = enums

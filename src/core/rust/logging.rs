@@ -286,10 +286,11 @@ fn apply_global_max_level() {
     {
         max = max.max(*level);
     }
-    log::set_max_level(
-        level_filter(max, "computed max level")
-            .expect("stored levels were validated at their seams"),
-    );
+    // Every stored repr came in as a typed LogLevelFilter, so the conversion back cannot fail; the atomics hold reprs because the per-record comparisons want i32s.
+    log::set_max_level(log::LevelFilter::from(
+        LogLevelFilter::buckminster_from_raw(max)
+            .expect("stored thresholds are LogLevelFilter reprs"),
+    ));
 }
 
 thread_local! {
@@ -318,7 +319,7 @@ impl Drop for DrainScopeGuard {
     }
 }
 
-/// Log severity as it crosses the FFI: the log crate's Level values. 0 is reserved for "off" in the EngineConfig thresholds and never appears on a record. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.
+/// Log severity as it crosses the FFI: the log crate's Level values. A record's level is never "off" -- thresholds are the LogLevelFilter below, this plus Off. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.
 #[buckminster_enum(public)]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -338,6 +339,43 @@ const _: () = assert!(
         && log::Level::Debug as i32 == LogLevel::Debug as i32
         && log::Level::Trace as i32 == LogLevel::Trace as i32
 );
+
+/// A log threshold as it crosses the FFI: the log crate's LevelFilter values -- LogLevel plus Off. This is the domain of every EngineConfig threshold and of per-category overrides (Off silences); a record's own severity is a LogLevel, which has no Off. Validated wherever it crosses: as a struct field by the generated raw-bytes walk, as a parameter by the generated enum glue.
+#[buckminster_enum(public)]
+#[repr(i32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LogLevelFilter {
+    Off = 0,
+    Error = 1,
+    Warn = 2,
+    Info = 3,
+    Debug = 4,
+    Trace = 5,
+}
+
+// Thresholds compare against record levels as raw i32s (the atomics below), so the two enums must agree on every shared discriminant, and Off must sit below every level.
+const _: () = assert!(
+    LogLevelFilter::Off as i32 == 0
+        && LogLevelFilter::Error as i32 == LogLevel::Error as i32
+        && LogLevelFilter::Warn as i32 == LogLevel::Warn as i32
+        && LogLevelFilter::Info as i32 == LogLevel::Info as i32
+        && LogLevelFilter::Debug as i32 == LogLevel::Debug as i32
+        && LogLevelFilter::Trace as i32 == LogLevel::Trace as i32
+);
+
+// The drift guard against the log crate: a LogLevelFilter variant without a log::LevelFilter counterpart fails to compile here. The reverse is unguarded -- a new upstream filter level simply stays unreachable from the FFI.
+impl From<LogLevelFilter> for log::LevelFilter {
+    fn from(filter: LogLevelFilter) -> log::LevelFilter {
+        match filter {
+            LogLevelFilter::Off => log::LevelFilter::Off,
+            LogLevelFilter::Error => log::LevelFilter::Error,
+            LogLevelFilter::Warn => log::LevelFilter::Warn,
+            LogLevelFilter::Info => log::LevelFilter::Info,
+            LogLevelFilter::Debug => log::LevelFilter::Debug,
+            LogLevelFilter::Trace => log::LevelFilter::Trace,
+        }
+    }
+}
 
 // The immediate channel: fires at emit time, before buffering -- zero latency and crash-proof (the record is out before the log statement returns; a hard crash one instruction later can't lose it). stderr is today's only implementation; future channels (network error reporting, editor-over-socket) attach here. Site fields ride the echo (nearly free, and the crash-proof channel deserves them most); the TRACE deliberately does not -- symbolization at emit would cost the very milliseconds the drain-time design defers, on the channel whose contract is zero latency. The write failure is deliberately discarded: the diagnostics channel of last resort discarding its own I/O failure is the one legitimate carve-out from the silent-error ban -- a panicking write (eprintln!) would fire per log line in a host with a dead stderr, poisoning scopes from inside globals- or demesne-scoped bodies.
 fn channel_immediate(level: i32, category: &str, file: &str, line: u32, message: &str) {
@@ -426,26 +464,11 @@ fn emit_record(
     }
 }
 
-fn level_filter(value: i32, field: &str) -> Result<log::LevelFilter, FfiError> {
-    match value {
-        0 => Ok(log::LevelFilter::Off),
-        1 => Ok(log::LevelFilter::Error),
-        2 => Ok(log::LevelFilter::Warn),
-        3 => Ok(log::LevelFilter::Info),
-        4 => Ok(log::LevelFilter::Debug),
-        5 => Ok(log::LevelFilter::Trace),
-        _ => Err(FfiError::new(
-            FfiCode::InvalidArgument,
-            format!("{field} must be 0 (off) through 5 (trace), got {value}"),
-        )),
-    }
-}
-
 /// Called by every buckminster_globals_init: installs the logger and the panic-hook wrap once (both process-permanent), clears the per-category overrides (runtime tuning starts fresh each cycle), then re-applies thresholds and capacity (last-wins -- first-wins would make any multi-cycle process, including the whole test corpus, order-dependent on which cycle configured first).
 pub fn configure(
-    log_level_max: i32,
-    log_stderr_level_max: i32,
-    log_stacktrace_level_max: i32,
+    log_level_max: LogLevelFilter,
+    log_stderr_level_max: LogLevelFilter,
+    log_stacktrace_level_max: LogLevelFilter,
     log_buffer_capacity: u32,
 ) -> Result<(), FfiError> {
     if log_buffer_capacity == 0 {
@@ -455,12 +478,10 @@ pub fn configure(
             "log_buffer_capacity must be at least 1 (a zero-capacity buffer would drop every record)",
         ));
     }
-    level_filter(log_level_max, "log_level_max")?;
-    level_filter(log_stderr_level_max, "log_stderr_level_max")?;
-    level_filter(log_stacktrace_level_max, "log_stacktrace_level_max")?;
-    LEVEL_BUFFER.store(log_level_max, Ordering::Relaxed);
-    LEVEL_STDERR.store(log_stderr_level_max, Ordering::Relaxed);
-    LEVEL_STACKTRACE.store(log_stacktrace_level_max, Ordering::Relaxed);
+    // Typed on the way in (the generated raw-bytes walk on buckminster_globals_init's EngineConfig rejected any undeclared discriminant), stored as the reprs the per-record comparisons want.
+    LEVEL_BUFFER.store(log_level_max as i32, Ordering::Relaxed);
+    LEVEL_STDERR.store(log_stderr_level_max as i32, Ordering::Relaxed);
+    LEVEL_STACKTRACE.store(log_stacktrace_level_max as i32, Ordering::Relaxed);
     CAPACITY.store(log_buffer_capacity, Ordering::Relaxed);
     // Category overrides are runtime tuning within one config cycle, not config: each configure starts them clean, so a test's (or previous cycle's) overrides can never leak forward.
     CATEGORY_OVERRIDES
@@ -573,23 +594,22 @@ fn log_sink_clear() -> Result<(), FfiError> {
     Ok(())
 }
 
-/// Sets a per-category max level for the buffered channel (the stderr echo keeps its own independent threshold). Matching is segment-aware longest-prefix: "winit" governs "winit" and "winit::event_loop" but never "winit_extras", and a longer key wins over a shorter one, so a subcategory can open up inside a quieted parent. 0 silences the category; levels above the base threshold really deliver (the global gate widens to cover every override). Last-wins per category; runtime tuning within one config cycle -- the next globals-init starts clean.
+/// Sets a per-category max level for the buffered channel (the stderr echo keeps its own independent threshold). Matching is segment-aware longest-prefix: "winit" governs "winit" and "winit::event_loop" but never "winit_extras", and a longer key wins over a shorter one, so a subcategory can open up inside a quieted parent. Off silences the category; levels above the base threshold really deliver (the global gate widens to cover every override). Last-wins per category; runtime tuning within one config cycle -- the next globals-init starts clean.
 #[buckminster_export]
-fn log_category_level_set(category: &str, level_max: i32) -> Result<(), FfiError> {
+fn log_category_level_set(category: &str, level_max: LogLevelFilter) -> Result<(), FfiError> {
     if !CONFIGURED.load(Ordering::Relaxed) {
         return Err(FfiError::new(
             FfiCode::InvalidArgument,
             "logging is not configured; initialize the engine first (category overrides are runtime tuning on a configured pipeline)",
         ));
     }
-    level_filter(level_max, "level_max")?;
     {
         let mut overrides = CATEGORY_OVERRIDES
             .write()
             .expect("category overrides lock poisoned");
         match overrides.iter_mut().find(|(key, _)| key == category) {
-            Some(entry) => entry.1 = level_max,
-            None => overrides.push((category.to_string(), level_max)),
+            Some(entry) => entry.1 = level_max as i32,
+            None => overrides.push((category.to_string(), level_max as i32)),
         }
         OVERRIDES_PRESENT.store(true, Ordering::Relaxed);
     }

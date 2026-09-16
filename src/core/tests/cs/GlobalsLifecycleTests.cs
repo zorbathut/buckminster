@@ -10,7 +10,7 @@ public class GlobalsLifecycleTests
 {
     private static EngineConfig DefaultConfig()
     {
-        return new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 1024, LogStderrLevelMax = 0 };
+        return new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 1024, LogStderrLevelMax = LogLevelFilter.Off };
     }
 
     [Test]
@@ -55,7 +55,7 @@ public class GlobalsLifecycleTests
     [Test]
     public void ZeroLogBufferCapacityIsRejected()
     {
-        EngineConfig config = new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 0 };
+        EngineConfig config = new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 0 };
         Assert.That(NativeMethods.buckminster_globals_init(config), Is.EqualTo(FfiCode.InvalidArgument));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("log_buffer_capacity"));
     }

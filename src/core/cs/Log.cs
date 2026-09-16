@@ -72,8 +72,8 @@ public static class Log
         onceLatches.Clear();
     }
 
-    // Per-category runtime max level for the buffered channel (the stderr echo keeps its own threshold). Segment-aware longest-prefix matching: "winit" governs "winit" and "winit::event_loop", never "winit_extras", and a longer key wins, so a subcategory can open up inside a quieted parent. 0 silences the category; levels above the engine config's base threshold really deliver. Runtime tuning within one engine cycle -- the next Initialize starts clean.
-    public static void CategoryLevelSet(string category, int levelMax)
+    // Per-category runtime max level for the buffered channel (the stderr echo keeps its own threshold). Segment-aware longest-prefix matching: "winit" governs "winit" and "winit::event_loop", never "winit_extras", and a longer key wins, so a subcategory can open up inside a quieted parent. Off silences the category; levels above the engine config's base threshold really deliver. Runtime tuning within one engine cycle -- the next Initialize starts clean.
+    public static void CategoryLevelSet(string category, LogLevelFilter levelMax)
     {
         Native.LogCategoryLevelSet(category, levelMax);
     }

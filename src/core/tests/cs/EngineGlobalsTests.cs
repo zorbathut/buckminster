@@ -8,7 +8,7 @@ namespace Buckminster.Tests;
 [TestFixture]
 public class EngineGlobalsTests
 {
-    private static readonly EngineConfig Config = new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 1024, LogStderrLevelMax = 0 };
+    private static readonly EngineConfig Config = new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 1024, LogStderrLevelMax = LogLevelFilter.Off };
 
     [TearDown]
     public void TearDown()

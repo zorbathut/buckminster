@@ -11,10 +11,10 @@ namespace Buckminster.Tests;
 [TestFixture]
 public class LogPipelineTests
 {
-    private static EngineScope CreateEngine(Action<LogRecord> logSink, int levelMax = 5, uint capacity = 1024, int stacktraceMax = 1)
+    private static EngineScope CreateEngine(Action<LogRecord> logSink, LogLevelFilter levelMax = LogLevelFilter.Trace, uint capacity = 1024, LogLevelFilter stacktraceMax = LogLevelFilter.Error)
     {
         // Stderr echo off in tests: the echo channel is verified by eye via the desktop host; asserting our own process stderr isn't worth the contortion.
-        return new EngineScope(logSink, config: new EngineConfig { LogLevelMax = levelMax, LogBufferCapacity = capacity, LogStderrLevelMax = 0, LogStacktraceLevelMax = stacktraceMax });
+        return new EngineScope(logSink, config: new EngineConfig { LogLevelMax = levelMax, LogBufferCapacity = capacity, LogStderrLevelMax = LogLevelFilter.Off, LogStacktraceLevelMax = stacktraceMax });
     }
 
     [Test]
@@ -85,7 +85,7 @@ public class LogPipelineTests
     public void LevelFilterDropsBelowThreshold()
     {
         List<LogLevel> received = new List<LogLevel>();
-        using EngineScope engine = CreateEngine(record => received.Add(record.Level), levelMax: (int)LogLevel.Warn);
+        using EngineScope engine = CreateEngine(record => received.Add(record.Level), levelMax: LogLevelFilter.Warn);
         Log.Error("kept");
         Log.Warn("kept");
         Log.Info("filtered");
@@ -252,9 +252,9 @@ public class LogPipelineTests
         }
         Assert.Throws<InvalidOperationException>(first.Dispose);
         // Residue is in the buffer, no sink registered. A create whose sink rejects the residue must fail cleanly...
-        Assert.Throws<InvalidOperationException>(() => new EngineScope(record => throw new InvalidOperationException("rejects residue"), config: new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 16, LogStderrLevelMax = 0 }));
+        Assert.Throws<InvalidOperationException>(() => new EngineScope(record => throw new InvalidOperationException("rejects residue"), config: new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 16, LogStderrLevelMax = LogLevelFilter.Off }));
         // ...and the process must remain fully usable: a healthy create succeeds and receives the residue at registration.
-        using EngineScope second = new EngineScope(record => received.Add(record.Message), config: new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 16, LogStderrLevelMax = 0 });
+        using EngineScope second = new EngineScope(record => received.Add(record.Message), config: new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 16, LogStderrLevelMax = LogLevelFilter.Off });
         Assert.That(received, Does.Contain("second record before the panic"));
         foreach (ulong rawDemesne in rawDemesnes)
         {
@@ -342,9 +342,9 @@ public class LogPipelineTests
     {
         List<LogRecord> received = new List<LogRecord>();
         // Base threshold Warn: Info is normally dropped, so an override ABOVE the base proves the global gate widens, and one below proves per-category quieting.
-        using EngineScope engine = CreateEngine(record => received.Add(record), levelMax: (int)LogLevel.Warn);
-        Log.CategoryLevelSet("chatty", (int)LogLevel.Trace);
-        Log.CategoryLevelSet("noisy", 0);
+        using EngineScope engine = CreateEngine(record => received.Add(record), levelMax: LogLevelFilter.Warn);
+        Log.CategoryLevelSet("chatty", LogLevelFilter.Trace);
+        Log.CategoryLevelSet("noisy", LogLevelFilter.Off);
         Log.Debug("opened above base", category: "chatty");
         Log.Error("silenced entirely", category: "noisy");
         Log.Warn("base still applies", category: "other");
@@ -359,8 +359,8 @@ public class LogPipelineTests
     {
         List<LogRecord> received = new List<LogRecord>();
         using EngineScope engine = CreateEngine(record => received.Add(record));
-        Log.CategoryLevelSet("game", 0);
-        Log.CategoryLevelSet("game::ui", (int)LogLevel.Trace);
+        Log.CategoryLevelSet("game", LogLevelFilter.Off);
+        Log.CategoryLevelSet("game::ui", LogLevelFilter.Trace);
         Log.Info("parent silenced", category: "game::net");
         Log.Info("child reopened", category: "game::ui::button");
         Log.Info("not a segment match", category: "gameplay");
@@ -395,8 +395,8 @@ public class LogPipelineTests
     public void TraceCaptureHonorsTheThresholdAndSkipsManagedRecords()
     {
         List<LogRecord> received = new List<LogRecord>();
-        // Threshold 0: never capture -- the same Rust Error records now arrive bare on every cell.
-        using (EngineScope quiet = CreateEngine(record => received.Add(record), stacktraceMax: 0))
+        // Threshold Off: never capture -- the same Rust Error records now arrive bare on every cell.
+        using (EngineScope quiet = CreateEngine(record => received.Add(record), stacktraceMax: LogLevelFilter.Off))
         {
             Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
             Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
@@ -406,7 +406,7 @@ public class LogPipelineTests
         }
         received.Clear();
         // Managed-originated records skip NATIVE capture even under a permissive threshold -- their interesting stack is managed and arrives via the splice; the native side would only photograph the log export's plumbing, so the trace is the managed block alone.
-        using (EngineScope open = CreateEngine(record => received.Add(record), stacktraceMax: 5))
+        using (EngineScope open = CreateEngine(record => received.Add(record), stacktraceMax: LogLevelFilter.Trace))
         {
             Log.Error("managed error");
             Assert.That(received, Has.Count.EqualTo(1));
@@ -572,19 +572,21 @@ public class LogPipelineTests
     [Test]
     public void CategoryOverrideRejectsInvalidLevels()
     {
+        // An undeclared LogLevelFilter value is rejected by the generated enum-parameter glue, naming the enum.
         using EngineScope engine = CreateEngine(record => { });
-        Assert.Throws<InvalidOperationException>(() => Log.CategoryLevelSet("x", 6));
-        Assert.Throws<InvalidOperationException>(() => Log.CategoryLevelSet("x", -1));
+        Assert.That(() => Log.CategoryLevelSet("x", (LogLevelFilter)6), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("LogLevelFilter"));
+        Assert.That(() => Log.CategoryLevelSet("x", (LogLevelFilter)(-1)), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("LogLevelFilter"));
     }
 
     [Test]
     public void InvalidConfigLevelsAreRejected()
     {
-        Assert.Throws<InvalidOperationException>(() => CreateEngine(record => { }, levelMax: 6));
-        Assert.Throws<InvalidOperationException>(() => CreateEngine(record => { }, levelMax: -1));
-        Assert.Throws<InvalidOperationException>(() => new EngineScope(record => { }, config: new EngineConfig { LogLevelMax = 5, LogBufferCapacity = 16, LogStderrLevelMax = 9 }));
-        Assert.Throws<InvalidOperationException>(() => CreateEngine(record => { }, stacktraceMax: 6));
-        Assert.Throws<InvalidOperationException>(() => CreateEngine(record => { }, stacktraceMax: -1));
+        // Each threshold is validated by the generated raw-bytes walk over EngineConfig before Rust forms a reference, and the error names the offending field -- so the five cases are distinguishable, not one blanket throw.
+        Assert.That(() => CreateEngine(record => { }, levelMax: (LogLevelFilter)6), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_level_max"));
+        Assert.That(() => CreateEngine(record => { }, levelMax: (LogLevelFilter)(-1)), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_level_max"));
+        Assert.That(() => new EngineScope(record => { }, config: new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 16, LogStderrLevelMax = (LogLevelFilter)9 }), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_stderr_level_max"));
+        Assert.That(() => CreateEngine(record => { }, stacktraceMax: (LogLevelFilter)6), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_stacktrace_level_max"));
+        Assert.That(() => CreateEngine(record => { }, stacktraceMax: (LogLevelFilter)(-1)), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_stacktrace_level_max"));
     }
 
     // A deliberately-discarding sink: silent log dropping is banned as a DEFAULT, and writing the discard down as an implementation is the sanctioned form.
