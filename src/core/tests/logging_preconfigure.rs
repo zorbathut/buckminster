@@ -23,7 +23,7 @@ fn log_before_configure_is_a_loud_error() {
 
 #[test]
 fn category_clear_before_configure_is_a_loud_error() {
-    let code = unsafe { buckminster_core::logging::buckminster_log_category_levels_clear() };
+    let code = buckminster_core::logging::buckminster_log_category_levels_clear();
     assert_eq!(code, 3);
 }
 

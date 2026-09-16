@@ -234,8 +234,14 @@ mod tests {
         let code = guard(|| panic!("test panic message"));
         assert_eq!(code, FfiCode::Panic as i32);
         let error = stored_error().unwrap();
-        assert!(error.starts_with("test panic message"), "panic payload must lead the stored error: {error}");
-        assert!(error.contains("panicked at"), "the hook's location enrichment must follow the payload: {error}");
+        assert!(
+            error.starts_with("test panic message"),
+            "panic payload must lead the stored error: {error}"
+        );
+        assert!(
+            error.contains("panicked at"),
+            "the hook's location enrichment must follow the payload: {error}"
+        );
     }
 
     #[test]
