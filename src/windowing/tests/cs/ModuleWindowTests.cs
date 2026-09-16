@@ -118,7 +118,7 @@ public class ModuleWindowTests
         window.CloseRequested += w => journal.Add("close-requested");
 
         source.Push(Buckminster.Windowing.Ffi.EventWindowResized.BuckminsterTypeId, new Buckminster.Windowing.Ffi.EventWindowResized { Window = window.NativeRid, Width = 800, Height = 600 });
-        source.Push(Buckminster.Input.Ffi.EventKey.BuckminsterTypeId, new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = (uint)KeyCode.Escape, Flags = 1, Modifiers = 0 });
+        source.Push(Buckminster.Input.Ffi.EventKey.BuckminsterTypeId, new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.Escape, Flags = 1, Modifiers = 0 });
         source.Push(Buckminster.Windowing.Ffi.EventWindowFocusChanged.BuckminsterTypeId, new Buckminster.Windowing.Ffi.EventWindowFocusChanged { Window = window.NativeRid, Focused = 1 });
         source.Push(Buckminster.Windowing.Ffi.EventWindowCloseRequested.BuckminsterTypeId, new Buckminster.Windowing.Ffi.EventWindowCloseRequested { Window = window.NativeRid });
         // An event for a window nobody knows: dropped with a debug line, never a throw.
@@ -127,6 +127,21 @@ public class ModuleWindowTests
 
         Assert.That(journal, Is.EqualTo(new[] { "resized:800x600", "key:Escape:down", "focus:True", "close-requested" }));
         Assert.That(window.Width, Is.EqualTo(800u));
+    }
+
+    [Test]
+    public void WireKeyEventWithAnUndeclaredKeycodeIsRejectedLoudly()
+    {
+        // The generated validator runs on decode, so a producer emitting a keycode the Rust list does not declare is an exception at the dispatcher -- never a garbage KeyCode handed to a Key handler.
+        EventSourceFake source = new EventSourceFake();
+        ModuleEvents events = new ModuleEvents(source);
+        ModuleWindow module = new ModuleWindow(events, new PlatformFake());
+        Window window = module.CreateWindow("w", 320, 240);
+        bool handled = false;
+        window.Key += (w, key) => handled = true;
+        source.Push(Buckminster.Input.Ffi.EventKey.BuckminsterTypeId, new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = (KeyCode)9999, Flags = 1, Modifiers = 0 });
+        Assert.That(() => events.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("KeyCode"));
+        Assert.That(handled, Is.False);
     }
 
     [Test]

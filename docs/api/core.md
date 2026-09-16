@@ -29,6 +29,24 @@ pub trait CallbackDemo {
     /// Transforms a value however the implementation likes.
     fn invoke(&mut self, value: i32) -> Result<i32, FfiError>;
 }
+
+/// Permanent test-only mirror: an enum-bearing struct meant to be nested inside an event payload -- the shape no production type has yet. With EventTestNested it exercises the emitter's mirror-field arms, the flattened C# validator with a two-level path, the nested layout test, and nested validation on the way into Rust, on every target.
+#[buckminster_struct]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TestInner {
+    pub level: crate::logging::LogLevel,
+    pub value: u32,
+}
+
+/// Permanent test-only event payload nesting TestInner; the u8 forces interior padding before the nested struct.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventTestNested {
+    pub tag: u8,
+    pub inner: TestInner,
+}
 ```
 
 ### `crate::demesne`

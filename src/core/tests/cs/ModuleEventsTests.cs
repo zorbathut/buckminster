@@ -20,6 +20,10 @@ public class ModuleEventsTests
         public ulong Window;
         public uint Width;
         public uint Height;
+
+        public void BuckminsterValidate()
+        {
+        }
     }
 
     private struct EventTestBeta : IEventPayload
@@ -30,6 +34,26 @@ public class ModuleEventsTests
         }
 
         public uint Keycode;
+
+        public void BuckminsterValidate()
+        {
+        }
+    }
+
+    // A validator that always throws: pins that the dispatcher runs BuckminsterValidate after decode and before the handler, independent of any generated type.
+    private struct EventTestPoison : IEventPayload
+    {
+        public static ulong BuckminsterTypeId
+        {
+            get { return 0x9015; }
+        }
+
+        public uint Value;
+
+        public void BuckminsterValidate()
+        {
+            throw new InvalidOperationException($"EventTestPoison.Value: rejected {Value}");
+        }
     }
 
     private static EventTestAlpha Resized(ulong window)
@@ -53,6 +77,35 @@ public class ModuleEventsTests
 
         Assert.That(source.Pumps, Is.EqualTo(1));
         Assert.That(journal, Is.EqualTo(new[] { "resized:7:100x50", "key:42", "resized:9:100x50" }));
+    }
+
+    [Test]
+    public void DispatchRunsTheValidatorBeforeTheHandler()
+    {
+        EventSourceFake source = new EventSourceFake();
+        ModuleEvents events = new ModuleEvents(source);
+        bool handled = false;
+        events.Register<EventTestPoison>((in EventTestPoison e) => handled = true);
+        source.Push(EventTestPoison.BuckminsterTypeId, new EventTestPoison { Value = 7 });
+        Assert.That(() => events.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("EventTestPoison.Value"));
+        Assert.That(handled, Is.False);
+    }
+
+    [Test]
+    public void GeneratedValidatorRejectsUndeclaredDiscriminantsAtAnyDepth()
+    {
+        // Core's permanent nested probe event carries an enum two levels down; the generated validator names the full path and the raw value.
+        EventSourceFake source = new EventSourceFake();
+        ModuleEvents events = new ModuleEvents(source);
+        List<string> journal = new List<string>();
+        events.Register<EventTestNested>((in EventTestNested e) => journal.Add($"{e.Tag}:{e.Inner.Level}:{e.Inner.Value}"));
+        source.Push(EventTestNested.BuckminsterTypeId, new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Value = 9 } });
+        events.PumpEvents();
+        Assert.That(journal, Is.EqualTo(new[] { "3:Warn:9" }));
+
+        source.Push(EventTestNested.BuckminsterTypeId, new EventTestNested { Tag = 3, Inner = new TestInner { Level = (LogLevel)99, Value = 9 } });
+        Assert.That(() => events.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("EventTestNested.Inner.Level").And.Message.Contains("99"));
+        Assert.That(journal.Count, Is.EqualTo(1));
     }
 
     [Test]

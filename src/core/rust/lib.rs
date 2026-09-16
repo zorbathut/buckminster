@@ -11,7 +11,7 @@ pub mod handle;
 pub mod logging;
 pub mod rid;
 
-use ffi::{FfiCode, FfiError, buckminster_export, buckminster_trait};
+use ffi::{FfiCode, FfiError, buckminster_export, buckminster_struct, buckminster_trait};
 use globals::EngineConfig;
 
 // Export conventions (see ARCHITECTURE.md, FFI section): fallible exports return an i32 FfiCode and write results through out-params; out-params are non-null by caller contract. #[buckminster_export] mechanizes all of this; buckminster_last_error_message (ffi.rs) is the one deliberate hand-written exception.
@@ -57,4 +57,28 @@ fn test_bool_negate(flag: bool) -> bool {
 #[buckminster_export]
 fn test_config_echo(config: &EngineConfig) -> EngineConfig {
     *config
+}
+
+/// Permanent test-only mirror: an enum-bearing struct meant to be nested inside an event payload -- the shape no production type has yet. With EventTestNested it exercises the emitter's mirror-field arms, the flattened C# validator with a two-level path, the nested layout test, and nested validation on the way into Rust, on every target.
+#[buckminster_struct]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TestInner {
+    pub level: crate::logging::LogLevel,
+    pub value: u32,
+}
+
+/// Permanent test-only event payload nesting TestInner; the u8 forces interior padding before the nested struct.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventTestNested {
+    pub tag: u8,
+    pub inner: TestInner,
+}
+
+/// Permanent test-only export: echoes the nested enum-bearing payload, exercising field-path validation on the way in (an undeclared discriminant two levels down is InvalidArgument naming `payload: inner: level`).
+#[buckminster_export]
+fn test_nested_echo(payload: &EventTestNested) -> EventTestNested {
+    *payload
 }

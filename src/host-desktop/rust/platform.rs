@@ -245,7 +245,7 @@ impl ApplicationHandler for App {
                 }) | (if event.repeat { KEY_FLAG_REPEAT } else { 0 });
                 self.events.push(&EventKey {
                     window: rid.raw(),
-                    keycode: keycode as u32,
+                    keycode,
                     flags,
                     modifiers: self.modifiers,
                 });

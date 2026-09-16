@@ -91,6 +91,8 @@ internal sealed class ModuleEvents : IModule
                 throw new InvalidOperationException($"event record for type id {typeId:x16} carries {payload.Length} payload bytes but {typeof(T).Name} is {Unsafe.SizeOf<T>()}: producer and consumer disagree on the type's layout");
             }
             T e = MemoryMarshal.Read<T>(payload);
+            // Enum fields decoded by copy hold whatever bytes the producer wrote; the generated validator makes an undeclared discriminant loud here, before a handler ever sees a garbage enum.
+            e.BuckminsterValidate();
             handler(in e);
         });
     }

@@ -110,6 +110,15 @@ public class FfiTests
 
         Assert.That(code, Is.EqualTo(FfiCode.CallbackError));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("CallbackDemo::invoke returned error code 1"));
+    }
+
+    [Test]
+    public void NullVtableFunctionPointersAreRejectedBeforeRustFormsAReference()
+    {
+        // A vtable's fn-pointer fields are non-nullable on the Rust side, so a zeroed vtable is rejected by the generated raw-bytes validation naming the field -- before Rust forms the reference that would already be UB.
+        CallbackDemoVtable vtable = default;
+        Assert.That(NativeMethods.buckminster_test_callback_demo(in vtable, 1, out _), Is.EqualTo(FfiCode.InvalidArgument));
+        Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("callback: invoke: null function pointer"));
         Exception? caught = CallbackExceptionStash.Take();
         Assert.That(caught, Is.InstanceOf<InvalidOperationException>());
         // Take-semantics: consuming the stash empties it, so a stale exception can't be misattributed later.
@@ -168,5 +177,20 @@ public class FfiTests
         Assert.That(echoed.LogLevelMax, Is.EqualTo(3));
         Assert.That(echoed.LogBufferCapacity, Is.EqualTo((uint)64));
         Assert.That(echoed.LogStderrLevelMax, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void NestedEnumFieldsValidateOnTheWayIntoRust()
+    {
+        // The permanent nested probe: a valid payload round-trips through the generated struct-by-ref path, and an undeclared discriminant two levels down is InvalidArgument naming the full field path -- checked on the raw bytes before Rust forms a reference.
+        EventTestNested payload = new EventTestNested { Tag = 5, Inner = new TestInner { Level = LogLevel.Debug, Value = 11 } };
+        EventTestNested echoed = Native.TestNestedEcho(payload);
+        Assert.That(echoed.Tag, Is.EqualTo((byte)5));
+        Assert.That(echoed.Inner.Level, Is.EqualTo(LogLevel.Debug));
+        Assert.That(echoed.Inner.Value, Is.EqualTo((uint)11));
+
+        payload.Inner.Level = (LogLevel)99;
+        Assert.That(NativeMethods.buckminster_test_nested_echo(in payload, out _), Is.EqualTo(FfiCode.InvalidArgument));
+        Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("payload: inner: level: invalid LogLevel discriminant 99"));
     }
 }

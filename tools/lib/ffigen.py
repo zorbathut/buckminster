@@ -744,32 +744,107 @@ def _snake(pascal_name: str) -> str:
     return snake
 
 
+# The one C# underlying-type mapping for enum reprs; anything else is a loud error, in both the enum emitter and the validator emitter.
+_ENUM_UNDERLYING = {"i32": "int", "u32": "uint"}
+
+
+def _enum_underlying(enum: Enum) -> str:
+    found = _ENUM_UNDERLYING.get(enum.repr_scalar)
+    if found is None:
+        raise GenError(f"{enum.name}: unsupported enum repr '{enum.repr_scalar}'")
+    return found
+
+
 def _field_cs_type(field: Field, struct: Struct, mirrors: _Mirrors) -> str:
+    where = f"{struct.name}.{field.name}"
     if field.ty.kind == "scalar":
         if field.ty.scalar == "bool":
-            raise GenError(f"{struct.name}.{field.name}: bool fields are outside the vocabulary")
+            raise GenError(f"{where}: bool fields are outside the vocabulary")
         return _scalar_cs(field.ty.scalar, struct.name)
     if field.ty.kind == "fn_ptr":
         # #[buckminster_trait] vtable fields: fn pointers cross as IntPtr (the standing wasm binding constraint).
         return "IntPtr"
     if field.ty.kind == "mirror":
-        raise GenError(f"{struct.name}.{field.name}: mirrored-struct fields have no converted consumer yet; their emission lands with their first consumer")
-    raise GenError(f"{struct.name}.{field.name}: unsupported field type kind '{field.ty.kind}'")
+        # A mirrored enum or a nested mirrored struct: the dump deliberately does not say which, the registry does. Both are blittable in a sequential layout, so the field is simply typed.
+        found: Struct | Enum = mirrors.enum_(field.ty.mirror_name, where) if mirrors.is_enum(field.ty.mirror_name) else mirrors.struct(field.ty.mirror_name, where)
+        # A public struct exposing an internal mirror as a field is CS0052 in a gitignored generated file; fail here, where the message can say why.
+        if struct.public and not found.public:
+            raise GenError(f"{where}: a public struct cannot expose the internal mirror '{found.name}' as a field (CS0052: field type less accessible than field); make the field type public or the struct internal")
+        return found.name
+    raise GenError(f"{where}: unsupported field type kind '{field.ty.kind}'")
+
+
+def _enum_fields_flattened(struct: Struct, mirrors: _Mirrors, prefix: str) -> list[tuple[str, Enum]]:
+    """Every enum field reachable through nested mirror fields, as (C# member path, enum). Flattened at generation time so an event's validator can name the FULL static path in its message (`Inner.Level`, matching the Rust side's nested error) from one straight-line method, at the cost of repeating an enum's case list in every payload that reaches it -- generated code, so free."""
+    found: list[tuple[str, Enum]] = []
+    for field in struct.fields:
+        if field.ty.kind != "mirror":
+            continue
+        where = f"{struct.name}.{field.name}"
+        path = f"{prefix}{_pascal(field.name)}"
+        if mirrors.is_enum(field.ty.mirror_name):
+            found.append((path, mirrors.enum_(field.ty.mirror_name, where)))
+        else:
+            found.extend(_enum_fields_flattened(mirrors.struct(field.ty.mirror_name, where), mirrors, f"{path}."))
+    return found
+
+
+def _validator_lines(struct: Struct, enum_fields: list[tuple[str, Enum]]) -> list[str]:
+    """The event payload's BuckminsterValidate: one switch per reachable enum field over the variants this emitter also wrote into the enum -- a jump table, no reflection on the AOT/wasm cells -- throwing InvalidOperationException (what a Rust-side InvalidArgument also surfaces as through FfiCall) with the full field path and the raw value."""
+    summary = (
+        "Throws if any enum field, at any nesting depth, holds a discriminant its Rust definition does not declare. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage enum in a handler."
+        if enum_fields
+        else "Nothing to check: this payload has no enum fields at any depth. Present so ModuleEvents validates every payload through one contract."
+    )
+    lines = [
+        "    /// <summary>",
+        f"    /// {summary}",
+        "    /// </summary>",
+        "    public void BuckminsterValidate()",
+        "    {",
+    ]
+    for index, (path, enum) in enumerate(enum_fields):
+        if index != 0:
+            lines.append("")
+        repr_cs = _enum_underlying(enum)
+        lines.append(f"        switch ({path})")
+        lines.append("        {")
+        for variant in enum.variants:
+            lines.append(f"            case {enum.name}.{variant.name}:")
+        lines.append("                break;")
+        lines.append("            default:")
+        lines.append(f'                throw new InvalidOperationException($"{struct.name}.{path}: invalid {enum.name} discriminant {{({repr_cs}){path}}}");')
+        lines.append("        }")
+    lines.append("    }")
+    return lines
 
 
 def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
     namespace = "Buckminster" if struct.public else _CRATES[struct.crate].ffi_namespace
     visibility = "public" if struct.public else "internal"
+    # Only event payloads validate: they are the records decoded by copy from bytes a producer wrote. Plain mirrors arriving from Rust were authored from real enum variants, and a check there would be preemptive.
+    enum_fields = _enum_fields_flattened(struct, mirrors, "") if struct.type_id is not None else []
+    usings = {"System.Runtime.InteropServices"}
+    if any(field.ty.kind == "fn_ptr" for field in struct.fields) or enum_fields:
+        usings.add("System")
+    for field in struct.fields:
+        if field.ty.kind == "mirror":
+            needed = mirrors.using_for(field.ty.mirror_name, struct.crate, f"{struct.name}.{field.name}")
+            if needed is not None:
+                usings.add(needed)
+    for path, enum in enum_fields:
+        needed = mirrors.using_for(enum.name, struct.crate, f"{struct.name}.{path}")
+        if needed is not None:
+            usings.add(needed)
     lines = [_HEADER]
-    if any(field.ty.kind == "fn_ptr" for field in struct.fields):
-        lines.append("using System;")
-    lines.append("using System.Runtime.InteropServices;")
+    # System directives first, then the rest, each group alphabetized -- the house using order.
+    lines.extend(f"using {using};" for using in sorted(usings, key=lambda using: (not using.startswith("System"), using)))
     lines.append("")
     lines.append(f"namespace {namespace};")
     lines.append("")
     lines.extend(_doc_lines(struct.docs, ""))
     lines.append("[StructLayout(LayoutKind.Sequential)]")
-    # Event payloads implement core's registration contract; the interface is static-member-only, so it never perturbs the sequential layout. Fully qualified rather than a using: resolves identically from namespace Buckminster and from every crate's ffi namespace.
+    # Event payloads implement core's registration contract; its members are a static property and an instance method, so it never perturbs the sequential layout. Fully qualified rather than a using: resolves identically from namespace Buckminster and from every crate's ffi namespace.
     interface = " : Buckminster.Ffi.IEventPayload" if struct.type_id is not None else ""
     lines.append(f"{visibility} struct {struct.name}{interface}")
     lines.append("{")
@@ -787,6 +862,9 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
             lines.append("")
         lines.extend(_doc_lines(field.docs, "    "))
         lines.append(f"    public {_field_cs_type(field, struct, mirrors)} {_pascal(field.name)};")
+    if struct.type_id is not None:
+        lines.append("")
+        lines.extend(_validator_lines(struct, enum_fields))
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -794,9 +872,7 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
 def _emit_enum(enum: Enum) -> str:
     namespace = "Buckminster" if enum.public else _CRATES[enum.crate].ffi_namespace
     visibility = "public" if enum.public else "internal"
-    underlying = {"i32": "int", "u32": "uint"}.get(enum.repr_scalar)
-    if underlying is None:
-        raise GenError(f"{enum.name}: unsupported enum repr '{enum.repr_scalar}'")
+    underlying = _enum_underlying(enum)
     lines = [_HEADER]
     lines.append(f"namespace {namespace};")
     lines.append("")

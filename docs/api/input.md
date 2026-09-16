@@ -19,8 +19,8 @@ pub mod keycode;
 #[derive(Clone, Copy)]
 pub struct EventKey {
     pub window: u64,
-    /// A `keycode::KeyCode` discriminant. Deliberately not the enum type itself: mirrored-enum fields are outside the emitter's field vocabulary, and crossing as the raw repr means an out-of-range value is the consumer's explicit decode decision rather than a transmuted invalid enum.
-    pub keycode: u32,
+    /// The physical key. Validated on decode: the generated C# validator rejects a record whose discriminant the Rust `KeyCode` list does not declare, so a producer's bad value is loud at the dispatcher, never a garbage enum in a handler.
+    pub keycode: keycode::KeyCode,
     /// KEY_FLAG_* bits.
     pub flags: u32,
     /// MODIFIER_* bits.
