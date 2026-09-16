@@ -44,6 +44,8 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- `./tool.bat api`'s Rust extractor attaches a trait impl on a foreign type (`impl From<Local> for Foreign`) to the local type among the trait's arguments instead of refusing the crate; a foreign target naming no local type, or several, is still a loud error.
+
 - `EventKey.keycode` is a typed `KeyCode` field end to end: the desktop producer pushes the enum it already held, and `ModuleWindow` reads `e.Keycode` instead of casting a raw `uint` -- an unvalidated cast that would have handed game code a garbage `KeyCode` had any producer ever emitted an undeclared value.
 
 - The wasm staticlib is now built from `buckminster-wasm-root`, a dedicated executor-root crate, instead of directly from core -- required because a staticlib built FROM core cannot carry the exports of crates that depend ON core (input and windowing, rll at M7). The archive keeps its `buckminster.a` name; nothing changes for the wasm hosts.

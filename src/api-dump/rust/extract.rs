@@ -1,4 +1,4 @@
-//! Source-level extraction of a crate's reachable public API. Parses lib.rs, follows the module tree through both file forms (`x.rs`, `x/mod.rs`), and keeps an item iff it is unrestricted `pub` through an all-`pub` module chain -- `pub` inside a private module is not API, and `pub(crate)` never is. Impl blocks are collected from every module (coherence makes them API wherever they live) and attached to the type they implement; anything outside the handled vocabulary is a loud error, never a silent omission.
+//! Source-level extraction of a crate's reachable public API. Parses lib.rs, follows the module tree through both file forms (`x.rs`, `x/mod.rs`), and keeps an item iff it is unrestricted `pub` through an all-`pub` module chain -- `pub` inside a private module is not API, and `pub(crate)` never is. Impl blocks are collected from every module (coherence makes them API wherever they live) and attached to the type they implement -- or, for a trait impl on a foreign type, to the local type among the trait's arguments (`impl From<Local> for Foreign` is Local's API); anything outside the handled vocabulary is a loud error, never a silent omission.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -432,12 +432,11 @@ impl Walker<'_> {
     fn attach_impls(&mut self) -> Result<HashMap<(String, usize), Vec<String>>, String> {
         let mut attachments: HashMap<(String, usize), Vec<String>> = HashMap::new();
         for (found_in, impl_item) in std::mem::take(&mut self.impls) {
-            let ident = impl_self_ident(&found_in, &impl_item)?;
-            let Some(sites) = self.types.get(&ident) else {
-                return Err(format!(
-                    "impl block in {found_in} targets `{ident}`, which is not a type defined in this crate; foreign-type impls have no attachment rule yet"
-                ));
-            };
+            let ident = impl_attach_ident(&found_in, &impl_item, &self.types)?;
+            let sites = self
+                .types
+                .get(&ident)
+                .expect("impl_attach_ident only returns idents of local types");
             let dumped: Vec<&TypeSite> = sites
                 .iter()
                 .filter(|site| site.entry_index.is_some())
@@ -515,6 +514,52 @@ fn render_generator_impl(mut impl_item: syn::ItemImpl) -> String {
         }
     }
     render::item(syn::Item::Impl(impl_item))
+}
+
+// The type an impl block attaches to: its self type when that is local; otherwise, for a trait impl, the one local type among the trait's generic arguments -- `impl From<Local> for Foreign` is Local's API, since the conversion exists because Local does. Inherent impls on foreign types cannot exist (orphan rules), and a foreign target naming no local type has nowhere to go.
+fn impl_attach_ident(
+    found_in: &str,
+    impl_item: &syn::ItemImpl,
+    types: &HashMap<String, Vec<TypeSite>>,
+) -> Result<String, String> {
+    let ident = impl_self_ident(found_in, impl_item)?;
+    if types.contains_key(&ident) {
+        return Ok(ident);
+    }
+    let Some((_, trait_path, _)) = &impl_item.trait_ else {
+        return Err(format!(
+            "impl block in {found_in} targets `{ident}`, which is not a type defined in this crate; an inherent impl has nothing local to attach to"
+        ));
+    };
+    let mut local: Vec<String> = Vec::new();
+    if let Some(segment) = trait_path.segments.last()
+        && let syn::PathArguments::AngleBracketed(args) = &segment.arguments
+    {
+        for arg in &args.args {
+            if let syn::GenericArgument::Type(syn::Type::Path(arg_path)) = arg {
+                let arg_ident = arg_path
+                    .path
+                    .segments
+                    .last()
+                    .expect("a type path always has at least one segment")
+                    .ident
+                    .to_string();
+                if types.contains_key(&arg_ident) && !local.contains(&arg_ident) {
+                    local.push(arg_ident);
+                }
+            }
+        }
+    }
+    match local.len() {
+        1 => Ok(local.remove(0)),
+        0 => Err(format!(
+            "impl block in {found_in} targets foreign type `{ident}` and names no type of this crate in the trait's arguments; there is nothing to attach it to"
+        )),
+        _ => Err(format!(
+            "impl block in {found_in} targets foreign type `{ident}` and names several types of this crate in the trait's arguments ({}); attachment would be ambiguous",
+            local.join(", ")
+        )),
+    }
 }
 
 fn impl_self_ident(found_in: &str, impl_item: &syn::ItemImpl) -> Result<String, String> {
@@ -824,6 +869,26 @@ mod tests {
         let blanket =
             extract(&[("lib.rs", "pub trait Marker {}\nimpl<T> Marker for T {}")]).unwrap_err();
         assert!(blanket.contains("blanket"), "got: {blanket}");
+    }
+
+    #[test]
+    fn foreign_type_trait_impls_attach_to_the_local_type_argument() {
+        // Orphan rules make `impl From<Local> for Foreign` legal and it is Local's API (the conversion exists because Local does), so it attaches there; a foreign target with no local type among the trait's arguments has nowhere to go and stays loud.
+        let dump = extract(&[("lib.rs", "pub struct Level;\nimpl From<Level> for u32 { fn from(level: Level) -> u32 { let _ = level; 0 } }")]).unwrap();
+        let items = &module(&dump, "crate").items;
+        assert_eq!(items[1], "impl From<Level> for u32;");
+        let unattached = extract(&[(
+            "lib.rs",
+            "impl Clone for SomethingElse { fn clone(&self) -> Self { SomethingElse } }",
+        )])
+        .unwrap_err();
+        assert!(unattached.contains("SomethingElse"), "got: {unattached}");
+        let ambiguous = extract(&[(
+            "lib.rs",
+            "pub struct A;\npub struct B;\npub trait Pair<X, Y> {}\nimpl Pair<A, B> for u32 {}",
+        )])
+        .unwrap_err();
+        assert!(ambiguous.contains("ambiguous"), "got: {ambiguous}");
     }
 
     #[test]
