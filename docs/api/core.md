@@ -71,10 +71,8 @@ impl EventTypeId {
 }
 
 /// A type that crosses the event wire.
-pub unsafe trait EventPayload: crate::ffi::BuckminsterMirrored + Copy {
+pub unsafe trait EventPayload: BuckminsterWire + crate::ffi::BuckminsterMirrored + Copy {
     const TYPE_ID: EventTypeId;
-    /// Writes the payload into `out`, which is exactly `size_of::<Self>()` zeroed bytes.
-    fn write_wire(&self, out: &mut [u8]);
 }
 
 /// Why the failed drain also DROPS the record: the C# drain loop treats written == 0 with records remaining as "come back with the same buffer", so a permanently undrainable record would spin it forever -- dropping is what re-arms progress, and the error (mapped to InvalidArgument at the export) is what makes the bug loud instead of silent.
@@ -131,6 +129,13 @@ pub trait BuckminsterEnum: Copy {
     fn buckminster_from_raw(raw: Self::Repr) -> Option<Self>;
     fn buckminster_raw(self) -> Self::Repr;
 }
+
+/// Field-wise wire serialization, implemented by every #[buckminster_struct] type (a generated per-field walk over offset_of!) and by the FFI scalars; `EventQueue::push` writes a record through it.
+pub unsafe trait BuckminsterWire {
+    fn buckminster_write_wire(&self, out: &mut [u8]);
+}
+
+scalar_wire! { /* generated items elided */ }
 
 /// Error codes returned by every fallible buckminster_* export. Future codes append; no generic catch-all.
 #[buckminster_enum]

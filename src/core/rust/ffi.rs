@@ -26,6 +26,28 @@ pub trait BuckminsterEnum: Copy {
     fn buckminster_raw(self) -> Self::Repr;
 }
 
+/// Field-wise wire serialization, implemented by every #[buckminster_struct] type (a generated per-field walk over offset_of!) and by the FFI scalars; `EventQueue::push` writes a record through it.
+///
+/// # Safety
+///
+/// `buckminster_write_wire` must place each field's native-endian bytes at its `#[repr(C)]` offset within `out` (exactly `size_of::<Self>()` bytes, handed over zeroed) and touch nothing else, so the zeroed bytes stay zero where the type has padding -- a whole-struct byte copy would smuggle uninitialized padding onto the event wire (UB to read, and non-reproducible for the future recorded-trace format).
+pub unsafe trait BuckminsterWire {
+    fn buckminster_write_wire(&self, out: &mut [u8]);
+}
+
+// bool is deliberately absent: it is outside the mirrored-field vocabulary (no C-ABI-agreed width), so nothing can ask to write one.
+macro_rules! scalar_wire {
+    ($($ty:ty),*) => {$(
+        unsafe impl BuckminsterWire for $ty {
+            #[inline]
+            fn buckminster_write_wire(&self, out: &mut [u8]) {
+                out[..std::mem::size_of::<$ty>()].copy_from_slice(&self.to_ne_bytes());
+            }
+        }
+    )*};
+}
+scalar_wire!(i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, usize);
+
 /// Error codes returned by every fallible buckminster_* export. Future codes append; no generic catch-all.
 #[buckminster_enum]
 #[repr(i32)]

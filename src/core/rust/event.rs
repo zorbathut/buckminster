@@ -4,6 +4,8 @@
 
 use std::mem::size_of;
 
+use crate::ffi::BuckminsterWire;
+
 /// Stable cross-language event-type identity: FNV-1a 64 over `"<CARGO_PKG_NAME>::<TypeName>"`, exactly as spelled (package names keep their hyphens). Derived by the buckminster_struct macro from the compiling crate, never hand-written, so the id cannot drift from the type; buckminster-ffi-dump validates global uniqueness across every registered event type, which is what makes 64 bits collision-safe in practice.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct EventTypeId(u64);
@@ -39,12 +41,11 @@ const fn fnv1a(mut hash: u64, bytes: &[u8]) -> u64 {
 ///
 /// # Safety
 ///
-/// Implemented ONLY by the `#[buckminster_struct(event)]` expansion (plus hand-written test types in this module). `TYPE_ID` must be derived from the type's own package and name -- the id IS the type's identity on the wire, and an id that lies misdecodes as some other type on the far side. `write_wire` must place each field's native-endian bytes at its `#[repr(C)]` offset and touch nothing else, so the zeroed bytes the queue hands it stay zero where the struct has padding -- a whole-struct byte copy would smuggle uninitialized padding onto the wire (UB to read, and non-reproducible for the future recorded-trace format).
-pub unsafe trait EventPayload: crate::ffi::BuckminsterMirrored + Copy {
+/// Implemented ONLY by the `#[buckminster_struct(event)]` expansion (plus hand-written test types in this module). `TYPE_ID` must be derived from the type's own package and name -- the id IS the type's identity on the wire, and an id that lies misdecodes as some other type on the far side. The bytes themselves go through the [`BuckminsterWire`] supertrait, whose contract keeps padding zeroed.
+pub unsafe trait EventPayload:
+    BuckminsterWire + crate::ffi::BuckminsterMirrored + Copy
+{
     const TYPE_ID: EventTypeId;
-
-    /// Writes the payload into `out`, which is exactly `size_of::<Self>()` zeroed bytes.
-    fn write_wire(&self, out: &mut [u8]);
 }
 
 const RECORD_HEADER: usize = 12;
@@ -79,7 +80,7 @@ impl EventQueue {
         self.buffer.resize(start + RECORD_HEADER + size as usize, 0);
         self.buffer[start..start + 8].copy_from_slice(&T::TYPE_ID.raw().to_ne_bytes());
         self.buffer[start + 8..start + RECORD_HEADER].copy_from_slice(&size.to_ne_bytes());
-        event.write_wire(&mut self.buffer[start + RECORD_HEADER..]);
+        event.buckminster_write_wire(&mut self.buffer[start + RECORD_HEADER..]);
         self.records += 1;
     }
 
@@ -151,15 +152,16 @@ mod tests {
         // 4 bytes of trailing padding: the zeroed-padding contract is exercised, not assumed.
     }
     impl crate::ffi::BuckminsterMirrored for EventProbe {}
-    unsafe impl EventPayload for EventProbe {
-        const TYPE_ID: EventTypeId = EventTypeId::of("buckminster-core", "EventProbe");
-
-        fn write_wire(&self, out: &mut [u8]) {
+    unsafe impl BuckminsterWire for EventProbe {
+        fn buckminster_write_wire(&self, out: &mut [u8]) {
             out[std::mem::offset_of!(EventProbe, window)..][..8]
                 .copy_from_slice(&self.window.to_ne_bytes());
             out[std::mem::offset_of!(EventProbe, value)..][..4]
                 .copy_from_slice(&self.value.to_ne_bytes());
         }
+    }
+    unsafe impl EventPayload for EventProbe {
+        const TYPE_ID: EventTypeId = EventTypeId::of("buckminster-core", "EventProbe");
     }
 
     #[repr(C)]
@@ -168,12 +170,13 @@ mod tests {
         value: u32,
     }
     impl crate::ffi::BuckminsterMirrored for EventTiny {}
-    unsafe impl EventPayload for EventTiny {
-        const TYPE_ID: EventTypeId = EventTypeId::of("buckminster-core", "EventTiny");
-
-        fn write_wire(&self, out: &mut [u8]) {
+    unsafe impl BuckminsterWire for EventTiny {
+        fn buckminster_write_wire(&self, out: &mut [u8]) {
             out[..4].copy_from_slice(&self.value.to_ne_bytes());
         }
+    }
+    unsafe impl EventPayload for EventTiny {
+        const TYPE_ID: EventTypeId = EventTypeId::of("buckminster-core", "EventTiny");
     }
 
     fn decode<T: EventPayload>(record: &[u8]) -> T {

@@ -74,6 +74,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         .iter()
         .map(|field| field.ident.clone().expect("named fields have idents"))
         .collect();
+    let field_types: Vec<syn::Type> = fields.named.iter().map(|field| field.ty.clone()).collect();
     let layout = layout_export(&name, &field_names);
     let mut meta_fields: Vec<TokenStream> = Vec::new();
     let mut assertions: Vec<TokenStream> = Vec::new();
@@ -117,18 +118,19 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         meta_fields.push(quote!(::buckminster_core::ffi::meta::MetaField { name: #field_name, ty: #ty, docs: #field_docs }));
     }
 
-    // #[buckminster_struct(event)]: the EventPayload impl -- the macro-derived TYPE_ID (id and type cannot drift) and the per-field write_wire (padding bytes on the wire stay zeroed; a whole-struct byte copy would leak uninitialized padding).
+    // The wire walk, on every mirrored struct: each field writes itself through its own BuckminsterWire impl at its offset_of! offset, so padding bytes on the wire stay zeroed (a whole-struct byte copy would leak uninitialized padding) and a nested mirror serializes the same way one level down.
+    let wire_impl = quote! {
+        unsafe impl ::buckminster_core::ffi::BuckminsterWire for #name {
+            fn buckminster_write_wire(&self, out: &mut [u8]) {
+                #(<#field_types as ::buckminster_core::ffi::BuckminsterWire>::buckminster_write_wire(&self.#field_names, &mut out[::std::mem::offset_of!(#name, #field_names)..][..::std::mem::size_of::<#field_types>()]);)*
+            }
+        }
+    };
+    // #[buckminster_struct(event)]: the EventPayload impl -- the macro-derived TYPE_ID (id and type cannot drift); the bytes come from the wire walk above.
     let event_impl = if args.event {
         quote! {
             unsafe impl ::buckminster_core::event::EventPayload for #name {
                 const TYPE_ID: ::buckminster_core::event::EventTypeId = ::buckminster_core::event::EventTypeId::of(::core::env!("CARGO_PKG_NAME"), #name_str);
-
-                fn write_wire(&self, out: &mut [u8]) {
-                    #({
-                        let bytes = self.#field_names.to_ne_bytes();
-                        out[::std::mem::offset_of!(#name, #field_names)..][..bytes.len()].copy_from_slice(&bytes);
-                    })*
-                }
             }
         }
     } else {
@@ -150,6 +152,8 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         #layout
 
         #(#assertions)*
+
+        #wire_impl
 
         #event_impl
 
@@ -286,7 +290,10 @@ mod tests {
             expansion.contains("EventTypeId :: of"),
             "the id is macro-derived from package + name: {expansion}"
         );
-        assert!(expansion.contains("write_wire"), "{expansion}");
+        assert!(
+            expansion.contains("BuckminsterWire for EventProbe"),
+            "the bytes come from the generated wire walk: {expansion}"
+        );
         assert!(
             expansion.contains("type_id : :: core :: option :: Option :: Some"),
             "the dump metadata carries the id: {expansion}"
@@ -307,6 +314,10 @@ mod tests {
         .expect("a plain mirrored struct expands")
         .to_string();
         assert!(!expansion.contains("EventPayload"), "{expansion}");
+        assert!(
+            expansion.contains("BuckminsterWire for Plain"),
+            "every mirrored struct can serialize, event or not (a nested field needs it): {expansion}"
+        );
         assert!(
             expansion.contains("type_id : :: core :: option :: Option :: None"),
             "{expansion}"
