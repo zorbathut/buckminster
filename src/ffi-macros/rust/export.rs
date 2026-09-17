@@ -131,12 +131,12 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 // The type authors the rejection (it alone knows what it is and why the value is wrong); the glue says where the value arrived.
                 let message_prefix = format!("{symbol_str}: {name_string}:");
                 raw_params.push(RawParam {
-                    decl: quote!(#name: <#path as ::buckminster_core::ffi::BuckminsterEnum>::Repr),
+                    decl: quote!(#name: <#path as ::buckminster_core::ffi::BuckminsterRepr>::Repr),
                     meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaRawType::EnumRepr { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }),
                     is_pointer: false,
                 });
                 preludes.push(quote! {
-                    let #name = match <#path as ::buckminster_core::ffi::BuckminsterEnum>::buckminster_from_raw(#name) {
+                    let #name = match <#path as ::buckminster_core::ffi::BuckminsterRepr>::buckminster_from_raw(#name) {
                         Ok(value) => value,
                         Err(error) => {
                             return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!("{} {}", #message_prefix, error)));
@@ -766,7 +766,7 @@ mod tests {
         );
         assert!(
             expansion.contains(
-                "mode : < LogLevel as :: buckminster_core :: ffi :: BuckminsterEnum > :: Repr"
+                "mode : < LogLevel as :: buckminster_core :: ffi :: BuckminsterRepr > :: Repr"
             ),
             "raw decl is the repr projection: {expansion}"
         );

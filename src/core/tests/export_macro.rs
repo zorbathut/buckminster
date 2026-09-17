@@ -275,7 +275,7 @@ fn probe_mode_value(mode: ProbeMode) -> u32 {
     mode as u32
 }
 
-// i32 repr with a negative discriminant: covers the signed literal branch of the generated BuckminsterEnum match (patterns like -1i32) and i32-side runtime validation.
+// i32 repr with a negative discriminant: covers the signed literal branch of the generated BuckminsterRepr match (patterns like -1i32) and i32-side runtime validation.
 #[buckminster_enum]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

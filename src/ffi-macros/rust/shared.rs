@@ -120,7 +120,7 @@ pub fn rid_marker(ty: &Type) -> Option<syn::Path> {
     }
 }
 
-/// True for anything spelled `Rid` that `rid_marker` could not read a marker out of: a bare `Rid`, `Rid<A, B>`, `Rid<[u8; 4]>`. Every vocabulary branch checks this, because such a type otherwise falls through to the mirrored-type arms and fails on a `BuckminsterEnum`/`BuckminsterMirrored` bound -- the trait-bound soup this fence exists to prevent.
+/// True for anything spelled `Rid` that `rid_marker` could not read a marker out of: a bare `Rid`, `Rid<A, B>`, `Rid<[u8; 4]>`. Every vocabulary branch checks this, because such a type otherwise falls through to the mirrored-type arms and fails on a `BuckminsterRepr`/`BuckminsterMirrored` bound -- the trait-bound soup this fence exists to prevent.
 fn is_unreadable_rid(ty: &Type) -> bool {
     let Type::Path(path) = ty else {
         return false;
@@ -226,7 +226,7 @@ pub fn classify_param(ty: &Type) -> syn::Result<ParamKind> {
         return Err(unreadable_rid_error(ty));
     }
     match ty {
-        // A bare non-scalar path is an enum-by-value: structs pass by reference, so this is the only thing a bare mirror can mean. Syntax alone cannot tell the two apart, so a struct written bare fails in the type system instead, on the BuckminsterEnum bound, whose on_unimplemented message says to pass it by reference. A #[buckminster_enum(flags)] bit enum written bare fails the same way (it crosses only as Flags<E>, which does implement BuckminsterEnum and rides this arm), and the same message says so.
+        // A bare non-scalar path is an enum-by-value: structs pass by reference, so this is the only thing a bare mirror can mean. Syntax alone cannot tell the two apart, so a struct written bare fails in the type system instead, on the BuckminsterRepr bound, whose on_unimplemented message says to pass it by reference. A #[buckminster_enum(flags)] bit enum written bare fails the same way (it crosses only as Flags<E>, which does implement BuckminsterRepr and rides this arm), and the same message says so.
         Type::Path(path) => Ok(ParamKind::EnumVal(path.path.clone())),
         Type::Reference(reference) => {
             let mutable = reference.mutability.is_some();

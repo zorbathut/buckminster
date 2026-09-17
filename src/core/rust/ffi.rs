@@ -27,13 +27,13 @@ pub mod meta;
 )]
 pub trait BuckminsterMirrored {}
 
-/// Conversion contract of everything that crosses the FFI by value as a repr scalar, with validated construction: every plain #[buckminster_enum] type, and `Flags<E>` for the #[buckminster_enum(flags)] bit enums (which do not implement it themselves -- one bit is not a value that crosses). The export macro's enum-param glue goes through this, so an out-of-range discriminant arriving from C# is InvalidArgument -- never a transmuted invalid enum value. The type authors its own rejection message (`invalid LogLevel discriminant 9`); the glue only prefixes where the value arrived.
+/// A type that crosses the FFI by value as a primitive scalar -- its `Repr` -- where only some `Repr` values are valid, so construction is validated; its values are exactly the values of one generated C# enum. Implemented by every plain #[buckminster_enum] type (`#[repr(i32)]`/`#[repr(u32)]`), and by `Flags<E>` (`#[repr(transparent)]` over u32) for the #[buckminster_enum(flags)] bit enums, which do not implement it themselves -- one bit is not a value that crosses; the set is. The export macro's enum-param glue goes through this, so an out-of-range discriminant arriving from C# is InvalidArgument -- never a transmuted invalid enum value. The type authors its own rejection message (`invalid LogLevel discriminant 9`); the glue only prefixes where the value arrived.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not cross the FFI by value",
-    note = "only #[buckminster_enum] types pass by value; a #[buckminster_struct] passes by reference (`&{Self}`)",
+    note = "#[buckminster_enum] types and `Flags<E>` sets pass by value; a #[buckminster_struct] passes by reference (`&{Self}`)",
     note = "a #[buckminster_enum(flags)] bit enum crosses as a set: write `Flags<{Self}>`"
 )]
-pub trait BuckminsterEnum: Copy {
+pub trait BuckminsterRepr: Copy {
     type Repr: Copy + std::fmt::Display;
     fn buckminster_from_raw(raw: Self::Repr) -> Result<Self, String>;
     fn buckminster_raw(self) -> Self::Repr;
@@ -173,7 +173,7 @@ impl<E: BuckminsterFlags> BitOrAssign<E> for Flags<E> {
 
 impl<E: BuckminsterFlags> BuckminsterMirrored for Flags<E> {}
 
-impl<E: BuckminsterFlags> BuckminsterEnum for Flags<E> {
+impl<E: BuckminsterFlags> BuckminsterRepr for Flags<E> {
     type Repr = u32;
 
     fn buckminster_from_raw(raw: u32) -> Result<Self, String> {

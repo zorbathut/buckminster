@@ -287,7 +287,7 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
         quote! {
             impl ::buckminster_core::ffi::BuckminsterMirrored for #name {}
 
-            impl ::buckminster_core::ffi::BuckminsterEnum for #name {
+            impl ::buckminster_core::ffi::BuckminsterRepr for #name {
                 type Repr = #repr_ty;
 
                 fn buckminster_from_raw(raw: #repr_ty) -> ::core::result::Result<#name, ::std::string::String> {
@@ -312,7 +312,7 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
                 unsafe fn buckminster_validate_raw(ptr: *const Self) -> ::core::result::Result<(), ::std::string::String> {
                     // The REPR is read at the pointer, never Self: the bytes may hold no variant at all, and materializing an invalid enum value is UB before any match runs.
                     let raw = unsafe { ::std::ptr::read(ptr.cast::<#repr_ty>()) };
-                    <#name as ::buckminster_core::ffi::BuckminsterEnum>::buckminster_from_raw(raw).map(drop)
+                    <#name as ::buckminster_core::ffi::BuckminsterRepr>::buckminster_from_raw(raw).map(drop)
                 }
             }
         }
@@ -492,7 +492,7 @@ mod tests {
         // The bit enum never crosses bare: the set type Flags<Bits> carries these generically.
         for rail in [
             "BuckminsterMirrored for Bits",
-            "BuckminsterEnum for Bits",
+            "BuckminsterRepr for Bits",
             "BuckminsterWire for Bits",
             "BuckminsterValidate for Bits",
         ] {

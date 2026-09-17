@@ -346,11 +346,11 @@ fn parse_method(method: &syn::TraitItemFn, trait_name: &str) -> syn::Result<Meth
             }
             ParamKind::EnumVal(path) => {
                 raw_param_decls.push(
-                    quote!(#param_name: <#path as ::buckminster_core::ffi::BuckminsterEnum>::Repr),
+                    quote!(#param_name: <#path as ::buckminster_core::ffi::BuckminsterRepr>::Repr),
                 );
                 raw_metas.push(quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #param_name_string, ty: ::buckminster_core::ffi::meta::MetaRawType::EnumRepr { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }));
                 forward_args.push(
-                    quote!(::buckminster_core::ffi::BuckminsterEnum::buckminster_raw(#param_name)),
+                    quote!(::buckminster_core::ffi::BuckminsterRepr::buckminster_raw(#param_name)),
                 );
                 idiomatic_params.push(quote!(#param_name: #ty));
                 meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #param_name_string, ty: ::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }));

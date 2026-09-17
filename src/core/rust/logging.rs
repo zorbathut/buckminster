@@ -11,7 +11,7 @@ use std::sync::{Mutex, Once, OnceLock, RwLock};
 use std::time::Instant;
 
 use crate::ffi::{
-    BuckminsterEnum, FfiCode, FfiError, buckminster_enum, buckminster_export, buckminster_trait,
+    BuckminsterRepr, FfiCode, FfiError, buckminster_enum, buckminster_export, buckminster_trait,
 };
 
 /// The delivery target for buffered log records: the engine's sink adapter implements the generated ILogSink over the host's LogRecord delegate; the exit-drain invokes it at the tail of every buckminster_* call. Internal: the public sink surface is the record delegate -- this wire-shaped interface is plumbing. The record span behind the write is valid only for the duration of the call.
