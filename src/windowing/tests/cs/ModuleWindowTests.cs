@@ -146,6 +146,34 @@ public class ModuleWindowTests
     }
 
     [Test]
+    public void WireKeyEventCarriesItsModifierSetAndRejectsUndeclaredBits()
+    {
+        EventSourceFake source = new EventSourceFake();
+        ModuleEvents events = new ModuleEvents(source);
+        ModuleWindow module = new ModuleWindow(events, new PlatformFake());
+        Window window = module.CreateWindow("w", 320, 240);
+        List<KeyModifiers> seen = new List<KeyModifiers>();
+        window.Key += (w, key) => seen.Add(key.Modifiers);
+        source.Push(Buckminster.Input.Ffi.EventKey.BuckminsterTypeId, new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = 1, Repeat = 0, Modifiers = KeyModifiers.None });
+        source.Push(Buckminster.Input.Ffi.EventKey.BuckminsterTypeId, new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = 1, Repeat = 0, Modifiers = KeyModifiers.Shift | KeyModifiers.Meta });
+        events.PumpEvents();
+        Assert.That(seen, Is.EqualTo(new[] { KeyModifiers.None, KeyModifiers.Shift | KeyModifiers.Meta }));
+
+        // A bit the Rust vocabulary does not declare is an exception at the dispatcher, never a mystery modifier in a Key handler.
+        source.Push(Buckminster.Input.Ffi.EventKey.BuckminsterTypeId, new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = 1, Repeat = 0, Modifiers = KeyModifiers.Shift | (KeyModifiers)0x10 });
+        Assert.That(() => events.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("KeyModifiers"));
+        Assert.That(seen.Count, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void KeyModifiersIsAGeneratedFlagsEnum()
+    {
+        // Public game-facing surface, generated from the Rust bit vocabulary; the api-dump gate renders no attributes, so [Flags] is held here.
+        Assert.That(typeof(KeyModifiers).IsDefined(typeof(FlagsAttribute), false), Is.True);
+        Assert.That(KeyModifiers.Shift | KeyModifiers.Control, Is.EqualTo((KeyModifiers)3));
+    }
+
+    [Test]
     public void WireKeyEventWithAnUndeclaredKeycodeIsRejectedLoudly()
     {
         // The generated validator runs on decode, so a producer emitting a keycode the Rust list does not declare is an exception at the dispatcher -- never a garbage KeyCode handed to a Key handler.

@@ -2,7 +2,7 @@
 
 pub mod keycode;
 
-use buckminster_core::ffi::buckminster_struct;
+use buckminster_core::ffi::{Flags, buckminster_enum, buckminster_struct};
 
 /// A physical key went down or up in the focused window.
 #[buckminster_struct(event)]
@@ -16,11 +16,18 @@ pub struct EventKey {
     pub pressed: u8,
     /// 1 = an OS auto-repeat while the key is held -- a flag on the same event, not a separate kind; 0 = a fresh transition.
     pub repeat: u8,
-    /// MODIFIER_* bits.
-    pub modifiers: u32,
+    /// The modifier keys held when the event fired. Validated on decode like the keycode: a bit `KeyModifiers` does not declare is loud at the dispatcher.
+    pub modifiers: Flags<KeyModifiers>,
 }
 
-pub const MODIFIER_SHIFT: u32 = 1;
-pub const MODIFIER_CONTROL: u32 = 2;
-pub const MODIFIER_ALT: u32 = 4;
-pub const MODIFIER_META: u32 = 8;
+/// The modifier keys, one bit each; a key event carries the set of those held. Left and right keys are not distinguished here (the `KeyCode` of the modifier's own key event is).
+#[buckminster_enum(public, flags)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum KeyModifiers {
+    Shift = 1,
+    Control = 2,
+    Alt = 4,
+    /// The OS key: Windows, Command, Super (winit's name for it).
+    Meta = 8,
+}

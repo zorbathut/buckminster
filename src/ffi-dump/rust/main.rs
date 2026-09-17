@@ -403,6 +403,12 @@ mod tests {
         );
         assert_eq!(key_code["public"], true);
         assert_eq!(key_code["flags"], false);
+        let key_modifiers = enums
+            .iter()
+            .find(|entry| entry["name"] == "KeyModifiers")
+            .expect("KeyModifiers present");
+        assert_eq!(key_modifiers["flags"], true);
+        assert_eq!(key_modifiers["public"], true);
         // A flags enum is recorded as one, and a Flags<E> field reads as a mirror of the BIT ENUM's name -- the emitter resolves the set semantics from the enum record.
         let test_bits = enums
             .iter()

@@ -16,14 +16,14 @@ use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::keyboard::PhysicalKey;
+use winit::keyboard::{ModifiersState, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 use buckminster_core::event::{EventDrainError, EventQueue};
-use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
+use buckminster_core::ffi::{FfiCode, FfiError, Flags, buckminster_export};
 use buckminster_core::rid::{Rid, RidAllocator};
 use buckminster_input::keycode::KeyCode;
-use buckminster_input::{EventKey, MODIFIER_ALT, MODIFIER_CONTROL, MODIFIER_META, MODIFIER_SHIFT};
+use buckminster_input::{EventKey, KeyModifiers};
 use buckminster_windowing::{
     EventWindowCloseRequested, EventWindowFocusChanged, EventWindowResized,
 };
@@ -112,7 +112,7 @@ struct App {
     create_results: Vec<(u64, Result<Rid<handle::Window>, String>)>,
     next_create_token: u64,
     // Deliberately ONE field, not per-window, even though winit addresses ModifiersChanged to a window: the keyboard is one physical device, key events only reach the focused window, and winit re-delivers modifier state on focus change, so device-global self-corrects. (A ModifiersChanged for a just-destroyed window is dropped by the unknown-window gate above the match -- also self-correcting at the next focus.)
-    modifiers: u32,
+    modifiers: Flags<KeyModifiers>,
 }
 
 impl App {
@@ -125,9 +125,27 @@ impl App {
             create_queue: Vec::new(),
             create_results: Vec::new(),
             next_create_token: 1,
-            modifiers: 0,
+            modifiers: Flags::empty(),
         }
     }
+}
+
+/// winit's modifier state as our set. Super is the key W3C (and KeyModifiers) calls Meta.
+fn modifier_set(state: ModifiersState) -> Flags<KeyModifiers> {
+    let mut held = Flags::empty();
+    if state.shift_key() {
+        held |= KeyModifiers::Shift;
+    }
+    if state.control_key() {
+        held |= KeyModifiers::Control;
+    }
+    if state.alt_key() {
+        held |= KeyModifiers::Alt;
+    }
+    if state.super_key() {
+        held |= KeyModifiers::Meta;
+    }
+    held
 }
 
 impl ApplicationHandler for App {
@@ -220,15 +238,8 @@ impl ApplicationHandler for App {
                 });
             }
             WindowEvent::ModifiersChanged(modifiers) => {
-                let state = modifiers.state();
-                self.modifiers = (if state.shift_key() { MODIFIER_SHIFT } else { 0 })
-                    | (if state.control_key() {
-                        MODIFIER_CONTROL
-                    } else {
-                        0
-                    })
-                    | (if state.alt_key() { MODIFIER_ALT } else { 0 })
-                    | (if state.super_key() { MODIFIER_META } else { 0 });
+                // Replaced wholesale, never merged into: re-deriving the field from winit's state each time is what makes the device-global field self-correcting.
+                self.modifiers = modifier_set(modifiers.state());
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let keycode = match event.physical_key {
@@ -534,6 +545,23 @@ fn window_size(window: Rid<handle::Window>) -> Result<(u32, u32), FfiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modifier_state_maps_each_key_to_its_own_bit() {
+        for (state, modifier) in [
+            (ModifiersState::SHIFT, KeyModifiers::Shift),
+            (ModifiersState::CONTROL, KeyModifiers::Control),
+            (ModifiersState::ALT, KeyModifiers::Alt),
+            (ModifiersState::SUPER, KeyModifiers::Meta),
+        ] {
+            assert_eq!(modifier_set(state), Flags::from(modifier), "{state:?}");
+        }
+        assert_eq!(modifier_set(ModifiersState::empty()), Flags::empty());
+        assert_eq!(
+            modifier_set(ModifiersState::SHIFT | ModifiersState::SUPER),
+            KeyModifiers::Shift | KeyModifiers::Meta
+        );
+    }
 
     #[test]
     fn winit_mapping_is_name_faithful() {

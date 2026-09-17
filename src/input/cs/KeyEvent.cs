@@ -1,17 +1,4 @@
-using System;
-
 namespace Buckminster;
-
-// Mirrors the Rust MODIFIER_* bits (declared beside EventKey).
-[Flags]
-public enum KeyModifiers : uint
-{
-    None = 0,
-    Shift = 1,
-    Control = 2,
-    Alt = 4,
-    Meta = 8,
-}
 
 public readonly struct KeyEventData
 {
