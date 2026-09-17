@@ -161,6 +161,8 @@ pub struct MetaEnum {
     pub docs: &'static [&'static str],
     pub public: bool,
     pub repr: MetaScalar,
+    /// A #[buckminster_enum(flags)] bit vocabulary: values crossing under this name are `Flags<E>` sets (any OR of the variants, including none), not single variants.
+    pub flags: bool,
     pub variants: &'static [MetaVariant],
 }
 

@@ -1,4 +1,4 @@
-//! #[buckminster_struct] / #[buckminster_enum] expansion: the item stays untouched; alongside it land the BuckminsterMirrored marker (always), the BuckminsterWire and BuckminsterValidate impls (always -- the wire walk and the raw-bytes validation walk, both per field and dispatched through each field type's own impl, which is how a field may be a scalar, a mirrored enum, or a nested mirrored struct without the macro telling them apart), the struct's layout-assertion export (always -- it verifies the generator's output at runtime on every target), and, under the exporting crate's ffi-dump feature, the BuckminsterMirror identity impl plus inventory metadata for the C# emitter.
+//! #[buckminster_struct] / #[buckminster_enum] expansion: the item stays untouched; alongside it land, on every struct and plain enum, the BuckminsterMirrored marker and the BuckminsterWire and BuckminsterValidate impls (the wire walk and the raw-bytes validation walk, both per field and dispatched through each field type's own impl, which is how a field may be a scalar, a mirrored enum, a Flags set, or a nested mirrored struct without the macro telling them apart), the struct's layout-assertion export (always -- it verifies the generator's output at runtime on every target), and, under the exporting crate's ffi-dump feature, the BuckminsterMirror identity impl plus inventory metadata for the C# emitter. A `flags` enum gets the BuckminsterFlags bit vocabulary in place of the marker and the rails: the value that crosses is the generic Flags<E> set, which carries them itself.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -99,7 +99,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
                 quote!(::buckminster_core::ffi::meta::MetaType::Scalar { scalar: #scalar })
             }
             (None, syn::Type::Path(path)) => {
-                // A mirrored enum or a nested mirrored struct: syntax cannot tell them apart and the dump deliberately does not record which (the emitter resolves the name against both sections), so the generated impls below dispatch through the field type's own BuckminsterWire/BuckminsterValidate. Known sharp edge: a #[buckminster_trait] vtable as a field fails to resolve BuckminsterWire inside the expanded wire walk (vtables never go on the wire), so the error points at generated tokens; nothing does that.
+                // A mirrored enum, a Flags set, or a nested mirrored struct: syntax cannot tell them apart and the dump deliberately does not record which (the emitter resolves the name against both sections), so the generated impls below dispatch through the field type's own BuckminsterWire/BuckminsterValidate. Known sharp edge: a #[buckminster_trait] vtable as a field fails to resolve BuckminsterWire inside the expanded wire walk (vtables never go on the wire), so the error points at generated tokens; nothing does that.
                 let path = &path.path;
                 assertions.push(shared::mirror_assertion(path));
                 quote!(::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME })
@@ -107,7 +107,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
             _ => {
                 return Err(syn::Error::new_spanned(
                     &field.ty,
-                    "unsupported field type: mirrored struct fields are scalars, mirrored enums, or mirrored structs",
+                    "unsupported field type: mirrored struct fields are scalars, mirrored enums, Flags sets, or mirrored structs",
                 ));
             }
         };
@@ -185,7 +185,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
 }
 
 pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    let args = shared::parse_args(attr, &["public"])?;
+    let args = shared::parse_args(attr, &["public", "flags"])?;
     let item: ItemEnum = syn::parse2(item)?;
     let repr = if shared::has_repr(&item.attrs, "i32") {
         Scalar::I32
@@ -197,12 +197,25 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
             "#[buckminster_enum] requires #[repr(i32)] or #[repr(u32)] (place #[buckminster_enum] ABOVE the repr so it can see it)",
         ));
     };
+    if args.flags && repr != Scalar::U32 {
+        return Err(syn::Error::new_spanned(
+            &item.ident,
+            "#[buckminster_enum(flags)] requires #[repr(u32)]: a bit set has no use for a sign",
+        ));
+    }
+    if args.flags && item.variants.is_empty() {
+        return Err(syn::Error::new_spanned(
+            &item.ident,
+            "#[buckminster_enum(flags)] needs at least one bit: an empty vocabulary has no set to name",
+        ));
+    }
 
     let name = item.ident.clone();
     let name_str = name.to_string();
     let repr_ty = repr.raw_tokens();
     let mut from_raw_arms: Vec<TokenStream> = Vec::new();
     let mut meta_variants: Vec<TokenStream> = Vec::new();
+    let mut variant_idents: Vec<Ident> = Vec::new();
     for variant in &item.variants {
         if !matches!(variant.fields, Fields::Unit) {
             return Err(syn::Error::new_spanned(
@@ -217,6 +230,20 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
             ));
         };
         let value = shared::discriminant_value(discriminant)?;
+        if args.flags && !((1..=0x8000_0000).contains(&value) && (value & (value - 1)) == 0) {
+            return Err(syn::Error::new_spanned(
+                discriminant,
+                "#[buckminster_enum(flags)] variants are single bits: each discriminant must be a power of two that fits in a u32",
+            ));
+        }
+        // The generated C# [Flags] mirror names its empty set `None`; rejecting the name here, with a span, beats the emitter's spanless error at build-codegen time.
+        if args.flags && variant.ident == "None" {
+            return Err(syn::Error::new_spanned(
+                &variant.ident,
+                "#[buckminster_enum(flags)] variants cannot be named `None`: the generated C# mirror reserves it for the empty set",
+            ));
+        }
+        variant_idents.push(variant.ident.clone());
         let variant_name = variant.ident.to_string();
         let variant_ident = variant.ident.clone();
         let variant_docs = shared::docs_tokens(&shared::doc_lines(&variant.attrs));
@@ -234,39 +261,66 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
     let public = args.public;
     let repr_meta = repr.meta_tokens();
     let invalid_message = format!("invalid {name_str} discriminant {{}}");
-    Ok(quote! {
-        #item
+    // A plain enum is itself the value that crosses. A flags enum only NAMES bits -- the crossing value is Flags<E>, which carries the rails generically -- so it gets the bit vocabulary and the `A | B` spelling instead, and deliberately no BuckminsterMirrored: written bare in a signature or a field it fails the build.
+    let flags = args.flags;
+    let crossing_impls = if flags {
+        quote! {
+            impl ::buckminster_core::ffi::BuckminsterFlags for #name {
+                const NAME: &'static str = #name_str;
+                // Folded from the variants themselves rather than a precomputed literal: this is also what marks each variant constructed, so a private bit enum whose bits only ever ARRIVE over the FFI does not trip dead_code.
+                const ALL: u32 = 0u32 #(| (#name::#variant_idents as u32))*;
 
-        impl ::buckminster_core::ffi::BuckminsterMirrored for #name {}
-
-        impl ::buckminster_core::ffi::BuckminsterEnum for #name {
-            type Repr = #repr_ty;
-
-            fn buckminster_from_raw(raw: #repr_ty) -> ::core::result::Result<#name, ::std::string::String> {
-                match raw {
-                    #(#from_raw_arms)*
-                    _ => Err(format!(#invalid_message, raw)),
+                fn bit(self) -> u32 {
+                    self as u32
                 }
             }
 
-            fn buckminster_raw(self) -> #repr_ty {
-                self as #repr_ty
-            }
-        }
+            impl ::core::ops::BitOr for #name {
+                type Output = ::buckminster_core::ffi::Flags<#name>;
 
-        unsafe impl ::buckminster_core::ffi::BuckminsterWire for #name {
-            fn buckminster_write_wire(&self, out: &mut [u8]) {
-                <#repr_ty as ::buckminster_core::ffi::BuckminsterWire>::buckminster_write_wire(&(*self as #repr_ty), out)
+                fn bitor(self, other: #name) -> ::buckminster_core::ffi::Flags<#name> {
+                    ::buckminster_core::ffi::Flags::from(self) | other
+                }
             }
         }
+    } else {
+        quote! {
+            impl ::buckminster_core::ffi::BuckminsterMirrored for #name {}
 
-        unsafe impl ::buckminster_core::ffi::BuckminsterValidate for #name {
-            unsafe fn buckminster_validate_raw(ptr: *const Self) -> ::core::result::Result<(), ::std::string::String> {
-                // The REPR is read at the pointer, never Self: the bytes may hold no variant at all, and materializing an invalid enum value is UB before any match runs.
-                let raw = unsafe { ::std::ptr::read(ptr.cast::<#repr_ty>()) };
-                <#name as ::buckminster_core::ffi::BuckminsterEnum>::buckminster_from_raw(raw).map(drop)
+            impl ::buckminster_core::ffi::BuckminsterEnum for #name {
+                type Repr = #repr_ty;
+
+                fn buckminster_from_raw(raw: #repr_ty) -> ::core::result::Result<#name, ::std::string::String> {
+                    match raw {
+                        #(#from_raw_arms)*
+                        _ => Err(format!(#invalid_message, raw)),
+                    }
+                }
+
+                fn buckminster_raw(self) -> #repr_ty {
+                    self as #repr_ty
+                }
+            }
+
+            unsafe impl ::buckminster_core::ffi::BuckminsterWire for #name {
+                fn buckminster_write_wire(&self, out: &mut [u8]) {
+                    <#repr_ty as ::buckminster_core::ffi::BuckminsterWire>::buckminster_write_wire(&(*self as #repr_ty), out)
+                }
+            }
+
+            unsafe impl ::buckminster_core::ffi::BuckminsterValidate for #name {
+                unsafe fn buckminster_validate_raw(ptr: *const Self) -> ::core::result::Result<(), ::std::string::String> {
+                    // The REPR is read at the pointer, never Self: the bytes may hold no variant at all, and materializing an invalid enum value is UB before any match runs.
+                    let raw = unsafe { ::std::ptr::read(ptr.cast::<#repr_ty>()) };
+                    <#name as ::buckminster_core::ffi::BuckminsterEnum>::buckminster_from_raw(raw).map(drop)
+                }
             }
         }
+    };
+    Ok(quote! {
+        #item
+
+        #crossing_impls
 
         #[cfg(feature = "ffi-dump")]
         impl ::buckminster_core::ffi::meta::BuckminsterMirror for #name {
@@ -282,6 +336,7 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
                 docs: #docs,
                 public: #public,
                 repr: #repr_meta,
+                flags: #flags,
                 variants: &[#(#meta_variants),*],
             }
         }
@@ -405,5 +460,105 @@ mod tests {
             expansion.contains("invalid Mode discriminant"),
             "{expansion}"
         );
+    }
+
+    fn expand_flags(item: proc_macro2::TokenStream) -> syn::Result<String> {
+        super::expand_enum(quote!(flags), item).map(|tokens| tokens.to_string())
+    }
+
+    #[test]
+    fn flags_enums_gain_the_bit_vocabulary_and_none_of_the_crossing_rails() {
+        let expansion = expand_flags(quote! {
+            #[repr(u32)]
+            enum Bits {
+                A = 1,
+                B = 2,
+            }
+        })
+        .expect("a flags enum expands");
+        assert!(
+            expansion.contains("BuckminsterFlags for Bits"),
+            "{expansion}"
+        );
+        assert!(
+            expansion.contains("const ALL : u32 = 0u32 | (Bits :: A as u32) | (Bits :: B as u32)"),
+            "{expansion}"
+        );
+        assert!(
+            expansion.contains(":: core :: ops :: BitOr for Bits"),
+            "{expansion}"
+        );
+        assert!(expansion.contains("flags : true"), "{expansion}");
+        // The bit enum never crosses bare: the set type Flags<Bits> carries these generically.
+        for rail in [
+            "BuckminsterMirrored for Bits",
+            "BuckminsterEnum for Bits",
+            "BuckminsterWire for Bits",
+            "BuckminsterValidate for Bits",
+        ] {
+            assert!(!expansion.contains(rail), "{rail}: {expansion}");
+        }
+    }
+
+    #[test]
+    fn flags_enums_reject_everything_that_is_not_a_u32_bit() {
+        let signed = expand_flags(quote! {
+            #[repr(i32)]
+            enum Bits {
+                A = 1,
+            }
+        })
+        .expect_err("i32 flags are rejected");
+        assert!(signed.to_string().contains("repr(u32)"), "{signed}");
+
+        let empty = expand_flags(quote! {
+            #[repr(u32)]
+            enum Bits {}
+        })
+        .expect_err("an empty vocabulary is rejected");
+        assert!(empty.to_string().contains("at least one bit"), "{empty}");
+
+        let reserved = expand_flags(quote! {
+            #[repr(u32)]
+            enum Bits {
+                None = 1,
+            }
+        })
+        .expect_err("None is reserved for the C# empty set");
+        assert!(reserved.to_string().contains("`None`"), "{reserved}");
+
+        for bad in [quote!(0), quote!(3), quote!(0x1_0000_0000)] {
+            let error = expand_flags(quote! {
+                #[repr(u32)]
+                enum Bits {
+                    A = #bad,
+                }
+            })
+            .expect_err("not a single u32 bit");
+            assert!(error.to_string().contains("power of two"), "{bad}: {error}");
+        }
+        expand_flags(quote! {
+            #[repr(u32)]
+            enum Bits {
+                Top = 0x8000_0000,
+            }
+        })
+        .expect("bit 31 is a u32 bit");
+    }
+
+    #[test]
+    fn plain_enums_record_that_they_are_not_flags() {
+        let expansion = super::expand_enum(
+            proc_macro2::TokenStream::new(),
+            quote! {
+                #[repr(u32)]
+                enum Mode {
+                    Alpha = 1,
+                }
+            },
+        )
+        .expect("an enum expands")
+        .to_string();
+        assert!(expansion.contains("flags : false"), "{expansion}");
     }
 }

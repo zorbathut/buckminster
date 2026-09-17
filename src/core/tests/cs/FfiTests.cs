@@ -197,4 +197,30 @@ public class FfiTests
         Assert.That(NativeMethods.buckminster_test_nested_echo(in payload, out _), Is.EqualTo(FfiCode.InvalidArgument));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("payload: inner: level: invalid LogLevel discriminant 99"));
     }
+
+    [Test]
+    public void FlagSetsValidateOnTheWayIntoRust()
+    {
+        // By value: every OR of the declared bits crosses, the empty set included; an undeclared bit is InvalidArgument naming the vocabulary.
+        Assert.That(Native.TestFlagsEcho(TestBits.None), Is.EqualTo(0u));
+        Assert.That(Native.TestFlagsEcho(TestBits.A | TestBits.B), Is.EqualTo(3u));
+        Assert.That(NativeMethods.buckminster_test_flags_echo((TestBits)0x10, out _), Is.EqualTo(FfiCode.InvalidArgument));
+        Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("bits").And.Contain("TestBits"));
+
+        // As a field two levels down: round-trips when declared, rejected with the full path on the raw bytes when not.
+        EventTestNested payload = new EventTestNested { Tag = 1, Inner = new TestInner { Level = LogLevel.Info, Value = 2, Bits = TestBits.B } };
+        Assert.That(Native.TestNestedEcho(payload).Inner.Bits, Is.EqualTo(TestBits.B));
+        payload.Inner.Bits = TestBits.A | (TestBits)0x10;
+        Assert.That(NativeMethods.buckminster_test_nested_echo(in payload, out _), Is.EqualTo(FfiCode.InvalidArgument));
+        Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("payload: inner: bits:").And.Contain("TestBits"));
+    }
+
+    [Test]
+    public void FlagsEnumsMirrorAsFlagsWithAnEmptySetMember()
+    {
+        // The api-dump gate renders no attributes, so this reflection check is the only thing holding the emitter's [Flags] line.
+        Assert.That(typeof(TestBits).IsDefined(typeof(FlagsAttribute), false), Is.True);
+        Assert.That((uint)TestBits.None, Is.EqualTo(0u));
+        Assert.That(Enum.GetUnderlyingType(typeof(TestBits)), Is.EqualTo(typeof(uint)));
+    }
 }

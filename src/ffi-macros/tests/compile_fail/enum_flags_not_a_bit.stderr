@@ -1,0 +1,5 @@
+error: #[buckminster_enum(flags)] variants are single bits: each discriminant must be a power of two that fits in a u32
+ --> tests/compile_fail/enum_flags_not_a_bit.rs:7:12
+  |
+7 |     Both = 3,
+  |            ^

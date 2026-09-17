@@ -226,7 +226,7 @@ pub fn classify_param(ty: &Type) -> syn::Result<ParamKind> {
         return Err(unreadable_rid_error(ty));
     }
     match ty {
-        // A bare non-scalar path is an enum-by-value: structs pass by reference, so this is the only thing a bare mirror can mean. Syntax alone cannot tell the two apart, so a struct written bare fails in the type system instead, on the BuckminsterEnum bound, whose on_unimplemented message says to pass it by reference.
+        // A bare non-scalar path is an enum-by-value: structs pass by reference, so this is the only thing a bare mirror can mean. Syntax alone cannot tell the two apart, so a struct written bare fails in the type system instead, on the BuckminsterEnum bound, whose on_unimplemented message says to pass it by reference. A #[buckminster_enum(flags)] bit enum written bare fails the same way (it crosses only as Flags<E>, which does implement BuckminsterEnum and rides this arm), and the same message says so.
         Type::Path(path) => Ok(ParamKind::EnumVal(path.path.clone())),
         Type::Reference(reference) => {
             let mutable = reference.mutability.is_some();
@@ -380,6 +380,7 @@ pub struct MacroArgs {
     pub public: bool,
     pub internal: bool,
     pub event: bool,
+    pub flags: bool,
     pub ret_names: Option<Vec<Ident>>,
 }
 
@@ -388,6 +389,7 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
         public: false,
         internal: false,
         event: false,
+        flags: false,
         ret_names: None,
     };
     if attr.is_empty() {
@@ -405,6 +407,9 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
             }
             Meta::Path(path) if allowed.contains(&"event") && path.is_ident("event") => {
                 args.event = true;
+            }
+            Meta::Path(path) if allowed.contains(&"flags") && path.is_ident("flags") => {
+                args.flags = true;
             }
             Meta::List(list)
                 if allowed.contains(&"ret_names") && list.path.is_ident("ret_names") =>

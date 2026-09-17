@@ -109,6 +109,24 @@ public class ModuleEventsTests
     }
 
     [Test]
+    public void GeneratedValidatorRejectsUndeclaredFlagBitsAtAnyDepth()
+    {
+        // The same probe's flag-set field: any OR of the declared bits decodes (the empty set included), an undeclared bit is rejected naming the full path and the vocabulary.
+        EventSourceFake source = new EventSourceFake();
+        ModuleEvents events = new ModuleEvents(source);
+        List<TestBits> seen = new List<TestBits>();
+        events.Register<EventTestNested>((in EventTestNested e) => seen.Add(e.Inner.Bits));
+        source.Push(EventTestNested.BuckminsterTypeId, new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Value = 9, Bits = TestBits.None } });
+        source.Push(EventTestNested.BuckminsterTypeId, new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Value = 9, Bits = TestBits.A | TestBits.B } });
+        events.PumpEvents();
+        Assert.That(seen, Is.EqualTo(new[] { TestBits.None, TestBits.A | TestBits.B }));
+
+        source.Push(EventTestNested.BuckminsterTypeId, new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Value = 9, Bits = TestBits.A | (TestBits)0x10 } });
+        Assert.That(() => events.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("EventTestNested.Inner.Bits").And.Message.Contains("TestBits"));
+        Assert.That(seen.Count, Is.EqualTo(2));
+    }
+
+    [Test]
     public void ManyBufferedEventsDrainInOrderAcrossPolls()
     {
         // More than one 1KB poll buffer's worth: the drain loop keeps polling until the source is empty, order intact.

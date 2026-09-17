@@ -11,7 +11,10 @@ pub mod handle;
 pub mod logging;
 pub mod rid;
 
-use ffi::{FfiCode, FfiError, buckminster_export, buckminster_struct, buckminster_trait};
+use ffi::{
+    FfiCode, FfiError, Flags, buckminster_enum, buckminster_export, buckminster_struct,
+    buckminster_trait,
+};
 use globals::EngineConfig;
 
 // Export conventions (see ARCHITECTURE.md, FFI section): fallible exports return an i32 FfiCode and write results through out-params; out-params are non-null by caller contract. #[buckminster_export] mechanizes all of this; buckminster_last_error_message (ffi.rs) is the one deliberate hand-written exception.
@@ -59,13 +62,23 @@ fn test_config_echo(config: &EngineConfig) -> EngineConfig {
     *config
 }
 
-/// Permanent test-only mirror: an enum-bearing struct meant to be nested inside an event payload -- the shape no production type has yet. With EventTestNested it exercises the emitter's mirror-field arms, the flattened C# validator with a two-level path, the nested layout test, and nested validation on the way into Rust, on every target.
+/// Permanent test-only bit vocabulary: with `TestInner.bits` and `buckminster_test_flags_echo` it keeps the flags shape exercised on every target -- the `[Flags]` C# mirror, the mask arm of the generated validator, and by-value set validation on the way into Rust.
+#[buckminster_enum(flags)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TestBits {
+    A = 1,
+    B = 2,
+}
+
+/// Permanent test-only mirror: an enum-bearing and flags-bearing struct meant to be nested inside an event payload -- the shape no production type has yet. With EventTestNested it exercises the emitter's mirror-field arms, the flattened C# validator with two-level paths (its switch arm and its mask arm side by side), the nested layout test, and nested validation on the way into Rust, on every target.
 #[buckminster_struct]
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TestInner {
     pub level: crate::logging::LogLevel,
     pub value: u32,
+    pub bits: Flags<TestBits>,
 }
 
 /// Permanent test-only event payload nesting TestInner; the u8 forces interior padding before the nested struct.
@@ -81,4 +94,10 @@ pub struct EventTestNested {
 #[buckminster_export]
 fn test_nested_echo(payload: &EventTestNested) -> EventTestNested {
     *payload
+}
+
+/// Permanent test-only export: echoes a flag set's bits, exercising the by-value flag-set parameter glue (an undeclared bit is InvalidArgument naming the vocabulary and the offending bits). The bits come back as a plain integer: the set type is not in the return vocabulary.
+#[buckminster_export]
+fn test_flags_echo(bits: Flags<TestBits>) -> u32 {
+    bits.bits()
 }

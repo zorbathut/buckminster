@@ -194,6 +194,8 @@ class Enum:
     docs: tuple[str, ...]
     public: bool
     repr_scalar: str
+    # A #[buckminster_enum(flags)] bit vocabulary: values under this name are sets (any OR of the variants, including none), so the C# mirror is a [Flags] enum and validation is a mask, not a membership switch.
+    flags: bool
     variants: tuple[Variant, ...]
 
 
@@ -290,7 +292,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
         name = _expect_str(data, "name", "enum")
         crate = _crate_of(data, name)
         variants = tuple(Variant(name=_expect_str(v, "name", name), value=_expect_int(v, "value", name), docs=_expect_str_list(v, "docs", name)) for v in _expect_list(data, "variants", name))
-        enums.append(Enum(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), repr_scalar=_expect_str(data, "repr", name), variants=variants))
+        enums.append(Enum(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), repr_scalar=_expect_str(data, "repr", name), flags=_expect_bool(data, "flags", name), variants=variants))
 
     # Cross-crate mirror-name fence: public mirrors all land in namespace Buckminster, so their C# names must be globally unique, and the name-keyed mirror-resolution tables below assume the same for internal ones (keying by (crate, name) is the future relaxation if a collision ever has a legitimate claim). Two crates minting the same mirror name is a loud generator error, never a resolution coin-flip.
     mirror_owners: dict[str, str] = {}
@@ -765,7 +767,7 @@ def _field_cs_type(field: Field, struct: Struct, mirrors: _Mirrors) -> str:
         # #[buckminster_trait] vtable fields: fn pointers cross as IntPtr (the standing wasm binding constraint).
         return "IntPtr"
     if field.ty.kind == "mirror":
-        # A mirrored enum or a nested mirrored struct: the dump deliberately does not say which, the registry does. Both are blittable in a sequential layout, so the field is simply typed.
+        # A mirrored enum (for a flags enum, a Flags set of it) or a nested mirrored struct: the dump deliberately does not say which, the registry does. Both are blittable in a sequential layout, so the field is simply typed.
         found: Struct | Enum = mirrors.enum_(field.ty.mirror_name, where) if mirrors.is_enum(field.ty.mirror_name) else mirrors.struct(field.ty.mirror_name, where)
         # A public struct exposing an internal mirror as a field is CS0052 in a gitignored generated file; fail here, where the message can say why.
         if struct.public and not found.public:
@@ -790,9 +792,9 @@ def _enum_fields_flattened(struct: Struct, mirrors: _Mirrors, prefix: str) -> li
 
 
 def _validator_lines(struct: Struct, enum_fields: list[tuple[str, Enum]]) -> list[str]:
-    """The event payload's BuckminsterValidate: one switch per reachable enum field over the variants this emitter also wrote into the enum -- a jump table, no reflection on the AOT/wasm cells -- throwing InvalidOperationException (what a Rust-side InvalidArgument also surfaces as through FfiCall) with the full field path and the raw value."""
+    """The event payload's BuckminsterValidate: one check per reachable enum field against the variants this emitter also wrote into the enum -- a switch (jump table) for a plain enum, a mask for a flags enum, no reflection on the AOT/wasm cells -- throwing InvalidOperationException (what a Rust-side InvalidArgument also surfaces as through FfiCall) with the full field path and the raw value."""
     summary = (
-        "Throws if any enum field, at any nesting depth, holds a discriminant its Rust definition does not declare. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage enum in a handler."
+        "Throws if any enum field, at any nesting depth, holds a value its Rust definition does not declare: an unknown discriminant, or for a flags enum an unknown bit. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage enum in a handler."
         if enum_fields
         else "Nothing to check: this payload has no enum fields at any depth. Present so ModuleEvents validates every payload through one contract."
     )
@@ -807,6 +809,13 @@ def _validator_lines(struct: Struct, enum_fields: list[tuple[str, Enum]]) -> lis
         if index != 0:
             lines.append("")
         repr_cs = _enum_underlying(enum)
+        if enum.flags:
+            undeclared = f"({repr_cs}){path} & ~({repr_cs})({' | '.join(f'{enum.name}.{variant.name}' for variant in enum.variants)})"
+            lines.append(f"        if (({undeclared}) != 0)")
+            lines.append("        {")
+            lines.append(f'            throw new InvalidOperationException($"{struct.name}.{path}: undeclared {enum.name} bits 0x{{{undeclared}:x}} in 0x{{({repr_cs}){path}:x}}");')
+            lines.append("        }")
+            continue
         lines.append(f"        switch ({path})")
         lines.append("        {")
         for variant in enum.variants:
@@ -874,14 +883,26 @@ def _emit_enum(enum: Enum) -> str:
     visibility = "public" if enum.public else "internal"
     underlying = _enum_underlying(enum)
     lines = [_HEADER]
+    if enum.flags:
+        lines.append("using System;")
+        lines.append("")
     lines.append(f"namespace {namespace};")
     lines.append("")
     lines.extend(_doc_lines(enum.docs, ""))
+    if enum.flags:
+        lines.append("[Flags]")
     declaration = f"{visibility} enum {enum.name}"
     if underlying != "int":
         declaration += f" : {underlying}"
     lines.append(declaration)
     lines.append("{")
+    if enum.flags:
+        # The empty set. Rust spells it Flags::empty() and cannot declare it as a variant (0 is not a bit); the C# flags idiom wants a named zero member, so the emitter authors it.
+        if any(variant.name == "None" for variant in enum.variants):
+            # Backstop: #[buckminster_enum(flags)] rejects the name first, with a span.
+            raise GenError(f"{enum.name}: a flags enum cannot declare a variant named 'None' -- the generated C# mirror reserves it for the empty set")
+        lines.extend(_doc_lines(("The empty set: no bits.",), "    "))
+        lines.append("    None = 0,")
     for variant in enum.variants:
         lines.extend(_doc_lines(variant.docs, "    "))
         lines.append(f"    {variant.name} = {variant.value},")

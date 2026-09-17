@@ -1,7 +1,7 @@
 //! Integration tests for the #[buckminster_export]/#[buckminster_struct] expansion: each probe fn covers one shape of the type vocabulary, and the tests call the GENERATED buckminster_* externs the way C# will -- raw pointers, spans, codes -- proving the marshaling rails (null checks, UTF-8 validation, out-param writes, bool-as-u8) against real generated code. Production exports cover scalars/RIDs/struct-ref; these cover the rest of the vocabulary.
 
 use buckminster_core::ffi::{
-    FfiCode, FfiError, buckminster_enum, buckminster_export, buckminster_struct,
+    FfiCode, FfiError, Flags, buckminster_enum, buckminster_export, buckminster_struct,
 };
 use buckminster_core::handle;
 use buckminster_core::rid::Rid;
@@ -491,5 +491,87 @@ fn nested_struct_fields_validate_with_the_full_path() {
         last_error().contains("nested: inner: mode: invalid ProbeMode discriminant 7"),
         "unexpected message: {}",
         last_error()
+    );
+}
+
+#[buckminster_enum(flags)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ProbeBits {
+    Low = 1,
+    High = 4,
+}
+
+/// Echoes a flag set's bits (a Flags<E> param crosses by value as its u32, validated in the same generated glue as an enum).
+#[buckminster_export]
+fn probe_bits_value(bits: Flags<ProbeBits>) -> u32 {
+    bits.bits()
+}
+
+#[buckminster_struct]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ProbeFlagged {
+    value: u32,
+    bits: Flags<ProbeBits>,
+}
+
+/// Reads a struct carrying a flag-set field.
+#[buckminster_export]
+fn probe_flagged_value(flagged: &ProbeFlagged) -> Result<u32, FfiError> {
+    Ok(flagged.value * 100 + flagged.bits.bits())
+}
+
+#[test]
+fn flags_param_accepts_any_declared_set_and_rejects_undeclared_bits() {
+    let mut out = 99u32;
+    let sets = [
+        Flags::empty(),
+        Flags::from(ProbeBits::Low),
+        Flags::from(ProbeBits::High),
+        ProbeBits::Low | ProbeBits::High,
+    ];
+    for set in sets {
+        let code = unsafe { buckminster_probe_bits_value(set.bits(), &mut out) };
+        assert_eq!(code, FfiCode::Ok as i32, "set {set:?}");
+        assert_eq!(out, set.bits());
+    }
+
+    let code = unsafe { buckminster_probe_bits_value(0x12, &mut out) };
+    assert_eq!(code, FfiCode::InvalidArgument as i32);
+    let message = last_error();
+    assert!(
+        message.contains("buckminster_probe_bits_value: bits:"),
+        "unexpected message: {message}"
+    );
+    assert!(
+        message.contains("ProbeBits"),
+        "unexpected message: {message}"
+    );
+    assert!(message.contains("0x12"), "unexpected message: {message}");
+}
+
+#[test]
+fn flags_field_in_a_struct_ref_validates_with_its_field_path() {
+    assert_eq!(std::mem::size_of::<ProbeFlagged>(), 8);
+    let mut out = 0u32;
+    let mut words = [0u32; 2];
+    write_at(&mut words, std::mem::offset_of!(ProbeFlagged, value), 3u32);
+    write_at(&mut words, std::mem::offset_of!(ProbeFlagged, bits), 5u32);
+    let code = unsafe { buckminster_probe_flagged_value(words.as_ptr().cast(), &mut out) };
+    assert_eq!(code, FfiCode::Ok as i32);
+    assert_eq!(out, 305);
+
+    write_at(&mut words, std::mem::offset_of!(ProbeFlagged, bits), 2u32);
+    let code = unsafe { buckminster_probe_flagged_value(words.as_ptr().cast(), &mut out) };
+    assert_eq!(code, FfiCode::InvalidArgument as i32);
+    let message = last_error();
+    assert!(
+        message.contains("buckminster_probe_flagged_value: flagged: bits:"),
+        "unexpected message: {message}"
+    );
+    assert!(
+        message.contains("ProbeBits"),
+        "unexpected message: {message}"
     );
 }

@@ -402,6 +402,26 @@ mod tests {
             195
         );
         assert_eq!(key_code["public"], true);
+        assert_eq!(key_code["flags"], false);
+        // A flags enum is recorded as one, and a Flags<E> field reads as a mirror of the BIT ENUM's name -- the emitter resolves the set semantics from the enum record.
+        let test_bits = enums
+            .iter()
+            .find(|entry| entry["name"] == "TestBits")
+            .expect("TestBits present");
+        assert_eq!(test_bits["flags"], true);
+        assert_eq!(test_bits["repr"], "u32");
+        let structs = value["structs"].as_array().expect("structs is an array");
+        let bits_field = structs
+            .iter()
+            .find(|entry| entry["name"] == "TestInner")
+            .expect("TestInner present")["fields"]
+            .as_array()
+            .expect("fields")
+            .iter()
+            .find(|field| field["name"] == "bits")
+            .expect("bits present");
+        assert_eq!(bits_field["ty"]["kind"], "mirror");
+        assert_eq!(bits_field["ty"]["name"], "TestBits");
     }
 
     #[test]

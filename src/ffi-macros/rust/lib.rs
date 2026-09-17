@@ -18,7 +18,7 @@ pub fn buckminster_export(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// On a `#[repr(C)]` struct: marks it mirrored (BuckminsterMirrored + dump metadata). Fields may be scalars, mirrored enums, or other mirrored structs (each serializes and validates through its own impl). Args: `public` (generated C# mirror visibility).
+/// On a `#[repr(C)]` struct: marks it mirrored (BuckminsterMirrored + dump metadata). Fields may be scalars, mirrored enums, `Flags<E>` sets, or other mirrored structs (each serializes and validates through its own impl). Args: `public` (generated C# mirror visibility).
 #[proc_macro_attribute]
 pub fn buckminster_struct(attr: TokenStream, item: TokenStream) -> TokenStream {
     mirror::expand_struct(attr.into(), item.into())
@@ -26,7 +26,7 @@ pub fn buckminster_struct(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// On a `#[repr(i32)]`/`#[repr(u32)]` unit enum with explicit discriminants: marks it mirrored (BuckminsterMirrored + dump metadata). Args: `public` (generated C# mirror visibility).
+/// On a `#[repr(i32)]`/`#[repr(u32)]` unit enum with explicit discriminants: marks it mirrored (BuckminsterMirrored + dump metadata). Args: `public` (generated C# mirror visibility); `flags` (the enum is a bit vocabulary -- `#[repr(u32)]`, every discriminant one power-of-two bit -- whose values cross as `Flags<E>` sets, never bare, and whose C# mirror is a `[Flags]` enum).
 #[proc_macro_attribute]
 pub fn buckminster_enum(attr: TokenStream, item: TokenStream) -> TokenStream {
     mirror::expand_enum(attr.into(), item.into())
