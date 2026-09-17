@@ -21,15 +21,13 @@ pub struct EventKey {
     pub window: u64,
     /// The physical key. Validated on decode: the generated C# validator rejects a record whose discriminant the Rust `KeyCode` list does not declare, so a producer's bad value is loud at the dispatcher, never a garbage enum in a handler.
     pub keycode: keycode::KeyCode,
-    /// KEY_FLAG_* bits.
-    pub flags: u32,
+    /// 1 = the key went down, 0 = it came up.
+    pub pressed: u8,
+    /// 1 = an OS auto-repeat while the key is held -- a flag on the same event, not a separate kind; 0 = a fresh transition.
+    pub repeat: u8,
     /// MODIFIER_* bits.
     pub modifiers: u32,
 }
-
-pub const KEY_FLAG_PRESSED: u32 = 1;
-
-pub const KEY_FLAG_REPEAT: u32 = 2;
 
 pub const MODIFIER_SHIFT: u32 = 1;
 

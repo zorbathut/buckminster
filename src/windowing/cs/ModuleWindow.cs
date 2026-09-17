@@ -118,8 +118,8 @@ public sealed class ModuleWindow : IModule
     {
         if (Resolve(e.Window, out Window? window))
         {
-            // Flag and modifier bits mirror the Rust KEY_FLAG_*/MODIFIER_* constants next to EventKey.
-            window.InjectKey(new KeyEventData(e.Keycode, (e.Flags & 1) != 0, (e.Flags & 2) != 0, (KeyModifiers)e.Modifiers));
+            // Modifier bits mirror the Rust MODIFIER_* constants next to EventKey.
+            window.InjectKey(new KeyEventData(e.Keycode, e.Pressed != 0, e.Repeat != 0, (KeyModifiers)e.Modifiers));
         }
     }
 

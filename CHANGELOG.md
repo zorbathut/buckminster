@@ -74,6 +74,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- `EventKey.flags` is gone: pressed and repeat are two independent booleans, not a set, and now cross as two `u8` fields (`pressed`, `repeat`; 1/0) instead of `KEY_FLAG_*` bits the C# decoder unpacked with magic numbers. The `KEY_FLAG_PRESSED`/`KEY_FLAG_REPEAT` constants are deleted (Rust API). `KeyEventData` is unchanged -- it always presented them as two bools.
+
 - `EventWindowFocusChanged.focused` is a `u8` instead of a `u32`: the bool-over-wire width the mirror macro itself prescribes ("bool fields are outside the FFI vocabulary ... use u8"), where this field was the one deviation. The record's wire layout changes (the byte sits where the word's low byte did on little-endian, but the contract is the declared type); free while no recorded traces or external producers exist.
 
 - Rust API: `BuckminsterEnum::buckminster_from_raw` returns `Result<Self, String>` instead of `Option<Self>` -- the type authors its own rejection message (`invalid LogLevel discriminant 9`) and the enum-parameter glue only prefixes where the value arrived (`buckminster_probe: mode:`). Messages reaching C# are unchanged; this is the seam that lets something other than a plain enum cross by value with a message of its own.

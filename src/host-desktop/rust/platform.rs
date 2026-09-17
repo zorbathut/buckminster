@@ -23,10 +23,7 @@ use buckminster_core::event::{EventDrainError, EventQueue};
 use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
 use buckminster_core::rid::{Rid, RidAllocator};
 use buckminster_input::keycode::KeyCode;
-use buckminster_input::{
-    EventKey, KEY_FLAG_PRESSED, KEY_FLAG_REPEAT, MODIFIER_ALT, MODIFIER_CONTROL, MODIFIER_META,
-    MODIFIER_SHIFT,
-};
+use buckminster_input::{EventKey, MODIFIER_ALT, MODIFIER_CONTROL, MODIFIER_META, MODIFIER_SHIFT};
 use buckminster_windowing::{
     EventWindowCloseRequested, EventWindowFocusChanged, EventWindowResized,
 };
@@ -238,15 +235,11 @@ impl ApplicationHandler for App {
                     PhysicalKey::Code(code) => keycode_from_winit(code),
                     PhysicalKey::Unidentified(_) => KeyCode::Unidentified,
                 };
-                let flags = (if event.state == ElementState::Pressed {
-                    KEY_FLAG_PRESSED
-                } else {
-                    0
-                }) | (if event.repeat { KEY_FLAG_REPEAT } else { 0 });
                 self.events.push(&EventKey {
                     window: rid.raw(),
                     keycode,
-                    flags,
+                    pressed: (event.state == ElementState::Pressed) as u8,
+                    repeat: event.repeat as u8,
                     modifiers: self.modifiers,
                 });
             }
