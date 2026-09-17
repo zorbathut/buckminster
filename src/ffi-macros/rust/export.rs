@@ -128,14 +128,8 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Rid { crate_name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::CRATE, name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME } }));
             }
             ParamKind::EnumVal(path) => {
-                let enum_name = path
-                    .segments
-                    .last()
-                    .expect("a type path has at least one segment")
-                    .ident
-                    .to_string();
-                let message_prefix =
-                    format!("{symbol_str}: {name_string}: invalid {enum_name} discriminant");
+                // The type authors the rejection (it alone knows what it is and why the value is wrong); the glue says where the value arrived.
+                let message_prefix = format!("{symbol_str}: {name_string}:");
                 raw_params.push(RawParam {
                     decl: quote!(#name: <#path as ::buckminster_core::ffi::BuckminsterEnum>::Repr),
                     meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaRawType::EnumRepr { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }),
@@ -143,9 +137,9 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 });
                 preludes.push(quote! {
                     let #name = match <#path as ::buckminster_core::ffi::BuckminsterEnum>::buckminster_from_raw(#name) {
-                        Some(value) => value,
-                        None => {
-                            return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!("{} {}", #message_prefix, #name)));
+                        Ok(value) => value,
+                        Err(error) => {
+                            return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!("{} {}", #message_prefix, error)));
                         }
                     };
                 });
@@ -781,8 +775,8 @@ mod tests {
             "validated construction glue: {expansion}"
         );
         assert!(
-            expansion.contains("invalid LogLevel discriminant"),
-            "loud out-of-range message: {expansion}"
+            expansion.contains("\"buckminster_probe: mode:\""),
+            "the glue prefixes where the value arrived: {expansion}"
         );
         let (semantic, raw) = split_semantic_raw(&expansion);
         assert!(

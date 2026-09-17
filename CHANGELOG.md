@@ -74,6 +74,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- Rust API: `BuckminsterEnum::buckminster_from_raw` returns `Result<Self, String>` instead of `Option<Self>` -- the type authors its own rejection message (`invalid LogLevel discriminant 9`) and the enum-parameter glue only prefixes where the value arrived (`buckminster_probe: mode:`). Messages reaching C# are unchanged; this is the seam that lets something other than a plain enum cross by value with a message of its own.
+
 - `EngineConfig`'s three log thresholds and `Log.CategoryLevelSet`'s level are a typed `LogLevelFilter` -- a new public enum, `Off` plus the `LogLevel` severities, the `log` crate's own Level/LevelFilter split -- instead of `int`s with 0 meaning off. Hosts write `LogLevelMax = LogLevelFilter.Info` and `LogStderrLevelMax = LogLevelFilter.Off`. The hand-written range check is gone: an undeclared value is rejected by the generated validation, naming the field (`buckminster_globals_init: config: log_level_max: invalid LogLevelFilter discriminant 9` from the struct's raw-bytes walk; the enum-parameter glue for the category override).
 
 - Rust API: `EventPayload::write_wire` is gone. Every `#[buckminster_struct]` type (event or not) now implements the new `buckminster_core::ffi::BuckminsterWire` trait -- a generated per-field walk that writes each field through its own impl at its `offset_of!` offset, with the zeroed-padding contract moved onto that trait -- and `EventPayload` is reduced to the type id over a `BuckminsterWire` supertrait. Bytes on the wire are unchanged; this is the seam that lets a field be something other than a scalar.

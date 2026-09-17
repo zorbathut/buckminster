@@ -226,14 +226,13 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
             Scalar::U32 => proc_macro2::Literal::u32_suffixed(value as u32),
             _ => unreachable!("enum reprs are validated to i32/u32 above"),
         };
-        from_raw_arms.push(quote!(#value_literal => Some(#name::#variant_ident),));
+        from_raw_arms.push(quote!(#value_literal => Ok(#name::#variant_ident),));
         meta_variants.push(quote!(::buckminster_core::ffi::meta::MetaVariant { name: #variant_name, value: #value, docs: #variant_docs }));
     }
 
     let docs = shared::docs_tokens(&shared::doc_lines(&item.attrs));
     let public = args.public;
     let repr_meta = repr.meta_tokens();
-    // The validate impl reads the REPR at the pointer and never Self: the bytes may hold no variant at all, and materializing an invalid enum value is UB before any match runs.
     let invalid_message = format!("invalid {name_str} discriminant {{}}");
     Ok(quote! {
         #item
@@ -243,10 +242,10 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
         impl ::buckminster_core::ffi::BuckminsterEnum for #name {
             type Repr = #repr_ty;
 
-            fn buckminster_from_raw(raw: #repr_ty) -> Option<#name> {
+            fn buckminster_from_raw(raw: #repr_ty) -> ::core::result::Result<#name, ::std::string::String> {
                 match raw {
                     #(#from_raw_arms)*
-                    _ => None,
+                    _ => Err(format!(#invalid_message, raw)),
                 }
             }
 
@@ -263,11 +262,9 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
 
         unsafe impl ::buckminster_core::ffi::BuckminsterValidate for #name {
             unsafe fn buckminster_validate_raw(ptr: *const Self) -> ::core::result::Result<(), ::std::string::String> {
+                // The REPR is read at the pointer, never Self: the bytes may hold no variant at all, and materializing an invalid enum value is UB before any match runs.
                 let raw = unsafe { ::std::ptr::read(ptr.cast::<#repr_ty>()) };
-                match <#name as ::buckminster_core::ffi::BuckminsterEnum>::buckminster_from_raw(raw) {
-                    Some(_) => Ok(()),
-                    None => Err(format!(#invalid_message, raw)),
-                }
+                <#name as ::buckminster_core::ffi::BuckminsterEnum>::buckminster_from_raw(raw).map(drop)
             }
         }
 
