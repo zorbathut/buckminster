@@ -5,12 +5,13 @@ using Buckminster.Windowing.Ffi;
 
 namespace Buckminster;
 
-// The window abstraction module (PLAN.md layering: a module that RELIES ON platform-specific modules). With a platform wired, windows are native-backed and this module registers for the window-addressed event families on ModuleEvents -- window-addressed families route through windowing because target/focus resolution is windowing's job, so future per-window families (pointer, text) register here too, while windowless families (gamepad) register from their own modules. Without a platform, windows are virtual and events arrive only by injection -- headless composition for free. Multiple windows are supported structurally; nothing defaults to creating one.
+// The window abstraction module (PLAN.md layering: a module that RELIES ON platform-specific modules). With a platform wired, windows are native-backed and this module registers for the window-addressed event families on ModuleEvents -- window-addressed families route through windowing because target/focus resolution is windowing's job, so future per-window families (pointer, text) register here too, while windowless families (gamepad) register from their own modules. Without a platform, windows are virtual: they can be created, titled, and destroyed, and their events never fire -- headless composition for free; a test that wants events wires a fake platform. Multiple windows are supported structurally; nothing defaults to creating one.
 public sealed class ModuleWindow : IModule
 {
     private readonly IPlatformWindowing? platform;
     private readonly List<Window> windows = new List<Window>();
-    private readonly Dictionary<ulong, Window> byNativeRid = new Dictionary<ulong, Window>();
+    // The write side of every native-backed window, by the handle wire records address it with. This module is the only holder.
+    private readonly Dictionary<ulong, IWindowController> byNativeRid = new Dictionary<ulong, IWindowController>();
     private uint nextWindowId = 1;
 
     // Two constructors rather than one defaulted parameter because the seam types are internal: the public surface (games and tests build virtual-window compositions) must not name them, while hosts -- IVT'd by this assembly -- wire their platform module through the internal one.
@@ -62,12 +63,13 @@ public sealed class ModuleWindow : IModule
         {
             nativeRid = platform.CreateNativeWindow(title, width, height);
         }
-        Window window = new Window(this, nextWindowId, nativeRid, title, width, height);
+        Window window = Window.Create(this, nextWindowId, nativeRid, title, width, height, out IWindowController controller);
         nextWindowId += 1;
         windows.Add(window);
+        // A virtual window keeps no controller: wire records address windows by native handle (a platform never hands out zero), so nothing could ever deliver to it.
         if (nativeRid != 0)
         {
-            byNativeRid.Add(nativeRid, window);
+            byNativeRid.Add(nativeRid, controller);
         }
         return window;
     }
@@ -80,58 +82,67 @@ public sealed class ModuleWindow : IModule
         }
     }
 
-    internal void OnWindowDestroyed(Window window)
+    // The two halves of a window's teardown, split around its Destroyed event: tracking goes first so the dying window is unaddressable while handlers run, the native window goes last so attachment owners release what they hung on it first.
+    internal void OnWindowUntracked(Window window)
     {
         windows.Remove(window);
         if (window.NativeRid != 0)
         {
             byNativeRid.Remove(window.NativeRid);
+        }
+    }
+
+    internal void OnWindowDestroyed(Window window)
+    {
+        if (window.NativeRid != 0)
+        {
             platform!.DestroyNativeWindow(window.NativeRid);
         }
     }
 
     private void OnResized(in EventWindowResized e)
     {
-        if (Resolve(e.Window, out Window? window))
+        if (Resolve(e.Window, out IWindowController? controller))
         {
-            window.InjectResized(e.Width, e.Height);
+            controller.RaiseResized(e.Width, e.Height);
         }
     }
 
     private void OnCloseRequested(in EventWindowCloseRequested e)
     {
-        if (Resolve(e.Window, out Window? window))
+        if (Resolve(e.Window, out IWindowController? controller))
         {
-            window.InjectCloseRequested();
+            controller.RaiseCloseRequested();
         }
     }
 
     private void OnFocusChanged(in EventWindowFocusChanged e)
     {
-        if (Resolve(e.Window, out Window? window))
+        if (Resolve(e.Window, out IWindowController? controller))
         {
-            window.InjectFocusChanged(e.Focused != 0);
+            controller.RaiseFocusChanged(e.Focused != 0);
         }
     }
 
     private void OnKey(in EventKey e)
     {
-        if (Resolve(e.Window, out Window? window))
+        if (Resolve(e.Window, out IWindowController? controller))
         {
-            window.InjectKey(new KeyEventData(e.Keycode, e.Pressed != 0, e.Repeat != 0, e.Modifiers));
+            controller.RaiseKey(new KeyEventData(e.Keycode, e.Pressed != 0, e.Repeat != 0, e.Modifiers));
         }
     }
 
-    private bool Resolve(ulong nativeRid, out Window window)
+    // The one place an event for a dead window is dropped: Destroy untracks the window as it latches, before any handler runs, so a record still queued for it misses here and never reaches a controller.
+    private bool Resolve(ulong nativeRid, out IWindowController controller)
     {
-        if (byNativeRid.TryGetValue(nativeRid, out Window? found))
+        if (byNativeRid.TryGetValue(nativeRid, out IWindowController? found))
         {
-            window = found;
+            controller = found;
             return true;
         }
         // Queued native events can outlive an explicit destroy by a pump; written-down drop, never silent.
         Log.Debug($"platform event for unknown native window {nativeRid:x} dropped (destroyed last frame?)");
-        window = null!;
+        controller = null!;
         return false;
     }
 }

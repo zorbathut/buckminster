@@ -34,18 +34,15 @@ public class ModuleWindowTests
     }
 
     [Test]
-    public void DestroyIsIdempotentAndInjectingIntoADestroyedWindowThrows()
+    public void DestroyIsIdempotentAndTheDestroyedWindowRejectsUse()
     {
         ModuleWindow module = new ModuleWindow();
         Window window = module.CreateWindow("w", 320, 240);
         window.Destroy();
         window.Destroy();
         Assert.That(window.IsDestroyed, Is.True);
-        // Injecting into a destroyed window is a caller bug (the platform producer resolves-and-drops unknown windows BEFORE injecting, so it can never hit this). Every inject method guards -- the convention each future event family's method must follow, so all four are pinned.
-        Assert.Throws<InvalidOperationException>(() => window.InjectResized(1, 1));
-        Assert.Throws<InvalidOperationException>(() => window.InjectCloseRequested());
-        Assert.Throws<InvalidOperationException>(() => window.InjectFocusChanged(true));
-        Assert.Throws<InvalidOperationException>(() => window.InjectKey(new KeyEventData(KeyCode.Space, pressed: true, repeat: false, KeyModifiers.None)));
+        // Using a destroyed window is a caller bug, and loud.
+        Assert.Throws<InvalidOperationException>(() => window.SetTitle("x"));
     }
 
     [Test]
@@ -125,6 +122,22 @@ public class ModuleWindowTests
         harness.PushKey(second, new KeyEventData(KeyCode.Space, pressed: true, repeat: false, KeyModifiers.None));
         harness.PumpEvents();
         Assert.That(journal, Is.EqualTo(new[] { "second:close-requested" }));
+    }
+
+    [Test]
+    public void APumpFromInsideADestroyedHandlerCannotReachTheDyingWindow()
+    {
+        // Destroyed is the attachment-teardown hook, and teardown code may pump. The window is latched dead by then, so a record still queued for it must be dropped, not applied to a destroyed window. Under an engine because the drop is logged, and logging needs one.
+        using EngineScope scope = new EngineScope();
+        WindowingHarness harness = new WindowingHarness();
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        bool resized = false;
+        window.Resized += (w, width, height) => resized = true;
+        window.Destroyed += w => harness.PumpEvents();
+        harness.PushResized(window, 800, 600);
+        window.Destroy();
+        Assert.That(resized, Is.False);
+        Assert.That(window.Width, Is.EqualTo(320u));
     }
 
     [Test]
