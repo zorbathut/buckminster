@@ -123,7 +123,7 @@ Source is organized by module, not by language. A module that spans both languag
 | `src/wasm-root` | The Rust link root for the two wasm targets |
 | `src/host-desktop`, `src/host-web`, `src/host-wasmnode` | The three hosts |
 | `src/usergame-demo` | The demo game the hosts run |
-| `src/test-support`, `src/api-dump` | Shared test infrastructure, and the extractor behind the `docs/api` dump |
+| `src/test-support`, `src/test-support-windowing`, `src/api-dump` | Shared test infrastructure, the windowing test harness, and the extractor behind the `docs/api` dump |
 | `tools` | The build tooling behind `tool.bat`, all Python |
 | `docs/api` | The generated public API of every module, committed so API changes show up as diffs |
 

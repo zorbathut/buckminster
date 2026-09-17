@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The windowing test harness, deliberately NOT at a path ending in tests/cs (that would trip the test-project autodetect in src/Directory.Build.props). Its own assembly rather than part of Buckminster.Tests.Support, because it references the Input and Windowing modules: Tests.Support references Core alone, so a module's test project sees another module only by asking for it; a test-support assembly that needs a module lives beside it, like this one. -->
+
+    <ItemGroup>
+        <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />
+        <ProjectReference Include="../../test-support/cs/Buckminster.Tests.Support.csproj" />
+        <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
+    </ItemGroup>
+
+</Project>

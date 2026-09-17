@@ -55,7 +55,7 @@ crate::keycode_list! { /* generated items elided */ }
 
 ## C# -- assembly `Buckminster.Input`
 
-InternalsVisibleTo: `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckminster.Tests.Input`, `Buckminster.Tests.Windowing`, `Buckminster.Windowing`
+InternalsVisibleTo: `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckminster.Tests.Input`, `Buckminster.Tests.Support.Windowing`, `Buckminster.Tests.Windowing`, `Buckminster.Windowing`
 
 ### namespace `Buckminster`
 

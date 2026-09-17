@@ -20,12 +20,13 @@
         <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
         <!-- The RLL assembly's generated plumbing calls core's internal FfiCall/FfiCode and its exports take the internal RidDemesne; its tests additionally read Demesne.Handle. -->
         <InternalsVisibleTo Include="Buckminster.Rll" />
-        <!-- The input and windowing assemblies' generated plumbing calls core's internal FfiCall/FfiCode, windowing's ModuleWindow wires into the internal ModuleEvents/IPlatformEventSource machinery, and their tests plus the shared test fakes (Tests.Support's EventSourceFake) touch the same internals. -->
+        <!-- The input and windowing assemblies' generated plumbing calls core's internal FfiCall/FfiCode, windowing's ModuleWindow wires into the internal ModuleEvents/IPlatformEventSource machinery, and their tests plus the shared test fakes (Tests.Support's EventSourceFake implements IPlatformEventSource; Tests.Support.Windowing's harness wires it into the internal ModuleEvents) touch the same internals. -->
         <InternalsVisibleTo Include="Buckminster.Input" />
         <InternalsVisibleTo Include="Buckminster.Tests.Input" />
         <InternalsVisibleTo Include="Buckminster.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Support" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Support.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
         <!-- None + CopyToOutputDirectory flows transitively through ProjectReference, so test and host projects get the native libraries with no wiring of their own. -->
         <None Include="$(BuckminsterNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />

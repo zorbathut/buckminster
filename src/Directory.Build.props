@@ -23,7 +23,7 @@
     <ItemGroup Condition="'$(BuckminsterTestProject)' == 'true'">
         <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
         <PackageReference Include="NUnit3TestAdapter" Version="6.2.0" />
-        <!-- The sibling module's own project; anything else (Tests.Support, cross-module references) is declared per test project. -->
+        <!-- The sibling module's own project; anything else (Tests.Support, Tests.Support.Windowing, cross-module references) is declared per test project. -->
         <ProjectReference Include="$(MSBuildProjectDirectory)/../../cs/*.csproj" />
     </ItemGroup>
 

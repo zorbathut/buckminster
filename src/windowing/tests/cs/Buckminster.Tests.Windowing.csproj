@@ -4,6 +4,7 @@
 
     <ItemGroup>
         <ProjectReference Include="../../../test-support/cs/Buckminster.Tests.Support.csproj" />
+        <ProjectReference Include="../../../test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
     </ItemGroup>
 
     <!-- Generated/ holds gitignored codegen output (the per-struct layout tests); fail loud and instructive when the tool hasn't run. -->

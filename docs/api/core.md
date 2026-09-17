@@ -614,7 +614,7 @@ macro_rules! buckminster_handle_markers { /* body elided */ }
 
 ## C# -- assembly `Buckminster.Core`
 
-InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckminster.Input`, `Buckminster.Rll`, `Buckminster.Tests.Core`, `Buckminster.Tests.Input`, `Buckminster.Tests.Rll`, `Buckminster.Tests.Support`, `Buckminster.Tests.UsergameDemo`, `Buckminster.Tests.Windowing`, `Buckminster.Windowing`
+InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckminster.Input`, `Buckminster.Rll`, `Buckminster.Tests.Core`, `Buckminster.Tests.Input`, `Buckminster.Tests.Rll`, `Buckminster.Tests.Support`, `Buckminster.Tests.Support.Windowing`, `Buckminster.Tests.UsergameDemo`, `Buckminster.Tests.Windowing`, `Buckminster.Windowing`
 
 ### namespace `Buckminster`
 

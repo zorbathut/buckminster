@@ -41,7 +41,7 @@ pub struct EventWindowFocusChanged {
 
 ## C# -- assembly `Buckminster.Windowing`
 
-InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckminster.Tests.Windowing`
+InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckminster.Tests.Support.Windowing`, `Buckminster.Tests.Windowing`
 
 ### namespace `Buckminster`
 

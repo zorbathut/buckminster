@@ -70,6 +70,7 @@ internal static class Program
         ("Buckminster.Usergame.Demo", typeof(Buckminster.Usergame.Demo.UsergameDemo)),
         ("Buckminster.Host.Desktop", typeof(Buckminster.Host.Desktop.ModuleDemoSurface)),
         ("Buckminster.Tests.Support", typeof(Buckminster.Tests.EngineScope)),
+        ("Buckminster.Tests.Support.Windowing", typeof(Buckminster.Tests.WindowingHarness)),
     };
 
     private static int Main(string[] args)
