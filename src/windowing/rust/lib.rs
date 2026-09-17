@@ -26,5 +26,5 @@ pub struct EventWindowCloseRequested {
 #[derive(Clone, Copy)]
 pub struct EventWindowFocusChanged {
     pub window: u64,
-    pub focused: u32,
+    pub focused: u8,
 }

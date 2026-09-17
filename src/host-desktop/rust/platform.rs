@@ -219,7 +219,7 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(focused) => {
                 self.events.push(&EventWindowFocusChanged {
                     window: rid.raw(),
-                    focused: focused as u32,
+                    focused: focused as u8,
                 });
             }
             WindowEvent::ModifiersChanged(modifiers) => {

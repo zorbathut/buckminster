@@ -74,6 +74,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- `EventWindowFocusChanged.focused` is a `u8` instead of a `u32`: the bool-over-wire width the mirror macro itself prescribes ("bool fields are outside the FFI vocabulary ... use u8"), where this field was the one deviation. The record's wire layout changes (the byte sits where the word's low byte did on little-endian, but the contract is the declared type); free while no recorded traces or external producers exist.
+
 - Rust API: `BuckminsterEnum::buckminster_from_raw` returns `Result<Self, String>` instead of `Option<Self>` -- the type authors its own rejection message (`invalid LogLevel discriminant 9`) and the enum-parameter glue only prefixes where the value arrived (`buckminster_probe: mode:`). Messages reaching C# are unchanged; this is the seam that lets something other than a plain enum cross by value with a message of its own.
 
 - `EngineConfig`'s three log thresholds and `Log.CategoryLevelSet`'s level are a typed `LogLevelFilter` -- a new public enum, `Off` plus the `LogLevel` severities, the `log` crate's own Level/LevelFilter split -- instead of `int`s with 0 meaning off. Hosts write `LogLevelMax = LogLevelFilter.Info` and `LogStderrLevelMax = LogLevelFilter.Off`. The hand-written range check is gone: an undeclared value is rejected by the generated validation, naming the field (`buckminster_globals_init: config: log_level_max: invalid LogLevelFilter discriminant 9` from the struct's raw-bytes walk; the enum-parameter glue for the category override).
