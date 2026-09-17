@@ -44,7 +44,7 @@ pub enum KeyModifiers {
 
 ### `crate::keycode`
 
-> Buckminster's raw-key vocabulary: physical (layout-independent) key codes mirroring the W3C UI Events `code` set. One macro LIST is the single source of truth: `keycode_list!` (exported) feeds both this module's enum/name/from_raw and the host-desktop crate's winit translation (winit's `KeyCode` also mirrors W3C, so that mapping is name-identical; this crate has no winit dependency -- the winit column here is just identifiers). The C# mirror is verified exhaustively against `buckminster_test_keycode_name` rather than trusted.
+> Buckminster's raw-key vocabulary: physical (layout-independent) key codes mirroring the W3C UI Events `code` set. One macro LIST is the single source of truth: `keycode_list!` (exported) feeds both this module's enum/name/from_raw and the host-desktop crate's winit translation (winit's `KeyCode` also mirrors W3C, so that mapping is name-identical; this crate has no winit dependency -- the winit column here is just identifiers).
 
 ```rust
 #[macro_export]

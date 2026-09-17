@@ -8,7 +8,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The C#<->Rust sync checks for the platform vocabulary. The KeyCode mirror is verified EXHAUSTIVELY against the Rust name table -- every member, both directions, plus counts -- because a transposition in the middle of ~195 hand-mirrored entries would otherwise produce wrong-key events forever and a spot-check would sail past it. The event payload structs are covered by the generated layout-assertion seam, and their type ids by the per-module EventTypeId canary tests. All of this runs on every cell: the probe exports ride the wasm archive via the wasm-root link list (the desktop platform layer itself is host-desktop-only).
+// The C#<->Rust sync checks for the platform vocabulary. The KeyCode mirror is generated from the Rust enum, and is still verified EXHAUSTIVELY against the Rust name table -- every member, both directions, plus counts -- because a generator fault that transposed two of ~195 entries would otherwise produce wrong-key events forever and a spot-check would sail past it. The event payload structs are covered by the generated layout-assertion seam, and their type ids by the per-module EventTypeId canary tests. All of this runs on every cell: the probe exports ride the wasm archive via the wasm-root link list (the desktop platform layer itself is host-desktop-only).
 [TestFixture]
 public class PlatformInteropTests
 {
