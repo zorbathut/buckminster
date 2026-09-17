@@ -17,9 +17,17 @@ pub use inventory;
 pub mod meta;
 
 /// Marker implemented by every #[buckminster_struct]/#[buckminster_enum] type. #[buckminster_export] asserts it for each mirrored type in a signature, so an unmarked type fails EVERY build with a trait error, not just dump builds.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not an FFI-mirrored type",
+    note = "types in FFI signatures and mirrored-struct fields must carry #[buckminster_struct] or #[buckminster_enum]"
+)]
 pub trait BuckminsterMirrored {}
 
 /// Conversion contract implemented by every #[buckminster_enum] type: the repr scalar it crosses the FFI as, with validated construction. The export macro's enum-param glue goes through this, so an out-of-range discriminant arriving from C# is InvalidArgument -- never a transmuted invalid enum value.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not cross the FFI by value",
+    note = "only #[buckminster_enum] types pass by value; a #[buckminster_struct] passes by reference (`&{Self}`)"
+)]
 pub trait BuckminsterEnum: Copy {
     type Repr: Copy + std::fmt::Display;
     fn buckminster_from_raw(raw: Self::Repr) -> Option<Self>;

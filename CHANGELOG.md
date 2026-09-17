@@ -44,6 +44,8 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- Rust API: a type missing its FFI marker now fails with a sentence instead of trait-bound soup -- `BuckminsterMirrored` and `BuckminsterEnum` carry `#[diagnostic::on_unimplemented]` messages, so a bare struct parameter in a `#[buckminster_export]` signature reads "`Config` does not cross the FFI by value ... a #[buckminster_struct] passes by reference".
+
 - `./tool.bat test` and `./tool.bat test-all` end with the static gates: `./tool.bat check` (rustfmt, clippy `-D warnings`, pyright) and `./tool.bat api --check` (api-dump staleness) run after the test suites -- as their own rows in the matrix summary -- so the one command a commit has to pass can no longer be green while CI's check step would fail. `check` and `api --check` remain standalone commands.
 
 - `./tool.bat api`'s Rust extractor attaches a trait impl on a foreign type (`impl From<Local> for Foreign`) to the local type among the trait's arguments instead of refusing the crate; a foreign target naming no local type, or several, is still a loud error.
