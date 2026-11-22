@@ -50,7 +50,7 @@ pub unsafe trait EventPayload:
 
 const RECORD_HEADER: usize = 12;
 
-/// A failed drain also drops the record: the C# loop treats written == 0 with records remaining as "retry with the same buffer", so an undrainable record would spin it forever. The error (InvalidArgument at the export) keeps the bug loud.
+/// Why an event drain failed. A failed drain also drops the record: the C# loop treats written == 0 with records remaining as "retry with the same buffer", so an undrainable record would spin it forever. The error (InvalidArgument at the export) keeps the bug loud.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EventDrainError {
     /// The head record can never fit the caller's buffer and has been dropped. Carries the raw id because type names are not retained at runtime.
@@ -143,7 +143,7 @@ pub fn test_event_type_id(identity: &str) -> u64 {
 mod tests {
     use super::*;
 
-    // Hand-written stand-ins for the macro expansion; the real thing arrives with #[buckminster_struct(event)].
+    // Hand-written stand-ins for the #[buckminster_struct(event)] expansion, so these tests exercise the queue without the macro.
     #[repr(C)]
     #[derive(Clone, Copy, PartialEq, Debug)]
     struct EventProbe {

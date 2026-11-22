@@ -1,6 +1,6 @@
 namespace Buckminster.Usergame.Demo;
 
-// The usergame's entry convention for now: module-list factories the host folds into its boot list (the HOST assembles the list and constructs any platform modules; the usergame receives core-typed modules and never touches host types). A richer entry type (IUsergame or similar) waits for something that needs it -- config ownership, lifecycle hooks, dynamic loading.
+// The usergame's entry convention for now: module-list factories the host folds into its boot list (the HOST assembles the list and constructs any platform modules; the usergame receives engine-module types (core, windowing) and never touches host types). A richer entry type (IUsergame or similar) waits for something that needs it -- config ownership, lifecycle hooks, dynamic loading.
 public static class UsergameDemo
 {
     // The headless composition (100 ticks and out), which the smoke row runs.

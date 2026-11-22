@@ -17,7 +17,7 @@ fn log_before_configure_is_a_loud_error() {
             0,
         )
     };
-    // FfiCode::InvalidArgument = 3 (the enum lives in the crate-private ffi module; the raw code is the FFI contract anyway).
+    // FfiCode::InvalidArgument = 3 (compared raw: the integer is the FFI contract).
     assert_eq!(code, 3);
 }
 

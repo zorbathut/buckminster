@@ -1,4 +1,4 @@
-//! Demesne lifecycle across the FFI: the multi-instantiable unit of render residency (device/resources/window attachments arrive with the render layer). Simulation is not a demesne concern. Handles are real RIDs, so stale and reused-slot handles fail loudly.
+//! Demesne lifecycle across the FFI: the multi-instantiable unit of render residency (the render layer's device, resources and surfaces hang off it). Simulation is not a demesne concern. Handles are real RIDs, so stale and reused-slot handles fail loudly.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, LazyLock, Mutex};

@@ -164,7 +164,7 @@ public class LogPipelineTests
         // The body's Panic won the return code, so the sink's exception is still stashed; take it so it can't misattribute to a later call.
         Assert.That(CallbackExceptionStash.Take(), Is.Not.Null);
         sinkHealthy = true;
-        // Disposing the scope (Engine.Shutdown) destroys first; destroy's own exit-drain delivers the stranded tail through the still-registered sink. The raw probe demesne is destroyed after (its exit sees a cleared sink and delivers nothing).
+        // Disposing the scope runs Engine.Shutdown, whose GlobalsShutdown exit-drain delivers the stranded tail through the still-registered sink. The raw probe demesne is destroyed after (its exit sees a cleared sink and delivers nothing).
         engine.Dispose();
         Assert.That(received, Is.EqualTo(new[] { "second record before the panic" }));
         Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
@@ -225,9 +225,9 @@ public class LogPipelineTests
     }
 
     [Test]
-    public void CreateFailureCleansUpTheSinkRegistration()
+    public void InitializeFailureCleansUpTheSinkRegistration()
     {
-        // A new sink that throws on buffered residue during registration must leave no dangling Rust-side registration, or every later create in the process breaks against the dead key.
+        // A new sink that throws on buffered residue during registration must leave no dangling Rust-side registration, or every later Initialize in the process breaks against the dead key.
         List<string> received = new List<string>();
         bool sinkHealthy = true;
         EngineScope first = CreateEngine(record =>
@@ -244,16 +244,16 @@ public class LogPipelineTests
             Assert.That(NativeMethods.buckminster_demesne_create(out rawDemesnes[i]), Is.EqualTo(FfiCode.Ok));
         }
         sinkHealthy = false;
-        // Each round loses one record to the down sink and pushes the rest back, growing the tail to three. Shutdown loses one, leaving enough to survive the rejecting sink below (one more lost) and still prove delivery to the healthy create.
+        // Each round loses one record to the down sink and pushes the rest back, growing the tail to three. Shutdown loses one, leaving enough to survive the rejecting sink below (one more lost) and still prove delivery to the healthy Initialize.
         foreach (ulong rawDemesne in rawDemesnes)
         {
             Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
             Assert.That(CallbackExceptionStash.Take(), Is.Not.Null);
         }
         Assert.Throws<InvalidOperationException>(first.Dispose);
-        // Residue is in the buffer, no sink registered. A create whose sink rejects the residue must fail cleanly...
+        // Residue is in the buffer, no sink registered. An Initialize whose sink rejects the residue must fail cleanly...
         Assert.Throws<InvalidOperationException>(() => new EngineScope(record => throw new InvalidOperationException("rejects residue"), config: new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 16, LogStderrLevelMax = LogLevelFilter.Off }));
-        // ...and the process must remain fully usable: a healthy create succeeds and receives the residue at registration.
+        // ...and the process must remain fully usable: a healthy Initialize succeeds and receives the residue at registration.
         using EngineScope second = new EngineScope(record => received.Add(record.Message), config: new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 16, LogStderrLevelMax = LogLevelFilter.Off });
         Assert.That(received, Does.Contain("second record before the panic"));
         foreach (ulong rawDemesne in rawDemesnes)

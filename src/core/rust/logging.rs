@@ -396,7 +396,7 @@ struct LoggerBuckminster;
 
 impl log::Log for LoggerBuckminster {
     fn enabled(&self, _metadata: &log::Metadata) -> bool {
-        // The global max_level gate (max of both channel thresholds) runs before this; per-channel filtering happens in log().
+        // The global max_level gate (see apply_global_max_level) runs before this; per-channel filtering happens in log().
         true
     }
 

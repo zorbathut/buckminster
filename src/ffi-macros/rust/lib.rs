@@ -18,7 +18,7 @@ pub fn buckminster_export(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// On a `#[repr(C)]` struct: marks it mirrored (BuckminsterMirrored + dump metadata). Fields may be scalars, mirrored enums, `Flags<E>` sets, or other mirrored structs. Args: `public` (C# mirror visibility).
+/// On a `#[repr(C)]` struct: marks it mirrored (BuckminsterMirrored + dump metadata). Fields may be scalars, mirrored enums, `Flags<E>` sets, or other mirrored structs. Args: `public` (C# mirror visibility), `event` (also an event payload: implements EventPayload with a derived type id).
 #[proc_macro_attribute]
 pub fn buckminster_struct(attr: TokenStream, item: TokenStream) -> TokenStream {
     mirror::expand_struct(attr.into(), item.into())
@@ -42,7 +42,7 @@ pub fn buckminster_object(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// On an FFI-expressible trait (vocabulary-typed methods returning Result<T, FfiError>): generates the #[repr(C)] vtable, borrowed and owning (Proxy, release-on-Drop) Rust implementations, and dump metadata for the C# interface and thunks. No args.
+/// On an FFI-expressible trait (vocabulary-typed methods returning Result<T, FfiError>): generates the #[repr(C)] vtable, borrowed and owning (Proxy, release-on-Drop) Rust implementations, and dump metadata for the C# interface and thunks. Args: `internal` (C# interface visibility; default public).
 #[proc_macro_attribute]
 pub fn buckminster_trait(attr: TokenStream, item: TokenStream) -> TokenStream {
     trait_gen::expand(attr.into(), item.into())

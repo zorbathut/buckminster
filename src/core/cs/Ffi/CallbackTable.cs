@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace Buckminster.Ffi;
 
-// Userdata registry for FFI callbacks: a callback is an [UnmanagedCallersOnly] static plus a u64 key registered here, which the static resolves to its target object. Process-wide because the thunk arrives with only the key, so the resolver must be reachable from static context. Locked because different engines may run concurrently on different threads (PLAN.md); the critical sections are tiny.
+// Userdata registry for FFI callbacks: a callback is an [UnmanagedCallersOnly] static plus a u64 key registered here, which the static resolves to its target object. Process-wide because the thunk arrives with only the key, so the resolver must be reachable from static context. Locked because different demesnes may run concurrently on different threads (PLAN.md); the critical sections are tiny.
 internal static class CallbackTable
 {
     private static readonly object Gate = new object();

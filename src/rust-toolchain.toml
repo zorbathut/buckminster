@@ -1,4 +1,4 @@
-# Exact pin, honored because the tool entry point always resolves cargo through rustup (tools/toolchains.py). rustc is one component of the matched set in docs/wasm-toolchain.md: bump deliberately, per its checklist.
+# Exact pin, honored because the tool entry point always resolves cargo through rustup (tools/lib/toolchains.py). rustc is one component of the matched set in docs/wasm-toolchain.md: bump deliberately, per its checklist.
 [toolchain]
 channel = "1.96.1"
 # rustup auto-installs listed targets/components on first cargo use. The components are load-bearing: the bootstrap installs rustup with --profile minimal, which omits clippy and rustfmt, so `./tool.bat check` would break on every fresh machine.

@@ -8,7 +8,7 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="Buckminster.Tests.ApiDump" />
-        <!-- The dumped assemblies. host-web and host-wasmnode are wasm SDK projects, which a console app cannot ProjectReference; recorded in tools/lib/apigen.py's module table. -->
+        <!-- The dumped assemblies. host-web and host-wasmnode are wasm SDK projects, which a console app cannot ProjectReference; recorded in tools/lib/apigen.py's _SKIPPED_ASSEMBLIES. -->
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
         <ProjectReference Include="../../general/cs/Buckminster.General.csproj" />
         <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />

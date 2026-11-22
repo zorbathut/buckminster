@@ -126,6 +126,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Wrong or stale docs corrected: `#[buckminster_trait]` documents its `internal` arg (it said "No args"), `#[buckminster_struct]` documents `event`, `EventDrainError` and `RidError` lead with a summary line, and several comments and ARCHITECTURE/PLAN passages stop describing retired APIs ("engines", a public `ILogSink`, modules without a teardown hook, core-only wasm archive, `UsergameDemo.Register`).
+
 - `buckminster_window_destroy`'s invalid-handle message rendered the underlying RID error through `Debug` instead of `Display`, printing a struct rather than the human-readable reason every other handle error uses.
 
 - The m2n staleness checker now also verifies chain mtimes (table → driver.o → binary, each output no older than its input), closing the short-cookie false pass that bit at M5.75 chunk 4: the linker's string pooling can make a missing short cookie look present in the 17 MB binary (the checker's documented accepted residual), which let a genuinely stale driver.o read as consistent while the wasm-node cell aborted at runtime on the milestone's first new pinvoke shape. The mtime chain inspects no bytes, so pooling can't mask it — and it is sound because the table's generation is write-if-changed at the msbuild level (verified empirically: no-op builds and managed-source rebuilds leave the header untouched; only a genuine cookie-set change rewrites it). Same self-heal path as before: detect, wipe the wasm obj tree, relink once, hard error if staleness survives. Verified end-to-end by recreating the incident shape (touched table, week-equivalent-stale driver.o) and watching `./tool.bat build` detect, heal, and land consistent.

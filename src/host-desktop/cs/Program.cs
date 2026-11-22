@@ -32,7 +32,7 @@ internal static class Program
             Console.Error.WriteLine($"host probe returned {probe}, expected 41 -- the multi-crate FFI pipeline is broken");
             return 1;
         }
-        // The host constructs the platform plumbing and the pre-wired ModuleWindow; the usergame reaches windowing only through the core-typed ModuleWindow.
+        // The host constructs the platform plumbing and the pre-wired ModuleWindow; the usergame reaches windowing only through ModuleWindow, a windowing type, never host types.
         List<IModule> modules = new List<IModule>();
         if (headless)
         {

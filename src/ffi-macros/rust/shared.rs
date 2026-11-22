@@ -1,4 +1,4 @@
-//! Pieces shared by the three attribute macros: the scalar vocabulary, type classification, attribute-arg parsing, and doc extraction.
+//! Pieces shared by the five attribute macros: the scalar vocabulary, type classification, attribute-arg parsing, and doc extraction.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -216,7 +216,7 @@ pub fn reject_rid_field(ty: &Type, where_: &str) -> syn::Result<()> {
 
 pub fn classify_param(ty: &Type) -> syn::Result<ParamKind> {
     if let Some(scalar) = Scalar::from_type(ty) {
-        // Bool slices/refs are rejected above via Elem; a bare bool param is fine (crosses as u8).
+        // Bool slices and &mut bool are rejected below; a bare bool param is fine (crosses as u8).
         return Ok(ParamKind::Scalar(scalar));
     }
     if let Some(marker) = rid_marker(ty) {

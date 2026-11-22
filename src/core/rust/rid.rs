@@ -155,7 +155,7 @@ fn allocator_name(id: u32) -> Option<&'static str> {
     names.get(id as usize).copied().flatten()
 }
 
-/// `remove` failures are errors while `get` failures are `None`: a stale lookup is a normal query the caller decides about, but a stale free is always a caller bug (double-free or cross-subsystem confusion), as in Godot.
+/// Why a RID operation failed. `remove` failures are errors while `get` failures are `None`: a stale lookup is a normal query the caller decides about, but a stale free is always a caller bug (double-free or cross-subsystem confusion), as in Godot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RidError {
     Null,

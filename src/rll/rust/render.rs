@@ -1,6 +1,6 @@
 //! Per-demesne WebGPU initialization as an async state machine: `render_init_start` requests the adapter, and `render_pump` processes completions and advances adapter -> device -> Ready. Nothing here blocks on the GPU: the browser can't, so desktop doesn't either.
 //!
-//! Callback discipline: every request uses AllowProcessEvents, so completions fire only inside wgpuInstanceProcessEvents, on the pumping thread, while the pump holds the demesne mutex. Callbacks therefore never touch the demesne; they write into the completion slot (a leaf mutex) and return. The two modeless callbacks (uncaptured-error, device-lost) may fire from any thread at any time and only call `log::`, which is thread-safe.
+//! Callback discipline: every request uses AllowProcessEvents, so completions fire only inside wgpuInstanceProcessEvents, on the pumping thread, while the pump holds the demesne mutex. Callbacks therefore never touch the demesne; they write into the completion slot (a leaf mutex) and return. Uncaptured-error (modeless) and device-lost (which also fires on device release) may fire from any thread at any time and only call `log::`, which is thread-safe.
 
 use std::ffi::c_void;
 use std::panic::catch_unwind;
@@ -277,7 +277,7 @@ unsafe extern "C" fn device_request_done(
     }
 }
 
-// Modeless: these may fire from any thread at any time, so they only log, which just queues a record (no C# runs at emit time). userdata carries the demesne's raw handle for the message.
+// These may fire from any thread at any time (uncaptured-error is modeless; device-lost also fires on device release), so they only log, which just queues a record (no C# runs at emit time). userdata carries the demesne's raw handle for the message.
 unsafe extern "C" fn uncaptured_error(
     _device: *const wg::WGPUDevice,
     kind: wg::WGPUErrorType,

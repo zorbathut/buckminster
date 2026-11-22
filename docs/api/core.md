@@ -61,7 +61,7 @@ pub struct EventTestNested {
 
 ### `crate::demesne`
 
-> Demesne lifecycle across the FFI: the multi-instantiable unit of render residency (device/resources/window attachments arrive with the render layer). Simulation is not a demesne concern. Handles are real RIDs, so stale and reused-slot handles fail loudly.
+> Demesne lifecycle across the FFI: the multi-instantiable unit of render residency (the render layer's device, resources and surfaces hang off it). Simulation is not a demesne concern. Handles are real RIDs, so stale and reused-slot handles fail loudly.
 
 ```rust
 pub struct Demesne {
@@ -103,7 +103,7 @@ pub unsafe trait EventPayload: BuckminsterWire + crate::ffi::BuckminsterMirrored
     const TYPE_ID: EventTypeId;
 }
 
-/// A failed drain also drops the record: the C# loop treats written == 0 with records remaining as "retry with the same buffer", so an undrainable record would spin it forever. The error (InvalidArgument at the export) keeps the bug loud.
+/// Why an event drain failed. A failed drain also drops the record: the C# loop treats written == 0 with records remaining as "retry with the same buffer", so an undrainable record would spin it forever. The error (InvalidArgument at the export) keeps the bug loud.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EventDrainError {
     /// The head record can never fit the caller's buffer and has been dropped. Carries the raw id because type names are not retained at runtime.
@@ -574,7 +574,7 @@ impl<M> Rid<M> {
     pub fn is_null(self) -> bool;
 }
 
-/// `remove` failures are errors while `get` failures are `None`: a stale lookup is a normal query the caller decides about, but a stale free is always a caller bug (double-free or cross-subsystem confusion), as in Godot.
+/// Why a RID operation failed. `remove` failures are errors while `get` failures are `None`: a stale lookup is a normal query the caller decides about, but a stale free is always a caller bug (double-free or cross-subsystem confusion), as in Godot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RidError {
     Null,

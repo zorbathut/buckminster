@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <!-- The demo usergame: pure managed code referencing only Core, statically linked into the desktop host as the degenerate case of usergame loading. -->
+    <!-- The demo usergame: pure managed code referencing only engine modules (Core, Input, Windowing), statically linked into the desktop host as the degenerate case of usergame loading. -->
 
     <ItemGroup>
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
