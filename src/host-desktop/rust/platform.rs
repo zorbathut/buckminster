@@ -427,7 +427,7 @@ fn window_set_title(window: Rid<handle::Window>, title: &str) -> Result<(), FfiE
     })
 }
 
-/// Creates a WebGPU render surface for the window on the given demesne; on success the render surface owns presentation. Platform pointers go Rust-to-Rust into the RLL and never cross the FFI. Returns the null handle, with the reason logged, when the window already has a surface, its handle flavor is unsupported, or the demesne has no ready render device.
+/// Creates a WebGPU render surface for the window on the given demesne; on success the render surface owns presentation. Platform pointers go Rust-to-Rust into the RLL and never cross the FFI. Returns the null handle, with the reason logged, when the window already has a surface, its handles are unavailable or of an unsupported flavor, or the demesne has no ready render device.
 #[buckminster_export(ret_names(surface))]
 fn window_render_surface_create(
     window: Rid<handle::Window>,
@@ -469,32 +469,44 @@ fn window_render_surface_create(
                 return Ok(None);
             }
         };
+        // SAFETY (every arm): the handles come from this live winit window, and the keep-alive is a clone of the window's Arc, so the window and its handles stay valid while it lives.
+        let keep_alive = Box::new(entry.window.clone());
         let source = match (display, window_handle) {
-            (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(surface)) => {
-                SurfaceSource::Wayland {
-                    display: display.display.as_ptr(),
-                    surface: surface.surface.as_ptr(),
-                }
-            }
+            (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(surface)) => unsafe {
+                SurfaceSource::wayland(
+                    display.display.as_ptr(),
+                    surface.surface.as_ptr(),
+                    keep_alive,
+                )
+            },
             (RawDisplayHandle::Xlib(display), RawWindowHandle::Xlib(xlib_window)) => {
-                SurfaceSource::Xlib {
-                    display: display
-                        .display
-                        .map_or(std::ptr::null_mut(), |pointer| pointer.as_ptr()),
-                    // rwh's Xlib window id is c_ulong, which isn't u64 on every target.
-                    #[allow(clippy::useless_conversion)]
-                    window: u64::from(xlib_window.window),
+                let Some(xlib_display) = display.display else {
+                    log::error!(
+                        "window render surface create: the windowing library reports no Xlib display for window {:#x}; returning the null handle",
+                        window.raw()
+                    );
+                    return Ok(None);
+                };
+                unsafe {
+                    SurfaceSource::xlib(
+                        xlib_display.as_ptr(),
+                        // rwh's Xlib window id is c_ulong, which isn't u64 on every target.
+                        #[allow(clippy::useless_conversion)]
+                        u64::from(xlib_window.window),
+                        keep_alive,
+                    )
                 }
             }
-            (RawDisplayHandle::Windows(_), RawWindowHandle::Win32(win32)) => {
-                SurfaceSource::WindowsHwnd {
+            (RawDisplayHandle::Windows(_), RawWindowHandle::Win32(win32)) => unsafe {
+                SurfaceSource::windows_hwnd(
                     // hinstance may legitimately be absent; wgpu-native falls back to GetModuleHandle on null.
-                    hinstance: win32
+                    win32
                         .hinstance
                         .map_or(std::ptr::null_mut(), |value| value.get() as *mut c_void),
-                    hwnd: win32.hwnd.get() as *mut c_void,
-                }
-            }
+                    win32.hwnd.get() as *mut c_void,
+                    keep_alive,
+                )
+            },
             _ => {
                 log::error!(
                     "window render surface create: unsupported platform handle flavor for window {:#x}; returning the null handle",
@@ -503,14 +515,13 @@ fn window_render_surface_create(
                 return Ok(None);
             }
         };
-        Ok(Some((source, entry.window.clone())))
+        Ok(Some(source))
     })?;
-    let Some((source, keep_alive)) = resolved else {
+    let Some(source) = resolved else {
         return Ok(Rid::NULL);
     };
     // Phase 2, no platform state held: the RLL takes the demesne lock.
-    let surface =
-        buckminster_rll::surface::render_surface_create(demesne, source, Box::new(keep_alive))?;
+    let surface = buckminster_rll::surface::render_surface_create(demesne, source)?;
     if surface.is_null() {
         return Ok(surface);
     }

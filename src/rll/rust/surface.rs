@@ -1,4 +1,4 @@
-//! The window surface path: create a WGPUSurface from platform handles, configure it to the window size, and clear-and-present frames. Surface creation is the RLL's one platform-specific seam: the host passes raw handles as data (`SurfaceSource`) plus an opaque keep-alive pinning the native window, through a plain Rust API, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch configuration fails soft with a log record.
+//! The window surface path: create a WGPUSurface from platform handles, configure it to the window size, and clear-and-present frames. Surface creation is the RLL's one platform-specific seam: the host passes raw handles as data, with an opaque keep-alive pinning the native window, in a `SurfaceSource` through a plain Rust API, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch configuration fails soft with a log record.
 //!
 //! Same storage, wrapper and Drop discipline as resource.rs. The frame path is a single export (acquire, clear, submit, present), since a frame API with acquire/present handles and no draw operations would be speculative.
 
@@ -13,8 +13,13 @@ use buckminster_webgpu_sys::webgpu as wg;
 use crate::handle;
 use crate::render::{LIVE_CHILD_IMPLIES_READY, SurfaceCtx};
 
-// Mirrors webgpu.h's WGPUSurfaceSource* chain structs; the platform host maps its windowing library's handles onto these.
-pub enum SurfaceSource {
+/// Raw platform window handles for [`render_surface_create`], mirroring webgpu.h's WGPUSurfaceSource* chain structs, plus the opaque keep-alive that pins the native window; the platform host maps its windowing library's handles onto these. Built only through the `unsafe` per-platform constructors, since wgpu dereferences the handles. The keep-alive lives as long as the render surface, or drops immediately if creation fails.
+pub struct SurfaceSource {
+    kind: SurfaceSourceKind,
+    keep_alive: Box<dyn Any + Send>,
+}
+
+enum SurfaceSourceKind {
     Wayland {
         display: *mut c_void,
         surface: *mut c_void,
@@ -27,6 +32,56 @@ pub enum SurfaceSource {
         hinstance: *mut c_void,
         hwnd: *mut c_void,
     },
+}
+
+impl SurfaceSource {
+    /// A Wayland surface.
+    ///
+    /// # Safety
+    ///
+    /// `display` must be a live `wl_display` and `surface` a live `wl_surface` on it, and `keep_alive` must keep both valid while it lives.
+    pub unsafe fn wayland(
+        display: *mut c_void,
+        surface: *mut c_void,
+        keep_alive: Box<dyn Any + Send>,
+    ) -> SurfaceSource {
+        SurfaceSource {
+            kind: SurfaceSourceKind::Wayland { display, surface },
+            keep_alive,
+        }
+    }
+
+    /// An Xlib window.
+    ///
+    /// # Safety
+    ///
+    /// `display` must be a live Xlib `Display*` and `window` a live X window id on it, and `keep_alive` must keep both valid while it lives.
+    pub unsafe fn xlib(
+        display: *mut c_void,
+        window: u64,
+        keep_alive: Box<dyn Any + Send>,
+    ) -> SurfaceSource {
+        SurfaceSource {
+            kind: SurfaceSourceKind::Xlib { display, window },
+            keep_alive,
+        }
+    }
+
+    /// A Win32 window.
+    ///
+    /// # Safety
+    ///
+    /// `hwnd` must be a live `HWND`, and `hinstance` its module's `HINSTANCE` or null (wgpu-native then falls back to `GetModuleHandle`), and `keep_alive` must keep both valid while it lives.
+    pub unsafe fn windows_hwnd(
+        hinstance: *mut c_void,
+        hwnd: *mut c_void,
+        keep_alive: Box<dyn Any + Send>,
+    ) -> SurfaceSource {
+        SurfaceSource {
+            kind: SurfaceSourceKind::WindowsHwnd { hinstance, hwnd },
+            keep_alive,
+        }
+    }
 }
 
 // NeverConfigured is misuse (loud every frame), ZeroSized parks silently (minimized), and Failed parks at debug level: its configure already logged the error, and repeating it per frame would crash-loop a throw-on-Error sink. A later resize retries the configure.
@@ -86,13 +141,10 @@ unsafe fn configure_raw(
 /// A window-backed render target. Created through a per-host seam, hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events: the RLL owns the surface, the window module just reports. The C# Destroy is idempotent; a surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
 #[buckminster_object(prefix = render_surface, marker = crate::handle::Surface, access = crate::render::surface_children, cs_class)]
 impl SurfaceEntry {
-    /// Creates a WGPUSurface on the demesne's instance from raw platform handles. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device. The keep-alive drops with the surface entry, or immediately on failure.
+    /// Creates a WGPUSurface on the demesne's instance from raw platform handles. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device. The source's keep-alive drops with the surface entry, or immediately on failure.
     #[object(create(rust_only))]
-    pub fn create(
-        ctx: SurfaceCtx,
-        source: SurfaceSource,
-        keep_alive: Box<dyn Any + Send>,
-    ) -> Option<SurfaceEntry> {
+    pub fn create(ctx: SurfaceCtx, source: SurfaceSource) -> Option<SurfaceEntry> {
+        let SurfaceSource { kind, keep_alive } = source;
         let Some((_adapter, _device, _queue)) = ctx.ready else {
             log::error!(
                 "render_surface_create: demesne {:#x} has no ready render device; returning the null handle",
@@ -106,8 +158,8 @@ impl SurfaceEntry {
         };
         // Each chain struct is a local that lives through the create call, which copies what it needs.
         let surface = unsafe {
-            match source {
-                SurfaceSource::Wayland { display, surface } => {
+            match kind {
+                SurfaceSourceKind::Wayland { display, surface } => {
                     let mut chained = wg::WGPUSurfaceSourceWaylandSurface {
                         chain: wg::WGPUChainedStruct {
                             next: ptr::null_mut(),
@@ -122,7 +174,7 @@ impl SurfaceEntry {
                     };
                     wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
                 }
-                SurfaceSource::Xlib { display, window } => {
+                SurfaceSourceKind::Xlib { display, window } => {
                     let mut chained = wg::WGPUSurfaceSourceXlibWindow {
                         chain: wg::WGPUChainedStruct {
                             next: ptr::null_mut(),
@@ -137,7 +189,7 @@ impl SurfaceEntry {
                     };
                     wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
                 }
-                SurfaceSource::WindowsHwnd { hinstance, hwnd } => {
+                SurfaceSourceKind::WindowsHwnd { hinstance, hwnd } => {
                     let mut chained = wg::WGPUSurfaceSourceWindowsHWND {
                         chain: wg::WGPUChainedStruct {
                             next: ptr::null_mut(),
@@ -403,11 +455,14 @@ mod tests {
         let surface = ok(
             render_surface_create(
                 demesne,
-                SurfaceSource::Xlib {
-                    display: ptr::null_mut(),
-                    window: 0,
+                // In-crate, bypassing the unsafe constructor: the handles are never read on the no-device path.
+                SurfaceSource {
+                    kind: SurfaceSourceKind::Xlib {
+                        display: ptr::null_mut(),
+                        window: 0,
+                    },
+                    keep_alive: Box::new(DropProbe(sender)),
                 },
-                Box::new(DropProbe(sender)),
             ),
             "surface create errored instead of fail-softing",
         );
