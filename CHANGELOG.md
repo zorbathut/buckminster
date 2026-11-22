@@ -92,6 +92,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- Test infrastructure: `ModulePlatformFake`'s window ops follow the real seam's stale-handle contract. Destroying or setting the title of a handle that isn't live (destroyed, or never issued) throws `InvalidOperationException`, as the desktop host does through FfiCall, where it used to pass silently.
+
 - Test infrastructure: `ModulePlatformFake` (replacing `PlatformWindowingFake`, and named category-first) is one platform module serving both `IPlatformEventSource` and `IPlatformWindowing`, as the desktop host's `ModulePlatformDesktop` does, with its events coming from a composed `ModuleEventSourceFake` exposed as `ModulePlatformFake.Source`. `WindowingHarness.Source` is gone; use `harness.Platform.Source` for raw records. `WindowingHarness.Modules` boot-lists the platform, `ModuleEvents` and `ModuleWindow`. Core's tests keep using the standalone `ModuleEventSourceFake`.
 
 - Test infrastructure: the scripted event source is named category-first, `ModuleEventSourceFake` (was `EventSourceFake`). The other `[unreleased]` entries use the new name.
