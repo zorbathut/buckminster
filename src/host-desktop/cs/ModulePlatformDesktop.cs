@@ -4,7 +4,7 @@ using Buckminster.Host.Desktop.Ffi;
 namespace Buckminster.Host.Desktop;
 
 // The managed face of this assembly's Rust winit layer (src/host-desktop/rust/platform.rs). Implements core's IPlatformEventSource seam for ModuleEvents and windowing's IPlatformWindowing seam for ModuleWindow. Inherits the Rust layer's contracts: process singleton, thread-bound to the first-calling thread, error in headless environments.
-public sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPlatformWindowing
+internal sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPlatformWindowing
 {
     public Type[] Dependencies
     {

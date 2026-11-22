@@ -90,6 +90,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- `ModulePlatformDesktop` and `ModuleDemoSurface` are `internal`: `Buckminster.Host.Desktop` is the desktop executable, and nothing outside it constructs its modules. The assembly stays in the C# API dump as a must-dump-empty assembly: `docs/api/host-desktop.md` records it as having no public types, and a public type appearing there fails `./tool.bat api --check`.
+
 - `ModuleDemoClock.Ticks` is a `ulong`, matching `Engine.TickCount`, instead of an `int`.
 
 - The desktop host's `buckminster_window_size` export is gone. Nothing called it (window size reaches C# through the resize events `Window.Width`/`Height` track); its only caller was a line in the ignored live window test.

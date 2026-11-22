@@ -9,7 +9,7 @@ using HostNative = Buckminster.Host.Desktop.Ffi.Native;
 namespace Buckminster.Host.Desktop;
 
 // The windowed demo's render half. Host-side because the usergame assembly compiles into the wasm hosts and must not reference Buckminster.Rll until render symbols reach the wasm archive. Owns the windowed composition's demesne and publishes Demesne.Current.
-public sealed class ModuleDemoSurface : IModule, IModuleRender
+internal sealed class ModuleDemoSurface : IModule, IModuleRender
 {
     private readonly ModuleDemoWindowed windowed;
     private Demesne? demesne;

@@ -34,27 +34,4 @@ buckminster_input::keycode_list! { /* generated items elided */ }
 
 ## C# -- assembly `Buckminster.Host.Desktop`
 
-### namespace `Buckminster.Host.Desktop`
-
-```csharp
-public sealed class ModuleDemoSurface : IModule, IModuleRender
-{
-    public ModuleDemoSurface(ModuleDemoWindowed windowed);
-    public Type[] Dependencies { get; }
-    public void Initialize();
-    public void PumpEvents();
-    public void Render();
-    public void Shutdown();
-    public void Tick(double dt);
-}
-
-public sealed class ModulePlatformDesktop : IModule
-{
-    public ModulePlatformDesktop();
-    public Type[] Dependencies { get; }
-    public void Initialize();
-    public void PumpEvents();
-    public void Shutdown();
-    public void Tick(double dt);
-}
-```
+_(no public types, asserted by apigen: the desktop executable; nothing outside it constructs its modules)_
