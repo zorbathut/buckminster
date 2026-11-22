@@ -17,9 +17,9 @@ public class RenderResourceTests
         int pumps = 0;
         while (true)
         {
-            (bool ready, bool failed) = RllNative.RenderPump(demesne.Handle);
-            Assert.That(failed, Is.False, "render init failed while preparing a test demesne");
-            if (ready)
+            RenderInitStatus status = RllNative.RenderPump(demesne.Handle);
+            Assert.That(status, Is.Not.EqualTo(RenderInitStatus.Failed), "render init failed while preparing a test demesne");
+            if (status == RenderInitStatus.Ready)
             {
                 return demesne.Handle;
             }

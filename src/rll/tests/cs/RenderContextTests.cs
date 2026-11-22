@@ -12,18 +12,17 @@ public class RenderContextTests
     {
         using Demesne demesne = new Demesne();
         RenderContext context = new RenderContext(demesne);
-        Assert.That(context.IsReady, Is.False, "readiness is polled state; construction alone must not report ready");
+        Assert.That(context.Status, Is.EqualTo(RenderInitStatus.Pending), "readiness is polled state; construction alone must not report ready");
         int pumps = 0;
-        while (!context.IsReady)
+        while (context.Status != RenderInitStatus.Ready)
         {
             context.Pump();
-            Assert.That(context.IsFailed, Is.False, "render init reported failure (these tests run engine-less, so the diagnostic record was dropped; rerun under an initialized engine to capture it)");
+            Assert.That(context.Status, Is.Not.EqualTo(RenderInitStatus.Failed), "render init reported failure (these tests run engine-less, so the diagnostic record was dropped; rerun under an initialized engine to capture it)");
             pumps += 1;
             Assert.That(pumps, Is.LessThan(1000), "render init never became ready");
         }
         // Ready is stable across further pumps.
         context.Pump();
-        Assert.That(context.IsReady, Is.True);
-        Assert.That(context.IsFailed, Is.False);
+        Assert.That(context.Status, Is.EqualTo(RenderInitStatus.Ready));
     }
 }

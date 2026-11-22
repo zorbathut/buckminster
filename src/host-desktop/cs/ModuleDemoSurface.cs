@@ -45,12 +45,12 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
 
     public void PumpEvents()
     {
-        if (context == null || context.IsFailed)
+        if (context == null || context.Status == RenderInitStatus.Failed)
         {
             return;
         }
         context.Pump();
-        if (context.IsReady && !surfaceAttempted)
+        if (context.Status == RenderInitStatus.Ready && !surfaceAttempted)
         {
             surfaceAttempted = true;
             AttachSurface();

@@ -101,9 +101,19 @@ InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Tests.Rll`
 public sealed class RenderContext
 {
     public RenderContext(Demesne demesne);
-    public bool IsFailed { get; }
-    public bool IsReady { get; }
+    public RenderInitStatus Status { get; }
     public void Pump();
+}
+
+/// Where a demesne's render initialization stands, as each pump reports it.
+public enum RenderInitStatus : uint
+{
+    /// Initialization is in flight: keep pumping.
+    Pending = 0,
+    /// The device is up. Terminal: further pumps keep reporting it.
+    Ready = 1,
+    /// Initialization can never complete, including when it was never started. Terminal; the log has the reason.
+    Failed = 2,
 }
 
 /// A window-backed render target. Created through a per-host seam, hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events: the RLL owns the surface, the window module just reports. The C# Destroy is idempotent; a surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.

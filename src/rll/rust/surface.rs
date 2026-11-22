@@ -414,7 +414,7 @@ mod tests {
     use buckminster_core::ffi::{FfiCode, FfiError};
     use buckminster_core::handle as core_handle;
 
-    use crate::render::{render_init_start, render_pump};
+    use crate::render::{RenderInitStatus, render_init_start, render_pump};
 
     use super::*;
 
@@ -430,9 +430,13 @@ mod tests {
         ok(render_init_start(demesne), "init start failed");
         let mut pumps = 0;
         loop {
-            let (ready, failed) = ok(render_pump(demesne), "pump failed");
-            assert!(!failed, "render init failed while preparing a test demesne");
-            if ready {
+            let status = ok(render_pump(demesne), "pump failed");
+            assert_ne!(
+                status,
+                RenderInitStatus::Failed,
+                "render init failed while preparing a test demesne"
+            );
+            if status == RenderInitStatus::Ready {
                 break demesne;
             }
             pumps += 1;

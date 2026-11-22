@@ -8,13 +8,26 @@ use std::ptr;
 use std::sync::{Arc, Mutex};
 
 use buckminster_core::demesne::with_demesne;
-use buckminster_core::ffi::{FfiError, buckminster_export};
+use buckminster_core::ffi::{FfiError, buckminster_enum, buckminster_export};
 use buckminster_core::handle;
 use buckminster_core::rid::{Rid, RidAllocator};
 use buckminster_webgpu_sys::webgpu as wg;
 
 const SLOT_POISON: &str = "render completion slot poisoned: a panic escaped a completion callback";
 pub(crate) const LIVE_CHILD_IMPLIES_READY: &str = "a live render child implies Stage::Ready, which is terminal; a future device-lost transition out of Ready must revisit every method that relies on this";
+
+/// Where a demesne's render initialization stands, as each pump reports it.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderInitStatus {
+    /// Initialization is in flight: keep pumping.
+    Pending = 0,
+    /// The device is up. Terminal: further pumps keep reporting it.
+    Ready = 1,
+    /// Initialization can never complete, including when it was never started. Terminal; the log has the reason.
+    Failed = 2,
+}
 
 // Field order is teardown order: child entries release their GPU objects (and surface keep-alives) before `core` releases the device chain.
 pub(crate) struct RenderState {
@@ -317,7 +330,7 @@ unsafe extern "C" fn device_lost(
     }
 }
 
-/// Starts this demesne's WebGPU initialization. Completion is asynchronous because browser requests only resolve after control returns to the event loop: poll `render_pump` until it reports ready.
+/// Starts this demesne's WebGPU initialization. Completion is asynchronous because browser requests only resolve after control returns to the event loop: poll `render_pump` until it reports `Ready`.
 #[buckminster_export]
 pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     with_demesne(demesne, |d| {
@@ -364,23 +377,23 @@ pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), Ffi
     })
 }
 
-/// Pumps this demesne's asynchronous render work: fires completed WebGPU callbacks and advances initialization. `ready` reports the device is up; `failed` reports initialization can never complete, including when it was never started (the log has the reason).
-#[buckminster_export(ret_names(ready, failed))]
-pub(crate) fn render_pump(demesne: Rid<handle::Demesne>) -> Result<(bool, bool), FfiError> {
+/// Pumps this demesne's asynchronous render work: fires completed WebGPU callbacks, advances initialization, and reports where it stands. A demesne whose initialization was never started reports `Failed` (the log has the reason).
+#[buckminster_export(ret_names(status))]
+pub(crate) fn render_pump(demesne: Rid<handle::Demesne>) -> Result<RenderInitStatus, FfiError> {
     with_demesne(demesne, |d| {
         let raw = demesne.raw();
         let Some(state) = state_mut(d) else {
             log::error!("render_pump: render initialization was never started on demesne {raw:#x}");
-            return Ok((false, true));
+            return Ok(RenderInitStatus::Failed);
         };
         if !state.core.instance.is_null() {
             unsafe { wg::wgpuInstanceProcessEvents(state.core.instance) };
         }
         advance(&mut state.core, raw);
         Ok(match state.core.stage {
-            Stage::Ready { .. } => (true, false),
-            Stage::Failed => (false, true),
-            Stage::RequestingAdapter | Stage::RequestingDevice { .. } => (false, false),
+            Stage::Ready { .. } => RenderInitStatus::Ready,
+            Stage::Failed => RenderInitStatus::Failed,
+            Stage::RequestingAdapter | Stage::RequestingDevice { .. } => RenderInitStatus::Pending,
         })
     })
 }
@@ -485,12 +498,13 @@ mod tests {
         ok(render_init_start(demesne), "init start failed");
         let mut pumps = 0;
         loop {
-            let (ready, failed) = ok(render_pump(demesne), "pump failed");
-            assert!(
-                !failed,
+            let status = ok(render_pump(demesne), "pump failed");
+            assert_ne!(
+                status,
+                RenderInitStatus::Failed,
                 "render init reported failure (the stderr echo above has the provider's message)"
             );
-            if ready {
+            if status == RenderInitStatus::Ready {
                 break;
             }
             pumps += 1;
@@ -500,8 +514,10 @@ mod tests {
             );
         }
         // Ready is stable: further pumps keep reporting it.
-        let (ready, failed) = ok(render_pump(demesne), "post-ready pump failed");
-        assert!(ready && !failed);
+        assert_eq!(
+            ok(render_pump(demesne), "post-ready pump failed"),
+            RenderInitStatus::Ready
+        );
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
@@ -527,13 +543,16 @@ mod tests {
             }),
             "injection failed",
         );
-        let (ready, failed) = ok(render_pump(demesne), "pump failed");
-        assert!(
-            !ready && failed,
+        assert_eq!(
+            ok(render_pump(demesne), "pump failed"),
+            RenderInitStatus::Failed,
             "an injected adapter failure must report failed"
         );
-        let (ready, failed) = ok(render_pump(demesne), "second pump failed");
-        assert!(!ready && failed, "failure is permanent");
+        assert_eq!(
+            ok(render_pump(demesne), "second pump failed"),
+            RenderInitStatus::Failed,
+            "failure is permanent"
+        );
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
@@ -549,8 +568,10 @@ mod tests {
     #[test]
     fn pump_before_init_reports_failed() {
         let demesne = ok(demesne_create(), "demesne create failed");
-        let (ready, failed) = ok(render_pump(demesne), "pump failed");
-        assert!(!ready && failed);
+        assert_eq!(
+            ok(render_pump(demesne), "pump failed"),
+            RenderInitStatus::Failed
+        );
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 }

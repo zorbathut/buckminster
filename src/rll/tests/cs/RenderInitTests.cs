@@ -16,9 +16,9 @@ public class RenderInitTests
         int pumps = 0;
         while (true)
         {
-            (bool ready, bool failed) = RllNative.RenderPump(demesne.Handle);
-            Assert.That(failed, Is.False, "render init reported failure (these tests run engine-less, so the diagnostic record was dropped; rerun under an initialized engine to capture it)");
-            if (ready)
+            RenderInitStatus status = RllNative.RenderPump(demesne.Handle);
+            Assert.That(status, Is.Not.EqualTo(RenderInitStatus.Failed), "render init reported failure (these tests run engine-less, so the diagnostic record was dropped; rerun under an initialized engine to capture it)");
+            if (status == RenderInitStatus.Ready)
             {
                 break;
             }
@@ -32,8 +32,6 @@ public class RenderInitTests
     {
         using Demesne demesne = new Demesne();
         // Misuse is a log record plus queryable state, never an exception.
-        (bool ready, bool failed) = RllNative.RenderPump(demesne.Handle);
-        Assert.That(ready, Is.False);
-        Assert.That(failed, Is.True);
+        Assert.That(RllNative.RenderPump(demesne.Handle), Is.EqualTo(RenderInitStatus.Failed));
     }
 }

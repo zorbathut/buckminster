@@ -102,6 +102,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- `RenderContext.Status`, a `RenderInitStatus` (`Pending`, `Ready`, `Failed`), replaces `RenderContext.IsReady` and `RenderContext.IsFailed`. It reads `Pending` until the first `Pump` reports otherwise; `Ready` and `Failed` are terminal. On the raw layer, `buckminster_render_pump` returns one `RenderInitStatus` (u32) out-param instead of the `ready` and `failed` bools.
+
 - `Window.Resized` is `Action<Window>` instead of `Action<Window, uint, uint>`. A handler reads the new size from the window's `Width` and `Height`, which update before the event fires. The rule, stated on `Window`: an event whose state the window stores passes only the window, and an event carrying state the window does not store passes it as an argument, so `FocusChanged` keeps its `bool` and `Key` its `KeyEventData`.
 
 - `ModuleWindow` implements `IModule` explicitly: `Dependencies`, `Initialize`, `Shutdown`, `PumpEvents` and `Tick` are no longer public members of the class, so its public surface is `CreateWindow`. The engine drives a module's lifecycle, so game code has no supported reason to call these; test or host code that must can reach them through the `IModule` interface.
