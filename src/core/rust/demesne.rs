@@ -147,10 +147,11 @@ pub fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
             }
         }
     };
-    // Bound rather than drop()ped because an explicit drop() trips clippy's drop_non_drop while the payload is plain data.
-    let _demesne = mutex
-        .into_inner()
-        .expect("demesne mutex poisoned: a panic escaped the demesne-scoped containment");
+    drop(
+        mutex
+            .into_inner()
+            .expect("demesne mutex poisoned: a panic escaped the demesne-scoped containment"),
+    );
     Ok(())
 }
 
