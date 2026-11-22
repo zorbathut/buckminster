@@ -752,6 +752,7 @@ mod tests {
     }
 
     // A real capture from this module, not a hand-invented fixture. Dev builds carry full debug info, so symbols resolve.
+    #[cfg(not(target_os = "emscripten"))]
     fn capture_here() -> std::backtrace::Backtrace {
         std::backtrace::Backtrace::force_capture()
     }
