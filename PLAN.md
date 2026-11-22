@@ -163,7 +163,8 @@ The renderer's foundation, proven without a window first. Items 1–3 don't touc
 
 1. emdawnwebgpu linked into the .NET wasm publish alongside our staticlib; verify it coexists with dotnet.js.
 2. Canvas surface creation; the browser host renders the same clear-to-color.
-3. Per-target note, made explicit: the `wasm-desktop` (Node) target has no WebGPU by default — it keeps running every non-rendering suite, and rendering-on-Node is deferred (Node's WebGPU support is experimental; revisit when it matures).
+3. Public window-to-render-surface seam. Today no public path leads from a `Window` to a `RenderSurface`: the desktop host builds one through `Buckminster.Rll`'s InternalsVisibleTo (`ModuleDemoSurface` calls the host export and the internal constructor), which is why the windowed demo's render half lives in the host. The browser host is the second producer of surfaces, so this is where the seam gets designed: a platform-provided surface factory a game can reach, owning the null-handle check the host does by hand today.
+4. Per-target note, made explicit: the `wasm-desktop` (Node) target has no WebGPU by default — it keeps running every non-rendering suite, and rendering-on-Node is deferred (Node's WebGPU support is experimental; revisit when it matures).
 
 **Done when:** browser canvas shows the clear color driven through the same C# → RLL path as desktop, with the async init observably completing across multiple rAF turns (Create on turn one, Ready some turns later — this is the proof the init shape is right). Golden tests stay native; web correctness is spot-checked manually.
 
