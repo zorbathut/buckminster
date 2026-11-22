@@ -71,7 +71,7 @@ pub enum TestBits {
     B = 2,
 }
 
-/// Permanent test-only mirror: an enum-, flags- and bool-bearing struct nested inside an event payload, a shape no production type has yet. Exercises mirror fields, two-level validator paths, the nested layout test, and nested validation into Rust.
+/// Permanent test-only mirror: an enum-, flags-, bool- and handle-bearing struct nested inside an event payload, a shape no production type has yet. Exercises mirror fields, two-level validator paths, the nested layout test, and nested validation into Rust.
 #[buckminster_struct]
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -80,6 +80,7 @@ pub struct TestInner {
     pub value: u32,
     pub bits: Flags<TestBits>,
     pub flag: bool,
+    pub demesne: crate::rid::Rid<crate::handle::Demesne>,
 }
 
 /// Permanent test-only event payload nesting TestInner; the u8 forces interior padding before the nested struct.

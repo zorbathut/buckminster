@@ -622,3 +622,47 @@ fn bool_field_writes_one_wire_byte() {
     assert_eq!(out[std::mem::offset_of!(ProbeSwitch, on)], 1);
     assert_eq!(&out[..4], &3u32.to_ne_bytes());
 }
+
+#[buckminster_struct]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ProbeHandled {
+    tag: u32,
+    demesne: Rid<handle::Demesne>,
+}
+
+/// Reads a struct carrying a RID field.
+#[buckminster_export]
+fn probe_handled_raw(handled: &ProbeHandled) -> Result<u64, FfiError> {
+    Ok(handled.demesne.raw() ^ u64::from(handled.tag))
+}
+
+#[test]
+fn rid_field_in_a_struct_ref_crosses_every_raw_value() {
+    assert_eq!(std::mem::size_of::<ProbeHandled>(), 16);
+    assert_eq!(std::mem::offset_of!(ProbeHandled, demesne), 8);
+    let mut words = [0u32; 4];
+    write_at(&mut words, std::mem::offset_of!(ProbeHandled, tag), 5u32);
+    // Validation accepts any bit pattern, the null handle and garbage included: staleness is the owning allocator's call, at use.
+    for raw in [0u64, 0x0123_4567_89ab_cdef, u64::MAX] {
+        write_at(&mut words, std::mem::offset_of!(ProbeHandled, demesne), raw);
+        let mut out = 0u64;
+        let code = unsafe { buckminster_probe_handled_raw(words.as_ptr().cast(), &mut out) };
+        assert_eq!(code, FfiCode::Ok as i32, "{raw:#x}");
+        assert_eq!(out, raw ^ 5);
+    }
+}
+
+#[test]
+fn rid_field_writes_its_raw_value_to_the_wire() {
+    use buckminster_core::ffi::BuckminsterWire;
+    let mut out = [0u8; 16];
+    ProbeHandled {
+        tag: 3,
+        demesne: Rid::from_raw(0x0123_4567_89ab_cdef),
+    }
+    .buckminster_write_wire(&mut out);
+    assert_eq!(&out[..4], &3u32.to_ne_bytes());
+    assert_eq!(&out[4..8], &[0u8; 4], "padding stays zero");
+    assert_eq!(&out[8..], &0x0123_4567_89ab_cdef_u64.to_ne_bytes());
+}

@@ -74,7 +74,8 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         .iter()
         .map(|field| field.ident.clone().expect("named fields have idents"))
         .collect();
-    let field_types: Vec<syn::Type> = fields.named.iter().map(|field| field.ty.clone()).collect();
+    // The type each field's wire and validate impls dispatch through: the field's own, except that a Rid field names core's Rid explicitly, so an unrelated type spelled Rid fails the build.
+    let mut field_types: Vec<TokenStream> = Vec::new();
     let field_name_strs: Vec<String> = field_names.iter().map(|name| name.to_string()).collect();
     let layout = layout_export(&name, &field_names);
     let mut meta_fields: Vec<TokenStream> = Vec::new();
@@ -86,7 +87,18 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
             .expect("named fields have idents")
             .to_string();
         let field_docs = shared::docs_tokens(&shared::doc_lines(&field.attrs));
-        shared::reject_rid_field(&field.ty, &field_name)?;
+        if let Some(marker) = shared::rid_field_marker(&field.ty)? {
+            let field_ident = &field.ident;
+            // The dump records a core handle, so a type merely spelled Rid must fail right here, not wherever the wire walk happens to disagree.
+            assertions.push(quote! {
+                const _: fn(&#name) -> &::buckminster_core::rid::Rid<#marker> = |value| &value.#field_ident;
+            });
+            field_types.push(quote!(::buckminster_core::rid::Rid<#marker>));
+            meta_fields.push(quote!(::buckminster_core::ffi::meta::MetaField { name: #field_name, ty: ::buckminster_core::ffi::meta::MetaType::Rid { crate_name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::CRATE, name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME }, docs: #field_docs }));
+            continue;
+        }
+        let field_ty = &field.ty;
+        field_types.push(quote!(#field_ty));
         let ty = match (Scalar::from_type(&field.ty), &field.ty) {
             (Some(scalar), _) => {
                 let scalar = scalar.meta_tokens();
@@ -101,7 +113,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
             _ => {
                 return Err(syn::Error::new_spanned(
                     &field.ty,
-                    "unsupported field type: mirrored struct fields are scalars, mirrored enums, Flags sets, or mirrored structs",
+                    "unsupported field type: mirrored struct fields are scalars, Rid handles, mirrored enums, Flags sets, or mirrored structs",
                 ));
             }
         };
@@ -421,6 +433,43 @@ mod tests {
         assert!(
             expansion.contains("\"inner\""),
             "the walk names the offending field: {expansion}"
+        );
+    }
+
+    #[test]
+    fn rid_fields_record_their_handle_and_cross_as_the_core_rid() {
+        let expansion = super::expand_struct(
+            quote!(event),
+            quote! {
+                #[repr(C)]
+                #[derive(Clone, Copy)]
+                struct EventProbe {
+                    window: Rid<handle::Window>,
+                    value: u32,
+                }
+            },
+        )
+        .expect("a Rid field expands")
+        .to_string();
+        assert!(
+            expansion.contains("MetaType :: Rid { crate_name : < handle :: Window as :: buckminster_core :: ffi :: meta :: BuckminsterHandle > :: CRATE"),
+            "the dump names the marker's handle: {expansion}"
+        );
+        assert!(
+            expansion.contains("< :: buckminster_core :: rid :: Rid < handle :: Window > as :: buckminster_core :: ffi :: BuckminsterWire >"),
+            "the wire walk names core's Rid, so an unrelated Rid fails the build: {expansion}"
+        );
+        assert!(
+            expansion.contains("< :: buckminster_core :: rid :: Rid < handle :: Window > as :: buckminster_core :: ffi :: BuckminsterValidate >"),
+            "{expansion}"
+        );
+        assert!(
+            expansion.contains("const _ : fn (& EventProbe) -> & :: buckminster_core :: rid :: Rid < handle :: Window > = | value | & value . window ;"),
+            "the field is checked to be core's Rid itself: {expansion}"
+        );
+        assert!(
+            !expansion.contains("assert_mirrored :: < Rid"),
+            "a Rid is not a mirror: {expansion}"
         );
     }
 

@@ -773,6 +773,9 @@ def _field_cs_type(field: Field, struct: Struct, mirrors: _Mirrors) -> str:
     if field.ty.kind == "fn_ptr":
         # Vtable fn pointers cross as IntPtr (the wasm binding constraint).
         return "IntPtr"
+    if field.ty.kind == "rid":
+        # _collect_handles has already fenced reachability and visibility.
+        return _handle_cs_name(field.ty)
     if field.ty.kind == "mirror":
         # A mirrored enum, Flags set or nested struct: the dump doesn't say which, the registry does. All are blittable, so the field is simply typed.
         found: Struct | Enum = mirrors.enum_(field.ty.mirror_name, where) if mirrors.is_enum(field.ty.mirror_name) else mirrors.struct(field.ty.mirror_name, where)
@@ -871,6 +874,8 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
             needed = mirrors.using_for(field.ty.mirror_name, struct.crate, f"{struct.name}.{field.name}")
             if needed is not None:
                 usings.add(needed)
+        elif field.ty.kind == "rid" and field.ty.handle_crate != struct.crate:
+            usings.add(_CRATES[field.ty.handle_crate].ffi_namespace)
     for checked in checked_fields:
         if checked.enum is None:
             continue
@@ -1041,26 +1046,38 @@ def _handle_cs_name(ty: TypeRef) -> str:
     return f"Rid{ty.handle_name}"
 
 
-def _collect_handles(exports: list[Export]) -> dict[str, list[TypeRef]]:
-    """Handle types per owning crate, deduped, synthesized by scanning every export (the dump has no handles section). Grouped by the marker's crate, which decides the declaring assembly, not the exporting one."""
+def _collect_handles(exports: list[Export], structs: list[Struct]) -> dict[str, list[TypeRef]]:
+    """Handle types per owning crate, deduped, synthesized by scanning every export and mirrored-struct field (the dump has no handles section). Grouped by the marker's crate, which decides the declaring assembly, not the naming one."""
     if _CRATES.keys() != _ASSEMBLY_REFS.keys():
         raise GenError("ffigen's _CRATES and _ASSEMBLY_REFS tables list different crates; both change together when onboarding an exporting crate")
     by_crate: dict[str, dict[str, TypeRef]] = {}
+
+    def add(ty: TypeRef, crate: str, where: str) -> None:
+        # Assembly reachability, per _ASSEMBLY_REFS; emitting anyway would fail the C# build with nothing explaining it.
+        if ty.handle_crate != crate and ty.handle_crate not in _ASSEMBLY_REFS[crate]:
+            raise GenError(f"{where}: cannot name the handle Rid{ty.handle_name}, which crate '{ty.handle_crate}' owns -- '{crate}' does not reference that assembly (ffigen's _ASSEMBLY_REFS). Wire the reference (csproj ProjectReference + the owner's InternalsVisibleTo + the _ASSEMBLY_REFS edge) before naming it.")
+        by_crate.setdefault(ty.handle_crate, {})[_handle_cs_name(ty)] = ty
+
     for export in exports:
         for ty in [param.ty for param in export.params] + [ret.ty for ret in export.returns]:
             if ty.kind != "rid":
                 continue
             if export.public:
                 raise GenError(f"{export.symbol}: a public export cannot expose a RID handle yet -- generated handles are internal, so this would not compile (CS0051 for a parameter, CS0053 for a return). Design the public-handle opt-in when a public export actually needs one.")
-            # Assembly reachability, per _ASSEMBLY_REFS; emitting anyway would fail the C# build with nothing explaining it.
-            if ty.handle_crate != export.crate and ty.handle_crate not in _ASSEMBLY_REFS[export.crate]:
-                raise GenError(f"{export.symbol}: cannot name the handle Rid{ty.handle_name}, which crate '{ty.handle_crate}' owns -- '{export.crate}' does not reference that assembly (ffigen's _ASSEMBLY_REFS). Either wire the reference (csproj ProjectReference + the owner's InternalsVisibleTo + the _ASSEMBLY_REFS edge) or pass the handle as a raw u64 across this seam, the way IPlatformWindowing does.")
-            by_crate.setdefault(ty.handle_crate, {})[_handle_cs_name(ty)] = ty
+            add(ty, export.crate, export.symbol)
+    for struct in structs:
+        for field in struct.fields:
+            if field.ty.kind != "rid":
+                continue
+            where = f"{struct.name}.{field.name}"
+            if struct.public:
+                raise GenError(f"{where}: a public struct cannot expose a RID handle field yet -- generated handles are internal, so this would not compile (CS0052: field type less accessible than field). Make the struct internal, or design the public-handle opt-in when a public mirror actually needs one.")
+            add(field.ty, struct.crate, where)
     return {crate: [named[key] for key in sorted(named)] for crate, named in by_crate.items()}
 
 
 def _emit_handle(ty: TypeRef, namespace: str) -> str:
-    """A typed RID handle for the wrapper layer. The raw layer takes ulong, so it never crosses the ABI and needs no StructLayout."""
+    """A typed RID handle. Exports' raw layer takes ulong, so there the handle exists only in the wrapper. As a mirrored-struct field it is in the struct's bytes: a struct holding one ulong has the ulong's sequential layout, which the struct's generated layout test pins."""
     name = _handle_cs_name(ty)
     lines = [_HEADER]
     lines.append(f"namespace {namespace};")
@@ -1343,7 +1360,7 @@ def generate(dump_path: str, repo_root: str) -> int:
                 methods[method] = export.name
 
         # Every mapped crate gets its raw and wrapper files even with zero exports, so the BuckminsterCheckGeneratedFfi guard (src/Directory.Build.targets) has a stable file to check. Mirrors emit into their owning crate's dir; traits stay core-fenced.
-        handles = _collect_handles(exports)
+        handles = _collect_handles(exports, structs)
         for crate, info in _CRATES.items():
             crate_exports = [export for export in exports if export.crate == crate]
             crate_structs = [struct for struct in structs if struct.crate == crate]

@@ -1,5 +1,0 @@
-error: handle: RID handles in mirrored structs have no converted consumer yet; carry the handle as a u64 field until one exists
-  --> tests/compile_fail/struct_rid_field.rs:10:13
-   |
-10 |     handle: Rid<Marker>,
-   |             ^^^^^^^^^^^

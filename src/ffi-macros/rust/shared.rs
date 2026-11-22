@@ -201,17 +201,15 @@ pub enum ParamKind {
     RefInOut(Elem),
 }
 
-/// Rejects handles where nothing consumes them yet; otherwise a `Rid<Marker>` field fails on a `BuckminsterMirrored` bound.
-pub fn reject_rid_field(ty: &Type, where_: &str) -> syn::Result<()> {
-    if rid_marker(ty).is_some() || is_unreadable_rid(ty) {
-        return Err(syn::Error::new_spanned(
-            ty,
-            format!(
-                "{where_}: RID handles in mirrored structs have no converted consumer yet; carry the handle as a u64 field until one exists"
-            ),
-        ));
+/// The marker of a `Rid<Marker>` mirrored-struct field, None for any other field type. An unreadable Rid is an error here, since it would otherwise fall into the mirror arm and fail as trait-bound soup.
+pub fn rid_field_marker(ty: &Type) -> syn::Result<Option<syn::Path>> {
+    if let Some(marker) = rid_marker(ty) {
+        return Ok(Some(marker));
     }
-    Ok(())
+    if is_unreadable_rid(ty) {
+        return Err(unreadable_rid_error(ty));
+    }
+    Ok(None)
 }
 
 pub fn classify_param(ty: &Type) -> syn::Result<ParamKind> {

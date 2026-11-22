@@ -64,5 +64,34 @@ class MirrorNesting(unittest.TestCase):
         self.assertIn("_ASSEMBLY_REFS", str(caught.exception))
 
 
+def _handle_holder(crate: str, handle_crate: str, public: bool) -> ffigen.Struct:
+    window = ffigen.TypeRef(kind="rid", handle_crate=handle_crate, handle_name="Window")
+    return ffigen.Struct(name="EventHolder", crate=crate, docs=(), public=public, type_id="0x1", fields=(ffigen.Field(name="window", ty=window, docs=()),))
+
+
+class RidFields(unittest.TestCase):
+    def test_a_rid_field_is_typed_and_its_handle_is_generated_in_the_marker_crate(self) -> None:
+        # windowing -> input is an _ASSEMBLY_REFS edge, so the field may name input's handle.
+        holder = _handle_holder("buckminster-windowing", "buckminster-input", public=False)
+        handles = ffigen._collect_handles([], [holder])
+        self.assertEqual([handle.handle_name for handle in handles["buckminster-input"]], ["Window"])
+        emitted = ffigen._emit_struct(holder, ffigen._Mirrors(structs={"EventHolder": holder}, enums={}))
+        self.assertIn("public RidWindow Window;", emitted)
+        self.assertIn("using Buckminster.Input.Ffi;", emitted)
+
+    def test_a_rid_field_without_an_assembly_edge_is_a_gen_error(self) -> None:
+        # core references no other assembly.
+        with self.assertRaises(ffigen.GenError) as caught:
+            ffigen._collect_handles([], [_handle_holder("buckminster-core", "buckminster-windowing", public=False)])
+        self.assertIn("EventHolder.window", str(caught.exception))
+        self.assertIn("_ASSEMBLY_REFS", str(caught.exception))
+
+    def test_a_rid_field_in_a_public_struct_is_a_gen_error(self) -> None:
+        with self.assertRaises(ffigen.GenError) as caught:
+            ffigen._collect_handles([], [_handle_holder("buckminster-windowing", "buckminster-windowing", public=True)])
+        self.assertIn("EventHolder.window", str(caught.exception))
+        self.assertIn("CS0052", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

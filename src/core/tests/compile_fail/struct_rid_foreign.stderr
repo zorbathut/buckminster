@@ -1,0 +1,45 @@
+error[E0308]: mismatched types
+ --> tests/compile_fail/struct_rid_foreign.rs:9:1
+  |
+9 | #[buckminster_struct]
+  | ^^^^^^^^^^^^^^^^^^^^^ expected `buckminster_core::rid::Rid<Marker>`, found `Rid<Marker>`
+  |
+  = note: `Rid<Marker>` and `buckminster_core::rid::Rid<Marker>` have similar names, but are actually distinct types
+note: `Rid<Marker>` is defined in the current crate
+ --> tests/compile_fail/struct_rid_foreign.rs:5:1
+  |
+5 | struct Rid<M>(u64, std::marker::PhantomData<M>);
+  | ^^^^^^^^^^^^^
+note: `buckminster_core::rid::Rid<Marker>` is defined in crate `buckminster_core`
+ --> rust/rid.rs
+  |
+  | pub struct Rid<M> {
+  | ^^^^^^^^^^^^^^^^^
+  = note: this error originates in the attribute macro `buckminster_struct` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+ --> tests/compile_fail/struct_rid_foreign.rs:9:1
+  |
+9 | #[buckminster_struct]
+  | ^^^^^^^^^^^^^^^^^^^^^
+  | |
+  | expected `buckminster_core::rid::Rid<Marker>`, found `Rid<Marker>`
+  | arguments to this function are incorrect
+  |
+  = note: `Rid<Marker>` and `buckminster_core::rid::Rid<Marker>` have similar names, but are actually distinct types
+note: `Rid<Marker>` is defined in the current crate
+ --> tests/compile_fail/struct_rid_foreign.rs:5:1
+  |
+5 | struct Rid<M>(u64, std::marker::PhantomData<M>);
+  | ^^^^^^^^^^^^^
+note: `buckminster_core::rid::Rid<Marker>` is defined in crate `buckminster_core`
+ --> rust/rid.rs
+  |
+  | pub struct Rid<M> {
+  | ^^^^^^^^^^^^^^^^^
+note: method defined here
+ --> rust/ffi.rs
+  |
+  |     fn buckminster_write_wire(&self, out: &mut [u8]);
+  |        ^^^^^^^^^^^^^^^^^^^^^^
+  = note: this error originates in the attribute macro `buckminster_struct` (in Nightly builds, run with -Z macro-backtrace for more info)

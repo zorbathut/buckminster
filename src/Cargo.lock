@@ -121,6 +121,7 @@ dependencies = [
  "inventory",
  "log",
  "serde",
+ "trybuild",
 ]
 
 [[package]]

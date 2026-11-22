@@ -187,11 +187,13 @@ public class FfiTests
     public void NestedEnumFieldsValidateOnTheWayIntoRust()
     {
         // A valid nested payload round-trips; an undeclared discriminant two levels down is rejected on the raw bytes, naming the full field path.
-        EventTestNested payload = new EventTestNested { Tag = 5, Inner = new TestInner { Level = LogLevel.Debug, Value = 11 } };
+        EventTestNested payload = new EventTestNested { Tag = 5, Inner = new TestInner { Level = LogLevel.Debug, Value = 11, Demesne = new RidDemesne(0x0123456789abcdefUL) } };
         EventTestNested echoed = Native.TestNestedEcho(payload);
         Assert.That(echoed.Tag, Is.EqualTo((byte)5));
         Assert.That(echoed.Inner.Level, Is.EqualTo(LogLevel.Debug));
         Assert.That(echoed.Inner.Value, Is.EqualTo((uint)11));
+        // Any handle value crosses unvalidated; staleness is the owning allocator's check at use.
+        Assert.That(echoed.Inner.Demesne, Is.EqualTo(new RidDemesne(0x0123456789abcdefUL)));
 
         payload.Inner.Level = (LogLevel)99;
         Assert.That(NativeMethods.buckminster_test_nested_echo(in payload, out _), Is.EqualTo(FfiCode.InvalidArgument));

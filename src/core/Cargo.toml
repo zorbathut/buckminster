@@ -22,3 +22,7 @@ log = "0.4"
 # Dump-only (see the ffi-dump feature): inventory carries the macros' metadata registrations, serde serializes them.
 inventory = { version = "0.3", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
+
+# Compile-fail tests for rejections only rustc's type check can make, so the fixtures need core itself, which ffi-macros' own suite can't depend on. Host-only: trybuild spawns cargo.
+[target.'cfg(not(target_os = "emscripten"))'.dev-dependencies]
+trybuild = "1"
