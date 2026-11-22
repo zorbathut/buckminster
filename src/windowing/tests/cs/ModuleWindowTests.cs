@@ -153,14 +153,14 @@ public class ModuleWindowTests
     [Test]
     public void WireKeyEventDecodesPressedAndRepeatIndependently()
     {
-        // Deliberately lopsided records (no real keyboard sends a repeating "up"): with the two bytes differing, a decoder that transposed them cannot pass. Raw records, so a transposition in the harness's typed push could not cancel one here.
+        // Deliberately lopsided records (no real keyboard sends a repeating "up"): with the two fields differing, a decoder that transposed them cannot pass. Raw records, so a transposition in the harness's typed push could not cancel one here.
         WindowingHarness harness = new WindowingHarness();
         ModuleEventSourceFake source = harness.Platform.Source;
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<string> journal = new List<string>();
         window.Key += (w, key) => journal.Add($"{(key.Pressed ? "down" : "up")}:{(key.Repeat ? "repeat" : "fresh")}");
-        source.Push(new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = 1, Repeat = 0, Modifiers = 0 });
-        source.Push(new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = 0, Repeat = 1, Modifiers = 0 });
+        source.Push(new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = 0 });
+        source.Push(new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = false, Repeat = true, Modifiers = 0 });
         harness.PumpEvents();
         Assert.That(journal, Is.EqualTo(new[] { "down:fresh", "up:repeat" }));
     }
@@ -173,13 +173,13 @@ public class ModuleWindowTests
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<KeyModifiers> seen = new List<KeyModifiers>();
         window.Key += (w, key) => seen.Add(key.Modifiers);
-        source.Push(new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = 1, Repeat = 0, Modifiers = KeyModifiers.None });
-        source.Push(new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = 1, Repeat = 0, Modifiers = KeyModifiers.Shift | KeyModifiers.Meta });
+        source.Push(new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = KeyModifiers.None });
+        source.Push(new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = KeyModifiers.Shift | KeyModifiers.Meta });
         harness.PumpEvents();
         Assert.That(seen, Is.EqualTo(new[] { KeyModifiers.None, KeyModifiers.Shift | KeyModifiers.Meta }));
 
         // A bit the Rust vocabulary does not declare is an exception at the dispatcher, never a mystery modifier in a Key handler.
-        source.Push(new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = 1, Repeat = 0, Modifiers = KeyModifiers.Shift | (KeyModifiers)0x10 });
+        source.Push(new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = KeyModifiers.Shift | (KeyModifiers)0x10 });
         Assert.That(() => harness.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("KeyModifiers"));
         Assert.That(seen.Count, Is.EqualTo(2));
     }
@@ -201,7 +201,7 @@ public class ModuleWindowTests
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         bool handled = false;
         window.Key += (w, key) => handled = true;
-        source.Push(new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = (KeyCode)9999, Pressed = 1, Repeat = 0, Modifiers = 0 });
+        source.Push(new Buckminster.Input.Ffi.EventKey { Window = window.NativeRid, Keycode = (KeyCode)9999, Pressed = true, Repeat = false, Modifiers = 0 });
         Assert.That(() => harness.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("KeyCode"));
         Assert.That(handled, Is.False);
     }

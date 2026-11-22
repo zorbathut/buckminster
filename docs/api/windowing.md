@@ -29,13 +29,14 @@ pub struct EventWindowCloseRequested {
     pub window: u64,
 }
 
-/// Keyboard focus entered (focused = 1) or left (focused = 0) a window.
+/// Keyboard focus entered or left a window.
 #[buckminster_struct(event)]
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EventWindowFocusChanged {
     pub window: u64,
-    pub focused: u8,
+    /// True when the window gained focus, false when it lost it.
+    pub focused: bool,
 }
 ```
 

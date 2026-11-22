@@ -98,7 +98,7 @@ public sealed class ModuleWindow : IModule
     {
         if (Resolve(e.Window, out IWindowController? controller))
         {
-            controller.RaiseFocusChanged(e.Focused != 0);
+            controller.RaiseFocusChanged(e.Focused);
         }
     }
 
@@ -106,7 +106,7 @@ public sealed class ModuleWindow : IModule
     {
         if (Resolve(e.Window, out IWindowController? controller))
         {
-            controller.RaiseKey(new KeyEventData(e.Keycode, e.Pressed != 0, e.Repeat != 0, e.Modifiers));
+            controller.RaiseKey(new KeyEventData(e.Keycode, e.Pressed, e.Repeat, e.Modifiers));
         }
     }
 

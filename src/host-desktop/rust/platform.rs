@@ -234,7 +234,7 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(focused) => {
                 self.events.push(&EventWindowFocusChanged {
                     window: rid.raw(),
-                    focused: focused as u8,
+                    focused,
                 });
             }
             WindowEvent::ModifiersChanged(modifiers) => {
@@ -249,8 +249,8 @@ impl ApplicationHandler for App {
                 self.events.push(&EventKey {
                     window: rid.raw(),
                     keycode,
-                    pressed: (event.state == ElementState::Pressed) as u8,
-                    repeat: event.repeat as u8,
+                    pressed: event.state == ElementState::Pressed,
+                    repeat: event.repeat,
                     modifiers: self.modifiers,
                 });
             }

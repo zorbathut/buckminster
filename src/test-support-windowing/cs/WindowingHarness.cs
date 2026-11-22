@@ -42,11 +42,11 @@ public sealed class WindowingHarness
 
     public void PushFocusChanged(Window window, bool focused)
     {
-        Platform.Source.Push(new EventWindowFocusChanged { Window = window.NativeRid, Focused = (byte)(focused ? 1 : 0) });
+        Platform.Source.Push(new EventWindowFocusChanged { Window = window.NativeRid, Focused = focused });
     }
 
     public void PushKey(Window window, KeyEventData key)
     {
-        Platform.Source.Push(new EventKey { Window = window.NativeRid, Keycode = key.Code, Pressed = (byte)(key.Pressed ? 1 : 0), Repeat = (byte)(key.Repeat ? 1 : 0), Modifiers = key.Modifiers });
+        Platform.Source.Push(new EventKey { Window = window.NativeRid, Keycode = key.Code, Pressed = key.Pressed, Repeat = key.Repeat, Modifiers = key.Modifiers });
     }
 }
