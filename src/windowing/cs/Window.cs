@@ -1,4 +1,5 @@
 using System;
+using Buckminster.Windowing.Ffi;
 
 namespace Buckminster;
 
@@ -6,8 +7,7 @@ namespace Buckminster;
 public sealed class Window
 {
     private readonly ModuleWindow module;
-    // Untyped for the same reason as IPlatformWindowing's handles.
-    internal ulong NativeRid { get; }
+    internal RidWindow NativeRid { get; }
 
     public uint Id { get; }
     public string Title { get; private set; }
@@ -54,14 +54,14 @@ public sealed class Window
     }
 
     // The only way to make a Window, so none exists without its write side handed to its maker.
-    internal static Window Create(ModuleWindow module, uint id, ulong nativeRid, string title, uint width, uint height, out IWindowController controller)
+    internal static Window Create(ModuleWindow module, uint id, RidWindow nativeRid, string title, uint width, uint height, out IWindowController controller)
     {
         Window window = new Window(module, id, nativeRid, title, width, height);
         controller = new Controller(window);
         return window;
     }
 
-    private Window(ModuleWindow module, uint id, ulong nativeRid, string title, uint width, uint height)
+    private Window(ModuleWindow module, uint id, RidWindow nativeRid, string title, uint width, uint height)
     {
         this.module = module;
         Id = id;

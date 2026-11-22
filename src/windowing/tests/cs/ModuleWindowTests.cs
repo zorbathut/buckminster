@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Buckminster.Windowing.Ffi;
 using NUnit.Framework;
 
 namespace Buckminster.Tests;
@@ -77,7 +78,7 @@ public class ModuleWindowTests
         harness.PushFocusChanged(window, true);
         harness.PushCloseRequested(window);
         // An event for a window nobody knows: dropped with a debug line, never a throw.
-        harness.Platform.Source.Push(new Buckminster.Windowing.Ffi.EventWindowResized { Window = 0xDEAD, Width = 1, Height = 1 });
+        harness.Platform.Source.Push(new EventWindowResized { Window = new RidWindow(0xDEAD), Width = 1, Height = 1 });
         // Pushed is not delivered: like the real queue, records wait for the pump.
         Assert.That(journal, Is.Empty);
         harness.PumpEvents();
@@ -144,7 +145,7 @@ public class ModuleWindowTests
         // A raw record rather than the harness's typed push, so a width/height transposition there could not cancel one in the decoder.
         WindowingHarness harness = new WindowingHarness();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
-        harness.Platform.Source.Push(new Buckminster.Windowing.Ffi.EventWindowResized { Window = window.NativeRid, Width = 800, Height = 600 });
+        harness.Platform.Source.Push(new EventWindowResized { Window = window.NativeRid, Width = 800, Height = 600 });
         harness.PumpEvents();
         Assert.That(window.Width, Is.EqualTo(800u));
         Assert.That(window.Height, Is.EqualTo(600u));
@@ -159,8 +160,8 @@ public class ModuleWindowTests
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<string> journal = new List<string>();
         window.Key += (w, key) => journal.Add($"{(key.Pressed ? "down" : "up")}:{(key.Repeat ? "repeat" : "fresh")}");
-        source.Push(new Buckminster.Windowing.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = 0 });
-        source.Push(new Buckminster.Windowing.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = false, Repeat = true, Modifiers = 0 });
+        source.Push(new EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = 0 });
+        source.Push(new EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = false, Repeat = true, Modifiers = 0 });
         harness.PumpEvents();
         Assert.That(journal, Is.EqualTo(new[] { "down:fresh", "up:repeat" }));
     }
@@ -173,13 +174,13 @@ public class ModuleWindowTests
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<KeyModifiers> seen = new List<KeyModifiers>();
         window.Key += (w, key) => seen.Add(key.Modifiers);
-        source.Push(new Buckminster.Windowing.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = KeyModifiers.None });
-        source.Push(new Buckminster.Windowing.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = KeyModifiers.Shift | KeyModifiers.Meta });
+        source.Push(new EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = KeyModifiers.None });
+        source.Push(new EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = KeyModifiers.Shift | KeyModifiers.Meta });
         harness.PumpEvents();
         Assert.That(seen, Is.EqualTo(new[] { KeyModifiers.None, KeyModifiers.Shift | KeyModifiers.Meta }));
 
         // A bit the Rust vocabulary does not declare is an exception at the dispatcher, never a mystery modifier in a Key handler.
-        source.Push(new Buckminster.Windowing.Ffi.EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = KeyModifiers.Shift | (KeyModifiers)0x10 });
+        source.Push(new EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = KeyModifiers.Shift | (KeyModifiers)0x10 });
         Assert.That(() => harness.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("KeyModifiers"));
         Assert.That(seen.Count, Is.EqualTo(2));
     }
@@ -201,7 +202,7 @@ public class ModuleWindowTests
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         bool handled = false;
         window.Key += (w, key) => handled = true;
-        source.Push(new Buckminster.Windowing.Ffi.EventKey { Window = window.NativeRid, Keycode = (KeyCode)9999, Pressed = true, Repeat = false, Modifiers = 0 });
+        source.Push(new EventKey { Window = window.NativeRid, Keycode = (KeyCode)9999, Pressed = true, Repeat = false, Modifiers = 0 });
         Assert.That(() => harness.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("KeyCode"));
         Assert.That(handled, Is.False);
     }

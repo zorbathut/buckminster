@@ -1,4 +1,5 @@
 using System;
+using Buckminster.Windowing.Ffi;
 using NUnit.Framework;
 
 namespace Buckminster.Tests;
@@ -11,7 +12,7 @@ public class ModulePlatformFakeTests
     public void OpsOnALiveHandleSucceed()
     {
         IPlatformWindowing platform = new ModulePlatformFake();
-        ulong window = platform.CreateNativeWindow("w", 320, 240);
+        RidWindow window = platform.CreateNativeWindow("w", 320, 240);
         Assert.DoesNotThrow(() => platform.SetNativeWindowTitle(window, "renamed"));
         Assert.DoesNotThrow(() => platform.DestroyNativeWindow(window));
     }
@@ -20,7 +21,7 @@ public class ModulePlatformFakeTests
     public void OpsOnADestroyedHandleThrow()
     {
         IPlatformWindowing platform = new ModulePlatformFake();
-        ulong window = platform.CreateNativeWindow("w", 320, 240);
+        RidWindow window = platform.CreateNativeWindow("w", 320, 240);
         platform.DestroyNativeWindow(window);
         Assert.Throws<InvalidOperationException>(() => platform.DestroyNativeWindow(window));
         Assert.Throws<InvalidOperationException>(() => platform.SetNativeWindowTitle(window, "renamed"));
@@ -30,17 +31,17 @@ public class ModulePlatformFakeTests
     public void OpsOnANeverIssuedHandleThrow()
     {
         IPlatformWindowing platform = new ModulePlatformFake();
-        ulong window = platform.CreateNativeWindow("w", 320, 240);
-        Assert.Throws<InvalidOperationException>(() => platform.DestroyNativeWindow(window + 1));
-        Assert.Throws<InvalidOperationException>(() => platform.SetNativeWindowTitle(0, "renamed"));
+        RidWindow window = platform.CreateNativeWindow("w", 320, 240);
+        Assert.Throws<InvalidOperationException>(() => platform.DestroyNativeWindow(new RidWindow(window.Raw + 1)));
+        Assert.Throws<InvalidOperationException>(() => platform.SetNativeWindowTitle(default, "renamed"));
     }
 
     [Test]
     public void DestroyingOneHandleLeavesTheOthersLive()
     {
         IPlatformWindowing platform = new ModulePlatformFake();
-        ulong first = platform.CreateNativeWindow("first", 320, 240);
-        ulong second = platform.CreateNativeWindow("second", 320, 240);
+        RidWindow first = platform.CreateNativeWindow("first", 320, 240);
+        RidWindow second = platform.CreateNativeWindow("second", 320, 240);
         platform.DestroyNativeWindow(first);
         Assert.DoesNotThrow(() => platform.SetNativeWindowTitle(second, "renamed"));
     }

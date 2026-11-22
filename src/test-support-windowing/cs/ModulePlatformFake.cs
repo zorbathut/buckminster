@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Buckminster.Windowing.Ffi;
 
 namespace Buckminster.Tests;
 
@@ -7,7 +8,7 @@ namespace Buckminster.Tests;
 public sealed class ModulePlatformFake : IModule, IPlatformEventSource, IPlatformWindowing
 {
     private ulong nextRid = 1;
-    private readonly HashSet<ulong> live = new HashSet<ulong>();
+    private readonly HashSet<RidWindow> live = new HashSet<RidWindow>();
 
     // The scripted records this platform's event seam serves. Not boot-listed itself: the platform is the provider ModuleEvents depends on.
     public ModuleEventSourceFake Source { get; } = new ModuleEventSourceFake();
@@ -49,30 +50,30 @@ public sealed class ModulePlatformFake : IModule, IPlatformEventSource, IPlatfor
         return ((IPlatformEventSource)Source).Poll(buffer);
     }
 
-    ulong IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
+    RidWindow IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
     {
         // Distinct, so windows stay separately addressable.
-        ulong window = nextRid++;
+        RidWindow window = new RidWindow(nextRid++);
         live.Add(window);
         return window;
     }
 
-    void IPlatformWindowing.DestroyNativeWindow(ulong window)
+    void IPlatformWindowing.DestroyNativeWindow(RidWindow window)
     {
         ThrowIfNotLive(window, "destroy");
         live.Remove(window);
     }
 
-    void IPlatformWindowing.SetNativeWindowTitle(ulong window, string title)
+    void IPlatformWindowing.SetNativeWindowTitle(RidWindow window, string title)
     {
         ThrowIfNotLive(window, "set the title of");
     }
 
-    private void ThrowIfNotLive(ulong window, string operation)
+    private void ThrowIfNotLive(RidWindow window, string operation)
     {
         if (!live.Contains(window))
         {
-            throw new InvalidOperationException($"fake platform: cannot {operation} window handle {window:x}, which is not live");
+            throw new InvalidOperationException($"fake platform: cannot {operation} window handle {window.Raw:x}, which is not live");
         }
     }
 }

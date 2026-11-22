@@ -100,6 +100,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- The `window` field of `EventWindowResized`, `EventWindowCloseRequested`, `EventWindowFocusChanged` and `EventKey` is `Rid<buckminster_windowing::handle::Window>` instead of `u64`; the wire bytes do not change. In the Rust tier a host pushes the RID its allocator minted. In C# the internal mirrors' field, `IPlatformWindowing`'s handles, `Window`'s native handle and `ModuleWindow`'s lookup are all `RidWindow`, so a platform module (the desktop host's, the test fake) passes the typed handle straight through instead of re-wrapping a `ulong`.
+
 - `EventKey` moves from the input module to windowing: window-addressed payloads live in windowing, which resolves their target window, while input keeps the vocabulary (`KeyCode`, `KeyModifiers`). Its event type id changes with its owning crate, from `buckminster-input::EventKey` to `buckminster-windowing::EventKey`. In the Rust tier it is `buckminster_windowing::EventKey`, and the crate `buckminster-windowing` now depends on `buckminster-input`. The C# mirror is internal and moves from `Buckminster.Input.Ffi` to `Buckminster.Windowing.Ffi`. Input no longer grants InternalsVisibleTo to `Buckminster.Tests.Windowing` or `Buckminster.Tests.Support.Windowing`.
 
 - Rust API: the `Window` handle marker moves from `buckminster_host_desktop::handle` to `buckminster_windowing::handle`; host-desktop's `handle` module is gone. The generated C# `RidWindow` moves with it, from `Buckminster.Host.Desktop.Ffi` to `Buckminster.Windowing.Ffi`.

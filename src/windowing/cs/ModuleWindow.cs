@@ -10,7 +10,7 @@ public sealed class ModuleWindow : IModule
     private readonly IPlatformWindowing platform;
     private readonly List<Window> windows = new List<Window>();
     // The write side of every window, keyed by the handle wire records use. This module is the only holder.
-    private readonly Dictionary<ulong, IWindowController> byNativeRid = new Dictionary<ulong, IWindowController>();
+    private readonly Dictionary<RidWindow, IWindowController> byNativeRid = new Dictionary<RidWindow, IWindowController>();
     private uint nextWindowId = 1;
 
     // Known edge: dependencies are validated by type, so a wired platform instance that isn't the one in the boot list passes validation (an unlisted type still fails loudly). The wrong-instance case waits for a registry lookup API.
@@ -52,7 +52,7 @@ public sealed class ModuleWindow : IModule
 
     public Window CreateWindow(string title, uint width, uint height)
     {
-        ulong nativeRid = platform.CreateNativeWindow(title, width, height);
+        RidWindow nativeRid = platform.CreateNativeWindow(title, width, height);
         Window window = Window.Create(this, nextWindowId, nativeRid, title, width, height, out IWindowController controller);
         nextWindowId += 1;
         windows.Add(window);
@@ -110,7 +110,7 @@ public sealed class ModuleWindow : IModule
     }
 
     // The one place an event for a dead window is dropped: Destroy untracks the window before any handler runs, so a still-queued record misses here.
-    private bool Resolve(ulong nativeRid, out IWindowController controller)
+    private bool Resolve(RidWindow nativeRid, out IWindowController controller)
     {
         if (byNativeRid.TryGetValue(nativeRid, out IWindowController? found))
         {
@@ -118,7 +118,7 @@ public sealed class ModuleWindow : IModule
             return true;
         }
         // Queued native events can outlive a destroy by a pump; logged, never silent.
-        Log.Debug($"platform event for unknown native window {nativeRid:x} dropped (destroyed last frame?)");
+        Log.Debug($"platform event for unknown native window {nativeRid.Raw:x} dropped (destroyed last frame?)");
         controller = null!;
         return false;
     }

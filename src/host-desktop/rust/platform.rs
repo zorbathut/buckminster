@@ -221,19 +221,18 @@ impl ApplicationHandler for App {
                     entry.window.request_redraw();
                 }
                 self.events.push(&EventWindowResized {
-                    window: rid.raw(),
+                    window: rid,
                     width: size.width,
                     height: size.height,
                 });
             }
             WindowEvent::CloseRequested => {
                 // Advisory: the platform layer never tears down a window on its own.
-                self.events
-                    .push(&EventWindowCloseRequested { window: rid.raw() });
+                self.events.push(&EventWindowCloseRequested { window: rid });
             }
             WindowEvent::Focused(focused) => {
                 self.events.push(&EventWindowFocusChanged {
-                    window: rid.raw(),
+                    window: rid,
                     focused,
                 });
             }
@@ -247,7 +246,7 @@ impl ApplicationHandler for App {
                     PhysicalKey::Unidentified(_) => KeyCode::Unidentified,
                 };
                 self.events.push(&EventKey {
-                    window: rid.raw(),
+                    window: rid,
                     keycode,
                     pressed: event.state == ElementState::Pressed,
                     repeat: event.repeat,

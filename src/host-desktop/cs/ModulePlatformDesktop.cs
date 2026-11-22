@@ -43,19 +43,18 @@ internal sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPl
         return Native.PlatformEventsPoll(buffer);
     }
 
-    // Raw ulong handles regain their type here; see IPlatformWindowing.
-    ulong IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
+    RidWindow IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
     {
-        return Native.WindowCreate(title, width, height).Raw;
+        return Native.WindowCreate(title, width, height);
     }
 
-    void IPlatformWindowing.DestroyNativeWindow(ulong window)
+    void IPlatformWindowing.DestroyNativeWindow(RidWindow window)
     {
-        Native.WindowDestroy(new RidWindow(window));
+        Native.WindowDestroy(window);
     }
 
-    void IPlatformWindowing.SetNativeWindowTitle(ulong window, string title)
+    void IPlatformWindowing.SetNativeWindowTitle(RidWindow window, string title)
     {
-        Native.WindowSetTitle(new RidWindow(window), title);
+        Native.WindowSetTitle(window, title);
     }
 }

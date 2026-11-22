@@ -18,7 +18,7 @@ pub mod handle;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EventWindowResized {
-    pub window: u64,
+    pub window: Rid<handle::Window>,
     pub width: u32,
     pub height: u32,
 }
@@ -28,7 +28,7 @@ pub struct EventWindowResized {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EventWindowCloseRequested {
-    pub window: u64,
+    pub window: Rid<handle::Window>,
 }
 
 /// Keyboard focus entered or left a window.
@@ -36,7 +36,7 @@ pub struct EventWindowCloseRequested {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EventWindowFocusChanged {
-    pub window: u64,
+    pub window: Rid<handle::Window>,
     /// True when the window gained focus, false when it lost it.
     pub focused: bool,
 }
@@ -46,7 +46,7 @@ pub struct EventWindowFocusChanged {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EventKey {
-    pub window: u64,
+    pub window: Rid<handle::Window>,
     /// The physical key. Validated on decode: a discriminant the Rust `KeyCode` list does not declare is rejected by the generated C# validator, loudly at the dispatcher, never a garbage enum in a handler.
     pub keycode: KeyCode,
     /// True when the key went down, false when it came up.
