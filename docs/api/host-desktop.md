@@ -11,17 +11,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 > buckminster-host-desktop: the desktop executor's Rust half, the native link root C# loads on desktop (core is a library linked into this cdylib), and the home of the winit platform layer (platform.rs).
 
 ```rust
-pub mod handle;
-
 pub mod platform;
-```
-
-### `crate::handle`
-
-> RID handle markers for this crate. See buckminster_core::handle for why markers are distinct from allocator payloads.
-
-```rust
-buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
 ```
 
 ### `crate::platform`

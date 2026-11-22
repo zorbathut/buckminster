@@ -100,6 +100,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- Rust API: the `Window` handle marker moves from `buckminster_host_desktop::handle` to `buckminster_windowing::handle`; host-desktop's `handle` module is gone. The generated C# `RidWindow` moves with it, from `Buckminster.Host.Desktop.Ffi` to `Buckminster.Windowing.Ffi`.
+
 - `EventWindowFocusChanged.focused`, `EventKey.pressed` and `EventKey.repeat` are `bool` instead of `u8`. The break is in the Rust tier and in the wire semantics; both C# mirrors are internal, so no public C# surface changes. The wire layout is unchanged: one byte, 0 or 1. A byte other than 0 or 1 is now rejected on decode with an `InvalidOperationException` at the dispatcher; any nonzero byte used to read as true.
 
 - `ModuleWindow` requires a platform: its public parameterless constructor, and with it virtual windows (windows with no native backing, whose events never fired), are gone. Every window is native-backed. A `ModuleWindow` comes from the host that wires its platform; tests compose one with `WindowingHarness`.

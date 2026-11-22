@@ -1,5 +1,7 @@
 //! The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce (the desktop host's winit layer today). Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, DPI/scale, monitors) lands here too.
 
+pub mod handle;
+
 use buckminster_core::ffi::buckminster_struct;
 
 /// A window's client area was resized.

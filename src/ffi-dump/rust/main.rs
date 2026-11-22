@@ -201,11 +201,11 @@ mod tests {
         assert_eq!(window["params"][0]["ty"]["kind"], "rid");
         assert_eq!(
             window["params"][0]["ty"]["crate_name"],
-            "buckminster-host-desktop"
+            "buckminster-windowing"
         );
         assert_eq!(window["params"][0]["ty"]["name"], "Window");
 
-        // The load-bearing case: a host-desktop export taking a core-owned handle. Only this one fails if identity follows the exporting crate instead of the marker, which decides the C# handle's assembly.
+        // The permanent canary: a host-desktop export taking a core-owned handle. Like the window handle above, it fails if identity follows the exporting crate instead of the marker, which decides the C# handle's assembly; unlike it, the probe exists for this check alone, so it survives any platform-layer move.
         let cross = exports
             .iter()
             .find(|entry| entry["symbol"] == "buckminster_test_host_handle_probe")

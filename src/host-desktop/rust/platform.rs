@@ -28,7 +28,7 @@ use buckminster_windowing::{
     EventWindowCloseRequested, EventWindowFocusChanged, EventWindowResized,
 };
 
-use crate::handle;
+use buckminster_windowing::handle;
 
 // Built from the same keycode list as KeyCode, so the two can't fork. winit's KeyCode is #[non_exhaustive], so variants winit adds later degrade to Unidentified rather than failing the build: accepted, since Unidentified is loud in name and the exhaustive C#<->Rust check still holds.
 macro_rules! winit_mapping {

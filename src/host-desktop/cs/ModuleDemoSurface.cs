@@ -3,6 +3,7 @@ using Buckminster;
 using Buckminster.Host.Desktop.Ffi;
 using Buckminster.Rll.Ffi;
 using Buckminster.Usergame.Demo;
+using Buckminster.Windowing.Ffi;
 // Aliased because both this assembly's and the RLL's generated plumbing name a Native class.
 using HostNative = Buckminster.Host.Desktop.Ffi.Native;
 

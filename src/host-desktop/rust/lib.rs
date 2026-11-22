@@ -6,7 +6,6 @@ use buckminster_input as _;
 use buckminster_rll as _;
 use buckminster_windowing as _;
 
-pub mod handle;
 pub mod platform;
 
 use buckminster_core::ffi::buckminster_export;

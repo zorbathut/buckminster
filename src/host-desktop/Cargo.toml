@@ -12,8 +12,8 @@ name = "buckminster"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# The #[cfg(feature = "ffi-dump")] the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch, forwarded to core's, and to rll's because the render-surface export's dump metadata names rll's Surface handle.
-ffi-dump = ["buckminster-core/ffi-dump", "buckminster-rll/ffi-dump"]
+# The #[cfg(feature = "ffi-dump")] the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch, forwarded to core's, and to rll's and windowing's because its exports' dump metadata names their handles (Surface, Window).
+ffi-dump = ["buckminster-core/ffi-dump", "buckminster-rll/ffi-dump", "buckminster-windowing/ffi-dump"]
 
 [dependencies]
 buckminster-core = { path = "../core" }

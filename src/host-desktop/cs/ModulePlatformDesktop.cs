@@ -1,5 +1,8 @@
 using System;
 using Buckminster.Host.Desktop.Ffi;
+using Buckminster.Windowing.Ffi;
+// Aliased because both this assembly's and windowing's generated plumbing name a Native class.
+using Native = Buckminster.Host.Desktop.Ffi.Native;
 
 namespace Buckminster.Host.Desktop;
 
@@ -40,7 +43,7 @@ internal sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPl
         return Native.PlatformEventsPoll(buffer);
     }
 
-    // Raw ulong handles regain their type here. The interface can't be typed: it lives in windowing, RidWindow is generated into this assembly, and core cannot reference a host.
+    // Raw ulong handles regain their type here; see IPlatformWindowing.
     ulong IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
     {
         return Native.WindowCreate(title, width, height).Raw;

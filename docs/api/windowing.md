@@ -11,6 +11,8 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 > The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce (the desktop host's winit layer today). Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, DPI/scale, monitors) lands here too.
 
 ```rust
+pub mod handle;
+
 /// A window's client area was resized.
 #[buckminster_struct(event)]
 #[repr(C)]
@@ -38,6 +40,14 @@ pub struct EventWindowFocusChanged {
     /// True when the window gained focus, false when it lost it.
     pub focused: bool,
 }
+```
+
+### `crate::handle`
+
+> RID handle markers for this crate. See buckminster_core::handle for why markers are distinct from allocator payloads.
+
+```rust
+buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
 ```
 
 ## C# -- assembly `Buckminster.Windowing`
