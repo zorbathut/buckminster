@@ -13,8 +13,7 @@ public class LogPipelineTests
 {
     private static EngineScope CreateEngine(Action<LogRecord> logSink, LogLevelFilter levelMax = LogLevelFilter.Trace, uint capacity = 1024, LogLevelFilter stacktraceMax = LogLevelFilter.Error)
     {
-        // Stderr echo off: the echo channel is verified by eye via the desktop host.
-        return new EngineScope(logSink, config: new EngineConfig { LogLevelMax = levelMax, LogBufferCapacity = capacity, LogStderrLevelMax = LogLevelFilter.Off, LogStacktraceLevelMax = stacktraceMax });
+        return new EngineScope(logSink, config: EngineScope.ConfigTest with { LogLevelMax = levelMax, LogBufferCapacity = capacity, LogStacktraceLevelMax = stacktraceMax });
     }
 
     [Test]
@@ -252,9 +251,9 @@ public class LogPipelineTests
         }
         Assert.Throws<InvalidOperationException>(first.Dispose);
         // Residue is in the buffer, no sink registered. An Initialize whose sink rejects the residue must fail cleanly...
-        Assert.Throws<InvalidOperationException>(() => new EngineScope(record => throw new InvalidOperationException("rejects residue"), config: new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 16, LogStderrLevelMax = LogLevelFilter.Off }));
+        Assert.Throws<InvalidOperationException>(() => new EngineScope(record => throw new InvalidOperationException("rejects residue"), config: EngineScope.ConfigTest with { LogBufferCapacity = 16 }));
         // ...and the process must remain fully usable: a healthy Initialize succeeds and receives the residue at registration.
-        using EngineScope second = new EngineScope(record => received.Add(record.Message), config: new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 16, LogStderrLevelMax = LogLevelFilter.Off });
+        using EngineScope second = new EngineScope(record => received.Add(record.Message), config: EngineScope.ConfigTest with { LogBufferCapacity = 16 });
         Assert.That(received, Does.Contain("second record before the panic"));
         foreach (ulong rawDemesne in rawDemesnes)
         {
@@ -584,7 +583,7 @@ public class LogPipelineTests
         // The generated raw-bytes walk over EngineConfig names the offending field, so the five cases are distinguishable.
         Assert.That(() => CreateEngine(record => { }, levelMax: (LogLevelFilter)6), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_level_max"));
         Assert.That(() => CreateEngine(record => { }, levelMax: (LogLevelFilter)(-1)), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_level_max"));
-        Assert.That(() => new EngineScope(record => { }, config: new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 16, LogStderrLevelMax = (LogLevelFilter)9 }), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_stderr_level_max"));
+        Assert.That(() => new EngineScope(record => { }, config: EngineScope.ConfigTest with { LogBufferCapacity = 16, LogStderrLevelMax = (LogLevelFilter)9 }), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_stderr_level_max"));
         Assert.That(() => CreateEngine(record => { }, stacktraceMax: (LogLevelFilter)6), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_stacktrace_level_max"));
         Assert.That(() => CreateEngine(record => { }, stacktraceMax: (LogLevelFilter)(-1)), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_stacktrace_level_max"));
     }

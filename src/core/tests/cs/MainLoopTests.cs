@@ -8,8 +8,6 @@ namespace Buckminster.Tests;
 [TestFixture]
 public class MainLoopTests
 {
-    private static readonly EngineConfig Config = new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 1024, LogStderrLevelMax = LogLevelFilter.Off };
-
     [TearDown]
     public void TearDown()
     {
@@ -80,7 +78,7 @@ public class MainLoopTests
     public void PreReadyElapsedIsDiscardedAndAccumulationIsFixedStep()
     {
         ModuleCounter module = new ModuleCounter();
-        Engine.Initialize(Config, record => { }, new IModule[] { module });
+        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
         double step = MainLoop.FixedStep;
         // The first iterate latches Ready; its elapsed is init time, so a huge value must produce zero ticks.
         MainLoop.IterateWithElapsed(step * 1000.0);
@@ -104,7 +102,7 @@ public class MainLoopTests
     [Test]
     public void FixedStepRejectsNonpositiveValues()
     {
-        Engine.Initialize(Config, record => { }, Array.Empty<IModule>());
+        Engine.Initialize(EngineScope.ConfigTest, record => { }, Array.Empty<IModule>());
         Assert.Throws<ArgumentOutOfRangeException>(() => MainLoop.FixedStep = 0.0);
         Assert.Throws<ArgumentOutOfRangeException>(() => MainLoop.FixedStep = -1.0);
         Engine.Shutdown();
@@ -114,7 +112,7 @@ public class MainLoopTests
     public void StepClampBoundsASingleIterateAndDropsTheExcess()
     {
         ModuleCounter module = new ModuleCounter();
-        Engine.Initialize(Config, record => { }, new IModule[] { module });
+        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
         MainLoop.IterateWithElapsed(0.0);
         // A giant stall runs at most MaxStepsPerIterate ticks, and the excess is dropped, not carried.
         MainLoop.IterateWithElapsed(MainLoop.FixedStep * 100.0);
@@ -129,7 +127,7 @@ public class MainLoopTests
     {
         // Queuing exit during a tick ends the burst there, so a stall around the exit tick can't add ticks past it.
         ModuleQueuesExitOnFirstTick module = new ModuleQueuesExitOnFirstTick();
-        Engine.Initialize(Config, record => { }, new IModule[] { module });
+        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
         MainLoop.IterateWithElapsed(0.0);
         MainLoop.IterateWithElapsed(MainLoop.FixedStep * 3.0);
         Assert.That(module.Ticks, Is.EqualTo(1));
@@ -141,7 +139,7 @@ public class MainLoopTests
     public void PreReadyIterateRunsTheInitPumpOnly()
     {
         ModuleCounter module = new ModuleCounter();
-        Engine.Initialize(Config, record => { }, new IModule[] { module });
+        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
         // The init pump runs no module pumps; post-Ready iterates run one each.
         MainLoop.IterateWithElapsed(0.0);
         Assert.That(module.Pumps, Is.Zero);

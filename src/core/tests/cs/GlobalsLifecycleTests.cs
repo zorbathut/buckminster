@@ -8,21 +8,16 @@ namespace Buckminster.Tests;
 [TestFixture]
 public class GlobalsLifecycleTests
 {
-    private static EngineConfig DefaultConfig()
-    {
-        return new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 1024, LogStderrLevelMax = LogLevelFilter.Off };
-    }
-
     [Test]
     public void InitTickShutdownCycleAndReinitResets()
     {
-        Assert.That(NativeMethods.buckminster_globals_init(DefaultConfig()), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_globals_init(EngineScope.ConfigTest), Is.EqualTo(FfiCode.Ok));
         Assert.That(NativeMethods.buckminster_globals_tick(0.016, out ulong first), Is.EqualTo(FfiCode.Ok));
         Assert.That(NativeMethods.buckminster_globals_tick(0.016, out ulong second), Is.EqualTo(FfiCode.Ok));
         Assert.That(first, Is.EqualTo(1));
         Assert.That(second, Is.EqualTo(2));
         // Re-init without shutdown is a reset at this layer.
-        Assert.That(NativeMethods.buckminster_globals_init(DefaultConfig()), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_globals_init(EngineScope.ConfigTest), Is.EqualTo(FfiCode.Ok));
         Assert.That(NativeMethods.buckminster_globals_tick(0.016, out ulong reset), Is.EqualTo(FfiCode.Ok));
         Assert.That(reset, Is.EqualTo(1));
         Assert.That(NativeMethods.buckminster_globals_shutdown(), Is.EqualTo(FfiCode.Ok));
@@ -35,18 +30,18 @@ public class GlobalsLifecycleTests
     [Test]
     public void PanicPoisonsTheGlobalsAndReinitRecovers()
     {
-        Assert.That(NativeMethods.buckminster_globals_init(DefaultConfig()), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_globals_init(EngineScope.ConfigTest), Is.EqualTo(FfiCode.Ok));
         Assert.That(NativeMethods.buckminster_globals_test_panic(), Is.EqualTo(FfiCode.Panic));
         // The globals-scoped catch differs from guard's outer one; the panic text must survive it.
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("deliberate panic"));
         Assert.That(NativeMethods.buckminster_globals_tick(0.016, out _), Is.EqualTo(FfiCode.Poisoned));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("poisoned"));
         // Re-init without shutdown clears the latch...
-        Assert.That(NativeMethods.buckminster_globals_init(DefaultConfig()), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_globals_init(EngineScope.ConfigTest), Is.EqualTo(FfiCode.Ok));
         Assert.That(NativeMethods.buckminster_globals_test_panic(), Is.EqualTo(FfiCode.Panic));
         // ...and shutdown works on poisoned globals.
         Assert.That(NativeMethods.buckminster_globals_shutdown(), Is.EqualTo(FfiCode.Ok));
-        Assert.That(NativeMethods.buckminster_globals_init(DefaultConfig()), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_globals_init(EngineScope.ConfigTest), Is.EqualTo(FfiCode.Ok));
         Assert.That(NativeMethods.buckminster_globals_tick(0.016, out ulong count), Is.EqualTo(FfiCode.Ok));
         Assert.That(count, Is.EqualTo(1));
         Assert.That(NativeMethods.buckminster_globals_shutdown(), Is.EqualTo(FfiCode.Ok));
