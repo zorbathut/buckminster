@@ -7,6 +7,8 @@
 use std::marker::PhantomData;
 use std::sync::Mutex;
 
+use crate::ffi::{BuckminsterValidate, BuckminsterWire};
+
 /// Bit layout of a RID: low 20 bits slot index, next 20 bits generation, top 24 bits allocator id (high so a small garbage integer decodes to allocator 0, which belongs to nobody). Generation starts at 1 and the raw value 0 is reserved as null, so a live RID is never 0.
 ///
 /// `M` is a marker naming what the handle refers to, never the allocator's stored payload (see buckminster_core::handle). Markers live in each crate's `handle` module.
@@ -19,7 +21,11 @@ use std::sync::Mutex;
 /// // A handle from one allocator does not typecheck against another.
 /// others.get(rid);
 /// ```
+///
+/// `#[repr(transparent)]` over the raw u64, so a `Rid<M>` field in a `#[buckminster_struct]` has a u64's layout on the wire and in the C# mirror.
+#[repr(transparent)]
 pub struct Rid<M> {
+    // Every u64 bit pattern must stay a valid Rid: the no-op BuckminsterValidate below relies on it.
     raw: u64,
     // fn(M) -> M rather than M: a function pointer carries the auto-traits unconditionally, so Rid stays Send/Sync/Copy whatever M is, and the form is invariant, the defensive default for an identity marker.
     marker: PhantomData<fn(M) -> M>,
@@ -114,6 +120,21 @@ impl<M> Rid<M> {
 
     fn generation(self) -> u32 {
         (self.raw >> GENERATION_SHIFT) as u32 & GENERATION_MAX
+    }
+}
+
+unsafe impl<M> BuckminsterWire for Rid<M> {
+    #[inline]
+    fn buckminster_write_wire(&self, out: &mut [u8]) {
+        self.raw.buckminster_write_wire(out)
+    }
+}
+
+// Any u64 is a representable handle: staleness and allocator mismatch are checked where the handle is used, against the allocator that owns it.
+unsafe impl<M> BuckminsterValidate for Rid<M> {
+    #[inline]
+    unsafe fn buckminster_validate_raw(_ptr: *const Self) -> Result<(), String> {
+        Ok(())
     }
 }
 
@@ -673,5 +694,37 @@ mod tests {
         assert_eq!(Rid::from_raw(rid.raw()), rid);
         assert_eq!(allocator.get(Rid::from_raw(rid.raw())), Some(&"crossing"));
         assert_eq!(Rid::<MarkerA>::NULL.raw(), 0);
+    }
+
+    #[test]
+    fn rid_is_layout_identical_to_u64() {
+        assert_eq!(
+            std::mem::size_of::<Rid<MarkerA>>(),
+            std::mem::size_of::<u64>()
+        );
+        assert_eq!(
+            std::mem::align_of::<Rid<MarkerA>>(),
+            std::mem::align_of::<u64>()
+        );
+    }
+
+    #[test]
+    fn rid_writes_its_raw_value_to_the_wire() {
+        let rid = Rid::<MarkerA>::from_raw(0x0123_4567_89ab_cdef);
+        let mut out = [0u8; 8];
+        rid.buckminster_write_wire(&mut out);
+        assert_eq!(out, 0x0123_4567_89ab_cdef_u64.to_ne_bytes());
+    }
+
+    #[test]
+    fn every_raw_value_validates() {
+        for raw in [0u64, 1, 0x0123_4567_89ab_cdef, u64::MAX] {
+            let ptr = std::ptr::from_ref(&raw).cast::<Rid<MarkerA>>();
+            assert_eq!(
+                unsafe { Rid::buckminster_validate_raw(ptr) },
+                Ok(()),
+                "{raw:#x}"
+            );
+        }
     }
 }

@@ -556,6 +556,7 @@ pub fn drain_at_exit() -> Result<(), FfiError>;
 
 ```rust
 /// Bit layout of a RID: low 20 bits slot index, next 20 bits generation, top 24 bits allocator id (high so a small garbage integer decodes to allocator 0, which belongs to nobody). Generation starts at 1 and the raw value 0 is reserved as null, so a live RID is never 0.
+#[repr(transparent)]
 pub struct Rid<M> {
     /* private fields */
 }
@@ -578,6 +579,10 @@ impl<M> Rid<M> {
     pub fn raw(self) -> u64;
     pub fn is_null(self) -> bool;
 }
+
+unsafe impl<M> BuckminsterWire for Rid<M>;
+
+unsafe impl<M> BuckminsterValidate for Rid<M>;
 
 /// Why a RID operation failed. `remove` failures are errors while `get` failures are `None`: a stale lookup is a normal query the caller decides about, but a stale free is always a caller bug (double-free or cross-subsystem confusion), as in Godot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
