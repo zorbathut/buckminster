@@ -89,7 +89,7 @@ public sealed class Window
     public event Action<Window>? Destroyed;
     public event Action<Window, bool>? FocusChanged;
     public event Action<Window, KeyEventData>? Key;
-    public event Action<Window, uint, uint>? Resized;
+    public event Action<Window>? Resized;
     public void Destroy();
     public void SetTitle(string title);
 }

@@ -25,7 +25,7 @@ public sealed class ModuleDemoWindowed : IModule
         Window window = moduleWindow.CreateWindow("Buckminster demo -- Escape or close button quits", 640, 360);
         Window = window;
         Log.Info($"ModuleDemoWindowed: window {window.Id} created at {window.Width}x{window.Height}");
-        window.Resized += (w, width, height) => Log.Info($"ModuleDemoWindowed: resized to {width}x{height}");
+        window.Resized += w => Log.Info($"ModuleDemoWindowed: resized to {w.Width}x{w.Height}");
         window.FocusChanged += (w, focused) => Log.Info($"ModuleDemoWindowed: focus {(focused ? "gained" : "lost")}");
         window.CloseRequested += w =>
         {

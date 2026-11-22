@@ -34,7 +34,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         Demesne.Current = demesne;
         context = new RenderContext(demesne);
         Window window = windowed.Window ?? throw new InvalidOperationException("ModuleDemoWindowed initialized without a window");
-        window.Resized += (w, width, height) => surface?.Configure(width, height);
+        window.Resized += w => surface?.Configure(w.Width, w.Height);
         // Cooperative close destroys the window from inside its own handlers; releasing the surface here keeps teardown surface-then-window.
         window.Destroyed += w =>
         {

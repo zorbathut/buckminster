@@ -4,6 +4,8 @@ using Buckminster.Windowing.Ffi;
 namespace Buckminster;
 
 // A window as ModuleWindow manages it, backed by a native window from the platform. Id is the per-module creation-order index, stable across runs where native RIDs are not, so a future recorded trace would key on it. Close is cooperative: CloseRequested is advisory, Destroy is the teardown, and calling Destroy from a CloseRequested handler is the expected idiom.
+//
+// An event whose state the window stores passes only the window, and handlers read the new state from it (Resized: Width and Height, updated before the event fires); an event carrying state the window does not store passes it as an argument (FocusChanged's bool, Key's KeyEventData).
 public sealed class Window
 {
     private readonly ModuleWindow module;
@@ -15,7 +17,7 @@ public sealed class Window
     public uint Height { get; private set; }
     public bool IsDestroyed { get; private set; }
 
-    public event Action<Window, uint, uint>? Resized;
+    public event Action<Window>? Resized;
     public event Action<Window>? CloseRequested;
     public event Action<Window, KeyEventData>? Key;
     public event Action<Window, bool>? FocusChanged;
@@ -104,7 +106,7 @@ public sealed class Window
         // Size updates before the event fires, so handlers see the new value.
         Width = width;
         Height = height;
-        Resized?.Invoke(this, width, height);
+        Resized?.Invoke(this);
     }
 
     private void RaiseCloseRequested()

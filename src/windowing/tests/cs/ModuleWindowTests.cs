@@ -62,13 +62,8 @@ public class ModuleWindowTests
         WindowingHarness harness = new WindowingHarness();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<string> journal = new List<string>();
-        window.Resized += (w, width, height) =>
-        {
-            // The window's own size has already updated when the event fires.
-            Assert.That(w.Width, Is.EqualTo(width));
-            Assert.That(w.Height, Is.EqualTo(height));
-            journal.Add($"resized:{width}x{height}");
-        };
+        // The window's own size has already updated when the event fires.
+        window.Resized += w => journal.Add($"resized:{w.Width}x{w.Height}");
         window.Key += (w, key) => journal.Add($"key:{key.Code}:{(key.Pressed ? "down" : "up")}:{(key.Repeat ? "repeat" : "fresh")}:{(int)key.Modifiers}");
         window.FocusChanged += (w, focused) => journal.Add($"focus:{focused}");
         window.CloseRequested += w => journal.Add("close-requested");
@@ -96,7 +91,7 @@ public class ModuleWindowTests
         WindowingHarness harness = new WindowingHarness();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<string> journal = new List<string>();
-        window.Resized += (w, width, height) => journal.Add("resized");
+        window.Resized += w => journal.Add("resized");
         window.Key += (w, key) => journal.Add("key");
         window.FocusChanged += (w, focused) => journal.Add("focus");
         window.CloseRequested += w => journal.Add("close-requested");
@@ -131,7 +126,7 @@ public class ModuleWindowTests
         WindowingHarness harness = new WindowingHarness();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         bool resized = false;
-        window.Resized += (w, width, height) => resized = true;
+        window.Resized += w => resized = true;
         window.Destroyed += w => harness.PumpEvents();
         harness.PushResized(window, 800, 600);
         window.Destroy();

@@ -100,6 +100,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- `Window.Resized` is `Action<Window>` instead of `Action<Window, uint, uint>`. A handler reads the new size from the window's `Width` and `Height`, which update before the event fires. The rule, stated on `Window`: an event whose state the window stores passes only the window, and an event carrying state the window does not store passes it as an argument, so `FocusChanged` keeps its `bool` and `Key` its `KeyEventData`.
+
 - `ModuleWindow` implements `IModule` explicitly: `Dependencies`, `Initialize`, `Shutdown`, `PumpEvents` and `Tick` are no longer public members of the class, so its public surface is `CreateWindow`. The engine drives a module's lifecycle, so game code has no supported reason to call these; test or host code that must can reach them through the `IModule` interface.
 
 - The `window` field of `EventWindowResized`, `EventWindowCloseRequested`, `EventWindowFocusChanged` and `EventKey` is `Rid<buckminster_windowing::handle::Window>` instead of `u64`; the wire bytes do not change. In the Rust tier a host pushes the RID its allocator minted. In C# the internal mirrors' field, `IPlatformWindowing`'s handles, `Window`'s native handle and `ModuleWindow`'s lookup are all `RidWindow`, so a platform module (the desktop host's, the test fake) passes the typed handle straight through instead of re-wrapping a `ulong`.
