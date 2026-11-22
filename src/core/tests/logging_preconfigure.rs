@@ -1,4 +1,4 @@
-//! Deliberately an integration test, so it runs in its own process: the logging CONFIGURED flag is process-sticky, so "not configured yet" is assertable only where no engine was ever created.
+//! Deliberately an integration test, so it runs in its own process where no engine was ever created: the before-the-first-init case of the liveness gate. The between-cycles case is covered by the C# log pipeline tests.
 
 #[test]
 fn log_before_configure_is_a_loud_error() {

@@ -83,13 +83,14 @@ fn globals_init(config: &EngineConfig) -> Result<(), FfiError> {
     Ok(())
 }
 
-/// Shuts the engine globals down. Idempotent, and works on poisoned or never-initialized globals; its exit-drain delivers the final buffered log tail through the still-registered sink.
+/// Shuts the engine globals down and closes the C#-facing logging exports until the next init. Idempotent, and works on poisoned or never-initialized globals; its exit-drain delivers the final buffered log tail through the still-registered sink.
 #[buckminster_export]
 fn globals_shutdown() {
     let mut globals = GLOBALS
         .lock()
         .expect("GLOBALS mutex poisoned: a panic escaped the globals-scoped containment");
     globals.initialized = false;
+    crate::logging::shutdown();
 }
 
 /// Advances the global tick and returns the new tick count.

@@ -147,8 +147,8 @@ static LEVEL_STDERR: AtomicI32 = AtomicI32::new(0);
 // Native stacktrace capture threshold for buffered Rust-side records (0 = never).
 static LEVEL_STACKTRACE: AtomicI32 = AtomicI32::new(0);
 static CAPACITY: AtomicU32 = AtomicU32::new(0);
-// Distinguishes never-configured (buckminster_log fails loudly) from configured-Off (deliberate silence).
-static CONFIGURED: AtomicBool = AtomicBool::new(false);
+// Whether an engine is alive, from globals_init to globals_shutdown: the C#-facing exports fail loudly outside that window, so a record or override can't land in a later cycle. Distinct from configured-Off (deliberate silence). An atomic mirror, like TICK, so these exports never take the GLOBALS lock. Rust-originated records ignore it: between cycles, buffering is their only report path.
+static LIVE: AtomicBool = AtomicBool::new(false);
 static INSTALL: Once = Once::new();
 static LOGGER: LoggerBuckminster = LoggerBuckminster;
 // Mirrored as an atomic: with_globals holds the GLOBALS mutex across bodies that log, so reading GLOBALS here would deadlock.
@@ -496,8 +496,13 @@ pub fn configure(
     });
     install_panic_hook();
     apply_global_max_level();
-    CONFIGURED.store(true, Ordering::Relaxed);
+    LIVE.store(true, Ordering::Relaxed);
     Ok(())
+}
+
+/// Called by globals_shutdown: from here until the next configure, the C#-facing logging exports fail loudly. The shutdown export's own exit-drain still delivers the buffered tail.
+pub(crate) fn shutdown() {
+    LIVE.store(false, Ordering::Relaxed);
 }
 
 /// The exit-drain, called by ffi::guard at the tail of every export: delivers buffered records to the sink before the call's result, even on failure. Ok(()) when there is nothing to do.
@@ -597,10 +602,10 @@ fn log_sink_clear() -> Result<(), FfiError> {
 /// Sets a per-category max level for the buffered channel, matched by segment-aware longest prefix; stderr is unaffected. Off silences; levels above the base threshold really deliver. The next globals-init clears all overrides.
 #[buckminster_export]
 fn log_category_level_set(category: &str, level_max: LogLevelFilter) -> Result<(), FfiError> {
-    if !CONFIGURED.load(Ordering::Relaxed) {
+    if !LIVE.load(Ordering::Relaxed) {
         return Err(FfiError::new(
             FfiCode::InvalidArgument,
-            "logging is not configured; initialize the engine first (category overrides are runtime tuning on a configured pipeline)",
+            "no engine is alive (before the first Engine.Initialize, or between Engine.Shutdown and the next Engine.Initialize); category overrides are runtime tuning on a live pipeline",
         ));
     }
     {
@@ -620,11 +625,11 @@ fn log_category_level_set(category: &str, level_max: LogLevelFilter) -> Result<(
 /// Removes every per-category override, returning the buffered channel to its base threshold alone.
 #[buckminster_export]
 fn log_category_levels_clear() -> Result<(), FfiError> {
-    if !CONFIGURED.load(Ordering::Relaxed) {
-        // Same gate as the set export: recomputing max_level on an unconfigured process would be a silent side effect.
+    if !LIVE.load(Ordering::Relaxed) {
+        // Same gate as the set export: recomputing max_level with no engine alive would be a silent side effect.
         return Err(FfiError::new(
             FfiCode::InvalidArgument,
-            "logging is not configured; initialize the engine first (category overrides are runtime tuning on a configured pipeline)",
+            "no engine is alive (before the first Engine.Initialize, or between Engine.Shutdown and the next Engine.Initialize); category overrides are runtime tuning on a live pipeline",
         ));
     }
     CATEGORY_OVERRIDES
@@ -651,11 +656,11 @@ fn log_test_emit_off_thread(msg: &str) -> Result<(), FfiError> {
 /// The C# logging entry point behind the `Log` facade, converging on the same emit_record path as Rust records.
 #[buckminster_export]
 fn log(level: LogLevel, category: &str, msg: &str, file: &str, line: u32) -> Result<(), FfiError> {
-    if !CONFIGURED.load(Ordering::Relaxed) {
-        // Before configuration even the stderr echo is dead (max_level defaults to Off).
+    if !LIVE.load(Ordering::Relaxed) {
+        // Before the first configure even the stderr echo is dead (max_level defaults to Off); after a shutdown the record would buffer into the next cycle's sink.
         return Err(FfiError::new(
             FfiCode::InvalidArgument,
-            "logging is not configured; initialize the engine first (Engine.Initialize installs and configures the log pipeline)",
+            "no engine is alive (before the first Engine.Initialize, or between Engine.Shutdown and the next Engine.Initialize); Engine.Initialize opens the log pipeline",
         ));
     }
     // Discriminant validation happened in the generated glue; this match is the total LogLevel -> log::Level bridge.

@@ -6,7 +6,7 @@ using Buckminster.Ffi;
 
 namespace Buckminster;
 
-// C#'s logging entry point. Records round-trip through the Rust core, so both languages share one buffer, ordering and threshold set. The sink receives the record synchronously, before this call returns. Calling before any engine exists is a loud error.
+// C#'s logging entry point. Records round-trip through the Rust core, so both languages share one buffer, ordering and threshold set. The sink receives the record synchronously, before this call returns. Calling while no engine is alive (before the first Initialize or after a Shutdown) is a loud error.
 //
 // Caller-info stamps the site at compile time, repo-relative via PathMap. Category defaults to "cs", since C# has no module path.
 [StackTraceHidden]

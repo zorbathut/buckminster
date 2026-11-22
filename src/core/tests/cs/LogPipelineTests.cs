@@ -609,4 +609,58 @@ public class LogPipelineTests
         Native.LogSinkClear();
         Assert.That(() => CallbackTable.Get(second.Userdata), Throws.TypeOf<System.Collections.Generic.KeyNotFoundException>());
     }
+
+    [Test]
+    public void LoggingBetweenEngineCyclesIsALoudError()
+    {
+        // An earlier cycle configured the pipeline; with no engine alive a C# record would otherwise buffer and land in the next cycle's sink.
+        new EngineScope(record => { }).Dispose();
+        Assert.Throws<InvalidOperationException>(() => Log.Info("between cycles"));
+        Assert.Throws<InvalidOperationException>(() => Log.Error("between cycles"));
+    }
+
+    [Test]
+    public void CategoryOverridesBetweenEngineCyclesAreALoudError()
+    {
+        new EngineScope(record => { }).Dispose();
+        Assert.Throws<InvalidOperationException>(() => Log.CategoryLevelSet("between", LogLevelFilter.Trace));
+        Assert.Throws<InvalidOperationException>(() => Log.CategoryLevelsClear());
+    }
+
+    private sealed class ModuleLogsAtShutdown : IModule
+    {
+        public Type[] Dependencies
+        {
+            get { return Type.EmptyTypes; }
+        }
+
+        public void Initialize()
+        {
+        }
+
+        public void Shutdown()
+        {
+            Log.Info("from module shutdown");
+        }
+
+        public void PumpEvents()
+        {
+        }
+
+        public void Tick(double dt)
+        {
+        }
+    }
+
+    [Test]
+    public void ModuleShutdownLogsStillDeliverAtEngineShutdown()
+    {
+        // The engine is still alive during the module shutdown walk: native teardown comes after it.
+        List<string> received = new List<string>();
+        using (EngineScope engine = new EngineScope(record => received.Add(record.Message), modules: new IModule[] { new ModuleLogsAtShutdown() }))
+        {
+            Engine.PumpEvents();
+        }
+        Assert.That(received, Is.EqualTo(new[] { "from module shutdown" }));
+    }
 }
