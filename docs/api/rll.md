@@ -35,7 +35,7 @@ pub enum SurfaceSource {
     WindowsHwnd { hinstance: *mut c_void, hwnd: *mut c_void },
 }
 
-/// A window-backed render target. Created through a per-host seam, hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events: the RLL owns the surface, the window module just reports. Destroy is idempotent; a surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
+/// A window-backed render target. Created through a per-host seam, hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events: the RLL owns the surface, the window module just reports. The C# Destroy is idempotent; a surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
 #[buckminster_object(
     prefix = render_surface,
     marker = crate::handle::Surface,
@@ -90,7 +90,7 @@ public sealed class RenderContext
     public void Pump();
 }
 
-/// A window-backed render target. Created through a per-host seam, hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events: the RLL owns the surface, the window module just reports. Destroy is idempotent; a surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
+/// A window-backed render target. Created through a per-host seam, hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events: the RLL owns the surface, the window module just reports. The C# Destroy is idempotent; a surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
 public sealed class RenderSurface
 {
     /// Renders one frame: acquires the surface's current texture, clears it to the given color, submits, and presents. Skips the frame quietly when the surface is parked (zero-size), occluded, or mid-resize; a never-configured surface is a caller bug, logged as an error.

@@ -130,6 +130,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `RenderSurface`'s doc said "Destroy is idempotent" on the Rust type too, where `render_surface_destroy` on an already-destroyed handle is a stale-handle error; it now says the C# `Destroy` is the idempotent one.
+
 - Wrong or stale docs corrected: `#[buckminster_trait]` documents its `internal` arg (it said "No args"), `#[buckminster_struct]` documents `event`, `EventDrainError` and `RidError` lead with a summary line, and several comments and ARCHITECTURE/PLAN passages stop describing retired APIs ("engines", a public `ILogSink`, modules without a teardown hook, core-only wasm archive, `UsergameDemo.Register`).
 
 - `buckminster_window_destroy`'s invalid-handle message rendered the underlying RID error through `Debug` instead of `Display`, printing a struct rather than the human-readable reason every other handle error uses.
