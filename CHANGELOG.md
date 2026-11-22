@@ -48,6 +48,8 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- `SurfaceEntry::configure`'s published Rust signature names its own-handle parameter `surface` instead of `_surface`; the RLL's other object methods (`read_rgba8`, `clear_pass`, `submit`) follow suit for consistency.
+
 - Doc comments across the public Rust and C# surface (and the generated C# summaries and docs/api pages built from them) are tightened: same contracts, roughly half the words.
 
 - No cross-version stability is promised yet, and the docs stop saying otherwise: the `KeyCode` module doc no longer calls its discriminants stable or append-only (the Rust and C# sides of one engine build always agree -- that is verified exhaustively -- but nothing is guaranteed between engine versions until recorded input traces force a freeze), and the test that pinned a handful of keycodes by value, whose only job was to fail on a renumbering between versions, is gone.

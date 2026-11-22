@@ -115,9 +115,10 @@ impl TextureEntry {
     }
 
     /// Reads a texture back as tightly-packed RGBA8 bytes, blocking until the GPU completes. Native-only, since the browser cannot block on a buffer map: for tests and tooling, never sim input.
+    #[expect(unused_variables)]
     fn read_rgba8(
         &mut self,
-        _texture: Rid<handle::Texture>,
+        texture: Rid<handle::Texture>,
         ctx: TextureCtx,
         pixels: &mut [u8],
     ) -> Result<(), FfiError> {
@@ -284,9 +285,10 @@ impl EncoderEntry {
     /// Records a render pass onto the encoder that clears the texture to the given color and ends immediately.
     // A color struct before draws exist would be speculative API.
     #[allow(clippy::too_many_arguments)]
+    #[expect(unused_variables)]
     fn clear_pass(
         &mut self,
-        _encoder: Rid<handle::Encoder>,
+        encoder: Rid<handle::Encoder>,
         ctx: EncoderCtx<'_>,
         texture: Rid<handle::Texture>,
         r: f64,
@@ -333,7 +335,8 @@ impl EncoderEntry {
 
     /// Finishes the encoder and submits it to the demesne's queue; the encoder handle is consumed and becomes stale.
     #[object(consume)]
-    fn submit(self, _encoder: Rid<handle::Encoder>, ctx: EncoderCtx<'_>) {
+    #[expect(unused_variables)]
+    fn submit(self, encoder: Rid<handle::Encoder>, ctx: EncoderCtx<'_>) {
         let (_adapter, _device, queue) = ctx.ready.expect("a live encoder implies a ready device");
         unsafe {
             let commands = wg::wgpuCommandEncoderFinish(self.encoder, ptr::null());

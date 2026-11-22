@@ -169,9 +169,10 @@ impl SurfaceEntry {
     }
 
     /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure. Logs and no-ops when the demesne has no ready render device.
+    #[expect(unused_variables)]
     fn configure(
         &mut self,
-        _surface: Rid<handle::Surface>,
+        surface: Rid<handle::Surface>,
         ctx: SurfaceCtx,
         width: u32,
         height: u32,
