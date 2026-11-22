@@ -37,7 +37,6 @@
     <!-- Without this guard the test-source glob would just compile without the generated layout fixtures and silently shrink the wasm suite. -->
     <Target Name="BuckminsterCheckGeneratedTestsWasm" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
         <Error Condition="!Exists('$(MSBuildThisFileDirectory)core/tests/cs/Generated/LayoutTests.g.cs')" Text="Generated test sources not found under core/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm hosts." />
-        <Error Condition="!Exists('$(MSBuildThisFileDirectory)input/tests/cs/Generated/LayoutTestsBuckminsterInput.g.cs')" Text="Generated test sources not found under input/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm hosts." />
         <Error Condition="!Exists('$(MSBuildThisFileDirectory)windowing/tests/cs/Generated/LayoutTestsBuckminsterWindowing.g.cs')" Text="Generated test sources not found under windowing/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm hosts." />
     </Target>
 </Project>

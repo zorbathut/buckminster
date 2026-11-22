@@ -22,10 +22,10 @@ use winit::window::{Window, WindowId};
 use buckminster_core::event::{EventDrainError, EventQueue};
 use buckminster_core::ffi::{FfiCode, FfiError, Flags, buckminster_export};
 use buckminster_core::rid::{Rid, RidAllocator};
+use buckminster_input::KeyModifiers;
 use buckminster_input::keycode::KeyCode;
-use buckminster_input::{EventKey, KeyModifiers};
 use buckminster_windowing::{
-    EventWindowCloseRequested, EventWindowFocusChanged, EventWindowResized,
+    EventKey, EventWindowCloseRequested, EventWindowFocusChanged, EventWindowResized,
 };
 
 use buckminster_windowing::handle;

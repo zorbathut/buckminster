@@ -196,6 +196,7 @@ name = "buckminster-windowing"
 version = "0.1.0"
 dependencies = [
  "buckminster-core",
+ "buckminster-input",
 ]
 
 [[package]]

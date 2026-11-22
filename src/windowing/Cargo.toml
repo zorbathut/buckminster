@@ -10,8 +10,10 @@ path = "rust/lib.rs"
 crate-type = ["rlib"]
 
 [features]
-# The ffi-dump cfg the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch, forwarded to core's.
-ffi-dump = ["buckminster-core/ffi-dump"]
+# The ffi-dump cfg the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch, forwarded to core's, and to input's because EventKey's dump metadata names input's mirrors.
+ffi-dump = ["buckminster-core/ffi-dump", "buckminster-input/ffi-dump"]
 
 [dependencies]
 buckminster-core = { path = "../core" }
+# EventKey carries the input vocabulary: KeyCode and Flags<KeyModifiers>.
+buckminster-input = { path = "../input" }

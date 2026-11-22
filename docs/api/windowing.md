@@ -40,6 +40,22 @@ pub struct EventWindowFocusChanged {
     /// True when the window gained focus, false when it lost it.
     pub focused: bool,
 }
+
+/// A physical key went down or up in the focused window.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventKey {
+    pub window: u64,
+    /// The physical key. Validated on decode: a discriminant the Rust `KeyCode` list does not declare is rejected by the generated C# validator, loudly at the dispatcher, never a garbage enum in a handler.
+    pub keycode: KeyCode,
+    /// True when the key went down, false when it came up.
+    pub pressed: bool,
+    /// True for an OS auto-repeat while the key is held (a flag, not a separate event kind), false for a fresh transition.
+    pub repeat: bool,
+    /// The modifier keys held when the event fired. Validated on decode like `keycode`: a bit `KeyModifiers` does not declare is loud at the dispatcher.
+    pub modifiers: Flags<KeyModifiers>,
+}
 ```
 
 ### `crate::handle`

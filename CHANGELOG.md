@@ -100,6 +100,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- `EventKey` moves from the input module to windowing: window-addressed payloads live in windowing, which resolves their target window, while input keeps the vocabulary (`KeyCode`, `KeyModifiers`). Its event type id changes with its owning crate, from `buckminster-input::EventKey` to `buckminster-windowing::EventKey`. In the Rust tier it is `buckminster_windowing::EventKey`, and the crate `buckminster-windowing` now depends on `buckminster-input`. The C# mirror is internal and moves from `Buckminster.Input.Ffi` to `Buckminster.Windowing.Ffi`. Input no longer grants InternalsVisibleTo to `Buckminster.Tests.Windowing` or `Buckminster.Tests.Support.Windowing`.
+
 - Rust API: the `Window` handle marker moves from `buckminster_host_desktop::handle` to `buckminster_windowing::handle`; host-desktop's `handle` module is gone. The generated C# `RidWindow` moves with it, from `Buckminster.Host.Desktop.Ffi` to `Buckminster.Windowing.Ffi`.
 
 - `EventWindowFocusChanged.focused`, `EventKey.pressed` and `EventKey.repeat` are `bool` instead of `u8`. The break is in the Rust tier and in the wire semantics; both C# mirrors are internal, so no public C# surface changes. The wire layout is unchanged: one byte, 0 or 1. A byte other than 0 or 1 is now rejected on decode with an `InvalidOperationException` at the dispatcher; any nonzero byte used to read as true.

@@ -24,7 +24,7 @@ _CORE_CRATE = "buckminster-core"
 
 @dataclass(frozen=True)
 class _CrateInfo:
-    """Where one exporting crate's generated C# lands: output directory, plumbing namespace, and layout-test directory (None until the crate defines its first mirrored struct; the emitter errors rather than guessing a path)."""
+    """Where one exporting crate's generated C# lands: output directory, plumbing namespace, and layout-test directory (None until the crate defines its first mirrored struct; the emitter errors rather than guessing a path). A crate keeps its tests_dir once it has had mirrors, even with none left, so the emitter still owns that directory and deletes stale layout tests from existing checkouts."""
 
     out_dir: tuple[str, ...]
     ffi_namespace: str
@@ -1383,7 +1383,7 @@ def generate(dump_path: str, repo_root: str) -> int:
                     _add_file(code_files, f"{trait.name}Thunks.g.cs", _emit_trait_thunks(trait, mirrors))
             _write_owned_dir(os.path.join(repo_root, *info.out_dir), code_files)
 
-            # Core always writes its layout tests, since its staleness guards expect the file. A crate with a tests_dir writes it even with zero structs, so dropping the last mirror deletes the stale test file instead of leaving it to fail at EntryPointNotFound.
+            # Core always writes its layout tests, since its staleness guards expect the file. A crate with a tests_dir writes it even with zero structs, which is why a crate keeps its tests_dir after losing its last mirror: the stale test file is deleted instead of failing to compile or failing at EntryPointNotFound.
             if crate_structs and info.tests_dir is None:
                 raise GenError(f"crate '{crate}' defines mirrored structs but has no tests_dir in ffigen's _CRATES table; point it at the module's tests/cs/Generated directory (and make sure that test project exists) before defining mirrors there")
             if info.tests_dir is not None:

@@ -1,6 +1,6 @@
 //! Buckminster's raw-key vocabulary: physical (layout-independent) key codes mirroring the W3C UI Events `code` set. `keycode_list!` is the single source for both this module's enum and host-desktop's winit translation (winit's `KeyCode` also mirrors W3C; this crate has no winit dependency, so the winit column is just identifiers).
 //!
-//! Discriminants are sequential (0..COUNT, no gaps) and otherwise arbitrary. They cross the FFI inside EventKey records, where the two sides of one engine build always agree; nothing is promised between engine versions yet -- recorded input traces, once they exist, are what will force a freeze.
+//! Discriminants are sequential (0..COUNT, no gaps) and otherwise arbitrary. They cross the FFI inside windowing's EventKey records, where the two sides of one engine build always agree; nothing is promised between engine versions yet -- recorded input traces, once they exist, are what will force a freeze.
 
 use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
 
