@@ -412,16 +412,16 @@ fn window_destroy(window: Rid<handle::Window>) -> Result<(), FfiError> {
 /// Sets a native window's title.
 #[buckminster_export]
 fn window_set_title(window: Rid<handle::Window>, title: &str) -> Result<(), FfiError> {
-    with_platform(|state| match state.app.windows.get(window) {
-        Some(entry) => {
+    with_platform(|state| match state.app.windows.try_get(window) {
+        Ok(entry) => {
             entry.window.set_title(title);
             Ok(())
         }
-        None => {
+        Err(why) => {
             let raw = window.raw();
             Err(FfiError::new(
                 FfiCode::InvalidArgument,
-                format!("window set_title: invalid handle {raw:#x}"),
+                format!("window set_title: invalid handle {raw:#x}: {why}"),
             ))
         }
     })
@@ -439,12 +439,15 @@ fn window_render_surface_create(
     };
     // Phase 1, under the platform borrow: copy the raw handles out and clone the keep-alive. The borrow is released before the RLL call so no cross-module lock edge exists; the platform is thread-bound, so nothing races the entry meanwhile.
     let resolved = with_platform(|state| {
-        let Some(entry) = state.app.windows.get(window) else {
-            let raw = window.raw();
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!("window render surface create: invalid handle {raw:#x}"),
-            ));
+        let entry = match state.app.windows.try_get(window) {
+            Ok(entry) => entry,
+            Err(why) => {
+                let raw = window.raw();
+                return Err(FfiError::new(
+                    FfiCode::InvalidArgument,
+                    format!("window render surface create: invalid handle {raw:#x}: {why}"),
+                ));
+            }
         };
         if entry.presenter.is_none() {
             log::error!(

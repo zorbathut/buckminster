@@ -134,6 +134,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `buckminster_window_set_title` and `buckminster_window_render_surface_create` now say why a handle is invalid (null, wrong allocator, or stale), as `buckminster_window_destroy` already did, instead of a bare "invalid handle".
+
 - `RenderSurface`'s doc said "Destroy is idempotent" on the Rust type too, where `render_surface_destroy` on an already-destroyed handle is a stale-handle error; it now says the C# `Destroy` is the idempotent one.
 
 - Wrong or stale docs corrected: `#[buckminster_trait]` documents its `internal` arg (it said "No args"), `#[buckminster_struct]` documents `event`, `EventDrainError` and `RidError` lead with a summary line, and several comments and ARCHITECTURE/PLAN passages stop describing retired APIs ("engines", a public `ILogSink`, modules without a teardown hook, core-only wasm archive, `UsergameDemo.Register`).
