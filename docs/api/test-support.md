@@ -6,6 +6,8 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ## C# -- assembly `Buckminster.Tests.Support`
 
+InternalsVisibleTo: `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckminster.Tests.Core`, `Buckminster.Tests.Support.Windowing`, `Buckminster.Tests.Windowing`
+
 ### namespace `Buckminster.Tests`
 
 ```csharp
@@ -23,7 +25,6 @@ public sealed class EventSourceFake : IModule
     public int Pumps { get; }
     public void Initialize();
     public void PumpEvents();
-    public void Push<T>(ulong typeId, in T e);
     public void PushRaw(ulong typeId, byte[] payload);
     public void Shutdown();
     public void Tick(double dt);

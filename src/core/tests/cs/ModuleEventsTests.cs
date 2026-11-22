@@ -70,9 +70,9 @@ public class ModuleEventsTests
         events.Register<EventTestAlpha>((in EventTestAlpha e) => journal.Add($"resized:{e.Window}:{e.Width}x{e.Height}"));
         events.Register<EventTestBeta>((in EventTestBeta e) => journal.Add($"key:{e.Keycode}"));
 
-        source.Push(EventTestAlpha.BuckminsterTypeId, Resized(7));
-        source.Push(EventTestBeta.BuckminsterTypeId, new EventTestBeta { Keycode = 42 });
-        source.Push(EventTestAlpha.BuckminsterTypeId, Resized(9));
+        source.Push(Resized(7));
+        source.Push(new EventTestBeta { Keycode = 42 });
+        source.Push(Resized(9));
         events.PumpEvents();
 
         Assert.That(source.Pumps, Is.EqualTo(1));
@@ -86,7 +86,7 @@ public class ModuleEventsTests
         ModuleEvents events = new ModuleEvents(source);
         bool handled = false;
         events.Register<EventTestPoison>((in EventTestPoison e) => handled = true);
-        source.Push(EventTestPoison.BuckminsterTypeId, new EventTestPoison { Value = 7 });
+        source.Push(new EventTestPoison { Value = 7 });
         Assert.That(() => events.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("EventTestPoison.Value"));
         Assert.That(handled, Is.False);
     }
@@ -99,11 +99,11 @@ public class ModuleEventsTests
         ModuleEvents events = new ModuleEvents(source);
         List<string> journal = new List<string>();
         events.Register<EventTestNested>((in EventTestNested e) => journal.Add($"{e.Tag}:{e.Inner.Level}:{e.Inner.Value}"));
-        source.Push(EventTestNested.BuckminsterTypeId, new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Value = 9 } });
+        source.Push(new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Value = 9 } });
         events.PumpEvents();
         Assert.That(journal, Is.EqualTo(new[] { "3:Warn:9" }));
 
-        source.Push(EventTestNested.BuckminsterTypeId, new EventTestNested { Tag = 3, Inner = new TestInner { Level = (LogLevel)99, Value = 9 } });
+        source.Push(new EventTestNested { Tag = 3, Inner = new TestInner { Level = (LogLevel)99, Value = 9 } });
         Assert.That(() => events.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("EventTestNested.Inner.Level").And.Message.Contains("99"));
         Assert.That(journal.Count, Is.EqualTo(1));
     }
@@ -116,12 +116,12 @@ public class ModuleEventsTests
         ModuleEvents events = new ModuleEvents(source);
         List<TestBits> seen = new List<TestBits>();
         events.Register<EventTestNested>((in EventTestNested e) => seen.Add(e.Inner.Bits));
-        source.Push(EventTestNested.BuckminsterTypeId, new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Value = 9, Bits = TestBits.None } });
-        source.Push(EventTestNested.BuckminsterTypeId, new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Value = 9, Bits = TestBits.A | TestBits.B } });
+        source.Push(new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Value = 9, Bits = TestBits.None } });
+        source.Push(new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Value = 9, Bits = TestBits.A | TestBits.B } });
         events.PumpEvents();
         Assert.That(seen, Is.EqualTo(new[] { TestBits.None, TestBits.A | TestBits.B }));
 
-        source.Push(EventTestNested.BuckminsterTypeId, new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Value = 9, Bits = TestBits.A | (TestBits)0x10 } });
+        source.Push(new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Value = 9, Bits = TestBits.A | (TestBits)0x10 } });
         Assert.That(() => events.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("EventTestNested.Inner.Bits").And.Message.Contains("TestBits"));
         Assert.That(seen.Count, Is.EqualTo(2));
     }
@@ -136,7 +136,7 @@ public class ModuleEventsTests
         events.Register<EventTestAlpha>((in EventTestAlpha e) => seen.Add(e.Width));
         for (uint i = 0; i < 200; i++)
         {
-            source.Push(EventTestAlpha.BuckminsterTypeId, new EventTestAlpha { Window = 1, Width = i, Height = 0 });
+            source.Push(new EventTestAlpha { Window = 1, Width = i, Height = 0 });
         }
         events.PumpEvents();
         Assert.That(seen.Count, Is.EqualTo(200));
@@ -162,10 +162,10 @@ public class ModuleEventsTests
         using EngineScope scope = new EngineScope(record => seen.Add(record));
         EventSourceFake source = new EventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
-        source.Push(EventTestAlpha.BuckminsterTypeId, Resized(1));
+        source.Push(Resized(1));
         Assert.DoesNotThrow(events.PumpEvents);
         Assert.That(seen.ConvertAll(record => record.Level), Is.EqualTo(new[] { LogLevel.Warn }));
-        source.Push(EventTestAlpha.BuckminsterTypeId, Resized(1));
+        source.Push(Resized(1));
         Assert.DoesNotThrow(events.PumpEvents);
         Assert.That(seen.ConvertAll(record => record.Level), Is.EqualTo(new[] { LogLevel.Warn, LogLevel.Debug }));
     }
@@ -208,7 +208,7 @@ public class ModuleEventsTests
         int received = 0;
         events.Register<EventTestAlpha>((in EventTestAlpha e) => received += 1);
         source.PushRaw(0xB16, new byte[2048]);
-        source.Push(EventTestAlpha.BuckminsterTypeId, Resized(1));
+        source.Push(Resized(1));
         Assert.Throws<InvalidOperationException>(events.PumpEvents);
         events.PumpEvents();
         Assert.That(received, Is.EqualTo(1));
@@ -260,7 +260,7 @@ public class ModuleEventsTests
         for (int cycle = 0; cycle < 2; cycle++)
         {
             using EngineScope scope = new EngineScope(modules: modules);
-            source.Push(EventTestAlpha.BuckminsterTypeId, Resized(1));
+            source.Push(Resized(1));
             Engine.PumpEvents();
             Engine.PumpEvents();
         }

@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using Buckminster.Ffi;
 
 namespace Buckminster.Tests;
 
-// A scripted IPlatformEventSource that drains whole records only, like the Rust queue; boot-listable because ModuleEvents depends on its source by type. Push takes the type id explicitly because a public member cannot name core's internal IEventPayload in a constraint; pass the generated BuckminsterTypeId.
+// A scripted IPlatformEventSource that drains whole records only, like the Rust queue; boot-listable because ModuleEvents depends on its source by type. Push reads the type id from the payload type, so a record's id cannot disagree with its payload; PushRaw is the escape for deliberately malformed records.
 public sealed class EventSourceFake : IModule, IPlatformEventSource
 {
     private readonly List<byte[]> records = new List<byte[]>();
@@ -32,8 +33,10 @@ public sealed class EventSourceFake : IModule, IPlatformEventSource
     {
     }
 
-    public void Push<T>(ulong typeId, in T e) where T : unmanaged
+    // Internal because its constraint names core's internal IEventPayload.
+    internal void Push<T>(in T e) where T : unmanaged, IEventPayload
     {
+        ulong typeId = T.BuckminsterTypeId;
         int size = System.Runtime.CompilerServices.Unsafe.SizeOf<T>();
         byte[] record = new byte[12 + size];
         MemoryMarshal.Write(record.AsSpan(0, 8), typeId);

@@ -8,4 +8,13 @@
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- The typed EventSourceFake.Push names core's internal IEventPayload, so it is internal too; these are its callers. The wasm hosts are listed because the test sources are compiled into those host assemblies. -->
+        <InternalsVisibleTo Include="Buckminster.Tests.Core" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Windowing" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Support.Windowing" />
+        <InternalsVisibleTo Include="Buckminster.Host.Web" />
+        <InternalsVisibleTo Include="Buckminster.Host.WasmNode" />
+    </ItemGroup>
+
 </Project>

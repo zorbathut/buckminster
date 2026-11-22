@@ -35,21 +35,21 @@ public sealed class WindowingHarness
 
     public void PushResized(Window window, uint width, uint height)
     {
-        Source.Push(EventWindowResized.BuckminsterTypeId, new EventWindowResized { Window = window.NativeRid, Width = width, Height = height });
+        Source.Push(new EventWindowResized { Window = window.NativeRid, Width = width, Height = height });
     }
 
     public void PushCloseRequested(Window window)
     {
-        Source.Push(EventWindowCloseRequested.BuckminsterTypeId, new EventWindowCloseRequested { Window = window.NativeRid });
+        Source.Push(new EventWindowCloseRequested { Window = window.NativeRid });
     }
 
     public void PushFocusChanged(Window window, bool focused)
     {
-        Source.Push(EventWindowFocusChanged.BuckminsterTypeId, new EventWindowFocusChanged { Window = window.NativeRid, Focused = (byte)(focused ? 1 : 0) });
+        Source.Push(new EventWindowFocusChanged { Window = window.NativeRid, Focused = (byte)(focused ? 1 : 0) });
     }
 
     public void PushKey(Window window, KeyEventData key)
     {
-        Source.Push(EventKey.BuckminsterTypeId, new EventKey { Window = window.NativeRid, Keycode = key.Code, Pressed = (byte)(key.Pressed ? 1 : 0), Repeat = (byte)(key.Repeat ? 1 : 0), Modifiers = key.Modifiers });
+        Source.Push(new EventKey { Window = window.NativeRid, Keycode = key.Code, Pressed = (byte)(key.Pressed ? 1 : 0), Repeat = (byte)(key.Repeat ? 1 : 0), Modifiers = key.Modifiers });
     }
 }
