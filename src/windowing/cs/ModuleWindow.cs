@@ -24,16 +24,16 @@ public sealed class ModuleWindow : IModule
         events.Register<EventKey>(OnKey);
     }
 
-    public Type[] Dependencies
+    Type[] IModule.Dependencies
     {
         get { return new[] { typeof(ModuleEvents), platform.GetType() }; }
     }
 
-    public void Initialize()
+    void IModule.Initialize()
     {
     }
 
-    public void Shutdown()
+    void IModule.Shutdown()
     {
         // An exit without a cooperative close would otherwise leak native windows until process exit. Destroy removes from the list, hence the copy.
         foreach (Window window in windows.ToArray())
@@ -42,11 +42,11 @@ public sealed class ModuleWindow : IModule
         }
     }
 
-    public void PumpEvents()
+    void IModule.PumpEvents()
     {
     }
 
-    public void Tick(double dt)
+    void IModule.Tick(double dt)
     {
     }
 

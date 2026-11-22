@@ -51,7 +51,7 @@ public class ModuleWindowTests
     {
         // The dispatcher the handlers registered on, plus the platform provider's concrete type, so the provider boots first.
         WindowingHarness harness = new WindowingHarness();
-        Assert.That(harness.ModuleWindow.Dependencies, Is.EqualTo(new[] { typeof(ModuleEvents), typeof(ModulePlatformFake) }));
+        Assert.That(((IModule)harness.ModuleWindow).Dependencies, Is.EqualTo(new[] { typeof(ModuleEvents), typeof(ModulePlatformFake) }));
     }
 
     [Test]
