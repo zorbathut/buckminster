@@ -157,10 +157,17 @@ public class ModuleEventsTests
     [Test]
     public void UnregisteredEventsDropWithoutThrowing()
     {
+        // Under an engine because each drop is logged: Warn for the first record of an id, then Debug for repeats.
+        List<LogRecord> seen = new List<LogRecord>();
+        using EngineScope scope = new EngineScope(record => seen.Add(record));
         EventSourceFake source = new EventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         source.Push(EventTestAlpha.BuckminsterTypeId, Resized(1));
         Assert.DoesNotThrow(events.PumpEvents);
+        Assert.That(seen.ConvertAll(record => record.Level), Is.EqualTo(new[] { LogLevel.Warn }));
+        source.Push(EventTestAlpha.BuckminsterTypeId, Resized(1));
+        Assert.DoesNotThrow(events.PumpEvents);
+        Assert.That(seen.ConvertAll(record => record.Level), Is.EqualTo(new[] { LogLevel.Warn, LogLevel.Debug }));
     }
 
     // A source whose framing lies: the declared size overruns the polled bytes.
