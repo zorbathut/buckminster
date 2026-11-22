@@ -160,6 +160,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `Buckminster.Input` grants `InternalsVisibleTo` to `Buckminster.Host.Desktop`. ffigen's assembly-edge table already declared that edge, so generated desktop-host code naming an internal Input mirror would have failed the C# build. `./tool.bat check` now runs the build tooling's unit tests first. The first of them checks every assembly edge ffigen declares against the projects' `ProjectReference` and `InternalsVisibleTo` items.
+
 - Logging from C# while no engine is alive is a loud error in every case. Before, only the window before the first `Engine.Initialize` was rejected. After a `Shutdown`, `Log.*` and `Log.CategoryLevelSet`/`CategoryLevelsClear` were silently accepted: records buffered and landed in the next cycle's sink, attributed to whatever ran then. These calls now throw between `Engine.Shutdown` and the next `Engine.Initialize` too. Module `Shutdown` logging still delivers, since the engine stays alive until native teardown. Rust-originated records (worker threads, callbacks, `Drop`) still buffer between cycles, because that is their only report path.
 
 - `buckminster_window_set_title` and `buckminster_window_render_surface_create` now say why a handle is invalid (null, wrong allocator, or stale), as `buckminster_window_destroy` already did, instead of a bare "invalid handle".

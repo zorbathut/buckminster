@@ -1,11 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
-        <!-- Tests reach the internal Native.* plumbing; ModuleWindow registers for the internal EventKey mirror and the Tests.Support.Windowing harness constructs it; the wasm hosts glob-compile the test sources under their own identities. -->
+        <!-- Tests reach the internal Native.* plumbing; ModuleWindow registers for the internal EventKey mirror and the Tests.Support.Windowing harness constructs it; the wasm hosts glob-compile the test sources under their own identities; the desktop host's generated code may name Input mirrors (ffigen's _ASSEMBLY_REFS edge). -->
         <InternalsVisibleTo Include="Buckminster.Tests.Input" />
         <InternalsVisibleTo Include="Buckminster.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Support.Windowing" />
+        <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
         <InternalsVisibleTo Include="Buckminster.Host.Web" />
         <InternalsVisibleTo Include="Buckminster.Host.WasmNode" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
