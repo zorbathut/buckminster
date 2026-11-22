@@ -516,7 +516,7 @@ fn render_generator_impl(mut impl_item: syn::ItemImpl) -> String {
     render::item(syn::Item::Impl(impl_item))
 }
 
-// The type an impl block attaches to: its self type when local; otherwise, for a trait impl, the one local type among the trait's generic arguments (`impl From<Local> for Foreign` is Local's API). A foreign target naming no local type has nowhere to go.
+// The type an impl block attaches to: its self type when local; otherwise, for a trait impl, the one local type among the trait's generic arguments (`impl From<Local> for Foreign` is Local's API), or failing that the trait itself when it is local (`impl LocalTrait for Foreign` lists an implementor, as rustdoc does). A local type argument takes precedence over a local trait; rustdoc would list such an impl in both places, and the dump has to pick one. A foreign target naming nothing local has nowhere to go.
 fn impl_attach_ident(
     found_in: &str,
     impl_item: &syn::ItemImpl,
@@ -550,10 +550,16 @@ fn impl_attach_ident(
             }
         }
     }
-    match local.len() {
-        1 => Ok(local.remove(0)),
-        0 => Err(format!(
-            "impl block in {found_in} targets foreign type `{ident}` and names no type of this crate in the trait's arguments; there is nothing to attach it to"
+    let local_trait = trait_path
+        .segments
+        .last()
+        .map(|segment| segment.ident.to_string())
+        .filter(|trait_ident| types.contains_key(trait_ident));
+    match (local.len(), local_trait) {
+        (1, _) => Ok(local.remove(0)),
+        (0, Some(trait_ident)) => Ok(trait_ident),
+        (0, None) => Err(format!(
+            "impl block in {found_in} targets foreign type `{ident}` and names no type of this crate, neither as the trait nor in its arguments; there is nothing to attach it to"
         )),
         _ => Err(format!(
             "impl block in {found_in} targets foreign type `{ident}` and names several types of this crate in the trait's arguments ({}); attachment would be ambiguous",
@@ -888,6 +894,25 @@ mod tests {
         )])
         .unwrap_err();
         assert!(ambiguous.contains("ambiguous"), "got: {ambiguous}");
+    }
+
+    #[test]
+    fn foreign_type_impls_of_a_local_trait_attach_to_the_trait() {
+        let dump = extract(&[(
+            "lib.rs",
+            "pub struct Level;\npub trait Wire {}\nimpl Wire for bool {}\nimpl Wire for Level {}",
+        )])
+        .unwrap();
+        let items = &module(&dump, "crate").items;
+        assert_eq!(
+            items,
+            &[
+                "pub struct Level;",
+                "impl Wire for Level;",
+                "pub trait Wire {}",
+                "impl Wire for bool;"
+            ]
+        );
     }
 
     #[test]
