@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Buckminster.Tests;
 
-// A fake platform module, shaped like the desktop host's ModulePlatformDesktop (which tests can't reference: it would drag pinvoke code into the wasm publishes): one module implementing both core's IPlatformEventSource and windowing's IPlatformWindowing. Events come from the composed Source; window ops hand out handles and nothing else, so no window ever exists, but they keep the real seam's stale-handle contract: an op on a handle that isn't live throws InvalidOperationException, as the desktop host's does through FfiCall. Boot-listable because ModuleEvents and ModuleWindow depend on their providers by type.
+// A fake platform module, shaped like the desktop host's ModulePlatformDesktop (which tests can't reference: it would drag pinvoke code into the wasm publishes): one module implementing both core's IPlatformEventSource and windowing's IPlatformWindowing. Events come from the composed Source; window ops hand out handles and track which are live, so no window ever exists on screen, but they keep the real seam's stale-handle contract: an op on a handle that isn't live throws InvalidOperationException, as the desktop host's does through FfiCall. Boot-listable because ModuleEvents and ModuleWindow depend on their providers by type.
 public sealed class ModulePlatformFake : IModule, IPlatformEventSource, IPlatformWindowing
 {
     private ulong nextRid = 1;
@@ -11,6 +11,12 @@ public sealed class ModulePlatformFake : IModule, IPlatformEventSource, IPlatfor
 
     // The scripted records this platform's event seam serves. Not boot-listed itself: the platform is the provider ModuleEvents depends on.
     public ModuleEventSourceFake Source { get; } = new ModuleEventSourceFake();
+
+    // Handles created and not yet destroyed: what a real platform would still have on screen.
+    public int LiveWindowCount
+    {
+        get { return live.Count; }
+    }
 
     public Type[] Dependencies
     {
@@ -45,7 +51,7 @@ public sealed class ModulePlatformFake : IModule, IPlatformEventSource, IPlatfor
 
     ulong IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
     {
-        // Nonzero marks the window native-backed; distinct keeps windows separately addressable.
+        // Distinct, so windows stay separately addressable.
         ulong window = nextRid++;
         live.Add(window);
         return window;

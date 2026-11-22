@@ -48,7 +48,6 @@ InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.WasmNode`, `Bu
 ```csharp
 public sealed class ModuleWindow : IModule
 {
-    public ModuleWindow();
     public Type[] Dependencies { get; }
     public Window CreateWindow(string title, uint width, uint height);
     public void Initialize();

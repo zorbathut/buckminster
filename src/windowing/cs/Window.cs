@@ -2,7 +2,7 @@ using System;
 
 namespace Buckminster;
 
-// A window as ModuleWindow manages it: native-backed, or virtual (no native backing, so its events never fire). Id is the per-module creation-order index, stable across runs where native RIDs are not, so a future recorded trace would key on it. Close is cooperative: CloseRequested is advisory, Destroy is the teardown, and calling Destroy from a CloseRequested handler is the expected idiom.
+// A window as ModuleWindow manages it, backed by a native window from the platform. Id is the per-module creation-order index, stable across runs where native RIDs are not, so a future recorded trace would key on it. Close is cooperative: CloseRequested is advisory, Destroy is the teardown, and calling Destroy from a CloseRequested handler is the expected idiom.
 public sealed class Window
 {
     private readonly ModuleWindow module;

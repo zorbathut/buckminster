@@ -13,6 +13,7 @@ public sealed class ModulePlatformFake : IModule
 {
     public ModulePlatformFake();
     public Type[] Dependencies { get; }
+    public int LiveWindowCount { get; }
     public ModuleEventSourceFake Source { get; }
     public void Initialize();
     public void PumpEvents();

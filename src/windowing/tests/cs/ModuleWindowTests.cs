@@ -4,14 +4,14 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// ModuleWindow in its two compositions: platform-less, where windows are virtual and everything runs headless on every cell, and the shared WindowingHarness, so every event travels the path production takes.
+// ModuleWindow under the shared WindowingHarness, so every event travels the path production takes.
 [TestFixture]
 public class ModuleWindowTests
 {
     [Test]
-    public void VirtualWindowCarriesTitleSizeAndCreationOrderIds()
+    public void WindowCarriesTitleSizeAndCreationOrderIds()
     {
-        ModuleWindow module = new ModuleWindow();
+        ModuleWindow module = new WindowingHarness().ModuleWindow;
         Window first = module.CreateWindow("first", 320, 240);
         Window second = module.CreateWindow("second", 640, 480);
         Assert.That(first.Id, Is.EqualTo(1u));
@@ -36,7 +36,7 @@ public class ModuleWindowTests
     [Test]
     public void DestroyIsIdempotentAndTheDestroyedWindowRejectsUse()
     {
-        ModuleWindow module = new ModuleWindow();
+        ModuleWindow module = new WindowingHarness().ModuleWindow;
         Window window = module.CreateWindow("w", 320, 240);
         window.Destroy();
         window.Destroy();
@@ -46,11 +46,9 @@ public class ModuleWindowTests
     }
 
     [Test]
-    public void DependenciesFollowThePlatformWiring()
+    public void DependenciesAreTheDispatcherAndThePlatformType()
     {
-        // The wiring drives the dependency declaration: the provider's concrete type, plus the dispatcher the handlers registered on.
-        ModuleWindow headless = new ModuleWindow();
-        Assert.That(headless.Dependencies, Is.Empty);
+        // The dispatcher the handlers registered on, plus the platform provider's concrete type, so the provider boots first.
         WindowingHarness harness = new WindowingHarness();
         Assert.That(harness.ModuleWindow.Dependencies, Is.EqualTo(new[] { typeof(ModuleEvents), typeof(ModulePlatformFake) }));
     }
@@ -211,28 +209,31 @@ public class ModuleWindowTests
     [Test]
     public void ShutdownDestroysRemainingLiveWindows()
     {
-        // An exit without a cooperative close leaves live windows, and module teardown must destroy them; virtual windows prove the walk.
-        ModuleWindow module = new ModuleWindow();
+        // An exit without a cooperative close leaves live windows, and module teardown must destroy them, native windows included.
+        WindowingHarness harness = new WindowingHarness();
+        ModuleWindow module = harness.ModuleWindow;
         Window destroyed;
         Window survivorOne;
         Window survivorTwo;
-        using (EngineScope scope = new EngineScope(modules: new IModule[] { module }))
+        using (EngineScope scope = new EngineScope(modules: harness.Modules))
         {
             Engine.PumpEvents();
             destroyed = module.CreateWindow("already gone", 320, 240);
             survivorOne = module.CreateWindow("one", 320, 240);
             survivorTwo = module.CreateWindow("two", 320, 240);
             destroyed.Destroy();
+            Assert.That(harness.Platform.LiveWindowCount, Is.EqualTo(2));
         }
         Assert.That(survivorOne.IsDestroyed, Is.True);
         Assert.That(survivorTwo.IsDestroyed, Is.True);
         Assert.That(destroyed.IsDestroyed, Is.True);
+        Assert.That(harness.Platform.LiveWindowCount, Is.Zero);
     }
 
     [Test]
     public void DestroyedFiresOnceAfterTheLatchAndBeforeModuleTeardown()
     {
-        ModuleWindow module = new ModuleWindow();
+        ModuleWindow module = new WindowingHarness().ModuleWindow;
         Window window = module.CreateWindow("w", 320, 240);
         int fired = 0;
         window.Destroyed += w =>
@@ -246,16 +247,5 @@ public class ModuleWindowTests
         Assert.That(fired, Is.EqualTo(1));
         window.Destroy();
         Assert.That(fired, Is.EqualTo(1), "an already-destroyed window must not re-fire Destroyed");
-    }
-
-    [Test]
-    public void ModuleWindowRegistersAndPumpsHeadlessly()
-    {
-        // With no platform, PumpEvents is a no-op.
-        using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleWindow() });
-        Engine.PumpEvents();
-        Engine.PumpEvents();
-        Engine.Tick(0.016);
-        Assert.That(Engine.TickCount, Is.EqualTo(1ul));
     }
 }
