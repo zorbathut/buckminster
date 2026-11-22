@@ -45,7 +45,7 @@ impl Scalar {
         Some(scalar)
     }
 
-    /// The Rust type this scalar occupies at the raw extern "C" layer (bool crosses as u8: 1-byte C ABI on the Rust side, and it sidesteps .NET's 4-byte BOOL marshaling default).
+    /// The Rust type this scalar occupies at the raw extern "C" layer. Bool crosses as u8, sidestepping .NET's 4-byte BOOL marshaling default.
     pub fn raw_tokens(self) -> TokenStream {
         match self {
             Scalar::I8 => quote!(i8),
@@ -82,7 +82,7 @@ impl Scalar {
         quote!(::buckminster_core::ffi::meta::MetaScalar::#variant)
     }
 
-    /// The `MetaScalar::X` expression for RAW-layer dump metadata: like meta_tokens except Bool records as U8, matching raw_tokens -- the raw metadata must describe the extern signature that actually exists, and bool never appears in one.
+    /// Like meta_tokens, but Bool records as U8: raw metadata must describe the extern signature that actually exists.
     pub fn raw_meta_tokens(self) -> TokenStream {
         if self == Scalar::Bool {
             Scalar::U8.meta_tokens()
@@ -99,7 +99,7 @@ pub enum Elem {
     Mirror(syn::Path),
 }
 
-/// The marker path out of a `Rid<Marker>` handle type, recognized by token like the scalars. Misclassification of an unrelated type named Rid is loud, not silent: the emitted glue names `::buckminster_core::rid::Rid` explicitly, so the body's type mismatch fails the build.
+/// The marker path out of a `Rid<Marker>` handle type, recognized by token. An unrelated type named Rid fails the build, because the emitted glue names `::buckminster_core::rid::Rid` explicitly.
 pub fn rid_marker(ty: &Type) -> Option<syn::Path> {
     let Type::Path(path) = ty else {
         return None;
@@ -120,7 +120,7 @@ pub fn rid_marker(ty: &Type) -> Option<syn::Path> {
     }
 }
 
-/// True for anything spelled `Rid` that `rid_marker` could not read a marker out of: a bare `Rid`, `Rid<A, B>`, `Rid<[u8; 4]>`. Every vocabulary branch checks this, because such a type otherwise falls through to the mirrored-type arms and fails on a `BuckminsterRepr`/`BuckminsterMirrored` bound -- the trait-bound soup this fence exists to prevent.
+/// True for anything spelled `Rid` that `rid_marker` could not read a marker out of (`Rid`, `Rid<A, B>`, `Rid<[u8; 4]>`). Every vocabulary branch checks this; otherwise such a type falls through to the mirrored-type arms and fails as trait-bound soup.
 fn is_unreadable_rid(ty: &Type) -> bool {
     let Type::Path(path) = ty else {
         return false;
@@ -201,7 +201,7 @@ pub enum ParamKind {
     RefInOut(Elem),
 }
 
-/// Rejects handles in a context that has no consumer for them yet. Without this a `Rid<Marker>` field lands on the mirrored-type path and fails on a `BuckminsterMirrored` bound.
+/// Rejects handles where nothing consumes them yet; otherwise a `Rid<Marker>` field fails on a `BuckminsterMirrored` bound.
 pub fn reject_rid_field(ty: &Type, where_: &str) -> syn::Result<()> {
     if rid_marker(ty).is_some() || is_unreadable_rid(ty) {
         return Err(syn::Error::new_spanned(
@@ -323,7 +323,7 @@ impl RetItem {
     }
 }
 
-/// The classified return side of an export: what values come back, and whether the body has the FfiError channel. Fallible (`Result<T, FfiError>`) is for FFI/lifecycle problems only -- stale handles, poisoned engines, wrong thread, protocol violations; a fn whose failures are domain outcomes models them as ordinary data in T and declares the plain form.
+/// The classified return side of an export: what values come back, and whether the body has the FfiError channel (see buckminster_export for when it applies).
 pub struct Returns {
     pub items: Vec<RetItem>,
     pub fallible: bool,
@@ -375,7 +375,7 @@ fn result_payload(ty: &Type) -> Option<&Type> {
     Some(payload)
 }
 
-/// The parsed attribute arguments; each macro passes parse_args the set it accepts (`ret_names` is only legal on #[buckminster_export], `internal` only on #[buckminster_trait], whose default is public).
+/// The parsed attribute arguments; each macro passes parse_args the set it accepts.
 pub struct MacroArgs {
     pub public: bool,
     pub internal: bool,
@@ -450,7 +450,7 @@ pub fn snake_to_pascal(name: &str) -> String {
         .collect()
 }
 
-/// EngineConfig -> engine_config: the buckminster_layout_* symbols and #[buckminster_object]'s handle-parameter names both derive from a type name this way. Keep in step with _snake in tools/lib/ffigen.py: both sides derive the same names, and divergence surfaces only as EntryPointNotFound in the generated layout test.
+/// EngineConfig -> engine_config, for the buckminster_layout_* symbols and #[buckminster_object]'s handle-parameter names. Keep in step with _snake in tools/lib/ffigen.py; divergence surfaces only as EntryPointNotFound in the generated layout test.
 pub fn pascal_to_snake(name: &str) -> String {
     let mut snake = String::new();
     for (index, character) in name.chars().enumerate() {
@@ -462,7 +462,7 @@ pub fn pascal_to_snake(name: &str) -> String {
     snake
 }
 
-/// Doc lines from `///` comments, one leading space trimmed, for dump metadata (the emitter turns them into C# XML docs).
+/// Doc lines from `///` comments, one leading space trimmed, for dump metadata.
 pub fn doc_lines(attrs: &[Attribute]) -> Vec<String> {
     let mut lines = Vec::new();
     for attr in attrs {
@@ -499,7 +499,7 @@ pub fn has_repr(attrs: &[Attribute], wanted: &str) -> bool {
     false
 }
 
-/// Enum discriminant expression -> i64 (integer literal, optionally negated). Expr::Group unwraps the invisible delimiters a macro_rules `$value:literal` metavariable arrives in.
+/// Enum discriminant expression (integer literal, optionally negated) -> i64. Expr::Group unwraps the invisible delimiters of a macro_rules `$value:literal`.
 pub fn discriminant_value(expr: &Expr) -> syn::Result<i64> {
     match expr {
         Expr::Group(group) => discriminant_value(&group.expr),

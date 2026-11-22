@@ -2,7 +2,7 @@ using System;
 
 namespace Buckminster;
 
-/// <summary>One delivered log record: severity and message plus the site and context the engine stamps at emit -- category (the log target: Rust module path or the C# caller's category), source file and line (""/0 when unknown; repo-relative paths), the engine tick, a process-relative microsecond timestamp (wall-clock time is not recoverable), the emitting thread's engine-assigned id (comparable only to other Buckminster records), and the stacktrace when one was captured.</summary>
+/// <summary>One delivered log record. Category is the log target (Rust module path or the C# caller's category); File is repo-relative; Tick is the engine tick at emit. File and Line are ""/0 when unknown; TimeMicros is process-relative (wall-clock time is not recoverable); ThreadId is engine-assigned and comparable only to other Buckminster records; Trace is null unless captured.</summary>
 public readonly struct LogRecord
 {
     public LogLevel Level { get; }
@@ -28,7 +28,7 @@ public readonly struct LogRecord
         Trace = trace;
     }
 
-    /// <summary>The standard one-line rendering (site fields included when known); the multi-line Trace is deliberately excluded -- a sink that wants it prints it separately.</summary>
+    /// <summary>The standard one-line rendering, with the site when known. Trace is excluded; a sink that wants it prints it separately.</summary>
     public string Format()
     {
         if (File.Length == 0)

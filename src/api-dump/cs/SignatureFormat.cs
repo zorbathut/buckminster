@@ -236,7 +236,7 @@ internal static class SignatureFormat
         return $"/// {docLine}\n{text}";
     }
 
-    /// <summary>Doc line, then API-contract attribute lines, then the declaration itself -- the composition every member render goes through.</summary>
+    /// <summary>Doc line, then API-contract attribute lines, then the declaration.</summary>
     private static string Decorate(string text, string? docLine, MemberInfo member)
     {
         List<string> lines = new List<string>();
@@ -264,7 +264,7 @@ internal static class SignatureFormat
         return type.IsGenericType && (type.GetGenericTypeDefinition().FullName ?? "").StartsWith("System.ValueTuple`", StringComparison.Ordinal);
     }
 
-    /// <summary>TypeDisplay, plus tuple element names when the source construct carries them (the compiler stores names in TupleElementNamesAttribute, outermost tuple's elements first; inner tuples render nameless).</summary>
+    /// <summary>TypeDisplay, plus tuple element names from TupleElementNamesAttribute when present; only the outermost tuple's names are rendered.</summary>
     private static string TypeDisplayNamedTuples(Type type, NullabilityInfo? nullability, ICustomAttributeProvider source)
     {
         if (IsValueTuple(type))
@@ -467,7 +467,7 @@ internal static class SignatureFormat
         return string.Join(", ", rendered);
     }
 
-    /// <summary>C#-source spelling of a type, with nullability annotations where the compiler recorded them (recursing into generic arguments alongside the NullabilityInfo tree).</summary>
+    /// <summary>C#-source spelling of a type, with nullability annotations where the compiler recorded them.</summary>
     public static string TypeDisplay(Type type, NullabilityInfo? nullability)
     {
         if (type.IsByRef)

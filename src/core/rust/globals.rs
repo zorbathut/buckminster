@@ -1,4 +1,4 @@
-//! The process-global engine lifecycle across the FFI. `buckminster_globals_init`/`buckminster_globals_shutdown` bracket one engine cycle -- init configures the process-scoped log pipeline and resets the global state to virgin (which is also the poison-recovery path), shutdown marks it down; cycles within one process are the supported norm (the C# test suite runs one per test). The global tick counter lives here because ticking is a globals concern (one MainLoop, one sim clock); demesnes are render residency and do not tick.
+//! The process-global engine lifecycle across the FFI. `buckminster_globals_init`/`buckminster_globals_shutdown` bracket one cycle; init configures the log pipeline and resets the state (also the poison-recovery path). Many cycles per process are supported. The tick counter lives here because there is one sim clock; demesnes do not tick.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
@@ -15,9 +15,9 @@ pub struct EngineConfig {
     pub log_level_max: LogLevelFilter,
     /// Capacity of the log record buffer; oldest records drop (loudly reported) when a host never drains. Must be at least 1.
     pub log_buffer_capacity: u32,
-    /// Threshold for the immediate stderr echo, independent of log_level_max: records clearing this go to stderr at emit time, before buffering -- the zero-latency, crash-proof diagnostics channel.
+    /// Threshold for the immediate stderr echo, independent of log_level_max: records clearing it go to stderr at emit time, before buffering, so it survives crashes.
     pub log_stderr_level_max: LogLevelFilter,
-    /// Threshold for native stacktrace capture on buffered Rust-side records (Off = never): a record at or below this level carries a captured backtrace, symbolized at delivery. Capture is a few microseconds; symbolization (tens of ms the first time, ~100us after) is paid at delivery, only for records that captured. On wasm only the native half is absent (capture is Unsupported there); a record delivered under its own FFI call still carries the spliced managed stack.
+    /// Threshold for native stacktrace capture on buffered Rust-side records (Off = never): records at or below it carry a backtrace, symbolized at delivery. Capture costs microseconds; symbolization (tens of ms the first time, ~100us after) is paid at delivery. Wasm has no native capture, but a record delivered under its own FFI call still carries the spliced managed stack.
     pub log_stacktrace_level_max: LogLevelFilter,
 }
 
@@ -60,7 +60,7 @@ fn with_globals<R>(body: impl FnOnce(&mut Globals) -> Result<R, FfiError>) -> Re
     }
 }
 
-/// Initializes the engine globals for one cycle: configures the process-scoped log pipeline (last-wins) and resets the global state -- tick count to zero, poison cleared (re-initializing is the poison-recovery path). The C# facade guards against double-init; at this layer a re-init without shutdown is simply a reset, consistent with logging's last-wins.
+/// Initializes the engine globals for one cycle: configures the log pipeline (last-wins) and resets the tick count and poison. A re-init without shutdown is simply a reset; the C# facade guards against it.
 #[buckminster_export]
 fn globals_init(config: &EngineConfig) -> Result<(), FfiError> {
     // Config validation (including the capacity >= 1 rule) lives in logging::configure, the module that owns the constraint.
@@ -83,7 +83,7 @@ fn globals_init(config: &EngineConfig) -> Result<(), FfiError> {
     Ok(())
 }
 
-/// Shuts the engine globals down. Deliberately works on poisoned and never-initialized globals alike (idempotent) -- teardown is a guarantee, not a privilege; this call's own exit-drain is what delivers the final buffered log tail through the still-registered sink.
+/// Shuts the engine globals down. Idempotent, and works on poisoned or never-initialized globals; its exit-drain delivers the final buffered log tail through the still-registered sink.
 #[buckminster_export]
 fn globals_shutdown() {
     let mut globals = GLOBALS
@@ -104,7 +104,7 @@ fn globals_tick(dt: f64) -> Result<u64, FfiError> {
     })
 }
 
-/// Permanent test-only export: panics inside the globals scope, proving the GLOBAL poison latch (and its init-clears-it recovery) against the shipped artifact. Companion to buckminster_demesne_test_panic (per-instance poison) and buckminster_test_panic (bare containment).
+/// Permanent test-only export: panics inside the globals scope, proving the global poison latch and its init recovery.
 #[buckminster_export]
 fn globals_test_panic() -> Result<(), FfiError> {
     with_globals(|_globals| panic!("deliberate panic for globals poison testing"))

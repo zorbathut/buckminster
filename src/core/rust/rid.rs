@@ -1,15 +1,15 @@
-//! Generational slotmap RID allocator -- the one shared implementation behind PLAN.md's "every Rust-side object crossing the FFI boundary is an opaque u64". Instantiated per subsystem: a subsystem owns the lifetimes of the objects it allocates, and separate allocators are what make a handle leaking from one subsystem into another detectable at all.
+//! Generational slotmap RID allocator, behind PLAN.md's "every Rust-side object crossing the FFI boundary is an opaque u64". Instantiated per subsystem, which owns its objects' lifetimes; separate allocators are what make a handle leaking between subsystems detectable.
 //!
-//! Each instance claims its allocator id from a process-global registry at construction, so no crate coordinates id numbers with any other and a module crate outside this repo declares an allocator without patching core. Ids are plentiful (24 bits) and per-parent child allocators are the sanctioned pattern -- a parent's state carrying one allocator per child resource type -- but ids are never recycled, so the claim registry's name list grows monotonically (~16 bytes per construction; the id cap binds long before the memory does). What the budget does not fund is an allocator per object or per call. The consequence, and it is deliberate: RID values are stable within a process but not across runs or configurations, because id values depend on which allocators were constructed and in what order -- which in a test binary means test order. Nothing may assume a specific allocator id, golden tests over error or leak-report text included.
+//! Each instance claims its allocator id from a process-global registry at construction, so crates never coordinate id numbers and an out-of-repo module crate declares allocators without patching core. Ids (24 bits) are never recycled; per-parent child allocators (one per child resource type) are within budget, an allocator per object or per call is not. Deliberately, RID values are stable within a process but not across runs or configurations, because ids depend on which allocators were constructed in what order (in a test binary, test order). Nothing may assume a specific allocator id, golden tests over error or leak-report text included.
 //!
-//! Ported from Godot's core/templates/rid_owner.h with deliberate deviations: per-slot generations instead of Godot's process-global counter (whose stale detection wraps program-wide at ~2^31 allocations), a plain Vec of enum slots instead of chunked storage + sentinel-value validator encodings (the chunking exists for Godot's lock-free readers, which we don't have; the sentinels collide at generation 0x7FFFFFFF), and an allocator id actually stored in the RID (Godot's type safety is purely which-owner-you-ask, by convention).
+//! Ported from Godot's core/templates/rid_owner.h, deviating deliberately: per-slot generations instead of a process-global counter (which wraps program-wide at ~2^31 allocations); a plain Vec of enum slots instead of chunked storage and sentinel encodings (the chunking serves lock-free readers we don't have, and the sentinels collide at generation 0x7FFFFFFF); and an allocator id stored in the RID rather than type safety by convention.
 
 use std::marker::PhantomData;
 use std::sync::Mutex;
 
 /// Bit layout of a RID: low 20 bits slot index, next 20 bits generation, top 24 bits allocator id (high so a small garbage integer decodes to allocator 0, which belongs to nobody). Generation starts at 1 and the raw value 0 is reserved as null, so a live RID is never 0.
 ///
-/// `M` is a marker naming what the handle refers to, never the allocator's stored payload -- storage is an implementation detail free to change, while the handle's identity is exactly what must not. Markers live in each crate's `handle` module.
+/// `M` is a marker naming what the handle refers to, never the allocator's stored payload (see buckminster_core::handle). Markers live in each crate's `handle` module.
 ///
 /// ```compile_fail
 /// use buckminster_core::rid::RidAllocator;
@@ -155,11 +155,11 @@ fn allocator_name(id: u32) -> Option<&'static str> {
     names.get(id as usize).copied().flatten()
 }
 
-/// Why `remove` failures are loud errors while `get` failures are `None`: a stale lookup is a normal query the caller decides about, but a stale free is always a caller bug (double-free or cross-subsystem confusion) -- mirroring Godot's null-on-stale-lookup vs ERR_FAIL-on-stale-free split.
+/// `remove` failures are errors while `get` failures are `None`: a stale lookup is a normal query the caller decides about, but a stale free is always a caller bug (double-free or cross-subsystem confusion), as in Godot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RidError {
     Null,
-    /// Carries the raw allocator id rather than the owning allocator's name: `get`/`get_mut` discard the error entirely, so resolving the name here would take the registry's lock on every failed lookup and throw the answer away. `Display` resolves it.
+    /// Carries the raw allocator id, not the name: `get`/`get_mut` discard the error, so resolving here would take the registry lock on every failed lookup for nothing. `Display` resolves it.
     WrongAllocator {
         allocator: u32,
     },
@@ -194,7 +194,7 @@ enum Slot<T> {
     Retired,
 }
 
-/// `M` is the handle marker the minted RIDs carry; `P` is what the allocator actually stores. Splitting them lets storage change (boxing, interior mutability) without changing what a handle means to C#.
+/// `M` is the handle marker the minted RIDs carry; `P` is what the allocator stores, free to change without changing what a handle means to C#.
 pub struct RidAllocator<M, P> {
     name: &'static str,
     id: u32,
@@ -206,9 +206,9 @@ pub struct RidAllocator<M, P> {
 }
 
 impl<M, P> RidAllocator<M, P> {
-    /// The name is diagnostics-only: it identifies this allocator in its leak report, and in the mismatch errors other allocators raise against handles it minted. Names need not be unique -- two instances always get distinct allocator ids regardless, and per-parent child allocators sharing a name like "rll::textures" is the expected shape (the id tells them apart).
+    /// The name is diagnostics-only (leak reports and mismatch errors) and need not be unique; per-parent child allocators sharing a name like "rll::textures" is expected, since each instance gets a distinct allocator id.
     ///
-    /// Construction claims an allocator id from a process-global space of ~16.7M that is never recycled; per-parent child allocators are within budget, an allocator per object or per call is not.
+    /// Construction claims an id from a never-recycled process-global space of ~16.7M; per-parent child allocators are within budget, an allocator per object or per call is not.
     pub fn new(name: &'static str) -> RidAllocator<M, P> {
         RidAllocator {
             name,
@@ -255,7 +255,7 @@ impl<M, P> RidAllocator<M, P> {
         self.try_get_mut(rid).ok()
     }
 
-    /// The Result-bearing lookup for callers that report the reason: Ok, or exactly why not (null / wrong allocator / stale).
+    /// Lookup for callers that report why it failed (null / wrong allocator / stale).
     pub fn try_get(&self, rid: Rid<M>) -> Result<&P, RidError> {
         let index = self.resolve(rid)?;
         let Slot::Occupied { value, .. } = &self.slots[index] else {
@@ -361,7 +361,7 @@ impl<M, P> Drop for RidAllocator<M, P> {
 
 /// Declares RID handle markers: the ZST plus, in dump builds, the identity the C# emitter names the generated handle type after. Each crate's roster lives in its `handle` module.
 ///
-/// The identity comes from `stringify!` rather than a hand-written string on purpose. A marker's whole job is to be an identity, so a `NAME` that could silently disagree with the type it sits on would be the one drift this system cannot tolerate -- and it is the same reason `BuckminsterMirror`'s identity is macro-derived rather than authored.
+/// The identity comes from `stringify!` so `NAME` can never disagree with the type it sits on (the same reason `BuckminsterMirror`'s identity is macro-derived).
 #[macro_export]
 macro_rules! buckminster_handle_markers {
     ($($(#[$attr:meta])* $name:ident),* $(,)?) => {

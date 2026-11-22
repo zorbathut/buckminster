@@ -1,4 +1,4 @@
-//! buckminster-host-desktop: the desktop executor's Rust half -- the native link root C# loads on desktop (host-as-executor composition: core is a library linked into this cdylib, not the other way around), and the home of the winit platform layer (platform.rs).
+//! buckminster-host-desktop: the desktop executor's Rust half, the native link root C# loads on desktop (core is a library linked into this cdylib), and the home of the winit platform layer (platform.rs).
 
 // Core and the RLL must be hard references of this crate: an unreferenced dependency is not linked into the cdylib at all, which would silently drop every buckminster_* export it defines. The macro-emitted ::buckminster_core:: paths below reference core too; these lines are the explicit guarantee that survives refactors (underscore imports: linkage only, no re-exported API).
 use buckminster_core as _;
@@ -11,13 +11,13 @@ pub mod platform;
 
 use buckminster_core::ffi::buckminster_export;
 
-/// Permanent multi-crate canary: proves a non-core crate's #[buckminster_export] survives the whole macro -> dump -> ffigen -> pinvoke pipeline. The desktop host calls it once at startup and fails loudly on a wrong answer.
+/// Permanent multi-crate canary: proves a non-core crate's #[buckminster_export] survives the macro -> dump -> ffigen -> pinvoke pipeline. The desktop host calls it once at startup and fails on a wrong answer.
 #[buckminster_export]
 fn test_host_probe(x: i32) -> i32 {
     x.wrapping_mul(2).wrapping_add(1)
 }
 
-/// Permanent cross-crate handle canary: the marker belongs to core while the export lives here, which is the case that proves handle identity follows the MARKER's crate rather than the exporting one -- the distinction that decides which assembly the generated C# handle lands in, and which no same-crate export can exercise.
+/// Permanent cross-crate handle canary: the marker belongs to core while the export lives here, proving handle identity follows the marker's crate, not the exporting one. That decides which assembly the generated C# handle lands in.
 #[buckminster_export(ret_names(raw))]
 fn test_host_handle_probe(
     demesne: buckminster_core::rid::Rid<buckminster_core::handle::Demesne>,

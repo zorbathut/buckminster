@@ -48,6 +48,8 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- Doc comments across the public Rust and C# surface (and the generated C# summaries and docs/api pages built from them) are tightened: same contracts, roughly half the words.
+
 - No cross-version stability is promised yet, and the docs stop saying otherwise: the `KeyCode` module doc no longer calls its discriminants stable or append-only (the Rust and C# sides of one engine build always agree -- that is verified exhaustively -- but nothing is guaranteed between engine versions until recorded input traces force a freeze), and the test that pinned a handful of keycodes by value, whose only job was to fail on a renumbering between versions, is gone.
 
 - Rust API: a type missing its FFI marker now fails with a sentence instead of trait-bound soup -- `BuckminsterMirrored` and `BuckminsterRepr` carry `#[diagnostic::on_unimplemented]` messages, so a bare struct parameter in a `#[buckminster_export]` signature reads "`Config` does not cross the FFI by value ... a #[buckminster_struct] passes by reference".

@@ -1,8 +1,8 @@
-//! RLL resources v0: render-target textures, command encoders carrying a clear pass, submission, and native-only blocking readback -- exactly the surface the M6 golden tests consume, nothing speculative. The texture format is hardcoded RGBA8Unorm: a one-variant format enum would be speculative API, and item 4 adds parameters where a real consumer can shape them.
+//! RLL resources v0: render-target textures, command encoders carrying a clear pass, submission, and native-only blocking readback. The texture format is hardcoded RGBA8Unorm, since a one-variant format enum would be speculative API.
 //!
-//! Storage is nested-in-parent: each demesne's RenderState owns one RidAllocator per child type (render.rs), so a child is reachable only through its own demesne -- a foreign demesne's handle fails the allocator-id check -- and its entry drops with the demesne (the Drop impls release the GPU objects; an undestroyed child at teardown is still released, plus reported by the allocator's leak report). Every export body runs under the demesne's mutex (with_demesne), which serializes all access to that demesne's children. #[buckminster_object] generates the per-method wrappers and exports -- access check, child accessor, handle resolution, dispatch -- around the entry methods below.
+//! Storage is nested-in-parent: each demesne's RenderState (render.rs) owns one RidAllocator per child type, so a foreign demesne's handle fails the allocator-id check, and an undestroyed child is released with its demesne and reported by the allocator's leak report. Every export body runs under the demesne mutex (with_demesne), which serializes all access to that demesne's children. #[buckminster_object] generates the wrappers and exports around the entry methods.
 //!
-//! Error split, per the errors-are-bugs convention: domain failures (no ready device, zero-size texture) log a descriptive record and return the null RID or no-op; lifecycle-level caller bugs (a never-initialized demesne, stale or foreign handles, a wrong-size readback buffer) are InvalidArgument. A null RID fed back into any export here takes the lifecycle branch -- the original failure was already delivered at its causal site, and the cascade failing hard one call later is the intended shape. Caveat the convention inherits from the log pipeline: records are delivered only once logging is configured (buckminster_globals_init) -- an engine-less consumer of this raw surface gets the fail-soft behavior with the diagnostics dropped.
+//! Error convention: domain failures (no ready device, zero-size texture) log and return the null RID or no-op; caller bugs (a never-initialized demesne, stale or foreign handles, a wrong-size readback buffer) are InvalidArgument. A null RID fed back in takes the caller-bug branch: the original failure was already logged at its causal site. Records are only delivered once logging is configured (buckminster_globals_init), so an engine-less consumer gets fail-soft behavior with the diagnostics dropped.
 
 use std::ffi::c_void;
 use std::panic::catch_unwind;
@@ -68,7 +68,7 @@ fn null_string_view() -> wg::WGPUStringView {
 
 #[buckminster_object(prefix = render_texture, marker = crate::handle::Texture, access = crate::render::texture_children)]
 impl TextureEntry {
-    /// Creates a render-target texture (RGBA8Unorm, renderable and copy-readable), owned by the demesne and released with it unless destroyed earlier. Returns the null handle -- with the reason logged -- when the demesne has no ready render device.
+    /// Creates a render-target texture (RGBA8Unorm, renderable and copy-readable), released with the demesne unless destroyed earlier. Returns the null handle, with the reason logged, when the demesne has no ready render device.
     #[object(create)]
     fn create(ctx: TextureCtx, width: u32, height: u32) -> Option<TextureEntry> {
         let Some((_adapter, device, _queue)) = ctx.ready else {
@@ -114,7 +114,7 @@ impl TextureEntry {
         })
     }
 
-    /// Reads a texture back as tightly-packed RGBA8 bytes, blocking until the GPU completes. Native-only: the browser cannot block on a buffer map, so this exists for tests and tooling (readback never feeds sim -- the Determinism rules).
+    /// Reads a texture back as tightly-packed RGBA8 bytes, blocking until the GPU completes. Native-only, since the browser cannot block on a buffer map: for tests and tooling, never sim input.
     fn read_rgba8(
         &mut self,
         _texture: Rid<handle::Texture>,
@@ -267,7 +267,7 @@ impl TextureEntry {
 
 #[buckminster_object(prefix = render_encoder, marker = crate::handle::Encoder, access = crate::render::encoder_children)]
 impl EncoderEntry {
-    /// Creates a command encoder. Returns the null handle -- reason logged -- when the demesne has no ready render device.
+    /// Creates a command encoder. Returns the null handle, with the reason logged, when the demesne has no ready render device.
     #[object(create)]
     fn create(ctx: EncoderCtx<'_>) -> Option<EncoderEntry> {
         let Some((_adapter, device, _queue)) = ctx.ready else {
@@ -281,7 +281,7 @@ impl EncoderEntry {
         Some(EncoderEntry { encoder })
     }
 
-    /// Records a render pass onto the encoder that clears the texture to the given color and ends immediately. (A pass-encoder handle with zero recordable operations until draws exist would be speculative API; this is the honest v0 collapse.)
+    /// Records a render pass onto the encoder that clears the texture to the given color and ends immediately.
     // The four color components push the rid+ctx method shape past clippy's argument limit; a color struct before draws exist would be speculative API.
     #[allow(clippy::too_many_arguments)]
     fn clear_pass(

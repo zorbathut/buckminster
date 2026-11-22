@@ -1,6 +1,6 @@
-//! #[buckminster_object] expansion: the third generator mode -- Rust owns the object, C# calls in. On an inherent impl of a child-object entry type, each method gains a synthesized demesne-scoped free fn (access check -> child accessor -> handle resolution -> dispatch), fed through the #[buckminster_export] expansion so the extern wrapper, raw signature, and dump metadata come out exactly as a hand-written export would; one MetaObject record joins the methods to their exports for the C# class emitter.
+//! #[buckminster_object] expansion: Rust owns the object, C# calls in. Each method gains a synthesized demesne-scoped free fn (access check -> child accessor -> handle resolution -> dispatch), fed through the #[buckminster_export] expansion so it matches a hand-written export exactly.
 //!
-//! The parent is hardcoded to Demesne: every object in the corpus is a demesne child, and generalizing the parent story (a second scope-entry beside with_demesne, a parametric no-state message) is deferred until a second parent kind exists. The no-state error text says "render state" for the same reason -- the one accessor family today is the RLL's.
+//! The parent is hardcoded to Demesne until a second parent kind exists. The no-state error text says "render state" for the same reason: the only accessor family today is the RLL's.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -172,7 +172,7 @@ fn unit_return(method: &ImplItemFn) -> syn::Result<bool> {
     Ok(returns.fallible)
 }
 
-/// The doc attributes of a method, to copy onto its synthesized free fn (whose #[buckminster_export] expansion records them for the C# docs).
+/// The doc attributes of a method, to copy onto its synthesized free fn.
 fn doc_attrs(attrs: &[Attribute]) -> Vec<Attribute> {
     attrs
         .iter()

@@ -1,4 +1,4 @@
-//! The wasm executor root: the crate build-rust-wasm builds the staticlib from, existing so exporting crates beyond core can ride the wasm archive (input and windowing today, rll at M7) -- a staticlib built FROM core can never carry the exports of crates that depend ON core. No code of its own; the underscore uses are linkage, the same unreferenced-dependency-is-dropped guarantee host-desktop's lib.rs documents.
+//! The wasm executor root, which build-rust-wasm builds the staticlib from: a staticlib built from core can never carry the exports of crates that depend on core. The underscore uses keep dependencies linked (see host-desktop's lib.rs).
 
 use buckminster_core as _;
 use buckminster_input as _;

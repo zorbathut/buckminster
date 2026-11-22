@@ -1,12 +1,12 @@
 //! The platform-event wire: a type-erased record stream between event producers (a host's platform layer) and C#'s dispatcher, carrying event types core never has to know about.
 //!
-//! One record is `type_id: u64` + `size: u32` (a 12-byte header, native-endian) followed by `size` payload bytes, records packed with no alignment; both sides decode by copy (`read_unaligned` / C#'s `MemoryMarshal.Read`), never by reference into the buffer. The payload is the `#[repr(C)]` bytes of one `#[buckminster_struct(event)]` type, with any padding bytes zeroed by the queue -- consumers must never read outside the declared fields. Identity is [`EventTypeId`], a hash of the owning package and type name, so any crate can mint event types with no central number registry and the id survives every boundary `std::any::TypeId` cannot (languages, builds, files). Records never leave the process today; a persisted trace format would pin endianness and layout versioning when it arrives. There is deliberately no timestamp in the header: what a deterministic-replay-friendly clock even means is undesigned, and per SDL's ms-to-ns regret it will be added by widening the header, not bolted on per-event.
+//! One record is `type_id: u64` + `size: u32` (a 12-byte native-endian header) followed by `size` payload bytes, packed with no alignment; both sides decode by copy (`read_unaligned` / C#'s `MemoryMarshal.Read`), never by reference into the buffer. The payload is the `#[repr(C)]` bytes of one `#[buckminster_struct(event)]` type with padding zeroed; consumers must never read outside the declared fields. Identity is [`EventTypeId`], a hash of package and type name, so any crate can mint event types without a central registry and the id survives boundaries `std::any::TypeId` cannot (languages, builds, files). Records never leave the process yet; a persisted trace format would have to pin endianness and layout versioning. There is deliberately no timestamp: a replay-friendly clock is undesigned, and it will come by widening the header, not per-event.
 
 use std::mem::size_of;
 
 use crate::ffi::BuckminsterWire;
 
-/// Stable cross-language event-type identity: FNV-1a 64 over `"<CARGO_PKG_NAME>::<TypeName>"`, exactly as spelled (package names keep their hyphens). Derived by the buckminster_struct macro from the compiling crate, never hand-written, so the id cannot drift from the type; buckminster-ffi-dump validates global uniqueness across every registered event type, which is what makes 64 bits collision-safe in practice.
+/// Stable cross-language event-type identity: FNV-1a 64 over `"<CARGO_PKG_NAME>::<TypeName>"`, exactly as spelled (package names keep their hyphens). Derived by the buckminster_struct macro, never hand-written, so it cannot drift from the type; buckminster-ffi-dump validates global uniqueness, which makes 64 bits collision-safe in practice.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct EventTypeId(u64);
 
@@ -41,7 +41,7 @@ const fn fnv1a(mut hash: u64, bytes: &[u8]) -> u64 {
 ///
 /// # Safety
 ///
-/// Implemented ONLY by the `#[buckminster_struct(event)]` expansion (plus hand-written test types in this module). `TYPE_ID` must be derived from the type's own package and name -- the id IS the type's identity on the wire, and an id that lies misdecodes as some other type on the far side. The bytes themselves go through the [`BuckminsterWire`] supertrait, whose contract keeps padding zeroed.
+/// Implemented only by the `#[buckminster_struct(event)]` expansion (and test types here). `TYPE_ID` must be derived from the type's own package and name: a lying id misdecodes as some other type on the far side. The bytes go through [`BuckminsterWire`], whose contract keeps padding zeroed.
 pub unsafe trait EventPayload:
     BuckminsterWire + crate::ffi::BuckminsterMirrored + Copy
 {
@@ -50,10 +50,10 @@ pub unsafe trait EventPayload:
 
 const RECORD_HEADER: usize = 12;
 
-/// Why the failed drain also DROPS the record: the C# drain loop treats written == 0 with records remaining as "come back with the same buffer", so a permanently undrainable record would spin it forever -- dropping is what re-arms progress, and the error (mapped to InvalidArgument at the export) is what makes the bug loud instead of silent.
+/// A failed drain also drops the record: the C# loop treats written == 0 with records remaining as "retry with the same buffer", so an undrainable record would spin it forever. The error (InvalidArgument at the export) keeps the bug loud.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EventDrainError {
-    /// The head record can never fit the caller's buffer; it has been dropped. Carries the raw id and full record length -- type names are not retained at runtime.
+    /// The head record can never fit the caller's buffer and has been dropped. Carries the raw id because type names are not retained at runtime.
     RecordOversize { type_id: u64, record_len: usize },
 }
 
@@ -84,7 +84,7 @@ impl EventQueue {
         self.records += 1;
     }
 
-    /// Copies as many WHOLE records as fit into `out`, front of the queue first, and returns (bytes written, records remaining). A record that does not fit the remaining space stays queued for the next call -- unless it could never fit `out` at all, the oversize error case above. An empty `out` is a sizing probe, not an oversize condition: it drains nothing and drops nothing.
+    /// Copies as many whole records as fit into `out` and returns (bytes written, records remaining). A record that doesn't fit stays queued, unless it could never fit `out` at all (the oversize error). An empty `out` is a sizing probe: it drains and drops nothing.
     pub fn drain_into(&mut self, out: &mut [u8]) -> Result<(usize, usize), EventDrainError> {
         let mut written = 0;
         while self.cursor < self.buffer.len() {
@@ -133,7 +133,7 @@ impl Default for EventQueue {
     }
 }
 
-/// Permanent test export, buckminster_test_* family: the event-type-id hash of one identity string (`"<package>::<TypeName>"`), so C# tests can verify every generated TypeId constant against the live native library -- a stale library or a hash-algorithm drift fails here instead of silently mis-routing events.
+/// Permanent test export: the event-type-id hash of an identity string (`"<package>::<TypeName>"`), so a stale library or hash drift fails a test instead of silently mis-routing events.
 #[crate::ffi::buckminster_export]
 pub fn test_event_type_id(identity: &str) -> u64 {
     fnv1a(FNV_OFFSET, identity.as_bytes())

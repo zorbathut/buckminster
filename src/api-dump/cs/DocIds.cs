@@ -66,7 +66,7 @@ internal static class DocIds
         }
     }
 
-    /// <summary>Every doc ID this builder can construct for the whole assembly, internal members included -- the reference set DocXml validates against.</summary>
+    /// <summary>Every doc ID this builder can construct for the assembly, internal members included: the reference set DocXml validates against.</summary>
     public static HashSet<string> AllIds(Assembly assembly)
     {
         HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);

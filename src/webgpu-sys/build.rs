@@ -1,4 +1,4 @@
-//! Links the provisioned wgpu-native shared library, the desktop WebGPU provider. Dynamic on purpose: wgpu-native's static archive is Rust-built and bundles its own std, so linking it into any Rust consumer dies on duplicate runtime symbols (rust_eh_personality) -- the shared library coexists fine across the C ABI.
+//! Links the provisioned wgpu-native shared library, the desktop WebGPU provider. Dynamic because the static archive bundles its own Rust std, which collides with any Rust consumer's (rust_eh_personality).
 
 use std::env;
 use std::path::{Path, PathBuf};

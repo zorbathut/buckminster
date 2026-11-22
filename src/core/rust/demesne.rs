@@ -1,4 +1,4 @@
-//! Demesne lifecycle across the FFI: the multi-instantiable unit of render residency (device/resources/window attachments arrive with the render layer; the struct is deliberately near-empty until then -- what exists is the registry, the handles, and the per-instance poison containment). Simulation is further up the stack and is not a demesne concern. The handle crossing the FFI is a real RID from the registry's allocator, so stale and reused-slot handles fail loudly.
+//! Demesne lifecycle across the FFI: the multi-instantiable unit of render residency (device/resources/window attachments arrive with the render layer). Simulation is not a demesne concern. Handles are real RIDs, so stale and reused-slot handles fail loudly.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -119,7 +119,7 @@ pub fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError> {
     Ok(rid)
 }
 
-/// Destroys a demesne, waiting out any in-flight demesne-scoped call first. Deliberately works on poisoned demesnes too -- explicit destroy is the teardown-ordering guarantee.
+/// Destroys a demesne, waiting out any in-flight demesne-scoped call first. Works on poisoned demesnes too.
 #[buckminster_export]
 pub fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     // Deliberately not with_demesne: destroy must work on poisoned demesnes, and remove gives the detailed RidError for the message.
@@ -282,7 +282,7 @@ mod tests {
     }
 }
 
-/// Permanent test-only export: panics inside the demesne scope, proving the per-instance poison mechanism against the shipped artifact (companions: buckminster_globals_test_panic for the global latch, buckminster_test_panic for bare containment).
+/// Permanent test-only export: panics inside the demesne scope, proving per-instance poisoning.
 #[buckminster_export]
 fn demesne_test_panic(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     with_demesne(demesne, |_demesne| {
@@ -290,7 +290,7 @@ fn demesne_test_panic(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     })
 }
 
-/// Permanent test-only export: logs two records then panics, proving the records-before-result guarantee against the shipped artifact -- the exit-drain must deliver both, in order, before the Panic code returns, and the demesne must be poisoned afterward.
+/// Permanent test-only export: logs two records then panics, proving the exit-drain delivers both, in order, before the Panic code returns.
 #[buckminster_export]
 fn demesne_test_log_then_panic(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     with_demesne(demesne, |_demesne| {

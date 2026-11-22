@@ -71,7 +71,7 @@ internal sealed class DocXml
         }
     }
 
-    /// <summary>Text content of a summary element with inline tags collapsed: cref/name references keep their last path segment, nested element text flows through.</summary>
+    /// <summary>Text content of a summary element with inline tags collapsed: cref/name references keep their last path segment.</summary>
     private static string Flatten(XElement element)
     {
         StringBuilder builder = new StringBuilder();

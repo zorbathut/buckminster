@@ -1,4 +1,4 @@
-//! Runtime location of the wgpu-native shared library for the dump binary, which links it through rll and runs on every build (build-codegen). The lib dir comes from webgpu-sys's link metadata (DEP_WGPU_NATIVE_LIBDIR -- a direct dependency with a links key; cargo does not propagate DEP_ metadata transitively).
+//! Rpath to the wgpu-native shared library for the dump binary, which links it through rll and runs on every build (build-codegen). The lib dir comes from webgpu-sys's DEP_WGPU_NATIVE_LIBDIR (see Cargo.toml for why it is a direct dependency).
 
 use std::env;
 

@@ -1,4 +1,4 @@
-//! Item-to-text rendering: prune-then-prettyplease. The extractor hands over syn items with bodies and private parts replaced by sentinel tokens (comments cannot live in an AST), and this module unparses them and rewrites the sentinels into the dump's elision forms.
+//! Item-to-text rendering. The extractor replaces bodies and private parts with sentinel tokens (comments cannot live in an AST); this module unparses with prettyplease and rewrites the sentinels into elision forms.
 
 use quote::quote;
 use syn::parse::Parser;
@@ -25,7 +25,7 @@ pub fn private_fields_unnamed() -> syn::Field {
         .expect("the unnamed private-fields sentinel must parse")
 }
 
-/// Renders one item to dump text: prettyplease for formatting, then sentinel rewriting.
+/// Renders one item to dump text.
 pub fn item(item: syn::Item) -> String {
     let file = syn::File {
         shebang: None,
@@ -35,7 +35,7 @@ pub fn item(item: syn::Item) -> String {
     postprocess(&prettyplease::unparse(&file))
 }
 
-/// Renders a trait impl as its one-line header: items are cleared by the caller, and the empty `{}` prettyplease emits becomes `;`.
+/// Renders a trait impl as its one-line header; the caller clears its items, and the empty `{}` becomes `;`.
 pub fn trait_impl_header(impl_item: syn::ItemImpl) -> String {
     let text = item(syn::Item::Impl(impl_item));
     match text.strip_suffix("{}") {

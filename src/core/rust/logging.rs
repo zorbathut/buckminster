@@ -1,6 +1,6 @@
-//! The unified log pipeline, both languages through one path: Rust code logs via the `log` crate, C# logs via the `Log` facade over [`buckminster_log`] -- one buffer, one ordering, one filter, one echo channel, one delivery path. Two delivery channels: the immediate channel (stderr today; the seam for future network error reporting or editor-over-socket) fires at emit time, crash-proof and zero-latency; the registered log sink (C#) is delivered by the exit-drain at the tail of every `buckminster_*` call (ffi::guard), where every lock and borrow is provably released but the causal C# call is still on the stack. Buffering rather than a synchronous callback per statement is what keeps callback rule 4 honest: a `log::info!` deep inside borrowed engine state must not re-enter C#.
+//! The unified log pipeline: Rust logs via the `log` crate and C# via the `Log` facade over [`buckminster_log`], into one buffer. Records echo immediately to stderr and buffer for the C# sink, which the exit-drain (ffi::guard) delivers at the tail of every `buckminster_*` call, once every lock is released but while the causal C# call is still on the stack. Buffering keeps callback rule 4 honest: a `log::info!` inside borrowed engine state must not re-enter C#.
 //!
-//! Logging is process-scoped (the log crate's logger is a process global; per-demesne separation is a non-goal): config and sink registration are last-wins across globals-init cycles.
+//! Logging is process-scoped, so config and sink registration are last-wins across globals-init cycles.
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -14,14 +14,14 @@ use crate::ffi::{
     BuckminsterRepr, FfiCode, FfiError, buckminster_enum, buckminster_export, buckminster_trait,
 };
 
-/// The delivery target for buffered log records: the engine's sink adapter implements the generated ILogSink over the host's LogRecord delegate; the exit-drain invokes it at the tail of every buckminster_* call. Internal: the public sink surface is the record delegate -- this wire-shaped interface is plumbing. The record span behind the write is valid only for the duration of the call.
+/// The delivery target for buffered records, implemented by the engine's sink adapter. Internal: the public surface is the LogRecord delegate. The record span is valid only for the duration of the call.
 #[buckminster_trait(internal)]
 pub trait LogSink {
-    /// Delivers one serialized record. One byte buffer rather than flat parameters for the same reason as the event wire -- and load-bearingly so: Mono-wasm's native-to-interp trampolines reject the wide flat signature outright, and a single buffer also means growing the record never changes this signature again.
+    /// Delivers one serialized record. One buffer rather than flat parameters because Mono-wasm's trampolines reject the wide flat signature, and growing the record never changes this signature.
     ///
     /// Wire format (native-endian, packed, decode by copy): `level: i32` (a validated LogLevel discriminant), `line: u32`, `tick: u64`, `time_micros: u64`, `thread: u64`, `call_id: u64`, `flags: u32` (bit 0: splice_managed -- the delivery-time managed stack was captured under the very call that emitted this record; capture and splice it), then four length-prefixed UTF-8 strings (`len: u32` + bytes each): category, file, trace ("" = none), message.
     ///
-    /// A failure (a throwing C# sink) surfaces as CallbackError from the call whose exit-drain was delivering. Do NOT replace or clear the sink from inside Write: the drain invokes through a vtable copied before delivery, so the superseded registration dies mid-drain and the remaining records of that drain fail loudly against the dead key.
+    /// A throwing sink surfaces as CallbackError from the delivering call. Do not replace or clear the sink from inside Write: the drain holds a copied vtable, so the rest of that drain would fail against the dead key.
     fn write(&mut self, record: &[u8]) -> Result<(), FfiError>;
 }
 
@@ -176,7 +176,7 @@ fn current_thread_id() -> u64 {
     })
 }
 
-/// Mirrors the globals tick counter for log records; called by globals_init (reset) and globals_tick (advance) inside their locked bodies so the mirror cannot diverge from the counter.
+/// Mirrors the globals tick counter for log records, updated inside globals' locked bodies so it cannot diverge.
 pub(crate) fn store_tick(value: u64) {
     TICK.store(value, Ordering::Relaxed);
 }
@@ -194,7 +194,7 @@ pub(crate) struct PanicCapture {
 }
 
 impl PanicCapture {
-    /// The symbolized, pruned trace. Symbolization here can run under a poisoned scope's lock (the scoped catches call panic_message while holding it) -- a deliberate exception to the symbolize-outside-locks rule: the scope is already dead, panics are rare, and the diagnostics are worth tens of milliseconds once.
+    /// The symbolized, pruned trace. May run under a poisoned scope's lock, a deliberate exception to symbolizing outside locks: the scope is dead and panics are rare.
     pub(crate) fn trace_text(&self) -> String {
         prune_trace(&self.trace.to_string(), self.trace.status())
     }
@@ -227,7 +227,7 @@ pub(crate) fn take_panic_capture() -> Option<PanicCapture> {
     PANIC_STASH.with(|stash| stash.borrow_mut().take())
 }
 
-/// Logs through `log::warn!` the first time this call site executes in the process (a per-site static latch, the UE ensure shape); later executions are free no-ops. Process-lifetime, deliberately: a per-callsite static cannot reset, so unlike the C# once-latches these do NOT clear per engine cycle. All `log::warn!` argument forms pass through.
+/// Logs through `log::warn!` the first time this call site executes in the process. Unlike the C# once-latches it never resets per engine cycle: a per-callsite static cannot.
 #[macro_export]
 macro_rules! warn_once {
     ($($arg:tt)*) => {{
@@ -319,7 +319,7 @@ impl Drop for DrainScopeGuard {
     }
 }
 
-/// Log severity as it crosses the FFI: the log crate's Level values. A record's level is never "off" -- thresholds are the LogLevelFilter below, this plus Off. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.
+/// Log severity as it crosses the FFI: the log crate's Level values. The source of the generated C# mirror; Rust code logs through `log::Level`.
 #[buckminster_enum(public)]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -340,7 +340,7 @@ const _: () = assert!(
         && log::Level::Trace as i32 == LogLevel::Trace as i32
 );
 
-/// A log threshold as it crosses the FFI: the log crate's LevelFilter values -- LogLevel plus Off. This is the domain of every EngineConfig threshold and of per-category overrides (Off silences); a record's own severity is a LogLevel, which has no Off. Validated wherever it crosses: as a struct field by the generated raw-bytes walk, as a parameter by the generated enum glue.
+/// A log threshold as it crosses the FFI: LogLevel plus Off, matching the log crate's LevelFilter.
 #[buckminster_enum(public)]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -464,7 +464,7 @@ fn emit_record(
     }
 }
 
-/// Called by every buckminster_globals_init: installs the logger and the panic-hook wrap once (both process-permanent), clears the per-category overrides (runtime tuning starts fresh each cycle), then re-applies thresholds and capacity (last-wins -- first-wins would make any multi-cycle process, including the whole test corpus, order-dependent on which cycle configured first).
+/// Called by every globals_init: installs the logger and panic hook once, clears category overrides, then applies thresholds and capacity. Last-wins, because first-wins would make multi-cycle processes order-dependent.
 pub fn configure(
     log_level_max: LogLevelFilter,
     log_stderr_level_max: LogLevelFilter,
@@ -500,9 +500,9 @@ pub fn configure(
     Ok(())
 }
 
-/// The exit-drain, called from ffi::guard at the tail of every export: deliver buffered records to the registered log sink, records-before-result, unconditionally (a routine error return or a contained panic deserves its diagnostics MORE, not less). Returns Ok(()) when there is nothing to do (no sink, empty buffer, or already draining on this thread).
+/// The exit-drain, called by ffi::guard at the tail of every export: delivers buffered records to the sink before the call's result, even on failure. Ok(()) when there is nothing to do.
 ///
-/// The registration is copied out of its mutex and both locks are released before any sink invocation (callback rule 4). Snapshot-only: records logged by the sink itself wait for the next exit. If the sink fails mid-drain, the failed record is lost WITH the sink's error as its loud marker (redelivering it would make a deterministically-throwing sink a poison pill wedging every future call), and the undelivered tail is pushed back to the buffer front. Exception: the synthesized drop-report's count stays in the buffer until a delivery succeeds -- losing the "N records never reached the log sink" record would defeat the loudness invariant itself.
+/// No lock is held across a sink call (callback rule 4), and records the sink itself logs wait for the next exit. If the sink fails, the failed record is lost with the sink's error as its marker (redelivery would make a throwing sink a poison pill) and the rest goes back to the buffer front. The drop report's count stays buffered until delivered, so the loss is always reported.
 pub fn drain_at_exit() -> Result<(), FfiError> {
     let Some(_scope) = DrainScopeGuard::enter() else {
         return Ok(());
@@ -573,7 +573,7 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
     Ok(())
 }
 
-/// Registers the process-wide log sink (last-wins, like all logging config): takes ownership of the vtable, so replacing or clearing releases the previous registration deterministically. Clearing is a separate export because there is no null vtable.
+/// Registers the process-wide log sink, last-wins. Owning the vtable means replacing or clearing releases the previous registration deterministically.
 #[buckminster_export]
 fn log_sink_set(sink: &LogSinkVtable) -> Result<(), FfiError> {
     // replace(), not plain assignment: assigning would drop the superseded proxy INSIDE the MutexGuard's scope, firing its release thunk (a C# callback) while Rust holds the lock -- callback rule 4. The old proxy must drop after the guard is gone.
@@ -585,7 +585,7 @@ fn log_sink_set(sink: &LogSinkVtable) -> Result<(), FfiError> {
     Ok(())
 }
 
-/// Clears the log sink registration (dropping the proxy releases the C#-side registration). This call's own exit-drain sees no sink and delivers nothing -- the last delivery point was the preceding call's exit; a stranded pushback tail stays buffered (stderr already carried it) until a new registration.
+/// Clears the log sink registration. Delivers nothing itself: the last delivery point is the preceding call's exit-drain. A stranded pushback tail stays buffered until a new registration; stderr already carried it.
 #[buckminster_export]
 fn log_sink_clear() -> Result<(), FfiError> {
     // take() for the same rule-4 reason as log_sink_set: the proxy's release thunk must fire after the lock is released, not during the assignment.
@@ -594,7 +594,7 @@ fn log_sink_clear() -> Result<(), FfiError> {
     Ok(())
 }
 
-/// Sets a per-category max level for the buffered channel (the stderr echo keeps its own independent threshold). Matching is segment-aware longest-prefix: "winit" governs "winit" and "winit::event_loop" but never "winit_extras", and a longer key wins over a shorter one, so a subcategory can open up inside a quieted parent. Off silences the category; levels above the base threshold really deliver (the global gate widens to cover every override). Last-wins per category; runtime tuning within one config cycle -- the next globals-init starts clean.
+/// Sets a per-category max level for the buffered channel, matched by segment-aware longest prefix; stderr is unaffected. Off silences; levels above the base threshold really deliver. The next globals-init clears all overrides.
 #[buckminster_export]
 fn log_category_level_set(category: &str, level_max: LogLevelFilter) -> Result<(), FfiError> {
     if !CONFIGURED.load(Ordering::Relaxed) {
@@ -636,7 +636,7 @@ fn log_category_levels_clear() -> Result<(), FfiError> {
     Ok(())
 }
 
-/// Permanent test-only export: logs one Error record from a spawned-and-joined worker thread, proving the correlation negative -- a record emitted off the FFI thread must deliver WITHOUT a managed-stack splice (its call token is 0 and its thread is not the draining one), while still carrying its own native trace where the platform supports capture.
+/// Permanent test-only export: logs one Error from a joined worker thread, which must deliver with its native trace but no managed splice.
 #[buckminster_export]
 fn log_test_emit_off_thread(msg: &str) -> Result<(), FfiError> {
     let message = msg.to_string();
@@ -648,7 +648,7 @@ fn log_test_emit_off_thread(msg: &str) -> Result<(), FfiError> {
     Ok(())
 }
 
-/// The C#-logging entry point (the `Log` facade's other half): converges on the same emit_record path Rust records take -- same buffer, same ordering, same thresholds, same channels. Category and file/line are supplied by the managed caller (the facade's caller-info attributes). Also serves the pipeline tests as their deterministic injection probe.
+/// The C# logging entry point behind the `Log` facade, converging on the same emit_record path as Rust records.
 #[buckminster_export]
 fn log(level: LogLevel, category: &str, msg: &str, file: &str, line: u32) -> Result<(), FfiError> {
     if !CONFIGURED.load(Ordering::Relaxed) {

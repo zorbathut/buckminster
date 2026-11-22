@@ -1,8 +1,8 @@
-//! The desktop platform layer (platform code is host territory, which keeps the wasm builds free of windowing symbols): winit wrapped in pump mode behind flat buckminster_platform_*/buckminster_window_* exports. Events buffer as typed records on core's event wire (buckminster_core::event) and C# PULLS them via bulk poll -- no Rust->C# callback ever fires from in here, which is what keeps callback rule 4 trivially honest against winit's own dispatch reentrancy.
+//! The desktop platform layer: winit in pump mode behind flat buckminster_platform_*/buckminster_window_* exports (host territory, which keeps windowing symbols out of the wasm builds). Events buffer on core's event wire (buckminster_core::event) and C# pulls them via bulk poll; no Rust->C# callback fires from here, which keeps callback rule 4 honest against winit's dispatch reentrancy.
 //!
-//! The platform layer is a PROCESS SINGLETON (one winit event loop, one event buffer) and is THREAD-BOUND: the first platform call claims the calling thread, every later platform call must come from it (winit's EventLoop is !Send; the loop is built with with_any_thread so "owner" is simply whoever called first). This is stricter than the engine's general threading model; ARCHITECTURE.md's threading section carries the contract.
+//! A process singleton (one event loop, one event buffer) and thread-bound: the first platform call claims its thread and every later call must come from it, because winit's EventLoop is !Send. Stricter than the engine's general threading model; ARCHITECTURE.md's threading section carries the contract.
 //!
-//! Error-code stance, written down deliberately: unavailability (no display server, dead loop) reports as InvalidArgument with a descriptive message rather than a dedicated code -- per errors-are-bugs, a host that wants to fall back headless PROGRAMMATICALLY needs a capability query (Godot's has_feature analog, future work), not error-code probing.
+//! Unavailability (no display server, dead loop) reports as InvalidArgument with a descriptive message, not a dedicated code: a host that wants to fall back headless programmatically needs a capability query (future work), not error-code probing.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -329,7 +329,7 @@ fn platform_pump() -> Result<(), FfiError> {
     })
 }
 
-/// Polls buffered platform events into `buf` as whole event-wire records (the format contract lives on buckminster_core::event): returns the bytes written and how many records remain buffered (per-frame bulk pull; no callback ever fires from the platform layer).
+/// Polls buffered platform events into `buf` as whole event-wire records (format on buckminster_core::event), returning the bytes written and how many records remain buffered.
 #[buckminster_export(ret_names(written, remaining))]
 fn platform_events_poll(buf: &mut [u8]) -> Result<(u32, u32), FfiError> {
     with_platform(|state| match state.app.events.drain_into(buf) {
@@ -346,7 +346,7 @@ fn platform_events_poll(buf: &mut [u8]) -> Result<(u32, u32), FfiError> {
     })
 }
 
-/// Creates a native window and returns its handle. Creation is synchronous: the command queues into winit's about_to_wait and is flushed by an immediate pump, and a command that cannot drain (dead loop) is a loud error, never a garbage handle.
+/// Creates a native window and returns its handle. Synchronous: the command is flushed through about_to_wait by an immediate pump, and one that cannot drain (dead loop) is an error.
 #[buckminster_export(ret_names(window))]
 fn window_create(title: &str, width: u32, height: u32) -> Result<Rid<handle::Window>, FfiError> {
     with_platform(|state| {
@@ -387,7 +387,7 @@ fn window_create(title: &str, width: u32, height: u32) -> Result<Rid<handle::Win
     })
 }
 
-/// Destroys a native window. Cooperative close: CloseRequested is advisory, this is what actually tears down.
+/// Destroys a native window. CloseRequested is advisory; this is what tears down.
 #[buckminster_export]
 fn window_destroy(window: Rid<handle::Window>) -> Result<(), FfiError> {
     with_platform(|state| {
@@ -427,7 +427,7 @@ fn window_set_title(window: Rid<handle::Window>, title: &str) -> Result<(), FfiE
     })
 }
 
-/// Creates a WebGPU render surface for the window on the given demesne. The platform seam runs Rust-to-Rust into the RLL (platform pointers never cross the FFI); on success the interim clear presenter is dropped and the render surface owns presentation. Fail-soft null handle -- reason logged -- when the window is already surfaced, the platform's handle flavor is unsupported, or the demesne has no ready render device.
+/// Creates a WebGPU render surface for the window on the given demesne; on success the render surface owns presentation. Platform pointers go Rust-to-Rust into the RLL and never cross the FFI. Returns the null handle, with the reason logged, when the window already has a surface, its handle flavor is unsupported, or the demesne has no ready render device.
 #[buckminster_export(ret_names(surface))]
 fn window_render_surface_create(
     window: Rid<handle::Window>,

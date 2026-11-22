@@ -1,4 +1,4 @@
-//! Runtime location of the wgpu-native shared library for this crate's own test binaries. The lib dir comes from webgpu-sys's link metadata (DEP_WGPU_NATIVE_LIBDIR, available because webgpu-sys is a direct dependency with a links key), so the cache-path knowledge stays in that one build script.
+//! Runtime location of the wgpu-native shared library for this crate's test binaries. The lib dir comes from webgpu-sys's DEP_WGPU_NATIVE_LIBDIR, so the cache-path knowledge stays in that one build script.
 
 use std::env;
 

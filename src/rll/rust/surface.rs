@@ -1,6 +1,6 @@
-//! The window surface path: create a WGPUSurface from platform handles, configure it to the window size, clear-and-present frames, reconfigure on resize. Surface creation is the RLL's one platform-specific seam, kept isolated here: the platform host passes raw handles as data (`SurfaceSource`) plus an opaque keep-alive that pins the native window for the surface's lifetime, and `render_surface_create` is a plain Rust API -- platform pointers never cross the FFI. Init deliberately still picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch the capabilities query comes back unusable and configuration fails soft with a log record -- revisit if it ever bites.
+//! The window surface path: create a WGPUSurface from platform handles, configure it to the window size, and clear-and-present frames. Surface creation is the RLL's one platform-specific seam: the host passes raw handles as data (`SurfaceSource`) plus an opaque keep-alive pinning the native window, through a plain Rust API, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch configuration fails soft with a log record.
 //!
-//! Same storage/wrapper discipline as resource.rs: entries live in the demesne's own RenderState registry (nested-in-parent), every body runs under the demesne mutex, #[buckminster_object] generates the per-method wrappers and exports, and a method body never releases what the entry's Drop owns. The frame path (`render_surface_clear`) is a single export for acquire -> clear -> submit -> present, the same collapse as the clear pass: a frame API with acquire/present handles and zero drawable operations would be speculative, and M8 reshapes it when draws exist.
+//! Same storage, wrapper and Drop discipline as resource.rs. The frame path is a single export (acquire, clear, submit, present), since a frame API with acquire/present handles and no draw operations would be speculative.
 
 use std::any::Any;
 use std::ffi::c_void;
@@ -83,10 +83,10 @@ unsafe fn configure_raw(
     unsafe { wg::wgpuSurfaceConfigure(surface, &configuration) };
 }
 
-/// A window-backed render target. Construction goes through the per-host creation seam (the desktop host's window-to-surface export today; M7's canvas host adds its own path into the same class), hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events -- the RLL owns the surface, the window module just reports. Clear renders one solid-color frame (acquire/clear/submit/present in one call; M8 reshapes the frame API when draws exist). Destroy is idempotent; a surface left undestroyed is released at demesne teardown as a backstop, with a leak report -- destroy explicitly.
+/// A window-backed render target. Created through a per-host seam, hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events: the RLL owns the surface, the window module just reports. Destroy is idempotent; a surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
 #[buckminster_object(prefix = render_surface, marker = crate::handle::Surface, access = crate::render::surface_children, cs_class)]
 impl SurfaceEntry {
-    /// Creates a WGPUSurface on the demesne's instance from raw platform handles. Not an FFI export: the platform host calls this Rust-to-Rust, keeping platform pointers off the FFI entirely. Fail-soft (null handle + log record) when the demesne has no ready render device -- the host attaches surfaces after pumping to Ready, and a surface on a dead instance could never be configured anyway. The keep-alive is dropped with the surface entry (or immediately on the fail-soft path).
+    /// Creates a WGPUSurface on the demesne's instance from raw platform handles. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device. The keep-alive drops with the surface entry, or immediately on failure.
     #[object(create(rust_only))]
     pub fn create(
         ctx: SurfaceCtx,
@@ -168,7 +168,7 @@ impl SurfaceEntry {
         })
     }
 
-    /// Configures (or reconfigures, on resize) the surface to the given pixel size, using the surface's preferred format. A zero size parks the surface (the minimized state); frames silently skip until a nonzero reconfigure. Fail-soft when the demesne has no ready render device.
+    /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure. Logs and no-ops when the demesne has no ready render device.
     fn configure(
         &mut self,
         _surface: Rid<handle::Surface>,
@@ -215,7 +215,7 @@ impl SurfaceEntry {
         };
     }
 
-    /// Renders one frame: acquires the surface's current texture, clears it to the given color, submits, and presents. Skips the frame -- at debug level, this is normal churn -- when the surface is parked (zero-size), occluded, or mid-resize; a surface that was never configured is a caller bug (error record + skip).
+    /// Renders one frame: acquires the surface's current texture, clears it to the given color, submits, and presents. Skips the frame quietly when the surface is parked (zero-size), occluded, or mid-resize; a never-configured surface is a caller bug, logged as an error.
     fn clear(
         &mut self,
         surface: Rid<handle::Surface>,
@@ -358,7 +358,7 @@ impl SurfaceEntry {
         }
     }
 
-    /// Destroys a surface, releasing its GPU object (and the platform keep-alive pinning the native window) immediately rather than at demesne teardown.
+    /// Destroys a surface, releasing its GPU object and the native-window keep-alive immediately rather than at demesne teardown.
     #[object(destroy)]
     fn destroy(self) {}
 }

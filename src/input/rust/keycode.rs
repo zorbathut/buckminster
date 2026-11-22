@@ -1,4 +1,4 @@
-//! Buckminster's raw-key vocabulary: physical (layout-independent) key codes mirroring the W3C UI Events `code` set. One macro LIST is the single source of truth: `keycode_list!` (exported) feeds both this module's enum/name/from_raw and the host-desktop crate's winit translation (winit's `KeyCode` also mirrors W3C, so that mapping is name-identical; this crate has no winit dependency -- the winit column here is just identifiers).
+//! Buckminster's raw-key vocabulary: physical (layout-independent) key codes mirroring the W3C UI Events `code` set. `keycode_list!` is the single source for both this module's enum and host-desktop's winit translation (winit's `KeyCode` also mirrors W3C; this crate has no winit dependency, so the winit column is just identifiers).
 //!
 //! Discriminants are sequential (0..COUNT, no gaps) and otherwise arbitrary. They cross the FFI inside EventKey records, where the two sides of one engine build always agree; nothing is promised between engine versions yet -- recorded input traces, once they exist, are what will force a freeze.
 
@@ -17,7 +17,7 @@ macro_rules! keycodes {
         }
 
         impl KeyCode {
-            /// Total number of codes including Unidentified -- the C# mirror's count is checked against this.
+            /// Total number of codes including Unidentified.
             pub const COUNT: u32 = 1 + [$($value),*].len() as u32;
 
             pub fn name(self) -> &'static str {
@@ -243,7 +243,7 @@ macro_rules! keycode_list {
 
 crate::keycode_list!(keycodes);
 
-/// Exhaustive keycode-sync probe: writes the Rust-side name for `value` into `buf` and returns its byte length (InvalidArgument for values outside the enum, and a too-small buffer is a loud error rather than a silent truncation). Permanent test export, buckminster_test_* family.
+/// Keycode-sync probe: writes the Rust-side name for `value` into `buf` and returns its byte length; an unknown value or a too-small buffer is InvalidArgument, never a truncation. Permanent test export.
 #[buckminster_export(ret_names(length))]
 fn test_keycode_name(value: u32, buf: &mut [u8]) -> Result<usize, FfiError> {
     let Some(code) = KeyCode::from_raw(value) else {

@@ -1,4 +1,4 @@
-//! #[buckminster_struct] / #[buckminster_enum] expansion: the item stays untouched; alongside it land, on every struct and plain enum, the BuckminsterMirrored marker and the BuckminsterWire and BuckminsterValidate impls (the wire walk and the raw-bytes validation walk, both per field and dispatched through each field type's own impl, which is how a field may be a scalar, a mirrored enum, a Flags set, or a nested mirrored struct without the macro telling them apart), the struct's layout-assertion export (always -- it verifies the generator's output at runtime on every target), and, under the exporting crate's ffi-dump feature, the BuckminsterMirror identity impl plus inventory metadata for the C# emitter. A `flags` enum gets the BuckminsterFlags bit vocabulary in place of the marker and the rails: the value that crosses is the generic Flags<E> set, which carries them itself.
+//! #[buckminster_struct] / #[buckminster_enum] expansion: the item stays untouched; alongside it land, on every struct and plain enum, the BuckminsterMirrored marker and the BuckminsterWire and BuckminsterValidate impls, the struct's layout-assertion export (always, since it verifies the generator's output at runtime on every target), and, under the exporting crate's ffi-dump feature, the BuckminsterMirror identity impl plus inventory metadata. A `flags` enum gets the BuckminsterFlags bit vocabulary instead, since the value that crosses is the generic Flags<E> set, which carries the rails itself.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -6,7 +6,7 @@ use syn::{Fields, Ident, ItemEnum, ItemStruct};
 
 use crate::shared::{self, Scalar};
 
-/// The layout-assertion seam, one export per mirrored struct (and per #[buckminster_trait] vtable): writes [size, offset per field] into the caller's buffer and demands the EXACT slot count, so a field-count drift between the two generated sides is loud instead of silently truncated.
+/// The layout-assertion export for a mirrored struct or #[buckminster_trait] vtable: writes [size, offset per field] and demands the exact slot count, so field-count drift between the two sides is loud instead of truncated.
 pub fn layout_export(struct_name: &Ident, field_names: &[Ident]) -> TokenStream {
     let symbol = format_ident!(
         "buckminster_layout_{}",

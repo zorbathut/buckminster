@@ -1,4 +1,4 @@
-//! The FFI entry-point rails -- every fallible `buckminster_*` export is a thin `extern "C"` fn whose body runs inside [`guard`], which contains panics, maps errors to codes, and stores the message for [`buckminster_last_error_message`] -- plus the per-call seams generated wrappers invoke from inside those bodies ([`object_access_check`]). Public because macro-generated export wrappers (buckminster-ffi-macros) call these through the stable `::buckminster_core::ffi::` path -- from this crate and from any future module crate that depends on core alike.
+//! The FFI entry-point rails: [`guard`] wraps every fallible `buckminster_*` export body, and per-call seams like [`object_access_check`] live here. Public because macro-generated wrappers in any crate call them through `::buckminster_core::ffi::`.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::{CString, c_char};
@@ -19,7 +19,7 @@ pub use inventory;
 #[cfg(feature = "ffi-dump")]
 pub mod meta;
 
-/// Marker implemented by every type that may appear in an FFI signature or a mirrored-struct field: #[buckminster_struct] types, plain #[buckminster_enum] types, and `Flags<E>` (a #[buckminster_enum(flags)] bit enum is deliberately NOT marked -- it crosses only as the set). #[buckminster_export] asserts it for each mirrored type in a signature, so an unmarked type fails EVERY build with a trait error, not just dump builds.
+/// Marker for every type allowed in an FFI signature or mirrored-struct field. A flags bit enum is deliberately unmarked: only `Flags<E>` crosses. #[buckminster_export] asserts it, so an unmarked type fails every build, not just dump builds.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an FFI-mirrored type",
     note = "types in FFI signatures and mirrored-struct fields must carry #[buckminster_struct] or #[buckminster_enum]",
@@ -27,7 +27,7 @@ pub mod meta;
 )]
 pub trait BuckminsterMirrored {}
 
-/// A type that crosses the FFI by value as a primitive scalar -- its `Repr` -- where only some `Repr` values are valid, so construction is validated; its values are exactly the values of one generated C# enum. Implemented by every plain #[buckminster_enum] type (`#[repr(i32)]`/`#[repr(u32)]`), and by `Flags<E>` (`#[repr(transparent)]` over u32) for the #[buckminster_enum(flags)] bit enums, which do not implement it themselves -- one bit is not a value that crosses; the set is. The export macro's enum-param glue goes through this, so an out-of-range discriminant arriving from C# is InvalidArgument -- never a transmuted invalid enum value. The type authors its own rejection message (`invalid LogLevel discriminant 9`); the glue only prefixes where the value arrived.
+/// A type that crosses the FFI by value as a `Repr` scalar, validated on the way in: its values are exactly those of one generated C# enum. An invalid value is InvalidArgument, never a transmuted enum. Flags bit enums don't implement it; `Flags<E>` does. The type authors its rejection message (`invalid LogLevel discriminant 9`); the export glue only prefixes where the value arrived.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not cross the FFI by value",
     note = "#[buckminster_enum] types and `Flags<E>` sets pass by value; a #[buckminster_struct] passes by reference (`&{Self}`)",
@@ -39,11 +39,11 @@ pub trait BuckminsterRepr: Copy {
     fn buckminster_raw(self) -> Self::Repr;
 }
 
-/// Field-wise wire serialization, implemented by every #[buckminster_struct] type (a generated per-field walk over offset_of!) and by the FFI scalars; `EventQueue::push` writes a record through it.
+/// Field-wise wire serialization, implemented by every #[buckminster_struct] type and the FFI scalars.
 ///
 /// # Safety
 ///
-/// `buckminster_write_wire` must place each field's native-endian bytes at its `#[repr(C)]` offset within `out` (exactly `size_of::<Self>()` bytes, handed over zeroed) and touch nothing else, so the zeroed bytes stay zero where the type has padding -- a whole-struct byte copy would smuggle uninitialized padding onto the event wire (UB to read, and non-reproducible for the future recorded-trace format).
+/// `buckminster_write_wire` must place each field's native-endian bytes at its `#[repr(C)]` offset within `out` (exactly `size_of::<Self>()` bytes, handed over zeroed) and touch nothing else, so padding stays zero. A whole-struct byte copy would smuggle uninitialized padding onto the event wire (UB to read, and non-reproducible for a future recorded trace).
 pub unsafe trait BuckminsterWire {
     fn buckminster_write_wire(&self, out: &mut [u8]);
 }
@@ -61,7 +61,7 @@ macro_rules! scalar_wire {
 }
 scalar_wire!(i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, usize);
 
-/// Validation of raw bytes BEFORE they are ever read as Self, implemented by every mirrored type: scalars are always valid, a #[buckminster_enum] checks its discriminant, a #[buckminster_struct] walks its fields naming the offending one. The export macro runs it on every pointer-crossing mirror (`&T`, `&mut T`, `&[T]`) before forming the reference, so an out-of-range discriminant arriving from C# is InvalidArgument -- never a transmuted invalid enum value, which would be UB the moment the reference existed.
+/// Validates raw bytes before they are read as Self. The export macro runs it on every pointer-crossing mirror before forming the reference, since a reference to an invalid enum value is UB the moment it exists.
 ///
 /// # Safety
 ///
@@ -89,7 +89,7 @@ scalar_validate!(i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, usize);
 
 // The flags vocabulary: a `#[buckminster_enum(flags)]` enum names the bits, and `Flags<E>` is a set of them. The bit enum itself never crosses the FFI; the set does, wherever a plain enum can (by value, as a mirrored-struct field), validated the same way -- a bit the enum does not declare is rejected, in both directions.
 
-/// Bit vocabulary of a `#[buckminster_enum(flags)]` type: every variant is one distinct power-of-two u32 bit, and values are sets, spelled `Flags<Self>`. Generated by the attribute, never hand-implemented.
+/// Bit vocabulary of a `#[buckminster_enum(flags)]` type: each variant is one distinct u32 bit. Generated by the attribute, never hand-implemented.
 pub trait BuckminsterFlags: Copy {
     /// The enum's name, for rejection messages.
     const NAME: &'static str;
@@ -98,7 +98,7 @@ pub trait BuckminsterFlags: Copy {
     fn bit(self) -> u32;
 }
 
-/// A set of `E`'s bits, `#[repr(transparent)]` over u32. `KeyModifiers::Shift | KeyModifiers::Control` spells one; the C# mirror is the `[Flags]` enum generated from `E`.
+/// A set of `E`'s bits, `#[repr(transparent)]` over u32; its C# mirror is the `[Flags]` enum generated from `E`.
 #[repr(transparent)]
 // fn(E) -> E: the marker names E without owning one, so Flags is Send + Sync whatever E is.
 pub struct Flags<E>(u32, PhantomData<fn(E) -> E>);
@@ -224,7 +224,7 @@ pub enum FfiCode {
     Poisoned = 4,
 }
 
-/// The FFI-problem channel: stale/destroyed handles, poisoned scopes, wrong-thread calls, protocol violations (bad pointers, invalid UTF-8), unconfigured subsystems. Surfaced to C# as exceptions because hitting one means a bug or a dead object -- never expected control flow. Domain failures (an operation that can legitimately not succeed) are NOT FfiErrors: model them as ordinary returned data, and give the export the plain non-Result form when it has no FFI-lifecycle concerns at all.
+/// The FFI-problem channel: stale handles, poisoned scopes, wrong-thread calls, protocol violations, unconfigured subsystems. Surfaced to C# as exceptions because each means a bug or a dead object. Domain failures are not FfiErrors: return them as ordinary data.
 #[derive(Debug)]
 pub struct FfiError {
     pub code: FfiCode,
@@ -269,16 +269,16 @@ impl Drop for CallTokenScope {
     }
 }
 
-/// The current FFI-call token for this thread (0 = not inside any export). Public within the crate's logging seam only in spirit -- it exists for record stamping and drain correlation.
+/// The current FFI-call token for this thread (0 = not inside any export), for record stamping and drain correlation.
 pub(crate) fn current_call_token() -> u64 {
     CALL_TOKEN.get()
 }
 
-/// Runs an export body with the standard rails: `catch_unwind` so no panic crosses the FFI, the exit-drain (buffered log records deliver at the tail of EVERY export, records-before-result -- see logging::drain_at_exit), error-to-code mapping, and last-error storage. Success clears the stored error, so a null from `buckminster_last_error_message` always means "last call on this thread succeeded".
+/// Runs an export body with the standard rails: panic containment, the exit-drain (see logging::drain_at_exit), error-to-code mapping and last-error storage. Success clears the stored error, so a null `buckminster_last_error_message` always means the last call on this thread succeeded.
 ///
-/// Sequencing is load-bearing: body, then drain, then LAST_ERROR as the FINAL act. The log sink is C# code whose nested `buckminster_*` calls clobber this thread's LAST_ERROR -- storing the body's error before draining would let a sink's successful nested call clear it, breaking "null means success" exactly on the failed-call-with-diagnostics case.
+/// LAST_ERROR is stored last, after the drain: the C# sink's nested `buckminster_*` calls would otherwise clear the body's error.
 ///
-/// LAST_ERROR is only ever borrowed inside store_error/clear_error, never across `body()` or the drain -- a callback reentering `buckminster_*` on this thread nests `guard` (PLAN.md callback rule 4, applied to the wrapper itself).
+/// LAST_ERROR is never borrowed across `body()` or the drain, since a re-entering callback nests `guard` (PLAN.md callback rule 4).
 pub fn guard(body: impl FnOnce() -> Result<(), FfiError>) -> i32 {
     // The default panic hook stays installed: a contained panic still prints its backtrace to stderr, which is loud and intended.
     //
@@ -323,7 +323,7 @@ pub fn guard(body: impl FnOnce() -> Result<(), FfiError>) -> i32 {
     }
 }
 
-/// The per-call access-check seam for object bindings: every child-object export calls this first inside its [`crate::demesne::with_demesne`] body, before the child accessor and handle resolution, so a future wrong-thread or conformance failure reports as itself rather than as a stale handle. Empty by design until a policy exists -- thread-affinity checks and a stricter-than-necessary portability conformance mode (run the web backend's rules natively to catch violations before porting) attach here, and retrofitting a per-call hook after a dozen resource types exist is the expensive version. When that policy lands, expose the per-demesne state it reads as `pub(crate)`, not `pub` -- widening `Demesne`'s public surface would undo the point of housing the check here.
+/// The per-call access-check seam for object bindings, called first in every child-object export so a future wrong-thread or conformance failure reports as itself, not as a stale handle. Empty until a policy exists; retrofitting the hook later is the expensive version. Expose any per-demesne state it reads as `pub(crate)`, not `pub`: widening Demesne's public surface would undo the point of housing the check here.
 #[expect(unused_variables)]
 #[inline]
 pub fn object_access_check(demesne: &Demesne, export: &'static str) -> Result<(), FfiError> {
@@ -345,7 +345,7 @@ fn clear_error() {
     });
 }
 
-/// The human-readable text of a caught panic payload, enriched with the hook's capture when one is stashed: the panic's source location and its symbolized, pruned native trace ride the message into the FfiError -- so the exception FfiCall raises C#-side carries the Rust half of the story in its message, and its own managed stack carries the other. Shared by `guard` and the scoped inner catches (globals.rs, demesne.rs), which convert a panic into a poison + Panic-coded FfiError instead of letting it unwind through the held MutexGuard; every catch site calling this exactly once per caught panic is the stash's take discipline.
+/// The text of a caught panic payload plus the hook's stashed location and pruned native trace, so the C# exception carries the Rust half. Shared by `guard` and the scoped catches in globals.rs/demesne.rs; each catch site calls it exactly once per panic, which is the stash's take discipline.
 pub fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
     let text = if let Some(text) = payload.downcast_ref::<&str>() {
         (*text).to_string()
@@ -370,7 +370,7 @@ pub fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
     message
 }
 
-/// The (ptr, len) span contract for string-taking exports, with the empty-span null pointer allowance (C#'s fixed on an empty array pins null; from_raw_parts(null, 0) is UB-adjacent and must never be constructed). Shared by hand-written exports and macro-generated wrappers alike.
+/// The (ptr, len) span contract for string-taking exports. An empty span may carry a null pointer (C#'s fixed on an empty array pins null), so from_raw_parts(null, 0) is never constructed.
 ///
 /// # Safety
 /// `ptr` must point to `len` readable bytes when `len > 0` (invalid UTF-8 is rejected as an error, not UB).
@@ -389,7 +389,7 @@ pub unsafe fn utf8_arg<'a>(ptr: *const u8, len: usize, what: &str) -> Result<&'a
         .map_err(|_| FfiError::new(FfiCode::InvalidArgument, format!("{what}: not valid UTF-8")))
 }
 
-/// Null if the last `buckminster_*` call on this thread succeeded; otherwise the error message, valid until the next `buckminster_*` call other than `buckminster_last_error_message` itself on the same thread (reading is non-destructive and repeatable). Callers copy immediately. This is the one deliberate exception to "every export runs inside guard": it is infallible, and routing it through guard would clear the very error it exists to read.
+/// Null if the last `buckminster_*` call on this thread succeeded, else its error message, valid until the next `buckminster_*` call other than this one on the same thread (reads are non-destructive and repeatable); copy immediately. Unguarded, because guarding it would clear the error it reads.
 #[unsafe(no_mangle)]
 pub extern "C" fn buckminster_last_error_message() -> *const c_char {
     LAST_ERROR.with(|slot| match slot.borrow().as_ref() {

@@ -1,4 +1,4 @@
-//! #[buckminster_export] expansion: the idiomatic fn stays untouched; alongside it lands the `#[no_mangle] extern "C" buckminster_*` wrapper (guard rails included) and, under the exporting crate's ffi-dump feature, the inventory metadata the C# emitter consumes.
+//! #[buckminster_export] expansion: the idiomatic fn stays untouched; alongside it lands the `extern "C" buckminster_*` wrapper and, under the exporting crate's ffi-dump feature, the inventory metadata.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};

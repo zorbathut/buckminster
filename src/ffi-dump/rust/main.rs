@@ -18,7 +18,7 @@ struct Dump {
     objects: Vec<&'static MetaObject>,
 }
 
-/// The full dump, sorted by (crate, name) at every level -- inventory iteration order is link-dependent, and the emitter's write-if-changed discipline needs byte-stable output.
+/// The full dump, sorted by (crate, name) at every level: inventory order is link-dependent, and the emitter's write-if-changed needs byte-stable output.
 fn dump_json() -> String {
     let mut exports: Vec<&'static MetaExport> =
         buckminster_core::ffi::inventory::iter::<MetaExport>().collect();
@@ -49,7 +49,7 @@ fn dump_json() -> String {
     json
 }
 
-/// Event-type-id collision fence: the hash is the type's identity on the wire and this binary is the one place that sees every registered event type, so a collision dies here -- at codegen time -- rather than as cross-routed events at runtime.
+/// Event-type-id collision fence: this binary is the one place that sees every registered event type, so a collision dies at codegen time rather than as cross-routed events at runtime.
 fn validate_event_ids(structs: &[&'static MetaStruct]) {
     let mut ids: std::collections::HashMap<u64, (&str, &str)> = std::collections::HashMap::new();
     for item in structs {

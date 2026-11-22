@@ -1,6 +1,6 @@
-//! Per-demesne WebGPU initialization: the async Create/pump/Ready state machine the foundation decision mandates. `render_init_start` kicks off the adapter request; `render_pump` processes completions and advances adapter -> device -> Ready; readiness is per-demesne state the caller polls. Nothing here ever blocks on the GPU -- the browser can't, so desktop doesn't either.
+//! Per-demesne WebGPU initialization as an async state machine: `render_init_start` requests the adapter, and `render_pump` processes completions and advances adapter -> device -> Ready. Nothing here blocks on the GPU: the browser can't, so desktop doesn't either.
 //!
-//! Callback discipline: every request uses WGPUCallbackMode_AllowProcessEvents, so completion callbacks fire only inside wgpuInstanceProcessEvents, on the pumping thread, while the pump body holds the demesne's own mutex. Callbacks therefore never touch the demesne -- they write into the dedicated completion slot (a leaf mutex, never held while calling anything) and return. The two callbacks webgpu.h gives no mode (uncaptured-error, device-lost) may fire from any thread at any time; they only route into `log::`, which the buffered log pipeline makes thread-safe by design.
+//! Callback discipline: every request uses AllowProcessEvents, so completions fire only inside wgpuInstanceProcessEvents, on the pumping thread, while the pump holds the demesne mutex. Callbacks therefore never touch the demesne; they write into the completion slot (a leaf mutex) and return. The two modeless callbacks (uncaptured-error, device-lost) may fire from any thread at any time and only call `log::`, which is thread-safe.
 
 use std::ffi::c_void;
 use std::panic::catch_unwind;
@@ -316,7 +316,7 @@ unsafe extern "C" fn device_lost(
     }
 }
 
-/// Starts this demesne's WebGPU initialization. Completion is asynchronous by design (browser adapter/device requests only resolve after control returns to the event loop): poll `render_pump` until it reports ready.
+/// Starts this demesne's WebGPU initialization. Completion is asynchronous because browser requests only resolve after control returns to the event loop: poll `render_pump` until it reports ready.
 #[buckminster_export]
 pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     with_demesne(demesne, |d| {
@@ -363,7 +363,7 @@ pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), Ffi
     })
 }
 
-/// Pumps this demesne's asynchronous render work: fires completed WebGPU callbacks and advances initialization. `ready` reports the device is up; `failed` reports initialization can never complete (the log carries the diagnosis, including the never-started case).
+/// Pumps this demesne's asynchronous render work: fires completed WebGPU callbacks and advances initialization. `ready` reports the device is up; `failed` reports initialization can never complete, including when it was never started (the log has the reason).
 #[buckminster_export(ret_names(ready, failed))]
 pub(crate) fn render_pump(demesne: Rid<handle::Demesne>) -> Result<(bool, bool), FfiError> {
     with_demesne(demesne, |d| {

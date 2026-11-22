@@ -1,4 +1,4 @@
-//! buckminster-api-dump: the Rust half of `./tool.bat api`. Walks each library crate's source and emits the reachable public API -- rendered signatures with first doc lines, grouped per module (modules sorted by path, items in authored source order) -- as JSON for tools/lib/apigen.py to lay out into the committed docs/api files. Source-level on purpose: the toolchain pin has no nightly rustdoc, and the source view shows the API as authored (macro-generated items appear as their invocation/attribute lines; the resulting public surface is visible in the dump's C# half).
+//! buckminster-api-dump: the Rust half of `./tool.bat api`. Walks each library crate's source and emits the reachable public API as JSON for tools/lib/apigen.py (modules sorted by path, items in authored source order). Source-level because the toolchain pin has no nightly rustdoc; macro-generated items appear as their invocation lines, and their resulting surface shows in the C# half.
 
 mod extract;
 mod render;
@@ -110,7 +110,7 @@ fn workspace_members(src_dir: &Path) -> Result<BTreeSet<String>, String> {
         .collect()
 }
 
-/// A crate's declared dependency names (underscore-normalized, as code spells them -- a renamed dependency's key IS the in-code name), the `pub use` fence's reference set.
+/// A crate's declared dependency names, underscore-normalized as code spells them: the `pub use` fence's reference set.
 fn crate_dependencies(src_dir: &Path, member: &str) -> Result<BTreeSet<String>, String> {
     let manifest_path = src_dir.join(member).join("Cargo.toml");
     let text = std::fs::read_to_string(&manifest_path)
@@ -191,7 +191,7 @@ fn main() {
 mod tests {
     use super::*;
 
-    /// The real-workspace integration slice: a handful of load-bearing facts that pin the extractor against the actual tree (the committed docs/api files and their CI gate carry the exhaustive pinning).
+    /// Pins a few load-bearing facts against the real tree; the committed docs/api gate does the exhaustive pinning.
     #[test]
     fn real_workspace_extraction_holds_the_load_bearing_facts() {
         let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();

@@ -23,14 +23,14 @@ pub mod logging;
 
 pub mod rid;
 
-/// Permanent test-only trait: the callback-machinery demonstrator. Its C# test implementations do arithmetic, throw, and reenter the FFI, pinning the full round trip on every target. Internal: a test demonstrator must not appear in game-facing C# surface.
+/// Permanent test-only trait demonstrating the callback machinery round trip on every target. Internal so it stays out of game-facing C# surface.
 #[buckminster_trait(internal)]
 pub trait CallbackDemo {
     /// Transforms a value however the implementation likes.
     fn invoke(&mut self, value: i32) -> Result<i32, FfiError>;
 }
 
-/// Permanent test-only bit vocabulary: with `TestInner.bits` and `buckminster_test_flags_echo` it keeps the flags shape exercised on every target -- the `[Flags]` C# mirror, the mask arm of the generated validator, and by-value set validation on the way into Rust.
+/// Permanent test-only bit vocabulary exercising the flags shape: the `[Flags]` C# mirror, the validator's mask arm, and by-value set validation into Rust.
 #[buckminster_enum(flags)]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -39,7 +39,7 @@ pub enum TestBits {
     B = 2,
 }
 
-/// Permanent test-only mirror: an enum-bearing and flags-bearing struct meant to be nested inside an event payload -- the shape no production type has yet. With EventTestNested it exercises the emitter's mirror-field arms, the flattened C# validator with two-level paths (its switch arm and its mask arm side by side), the nested layout test, and nested validation on the way into Rust, on every target.
+/// Permanent test-only mirror: an enum- and flags-bearing struct nested inside an event payload, a shape no production type has yet. Exercises mirror fields, two-level validator paths, the nested layout test, and nested validation into Rust.
 #[buckminster_struct]
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -61,7 +61,7 @@ pub struct EventTestNested {
 
 ### `crate::demesne`
 
-> Demesne lifecycle across the FFI: the multi-instantiable unit of render residency (device/resources/window attachments arrive with the render layer; the struct is deliberately near-empty until then -- what exists is the registry, the handles, and the per-instance poison containment). Simulation is further up the stack and is not a demesne concern. The handle crossing the FFI is a real RID from the registry's allocator, so stale and reused-slot handles fail loudly.
+> Demesne lifecycle across the FFI: the multi-instantiable unit of render residency (device/resources/window attachments arrive with the render layer). Simulation is not a demesne concern. Handles are real RIDs, so stale and reused-slot handles fail loudly.
 
 ```rust
 pub struct Demesne {
@@ -79,7 +79,7 @@ pub fn with_demesne<R>(
 #[buckminster_export(ret_names(demesne))]
 pub fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError>;
 
-/// Destroys a demesne, waiting out any in-flight demesne-scoped call first. Deliberately works on poisoned demesnes too -- explicit destroy is the teardown-ordering guarantee.
+/// Destroys a demesne, waiting out any in-flight demesne-scoped call first. Works on poisoned demesnes too.
 #[buckminster_export]
 pub fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError>;
 ```
@@ -89,7 +89,7 @@ pub fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError>;
 > The platform-event wire: a type-erased record stream between event producers (a host's platform layer) and C#'s dispatcher, carrying event types core never has to know about.
 
 ```rust
-/// Stable cross-language event-type identity: FNV-1a 64 over `"<CARGO_PKG_NAME>::<TypeName>"`, exactly as spelled (package names keep their hyphens). Derived by the buckminster_struct macro from the compiling crate, never hand-written, so the id cannot drift from the type; buckminster-ffi-dump validates global uniqueness across every registered event type, which is what makes 64 bits collision-safe in practice.
+/// Stable cross-language event-type identity: FNV-1a 64 over `"<CARGO_PKG_NAME>::<TypeName>"`, exactly as spelled (package names keep their hyphens). Derived by the buckminster_struct macro, never hand-written, so it cannot drift from the type; buckminster-ffi-dump validates global uniqueness, which makes 64 bits collision-safe in practice.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct EventTypeId(/* private fields */);
 
@@ -103,10 +103,10 @@ pub unsafe trait EventPayload: BuckminsterWire + crate::ffi::BuckminsterMirrored
     const TYPE_ID: EventTypeId;
 }
 
-/// Why the failed drain also DROPS the record: the C# drain loop treats written == 0 with records remaining as "come back with the same buffer", so a permanently undrainable record would spin it forever -- dropping is what re-arms progress, and the error (mapped to InvalidArgument at the export) is what makes the bug loud instead of silent.
+/// A failed drain also drops the record: the C# loop treats written == 0 with records remaining as "retry with the same buffer", so an undrainable record would spin it forever. The error (InvalidArgument at the export) keeps the bug loud.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EventDrainError {
-    /// The head record can never fit the caller's buffer; it has been dropped. Carries the raw id and full record length -- type names are not retained at runtime.
+    /// The head record can never fit the caller's buffer and has been dropped. Carries the raw id because type names are not retained at runtime.
     RecordOversize { type_id: u64, record_len: usize },
 }
 
@@ -118,7 +118,7 @@ pub struct EventQueue {
 impl EventQueue {
     pub fn new() -> EventQueue;
     pub fn push<T: EventPayload>(&mut self, event: &T);
-    /// Copies as many WHOLE records as fit into `out`, front of the queue first, and returns (bytes written, records remaining). A record that does not fit the remaining space stays queued for the next call -- unless it could never fit `out` at all, the oversize error case above. An empty `out` is a sizing probe, not an oversize condition: it drains nothing and drops nothing.
+    /// Copies as many whole records as fit into `out` and returns (bytes written, records remaining). A record that doesn't fit stays queued, unless it could never fit `out` at all (the oversize error). An empty `out` is a sizing probe: it drains and drops nothing.
     pub fn drain_into(
         &mut self,
         out: &mut [u8],
@@ -127,14 +127,14 @@ impl EventQueue {
 
 impl Default for EventQueue;
 
-/// Permanent test export, buckminster_test_* family: the event-type-id hash of one identity string (`"<package>::<TypeName>"`), so C# tests can verify every generated TypeId constant against the live native library -- a stale library or a hash-algorithm drift fails here instead of silently mis-routing events.
+/// Permanent test export: the event-type-id hash of an identity string (`"<package>::<TypeName>"`), so a stale library or hash drift fails a test instead of silently mis-routing events.
 #[crate::ffi::buckminster_export]
 pub fn test_event_type_id(identity: &str) -> u64;
 ```
 
 ### `crate::ffi`
 
-> The FFI entry-point rails -- every fallible `buckminster_*` export is a thin `extern "C"` fn whose body runs inside [`guard`], which contains panics, maps errors to codes, and stores the message for [`buckminster_last_error_message`] -- plus the per-call seams generated wrappers invoke from inside those bodies ([`object_access_check`]). Public because macro-generated export wrappers (buckminster-ffi-macros) call these through the stable `::buckminster_core::ffi::` path -- from this crate and from any future module crate that depends on core alike.
+> The FFI entry-point rails: [`guard`] wraps every fallible `buckminster_*` export body, and per-call seams like [`object_access_check`] live here. Public because macro-generated wrappers in any crate call them through `::buckminster_core::ffi::`.
 
 ```rust
 pub use buckminster_ffi_macros::{
@@ -148,7 +148,7 @@ pub use inventory;
 #[cfg(feature = "ffi-dump")]
 pub mod meta;
 
-/// Marker implemented by every type that may appear in an FFI signature or a mirrored-struct field: #[buckminster_struct] types, plain #[buckminster_enum] types, and `Flags<E>` (a #[buckminster_enum(flags)] bit enum is deliberately NOT marked -- it crosses only as the set). #[buckminster_export] asserts it for each mirrored type in a signature, so an unmarked type fails EVERY build with a trait error, not just dump builds.
+/// Marker for every type allowed in an FFI signature or mirrored-struct field. A flags bit enum is deliberately unmarked: only `Flags<E>` crosses. #[buckminster_export] asserts it, so an unmarked type fails every build, not just dump builds.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an FFI-mirrored type",
     note = "types in FFI signatures and mirrored-struct fields must carry #[buckminster_struct] or #[buckminster_enum]",
@@ -156,7 +156,7 @@ pub mod meta;
 )]
 pub trait BuckminsterMirrored {}
 
-/// A type that crosses the FFI by value as a primitive scalar -- its `Repr` -- where only some `Repr` values are valid, so construction is validated; its values are exactly the values of one generated C# enum. Implemented by every plain #[buckminster_enum] type (`#[repr(i32)]`/`#[repr(u32)]`), and by `Flags<E>` (`#[repr(transparent)]` over u32) for the #[buckminster_enum(flags)] bit enums, which do not implement it themselves -- one bit is not a value that crosses; the set is. The export macro's enum-param glue goes through this, so an out-of-range discriminant arriving from C# is InvalidArgument -- never a transmuted invalid enum value. The type authors its own rejection message (`invalid LogLevel discriminant 9`); the glue only prefixes where the value arrived.
+/// A type that crosses the FFI by value as a `Repr` scalar, validated on the way in: its values are exactly those of one generated C# enum. An invalid value is InvalidArgument, never a transmuted enum. Flags bit enums don't implement it; `Flags<E>` does. The type authors its rejection message (`invalid LogLevel discriminant 9`); the export glue only prefixes where the value arrived.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not cross the FFI by value",
     note = "#[buckminster_enum] types and `Flags<E>` sets pass by value; a #[buckminster_struct] passes by reference (`&{Self}`)",
@@ -168,14 +168,14 @@ pub trait BuckminsterRepr: Copy {
     fn buckminster_raw(self) -> Self::Repr;
 }
 
-/// Field-wise wire serialization, implemented by every #[buckminster_struct] type (a generated per-field walk over offset_of!) and by the FFI scalars; `EventQueue::push` writes a record through it.
+/// Field-wise wire serialization, implemented by every #[buckminster_struct] type and the FFI scalars.
 pub unsafe trait BuckminsterWire {
     fn buckminster_write_wire(&self, out: &mut [u8]);
 }
 
 scalar_wire! { /* generated items elided */ }
 
-/// Validation of raw bytes BEFORE they are ever read as Self, implemented by every mirrored type: scalars are always valid, a #[buckminster_enum] checks its discriminant, a #[buckminster_struct] walks its fields naming the offending one. The export macro runs it on every pointer-crossing mirror (`&T`, `&mut T`, `&[T]`) before forming the reference, so an out-of-range discriminant arriving from C# is InvalidArgument -- never a transmuted invalid enum value, which would be UB the moment the reference existed.
+/// Validates raw bytes before they are read as Self. The export macro runs it on every pointer-crossing mirror before forming the reference, since a reference to an invalid enum value is UB the moment it exists.
 pub unsafe trait BuckminsterValidate {
     /// Ok if the bytes at `ptr` are a valid `Self`; Err names the offending field path and value.
     unsafe fn buckminster_validate_raw(ptr: *const Self) -> Result<(), String>;
@@ -183,7 +183,7 @@ pub unsafe trait BuckminsterValidate {
 
 scalar_validate! { /* generated items elided */ }
 
-/// Bit vocabulary of a `#[buckminster_enum(flags)]` type: every variant is one distinct power-of-two u32 bit, and values are sets, spelled `Flags<Self>`. Generated by the attribute, never hand-implemented.
+/// Bit vocabulary of a `#[buckminster_enum(flags)]` type: each variant is one distinct u32 bit. Generated by the attribute, never hand-implemented.
 pub trait BuckminsterFlags: Copy {
     /// The enum's name, for rejection messages.
     const NAME: &'static str;
@@ -192,7 +192,7 @@ pub trait BuckminsterFlags: Copy {
     fn bit(self) -> u32;
 }
 
-/// A set of `E`'s bits, `#[repr(transparent)]` over u32. `KeyModifiers::Shift | KeyModifiers::Control` spells one; the C# mirror is the `[Flags]` enum generated from `E`.
+/// A set of `E`'s bits, `#[repr(transparent)]` over u32; its C# mirror is the `[Flags]` enum generated from `E`.
 #[repr(transparent)]
 pub struct Flags<E>(/* private fields */);
 
@@ -247,7 +247,7 @@ pub enum FfiCode {
     Poisoned = 4,
 }
 
-/// The FFI-problem channel: stale/destroyed handles, poisoned scopes, wrong-thread calls, protocol violations (bad pointers, invalid UTF-8), unconfigured subsystems. Surfaced to C# as exceptions because hitting one means a bug or a dead object -- never expected control flow. Domain failures (an operation that can legitimately not succeed) are NOT FfiErrors: model them as ordinary returned data, and give the export the plain non-Result form when it has no FFI-lifecycle concerns at all.
+/// The FFI-problem channel: stale handles, poisoned scopes, wrong-thread calls, protocol violations, unconfigured subsystems. Surfaced to C# as exceptions because each means a bug or a dead object. Domain failures are not FfiErrors: return them as ordinary data.
 #[derive(Debug)]
 pub struct FfiError {
     pub code: FfiCode,
@@ -258,10 +258,10 @@ impl FfiError {
     pub fn new(code: FfiCode, message: impl Into<String>) -> FfiError;
 }
 
-/// Runs an export body with the standard rails: `catch_unwind` so no panic crosses the FFI, the exit-drain (buffered log records deliver at the tail of EVERY export, records-before-result -- see logging::drain_at_exit), error-to-code mapping, and last-error storage. Success clears the stored error, so a null from `buckminster_last_error_message` always means "last call on this thread succeeded".
+/// Runs an export body with the standard rails: panic containment, the exit-drain (see logging::drain_at_exit), error-to-code mapping and last-error storage. Success clears the stored error, so a null `buckminster_last_error_message` always means the last call on this thread succeeded.
 pub fn guard(body: impl FnOnce() -> Result<(), FfiError>) -> i32;
 
-/// The per-call access-check seam for object bindings: every child-object export calls this first inside its [`crate::demesne::with_demesne`] body, before the child accessor and handle resolution, so a future wrong-thread or conformance failure reports as itself rather than as a stale handle. Empty by design until a policy exists -- thread-affinity checks and a stricter-than-necessary portability conformance mode (run the web backend's rules natively to catch violations before porting) attach here, and retrofitting a per-call hook after a dozen resource types exist is the expensive version. When that policy lands, expose the per-demesne state it reads as `pub(crate)`, not `pub` -- widening `Demesne`'s public surface would undo the point of housing the check here.
+/// The per-call access-check seam for object bindings, called first in every child-object export so a future wrong-thread or conformance failure reports as itself, not as a stale handle. Empty until a policy exists; retrofitting the hook later is the expensive version. Expose any per-demesne state it reads as `pub(crate)`, not `pub`: widening Demesne's public surface would undo the point of housing the check here.
 #[expect(unused_variables)]
 #[inline]
 pub fn object_access_check(
@@ -269,27 +269,27 @@ pub fn object_access_check(
     export: &'static str,
 ) -> Result<(), FfiError>;
 
-/// The human-readable text of a caught panic payload, enriched with the hook's capture when one is stashed: the panic's source location and its symbolized, pruned native trace ride the message into the FfiError -- so the exception FfiCall raises C#-side carries the Rust half of the story in its message, and its own managed stack carries the other. Shared by `guard` and the scoped inner catches (globals.rs, demesne.rs), which convert a panic into a poison + Panic-coded FfiError instead of letting it unwind through the held MutexGuard; every catch site calling this exactly once per caught panic is the stash's take discipline.
+/// The text of a caught panic payload plus the hook's stashed location and pruned native trace, so the C# exception carries the Rust half. Shared by `guard` and the scoped catches in globals.rs/demesne.rs; each catch site calls it exactly once per panic, which is the stash's take discipline.
 pub fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String;
 
-/// The (ptr, len) span contract for string-taking exports, with the empty-span null pointer allowance (C#'s fixed on an empty array pins null; from_raw_parts(null, 0) is UB-adjacent and must never be constructed). Shared by hand-written exports and macro-generated wrappers alike.
+/// The (ptr, len) span contract for string-taking exports. An empty span may carry a null pointer (C#'s fixed on an empty array pins null), so from_raw_parts(null, 0) is never constructed.
 pub unsafe fn utf8_arg<'a>(
     ptr: *const u8,
     len: usize,
     what: &str,
 ) -> Result<&'a str, FfiError>;
 
-/// Null if the last `buckminster_*` call on this thread succeeded; otherwise the error message, valid until the next `buckminster_*` call other than `buckminster_last_error_message` itself on the same thread (reading is non-destructive and repeatable). Callers copy immediately. This is the one deliberate exception to "every export runs inside guard": it is infallible, and routing it through guard would clear the very error it exists to read.
+/// Null if the last `buckminster_*` call on this thread succeeded, else its error message, valid until the next `buckminster_*` call other than this one on the same thread (reads are non-destructive and repeatable); copy immediately. Unguarded, because guarding it would clear the error it reads.
 #[unsafe(no_mangle)]
 pub extern "C" fn buckminster_last_error_message() -> *const c_char;
 ```
 
 ### `crate::ffi::meta`
 
-> Dump-only FFI metadata: #[buckminster_export]/#[buckminster_struct]/#[buckminster_enum] register these via inventory, and buckminster-ffi-dump serializes them for the C# generator. Never compiled into shipped artifacts -- this module exists only under the ffi-dump feature, which only the dump bin enables.
+> Dump-only FFI metadata: the binding macros register these via inventory, and buckminster-ffi-dump serializes them for the C# generator. Exists only under the ffi-dump feature, never in shipped artifacts.
 
 ```rust
-/// The scalar vocabulary. Bool never appears in a raw signature (it crosses as U8); it exists here so idiomatic params/returns can declare it and both wrappers translate.
+/// The scalar vocabulary. Bool crosses as U8 and never appears in a raw signature; it exists for idiomatic params and returns.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum MetaScalar {
@@ -321,11 +321,11 @@ pub enum MetaType {
     SliceOut { elem: &'static MetaType },
     /// `&mut T` in-out; C# `ref`.
     RefInOut { inner: &'static MetaType },
-    /// A mirrored type, identified through the BuckminsterMirror trait (no token stringification). #[buckminster_enum] types implement BuckminsterMirror too, so the emitter resolves the name against BOTH the structs and enums sections and fails loudly on a miss -- the kind is deliberately not duplicated here.
+    /// A mirrored type, identified through the BuckminsterMirror trait (no token stringification). Enums implement it too, so the emitter resolves the name against both the structs and enums sections and fails loudly on a miss; the kind is deliberately not duplicated here.
     Mirror { crate_name: &'static str, name: &'static str },
-    /// A registry handle: `Rid<Marker>` in Rust, plain u64 at the raw layer. The marker's identity travels here so the emitter can name a typed C# handle -- a parameter name is not type identity, and guessing from one would be wrong the first time a name and its marker disagreed.
+    /// A registry handle: `Rid<Marker>` in Rust, plain u64 at the raw layer. Carries the marker's identity so the emitter can name a typed C# handle without guessing from parameter names.
     Rid { crate_name: &'static str, name: &'static str },
-    /// An extern "C" fn pointer inside a #[buckminster_trait] vtable; C# sees IntPtr (the standing wasm binding constraint). Never appears in #[buckminster_struct] fields or export signatures.
+    /// An extern "C" fn pointer inside a #[buckminster_trait] vtable; C# sees IntPtr (a wasm binding constraint). Never appears in #[buckminster_struct] fields or export signatures.
     FnPtr,
 }
 
@@ -386,7 +386,7 @@ pub struct MetaStruct {
     pub name: &'static str,
     pub docs: &'static [&'static str],
     pub public: bool,
-    /// Some for #[buckminster_struct(event)] types: the EventTypeId the macro derived. Serialized as a hex string, not a JSON number -- ids exceed 2^53 and a double-parsing dump consumer would corrupt them silently.
+    /// Some for #[buckminster_struct(event)] types. Serialized as a hex string because ids exceed 2^53 and a double-parsing consumer would silently corrupt them.
     #[serde(serialize_with = "serialize_type_id")]
     pub type_id: Option<u64>,
     pub fields: &'static [MetaField],
@@ -450,7 +450,7 @@ pub struct MetaObjectMethod {
     pub export: &'static str,
 }
 
-/// A #[buckminster_object] impl: the join table between an object's methods and their exports, plus the class-shape facts the C# emitter needs. The exports themselves are ordinary MetaExports -- this record adds only what the flat export list cannot say.
+/// A #[buckminster_object] impl: the join table between an object's methods and their exports (ordinary MetaExports), plus the class-shape facts the C# emitter needs.
 #[derive(Serialize, Debug)]
 pub struct MetaObject {
     pub crate_name: &'static str,
@@ -471,7 +471,7 @@ pub trait BuckminsterMirror {
     const NAME: &'static str;
 }
 
-/// The same, for RID handle markers. Generated by `buckminster_handle_markers!` rather than derived by an attribute: there is nothing to derive from -- a marker is a bare ZST, so the impl IS the declaration.
+/// The same, for RID handle markers. Generated by `buckminster_handle_markers!` rather than an attribute: a marker is a bare ZST, so there is nothing to derive from.
 pub trait BuckminsterHandle {
     const CRATE: &'static str;
     const NAME: &'static str;
@@ -488,17 +488,17 @@ crate::buckminster_handle_markers! { /* generated items elided */ }
 
 ### `crate::logging`
 
-> The unified log pipeline, both languages through one path: Rust code logs via the `log` crate, C# logs via the `Log` facade over [`buckminster_log`] -- one buffer, one ordering, one filter, one echo channel, one delivery path. Two delivery channels: the immediate channel (stderr today; the seam for future network error reporting or editor-over-socket) fires at emit time, crash-proof and zero-latency; the registered log sink (C#) is delivered by the exit-drain at the tail of every `buckminster_*` call (ffi::guard), where every lock and borrow is provably released but the causal C# call is still on the stack. Buffering rather than a synchronous callback per statement is what keeps callback rule 4 honest: a `log::info!` deep inside borrowed engine state must not re-enter C#.
+> The unified log pipeline: Rust logs via the `log` crate and C# via the `Log` facade over [`buckminster_log`], into one buffer. Records echo immediately to stderr and buffer for the C# sink, which the exit-drain (ffi::guard) delivers at the tail of every `buckminster_*` call, once every lock is released but while the causal C# call is still on the stack. Buffering keeps callback rule 4 honest: a `log::info!` inside borrowed engine state must not re-enter C#.
 
 ```rust
-/// The delivery target for buffered log records: the engine's sink adapter implements the generated ILogSink over the host's LogRecord delegate; the exit-drain invokes it at the tail of every buckminster_* call. Internal: the public sink surface is the record delegate -- this wire-shaped interface is plumbing. The record span behind the write is valid only for the duration of the call.
+/// The delivery target for buffered records, implemented by the engine's sink adapter. Internal: the public surface is the LogRecord delegate. The record span is valid only for the duration of the call.
 #[buckminster_trait(internal)]
 pub trait LogSink {
-    /// Delivers one serialized record. One byte buffer rather than flat parameters for the same reason as the event wire -- and load-bearingly so: Mono-wasm's native-to-interp trampolines reject the wide flat signature outright, and a single buffer also means growing the record never changes this signature again.
+    /// Delivers one serialized record. One buffer rather than flat parameters because Mono-wasm's trampolines reject the wide flat signature, and growing the record never changes this signature.
     fn write(&mut self, record: &[u8]) -> Result<(), FfiError>;
 }
 
-/// Logs through `log::warn!` the first time this call site executes in the process (a per-site static latch, the UE ensure shape); later executions are free no-ops. Process-lifetime, deliberately: a per-callsite static cannot reset, so unlike the C# once-latches these do NOT clear per engine cycle. All `log::warn!` argument forms pass through.
+/// Logs through `log::warn!` the first time this call site executes in the process. Unlike the C# once-latches it never resets per engine cycle: a per-callsite static cannot.
 #[macro_export]
 macro_rules! warn_once { /* body elided */ }
 
@@ -506,7 +506,7 @@ macro_rules! warn_once { /* body elided */ }
 #[macro_export]
 macro_rules! error_once { /* body elided */ }
 
-/// Log severity as it crosses the FFI: the log crate's Level values. A record's level is never "off" -- thresholds are the LogLevelFilter below, this plus Off. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.
+/// Log severity as it crosses the FFI: the log crate's Level values. The source of the generated C# mirror; Rust code logs through `log::Level`.
 #[buckminster_enum(public)]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -518,7 +518,7 @@ pub enum LogLevel {
     Trace = 5,
 }
 
-/// A log threshold as it crosses the FFI: the log crate's LevelFilter values -- LogLevel plus Off. This is the domain of every EngineConfig threshold and of per-category overrides (Off silences); a record's own severity is a LogLevel, which has no Off. Validated wherever it crosses: as a struct field by the generated raw-bytes walk, as a parameter by the generated enum glue.
+/// A log threshold as it crosses the FFI: LogLevel plus Off, matching the log crate's LevelFilter.
 #[buckminster_enum(public)]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -533,7 +533,7 @@ pub enum LogLevelFilter {
 
 impl From<LogLevelFilter> for log::LevelFilter;
 
-/// Called by every buckminster_globals_init: installs the logger and the panic-hook wrap once (both process-permanent), clears the per-category overrides (runtime tuning starts fresh each cycle), then re-applies thresholds and capacity (last-wins -- first-wins would make any multi-cycle process, including the whole test corpus, order-dependent on which cycle configured first).
+/// Called by every globals_init: installs the logger and panic hook once, clears category overrides, then applies thresholds and capacity. Last-wins, because first-wins would make multi-cycle processes order-dependent.
 pub fn configure(
     log_level_max: LogLevelFilter,
     log_stderr_level_max: LogLevelFilter,
@@ -541,13 +541,13 @@ pub fn configure(
     log_buffer_capacity: u32,
 ) -> Result<(), FfiError>;
 
-/// The exit-drain, called from ffi::guard at the tail of every export: deliver buffered records to the registered log sink, records-before-result, unconditionally (a routine error return or a contained panic deserves its diagnostics MORE, not less). Returns Ok(()) when there is nothing to do (no sink, empty buffer, or already draining on this thread).
+/// The exit-drain, called by ffi::guard at the tail of every export: delivers buffered records to the sink before the call's result, even on failure. Ok(()) when there is nothing to do.
 pub fn drain_at_exit() -> Result<(), FfiError>;
 ```
 
 ### `crate::rid`
 
-> Generational slotmap RID allocator -- the one shared implementation behind PLAN.md's "every Rust-side object crossing the FFI boundary is an opaque u64". Instantiated per subsystem: a subsystem owns the lifetimes of the objects it allocates, and separate allocators are what make a handle leaking from one subsystem into another detectable at all.
+> Generational slotmap RID allocator, behind PLAN.md's "every Rust-side object crossing the FFI boundary is an opaque u64". Instantiated per subsystem, which owns its objects' lifetimes; separate allocators are what make a handle leaking between subsystems detectable.
 
 ```rust
 /// Bit layout of a RID: low 20 bits slot index, next 20 bits generation, top 24 bits allocator id (high so a small garbage integer decodes to allocator 0, which belongs to nobody). Generation starts at 1 and the raw value 0 is reserved as null, so a live RID is never 0.
@@ -574,29 +574,29 @@ impl<M> Rid<M> {
     pub fn is_null(self) -> bool;
 }
 
-/// Why `remove` failures are loud errors while `get` failures are `None`: a stale lookup is a normal query the caller decides about, but a stale free is always a caller bug (double-free or cross-subsystem confusion) -- mirroring Godot's null-on-stale-lookup vs ERR_FAIL-on-stale-free split.
+/// `remove` failures are errors while `get` failures are `None`: a stale lookup is a normal query the caller decides about, but a stale free is always a caller bug (double-free or cross-subsystem confusion), as in Godot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RidError {
     Null,
-    /// Carries the raw allocator id rather than the owning allocator's name: `get`/`get_mut` discard the error entirely, so resolving the name here would take the registry's lock on every failed lookup and throw the answer away. `Display` resolves it.
+    /// Carries the raw allocator id, not the name: `get`/`get_mut` discard the error, so resolving here would take the registry lock on every failed lookup for nothing. `Display` resolves it.
     WrongAllocator { allocator: u32 },
     Stale,
 }
 
 impl std::fmt::Display for RidError;
 
-/// `M` is the handle marker the minted RIDs carry; `P` is what the allocator actually stores. Splitting them lets storage change (boxing, interior mutability) without changing what a handle means to C#.
+/// `M` is the handle marker the minted RIDs carry; `P` is what the allocator stores, free to change without changing what a handle means to C#.
 pub struct RidAllocator<M, P> {
     /* private fields */
 }
 
 impl<M, P> RidAllocator<M, P> {
-    /// The name is diagnostics-only: it identifies this allocator in its leak report, and in the mismatch errors other allocators raise against handles it minted. Names need not be unique -- two instances always get distinct allocator ids regardless, and per-parent child allocators sharing a name like "rll::textures" is the expected shape (the id tells them apart).
+    /// The name is diagnostics-only (leak reports and mismatch errors) and need not be unique; per-parent child allocators sharing a name like "rll::textures" is expected, since each instance gets a distinct allocator id.
     pub fn new(name: &'static str) -> RidAllocator<M, P>;
     pub fn insert(&mut self, value: P) -> Rid<M>;
     pub fn get(&self, rid: Rid<M>) -> Option<&P>;
     pub fn get_mut(&mut self, rid: Rid<M>) -> Option<&mut P>;
-    /// The Result-bearing lookup for callers that report the reason: Ok, or exactly why not (null / wrong allocator / stale).
+    /// Lookup for callers that report why it failed (null / wrong allocator / stale).
     pub fn try_get(&self, rid: Rid<M>) -> Result<&P, RidError>;
     pub fn try_get_mut(&mut self, rid: Rid<M>) -> Result<&mut P, RidError>;
     pub fn remove(&mut self, rid: Rid<M>) -> Result<P, RidError>;
@@ -648,9 +648,9 @@ public struct EngineConfig
     public uint LogBufferCapacity;
     /// Threshold for the buffered log channel delivered to the log sink: records at or below it are buffered (Off disables the channel).
     public LogLevelFilter LogLevelMax;
-    /// Threshold for native stacktrace capture on buffered Rust-side records (Off = never): a record at or below this level carries a captured backtrace, symbolized at delivery. Capture is a few microseconds; symbolization (tens of ms the first time, ~100us after) is paid at delivery, only for records that captured. On wasm only the native half is absent (capture is Unsupported there); a record delivered under its own FFI call still carries the spliced managed stack.
+    /// Threshold for native stacktrace capture on buffered Rust-side records (Off = never): records at or below it carry a backtrace, symbolized at delivery. Capture costs microseconds; symbolization (tens of ms the first time, ~100us after) is paid at delivery. Wasm has no native capture, but a record delivered under its own FFI call still carries the spliced managed stack.
     public LogLevelFilter LogStacktraceLevelMax;
-    /// Threshold for the immediate stderr echo, independent of log_level_max: records clearing this go to stderr at emit time, before buffering -- the zero-latency, crash-proof diagnostics channel.
+    /// Threshold for the immediate stderr echo, independent of log_level_max: records clearing it go to stderr at emit time, before buffering, so it survives crashes.
     public LogLevelFilter LogStderrLevelMax;
 }
 
@@ -690,7 +690,7 @@ public static class Log
     public static bool WarnOnce(string message, string? category = null, object? key = null, string file = "", int line = 0);
 }
 
-/// Log severity as it crosses the FFI: the log crate's Level values. A record's level is never "off" -- thresholds are the LogLevelFilter below, this plus Off. Exists as a Rust enum to be the generated C# mirror's source of truth; Rust code itself logs through the log crate's own Level.
+/// Log severity as it crosses the FFI: the log crate's Level values. The source of the generated C# mirror; Rust code logs through `log::Level`.
 public enum LogLevel
 {
     Error = 1,
@@ -700,7 +700,7 @@ public enum LogLevel
     Trace = 5,
 }
 
-/// A log threshold as it crosses the FFI: the log crate's LevelFilter values -- LogLevel plus Off. This is the domain of every EngineConfig threshold and of per-category overrides (Off silences); a record's own severity is a LogLevel, which has no Off. Validated wherever it crosses: as a struct field by the generated raw-bytes walk, as a parameter by the generated enum glue.
+/// A log threshold as it crosses the FFI: LogLevel plus Off, matching the log crate's LevelFilter.
 public enum LogLevelFilter
 {
     Off = 0,
@@ -711,7 +711,7 @@ public enum LogLevelFilter
     Trace = 5,
 }
 
-/// One delivered log record: severity and message plus the site and context the engine stamps at emit -- category (the log target: Rust module path or the C# caller's category), source file and line (""/0 when unknown; repo-relative paths), the engine tick, a process-relative microsecond timestamp (wall-clock time is not recoverable), the emitting thread's engine-assigned id (comparable only to other Buckminster records), and the stacktrace when one was captured.
+/// One delivered log record. Category is the log target (Rust module path or the C# caller's category); File is repo-relative; Tick is the engine tick at emit. File and Line are ""/0 when unknown; TimeMicros is process-relative (wall-clock time is not recoverable); ThreadId is engine-assigned and comparable only to other Buckminster records; Trace is null unless captured.
 public readonly struct LogRecord
 {
     public string Category { get; }
@@ -723,7 +723,7 @@ public readonly struct LogRecord
     public ulong Tick { get; }
     public ulong TimeMicros { get; }
     public string? Trace { get; }
-    /// The standard one-line rendering (site fields included when known); the multi-line Trace is deliberately excluded -- a sink that wants it prints it separately.
+    /// The standard one-line rendering, with the site when known. Trace is excluded; a sink that wants it prints it separately.
     public string Format();
 }
 

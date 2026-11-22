@@ -1,8 +1,8 @@
-//! Raw bindings to the standard `webgpu.h` C API and to wgpu-native's vendor-extension header. Everything here is `unsafe` and contract-free by construction -- the RLL above this crate is the safe layer; nothing else should call these directly.
+//! Raw bindings to the standard `webgpu.h` C API and to wgpu-native's vendor-extension header. Everything here is `unsafe`; the RLL is the safe layer, and nothing else should call these directly.
 //!
-//! The modules are split by provider guarantee, not by convenience: `webgpu` is the shared surface every provider implements (wgpu-native on desktop, emdawnwebgpu on web), and RLL code lives against it; `wgpu_native` is the desktop vendor's extensions, so any `wgpu_native::` path in RLL code is greppable vendor lock-in and needs a `// vendor:` justification at the use site (PLAN.md, "webgpu.h divergence" risk).
+//! Split by provider guarantee: `webgpu` is the surface every provider implements (wgpu-native on desktop, emdawnwebgpu on web); `wgpu_native` is the desktop vendor's extensions, so any `wgpu_native::` path in RLL code is greppable lock-in and needs a `// vendor:` justification at the use site (PLAN.md, "webgpu.h divergence" risk).
 //!
-//! Both modules are bindgen output, committed and guarded by a checksum stamp -- see tools/lib/webgpubindings.py for the staleness rules and `./tool.bat webgpu-bindgen` to regenerate.
+//! Both are committed bindgen output guarded by a checksum stamp: see tools/lib/webgpubindings.py, and `./tool.bat webgpu-bindgen` to regenerate.
 
 pub mod webgpu;
 

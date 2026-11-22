@@ -1,4 +1,4 @@
-//! An integration test deliberately: it runs as its own process, which is the whole point -- the logging CONFIGURED flag is process-sticky, so "not configured yet" is assertable only in a process where no engine was ever created. In-crate unit tests and the C# suites can't test this (their processes configure logging early and forever).
+//! Deliberately an integration test, so it runs in its own process: the logging CONFIGURED flag is process-sticky, so "not configured yet" is assertable only where no engine was ever created.
 
 #[test]
 fn log_before_configure_is_a_loud_error() {

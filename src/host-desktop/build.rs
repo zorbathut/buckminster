@@ -1,4 +1,4 @@
-//! Runtime location of the wgpu-native shared library for this crate's linkable outputs. The shipped cdylib gets $ORIGIN so `libbuckminster.so` finds `libwgpu_native.so` beside it wherever the pair is copied (the csproj ships both); the dev-cache rpath additionally covers this crate's own test binaries, which live in target/<profile>/deps where nothing stages the library. The lib dir comes from webgpu-sys's link metadata (DEP_WGPU_NATIVE_LIBDIR -- a direct dependency with a links key; cargo does not propagate DEP_ metadata transitively).
+//! Runtime location of the wgpu-native shared library for this crate's outputs. $ORIGIN lets `libbuckminster.so` find `libwgpu_native.so` beside it wherever the csproj copies the pair; the dev-cache rpath covers this crate's test binaries in target/<profile>/deps, where nothing stages the library. The lib dir comes from webgpu-sys's DEP_WGPU_NATIVE_LIBDIR, which needs it as a direct dependency.
 
 use std::env;
 

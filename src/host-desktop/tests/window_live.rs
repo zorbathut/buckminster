@@ -1,4 +1,4 @@
-//! Live windowing smoke test -- needs a real display server, so it is #[ignore]d and never runs in CI or test-all; run manually with `cargo test --test window_live -- --ignored` (cwd src/) on a machine with a display.
+//! Live windowing smoke test. Needs a display server, so it is #[ignore]d; run manually with `cargo test --test window_live -- --ignored` (cwd src/).
 
 #[test]
 #[ignore = "needs a display server; run manually"]

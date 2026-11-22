@@ -1,11 +1,11 @@
-//! Source-level extraction of a crate's reachable public API. Parses lib.rs, follows the module tree through both file forms (`x.rs`, `x/mod.rs`), and keeps an item iff it is unrestricted `pub` through an all-`pub` module chain -- `pub` inside a private module is not API, and `pub(crate)` never is. Impl blocks are collected from every module (coherence makes them API wherever they live) and attached to the type they implement -- or, for a trait impl on a foreign type, to the local type among the trait's arguments (`impl From<Local> for Foreign` is Local's API); anything outside the handled vocabulary is a loud error, never a silent omission.
+//! Source-level extraction of a crate's reachable public API. Follows the module tree from lib.rs and keeps an item iff it is unrestricted `pub` through an all-`pub` module chain. Impl blocks are collected from every module (coherence makes them API wherever they live) and attached to the type they implement. Anything outside the handled vocabulary is a loud error, never a silent omission.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::render;
 
-/// Source access seam: the walker reads files through this so tests can feed in-memory trees.
+/// Source access seam, so tests can feed in-memory trees.
 pub trait SourceLoader {
     fn load(&self, path: &Path) -> Result<String, String>;
 }
@@ -504,7 +504,7 @@ impl Walker<'_> {
     }
 }
 
-/// Renders a `#[buckminster_*]`-attributed impl block as generator input: every method signature (any visibility -- the visibilities are part of the generator grammar), bodies elided, kind marks and doc lines kept.
+/// Renders a `#[buckminster_*]` impl block as generator input: every method signature at any visibility (visibility is part of the generator grammar), bodies elided.
 fn render_generator_impl(mut impl_item: syn::ItemImpl) -> String {
     impl_item.attrs = prepared_attrs(&impl_item.attrs);
     for entry in &mut impl_item.items {
@@ -604,7 +604,7 @@ fn is_buckminster_attr(attr: &syn::Attribute) -> bool {
         .is_some_and(|segment| segment.ident.to_string().starts_with("buckminster_"))
 }
 
-/// Ok(true) for a plain `#[cfg(test)]`. A compound cfg mentioning `test` (`all(test, ...)`) is a loud error rather than a silent misclassification: the walker only understands the plain form, and guessing either way would quietly include test-only items or drop real ones.
+/// Ok(true) for a plain `#[cfg(test)]`. A compound cfg mentioning `test` is a loud error: guessing either way would quietly include test-only items or drop real ones.
 fn cfg_test_status(attrs: &[syn::Attribute], what: &str) -> Result<bool, String> {
     for attr in attrs {
         if !attr.path().is_ident("cfg") {
@@ -633,7 +633,7 @@ fn cfg_test_status(attrs: &[syn::Attribute], what: &str) -> Result<bool, String>
     Ok(false)
 }
 
-/// First non-empty doc line: raw (unparsed leading space and all) so re-rendering matches the source, trimmed by callers that want prose.
+/// First non-empty doc line, raw so re-rendering matches the source.
 fn first_doc_line(attrs: &[syn::Attribute], inner: bool) -> Option<String> {
     for attr in attrs {
         let style_matches = match attr.style {
@@ -656,7 +656,7 @@ fn first_doc_line(attrs: &[syn::Attribute], inner: bool) -> Option<String> {
     None
 }
 
-/// Keeps outer non-doc attributes and the first doc line; drops the rest of the docs (the dump wants a summary, not the manual) and any inner attributes (they cannot render on a declaration line).
+/// Keeps outer non-doc attributes and the first doc line; drops the rest of the docs and inner attributes, which cannot render on a declaration line.
 fn prepared_attrs(attrs: &[syn::Attribute]) -> Vec<syn::Attribute> {
     let mut result: Vec<syn::Attribute> = Vec::new();
     if let Some(line) = first_doc_line(attrs, false) {

@@ -1,4 +1,4 @@
-//! Integration tests for the #[buckminster_export]/#[buckminster_struct] expansion: each probe fn covers one shape of the type vocabulary, and the tests call the GENERATED buckminster_* externs the way C# will -- raw pointers, spans, codes -- proving the marshaling rails (null checks, UTF-8 validation, out-param writes, bool-as-u8) against real generated code. Production exports cover scalars/RIDs/struct-ref; these cover the rest of the vocabulary.
+//! Integration tests for the #[buckminster_export]/#[buckminster_struct] expansion: each probe fn covers one vocabulary shape, and the tests call the generated buckminster_* externs the way C# will, with raw pointers, spans and codes.
 
 use buckminster_core::ffi::{
     FfiCode, FfiError, Flags, buckminster_enum, buckminster_export, buckminster_struct,
@@ -233,7 +233,7 @@ fn mirror_ref_in_out_mutates_in_place() {
     assert_eq!(code, FfiCode::InvalidArgument as i32);
 }
 
-/// Round-trips a Rid handle (typed Rid in Rust, plain u64 across the boundary; the macro hides the glue).
+/// Round-trips a Rid handle (plain u64 across the boundary).
 #[buckminster_export]
 fn probe_rid_roundtrip(rid: Rid<handle::Demesne>) -> Result<Rid<handle::Demesne>, FfiError> {
     Ok(rid)
@@ -247,7 +247,7 @@ fn rid_round_trips_as_plain_u64() {
     assert_eq!(out, 0x1234_5678_9abc_def0);
 }
 
-/// Doubles a value with the plain (infallible) form -- no Result, no FfiError channel; the rails still guard it (Panic and marshaling errors remain possible at the raw layer).
+/// Doubles a value with the plain (infallible) form; the rails can still report Panic and marshaling errors.
 #[buckminster_export]
 fn probe_plain_double(value: u32) -> u64 {
     u64::from(value) * 2
@@ -269,7 +269,7 @@ enum ProbeMode {
     Beta = 2,
 }
 
-/// Echoes an enum's discriminant (enum-by-value param: crosses as its repr, validated in the generated glue).
+/// Echoes an enum's discriminant (enum-by-value param, crossing as its repr).
 #[buckminster_export]
 fn probe_mode_value(mode: ProbeMode) -> u32 {
     mode as u32
@@ -339,13 +339,13 @@ struct ProbeNested {
     inner: ProbeTagged,
 }
 
-/// Reads an enum-bearing struct by reference (the fields are validated before the reference forms).
+/// Reads an enum-bearing struct by reference.
 #[buckminster_export]
 fn probe_tagged_value(tagged: &ProbeTagged) -> Result<u32, FfiError> {
     Ok(tagged.mode as u32 * 100 + tagged.value)
 }
 
-/// Flips the enum in place (&mut Struct in-out: validated on entry, since the caller promises a value).
+/// Flips the enum in place (&mut Struct in-out, validated on entry).
 #[buckminster_export]
 fn probe_tagged_flip(tagged: &mut ProbeTagged) -> Result<(), FfiError> {
     tagged.mode = match tagged.mode {
@@ -355,7 +355,7 @@ fn probe_tagged_flip(tagged: &mut ProbeTagged) -> Result<(), FfiError> {
     Ok(())
 }
 
-/// Sums an enum-bearing slice-in (every element validated before the slice forms).
+/// Sums an enum-bearing slice-in.
 #[buckminster_export]
 fn probe_tagged_sum(items: &[ProbeTagged]) -> Result<u32, FfiError> {
     Ok(items
@@ -364,7 +364,7 @@ fn probe_tagged_sum(items: &[ProbeTagged]) -> Result<u32, FfiError> {
         .sum())
 }
 
-/// Reads a nested enum-bearing struct by reference (an error names both levels of the field path).
+/// Reads a nested enum-bearing struct by reference.
 #[buckminster_export]
 fn probe_nested_value(nested: &ProbeNested) -> Result<u32, FfiError> {
     Ok(u32::from(nested.tag) * 1000 + nested.inner.mode as u32 * 100 + nested.inner.value)
@@ -502,7 +502,7 @@ enum ProbeBits {
     High = 4,
 }
 
-/// Echoes a flag set's bits (a Flags<E> param crosses by value as its u32, validated in the same generated glue as an enum).
+/// Echoes a flag set's bits (a Flags<E> param crosses by value as its u32).
 #[buckminster_export]
 fn probe_bits_value(bits: Flags<ProbeBits>) -> u32 {
     bits.bits()
