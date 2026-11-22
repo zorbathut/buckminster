@@ -52,7 +52,7 @@ public class ModuleWindowTests
         ModuleWindow headless = new ModuleWindow();
         Assert.That(headless.Dependencies, Is.Empty);
         WindowingHarness harness = new WindowingHarness();
-        Assert.That(harness.ModuleWindow.Dependencies, Is.EqualTo(new[] { typeof(ModuleEvents), typeof(PlatformWindowingFake) }));
+        Assert.That(harness.ModuleWindow.Dependencies, Is.EqualTo(new[] { typeof(ModuleEvents), typeof(ModulePlatformFake) }));
     }
 
     [Test]
@@ -79,7 +79,7 @@ public class ModuleWindowTests
         harness.PushFocusChanged(window, true);
         harness.PushCloseRequested(window);
         // An event for a window nobody knows: dropped with a debug line, never a throw.
-        harness.Source.Push(new Buckminster.Windowing.Ffi.EventWindowResized { Window = 0xDEAD, Width = 1, Height = 1 });
+        harness.Platform.Source.Push(new Buckminster.Windowing.Ffi.EventWindowResized { Window = 0xDEAD, Width = 1, Height = 1 });
         // Pushed is not delivered: like the real queue, records wait for the pump.
         Assert.That(journal, Is.Empty);
         harness.PumpEvents();
@@ -146,7 +146,7 @@ public class ModuleWindowTests
         // A raw record rather than the harness's typed push, so a width/height transposition there could not cancel one in the decoder.
         WindowingHarness harness = new WindowingHarness();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
-        harness.Source.Push(new Buckminster.Windowing.Ffi.EventWindowResized { Window = window.NativeRid, Width = 800, Height = 600 });
+        harness.Platform.Source.Push(new Buckminster.Windowing.Ffi.EventWindowResized { Window = window.NativeRid, Width = 800, Height = 600 });
         harness.PumpEvents();
         Assert.That(window.Width, Is.EqualTo(800u));
         Assert.That(window.Height, Is.EqualTo(600u));
@@ -157,7 +157,7 @@ public class ModuleWindowTests
     {
         // Deliberately lopsided records (no real keyboard sends a repeating "up"): with the two bytes differing, a decoder that transposed them cannot pass. Raw records, so a transposition in the harness's typed push could not cancel one here.
         WindowingHarness harness = new WindowingHarness();
-        ModuleEventSourceFake source = harness.Source;
+        ModuleEventSourceFake source = harness.Platform.Source;
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<string> journal = new List<string>();
         window.Key += (w, key) => journal.Add($"{(key.Pressed ? "down" : "up")}:{(key.Repeat ? "repeat" : "fresh")}");
@@ -171,7 +171,7 @@ public class ModuleWindowTests
     public void WireKeyEventCarriesItsModifierSetAndRejectsUndeclaredBits()
     {
         WindowingHarness harness = new WindowingHarness();
-        ModuleEventSourceFake source = harness.Source;
+        ModuleEventSourceFake source = harness.Platform.Source;
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<KeyModifiers> seen = new List<KeyModifiers>();
         window.Key += (w, key) => seen.Add(key.Modifiers);
@@ -199,7 +199,7 @@ public class ModuleWindowTests
     {
         // The generated validator runs on decode: an undeclared keycode is an exception at the dispatcher, never a garbage KeyCode in a Key handler.
         WindowingHarness harness = new WindowingHarness();
-        ModuleEventSourceFake source = harness.Source;
+        ModuleEventSourceFake source = harness.Platform.Source;
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         bool handled = false;
         window.Key += (w, key) => handled = true;

@@ -3,7 +3,7 @@ using Buckminster.Windowing.Ffi;
 
 namespace Buckminster.Tests;
 
-// The windowing seams a real host wires, headless: a scripted event source, a real ModuleEvents, a fake platform, and a real ModuleWindow. The desktop host implements both platform seams in one module; here they are two fakes, so nothing depending on their being one object is exercised. Each push becomes the wire record the platform layer would produce and travels the whole production path, delivered on the next pump. Malformed records go through Source directly.
+// The windowing seams a real host wires, headless: one fake platform module serving both platform seams, as the desktop host's does, a real ModuleEvents, and a real ModuleWindow. Each push becomes the wire record the platform layer would produce and travels the whole production path, delivered on the next pump. Malformed records go through Platform.Source directly.
 public sealed class WindowingHarness
 {
     // Core's dispatcher is internal, so it stays out of this class's public surface.
@@ -11,16 +11,13 @@ public sealed class WindowingHarness
 
     public WindowingHarness()
     {
-        Source = new ModuleEventSourceFake();
-        events = new ModuleEvents(Source);
-        Platform = new PlatformWindowingFake();
+        Platform = new ModulePlatformFake();
+        events = new ModuleEvents(Platform);
         ModuleWindow = new ModuleWindow(events, Platform);
-        Modules = new IModule[] { Source, events, Platform, ModuleWindow };
+        Modules = new IModule[] { Platform, events, ModuleWindow };
     }
 
-    public ModuleEventSourceFake Source { get; }
-
-    public PlatformWindowingFake Platform { get; }
+    public ModulePlatformFake Platform { get; }
 
     public ModuleWindow ModuleWindow { get; }
 
@@ -35,21 +32,21 @@ public sealed class WindowingHarness
 
     public void PushResized(Window window, uint width, uint height)
     {
-        Source.Push(new EventWindowResized { Window = window.NativeRid, Width = width, Height = height });
+        Platform.Source.Push(new EventWindowResized { Window = window.NativeRid, Width = width, Height = height });
     }
 
     public void PushCloseRequested(Window window)
     {
-        Source.Push(new EventWindowCloseRequested { Window = window.NativeRid });
+        Platform.Source.Push(new EventWindowCloseRequested { Window = window.NativeRid });
     }
 
     public void PushFocusChanged(Window window, bool focused)
     {
-        Source.Push(new EventWindowFocusChanged { Window = window.NativeRid, Focused = (byte)(focused ? 1 : 0) });
+        Platform.Source.Push(new EventWindowFocusChanged { Window = window.NativeRid, Focused = (byte)(focused ? 1 : 0) });
     }
 
     public void PushKey(Window window, KeyEventData key)
     {
-        Source.Push(new EventKey { Window = window.NativeRid, Keycode = key.Code, Pressed = (byte)(key.Pressed ? 1 : 0), Repeat = (byte)(key.Repeat ? 1 : 0), Modifiers = key.Modifiers });
+        Platform.Source.Push(new EventKey { Window = window.NativeRid, Keycode = key.Code, Pressed = (byte)(key.Pressed ? 1 : 0), Repeat = (byte)(key.Repeat ? 1 : 0), Modifiers = key.Modifiers });
     }
 }

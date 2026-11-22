@@ -9,10 +9,11 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster.Tests`
 
 ```csharp
-public sealed class PlatformWindowingFake : IModule
+public sealed class ModulePlatformFake : IModule
 {
-    public PlatformWindowingFake();
+    public ModulePlatformFake();
     public Type[] Dependencies { get; }
+    public ModuleEventSourceFake Source { get; }
     public void Initialize();
     public void PumpEvents();
     public void Shutdown();
@@ -24,8 +25,7 @@ public sealed class WindowingHarness
     public WindowingHarness();
     public ModuleWindow ModuleWindow { get; }
     public IModule[] Modules { get; }
-    public PlatformWindowingFake Platform { get; }
-    public ModuleEventSourceFake Source { get; }
+    public ModulePlatformFake Platform { get; }
     public void PumpEvents();
     public void PushCloseRequested(Window window);
     public void PushFocusChanged(Window window, bool focused);
