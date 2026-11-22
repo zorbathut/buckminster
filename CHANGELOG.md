@@ -92,6 +92,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- Test infrastructure: `EngineScope`'s default log sink is strict. An Error record fails the test: it throws an `AssertionException` at the emitting call, and `Dispose` also records each Error as a failed assertion on the current NUnit result (and echoes it to `TestContext.Error`), so an Error whose throw was lost (a raw export call's return code, an FfiCall failure that nests it) still fails the test, and an Error during teardown never masks the test's own failure. Warn and below still pass. A test that logs Error deliberately passes its own sink. A Rust-side Error emitted while no engine is alive (C# logging then is itself an error) is delivered at the next scope's Initialize. All such records fail that one scope's construction together, with a message saying they most likely came from an earlier test.
+
 - The browser host's `ExportsTest` (the `[JSExport]` entry main.js calls) is `internal`, so `Buckminster.Host.Web`, like `Buckminster.Host.WasmNode`, has no public types; `docs/api/coverage.md` says so for both, noting the claim is unenforced because the dump cannot load wasm SDK projects.
 
 - `ModulePlatformDesktop` and `ModuleDemoSurface` are `internal`: `Buckminster.Host.Desktop` is the desktop executable, and nothing outside it constructs its modules. The assembly stays in the C# API dump as a must-dump-empty assembly: `docs/api/host-desktop.md` records it as having no public types, and a public type appearing there fails `./tool.bat api --check`.

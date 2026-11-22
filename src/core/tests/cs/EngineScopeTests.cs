@@ -1,0 +1,222 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using Buckminster.Ffi;
+using NUnit.Framework;
+using NUnit.Framework.Interfaces;
+using NUnit.Framework.Internal;
+
+namespace Buckminster.Tests;
+
+// EngineScope's strict default sink. Every case runs its scope inside an isolated NUnit context, so the failures it records land on a throwaway result instead of this test's, and the assertions run outside, on what escaped and what was recorded.
+[TestFixture]
+public class EngineScopeTests
+{
+    private sealed class PrimaryProbeException : Exception
+    {
+    }
+
+    private sealed class ModuleShutdownThrows : IModule
+    {
+        public Type[] Dependencies
+        {
+            get { return Type.EmptyTypes; }
+        }
+
+        public void Initialize()
+        {
+        }
+
+        // Engine.Shutdown reports this at Error and continues the walk.
+        public void Shutdown()
+        {
+            throw new InvalidOperationException("deliberate shutdown failure");
+        }
+
+        public void PumpEvents()
+        {
+        }
+
+        public void Tick(double dt)
+        {
+        }
+    }
+
+    // Status is the isolated result's outcome from its recorded assertions alone (an escaped exception is reported separately), as NUnit completes it after a test body.
+    private static (Exception? Escaped, List<AssertionResult> Recorded, TestStatus Status) RunIsolated(Action body)
+    {
+        using (new TestExecutionContext.IsolatedContext())
+        {
+            Exception? escaped = null;
+            try
+            {
+                body();
+            }
+            catch (Exception exception)
+            {
+                escaped = exception;
+            }
+            TestResult result = TestExecutionContext.CurrentContext.CurrentResult;
+            result.RecordTestCompletion();
+            return (escaped, result.AssertionResults.ToList(), result.ResultState.Status);
+        }
+    }
+
+    [Test]
+    public void AnErrorThrowsAtTheEmittingCallAndIsRecordedAtDispose()
+    {
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope();
+            Log.Error("probe error");
+        });
+        Assert.That(escaped, Is.TypeOf<AssertionException>().With.Message.Contains("probe error"));
+        Assert.That(status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(recorded, Has.Count.EqualTo(1));
+        Assert.That(recorded[0].Status, Is.EqualTo(AssertionStatus.Failed));
+        Assert.That(recorded[0].Message, Does.Contain("probe error"));
+    }
+
+    [Test]
+    public void WarnAndBelowPass()
+    {
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope();
+            Log.Warn("probe warn");
+            Log.Info("probe info");
+            Log.Debug("probe debug");
+            Log.Trace("probe trace");
+        });
+        Assert.That(escaped, Is.Null);
+        Assert.That(recorded, Is.Empty);
+        Assert.That(status, Is.EqualTo(TestStatus.Passed));
+    }
+
+    [Test]
+    public void ARustErrorThrowsThroughTheFfiCall()
+    {
+        if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
+        {
+            // The probe emits from a spawned thread, and std::thread::spawn fails on this emscripten configuration; the raw-call case below covers a Rust Error on wasm.
+            Assert.Pass("no threads on wasm");
+        }
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope();
+            Native.LogTestEmitOffThread("probe rust error");
+        });
+        Assert.That(escaped, Is.TypeOf<AssertionException>().With.Message.Contains("probe rust error"));
+        Assert.That(status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(recorded, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void ErrorsWhoseThrowsARawCallDropsStillFailAtDispose()
+    {
+        // A raw export call surfaces the sink's throw only as a return code, and the probe's panic wins that code, so nothing throws in the body. The sink's throw on the first record pushes the second back to the buffer, and destroy's exit-drain delivers it.
+        FfiCode logged = FfiCode.Ok;
+        FfiCode destroyed = FfiCode.Ok;
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope();
+            FfiCode created = NativeMethods.buckminster_demesne_create(out ulong rawDemesne);
+            if (created != FfiCode.Ok)
+            {
+                throw new InvalidOperationException($"demesne create returned {created}");
+            }
+            logged = NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne);
+            CallbackExceptionStash.Take();
+            destroyed = NativeMethods.buckminster_demesne_destroy(rawDemesne);
+            CallbackExceptionStash.Take();
+        });
+        Assert.That(escaped, Is.Null);
+        Assert.That(status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(logged, Is.EqualTo(FfiCode.Panic));
+        Assert.That(destroyed, Is.EqualTo(FfiCode.CallbackError));
+        Assert.That(recorded.Select(result => result.Message).ToList(), Has.Count.EqualTo(2).And.Some.Contains("first record before the panic").And.Some.Contains("second record before the panic"));
+    }
+
+    [Test]
+    public void ATeardownErrorIsRecordedWithoutThrowing()
+    {
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleShutdownThrows() });
+            Engine.PumpEvents();
+        });
+        Assert.That(escaped, Is.Null);
+        Assert.That(status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(recorded, Has.Count.EqualTo(1));
+        Assert.That(recorded[0].Status, Is.EqualTo(AssertionStatus.Failed));
+        Assert.That(recorded[0].Message, Does.Contain("deliberate shutdown failure"));
+    }
+
+    [Test]
+    public void ATeardownErrorDoesNotMaskAThrownPrimary()
+    {
+        PrimaryProbeException primary = new PrimaryProbeException();
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleShutdownThrows() });
+            Engine.PumpEvents();
+            throw primary;
+        });
+        Assert.That(escaped, Is.SameAs(primary));
+        Assert.That(status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(recorded, Has.Count.EqualTo(1));
+        Assert.That(recorded[0].Message, Does.Contain("deliberate shutdown failure"));
+    }
+
+    [Test]
+    public void ATeardownErrorDoesNotMaskAFailedAssert()
+    {
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleShutdownThrows() });
+            Engine.PumpEvents();
+            Assert.Fail("primary probe");
+        });
+        Assert.That(escaped, Is.TypeOf<AssertionException>().With.Message.Contains("primary probe"));
+        Assert.That(status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(recorded.Select(result => result.Message), Has.Some.Contains("primary probe").And.Some.Contains("deliberate shutdown failure"));
+    }
+
+    [Test]
+    public void ErrorsEmittedBetweenScopesFailTheNextScopesConstructionOnce()
+    {
+        if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
+        {
+            // The probe emits from a spawned thread, and std::thread::spawn fails on this emscripten configuration.
+            Assert.Pass("no threads on wasm");
+        }
+        // C# logging between scopes throws, but a Rust record emitted with no engine alive buffers, and the next Initialize delivers it. Both leaked records fail the one construction.
+        int constructionsFailed = 0;
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            new EngineScope(record => { }).Dispose();
+            Native.LogTestEmitOffThread("probe residue one");
+            Native.LogTestEmitOffThread("probe residue two");
+            try
+            {
+                new EngineScope().Dispose();
+            }
+            catch (AssertionException)
+            {
+                constructionsFailed += 1;
+                throw;
+            }
+        });
+        Assert.That(escaped, Is.TypeOf<AssertionException>().With.Message.Contains("probe residue one").And.Message.Contains("probe residue two"));
+        Assert.That(constructionsFailed, Is.EqualTo(1));
+        Assert.That(recorded, Is.Empty);
+        // The failed construction shut its engine down: the next scope starts clean.
+        (Exception? after, _, TestStatus afterStatus) = RunIsolated(() =>
+        {
+            new EngineScope().Dispose();
+        });
+        Assert.That(after, Is.Null);
+        Assert.That(afterStatus, Is.EqualTo(TestStatus.Passed));
+    }
+}
