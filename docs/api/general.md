@@ -13,7 +13,7 @@ public sealed class RngStream
 {
     public RngStream(ulong seed, ulong streamId);
     public ulong State { get; }
-    public ulong StreamIncrement { get; }
+    public ulong StreamId { get; }
     public double NextDouble();
     public uint NextUInt32();
     public ulong NextUInt64();

@@ -59,10 +59,23 @@ public class RngStreamTests
         RngStream a = new RngStream(7, 9);
         RngStream b = new RngStream(7, 9);
         Assert.That(a.State, Is.EqualTo(b.State));
-        Assert.That(a.StreamIncrement, Is.EqualTo(b.StreamIncrement));
+        Assert.That(a.StreamId, Is.EqualTo(b.StreamId));
         a.NextUInt32();
         // Drawing mutates the readable state, so an owner hashing the stream catches PRNG misuse (PLAN.md: stream state is sim state).
         Assert.That(a.State, Is.Not.EqualTo(b.State));
-        Assert.That(a.StreamIncrement, Is.EqualTo(b.StreamIncrement));
+        Assert.That(a.StreamId, Is.EqualTo(b.StreamId));
+    }
+
+    [Test]
+    public void StreamIdReadsBackTheLow63Bits()
+    {
+        RngStream plain = new RngStream(42, 54);
+        RngStream highBit = new RngStream(42, 54 | (1ul << 63));
+        Assert.That(plain.StreamId, Is.EqualTo(54ul));
+        Assert.That(new RngStream(42, ulong.MaxValue).StreamId, Is.EqualTo(ulong.MaxValue >> 1));
+        // Bit 63 doesn't reach the increment, so ids differing only there are one stream and read back as one id.
+        Assert.That(highBit.StreamId, Is.EqualTo(plain.StreamId));
+        Assert.That(highBit.State, Is.EqualTo(plain.State));
+        Assert.That(highBit.NextUInt32(), Is.EqualTo(plain.NextUInt32()));
     }
 }

@@ -2,7 +2,7 @@ using System;
 
 namespace Buckminster;
 
-// Seeded PRNG stream: PCG32-setseq (O'Neill's pcg32; the stream id selects the increment). Pure 64-bit integer math, so outputs are identical on every target including wasm. The state is readable so owners can serialize or snapshot a stream: once determinism and cloning land (see PLAN.md's deferred entries), stream state lives in sim state and clones carry their randomness with them. Seeds come from the caller; OS entropy never touches this type.
+// Seeded PRNG stream: PCG32-setseq (O'Neill's pcg32; the stream id selects the increment). Pure 64-bit integer math, so outputs are identical on every target including wasm. State and StreamId are readable so an owner can hash or compare a stream. Seeds come from the caller; OS entropy never touches this type.
 public sealed class RngStream
 {
     private const ulong Multiplier = 6364136223846793005;
@@ -10,15 +10,16 @@ public sealed class RngStream
     private ulong state;
     private readonly ulong increment;
 
-    // Same (State, StreamIncrement) means same future draws.
+    // Same (State, StreamId) means same future draws.
     public ulong State
     {
         get { return state; }
     }
 
-    public ulong StreamIncrement
+    // Only the low 63 bits of the constructor's streamId are significant: the increment is (streamId << 1) | 1, so bit 63 is shifted out and ids differing only there are one stream, read back as one id.
+    public ulong StreamId
     {
-        get { return increment; }
+        get { return increment >> 1; }
     }
 
     public RngStream(ulong seed, ulong streamId)
