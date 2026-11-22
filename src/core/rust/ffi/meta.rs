@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-/// The scalar vocabulary. Bool crosses as U8 and never appears in a raw signature; it exists for idiomatic params and returns.
+/// The scalar vocabulary. Bool crosses as U8 and never appears in a raw signature; it exists for idiomatic params and returns and mirrored-struct fields.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum MetaScalar {

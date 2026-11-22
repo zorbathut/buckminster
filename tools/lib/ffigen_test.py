@@ -38,5 +38,31 @@ class AssemblyRefsMatchTheProjects(unittest.TestCase):
                     self.assertIn(assembly, _items(owner_csproj, "InternalsVisibleTo"), f"{owner_csproj} lacks InternalsVisibleTo {assembly}")
 
 
+def _bool_holder(crate: str) -> ffigen.Struct:
+    return ffigen.Struct(name="Holder", crate=crate, docs=(), public=False, type_id=None, fields=(ffigen.Field(name="on", ty=ffigen.TypeRef(kind="scalar", scalar="bool"), docs=()),))
+
+
+def _event_nesting(crate: str) -> ffigen.Struct:
+    return ffigen.Struct(name="EventOuter", crate=crate, docs=(), public=False, type_id="0x1", fields=(ffigen.Field(name="holder", ty=ffigen.TypeRef(kind="mirror", mirror_name="Holder"), docs=()),))
+
+
+class MirrorNesting(unittest.TestCase):
+    def test_nesting_across_an_assembly_edge_validates_the_nested_bool(self) -> None:
+        # windowing -> core is an _ASSEMBLY_REFS edge, so the internal backing byte is visible.
+        outer = _event_nesting("buckminster-windowing")
+        mirrors = ffigen._Mirrors(structs={"Holder": _bool_holder("buckminster-core"), "EventOuter": outer}, enums={})
+        emitted = ffigen._emit_struct(outer, mirrors)
+        self.assertIn("Holder.onRaw > 1", emitted)
+
+    def test_nesting_without_an_assembly_edge_is_a_gen_error(self) -> None:
+        # core references no other assembly.
+        outer = _event_nesting("buckminster-core")
+        mirrors = ffigen._Mirrors(structs={"Holder": _bool_holder("buckminster-windowing"), "EventOuter": outer}, enums={})
+        with self.assertRaises(ffigen.GenError) as caught:
+            ffigen._emit_struct(outer, mirrors)
+        self.assertIn("EventOuter.holder", str(caught.exception))
+        self.assertIn("_ASSEMBLY_REFS", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

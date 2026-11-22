@@ -88,12 +88,6 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         let field_docs = shared::docs_tokens(&shared::doc_lines(&field.attrs));
         shared::reject_rid_field(&field.ty, &field_name)?;
         let ty = match (Scalar::from_type(&field.ty), &field.ty) {
-            (Some(Scalar::Bool), _) => {
-                return Err(syn::Error::new_spanned(
-                    &field.ty,
-                    "bool fields are outside the FFI vocabulary (no C-ABI-agreed width in a mirrored struct); use u8",
-                ));
-            }
             (Some(scalar), _) => {
                 let scalar = scalar.meta_tokens();
                 quote!(::buckminster_core::ffi::meta::MetaType::Scalar { scalar: #scalar })

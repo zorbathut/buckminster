@@ -127,6 +127,28 @@ public class ModuleEventsTests
     }
 
     [Test]
+    public void GeneratedValidatorRejectsNonBoolBytesAtAnyDepth()
+    {
+        // The same probe's bool field: 0 and 1 decode, any other byte is loud at the dispatcher.
+        ModuleEventSourceFake source = new ModuleEventSourceFake();
+        ModuleEvents events = new ModuleEvents(source);
+        List<bool> seen = new List<bool>();
+        events.Register<EventTestNested>((in EventTestNested e) => seen.Add(e.Inner.Flag));
+        source.Push(new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Flag = false } });
+        source.Push(new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Flag = true } });
+        events.PumpEvents();
+        Assert.That(seen, Is.EqualTo(new[] { false, true }));
+
+        EventTestNested invalid = new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn } };
+        invalid.Inner.flagRaw = 2;
+        byte[] payload = new byte[Marshal.SizeOf<EventTestNested>()];
+        MemoryMarshal.Write(payload, in invalid);
+        source.PushRaw(EventTestNested.BuckminsterTypeId, payload);
+        Assert.That(() => events.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("EventTestNested.Inner.Flag").And.Message.Contains("2"));
+        Assert.That(seen.Count, Is.EqualTo(2));
+    }
+
+    [Test]
     public void ManyBufferedEventsDrainInOrderAcrossPolls()
     {
         // More than one 1KB poll buffer's worth, so the drain loop must keep polling.

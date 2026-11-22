@@ -757,11 +757,18 @@ def _enum_underlying(enum: Enum) -> str:
     return found
 
 
+def _is_bool(field: Field) -> bool:
+    return field.ty.kind == "scalar" and field.ty.scalar == "bool"
+
+
+def _bool_backing_name(field: Field) -> str:
+    """The `byte` that holds a bool field's wire value behind its `bool` property. A C# bool field would make the mirror non-blittable (Marshal treats it as a 4-byte BOOL); internal so an enclosing payload's flattened validator can reject bytes other than 0/1, which the normalizing property hides. The enclosing mirror is either in the same assembly or in one with an _ASSEMBLY_REFS edge to this one, which carries InternalsVisibleTo, so the byte is always reachable."""
+    return f"{_camel(field.name)}Raw"
+
+
 def _field_cs_type(field: Field, struct: Struct, mirrors: _Mirrors) -> str:
     where = f"{struct.name}.{field.name}"
     if field.ty.kind == "scalar":
-        if field.ty.scalar == "bool":
-            raise GenError(f"{where}: bool fields are outside the vocabulary")
         return _scalar_cs(field.ty.scalar, struct.name)
     if field.ty.kind == "fn_ptr":
         # Vtable fn pointers cross as IntPtr (the wasm binding constraint).
@@ -772,42 +779,65 @@ def _field_cs_type(field: Field, struct: Struct, mirrors: _Mirrors) -> str:
         # Otherwise CS0052 in a gitignored generated file; fail here, where the message can say why.
         if struct.public and not found.public:
             raise GenError(f"{where}: a public struct cannot expose the internal mirror '{found.name}' as a field (CS0052: field type less accessible than field); make the field type public or the struct internal")
+        # Assembly reachability, per _ASSEMBLY_REFS: an edge also grants InternalsVisibleTo, which internal mirrors and the flattened validator's reads of a nested bool's internal backing byte both rely on.
+        if found.crate != struct.crate and found.crate not in _ASSEMBLY_REFS[struct.crate]:
+            raise GenError(f"{where}: cannot name the mirror '{found.name}', which crate '{found.crate}' owns -- '{struct.crate}' does not reference that assembly (ffigen's _ASSEMBLY_REFS). Wire the reference (csproj ProjectReference + the owner's InternalsVisibleTo + the _ASSEMBLY_REFS edge) before nesting it.")
         return found.name
     raise GenError(f"{where}: unsupported field type kind '{field.ty.kind}'")
 
 
-def _enum_fields_flattened(struct: Struct, mirrors: _Mirrors, prefix: str) -> list[tuple[str, Enum]]:
-    """Every enum field reachable through nested mirror fields, as (C# member path, enum). Flattened so an event's validator can name the full path (`Inner.Level`, matching the Rust side's nested error) from one straight-line method."""
-    found: list[tuple[str, Enum]] = []
+@dataclass(frozen=True)
+class _CheckedField:
+    """One field the event validator checks: `path` names it (`Inner.Level`), `read` is the C# expression holding its raw value, and `enum` is None for a bool."""
+
+    path: str
+    read: str
+    enum: Enum | None
+
+
+def _checked_fields_flattened(struct: Struct, mirrors: _Mirrors, prefix: str) -> list[_CheckedField]:
+    """Every enum and bool field reachable through nested mirror fields. Flattened so an event's validator can name the full path (`Inner.Level`, matching the Rust side's nested error) from one straight-line method."""
+    found: list[_CheckedField] = []
     for field in struct.fields:
+        path = f"{prefix}{_pascal(field.name)}"
+        if _is_bool(field):
+            found.append(_CheckedField(path=path, read=f"{prefix}{_bool_backing_name(field)}", enum=None))
+            continue
         if field.ty.kind != "mirror":
             continue
         where = f"{struct.name}.{field.name}"
-        path = f"{prefix}{_pascal(field.name)}"
         if mirrors.is_enum(field.ty.mirror_name):
-            found.append((path, mirrors.enum_(field.ty.mirror_name, where)))
+            found.append(_CheckedField(path=path, read=path, enum=mirrors.enum_(field.ty.mirror_name, where)))
         else:
-            found.extend(_enum_fields_flattened(mirrors.struct(field.ty.mirror_name, where), mirrors, f"{path}."))
+            found.extend(_checked_fields_flattened(mirrors.struct(field.ty.mirror_name, where), mirrors, f"{path}."))
     return found
 
 
-def _validator_lines(struct: Struct, enum_fields: list[tuple[str, Enum]]) -> list[str]:
-    """The event payload's BuckminsterValidate: one check per reachable enum field (a switch for a plain enum, a mask for a flags enum; no reflection, for AOT/wasm), throwing InvalidOperationException, as a Rust-side InvalidArgument surfaces through FfiCall."""
+def _validator_lines(struct: Struct, checked_fields: list[_CheckedField]) -> list[str]:
+    """The event payload's BuckminsterValidate: one check per reachable enum or bool field (a switch for a plain enum, a mask for a flags enum, a range check on a bool's backing byte; no reflection, for AOT/wasm), throwing InvalidOperationException, as a Rust-side InvalidArgument surfaces through FfiCall."""
     summary = (
-        "Throws if any enum field, at any nesting depth, holds a value its Rust definition does not declare: an unknown discriminant, or for a flags enum an unknown bit. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage enum in a handler."
-        if enum_fields
-        else "Nothing to check: this payload has no enum fields at any depth. Present so ModuleEvents validates every payload through one contract."
+        "Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler."
+        if checked_fields
+        else "Nothing to check: this payload has no enum or bool fields at any depth. Present so ModuleEvents validates every payload through one contract."
     )
     lines = [
         "    /// <summary>",
         f"    /// {summary}",
         "    /// </summary>",
-        "    public void BuckminsterValidate()",
+        "    public readonly void BuckminsterValidate()",
         "    {",
     ]
-    for index, (path, enum) in enumerate(enum_fields):
+    for index, checked in enumerate(checked_fields):
         if index != 0:
             lines.append("")
+        path = checked.path
+        enum = checked.enum
+        if enum is None:
+            lines.append(f"        if ({checked.read} > 1)")
+            lines.append("        {")
+            lines.append(f'            throw new InvalidOperationException($"{struct.name}.{path}: invalid bool byte {{{checked.read}}}");')
+            lines.append("        }")
+            continue
         repr_cs = _enum_underlying(enum)
         if enum.flags:
             undeclared = f"({repr_cs}){path} & ~({repr_cs})({' | '.join(f'{enum.name}.{variant.name}' for variant in enum.variants)})"
@@ -832,17 +862,19 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
     namespace = "Buckminster" if struct.public else _CRATES[struct.crate].ffi_namespace
     visibility = "public" if struct.public else "internal"
     # Only event payloads validate, since they are decoded from producer-written bytes; plain mirrors from Rust were built from real enum variants.
-    enum_fields = _enum_fields_flattened(struct, mirrors, "") if struct.type_id is not None else []
+    checked_fields = _checked_fields_flattened(struct, mirrors, "") if struct.type_id is not None else []
     usings = {"System.Runtime.InteropServices"}
-    if any(field.ty.kind == "fn_ptr" for field in struct.fields) or enum_fields:
+    if any(field.ty.kind == "fn_ptr" for field in struct.fields) or checked_fields:
         usings.add("System")
     for field in struct.fields:
         if field.ty.kind == "mirror":
             needed = mirrors.using_for(field.ty.mirror_name, struct.crate, f"{struct.name}.{field.name}")
             if needed is not None:
                 usings.add(needed)
-    for path, enum in enum_fields:
-        needed = mirrors.using_for(enum.name, struct.crate, f"{struct.name}.{path}")
+    for checked in checked_fields:
+        if checked.enum is None:
+            continue
+        needed = mirrors.using_for(checked.enum.name, struct.crate, f"{struct.name}.{checked.path}")
         if needed is not None:
             usings.add(needed)
     lines = [_HEADER]
@@ -869,11 +901,29 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
     for index, field in enumerate(struct.fields):
         if index != 0:
             lines.append("")
+        if _is_bool(field):
+            backing = _bool_backing_name(field)
+            lines.append(f"    internal byte {backing};")
+            lines.append("")
+            lines.extend(_doc_lines(field.docs, "    "))
+            # A readonly getter, so reading through an `in` handler parameter makes no defensive copy.
+            lines.append(f"    public bool {_pascal(field.name)}")
+            lines.append("    {")
+            lines.append("        readonly get")
+            lines.append("        {")
+            lines.append(f"            return {backing} != 0;")
+            lines.append("        }")
+            lines.append("        set")
+            lines.append("        {")
+            lines.append(f"            {backing} = value ? (byte)1 : (byte)0;")
+            lines.append("        }")
+            lines.append("    }")
+            continue
         lines.extend(_doc_lines(field.docs, "    "))
         lines.append(f"    public {_field_cs_type(field, struct, mirrors)} {_pascal(field.name)};")
     if struct.type_id is not None:
         lines.append("")
-        lines.extend(_validator_lines(struct, enum_fields))
+        lines.extend(_validator_lines(struct, checked_fields))
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -1068,7 +1118,8 @@ def _emit_layout_tests(crate: str, structs: list[Struct]) -> str:
         lines.append("        }")
         lines.append(f"        Assert.That((ulong)Marshal.SizeOf<{struct.name}>(), Is.EqualTo(layout[0]));")
         for index, field in enumerate(struct.fields):
-            lines.append(f"        Assert.That((ulong)(long)Marshal.OffsetOf<{struct.name}>(nameof({struct.name}.{_pascal(field.name)})), Is.EqualTo(layout[{index + 1}]));")
+            member = _bool_backing_name(field) if _is_bool(field) else _pascal(field.name)
+            lines.append(f"        Assert.That((ulong)(long)Marshal.OffsetOf<{struct.name}>(nameof({struct.name}.{member})), Is.EqualTo(layout[{index + 1}]));")
         lines.append("    }")
     lines.append("}")
     return "\n".join(lines) + "\n"

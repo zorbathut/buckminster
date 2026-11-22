@@ -265,7 +265,7 @@ pub fn classify_param(ty: &Type) -> syn::Result<ParamKind> {
                         if scalar == Scalar::Bool {
                             return Err(syn::Error::new_spanned(
                                 ty,
-                                "&mut bool is outside the FFI vocabulary (bool has no in-place raw representation); use &mut u8 or a return value",
+                                "&mut bool has no consumer yet, so it is outside the FFI vocabulary until one lands; use &mut u8 or a return value",
                             ));
                         }
                         return Ok(ParamKind::RefInOut(Elem::Scalar(scalar)));

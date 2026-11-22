@@ -213,7 +213,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     is_pointer: false,
                 });
                 if out {
-                    // Deliberately unvalidated: an out-buffer's contents are nobody's promise, and validating would reject C#'s zero-filled stackalloc for an element enum without a 0 variant. That leaves from_raw_parts_mut over uninitialized enum-bearing elements as an unclosed hole with no consumer (the emitter stubs mirror slices), written down here rather than papered over.
+                    // Deliberately unvalidated: an out-buffer's contents are nobody's promise, and validating would reject C#'s zero-filled stackalloc for an element enum without a 0 variant. A zero-filled bool element would pass (0 is a valid bool), but no caller promises zero-fill, so bools share the hole. That leaves from_raw_parts_mut over uninitialized enum- or bool-bearing elements as an unclosed hole with no consumer (the emitter stubs mirror slices), written down here rather than papered over.
                     preludes.push(quote! {
                         let #name: &mut [#elem_ty] = if #count == 0 {
                             &mut []

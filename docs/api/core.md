@@ -39,7 +39,7 @@ pub enum TestBits {
     B = 2,
 }
 
-/// Permanent test-only mirror: an enum- and flags-bearing struct nested inside an event payload, a shape no production type has yet. Exercises mirror fields, two-level validator paths, the nested layout test, and nested validation into Rust.
+/// Permanent test-only mirror: an enum-, flags- and bool-bearing struct nested inside an event payload, a shape no production type has yet. Exercises mirror fields, two-level validator paths, the nested layout test, and nested validation into Rust.
 #[buckminster_struct]
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -47,6 +47,7 @@ pub struct TestInner {
     pub level: crate::logging::LogLevel,
     pub value: u32,
     pub bits: Flags<TestBits>,
+    pub flag: bool,
 }
 
 /// Permanent test-only event payload nesting TestInner; the u8 forces interior padding before the nested struct.
@@ -173,6 +174,8 @@ pub unsafe trait BuckminsterWire {
     fn buckminster_write_wire(&self, out: &mut [u8]);
 }
 
+unsafe impl BuckminsterWire for bool;
+
 scalar_wire! { /* generated items elided */ }
 
 /// Validates raw bytes before they are read as Self. The export macro runs it on every pointer-crossing mirror before forming the reference, since a reference to an invalid enum value is UB the moment it exists.
@@ -180,6 +183,8 @@ pub unsafe trait BuckminsterValidate {
     /// Ok if the bytes at `ptr` are a valid `Self`; Err names the offending field path and value.
     unsafe fn buckminster_validate_raw(ptr: *const Self) -> Result<(), String>;
 }
+
+unsafe impl BuckminsterValidate for bool;
 
 scalar_validate! { /* generated items elided */ }
 
@@ -289,7 +294,7 @@ pub extern "C" fn buckminster_last_error_message() -> *const c_char;
 > Dump-only FFI metadata: the binding macros register these via inventory, and buckminster-ffi-dump serializes them for the C# generator. Exists only under the ffi-dump feature, never in shipped artifacts.
 
 ```rust
-/// The scalar vocabulary. Bool crosses as U8 and never appears in a raw signature; it exists for idiomatic params and returns.
+/// The scalar vocabulary. Bool crosses as U8 and never appears in a raw signature; it exists for idiomatic params and returns and mirrored-struct fields.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum MetaScalar {

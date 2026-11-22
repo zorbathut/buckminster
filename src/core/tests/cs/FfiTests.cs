@@ -216,6 +216,29 @@ public class FfiTests
     }
 
     [Test]
+    public void NestedBoolFieldsValidateOnTheWayIntoRust()
+    {
+        // Both bool values round-trip two levels down; any other byte is rejected on the raw bytes, naming the full field path.
+        EventTestNested payload = new EventTestNested { Tag = 1, Inner = new TestInner { Level = LogLevel.Info, Value = 2, Flag = true } };
+        Assert.That(Native.TestNestedEcho(payload).Inner.Flag, Is.True);
+        payload.Inner.Flag = false;
+        Assert.That(Native.TestNestedEcho(payload).Inner.Flag, Is.False);
+
+        payload.Inner.flagRaw = 2;
+        Assert.That(NativeMethods.buckminster_test_nested_echo(in payload, out _), Is.EqualTo(FfiCode.InvalidArgument));
+        Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("payload: inner: flag:").And.Contain("bool").And.Contain("2"));
+    }
+
+    [Test]
+    public void BoolPropertiesWriteOnlyZeroOrOne()
+    {
+        TestInner inner = new TestInner { Flag = true };
+        Assert.That(inner.flagRaw, Is.EqualTo((byte)1));
+        inner.Flag = false;
+        Assert.That(inner.flagRaw, Is.EqualTo((byte)0));
+    }
+
+    [Test]
     public void FlagsEnumsMirrorAsFlagsWithAnEmptySetMember()
     {
         // The api-dump gate renders no attributes, so only this check holds the emitter's [Flags] line.

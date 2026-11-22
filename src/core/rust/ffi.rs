@@ -48,7 +48,6 @@ pub unsafe trait BuckminsterWire {
     fn buckminster_write_wire(&self, out: &mut [u8]);
 }
 
-// bool is deliberately absent: it is outside the mirrored-field vocabulary (no C-ABI-agreed width), so nothing can ask to write one.
 macro_rules! scalar_wire {
     ($($ty:ty),*) => {$(
         unsafe impl BuckminsterWire for $ty {
@@ -60,6 +59,14 @@ macro_rules! scalar_wire {
     )*};
 }
 scalar_wire!(i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, usize);
+
+// One byte, 0 or 1: Rust's bool layout, and the C# mirror's backing byte.
+unsafe impl BuckminsterWire for bool {
+    #[inline]
+    fn buckminster_write_wire(&self, out: &mut [u8]) {
+        out[0] = u8::from(*self);
+    }
+}
 
 /// Validates raw bytes before they are read as Self. The export macro runs it on every pointer-crossing mirror before forming the reference, since a reference to an invalid enum value is UB the moment it exists.
 ///
@@ -86,6 +93,17 @@ macro_rules! scalar_validate {
     )*};
 }
 scalar_validate!(i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, usize);
+
+unsafe impl BuckminsterValidate for bool {
+    unsafe fn buckminster_validate_raw(ptr: *const Self) -> Result<(), String> {
+        // Through u8: reading a bool that holds 2 is already UB.
+        let raw = unsafe { std::ptr::read(ptr.cast::<u8>()) };
+        if raw > 1 {
+            return Err(format!("invalid bool byte {raw}"));
+        }
+        Ok(())
+    }
+}
 
 // Flags: only the set crosses the FFI, validated like a plain enum, and an undeclared bit is rejected both ways.
 
@@ -506,5 +524,25 @@ mod tests {
         let error = unsafe { Flags::<Bits>::buckminster_validate_raw((&raw const invalid).cast()) }
             .expect_err("0x10 is undeclared");
         assert!(error.contains("Bits"), "{error}");
+    }
+
+    #[test]
+    fn bool_writes_one_wire_byte_and_validates_only_zero_and_one() {
+        let mut out = [7u8; 1];
+        true.buckminster_write_wire(&mut out);
+        assert_eq!(out, [1]);
+        false.buckminster_write_wire(&mut out);
+        assert_eq!(out, [0]);
+
+        // Raw bytes only: a `bool` holding 2 is UB the moment it exists.
+        for byte in [0u8, 1] {
+            let result = unsafe { bool::buckminster_validate_raw((&raw const byte).cast()) };
+            assert_eq!(result, Ok(()), "byte {byte}");
+        }
+        let invalid: u8 = 2;
+        let error = unsafe { bool::buckminster_validate_raw((&raw const invalid).cast()) }
+            .expect_err("2 is not a bool");
+        assert!(error.contains("bool"), "{error}");
+        assert!(error.contains('2'), "{error}");
     }
 }

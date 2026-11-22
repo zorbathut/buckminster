@@ -575,3 +575,50 @@ fn flags_field_in_a_struct_ref_validates_with_its_field_path() {
         "unexpected message: {message}"
     );
 }
+
+#[buckminster_struct]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ProbeSwitch {
+    value: u32,
+    on: bool,
+}
+
+/// Reads a struct carrying a bool field.
+#[buckminster_export]
+fn probe_switch_value(switch: &ProbeSwitch) -> Result<u32, FfiError> {
+    Ok(switch.value * 10 + u32::from(switch.on))
+}
+
+#[test]
+fn bool_field_in_a_struct_ref_accepts_zero_and_one_and_rejects_other_bytes() {
+    assert_eq!(std::mem::size_of::<ProbeSwitch>(), 8);
+    let mut out = 0u32;
+    let mut words = [0u32; 2];
+    write_at(&mut words, std::mem::offset_of!(ProbeSwitch, value), 4u32);
+    for (byte, expected) in [(0u8, 40u32), (1, 41)] {
+        write_at(&mut words, std::mem::offset_of!(ProbeSwitch, on), byte);
+        let code = unsafe { buckminster_probe_switch_value(words.as_ptr().cast(), &mut out) };
+        assert_eq!(code, FfiCode::Ok as i32, "byte {byte}");
+        assert_eq!(out, expected);
+    }
+
+    write_at(&mut words, std::mem::offset_of!(ProbeSwitch, on), 2u8);
+    let code = unsafe { buckminster_probe_switch_value(words.as_ptr().cast(), &mut out) };
+    assert_eq!(code, FfiCode::InvalidArgument as i32);
+    let message = last_error();
+    assert!(
+        message.contains("buckminster_probe_switch_value: switch: on:"),
+        "unexpected message: {message}"
+    );
+    assert!(message.contains("bool"), "unexpected message: {message}");
+}
+
+#[test]
+fn bool_field_writes_one_wire_byte() {
+    use buckminster_core::ffi::BuckminsterWire;
+    let mut out = [0u8; 8];
+    ProbeSwitch { value: 3, on: true }.buckminster_write_wire(&mut out);
+    assert_eq!(out[std::mem::offset_of!(ProbeSwitch, on)], 1);
+    assert_eq!(&out[..4], &3u32.to_ne_bytes());
+}
