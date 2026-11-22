@@ -2,7 +2,7 @@
 
 # Coverage -- what this dump deliberately excludes
 
-Everything with a public surface is dumped into the sibling per-module files, except:
+Every project is either dumped into a sibling per-module file or listed here:
 
 ## Rust crates
 
@@ -16,3 +16,15 @@ Everything with a public surface is dumped into the sibling per-module files, ex
 - `Buckminster.ApiDump` -- the dump tool itself; no engine API
 - `Buckminster.Host.WasmNode` -- wasm SDK project, which the reflection tool cannot ProjectReference -- its host-entry surface goes unreviewed
 - `Buckminster.Host.Web` -- wasm SDK project, which the reflection tool cannot ProjectReference -- its host-entry [JSExport] surface goes unreviewed
+
+## C# test projects
+
+Every `src/*/tests/cs/*.csproj` -- test fixtures, which nothing references as API:
+
+- `Buckminster.Tests.ApiDump`
+- `Buckminster.Tests.Core`
+- `Buckminster.Tests.General`
+- `Buckminster.Tests.Input`
+- `Buckminster.Tests.Rll`
+- `Buckminster.Tests.UsergameDemo`
+- `Buckminster.Tests.Windowing`

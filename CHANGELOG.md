@@ -48,6 +48,8 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- `docs/api/coverage.md` lists the C# test projects (every `src/*/tests/cs/*.csproj`) as their own exclusion category, so the page accounts for every csproj in the tree instead of leaving the test projects unmentioned.
+
 - The headless demo composition no longer creates and publishes a `Demesne` that nothing reads; `ModuleDemoClock` is just the clock. The windowed demo's render module, which actually renders into its demesne, still shows the create-and-publish pattern.
 
 - `RenderSurface.Configure` no longer documents a log-and-no-op on a demesne without a ready render device: a live render child (surface, texture, encoder) only exists on a demesne whose init reached Ready, which is terminal, so configure, clear and texture readback now `expect` that invariant as encoder submit already did, instead of carrying unreachable fail-soft branches. A violation would be an engine bug and surfaces as a contained panic that poisons the demesne.

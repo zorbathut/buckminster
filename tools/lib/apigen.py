@@ -1,9 +1,9 @@
 """Renders the committed docs/api files from the Rust and C# api-dump JSON artifacts. Layout only: the extractors own all signature rendering, and this module must never grow a semantic model of either language."""
 
 import difflib
-import glob
 import json
 import os
+import subprocess
 from dataclasses import dataclass
 
 from lib import dumpjson
@@ -22,7 +22,7 @@ class _ModuleInfo:
     assemblies: tuple[str, ...]
 
 
-# One row per docs/api file, validated both ways against the dumps. Deliberate exclusions live in _SKIPPED_ASSEMBLIES and the Rust dump's skip list, and are rendered into docs/api/coverage.md.
+# One row per docs/api file, validated both ways against the dumps. Deliberate exclusions live in _SKIPPED_ASSEMBLIES, every src/*/tests/cs test project, and the Rust dump's skip list, and are rendered into docs/api/coverage.md.
 _MODULES: dict[str, _ModuleInfo] = {
     "core": _ModuleInfo(crate="buckminster-core", assemblies=("Buckminster.Core",)),
     "ffi-macros": _ModuleInfo(crate="buckminster-ffi-macros", assemblies=()),
@@ -123,6 +123,17 @@ def _parse_cs(path: str) -> dict[str, _CsAssembly]:
     return assemblies
 
 
+def _csproj_names(repo_root: str, pattern: str) -> list[str]:
+    """The assembly names of the tracked csprojs matching the repo-relative glob, sorted; AssemblyName is the csproj filename by repo convention. Tracked files only, so an untracked local project cannot change the committed output. An empty match is a loud error, since it means the layout drifted out from under the caller's check."""
+    result = subprocess.run(["git", "ls-files", "-z", "--", f":(glob){pattern}"], cwd=repo_root, capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        raise ApiError(f"git ls-files failed listing {pattern} (exit {result.returncode}): {result.stderr.strip()}")
+    names = sorted(os.path.splitext(os.path.basename(path))[0] for path in result.stdout.split("\0") if path)
+    if not names:
+        raise ApiError(f"found no tracked csprojs matching {pattern}; the project layout has drifted out from under this check")
+    return names
+
+
 def _validate_coverage(crates: dict[str, _RustCrate], assemblies: dict[str, _CsAssembly], repo_root: str) -> None:
     table_crates = {info.crate for info in _MODULES.values() if info.crate is not None}
     if table_crates != set(crates):
@@ -130,10 +141,8 @@ def _validate_coverage(crates: dict[str, _RustCrate], assemblies: dict[str, _CsA
     table_assemblies = {assembly for info in _MODULES.values() for assembly in info.assemblies}
     if table_assemblies != set(assemblies):
         raise ApiError(f"module table / C# dump mismatch: table has {sorted(table_assemblies)}, dump has {sorted(assemblies)}; every dumped assembly needs a module row and vice versa")
-    # Every actual non-test csproj (tests live at src/*/tests/cs, a different depth) must be dumped or a recorded skip. AssemblyName is the csproj filename by repo convention.
-    found = {os.path.splitext(os.path.basename(path))[0] for path in glob.glob(os.path.join(repo_root, "src", "*", "cs", "*.csproj"))}
-    if not found:
-        raise ApiError(f"found no csprojs under {os.path.join(repo_root, 'src', '*', 'cs')}; the project layout has drifted out from under this check")
+    # Every actual non-test csproj must be dumped or a recorded skip; test projects live at src/*/tests/cs, a different depth, and coverage.md lists them as their own category.
+    found = set(_csproj_names(repo_root, "src/*/cs/*.csproj"))
     declared = table_assemblies | set(_SKIPPED_ASSEMBLIES)
     if found != declared:
         unmapped = sorted(found - declared)
@@ -209,13 +218,16 @@ def _render_module(name: str, info: _ModuleInfo, crates: dict[str, _RustCrate], 
     return _finish(lines)
 
 
-def _render_coverage(skipped_crates: list[_SkippedCrate]) -> str:
-    lines = [_HEADER, "", "# Coverage -- what this dump deliberately excludes", "", "Everything with a public surface is dumped into the sibling per-module files, except:", "", "## Rust crates", ""]
+def _render_coverage(skipped_crates: list[_SkippedCrate], test_projects: list[str]) -> str:
+    lines = [_HEADER, "", "# Coverage -- what this dump deliberately excludes", "", "Every project is either dumped into a sibling per-module file or listed here:", "", "## Rust crates", ""]
     for entry in sorted(skipped_crates, key=lambda entry: entry.member):
         lines.append(f"- `{entry.member}` -- {entry.reason}")
     lines.extend(["", "## C# assemblies", ""])
     for name, reason in sorted(_SKIPPED_ASSEMBLIES.items()):
         lines.append(f"- `{name}` -- {reason}")
+    lines.extend(["", "## C# test projects", "", "Every `src/*/tests/cs/*.csproj` -- test fixtures, which nothing references as API:", ""])
+    for name in test_projects:
+        lines.append(f"- `{name}`")
     return _finish(lines)
 
 
@@ -245,7 +257,7 @@ def generate(rust_json_path: str, cs_json_path: str, repo_root: str, check: bool
         assemblies = _parse_cs(cs_json_path)
         _validate_coverage(crates, assemblies, repo_root)
         files = {f"{name}.md": _render_module(name, info, crates, assemblies) for name, info in sorted(_MODULES.items())}
-        files["coverage.md"] = _render_coverage(skipped_crates)
+        files["coverage.md"] = _render_coverage(skipped_crates, _csproj_names(repo_root, "src/*/tests/cs/*.csproj"))
         directory = os.path.join(repo_root, "docs", "api")
         if check:
             problems = _check_against(directory, files)
