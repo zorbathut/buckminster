@@ -15,7 +15,7 @@ internal static class Program
 }
 
 // Called by main.js via getAssemblyExports; host surface, not library API.
-public partial class ExportsTest
+internal partial class ExportsTest
 {
     [JSExport]
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "WasmHost.props publishes untrimmed (PublishTrimmed=false) and roots this assembly besides; no fixture can be trimmed away")]

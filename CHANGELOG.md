@@ -90,6 +90,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- The browser host's `ExportsTest` (the `[JSExport]` entry main.js calls) is `internal`, so `Buckminster.Host.Web`, like `Buckminster.Host.WasmNode`, has no public types; `docs/api/coverage.md` says so for both, noting the claim is unenforced because the dump cannot load wasm SDK projects.
+
 - `ModulePlatformDesktop` and `ModuleDemoSurface` are `internal`: `Buckminster.Host.Desktop` is the desktop executable, and nothing outside it constructs its modules. The assembly stays in the C# API dump as a must-dump-empty assembly: `docs/api/host-desktop.md` records it as having no public types, and a public type appearing there fails `./tool.bat api --check`.
 
 - `ModuleDemoClock.Ticks` is a `ulong`, matching `Engine.TickCount`, instead of an `int`.

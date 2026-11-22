@@ -14,8 +14,8 @@ Every project is either dumped into a sibling per-module file or listed here:
 ## C# assemblies
 
 - `Buckminster.ApiDump` -- the dump tool itself; no engine API
-- `Buckminster.Host.WasmNode` -- wasm SDK project, which the reflection tool cannot ProjectReference -- its host-entry surface goes unreviewed
-- `Buckminster.Host.Web` -- wasm SDK project, which the reflection tool cannot ProjectReference -- its host-entry [JSExport] surface goes unreviewed
+- `Buckminster.Host.WasmNode` -- wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal today, unenforced since the dump cannot load it
+- `Buckminster.Host.Web` -- wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal today, unenforced since the dump cannot load it
 
 ## C# test projects
 
