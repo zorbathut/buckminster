@@ -13,7 +13,7 @@ public sealed class ModuleDemoClock : IModule
 {
     public ModuleDemoClock();
     public Type[] Dependencies { get; }
-    public int Ticks { get; }
+    public ulong Ticks { get; }
     public void Initialize();
     public void PumpEvents();
     public void Shutdown();

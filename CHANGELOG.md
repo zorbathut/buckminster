@@ -86,6 +86,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- `ModuleDemoClock.Ticks` is a `ulong`, matching `Engine.TickCount`, instead of an `int`.
+
 - The desktop host's `buckminster_window_size` export is gone. Nothing called it (window size reaches C# through the resize events `Window.Width`/`Height` track); its only caller was a line in the ignored live window test.
 
 - Rust API: `buckminster_rll::surface::SurfaceSource` is a struct with private fields instead of a public enum, and it carries the keep-alive: the `unsafe` constructors `SurfaceSource::wayland`/`xlib`/`windows_hwnd` take the raw handles plus `keep_alive: Box<dyn Any + Send>`, each with a `# Safety` contract that the keep-alive keeps those handles valid while it lives, and `render_surface_create(demesne, source)` drops its separate keep-alive parameter. Previously safe code could build a source from fabricated pointers, or pair real handles with a keep-alive that pinned nothing, and hand them to the safe `render_surface_create`, which passes them to wgpu. The Xlib constructor no longer accepts a null display; the desktop host now logs and returns the null surface handle when the windowing library reports no Xlib display.

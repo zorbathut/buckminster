@@ -5,7 +5,7 @@ namespace Buckminster.Usergame.Demo;
 // The demo's root module. Its own counter rather than a read of Engine.TickCount, so the Reporter's dependency on it carries real data. Also the demo's demesne owner: the usergame sets up its own environment for now -- create in Initialize, publish as the ambient Current, tear down in Shutdown.
 public sealed class ModuleDemoClock : IModule
 {
-    public int Ticks { get; private set; }
+    public ulong Ticks { get; private set; }
 
     private Demesne? demesne;
 
