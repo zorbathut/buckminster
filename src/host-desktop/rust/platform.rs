@@ -535,24 +535,6 @@ fn window_render_surface_create(
     Ok(surface)
 }
 
-/// Reads a native window's inner (client) size in physical pixels.
-#[buckminster_export(ret_names(width, height))]
-fn window_size(window: Rid<handle::Window>) -> Result<(u32, u32), FfiError> {
-    with_platform(|state| match state.app.windows.get(window) {
-        Some(entry) => {
-            let size = entry.window.inner_size();
-            Ok((size.width, size.height))
-        }
-        None => {
-            let raw = window.raw();
-            Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!("window size: invalid handle {raw:#x}"),
-            ))
-        }
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

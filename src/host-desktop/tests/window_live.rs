@@ -65,17 +65,6 @@ fn create_pump_destroy_round_trip() {
         0
     );
 
-    let mut width: u32 = 0;
-    let mut height: u32 = 0;
-    assert_eq!(
-        unsafe { buckminster::platform::buckminster_window_size(window, &mut width, &mut height) },
-        0
-    );
-    assert!(
-        width > 0 && height > 0,
-        "window reports a real size ({width}x{height})"
-    );
-
     assert_eq!(buckminster::platform::buckminster_window_destroy(window), 0);
     // A stale handle must fail, never alias.
     assert_ne!(buckminster::platform::buckminster_window_destroy(window), 0);
