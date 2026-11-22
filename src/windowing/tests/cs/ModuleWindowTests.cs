@@ -157,7 +157,7 @@ public class ModuleWindowTests
     {
         // Deliberately lopsided records (no real keyboard sends a repeating "up"): with the two bytes differing, a decoder that transposed them cannot pass. Raw records, so a transposition in the harness's typed push could not cancel one here.
         WindowingHarness harness = new WindowingHarness();
-        EventSourceFake source = harness.Source;
+        ModuleEventSourceFake source = harness.Source;
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<string> journal = new List<string>();
         window.Key += (w, key) => journal.Add($"{(key.Pressed ? "down" : "up")}:{(key.Repeat ? "repeat" : "fresh")}");
@@ -171,7 +171,7 @@ public class ModuleWindowTests
     public void WireKeyEventCarriesItsModifierSetAndRejectsUndeclaredBits()
     {
         WindowingHarness harness = new WindowingHarness();
-        EventSourceFake source = harness.Source;
+        ModuleEventSourceFake source = harness.Source;
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<KeyModifiers> seen = new List<KeyModifiers>();
         window.Key += (w, key) => seen.Add(key.Modifiers);
@@ -199,7 +199,7 @@ public class ModuleWindowTests
     {
         // The generated validator runs on decode: an undeclared keycode is an exception at the dispatcher, never a garbage KeyCode in a Key handler.
         WindowingHarness harness = new WindowingHarness();
-        EventSourceFake source = harness.Source;
+        ModuleEventSourceFake source = harness.Source;
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         bool handled = false;
         window.Key += (w, key) => handled = true;

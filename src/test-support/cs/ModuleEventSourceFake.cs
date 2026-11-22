@@ -6,7 +6,7 @@ using Buckminster.Ffi;
 namespace Buckminster.Tests;
 
 // A scripted IPlatformEventSource that drains whole records only, like the Rust queue; boot-listable because ModuleEvents depends on its source by type. Push reads the type id from the payload type, so a record's id cannot disagree with its payload; PushRaw is the escape for deliberately malformed records.
-public sealed class EventSourceFake : IModule, IPlatformEventSource
+public sealed class ModuleEventSourceFake : IModule, IPlatformEventSource
 {
     private readonly List<byte[]> records = new List<byte[]>();
 

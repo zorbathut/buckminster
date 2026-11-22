@@ -25,7 +25,7 @@ public sealed class WindowingHarness
     public ModuleWindow ModuleWindow { get; }
     public IModule[] Modules { get; }
     public PlatformWindowingFake Platform { get; }
-    public EventSourceFake Source { get; }
+    public ModuleEventSourceFake Source { get; }
     public void PumpEvents();
     public void PushCloseRequested(Window window);
     public void PushFocusChanged(Window window, bool focused);

@@ -64,7 +64,7 @@ public class ModuleEventsTests
     [Test]
     public void RegisteredHandlersReceiveTypedEventsIndependently()
     {
-        EventSourceFake source = new EventSourceFake();
+        ModuleEventSourceFake source = new ModuleEventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         List<string> journal = new List<string>();
         events.Register<EventTestAlpha>((in EventTestAlpha e) => journal.Add($"resized:{e.Window}:{e.Width}x{e.Height}"));
@@ -82,7 +82,7 @@ public class ModuleEventsTests
     [Test]
     public void DispatchRunsTheValidatorBeforeTheHandler()
     {
-        EventSourceFake source = new EventSourceFake();
+        ModuleEventSourceFake source = new ModuleEventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         bool handled = false;
         events.Register<EventTestPoison>((in EventTestPoison e) => handled = true);
@@ -95,7 +95,7 @@ public class ModuleEventsTests
     public void GeneratedValidatorRejectsUndeclaredDiscriminantsAtAnyDepth()
     {
         // Core's nested probe event carries an enum two levels down.
-        EventSourceFake source = new EventSourceFake();
+        ModuleEventSourceFake source = new ModuleEventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         List<string> journal = new List<string>();
         events.Register<EventTestNested>((in EventTestNested e) => journal.Add($"{e.Tag}:{e.Inner.Level}:{e.Inner.Value}"));
@@ -112,7 +112,7 @@ public class ModuleEventsTests
     public void GeneratedValidatorRejectsUndeclaredFlagBitsAtAnyDepth()
     {
         // The same probe's flag-set field: any OR of the declared bits decodes, the empty set included.
-        EventSourceFake source = new EventSourceFake();
+        ModuleEventSourceFake source = new ModuleEventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         List<TestBits> seen = new List<TestBits>();
         events.Register<EventTestNested>((in EventTestNested e) => seen.Add(e.Inner.Bits));
@@ -130,7 +130,7 @@ public class ModuleEventsTests
     public void ManyBufferedEventsDrainInOrderAcrossPolls()
     {
         // More than one 1KB poll buffer's worth, so the drain loop must keep polling.
-        EventSourceFake source = new EventSourceFake();
+        ModuleEventSourceFake source = new ModuleEventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         List<uint> seen = new List<uint>();
         events.Register<EventTestAlpha>((in EventTestAlpha e) => seen.Add(e.Width));
@@ -160,7 +160,7 @@ public class ModuleEventsTests
         // Under an engine because each drop is logged: Warn for the first record of an id, then Debug for repeats.
         List<LogRecord> seen = new List<LogRecord>();
         using EngineScope scope = new EngineScope(record => seen.Add(record));
-        EventSourceFake source = new EventSourceFake();
+        ModuleEventSourceFake source = new ModuleEventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         source.Push(Resized(1));
         Assert.DoesNotThrow(events.PumpEvents);
@@ -203,7 +203,7 @@ public class ModuleEventsTests
     public void AnOversizeSourceRecordThrowsAndTheQueueKeepsDraining()
     {
         // The fake mirrors the real queue's report-and-drop contract, which keeps the drain loop's written==0-means-transient invariant true; the record behind the dropped one still arrives.
-        EventSourceFake source = new EventSourceFake();
+        ModuleEventSourceFake source = new ModuleEventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         int received = 0;
         events.Register<EventTestAlpha>((in EventTestAlpha e) => received += 1);
@@ -218,7 +218,7 @@ public class ModuleEventsTests
     public void PayloadSizeMismatchIsLoud()
     {
         // MemoryMarshal.Read alone would silently ignore excess bytes.
-        EventSourceFake source = new EventSourceFake();
+        ModuleEventSourceFake source = new ModuleEventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         events.Register<EventTestAlpha>((in EventTestAlpha e) => { });
         source.PushRaw(EventTestAlpha.BuckminsterTypeId, new byte[3]);
@@ -244,15 +244,15 @@ public class ModuleEventsTests
     [Test]
     public void SourcedDependenciesNameTheSourceType()
     {
-        ModuleEvents events = new ModuleEvents(new EventSourceFake());
-        Assert.That(events.Dependencies, Is.EqualTo(new[] { typeof(EventSourceFake) }));
+        ModuleEvents events = new ModuleEvents(new ModuleEventSourceFake());
+        Assert.That(events.Dependencies, Is.EqualTo(new[] { typeof(ModuleEventSourceFake) }));
     }
 
     [Test]
     public void RegistrationSurvivesTwoEngineCycles()
     {
         // Cycling Initialize/Shutdown with the same instances is legal and must not double-register or lose handlers.
-        EventSourceFake source = new EventSourceFake();
+        ModuleEventSourceFake source = new ModuleEventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         int received = 0;
         events.Register<EventTestAlpha>((in EventTestAlpha e) => received += 1);

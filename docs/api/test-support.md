@@ -18,9 +18,9 @@ public sealed class EngineScope : IDisposable
     public void Dispose();
 }
 
-public sealed class EventSourceFake : IModule
+public sealed class ModuleEventSourceFake : IModule
 {
-    public EventSourceFake();
+    public ModuleEventSourceFake();
     public Type[] Dependencies { get; }
     public int Pumps { get; }
     public void Initialize();

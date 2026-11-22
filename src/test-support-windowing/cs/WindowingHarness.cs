@@ -11,14 +11,14 @@ public sealed class WindowingHarness
 
     public WindowingHarness()
     {
-        Source = new EventSourceFake();
+        Source = new ModuleEventSourceFake();
         events = new ModuleEvents(Source);
         Platform = new PlatformWindowingFake();
         ModuleWindow = new ModuleWindow(events, Platform);
         Modules = new IModule[] { Source, events, Platform, ModuleWindow };
     }
 
-    public EventSourceFake Source { get; }
+    public ModuleEventSourceFake Source { get; }
 
     public PlatformWindowingFake Platform { get; }
 
