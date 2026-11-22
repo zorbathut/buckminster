@@ -48,6 +48,8 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- `RenderSurface.Configure` no longer documents a log-and-no-op on a demesne without a ready render device: a live render child (surface, texture, encoder) only exists on a demesne whose init reached Ready, which is terminal, so configure, clear and texture readback now `expect` that invariant as encoder submit already did, instead of carrying unreachable fail-soft branches. A violation would be an engine bug and surfaces as a contained panic that poisons the demesne.
+
 - `SurfaceEntry::configure`'s published Rust signature names its own-handle parameter `surface` instead of `_surface`; the RLL's other object methods (`read_rgba8`, `clear_pass`, `submit`) follow suit for consistency.
 
 - Doc comments across the public Rust and C# surface (and the generated C# summaries and docs/api pages built from them) are tightened: same contracts, roughly half the words.

@@ -11,7 +11,7 @@ use buckminster_core::rid::Rid;
 use buckminster_webgpu_sys::webgpu as wg;
 
 use crate::handle;
-use crate::render::SurfaceCtx;
+use crate::render::{LIVE_CHILD_IMPLIES_READY, SurfaceCtx};
 
 // Mirrors webgpu.h's WGPUSurfaceSource* chain structs; the platform host maps its windowing library's handles onto these.
 pub enum SurfaceSource {
@@ -168,7 +168,7 @@ impl SurfaceEntry {
         })
     }
 
-    /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure. Logs and no-ops when the demesne has no ready render device.
+    /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure.
     #[expect(unused_variables)]
     fn configure(
         &mut self,
@@ -177,13 +177,7 @@ impl SurfaceEntry {
         width: u32,
         height: u32,
     ) {
-        let Some((adapter, device, _queue)) = ctx.ready else {
-            log::error!(
-                "render_surface_configure: demesne {:#x} has no ready render device; ignoring",
-                ctx.demesne.raw()
-            );
-            return;
-        };
+        let (adapter, device, _queue) = ctx.ready.expect(LIVE_CHILD_IMPLIES_READY);
         if width == 0 || height == 0 {
             unsafe { wg::wgpuSurfaceUnconfigure(self.surface) };
             self.config = SurfaceConfig::ZeroSized;
@@ -226,13 +220,7 @@ impl SurfaceEntry {
         b: f64,
         a: f64,
     ) {
-        let Some((_adapter, device, queue)) = ctx.ready else {
-            log::error!(
-                "render_surface_clear: demesne {:#x} has no ready render device; skipping the frame",
-                ctx.demesne.raw()
-            );
-            return;
-        };
+        let (_adapter, device, queue) = ctx.ready.expect(LIVE_CHILD_IMPLIES_READY);
         let SurfaceConfig::Configured {
             format,
             width,

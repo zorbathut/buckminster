@@ -14,6 +14,7 @@ use buckminster_core::rid::{Rid, RidAllocator};
 use buckminster_webgpu_sys::webgpu as wg;
 
 const SLOT_POISON: &str = "render completion slot poisoned: a panic escaped a completion callback";
+pub(crate) const LIVE_CHILD_IMPLIES_READY: &str = "a live render child implies Stage::Ready, which is terminal; a future device-lost transition out of Ready must revisit every method that relies on this";
 
 // Field order is teardown order: child entries release their GPU objects (and surface keep-alives) before `core` releases the device chain.
 pub(crate) struct RenderState {

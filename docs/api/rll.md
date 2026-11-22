@@ -50,7 +50,7 @@ impl SurfaceEntry {
         source: SurfaceSource,
         keep_alive: Box<dyn Any + Send>,
     ) -> Option<SurfaceEntry>;
-    /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure. Logs and no-ops when the demesne has no ready render device.
+    /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure.
     #[expect(unused_variables)]
     fn configure(
         &mut self,
@@ -95,7 +95,7 @@ public sealed class RenderSurface
 {
     /// Renders one frame: acquires the surface's current texture, clears it to the given color, submits, and presents. Skips the frame quietly when the surface is parked (zero-size), occluded, or mid-resize; a never-configured surface is a caller bug, logged as an error.
     public void Clear(double r, double g, double b, double a);
-    /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure. Logs and no-ops when the demesne has no ready render device.
+    /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure.
     public void Configure(uint width, uint height);
     /// Destroys a surface, releasing its GPU object and the native-window keep-alive immediately rather than at demesne teardown.
     public void Destroy();

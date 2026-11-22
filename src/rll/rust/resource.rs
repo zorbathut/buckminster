@@ -2,7 +2,7 @@
 //!
 //! Storage is nested-in-parent: each demesne's RenderState (render.rs) owns one RidAllocator per child type, so a foreign demesne's handle fails the allocator-id check, and an undestroyed child is released with its demesne and reported by the allocator's leak report. Every export body runs under the demesne mutex (with_demesne), which serializes all access to that demesne's children. #[buckminster_object] generates the wrappers and exports around the entry methods.
 //!
-//! Error convention: domain failures (no ready device, zero-size texture) log and return the null RID or no-op; caller bugs (a never-initialized demesne, stale or foreign handles, a wrong-size readback buffer) are InvalidArgument. A null RID fed back in takes the caller-bug branch: the original failure was already logged at its causal site. Records are only delivered once logging is configured (buckminster_globals_init), so an engine-less consumer gets fail-soft behavior with the diagnostics dropped.
+//! Error convention: domain failures (no ready device at create, zero-size texture) log and return the null RID; caller bugs (a never-initialized demesne, stale or foreign handles, a wrong-size readback buffer) are InvalidArgument. A null RID fed back in takes the caller-bug branch: the original failure was already logged at its causal site. Records are only delivered once logging is configured (buckminster_globals_init), so an engine-less consumer gets fail-soft behavior with the diagnostics dropped.
 
 use std::ffi::c_void;
 use std::panic::catch_unwind;
@@ -14,7 +14,7 @@ use buckminster_core::rid::Rid;
 use buckminster_webgpu_sys::webgpu as wg;
 
 use crate::handle;
-use crate::render::{EncoderCtx, TextureCtx};
+use crate::render::{EncoderCtx, LIVE_CHILD_IMPLIES_READY, TextureCtx};
 
 // Rule for every entry type here and in surface.rs: Drop is the single release site, so consume bodies release only what they create (submit: the command buffer) and destroy bodies are empty.
 pub(crate) struct TextureEntry {
@@ -122,15 +122,7 @@ impl TextureEntry {
         ctx: TextureCtx,
         pixels: &mut [u8],
     ) -> Result<(), FfiError> {
-        let Some((_adapter, device, queue)) = ctx.ready else {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "render_texture_read_rgba8: demesne {:#x} has no ready render device",
-                    ctx.demesne.raw()
-                ),
-            ));
-        };
+        let (_adapter, device, queue) = ctx.ready.expect(LIVE_CHILD_IMPLIES_READY);
         let instance = ctx.instance;
         let (raw_texture, width, height) = (self.texture, self.width, self.height);
         let expected = width as usize * height as usize * 4;
@@ -337,7 +329,7 @@ impl EncoderEntry {
     #[object(consume)]
     #[expect(unused_variables)]
     fn submit(self, encoder: Rid<handle::Encoder>, ctx: EncoderCtx<'_>) {
-        let (_adapter, _device, queue) = ctx.ready.expect("a live encoder implies a ready device");
+        let (_adapter, _device, queue) = ctx.ready.expect(LIVE_CHILD_IMPLIES_READY);
         unsafe {
             let commands = wg::wgpuCommandEncoderFinish(self.encoder, ptr::null());
             wg::wgpuQueueSubmit(queue, 1, &commands);
