@@ -538,6 +538,10 @@ def _import_params(export: Export, mirrors: _Mirrors) -> list[str]:
         elif ret.ty.kind == "rid":
             head = take(f"out_{ret.name}", "mut_ptr_scalar", expected_scalar="u64")
             declarations.append(f"out ulong {_out_name(head.name, export.symbol)}")
+        elif ret.ty.kind == "mirror" and mirrors.is_enum(ret.ty.mirror_name):
+            # A plain enum or flag set returns through a typed out-param, unchecked like every Rust-authored out value.
+            head = take(f"out_{ret.name}", "mut_ptr_mirror", expected_mirror=ret.ty.mirror_name)
+            declarations.append(f"out {mirrors.enum_(ret.ty.mirror_name, export.symbol).name} {_out_name(head.name, export.symbol)}")
         elif ret.ty.kind == "mirror":
             head = take(f"out_{ret.name}", "mut_ptr_mirror", expected_mirror=ret.ty.mirror_name)
             declarations.append(f"out {mirrors.struct(head.mirror_name, export.symbol).name} {_out_name(head.name, export.symbol)}")
@@ -609,6 +613,11 @@ def _wrapper(export: Export, mirrors: _Mirrors) -> list[str]:
             arguments.append(f"out ulong {result}")
             return_types.append(_handle_cs_name(ret.ty))
             return_exprs.append(f"new {_handle_cs_name(ret.ty)}({result})")
+        elif ret.ty.kind == "mirror" and mirrors.is_enum(ret.ty.mirror_name):
+            cs_type = mirrors.enum_(ret.ty.mirror_name, export.symbol).name
+            arguments.append(f"out {cs_type} {result}")
+            return_types.append(cs_type)
+            return_exprs.append(result)
         elif ret.ty.kind == "mirror":
             cs_type = mirrors.struct(ret.ty.mirror_name, export.symbol).name
             arguments.append(f"out {cs_type} {result}")

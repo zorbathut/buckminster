@@ -98,8 +98,14 @@ fn test_nested_echo(payload: &EventTestNested) -> EventTestNested {
     *payload
 }
 
-/// Permanent test-only export: echoes a flag set's bits, exercising by-value flag-set parameters. Returns a plain integer because the set type is not in the return vocabulary.
+/// Permanent test-only export: echoes a log level, exercising the enum-by-value return path on every target.
 #[buckminster_export]
-fn test_flags_echo(bits: Flags<TestBits>) -> u32 {
-    bits.bits()
+fn test_level_echo(level: crate::logging::LogLevel) -> crate::logging::LogLevel {
+    level
+}
+
+/// Permanent test-only export: echoes a flag set, exercising by-value flag-set parameters and returns.
+#[buckminster_export]
+fn test_flags_echo(bits: Flags<TestBits>) -> Flags<TestBits> {
+    bits
 }

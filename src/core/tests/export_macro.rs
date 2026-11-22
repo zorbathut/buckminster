@@ -275,6 +275,21 @@ fn probe_mode_value(mode: ProbeMode) -> u32 {
     mode as u32
 }
 
+/// Echoes an enum (enum-by-value param and return, the return written through a typed out-param).
+#[buckminster_export]
+fn probe_mode_echo(mode: ProbeMode) -> ProbeMode {
+    mode
+}
+
+#[test]
+fn enum_return_writes_its_discriminant() {
+    // Starts at the other variant, so a skipped write can't pass.
+    let mut out = ProbeMode::Alpha;
+    let code = unsafe { buckminster_probe_mode_echo(2, &mut out) };
+    assert_eq!(code, FfiCode::Ok as i32);
+    assert_eq!(out as u32, 2);
+}
+
 // Covers the signed literal branch of the generated BuckminsterRepr match and i32-side validation.
 #[buckminster_enum]
 #[repr(i32)]

@@ -169,6 +169,16 @@ public class FfiTests
     }
 
     [Test]
+    public void GeneratedEnumReturnRoundTrips()
+    {
+        // Every variant, so a defaulted out value can't pass.
+        foreach (LogLevel level in Enum.GetValues<LogLevel>())
+        {
+            Assert.That(Native.TestLevelEcho(level), Is.EqualTo(level));
+        }
+    }
+
+    [Test]
     public void GeneratedStructReturnRoundTrips()
     {
         // Same for struct-by-ref and struct-by-value; the enum fields also exercise raw-bytes validation before Rust forms a reference.
@@ -204,8 +214,8 @@ public class FfiTests
     public void FlagSetsValidateOnTheWayIntoRust()
     {
         // By value: every OR of the declared bits crosses, the empty set included.
-        Assert.That(Native.TestFlagsEcho(TestBits.None), Is.EqualTo(0u));
-        Assert.That(Native.TestFlagsEcho(TestBits.A | TestBits.B), Is.EqualTo(3u));
+        Assert.That(Native.TestFlagsEcho(TestBits.None), Is.EqualTo(TestBits.None));
+        Assert.That(Native.TestFlagsEcho(TestBits.A | TestBits.B), Is.EqualTo(TestBits.A | TestBits.B));
         Assert.That(NativeMethods.buckminster_test_flags_echo((TestBits)0x10, out _), Is.EqualTo(FfiCode.InvalidArgument));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("bits").And.Contain("TestBits"));
 

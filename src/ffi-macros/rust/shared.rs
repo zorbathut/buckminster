@@ -316,7 +316,7 @@ impl RetItem {
         }
         Err(syn::Error::new_spanned(
             ty,
-            "unsupported return type: Result payloads are (), scalars, Rid, mirrored structs, or tuples of those",
+            "unsupported return type: Result payloads are (), scalars, Rid, mirrored structs and enums, or tuples of those",
         ))
     }
 }

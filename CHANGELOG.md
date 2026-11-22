@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Enum returns from `#[buckminster_export]`: a plain `#[buckminster_enum]` or a `Flags<E>` set can be an export's return value, alone or in a tuple, and the generated C# wrapper returns the C# enum. Rust writes it through a typed out-param, so like every Rust-authored out value it is not validated on the C# side. Permanent probes: `buckminster_test_level_echo` and `buckminster_test_flags_echo`.
+
 - `Rid<Marker>` handle fields in mirrored structs, event payloads included. The field is laid out as its u64, and any value is accepted on the way in, by pointer and on decode, since staleness is the owning allocator's check at use. The generated C# field is the typed handle (`RidWindow`), and ffigen generates that handle into the marker crate's assembly, as it does for handles an export names. ffigen rejects a handle field in a `public` mirror (CS0052: generated handles are internal), and one whose marker crate's assembly the struct's crate does not reference, per `_ASSEMBLY_REFS`. A `Rid` field the macro cannot read one marker out of (`Rid<A, B>`) is a compile error saying to write `Rid<Marker>`, and a field whose type is merely spelled `Rid` (not `buckminster_core::rid::Rid`) is a type error at the struct. Permanent probe: `TestInner.demesne`.
 
 - Rust API: `buckminster_core::rid::Rid<M>` is `#[repr(transparent)]` over its raw u64 and implements `BuckminsterWire` (the raw value, native-endian) and `BuckminsterValidate` (any u64 is accepted: staleness and allocator mismatch are checked where the handle is used, not on the wire).

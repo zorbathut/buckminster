@@ -2,6 +2,7 @@
 
 # pyright: reportPrivateUsage=false
 
+import dataclasses
 import glob
 import os
 import unittest
@@ -91,6 +92,47 @@ class RidFields(unittest.TestCase):
             ffigen._collect_handles([], [_handle_holder("buckminster-windowing", "buckminster-windowing", public=True)])
         self.assertIn("EventHolder.window", str(caught.exception))
         self.assertIn("CS0052", str(caught.exception))
+
+
+def _enum_returning(flags: bool) -> tuple[ffigen.Export, ffigen._Mirrors]:
+    status = ffigen.Enum(name="Status", crate="buckminster-core", docs=(), public=False, repr_scalar="u32", flags=flags, variants=(ffigen.Variant(name="A", value=1, docs=()),))
+    export = ffigen.Export(
+        name="status_get",
+        symbol="buckminster_status_get",
+        crate="buckminster-core",
+        docs=(),
+        public=False,
+        params=(),
+        returns=(ffigen.Ret(name="status", ty=ffigen.TypeRef(kind="mirror", mirror_name="Status")),),
+        raw_params=(ffigen.RawParam(name="out_status", kind="mut_ptr_mirror", mirror_name="Status"),),
+    )
+    return export, ffigen._Mirrors(structs={}, enums={"Status": status})
+
+
+class EnumReturns(unittest.TestCase):
+    def test_a_plain_enum_returns_by_value_through_its_out_param(self) -> None:
+        export, mirrors = _enum_returning(flags=False)
+        self.assertEqual(ffigen._import_params(export, mirrors), ["out Status status"])
+        wrapper = "\n".join(ffigen._wrapper(export, mirrors))
+        self.assertIn("internal static Status StatusGet()", wrapper)
+        self.assertIn("NativeMethods.buckminster_status_get(out Status status)", wrapper)
+        self.assertIn("return status;", wrapper)
+
+    def test_an_enum_returns_inside_a_tuple(self) -> None:
+        export, mirrors = _enum_returning(flags=False)
+        count = ffigen.Ret(name="count", ty=ffigen.TypeRef(kind="scalar", scalar="u32"))
+        export = dataclasses.replace(export, returns=export.returns + (count,), raw_params=export.raw_params + (ffigen.RawParam(name="out_count", kind="mut_ptr_scalar", scalar="u32"),))
+        self.assertEqual(ffigen._import_params(export, mirrors), ["out Status status", "out uint count"])
+        wrapper = "\n".join(ffigen._wrapper(export, mirrors))
+        self.assertIn("internal static (Status Status, uint Count) StatusGet()", wrapper)
+        self.assertIn("return (status, count);", wrapper)
+
+    def test_a_flag_set_returns_like_a_plain_enum(self) -> None:
+        export, mirrors = _enum_returning(flags=True)
+        self.assertEqual(ffigen._import_params(export, mirrors), ["out Status status"])
+        wrapper = "\n".join(ffigen._wrapper(export, mirrors))
+        self.assertIn("internal static Status StatusGet()", wrapper)
+        self.assertIn("return status;", wrapper)
 
 
 if __name__ == "__main__":
