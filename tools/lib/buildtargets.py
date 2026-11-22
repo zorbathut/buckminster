@@ -1,4 +1,4 @@
-"""SCons target definitions. Invoked from the SConstruct shim at the repo root; all build logic lives here, typed. cargo and MSBuild remain the fine-grained inner build systems -- SCons owns the coarse meta-DAG (trivial for now; shader pipeline, wasm link assembly, etc. land here in later milestones)."""
+"""SCons target definitions, invoked from the SConstruct shim; all build logic lives here, typed. cargo and MSBuild remain the fine-grained inner build systems; SCons owns the coarse meta-DAG."""
 
 import os
 import shutil
@@ -14,7 +14,7 @@ from lib import webgpubindings
 def _tool_env(var: str) -> str:
     value = os.environ.get(var)
     if value is None:
-        # No fallback to bare `cargo`/`dotnet` from PATH: that would silently bypass the rustup/global.json pins. The tool entry point is what resolves them.
+        # No fallback to PATH cargo/dotnet: that would silently bypass the rustup/global.json pins.
         raise RuntimeError(f"{var} is not set -- run builds via ./tool.bat build, which resolves and pins the toolchains")
     return value
 
@@ -24,7 +24,7 @@ def _run_in(cwd: str, command: list[str]) -> int:
     return subprocess.run(command, cwd=cwd).returncode
 
 
-# The committed-bindings staleness gate, auto-healing where check.py's twin errors: build is where mutation is expected, so a stale stamp regenerates in place when bindgen is available (the resulting diff wants committing) and turns into exact instructions when it is not.
+# The bindings staleness gate, auto-healing where check.py's twin errors: build is where mutation is expected, so a stale stamp regenerates in place when bindgen is available (the diff wants committing) and prints instructions otherwise.
 def _check_webgpu_bindings() -> int:
     if webgpubindings.stamp_current():
         return 0
@@ -37,13 +37,13 @@ def _check_webgpu_bindings() -> int:
 
 
 def _build_rust() -> int:
-    # cwd src/: that's where the cargo workspace, Cargo.lock, and rust-toolchain.toml live (walk-up discovery for all three starts at the cwd).
+    # cwd src/: walk-up discovery of the workspace, Cargo.lock and rust-toolchain.toml starts at the cwd.
     #
-    # Deliberately NOT --workspace: default-members excludes buckminster-ffi-dump, whose ffi-dump feature would otherwise unify into the shipped cdylib and compile dump-only metadata into it (src/Cargo.toml). The dump bin builds in its own invocation when codegen runs. host-desktop is the explicit -p: it is the desktop executor (its cdylib, lib name "buckminster", is what C# loads -- host-as-executor composition), kept out of default-members because it is native-only and the wasm cells run plain default-member cargo commands.
+    # Not --workspace: default-members excludes ffi-dump to keep its feature out of the shipped cdylib (src/Cargo.toml). host-desktop is the explicit -p because it is the desktop executor (host-as-executor): its cdylib, lib name "buckminster", is what C# loads.
     code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "build", "-p", "buckminster-host-desktop"])
     if code != 0:
         return code
-    # Link the webgpu-sys and rll test binaries without running them: the Windows CI job is build-only, and linking against wgpu-native's import library is exactly the risk that job exists to catch. The tests themselves run in the test commands.
+    # Link the webgpu-sys and rll test binaries without running them: linking against wgpu-native's import library is exactly what the build-only Windows CI job exists to catch.
     code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-webgpu-sys"])
     if code != 0:
         return code
@@ -51,11 +51,11 @@ def _build_rust() -> int:
 
 
 def _build_rust_wasm() -> int:
-    # cargo rustc with a crate-type override: the staticlib is per-invocation because listing it in Cargo.toml would make wasm builds also attempt the cdylib link (which needs emcc at cargo time; an archive needs no linker at all). The wasm hosts link this archive via NativeFileReference (src/WasmHost.props).
+    # A per-invocation crate-type override: listing staticlib in Cargo.toml would make wasm builds also attempt the cdylib link, which needs emcc (an archive needs no linker). The wasm hosts link this archive via NativeFileReference (src/WasmHost.props).
     code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", "buckminster-wasm-root", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib"])
     if code != 0:
         return code
-    # Copy to the DllImport-matching name: "buckminster" only resolves to statically-linked code when it matches a linked file's name, and the lib prefix is not stripped in that match (docs/wasm-toolchain.md). The rename also erases the root-crate difference: on wasm the archive is built from core (the wasm hosts have no Rust half), on desktop the cdylib from host-desktop -- C# sees one library name either way (host-as-executor composition).
+    # Copy to the DllImport-matching name; the lib prefix is not stripped in that match (docs/wasm-toolchain.md). The rename also hides the root-crate difference: on wasm the archive is built from core (the wasm hosts have no Rust half), on desktop the cdylib from host-desktop, and C# sees one library name either way.
     out_dir = os.path.join(util.repo_root(), "src", "target", "wasm32-unknown-emscripten", "debug")
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
     return 0
@@ -64,13 +64,13 @@ def _build_rust_wasm() -> int:
 _WASM_HOST_DIRS = [os.path.join("src", "host-wasmnode", "cs"), os.path.join("src", "host-web", "cs")]
 
 
-# The m2n staleness check, self-healing (docs/wasm-toolchain.md glossary; module doc in wasmnative.py). for-build pairs ONLY: `dotnet build` cannot refresh a for-publish binary, so checking those here would false-alarm; the publish step (test-all's browser cell) owns them.
+# The m2n staleness check, self-healing (module doc in wasmnative.py). for-build pairs only: `dotnet build` cannot refresh a for-publish binary, so those would false-alarm; test-all's publish step owns them.
 def _check_and_heal_m2n() -> int:
     hosts = [os.path.join(util.repo_root(), host) for host in _WASM_HOST_DIRS]
     for attempt in range(2):
         pairs = [pair for host in hosts for pair in wasmnative.find_checkable_pairs(host, "build")]
         if not pairs:
-            # Zero checkable pairs means the paths drifted (TFM bump, config change), not that everything is fine -- silent-green is the exact rot this check exists to prevent. host-wasmnode's for-build pair exists after every build today.
+            # Zero pairs means the paths drifted (TFM bump, config change), not that all is fine; silent-green is exactly the rot this check exists to prevent. host-wasmnode has a for-build pair after every build.
             print("Error: the m2n staleness check found no checkable for-build pairs under either wasm host; the obj layout has drifted and the check needs updating (tools/lib/wasmnative.py)")
             return 1
         stale = [(pair, problems) for pair in pairs if (problems := wasmnative.find_problems(pair))]
@@ -88,7 +88,7 @@ def _check_and_heal_m2n() -> int:
     return 1
 
 
-# FFI codegen: dump the macro-registered metadata (the dump bin lives outside default-members and enables the ffi-dump feature in its own resolution universe), then emit the generated C#. Output is a build artifact in gitignored Generated/ dirs, regenerated every build; ffigen owns those dirs outright.
+# FFI codegen: dump the macro-registered metadata (the dump bin enables the ffi-dump feature in its own resolution universe), then emit C# into the gitignored Generated/ dirs ffigen owns, regenerated every build.
 def _build_codegen() -> int:
     src = os.path.join(util.repo_root(), "src")
     dump_path = os.path.join(src, "target", "ffi-dump.json")
@@ -111,7 +111,7 @@ def define() -> None:
     rust_wasm = sconsfacade.phony("build-rust-wasm", _build_rust_wasm)
     codegen = sconsfacade.phony("build-codegen", _build_codegen)
     dotnet = sconsfacade.phony("build-dotnet", _build_dotnet)
-    # dotnet copies the cargo-built native library into its output dirs, links the wasm staticlib into the wasm hosts, and compiles the codegen output, so all three must run first (alias-member order is not an ordering contract, especially under -j). codegen-after-rust is ordering only, not a data dependency: it keeps the dump's cargo run from fighting build-rust over the target-dir lock. The bindings staleness gate runs before rust so a regeneration is what cargo compiles, not what the next build picks up.
+    # dotnet consumes the native library, the wasm staticlib and the codegen output, so all three must run first (alias-member order is no ordering contract, especially under -j). codegen-after-rust only keeps the dump's cargo run off build-rust's target-dir lock. The bindings gate runs before rust so cargo compiles the regenerated bindings.
     sconsfacade.depends(rust, webgpu_bindings)
     sconsfacade.depends(codegen, rust)
     sconsfacade.depends(dotnet, rust)

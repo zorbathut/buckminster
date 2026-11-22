@@ -10,12 +10,12 @@ using NUnit.Framework.Internal;
 
 namespace Buckminster.Tests;
 
-// The in-host test runner for the wasm targets: the real NUnit engine (NUnitTestAssemblyRunner, shipped inside nunit.framework itself) run in-process, so the wasm cells get the same test semantics as `dotnet test` -- [SetUp], [TestCase], [Values], Assert.Multiple, the works. Two package settings make the engine single-thread-safe: RunOnMainThread (work items execute synchronously on the calling thread) and SynchronousEvents (listener events delivered inline instead of via the EventPump thread, whose Thread.Start throws PlatformNotSupportedException on wasm).
+// The in-host test runner for the wasm targets: the real NUnit engine (NUnitTestAssemblyRunner, inside nunit.framework) in-process, so the wasm cells get `dotnet test` semantics. RunOnMainThread (synchronous work items) and SynchronousEvents (inline listener events; the EventPump thread's Thread.Start throws on wasm) make it single-thread-safe.
 //
-// Known hazards, all loud: a genuinely-async test (one that actually yields to the JS event loop) deadlocks under RunOnMainThread and is killed by the harness timeouts (tools/test-all.py for the node cell, the CDP driver for the browser cell); [RequiresThread]/apartment tests throw PlatformNotSupportedException. And a ceiling: the browser main thread is blocked for the whole synchronous run, and the CDP driver's per-command timeout is 30s (wasmbrowser.py _ChromePipe.command) -- a suite exceeding ~30s of wasm execution starts failing the web cell. Escalation path when the suite grows: per-fixture JSExport calls chained via setTimeout.
+// Known hazards, all loud: a genuinely async test (one that yields to the JS event loop) deadlocks under RunOnMainThread and is killed by the harness timeouts (tools/test-all.py for node, the CDP driver for the browser); [RequiresThread]/apartment tests throw PlatformNotSupportedException. Ceiling: the browser main thread is blocked for the whole run and the CDP driver's per-command timeout is 30s (wasmbrowser.py _ChromePipe.command), so a suite over ~30s of wasm execution fails the web cell; the escalation is per-fixture JSExport calls chained via setTimeout.
 public static class RunnerWasm
 {
-    // Trimming a fixture away would silently shrink the suite, so callers must root the test assembly (WasmHost.props sets TrimmerRootAssembly) and acknowledge with a suppression.
+    // Trimming would silently shrink the suite, so callers must root the test assembly (WasmHost.props sets TrimmerRootAssembly) and acknowledge with a suppression.
     [RequiresUnreferencedCode("NUnit discovery reflects over the whole test assembly; the caller must root it against trimming (TrimmerRootAssembly)")]
     public static (int Failures, string Report) Run(Assembly assembly)
     {
@@ -25,21 +25,21 @@ public static class RunnerWasm
             { NUnit.FrameworkPackageSettings.RunOnMainThread, true },
             { NUnit.FrameworkPackageSettings.SynchronousEvents, true },
         };
-        // Loading the Assembly directly is fine despite assembly.Location being empty on wasm (bundled assemblies aren't files): NUnit 4.6 falls back to the assembly name.
+        // assembly.Location is empty on wasm (bundled assemblies aren't files), but NUnit 4.6 falls back to the assembly name.
         ITest loaded = runner.Load(assembly, settings);
         if (loaded.RunState != RunState.Runnable)
         {
-            // Discovery failures don't throw: DefaultTestAssemblyBuilder catches everything and returns an invalid suite, parking the real exception text in the skip-reason property.
+            // Discovery failures don't throw: DefaultTestAssemblyBuilder returns an invalid suite with the exception text in the skip reason.
             object? reason = loaded.Properties.Get(PropertyNames.SkipReason);
             throw new InvalidOperationException($"NUnit test discovery failed for {assembly.GetName().Name} ({loaded.RunState}): {reason ?? "(no reason recorded)"}");
         }
         int expected = runner.CountTestCases(TestFilter.Empty);
         if (expected == 0)
         {
-            // Zero tests means the suite didn't reach this assembly (broken source links, glob drift) -- reporting success would be a silent shrink.
+            // Zero tests means the sources didn't reach this assembly (broken source links, glob drift); success would be a silent shrink.
             throw new InvalidOperationException($"NUnit found no tests in {assembly.GetName().Name} -- the test sources didn't make it into this assembly.");
         }
-        // NUnit redirects Console into per-test capture for the run's duration; grab the real writer first so the listener can stream progress past the capture. A wasm-level trap (this codebase deliberately pokes panic/FFI machinery) kills everything with no C# catch possible, and the streamed START line is then the only attribution of which test died. Reaches the node terminal; the browser driver reads only the DOM, so the web cell gains nothing from it.
+        // NUnit redirects Console into per-test capture during the run; grab the real writer so progress streams past it. A wasm trap (the suite deliberately pokes panic/FFI machinery) kills everything with no C# catch, leaving the streamed START line as the only attribution of which test died. Node only: the browser driver reads just the DOM.
         TextWriter realOut = Console.Out;
         Listener listener = new Listener(realOut);
         ITestResult result = runner.Run(listener, TestFilter.Empty);
@@ -47,13 +47,13 @@ public static class RunnerWasm
         int failures = result.FailCount;
         if (result.TotalCount != expected)
         {
-            // TotalCount is NUnit's own five-bucket sum (pass/fail/skip/inconclusive/warning). A shortfall means cases were silently dropped -- fail loud instead of reporting a smaller-but-green run.
+            // TotalCount sums all five result buckets, so a shortfall means cases were silently dropped.
             failures += 1;
             report.AppendLine($"CROSS-CHECK FAILED: executed {result.TotalCount} cases but discovery counted {expected} -- some tests were silently dropped.");
         }
         if (failures == 0 && result.ResultState.Status == TestStatus.Failed)
         {
-            // A suite-level failure with zero failing cases (e.g. a throwing [OneTimeTearDown]) would otherwise vanish: the listener reports only leaf cases and FailCount stays 0. Native dotnet test is green on this shape (an adapter blind spot) -- here loud beats parity.
+            // A suite-level failure with no failing cases (e.g. a throwing [OneTimeTearDown]) would otherwise vanish, since the listener reports only leaf cases. Native dotnet test is green on this shape; here loud beats parity.
             failures += 1;
             report.AppendLine($"SUITE-LEVEL FAILURE: {result.Message}");
         }
@@ -61,7 +61,7 @@ public static class RunnerWasm
         return (failures, report.ToString());
     }
 
-    // Builds the report as results stream in; skips and inconclusives get named lines (not just counts) so an [Ignore]d test stays visible instead of silently rotting.
+    // Skips and inconclusives get named lines, not just counts, so an [Ignore]d test stays visible.
     private class Listener : ITestListener
     {
         public readonly StringBuilder Report = new StringBuilder();
@@ -100,7 +100,7 @@ public static class RunnerWasm
                     }
                     if (!string.IsNullOrEmpty(result.Output))
                     {
-                        // The test's captured Console output -- without this a failing test's diagnostics evaporate.
+                        // The test's captured Console output; without it a failing test's diagnostics are lost.
                         Report.AppendLine($"    output: {result.Output}");
                     }
                     break;

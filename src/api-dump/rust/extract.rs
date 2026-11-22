@@ -47,7 +47,7 @@ pub struct DumpedModule {
     pub items: Vec<String>,
 }
 
-// Module-level invocations of these macros only ever declare private plumbing (statics, registry glue), so they get no elision marker. Anything else at module scope may generate public items and is marked; a wrong guess here shows up in the reviewed dump, not in silence.
+// Module-level invocations of these only declare private plumbing, so they get no elision marker. Any other module-scope macro may generate public items and is marked.
 const PRIVATE_ITEM_MACROS: &[&str] = &["thread_local", "inventory::collect", "inventory::submit"];
 
 struct ModuleAcc {
@@ -63,7 +63,7 @@ struct TypeSite {
 
 struct Walker<'a> {
     loader: &'a dyn SourceLoader,
-    // The crate's declared dependency names (underscore-normalized), the positive fence for `pub use`: a re-export may only lead with a declared dependency (or std/core/alloc), because an intra-crate re-export would silently hide the item's signature behind a use line -- and a leading ident this walker cannot classify is exactly the case that must be loud.
+    // Positive fence for `pub use`: a re-export may only lead with a declared dependency (or std/core/alloc), because an intra-crate re-export would hide the item's signature behind a use line.
     dependencies: &'a BTreeSet<String>,
     modules: BTreeMap<String, ModuleAcc>,
     types: HashMap<String, Vec<TypeSite>>,
@@ -251,7 +251,7 @@ impl Walker<'_> {
                 if cfg_test_status(&i.attrs, &format!("an impl block in {mod_path}"))? {
                     return Ok(());
                 }
-                // A buckminster_* attribute on an impl marks a binding-generator input block. Its self type is typically crate-private (the entries live behind accessors), so type attachment would drop it -- but the block itself, attribute line included, IS the module's API declaration: it generates module-level fns and the C# surface. Render it in place with every method signature.
+                // A buckminster_* impl is binding-generator input. Its self type is typically crate-private, so type attachment would drop it, but the block itself declares the module's API; render it in place.
                 if i.attrs.iter().any(is_buckminster_attr) {
                     if reachable {
                         let rendered = render_generator_impl(i);
@@ -267,7 +267,7 @@ impl Walker<'_> {
                     return Ok(());
                 }
                 match &m.ident {
-                    // A macro_rules definition: only #[macro_export] ones are API (crate-root-public regardless of module visibility -- close enough to dump them where they live).
+                    // Only #[macro_export] macros are API. They are crate-root-public, but are dumped where they live.
                     Some(name) => {
                         if m.attrs
                             .iter()
@@ -284,7 +284,7 @@ impl Walker<'_> {
                         }
                         Ok(())
                     }
-                    // A module-level invocation: it may generate public items this source walk cannot see, so leave an honest marker instead of expanding (the generated surface shows up in the C# half of the dump).
+                    // A module-level invocation may generate public items this walk cannot see, so leave a marker.
                     None => {
                         let path_text = path_to_string(&m.mac.path);
                         if !PRIVATE_ITEM_MACROS.contains(&path_text.as_str()) {
@@ -310,7 +310,7 @@ impl Walker<'_> {
                 Ok(())
             }
             other => {
-                // Outside the handled vocabulary (unions, trait aliases, extern blocks, verbatim). None exist in the dumped crates; erroring beats silently dropping API the day one appears.
+                // Unions, trait aliases, extern blocks, verbatim: none exist in the dumped crates, and erroring beats silently dropping API.
                 if reachable {
                     return Err(format!(
                         "unsupported module-level item in {mod_path}: {}",
@@ -334,7 +334,7 @@ impl Walker<'_> {
         }
         let child_reachable = reachable && is_pub(&m.vis);
         if child_reachable {
-            // The declaration line (`pub mod name;`, cfg and doc line included) belongs to the parent's section.
+            // The `pub mod name;` declaration belongs to the parent's section.
             let decl = syn::ItemMod {
                 attrs: prepared_attrs(&m.attrs),
                 vis: m.vis.clone(),
@@ -442,7 +442,7 @@ impl Walker<'_> {
                 .filter(|site| site.entry_index.is_some())
                 .collect();
             let site = match dumped.len() {
-                // The type is crate-local but not API (private module or restricted visibility) -- its impls are not API either.
+                // Crate-local but not API, so its impls are not API either.
                 0 => continue,
                 1 => dumped[0],
                 _ => {
@@ -516,7 +516,7 @@ fn render_generator_impl(mut impl_item: syn::ItemImpl) -> String {
     render::item(syn::Item::Impl(impl_item))
 }
 
-// The type an impl block attaches to: its self type when that is local; otherwise, for a trait impl, the one local type among the trait's generic arguments -- `impl From<Local> for Foreign` is Local's API, since the conversion exists because Local does. Inherent impls on foreign types cannot exist (orphan rules), and a foreign target naming no local type has nowhere to go.
+// The type an impl block attaches to: its self type when local; otherwise, for a trait impl, the one local type among the trait's generic arguments (`impl From<Local> for Foreign` is Local's API). A foreign target naming no local type has nowhere to go.
 fn impl_attach_ident(
     found_in: &str,
     impl_item: &syn::ItemImpl,
@@ -873,7 +873,6 @@ mod tests {
 
     #[test]
     fn foreign_type_trait_impls_attach_to_the_local_type_argument() {
-        // Orphan rules make `impl From<Local> for Foreign` legal and it is Local's API (the conversion exists because Local does), so it attaches there; a foreign target with no local type among the trait's arguments has nowhere to go and stays loud.
         let dump = extract(&[("lib.rs", "pub struct Level;\nimpl From<Level> for u32 { fn from(level: Level) -> u32 { let _ = level; 0 } }")]).unwrap();
         let items = &module(&dump, "crate").items;
         assert_eq!(items[1], "impl From<Level> for u32;");

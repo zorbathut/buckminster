@@ -275,7 +275,7 @@ fn probe_mode_value(mode: ProbeMode) -> u32 {
     mode as u32
 }
 
-// i32 repr with a negative discriminant: covers the signed literal branch of the generated BuckminsterRepr match (patterns like -1i32) and i32-side runtime validation.
+// Covers the signed literal branch of the generated BuckminsterRepr match and i32-side validation.
 #[buckminster_enum]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -370,7 +370,7 @@ fn probe_nested_value(nested: &ProbeNested) -> Result<u32, FfiError> {
     Ok(u32::from(nested.tag) * 1000 + nested.inner.mode as u32 * 100 + nested.inner.value)
 }
 
-// Raw, aligned byte images of the probe structs, so an INVALID discriminant is only ever bytes on the test's side and never a Rust enum value (constructing one would be the very UB the rails exist to prevent). u32 words give 4-byte alignment; fields land at their offset_of! offsets.
+// Raw byte images of the probe structs, so an invalid discriminant is only ever bytes, never a Rust enum value (which would be UB). u32 words give 4-byte alignment.
 fn tagged_words(mode: u32, value: u32) -> [u32; 2] {
     assert_eq!(std::mem::size_of::<ProbeTagged>(), 8);
     let mut words = [0u32; 2];

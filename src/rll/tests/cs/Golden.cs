@@ -5,7 +5,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// Golden-image comparison for rendering tests: readback pixels against a committed PNG reference, per-channel abs-diff tolerance, every pixel must pass. References live in <module>/tests/goldens/ next to the calling test source (resolved from the caller's compile-time file path, which is also what makes bless-mode write-back into the source tree possible); failures dump the actual image and a white-where-failing diff mask beside the test binary and name every path involved. Setting BUCKMINSTER_UPDATE_GOLDENS (any value except empty or 0 -- "=0" plausibly means "off" and must not overwrite references) rewrites the reference from the actual pixels and STILL fails the test with a rerun-to-verify instruction -- a lingering variable in a shell or CI therefore goes red instead of silently self-blessing everything green. Golden tests are native-only: readback is a native-only export, and this file lives in the wasm-excluded rll test tree.
+// Golden-image comparison: readback pixels against a committed PNG, per-channel abs-diff tolerance, every pixel must pass. References live in <module>/tests/goldens/, resolved from the caller's compile-time path so bless mode can write into the source tree; failures dump the actual image and a diff mask beside the test binary. BUCKMINSTER_UPDATE_GOLDENS (any value but empty or "0", which plausibly means off) rewrites the reference and still fails the test. Native-only, since readback is.
 internal static class Golden
 {
     internal const string UpdateEnvVar = "BUCKMINSTER_UPDATE_GOLDENS";
@@ -13,7 +13,7 @@ internal static class Golden
     internal static void Check(string name, byte[] rgba, int width, int height, int tolerance, [CallerFilePath] string callerFilePath = "")
     {
         string callerDir = Path.GetDirectoryName(callerFilePath) ?? throw new InvalidOperationException($"caller file path '{callerFilePath}' has no directory to resolve the goldens dir from");
-        // Compile-time paths are repo-relative (the build-wide PathMap), so resolve against the repo root found from the test binary; Path.Combine passes an absolute callerDir through untouched, so a build without the map still works.
+        // Compile-time paths are repo-relative (the build-wide PathMap); Path.Combine passes an absolute callerDir through, so a build without the map still works.
         string goldensDir = Path.GetFullPath(Path.Combine(RepoRoot(), callerDir, "..", "goldens"));
         string dumpDir = Path.Combine(AppContext.BaseDirectory, "golden-failures");
         string? update = Environment.GetEnvironmentVariable(UpdateEnvVar);
@@ -40,7 +40,7 @@ internal static class Golden
         string referencePath = Path.Combine(goldensDir, name + ".png");
         string actualPath = Path.Combine(dumpDir, name + ".actual.png");
         string diffPath = Path.Combine(dumpDir, name + ".diff.png");
-        // Stale-dump hygiene: a since-fixed failure must not leave misleading dumps behind.
+        // A since-fixed failure must not leave misleading dumps behind.
         if (Directory.Exists(dumpDir))
         {
             File.Delete(actualPath);

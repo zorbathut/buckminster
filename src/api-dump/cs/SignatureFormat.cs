@@ -1,4 +1,4 @@
-// Renders types and members in C#-source spelling: keyword primitives, simple (namespace-free) type names, nullability annotations, parameter defaults, const values. The dump is namespace-sectioned, so simple names read like the source does under its usings.
+// Renders types and members in C#-source spelling. Type names are namespace-free because the dump is namespace-sectioned, so they read like source under its usings.
 
 using System;
 using System.Collections.Generic;
@@ -57,7 +57,7 @@ internal static class SignatureFormat
 
     private static readonly NullabilityInfoContext Nullability = new NullabilityInfoContext();
 
-    // API-contract attributes worth surfacing in the dump: each is a caller-visible obligation, not an implementation detail. Everything else is filtered as noise.
+    // Attributes that are caller-visible obligations; everything else is filtered as noise.
     private static readonly Dictionary<string, string> ApiAttributes = new Dictionary<string, string>
     {
         ["System.ObsoleteAttribute"] = "Obsolete",
@@ -131,7 +131,7 @@ internal static class SignatureFormat
             {
                 bases.Add(TypeDisplay(type.BaseType, null));
             }
-            // Direct interfaces only: subtracting the base type's set keeps inherited noise out; the flattening reflection does is not how source reads.
+            // Direct interfaces only, as source reads; reflection flattens inherited ones in.
             IEnumerable<Type> inheritedInterfaces = type.BaseType?.GetInterfaces() ?? Array.Empty<Type>();
             foreach (Type implemented in type.GetInterfaces().Except(inheritedInterfaces).Where(implemented => implemented.IsPublic).OrderBy(implemented => implemented.Name, StringComparer.Ordinal))
             {
@@ -151,7 +151,7 @@ internal static class SignatureFormat
         }
         if (type.IsEnum)
         {
-            // Variants in value order (decimal handles every underlying type, ulong's high range included), name as the tie-break for duplicate values: the discriminant is the stable contract, the name is what gets reviewed.
+            // Value order, since the discriminant is the stable contract; name as tie-break for duplicates. Decimal covers every underlying type, ulong's high range included.
             foreach (FieldInfo field in type.GetFields(BindingFlags.Public | BindingFlags.Static).OrderBy(field => Convert.ToDecimal(field.GetRawConstantValue(), CultureInfo.InvariantCulture)).ThenBy(field => field.Name, StringComparer.Ordinal))
             {
                 string value = Convert.ToString(field.GetRawConstantValue(), CultureInfo.InvariantCulture) ?? "";
@@ -204,7 +204,7 @@ internal static class SignatureFormat
             }
             collected.Add((5, method.Name, RenderMethod(method, type, docs)));
         }
-        // Bucket, then member name, then the signature line (never the doc-prefixed text: a doc edit must not reorder members): reflection order is unguaranteed, a source reorder must not churn the committed dump, and name-before-signature keeps a member in place when its type changes.
+        // Reflection order is unguaranteed and source reorders must not churn the dump. Name before signature keeps a member in place when its type changes; the signature line, not the doc-prefixed text, so a doc edit can't reorder.
         foreach ((int _, string _, string text) in collected.OrderBy(entry => entry.Bucket).ThenBy(entry => entry.Name, StringComparer.Ordinal).ThenBy(entry => entry.Text.Split('\n').Last(), StringComparer.Ordinal))
         {
             members.Add(text);
@@ -338,7 +338,7 @@ internal static class SignatureFormat
 
     private static string RenderProperty(PropertyInfo property, Type declaringType, DocXml docs)
     {
-        // The most-visible accessor carries the property's declared visibility (a public setter with an internal getter must not read the getter's).
+        // The most-visible accessor carries the property's declared visibility.
         MethodInfo? primaryCandidate = property.GetMethod != null && property.GetMethod.IsPublicOrProtected() ? property.GetMethod : property.SetMethod;
         MethodInfo primary = primaryCandidate ?? throw new ApiDumpException($"property {property.Name} has no visible accessor");
         List<string> words = new List<string>();
@@ -427,7 +427,7 @@ internal static class SignatureFormat
                 string kind = name == "op_Implicit" ? "implicit" : "explicit";
                 return Decorate($"public static {kind} operator {returnDisplay}({ParameterList(method.GetParameters())});", docs.SummaryFor(DocIds.MemberId(method)), method);
             }
-            // Unknown operator names render raw -- visible in the reviewed dump rather than dropped.
+            // Unknown operator names render raw rather than being dropped.
             name = Operators.TryGetValue(name, out string? symbol) ? $"operator {symbol}" : name;
         }
         if (method.IsGenericMethodDefinition)

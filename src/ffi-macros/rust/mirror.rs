@@ -99,7 +99,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
                 quote!(::buckminster_core::ffi::meta::MetaType::Scalar { scalar: #scalar })
             }
             (None, syn::Type::Path(path)) => {
-                // A mirrored enum, a Flags set, or a nested mirrored struct: syntax cannot tell them apart and the dump deliberately does not record which (the emitter resolves the name against both sections), so the generated impls below dispatch through the field type's own BuckminsterWire/BuckminsterValidate. Known sharp edge: a #[buckminster_trait] vtable as a field fails to resolve BuckminsterWire inside the expanded wire walk (vtables never go on the wire), so the error points at generated tokens; nothing does that.
+                // A mirrored enum, Flags set or nested mirrored struct: syntax can't tell them apart and the dump doesn't record which (the emitter resolves the name), so the impls below dispatch through the field type's own BuckminsterWire/BuckminsterValidate. Sharp edge: a #[buckminster_trait] vtable field errors inside the generated wire walk; nothing does that.
                 let path = &path.path;
                 assertions.push(shared::mirror_assertion(path));
                 quote!(::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME })
@@ -114,7 +114,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         meta_fields.push(quote!(::buckminster_core::ffi::meta::MetaField { name: #field_name, ty: #ty, docs: #field_docs }));
     }
 
-    // The wire walk, on every mirrored struct: each field writes itself through its own BuckminsterWire impl at its offset_of! offset, so padding bytes on the wire stay zeroed (a whole-struct byte copy would leak uninitialized padding) and a nested mirror serializes the same way one level down.
+    // Per-field writes at offset_of! offsets keep wire padding zeroed; a whole-struct byte copy would leak uninitialized padding.
     let wire_impl = quote! {
         unsafe impl ::buckminster_core::ffi::BuckminsterWire for #name {
             fn buckminster_write_wire(&self, out: &mut [u8]) {
@@ -122,7 +122,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
             }
         }
     };
-    // The validation walk: each field validates its own raw bytes at its offset -- through `*const FieldType`, never a reference, because the whole point is that the bytes may not be a valid Self yet -- and a failure is prefixed with the field name so a nested error reads as the full path.
+    // Each field validates its raw bytes through `*const FieldType`, never a reference, because the bytes may not be a valid Self yet. The field-name prefix makes a nested error read as the full path.
     let validate_impl = quote! {
         unsafe impl ::buckminster_core::ffi::BuckminsterValidate for #name {
             unsafe fn buckminster_validate_raw(ptr: *const Self) -> ::core::result::Result<(), ::std::string::String> {
@@ -131,7 +131,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
             }
         }
     };
-    // #[buckminster_struct(event)]: the EventPayload impl -- the macro-derived TYPE_ID (id and type cannot drift); the bytes come from the wire walk above.
+    // Macro-derived TYPE_ID, so id and type cannot drift; the bytes come from the wire walk above.
     let event_impl = if args.event {
         quote! {
             unsafe impl ::buckminster_core::event::EventPayload for #name {
@@ -236,7 +236,7 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
                 "#[buckminster_enum(flags)] variants are single bits: each discriminant must be a power of two that fits in a u32",
             ));
         }
-        // The generated C# [Flags] mirror names its empty set `None`; rejecting the name here, with a span, beats the emitter's spanless error at build-codegen time.
+        // Rejected here with a span, rather than by the emitter's spanless error at build-codegen time.
         if args.flags && variant.ident == "None" {
             return Err(syn::Error::new_spanned(
                 &variant.ident,
@@ -261,13 +261,13 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
     let public = args.public;
     let repr_meta = repr.meta_tokens();
     let invalid_message = format!("invalid {name_str} discriminant {{}}");
-    // A plain enum is itself the value that crosses. A flags enum only NAMES bits -- the crossing value is Flags<E>, which carries the rails generically -- so it gets the bit vocabulary and the `A | B` spelling instead, and deliberately no BuckminsterMirrored: written bare in a signature or a field it fails the build.
+    // A flags enum only names bits, and Flags<E> carries the rails, so it gets the bit vocabulary and `A | B` instead. It deliberately lacks BuckminsterMirrored, so written bare in a signature or field it fails the build.
     let flags = args.flags;
     let crossing_impls = if flags {
         quote! {
             impl ::buckminster_core::ffi::BuckminsterFlags for #name {
                 const NAME: &'static str = #name_str;
-                // Folded from the variants themselves rather than a precomputed literal: this is also what marks each variant constructed, so a private bit enum whose bits only ever ARRIVE over the FFI does not trip dead_code.
+                // Folded from the variants rather than a literal, which marks each one constructed, so a private bit enum whose bits only arrive over the FFI doesn't trip dead_code.
                 const ALL: u32 = 0u32 #(| (#name::#variant_idents as u32))*;
 
                 fn bit(self) -> u32 {
@@ -310,7 +310,7 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
 
             unsafe impl ::buckminster_core::ffi::BuckminsterValidate for #name {
                 unsafe fn buckminster_validate_raw(ptr: *const Self) -> ::core::result::Result<(), ::std::string::String> {
-                    // The REPR is read at the pointer, never Self: the bytes may hold no variant at all, and materializing an invalid enum value is UB before any match runs.
+                    // Read the repr, never Self: materializing an invalid enum value is UB before any match runs.
                     let raw = unsafe { ::std::ptr::read(ptr.cast::<#repr_ty>()) };
                     <#name as ::buckminster_core::ffi::BuckminsterRepr>::buckminster_from_raw(raw).map(drop)
                 }

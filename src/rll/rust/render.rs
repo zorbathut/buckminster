@@ -15,7 +15,7 @@ use buckminster_webgpu_sys::webgpu as wg;
 
 const SLOT_POISON: &str = "render completion slot poisoned: a panic escaped a completion callback";
 
-// The demesne's render residency: the child-object registries plus the device chain. Field order is drop order and drop order is teardown order -- load-bearing: child entries release their GPU objects (surfaces also their native-window keep-alives) before `core` releases the device chain.
+// Field order is teardown order: child entries release their GPU objects (and surface keep-alives) before `core` releases the device chain.
 pub(crate) struct RenderState {
     pub(crate) encoders: RidAllocator<crate::handle::Encoder, crate::resource::EncoderEntry>,
     pub(crate) textures: RidAllocator<crate::handle::Texture, crate::resource::TextureEntry>,
@@ -23,7 +23,7 @@ pub(crate) struct RenderState {
     core: RenderCore,
 }
 
-// Raw wgpu object handles are plain pointers, so Send doesn't derive; wgpu-native's objects are internally synchronized (wgpu's own Rust API exposes the same objects as Send+Sync), and the demesne destroy semantics may drop this state on the destroying thread, so Send is both required and sound. (RenderState itself derives Send once this and the entry types carry it.)
+// Raw wgpu handles are plain pointers, so Send doesn't derive; RenderState derives it once this and the entry types carry it. Send is sound: wgpu-native's objects are internally synchronized (wgpu's Rust API exposes them as Send+Sync). It is required because demesne destroy may drop this state on another thread.
 struct RenderCore {
     stage: Stage,
     completions: Arc<Mutex<Completions>>,
@@ -49,7 +49,7 @@ impl RenderState {
         }
     }
 
-    // The adapter/device/queue triple, present exactly when init reached Ready; resource and surface bodies gate on it (the adapter is what surface capability queries need).
+    // Present exactly when init reached Ready. The adapter is for surface capability queries.
     pub(crate) fn ready(&self) -> Option<(wg::WGPUAdapter, wg::WGPUDevice, wg::WGPUQueue)> {
         match self.core.stage {
             Stage::Ready {
@@ -62,7 +62,7 @@ impl RenderState {
     }
 }
 
-// The render slot's typed view. None when init was never started; the foreign-type expect can only fire if something other than the RLL populated the slot.
+// None when init was never started.
 pub(crate) fn state_mut(
     demesne: &mut buckminster_core::demesne::Demesne,
 ) -> Option<&mut RenderState> {
@@ -72,7 +72,7 @@ pub(crate) fn state_mut(
     })
 }
 
-// Per-call context handed to child-object method bodies by the generated wrappers: copies of what the parent state provides (the demesne rid for log messages, the readiness triple, the instance) -- never borrows, with the one deliberate exception of EncoderCtx's sibling-registry reference, a split borrow of disjoint RenderState fields that lets an encoder body resolve a texture while its wrapper holds the encoder registry mutably.
+// Per-call contexts for child method bodies: copies, never borrows, except EncoderCtx's textures, a split borrow that lets an encoder body resolve a texture while its wrapper holds the encoder registry mutably.
 pub(crate) struct SurfaceCtx {
     pub(crate) demesne: Rid<handle::Demesne>,
     pub(crate) ready: Option<(wg::WGPUAdapter, wg::WGPUDevice, wg::WGPUQueue)>,
@@ -91,7 +91,7 @@ pub(crate) struct EncoderCtx<'a> {
     pub(crate) textures: &'a RidAllocator<crate::handle::Texture, crate::resource::TextureEntry>,
 }
 
-// The child accessors the generated wrappers name: given the demesne, its registry for one child type plus that type's ctx, or None exactly when render init was never started (the wrapper's no-render-state branch).
+// Child accessors named by the generated wrappers: a child type's registry plus its ctx, or None when render init was never started.
 pub(crate) fn surface_children(
     demesne: Rid<handle::Demesne>,
     d: &mut buckminster_core::demesne::Demesne,
@@ -146,7 +146,7 @@ pub(crate) fn encoder_children<'a>(
     ))
 }
 
-// Copy so match arms and Drop can read variants out of borrowed state; every payload is a raw wgpu handle.
+// Copy so match arms and Drop can read variants out of borrowed state.
 #[derive(Clone, Copy)]
 enum Stage {
     RequestingAdapter,
@@ -166,13 +166,13 @@ struct Completions {
     adapter: Option<(wg::WGPURequestAdapterStatus, wg::WGPUAdapter, String)>,
     device: Option<(wg::WGPURequestDeviceStatus, wg::WGPUDevice, String)>,
 }
-// Same justification as RenderState: the payloads are raw wgpu handles, internally synchronized by the provider.
+// Raw wgpu handles; same justification as RenderCore.
 unsafe impl Send for Completions {}
 
-// Runs after the child registries dropped (RenderState's field order), so every child entry already released its GPU objects; the device chain goes in reverse acquisition order.
+// Runs after the child registries dropped; the device chain goes in reverse acquisition order.
 impl Drop for RenderCore {
     fn drop(&mut self) {
-        // Releasing the instance with a request still in flight is the provider's cancellation path; the completion slot's Arc accounting tolerates the callback firing during release or never (see the callback comment).
+        // Releasing the instance with a request in flight is the provider's cancellation path; the slot's Arc accounting tolerates the callback firing during release or never (see the callback comment).
         unsafe {
             match self.stage {
                 Stage::Ready {
@@ -192,7 +192,7 @@ impl Drop for RenderCore {
             if !self.instance.is_null() {
                 wg::wgpuInstanceRelease(self.instance);
             }
-            // A completion no pump ever consumed still carries a provider reference (a real adapter arriving after an injected failure, or cancellation-at-release delivering the resolved object): drain the slot AFTER the instance release so cancellation callbacks have fired, and release what they delivered. A poisoned slot leaks the handles instead -- containment already failed there, and a panic inside Drop risks a double-panic abort.
+            // An unconsumed completion still carries a provider reference; drain the slot after the instance release so cancellation callbacks have fired. A poisoned slot leaks instead, since a panic inside Drop risks a double-panic abort.
             match self.completions.lock() {
                 Ok(mut completions) => {
                     if let Some((status, adapter, _message)) = completions.adapter.take()
@@ -218,7 +218,7 @@ impl Drop for RenderCore {
     }
 }
 
-// webgpu.h string views are only valid for the duration of the call that passes them; this copies one out. {null, WGPU_STRLEN} is the null value; WGPU_STRLEN length means nul-terminated; otherwise the length is explicit.
+// String views are valid only during the call that passes them. WGPU_STRLEN length means nul-terminated.
 pub(crate) fn string_view_owned(view: wg::WGPUStringView) -> String {
     if view.data.is_null() {
         return String::new();
@@ -238,7 +238,7 @@ fn null_string_view() -> wg::WGPUStringView {
     }
 }
 
-// Completion callbacks are exactly-once (AllowProcessEvents: they fire inside wgpuInstanceProcessEvents on the pumping thread, or during instance release as cancellation). Arc::from_raw consumes the +1 the request's into_raw took, balancing the count on whichever firing happens; a callback the provider never fires leaks that one +1 -- bounded, and demesne teardown drops the state behind it regardless. catch_unwind because a panic unwinding out of an extern "C" fn is an immediate abort; there is nothing safe to do from a C frame but shout to stderr.
+// Completion callbacks fire exactly once (inside ProcessEvents, or during instance release as cancellation), and Arc::from_raw consumes the +1 the request's into_raw took. A callback the provider never fires leaks that one +1, which is bounded. catch_unwind because unwinding out of an extern "C" fn aborts; from a C frame the only safe report is stderr.
 unsafe extern "C" fn adapter_request_done(
     status: wg::WGPURequestAdapterStatus,
     adapter: wg::WGPUAdapter,
@@ -277,7 +277,7 @@ unsafe extern "C" fn device_request_done(
     }
 }
 
-// webgpu.h gives these two no callback mode: they may fire from any thread at any time, so they must only do what is thread-safe from anywhere -- and the buffered log pipeline is exactly that (records are formatted then queued; no C# runs at emit time). The demesne's raw handle rides in userdata so the record names its owner.
+// Modeless: these may fire from any thread at any time, so they only log, which just queues a record (no C# runs at emit time). userdata carries the demesne's raw handle for the message.
 unsafe extern "C" fn uncaptured_error(
     _device: *const wg::WGPUDevice,
     kind: wg::WGPUErrorType,
@@ -321,7 +321,7 @@ unsafe extern "C" fn device_lost(
 pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     with_demesne(demesne, |d| {
         if d.render.is_some() {
-            // Fail-soft (errors are bugs; the log is the diagnostic): misuse logs and no-ops rather than growing an error taxonomy.
+            // Fail-soft: misuse logs and no-ops rather than growing an error taxonomy.
             log::error!(
                 "render_init_start: render initialization already started on demesne {:#x}; ignoring",
                 demesne.raw()
@@ -351,7 +351,7 @@ pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), Ffi
                 .cast::<c_void>(),
             userdata2: ptr::null_mut(),
         };
-        // The returned future is only needed for wgpuInstanceWaitAny, which this crate never uses (ProcessEvents is the one pump shape both providers share).
+        // The future only serves wgpuInstanceWaitAny, unused here: ProcessEvents is the one pump shape both providers share.
         let _future =
             unsafe { wg::wgpuInstanceRequestAdapter(instance, ptr::null(), callback_info) };
         d.render = Some(Box::new(RenderState::new(
@@ -384,7 +384,7 @@ pub(crate) fn render_pump(demesne: Rid<handle::Demesne>) -> Result<(bool, bool),
     })
 }
 
-// One state-machine step per pump: adapter completion kicks the device request (whose callback can only fire inside a LATER ProcessEvents, per AllowProcessEvents); device completion reaches Ready. Split from render_pump so tests can drive the machine with injected completions.
+// One step per pump; the device request's callback can only fire in a later ProcessEvents. Split from render_pump so tests can inject completions.
 fn advance(core: &mut RenderCore, demesne_raw: u64) {
     match core.stage {
         Stage::RequestingAdapter => {
@@ -462,7 +462,7 @@ fn advance(core: &mut RenderCore, demesne_raw: u64) {
     }
 }
 
-// Native-only like the other thread-using suites; the run needs a WebGPU adapter (real driver or lavapipe -- CI installs mesa-vulkan-drivers).
+// Needs a WebGPU adapter (real driver or lavapipe; CI installs mesa-vulkan-drivers).
 #[cfg(test)]
 #[cfg(not(target_os = "emscripten"))]
 mod tests {
@@ -477,7 +477,7 @@ mod tests {
         }
     }
 
-    // The whole machine against the real provider: init must reach Ready within a bounded number of pumps, never blocking any single call.
+    // Against the real provider: Ready within bounded pumps, no call blocking.
     #[test]
     fn init_reaches_ready_within_bounded_pumps() {
         let demesne = ok(demesne_create(), "demesne create failed");
@@ -504,7 +504,7 @@ mod tests {
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
-    // The Failed path, deterministically: inject a failed adapter completion into the real machine rather than hoping a provider misbehaves on cue.
+    // Injected rather than hoping a provider misbehaves on cue.
     #[test]
     fn injected_adapter_failure_reports_failed_and_stays_failed() {
         let demesne = ok(demesne_create(), "demesne create failed");
@@ -536,7 +536,7 @@ mod tests {
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
-    // Destroy with requests still in flight: must neither hang nor crash (the provider's cancellation path runs during instance release).
+    // Must neither hang nor crash: the provider's cancellation path runs during instance release.
     #[test]
     fn destroy_mid_init_is_clean() {
         let demesne = ok(demesne_create(), "demesne create failed");
@@ -544,7 +544,7 @@ mod tests {
         ok(demesne_destroy(demesne), "destroy mid-init failed");
     }
 
-    // Pump before init: fail-soft, reported as failed (the log record carries the why), never an exception-shaped error.
+    // Fail-soft: reported as failed, never an error.
     #[test]
     fn pump_before_init_reports_failed() {
         let demesne = ok(demesne_create(), "demesne create failed");

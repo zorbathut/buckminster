@@ -1,4 +1,4 @@
-// Reads a compiler-emitted XML doc file into id -> first-summary-line, and validates every documented ID against the reflection-built reference set: an ID the builder cannot reproduce would otherwise mean a doc line silently missing from a reviewed file.
+// Reads a compiler-emitted XML doc file into id -> first summary line, and validates every documented ID against the reflection-built set, so no doc line goes silently missing.
 
 using System;
 using System.Collections.Generic;

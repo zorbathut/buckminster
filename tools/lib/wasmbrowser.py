@@ -1,6 +1,6 @@
-"""Shared browser-test driver: serve a directory over localhost, load a page in headless Chrome, and read the DOM-sentinel protocol -- the page buffers all output into <pre id="out"> and appends BUCKMINSTER-TEST-EXIT:<code> as its final line. Two producers (the Rust libtest harness page generated here, and the C# web host's main.js), one driver.
+"""Shared browser-test driver for the DOM-sentinel protocol: the page buffers all output into <pre id="out"> and ends with a BUCKMINSTER-TEST-EXIT:<code> line. Two producers (the Rust libtest harness page generated here, and the C# web host's main.js), one driver.
 
-Why CDP instead of --dump-dom: --dump-dom's snapshot timing is coupled to virtual-time heuristics that promise nothing about async wasm work, so a page finishing "shortly after load" races the dump. Driving Chrome over --remote-debugging-pipe (CDP as \\0-framed JSON over inherited fds 3/4 -- no websockets, no extra binaries) replaces the race with an explicit contract: poll the live DOM until the sentinel appears or a real timeout expires, and a hung page fails loudly with whatever it did produce."""
+Why CDP: --dump-dom's snapshot timing follows virtual-time heuristics and races async wasm work. Over --remote-debugging-pipe (\\0-framed JSON on inherited fds 3/4; no websockets or extra binaries) the driver polls the live DOM until the sentinel or a real timeout, so a hung page fails loudly with whatever it produced."""
 
 import sys
 
@@ -42,19 +42,19 @@ def chrome_missing_message() -> str:
 
 
 class _ChromePipe:
-    """Minimal CDP client over --remote-debugging-pipe: chrome reads commands on its fd 3 and writes responses on its fd 4, each message a \\0-terminated JSON blob. Enough protocol for navigate + evaluate; nothing more."""
+    """Minimal CDP client over --remote-debugging-pipe: chrome reads commands on its fd 3 and writes responses on its fd 4, each a \\0-terminated JSON blob. Just enough protocol for navigate + evaluate."""
 
     def __init__(self, chrome: str) -> None:
         if sys.platform == "win32":
             raise RuntimeError("the browser test driver is POSIX-only for now (CDP over inherited fds)")
         command_read, self._command_write = os.pipe()
         self._response_read, response_write = os.pipe()
-        # Hoist every pipe fd above the 3/4 claim range: with few files open, os.pipe() hands out 3 and 4 themselves, and the claim loop below would close the very ends it's installing.
+        # Hoist every pipe fd above 4: with few files open, os.pipe() hands out 3 and 4 themselves, and the claim loop below would close the very ends it's installing.
         command_read = self._hoist(command_read)
         self._command_write = self._hoist(self._command_write)
         self._response_read = self._hoist(self._response_read)
         response_write = self._hoist(response_write)
-        # Chrome expects its pipe ends at exactly fds 3 and 4, and subprocess closes any child fd not listed in pass_fds (even ones a preexec_fn dup2'd into place). So claim 3/4 in the parent for the spawn window and restore after. Caller contract: construct before starting any thread that churns fds (run_page constructs the client before the HTTP server).
+        # Chrome expects its pipe ends at exactly fds 3 and 4, and subprocess closes any child fd not in pass_fds (even ones dup2'd in a preexec_fn), so claim 3/4 in the parent for the spawn and restore after. Construct before starting any fd-churning thread.
         saved: list[tuple[int, int | None]] = []
         for source, target in ((command_read, 3), (response_write, 4)):
             try:
@@ -136,7 +136,7 @@ class _ChromePipe:
 
 
 def run_page(chrome: str, serve_dir: str, page: str, timeout: float = 120) -> tuple[int | None, str]:
-    """Serve `serve_dir`, load `page` in headless Chrome, poll the DOM until the sentinel appears or `timeout` (real seconds) expires. Returns (sentinel exit code or None, captured <pre id="out"> text). A None code should always be treated as failure; the captured text is the diagnostic."""
+    """Serve `serve_dir` and load `page` in headless Chrome, then poll until the sentinel appears or `timeout` real seconds pass. Returns (sentinel exit code or None, captured <pre id="out"> text); treat None as failure."""
     client = _ChromePipe(chrome)
     handler = functools.partial(_HandlerQuiet, directory=serve_dir)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -169,7 +169,7 @@ def run_page(chrome: str, serve_dir: str, page: str, timeout: float = 120) -> tu
     return (code, text)
 
 
-# The Rust harness page: classic (non-MODULARIZE) emscripten output reads the global Module for its stdio and exit hooks. libtest's own "test result:" line lands in the pre either way -- the diagnostic breadcrumb if the sentinel never arrives.
+# The Rust harness page: classic (non-MODULARIZE) emscripten output reads the global Module for its stdio and exit hooks. libtest's "test result:" line lands in the pre either way, the breadcrumb if the sentinel never arrives.
 _PAGE_RUST = """<!DOCTYPE html>
 <html>
 <head><meta charset="UTF-8"><title>{name}</title></head>
@@ -206,7 +206,7 @@ def list_rust_wasm_test_binaries(cargo: str, env: dict[str, str]) -> list[str]:
     for line in result.stdout.splitlines():
         message = json.loads(line)
         if message.get("reason") == "compiler-artifact" and message.get("profile", {}).get("test") and message.get("executable"):
-            # Proc-macro crates compile for the HOST even under --target, so their test executables are native binaries with no .js/.wasm pair; they belong to the native cell, not the browser. Emscripten test executables are the .js loader files.
+            # Proc-macro crates compile for the host even under --target, so their test executables are native, with no .js/.wasm pair; they belong to the native cell. Emscripten test executables are the .js loaders.
             if message["executable"].endswith(".js"):
                 binaries.append(message["executable"])
     return binaries

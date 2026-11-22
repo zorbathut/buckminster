@@ -4,10 +4,10 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
-# The links key names the native library this crate binds, which is what lets build.rs publish the resolved lib dir as `cargo:libdir` metadata -- direct dependents read it as DEP_WGPU_NATIVE_LIBDIR instead of re-deriving the cache path, keeping build.rs the single path authority.
+# Lets build.rs publish the lib dir as `cargo:libdir`, which direct dependents read as DEP_WGPU_NATIVE_LIBDIR, keeping build.rs the single path authority.
 links = "wgpu_native"
 
-# Module layout convention: language subdirs inside src/<module>/, so the crate root lives in rust/ rather than cargo's default src/. This module is Rust-only (raw bindings have no C# half; the RLL above them is what ffigen ever sees).
+# Module layout convention: language subdirs inside src/<module>/, so the crate root lives in rust/ rather than cargo's default src/. Rust-only: raw bindings have no C# half.
 [lib]
 path = "rust/lib.rs"
 crate-type = ["rlib"]

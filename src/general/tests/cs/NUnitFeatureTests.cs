@@ -2,7 +2,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// Pins the NUnit engine features the wasm in-host runner must support beyond bare [TestFixture]/[Test]. Runs on all six matrix cells; if a wasm runner regression ever drops one of these features, this fixture is the loud proof.
+// Pins the NUnit engine features the wasm in-host runner must support beyond bare [TestFixture]/[Test].
 [TestFixture]
 public class NUnitFeatureTests
 {
@@ -24,7 +24,7 @@ public class NUnitFeatureTests
     [Test]
     public void SetUpStateDoesNotLeakBetweenTests()
     {
-        // Identical mutation to the test above: whichever runs second only sees 42 if SetUp reran.
+        // Same mutation as the test above: whichever runs second sees 42 only if SetUp reran.
         setUpCounter += 1;
         Assert.That(setUpCounter, Is.EqualTo(42));
     }

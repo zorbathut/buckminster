@@ -8,11 +8,11 @@ use crate::handle;
 use crate::rid::{Rid, RidAllocator, RidError};
 
 pub struct Demesne {
-    // Set when a panic was caught inside this demesne's scope: the state is suspect, so every subsequent op returns Poisoned -- except destroy, which must keep working (explicit destroy is the teardown-ordering guarantee the callback lifetime story leans on).
+    // Set by a caught panic: every later op returns Poisoned except destroy, which must keep working because explicit destroy is the teardown-ordering guarantee.
     pub poisoned: bool,
-    // The render layer's per-demesne state: the device/resources residency this struct's doc promises. Type-erased because core cannot depend on the crate that defines the state (the RLL downcasts); Send because the payload is shared as Arc<Mutex<Demesne>> across threads and teardown may drop it on the destroying thread.
+    // The render layer's per-demesne state. Type-erased because core cannot depend on the RLL, which downcasts; Send because the demesne is shared across threads and may drop on the destroying thread.
     pub render: Option<Box<dyn std::any::Any + Send>>,
-    // Set by destroy under this demesne's own lock. A with_demesne that resolved the Arc before destroy removed the registry entry can still acquire the lock afterwards; this flag is what makes it error out instead of running a body on a destroyed demesne.
+    // Set by destroy under this demesne's lock, so a with_demesne that resolved the Arc before removal but locks afterwards errors out instead of running.
     destroying: bool,
     #[cfg(test)]
     drop_probe: Option<std::sync::mpsc::Sender<std::thread::ThreadId>>,
@@ -41,11 +41,11 @@ impl Drop for Demesne {
     }
 }
 
-// The registry stores Arc<Mutex<Demesne>> so resolution and the body run under different locks: the registry guard is held only long enough to clone the Arc, and the body runs under the demesne's own mutex -- which is what lets different demesnes' bodies run concurrently (the threading promise) while one demesne's calls still serialize.
+// Arc<Mutex<Demesne>> so the registry lock covers only the Arc clone and each body runs under its own demesne's mutex: different demesnes run concurrently while one demesne's calls serialize.
 //
-// Statics never drop, so the allocator's Drop leak report can't fire for this instance; demesne leak detection needs its own explicit check if it's ever wanted at process exit.
+// Statics never drop, so the allocator's leak report can't fire here.
 //
-// RidAllocator::new claims an allocator id through the registry's lock, which is a runtime step, so it is not const and this static needs LazyLock to defer construction to first use.
+// LazyLock because RidAllocator::new claims an allocator id at runtime, so it is not const.
 static DEMESNES: LazyLock<Mutex<RidAllocator<handle::Demesne, Arc<Mutex<Demesne>>>>> =
     LazyLock::new(|| Mutex::new(RidAllocator::new("core::demesnes")));
 
@@ -65,15 +65,15 @@ fn stale_handle_error(rid: Rid<handle::Demesne>) -> FfiError {
     )
 }
 
-// Every demesne-scoped export goes through here. Locking is two-phase: the DEMESNES registry lock is held only to resolve the RID and clone the Arc, then released; the body runs under this demesne's own mutex. The load-bearing invariant is that the registry guard is NEVER held while acquiring a demesne mutex (this function and destroy both release it first) -- which is also what makes demesne_create safe to call from a body: it takes only the registry lock, and no thread ever waits on a demesne while holding the registry. The body must never lock a SECOND demesne (two bodies calling into each other's demesnes from two threads is an ABBA deadlock that each thread's own rules would permit -- cross-demesne calls stay banned until something needs them and brings an ordering rule).
+// Every demesne-scoped export goes through here. Locking is two-phase: the DEMESNES lock is held only to resolve the RID and clone the Arc, and the body runs under the demesne's own mutex. Invariant: the registry guard is never held while acquiring a demesne mutex (here and in destroy), which is what makes demesne_create safe to call from a body. A body must never lock a second demesne: two threads doing so crosswise is an ABBA deadlock, so cross-demesne calls stay banned until something brings an ordering rule.
 //
-// The body runs while this demesne's lock is held: it must not invoke callbacks into C# (callback rule 4) and must not re-enter THIS demesne's exports -- the mutex is not reentrant, and every export's exit-drain is a potential log-sink invocation, so a sink calling back into this demesne is the rule-4 deadlock. Exports that take no demesne lock (demesne_create, the globals and logging surface) are safe to call from a body now that the registry lock is not held across it. This is the load-bearing constraint for render work: work that calls out to C# happens before the lock or after release.
+// The body must not call into C# (callback rule 4) or re-enter this demesne's exports: the mutex is not reentrant, and every export's exit-drain may invoke the log sink. Exports that take no demesne lock (demesne_create, globals, logging) are safe from a body. So render work that calls out to C# happens before the lock or after release.
 //
-// The inner catch_unwind runs INSIDE the demesne lock scope: a panic in the body never unwinds through the MutexGuard (which would poison this demesne's mutex and turn every later call into the containment-failure expect below); instead it marks the demesne poisoned and reports Panic through the normal rails.
+// catch_unwind runs inside the lock scope so a panic never unwinds through the MutexGuard and poisons the mutex; it marks the demesne poisoned and reports Panic instead.
 //
-// Nestings of global locks, enumerated -- all safe because the RID allocator-id registry is a leaf (nothing is called while its lock is held, so it can never wait on any other; keep it that way). Under the DEMESNES guard: the destroy path formatting a mismatch RidError resolves the owning allocator's name through it. Under a demesne's own mutex: bodies that construct RidAllocators (the RLL's per-demesne child registries at render-init) claim allocator ids through it, and bodies that format RidErrors (the object wrappers' handle-resolution failures) resolve names through it.
+// Global lock nestings, all safe because the RID allocator-id registry is a leaf (nothing is called under its lock; keep it that way): under the DEMESNES guard, destroy formats a mismatch RidError through it; under a demesne mutex, bodies construct RidAllocators (the RLL's child registries) and format RidErrors through it.
 //
-// The lock() expects fire if a panic escaped this containment. A second route to the same degraded state exists: allocator-id exhaustion inside the LazyLock initializer poisons the LazyLock itself, and every later deref then panics before reaching the expect at all. It then unwinds into guard's outer catch_unwind, so every subsequent demesne call returns Panic with this message (plus per-call stderr backtraces) -- degraded but loud, and it can't deadlock or alias state.
+// The lock() expects fire if a panic escaped this containment. Allocator-id exhaustion in the LazyLock initializer reaches the same state by poisoning the LazyLock: every later deref panics into guard's outer catch_unwind and returns Panic. Degraded but loud, and it can't deadlock or alias state.
 pub fn with_demesne<R>(
     rid: Rid<handle::Demesne>,
     body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,
@@ -91,7 +91,7 @@ pub fn with_demesne<R>(
         .lock()
         .expect("demesne mutex poisoned: a panic escaped the demesne-scoped containment");
     if demesne.destroying {
-        // Destroy won the race between our registry resolve and this lock acquisition; the handle is dead.
+        // Destroy won the race between our resolve and this lock.
         return Err(stale_handle_error(rid));
     }
     if demesne.poisoned {
@@ -122,7 +122,7 @@ pub fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError> {
 /// Destroys a demesne, waiting out any in-flight demesne-scoped call first. Works on poisoned demesnes too.
 #[buckminster_export]
 pub fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
-    // Deliberately not with_demesne: destroy must work on poisoned demesnes, and remove gives the detailed RidError for the message.
+    // Not with_demesne: destroy must work on poisoned demesnes, and remove gives the detailed RidError.
     let cell = {
         let mut demesnes = DEMESNES
             .lock()
@@ -132,11 +132,11 @@ pub fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
             Err(why) => return Err(invalid_handle_error(demesne, why)),
         }
     };
-    // Acquiring the demesne's own lock waits out any body in flight; setting the flag under it stops any body that resolved before the removal but locks after us. From this point no body can start.
+    // Locking waits out any body in flight; the flag stops any body that resolved before the removal but locks after us.
     cell.lock()
         .expect("demesne mutex poisoned: a panic escaped the demesne-scoped containment")
         .destroying = true;
-    // Late resolvers may still hold Arc clones for the instructions between erroring out and dropping; spin them out so the payload provably drops HERE, on the destroying thread -- the teardown-ordering guarantee render resources will lean on.
+    // Late resolvers may briefly still hold Arc clones; spin them out so the payload drops here, on the destroying thread, which render teardown ordering relies on.
     let mut cell = cell;
     let mutex = loop {
         match Arc::try_unwrap(cell) {
@@ -147,14 +147,14 @@ pub fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
             }
         }
     };
-    // Unwrapped out of the mutex so the payload's teardown runs right here on the destroying thread (an explicit drop() call trips clippy's drop_non_drop while the payload is still plain data).
+    // Bound rather than drop()ped because an explicit drop() trips clippy's drop_non_drop while the payload is plain data.
     let _demesne = mutex
         .into_inner()
         .expect("demesne mutex poisoned: a panic escaped the demesne-scoped containment");
     Ok(())
 }
 
-// Native-only like rid.rs's concurrency coverage: the emscripten cells are single-threaded and thread::spawn fails there. Channel timeouts, never bare waits: a regression must fail with a message, not hang the suite.
+// Native-only: thread::spawn fails on single-threaded emscripten. Channel timeouts, never bare waits, so a regression fails instead of hanging.
 #[cfg(test)]
 #[cfg(not(target_os = "emscripten"))]
 mod tests {
@@ -166,7 +166,7 @@ mod tests {
 
     const STEP_TIMEOUT: Duration = Duration::from_secs(10);
 
-    // FfiError carries no Debug impl (nothing ships a debug formatter for it), so Result::expect can't unwrap these.
+    // FfiError has no Debug impl, so Result::expect can't unwrap these.
     fn ok<T>(result: Result<T, FfiError>, what: &str) -> T {
         match result {
             Ok(value) => value,
@@ -178,7 +178,7 @@ mod tests {
     fn bodies_of_different_demesnes_overlap() {
         let a = ok(demesne_create(), "demesne A create failed");
         let b = ok(demesne_create(), "demesne B create failed");
-        // Each body announces entry and then waits for the other's announcement; both can only complete if neither body excludes the other, which is exactly the concurrent-demesnes promise.
+        // Each body announces entry then waits for the other's, so both complete only if the bodies overlap.
         let (a_entered_tx, a_entered_rx) = mpsc::channel();
         let (b_entered_tx, b_entered_rx) = mpsc::channel();
         let thread_a = thread::spawn(move || {
@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn destroy_waits_out_in_flight_body_and_drops_on_destroying_thread() {
-        // Inserted directly rather than via demesne_create so the payload carries the drop probe (field assignment: struct-update syntax can't move out of a Drop type).
+        // Inserted directly so the payload carries the drop probe (struct-update syntax can't move out of a Drop type).
         let (probe_tx, probe_rx) = mpsc::channel();
         let mut probed = Demesne::new();
         probed.drop_probe = Some(probe_tx);
@@ -235,7 +235,7 @@ mod tests {
             ok(demesne_destroy(rid), "destroy failed");
             thread::current().id()
         });
-        // Soft pre-assert: after a scheduling grace, destroy must still be blocked behind the in-flight body. Can false-pass under a slow scheduler, never false-fail.
+        // Soft check: can false-pass under a slow scheduler, never false-fail.
         thread::sleep(Duration::from_millis(50));
         assert!(
             !destroyer.is_finished(),
@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn body_arriving_after_destroy_began_is_rejected() {
-        // Drives the destroying flag directly: the racing interleaving (resolved before removal, locked after) has no deterministic external trigger.
+        // Sets the flag directly: the racing interleaving has no deterministic external trigger.
         let rid = DEMESNES
             .lock()
             .unwrap()
@@ -275,7 +275,7 @@ mod tests {
             "unexpected message: {}",
             error.message
         );
-        // Clean up without demesne_destroy: its try_unwrap wait would spin forever against our live `cell` clone.
+        // demesne_destroy's try_unwrap would spin forever against our live `cell` clone.
         cell.lock().unwrap().destroying = false;
         drop(cell);
         ok(demesne_destroy(rid), "cleanup destroy failed");

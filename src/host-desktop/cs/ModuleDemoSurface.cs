@@ -8,14 +8,14 @@ using HostNative = Buckminster.Host.Desktop.Ffi.Native;
 
 namespace Buckminster.Host.Desktop;
 
-// The windowed demo's render half, host-side of necessity: the usergame assembly compiles into the wasm hosts and must not reference Buckminster.Rll before M7 puts render symbols in the wasm archive. Owns the windowed composition's demesne (publishing Demesne.Current, mirroring ModuleDemoClock's pattern in the headless composition), pumps render init to Ready, attaches a surface to the demo window, reconfigures it on resize, and clears it to a color every frame -- the M6 "colored window that survives resize" done-when.
+// The windowed demo's render half. Host-side because the usergame assembly compiles into the wasm hosts and must not reference Buckminster.Rll until render symbols reach the wasm archive. Owns the windowed composition's demesne and publishes Demesne.Current, like ModuleDemoClock in the headless composition.
 public sealed class ModuleDemoSurface : IModule, IModuleRender
 {
     private readonly ModuleDemoWindowed windowed;
     private Demesne? demesne;
     private RenderContext? context;
     private RenderSurface? surface;
-    // One attach attempt: a fail-soft null from the seam (the reason is already logged) must not retry per frame.
+    // A null from the seam (already logged) must not retry per frame.
     private bool surfaceAttempted;
 
     public ModuleDemoSurface(ModuleDemoWindowed windowed)
@@ -35,7 +35,7 @@ public sealed class ModuleDemoSurface : IModule, IModuleRender
         context = new RenderContext(demesne);
         Window window = windowed.Window ?? throw new InvalidOperationException("ModuleDemoWindowed initialized without a window");
         window.Resized += (w, width, height) => surface?.Configure(width, height);
-        // Cooperative close destroys the window from inside its own handlers; releasing the surface here is what keeps teardown surface-then-window.
+        // Cooperative close destroys the window from inside its own handlers; releasing the surface here keeps teardown surface-then-window.
         window.Destroyed += w =>
         {
             surface?.Destroy();
@@ -86,7 +86,7 @@ public sealed class ModuleDemoSurface : IModule, IModuleRender
         RidSurface rid = HostNative.WindowRenderSurfaceCreate(new RidWindow(window.NativeRid), demesne!.Handle);
         if (rid.Raw == 0)
         {
-            // Fail-soft from the seam; the causal log record already delivered.
+            // Already logged.
             return;
         }
         surface = new RenderSurface(demesne.Handle, rid);

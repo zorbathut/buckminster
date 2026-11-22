@@ -5,7 +5,7 @@ use std::env;
 fn main() {
     let target_os = env::var("CARGO_CFG_TARGET_OS")
         .expect("cargo always sets CARGO_CFG_TARGET_OS for build scripts");
-    // Windows has no rpath mechanism: the loader searches beside the loading module, which the csproj copy satisfies; test runs get the dll dir on PATH from the tool. (This crate never builds for emscripten.)
+    // Windows has no rpath: the loader searches beside the loading module, which the csproj copy satisfies, and test runs get the dll dir on PATH from the tool.
     if target_os == "windows" {
         return;
     }

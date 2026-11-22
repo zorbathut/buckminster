@@ -1,5 +1,5 @@
 # pyright: basic
-"""Typed facade over the SCons API surface we actually use. All SCons type suppressions are quarantined in this file (SCons ships no type information); the rest of the build code sees typed signatures only. This is also the migration seam if SCons ever needs replacing -- nothing outside this file touches the SCons API."""
+"""Typed facade over the SCons API we use. All SCons type suppressions are quarantined here (SCons ships no type information), and nothing outside this file touches the SCons API, which makes it the migration seam if SCons is ever replaced."""
 
 from typing import Callable
 

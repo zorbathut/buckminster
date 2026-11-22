@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// ModuleWindow in its two compositions. With no platform module, windows are virtual: no native backing, the create/title/size/destroy surface and the module lifecycle, headless on every cell. Event tests wire the shared WindowingHarness instead -- a scripted source, a real ModuleEvents, a fake platform -- so every event travels the path production takes. Window.Id (per-module creation-order index) is run-stable where native RIDs are not -- the identity a future recorded trace would key on; native RIDs are a platform detail virtual windows don't have.
+// ModuleWindow in its two compositions: platform-less, where windows are virtual and everything runs headless on every cell, and the shared WindowingHarness, so every event travels the path production takes.
 [TestFixture]
 public class ModuleWindowTests
 {
@@ -24,7 +24,7 @@ public class ModuleWindowTests
     [Test]
     public void DestroyFromInsideACloseRequestedHandlerWorks()
     {
-        // The single most natural consumer line -- window.CloseRequested += destroy -- must work, not be prohibited in prose.
+        // The most natural consumer line, window.CloseRequested += destroy, must work.
         WindowingHarness harness = new WindowingHarness();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         window.CloseRequested += w => w.Destroy();
@@ -48,7 +48,7 @@ public class ModuleWindowTests
     [Test]
     public void DependenciesFollowThePlatformWiring()
     {
-        // The registry's topo behavior itself is pinned by ModuleRegistryTests; this pins that the wiring drives the dependency declaration -- by the provider's concrete type, plus the dispatcher the handlers registered on.
+        // The wiring drives the dependency declaration: the provider's concrete type, plus the dispatcher the handlers registered on.
         ModuleWindow headless = new ModuleWindow();
         Assert.That(headless.Dependencies, Is.Empty);
         WindowingHarness harness = new WindowingHarness();
@@ -58,14 +58,14 @@ public class ModuleWindowTests
     [Test]
     public void WireEventsFlowThroughModuleEventsToTheWindow()
     {
-        // The path live platform events take, minus the pinvoke: a scripted source feeding a REAL ModuleEvents, fanning out to ModuleWindow's typed handlers, landing on the public Window events. Under an engine because the dropped record below is logged, and logging needs one.
+        // The live event path minus the pinvoke: scripted source, real ModuleEvents, ModuleWindow's handlers, public Window events. Under an engine because the dropped record below is logged.
         using EngineScope scope = new EngineScope();
         WindowingHarness harness = new WindowingHarness();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<string> journal = new List<string>();
         window.Resized += (w, width, height) =>
         {
-            // The contract a handler relies on: the window's own size has ALREADY updated when the event fires.
+            // The window's own size has already updated when the event fires.
             Assert.That(w.Width, Is.EqualTo(width));
             Assert.That(w.Height, Is.EqualTo(height));
             journal.Add($"resized:{width}x{height}");
@@ -92,7 +92,7 @@ public class ModuleWindowTests
     [Test]
     public void WireEventsForADestroyedWindowAreDropped()
     {
-        // Records already queued when a window dies address a handle nobody maps any more: dropped at resolution, never delivered to the dead window and never a throw. Under an engine because each drop is logged, and logging needs one.
+        // Records queued when a window dies address an unmapped handle: dropped at resolution, never delivered and never a throw. Under an engine because each drop is logged.
         using EngineScope scope = new EngineScope();
         WindowingHarness harness = new WindowingHarness();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
@@ -127,7 +127,7 @@ public class ModuleWindowTests
     [Test]
     public void APumpFromInsideADestroyedHandlerCannotReachTheDyingWindow()
     {
-        // Destroyed is the attachment-teardown hook, and teardown code may pump. The window is latched dead by then, so a record still queued for it must be dropped, not applied to a destroyed window. Under an engine because the drop is logged, and logging needs one.
+        // Teardown code in Destroyed may pump; the window is already latched dead, so a record still queued for it must be dropped. Under an engine because the drop is logged.
         using EngineScope scope = new EngineScope();
         WindowingHarness harness = new WindowingHarness();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
@@ -155,7 +155,7 @@ public class ModuleWindowTests
     [Test]
     public void WireKeyEventDecodesPressedAndRepeatIndependently()
     {
-        // Deliberately lopsided records (an "up" that claims repeat never comes off a real keyboard): with the two bytes set differently, a decoder that transposed them cannot pass. Raw records rather than the harness's typed push, so a transposition there could not cancel one here.
+        // Deliberately lopsided records (no real keyboard sends a repeating "up"): with the two bytes differing, a decoder that transposed them cannot pass. Raw records, so a transposition in the harness's typed push could not cancel one here.
         WindowingHarness harness = new WindowingHarness();
         EventSourceFake source = harness.Source;
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
@@ -189,7 +189,7 @@ public class ModuleWindowTests
     [Test]
     public void KeyModifiersIsAGeneratedFlagsEnum()
     {
-        // Public game-facing surface, generated from the Rust bit vocabulary; the api-dump gate renders no attributes, so [Flags] is held here.
+        // The api-dump gate renders no attributes, so [Flags] is checked here.
         Assert.That(typeof(KeyModifiers).IsDefined(typeof(FlagsAttribute), false), Is.True);
         Assert.That(KeyModifiers.Shift | KeyModifiers.Control, Is.EqualTo((KeyModifiers)3));
     }
@@ -197,7 +197,7 @@ public class ModuleWindowTests
     [Test]
     public void WireKeyEventWithAnUndeclaredKeycodeIsRejectedLoudly()
     {
-        // The generated validator runs on decode, so a producer emitting a keycode the Rust list does not declare is an exception at the dispatcher -- never a garbage KeyCode handed to a Key handler.
+        // The generated validator runs on decode: an undeclared keycode is an exception at the dispatcher, never a garbage KeyCode in a Key handler.
         WindowingHarness harness = new WindowingHarness();
         EventSourceFake source = harness.Source;
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
@@ -211,7 +211,7 @@ public class ModuleWindowTests
     [Test]
     public void ShutdownDestroysRemainingLiveWindows()
     {
-        // An exit queued by anything other than a cooperative close leaves live windows; module teardown must destroy them (native windows would otherwise leak until process exit -- virtual ones prove the walk).
+        // An exit without a cooperative close leaves live windows, and module teardown must destroy them; virtual windows prove the walk.
         ModuleWindow module = new ModuleWindow();
         Window destroyed;
         Window survivorOne;
@@ -238,7 +238,7 @@ public class ModuleWindowTests
         window.Destroyed += w =>
         {
             fired += 1;
-            // The latch is already set when handlers run (a handler calling Destroy again must be a no-op, not a recursion) -- attachment owners tear down their state here, before the native window goes.
+            // The latch is already set, so the re-entrant Destroy below must be a no-op.
             Assert.That(w.IsDestroyed, Is.True);
             w.Destroy();
         };
@@ -251,7 +251,7 @@ public class ModuleWindowTests
     [Test]
     public void ModuleWindowRegistersAndPumpsHeadlessly()
     {
-        // As an engine module with no platform, PumpEvents is a no-op -- the platform-less composition, on every cell.
+        // With no platform, PumpEvents is a no-op.
         using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleWindow() });
         Engine.PumpEvents();
         Engine.PumpEvents();

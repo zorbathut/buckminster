@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// MainLoop's fixed-step pacing, tested through the internal deterministic entry (IterateWithElapsed) -- the public Iterate() only adds the monotonic clock read, and wall-clock in tests is banned. Pinned semantics: the accumulator starts at the Ready latch (init time never converts into a tick burst; sim tick 0 stays pinned to Ready), a burst stops at ExitQueued mid-step, and the step clamp bounds any single iterate.
+// MainLoop's fixed-step pacing, through IterateWithElapsed because wall-clock in tests is banned.
 [TestFixture]
 public class MainLoopTests
 {
@@ -13,7 +13,7 @@ public class MainLoopTests
     [TearDown]
     public void TearDown()
     {
-        // Manual cycles here (pacing needs precise control of when Ready latches); idempotent Shutdown stops a mid-cycle assertion failure from cascading into later tests.
+        // Manual cycles, since pacing needs precise control of when Ready latches; this keeps a mid-cycle failure from cascading.
         Engine.Shutdown();
     }
 
@@ -82,7 +82,7 @@ public class MainLoopTests
         ModuleCounter module = new ModuleCounter();
         Engine.Initialize(Config, record => { }, new IModule[] { module });
         double step = MainLoop.FixedStep;
-        // First iterate latches Ready (init pump); its elapsed is init time, not sim time -- a huge value here must convert into ZERO ticks.
+        // The first iterate latches Ready; its elapsed is init time, so a huge value must produce zero ticks.
         MainLoop.IterateWithElapsed(step * 1000.0);
         Assert.That(Engine.IsReady, Is.True);
         Assert.That(module.Ticks, Is.Zero);
@@ -96,7 +96,7 @@ public class MainLoopTests
         MainLoop.IterateWithElapsed(step * 0.05);
         Assert.That(module.Ticks, Is.EqualTo(3));
         Assert.That(Engine.TickCount, Is.EqualTo(3));
-        // Every tick received exactly the fixed step as its dt, never the raw elapsed.
+        // Every tick got the fixed step, never the raw elapsed.
         Assert.That(module.Dts, Is.All.EqualTo(step));
         Engine.Shutdown();
     }
@@ -116,7 +116,7 @@ public class MainLoopTests
         ModuleCounter module = new ModuleCounter();
         Engine.Initialize(Config, record => { }, new IModule[] { module });
         MainLoop.IterateWithElapsed(0.0);
-        // A giant stall (or debugger pause) must not spiral: one iterate runs at most MaxStepsPerIterate ticks, and the un-run excess is DROPPED, not carried into the next iterate.
+        // A giant stall runs at most MaxStepsPerIterate ticks, and the excess is dropped, not carried.
         MainLoop.IterateWithElapsed(MainLoop.FixedStep * 100.0);
         Assert.That(module.Ticks, Is.EqualTo(MainLoop.MaxStepsPerIterate));
         MainLoop.IterateWithElapsed(MainLoop.FixedStep * 0.9);
@@ -127,7 +127,7 @@ public class MainLoopTests
     [Test]
     public void ExitQueuedStopsTheBurstMidIterate()
     {
-        // The smoke-sentinel guarantee: a module that queues exit during a tick must end the burst THERE -- a CI stall around the exit tick must not produce extra ticks past it.
+        // Queuing exit during a tick ends the burst there, so a stall around the exit tick can't add ticks past it.
         ModuleQueuesExitOnFirstTick module = new ModuleQueuesExitOnFirstTick();
         Engine.Initialize(Config, record => { }, new IModule[] { module });
         MainLoop.IterateWithElapsed(0.0);
@@ -142,7 +142,7 @@ public class MainLoopTests
     {
         ModuleCounter module = new ModuleCounter();
         Engine.Initialize(Config, record => { }, new IModule[] { module });
-        // The init pump runs no module pumps (the IModule contract); post-Ready iterates run one module pump each.
+        // The init pump runs no module pumps; post-Ready iterates run one each.
         MainLoop.IterateWithElapsed(0.0);
         Assert.That(module.Pumps, Is.Zero);
         MainLoop.IterateWithElapsed(0.0);

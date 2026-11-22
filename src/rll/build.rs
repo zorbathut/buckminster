@@ -5,7 +5,7 @@ use std::env;
 fn main() {
     let target_os = env::var("CARGO_CFG_TARGET_OS")
         .expect("cargo always sets CARGO_CFG_TARGET_OS for build scripts");
-    // Emscripten: the provider is emdawnwebgpu at M7, nothing to locate. Windows: no rpath mechanism; test runs get the dll dir on PATH from the tool, and shipped consumers load it from beside themselves.
+    // Emscripten has nothing to locate. Windows has no rpath: test runs get the dll dir on PATH from the tool, and shipped consumers load it from beside themselves.
     if target_os == "emscripten" || target_os == "windows" {
         return;
     }

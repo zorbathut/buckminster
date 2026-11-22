@@ -1,26 +1,26 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <!-- The desktop executor crate's cdylib (buckminster-host-desktop, lib name "buckminster", with core's rlib linked into it). cargo names it libbuckminster.so on Linux and buckminster.dll on Windows (DllImport("buckminster") resolves both); macOS (.dylib) waits for the mac target. -->
+        <!-- The desktop executor cdylib (buckminster-host-desktop, lib name "buckminster"); DllImport("buckminster") resolves both libbuckminster.so and buckminster.dll. macOS waits for the mac target. -->
         <BuckminsterNativeLibrary>../../target/debug/libbuckminster.so</BuckminsterNativeLibrary>
         <BuckminsterNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">../../target/debug/buckminster.dll</BuckminsterNativeLibrary>
-        <!-- The desktop WebGPU provider, dynamically linked into the cdylib above (its Rust-built static archive duplicate-symbol-collides with any Rust consumer). Staged into target/debug by webgpu-sys's build script from the provisioned artifact; the cdylib's $ORIGIN rpath finds it beside libbuckminster.so wherever this copy lands. -->
+        <!-- The desktop WebGPU provider, dynamically linked because its static archive collides with any Rust consumer. Staged by webgpu-sys's build script; the cdylib's $ORIGIN rpath finds it beside libbuckminster.so. -->
         <BuckminsterWgpuNativeLibrary>../../target/debug/libwgpu_native.so</BuckminsterWgpuNativeLibrary>
         <BuckminsterWgpuNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">../../target/debug/wgpu_native.dll</BuckminsterWgpuNativeLibrary>
     </PropertyGroup>
 
     <ItemGroup>
-        <!-- Raw FFI stays internal, never public API; tests reach it through these. The wasm host entries exist because the test sources are glob-compiled INTO those host assemblies, so internals-touching fixtures run under the hosts' identities. -->
+        <!-- Raw FFI stays internal; tests reach it through these. The wasm hosts are listed because the test sources are compiled into those host assemblies. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Core" />
         <!-- The demo usergame's tests drive frames through the internal MainLoop.IterateWithElapsed seam. -->
         <InternalsVisibleTo Include="Buckminster.Tests.UsergameDemo" />
         <InternalsVisibleTo Include="Buckminster.Host.Web" />
         <InternalsVisibleTo Include="Buckminster.Host.WasmNode" />
-        <!-- The host-desktop assembly's generated FFI plumbing calls core's internal FfiCall/FfiCode (multi-crate binding generation). -->
+        <!-- Generated FFI plumbing calls core's internal FfiCall/FfiCode. -->
         <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
-        <!-- The RLL assembly's generated plumbing calls core's internal FfiCall/FfiCode and its exports take the internal RidDemesne; its tests additionally read Demesne.Handle. -->
+        <!-- Generated plumbing calls FfiCall/FfiCode and takes the internal RidDemesne; tests read Demesne.Handle. -->
         <InternalsVisibleTo Include="Buckminster.Rll" />
-        <!-- The input and windowing assemblies' generated plumbing calls core's internal FfiCall/FfiCode, windowing's ModuleWindow wires into the internal ModuleEvents/IPlatformEventSource machinery, and their tests plus the shared test fakes (Tests.Support's EventSourceFake implements IPlatformEventSource; Tests.Support.Windowing's harness wires it into the internal ModuleEvents) touch the same internals. -->
+        <!-- Generated plumbing calls FfiCall/FfiCode; ModuleWindow and the shared test fakes wire into the internal ModuleEvents/IPlatformEventSource. -->
         <InternalsVisibleTo Include="Buckminster.Input" />
         <InternalsVisibleTo Include="Buckminster.Tests.Input" />
         <InternalsVisibleTo Include="Buckminster.Windowing" />
@@ -28,12 +28,12 @@
         <InternalsVisibleTo Include="Buckminster.Tests.Support" />
         <InternalsVisibleTo Include="Buckminster.Tests.Support.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
-        <!-- None + CopyToOutputDirectory flows transitively through ProjectReference, so test and host projects get the native libraries with no wiring of their own. -->
+        <!-- None + CopyToOutputDirectory flows through ProjectReference, so dependents get the native libraries with no wiring of their own. -->
         <None Include="$(BuckminsterNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
         <None Include="$(BuckminsterWgpuNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     </ItemGroup>
 
-    <!-- Loud, instructive failure when cargo hasn't run, instead of MSBuild's cryptic missing-file copy error. Skipped for IDE design-time builds so project load on a clean checkout doesn't half-fail with the message buried. -->
+    <!-- Instructive failure when cargo hasn't run, instead of MSBuild's cryptic copy error. Skipped for design-time builds so IDE load on a clean checkout doesn't half-fail. -->
     <Target Name="BuckminsterCheckNativeLibrary" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
         <Error Condition="!Exists('$(BuckminsterNativeLibrary)')" Text="Native library not found at $(BuckminsterNativeLibrary) -- run './tool.bat build' (or 'cargo build' with cwd src/) before building the .NET solution." />
         <Error Condition="!Exists('$(BuckminsterWgpuNativeLibrary)')" Text="wgpu-native library not found at $(BuckminsterWgpuNativeLibrary) -- run './tool.bat build' (webgpu-sys's build script stages it there from the provisioned artifact) before building the .NET solution." />

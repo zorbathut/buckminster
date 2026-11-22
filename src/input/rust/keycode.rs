@@ -4,7 +4,7 @@
 
 use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
 
-// One entry per key: (VariantName, discriminant, WinitVariantName). This consumer generates the enum, name(), from_raw(), and COUNT; the host-desktop crate's winit_mapping consumer generates the translation from the SAME list via keycode_list! below -- a single list nothing can drift from. The winit column is explicit because the names are ALMOST all identical by shared W3C ancestry: winit alone calls the OS key Super (SuperLeft/SuperRight) where W3C and we say Meta.
+// One entry per key: (VariantName, discriminant, WinitVariantName); this consumer generates the enum, name(), from_raw() and COUNT. The winit column is explicit because winit alone calls the OS key Super (SuperLeft/SuperRight) where W3C and we say Meta.
 macro_rules! keycodes {
     ($(($name:ident, $value:literal, $winit:ident)),* $(,)?) => {
         /// Physical key code (W3C UI Events `code` semantics): identifies the key's position, not its layout-dependent meaning. `Unidentified = 0` is the loud fallback for anything the platform layer can't name.
@@ -38,7 +38,7 @@ macro_rules! keycodes {
     };
 }
 
-// The exported single-source list (callback style): invoke as `keycode_list!(your_macro)` and your macro receives every (VariantName, discriminant, WinitVariantName) triple. host-desktop's winit translation consumes this, so the list can never fork across crates.
+// Callback style: `keycode_list!(your_macro)` passes your macro every (VariantName, discriminant, WinitVariantName) triple, so the list can never fork across crates.
 #[macro_export]
 macro_rules! keycode_list {
     ($callback:ident) => {

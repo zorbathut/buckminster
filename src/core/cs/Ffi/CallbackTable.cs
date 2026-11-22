@@ -2,20 +2,20 @@ using System.Collections.Generic;
 
 namespace Buckminster.Ffi;
 
-// Userdata registry for callbacks crossing the FFI: a callback is always an [UnmanagedCallersOnly] static plus a u64 key registered here, and the static recovers its target object by key when invoked. This is the table of *userdata objects*, not of callbacks -- and it's process-wide FFI plumbing, not engine state: the static thunk arrives with nothing but the key, so the resolver must be reachable from static context, and a single key namespace needs no partition coordination. Locked because different engines may be driven concurrently from different threads (PLAN.md, multiple engines and the threading model); the critical sections are a handful of instructions, so contention is noise.
+// Userdata registry for FFI callbacks: a callback is an [UnmanagedCallersOnly] static plus a u64 key registered here, which the static resolves to its target object. Process-wide because the thunk arrives with only the key, so the resolver must be reachable from static context. Locked because different engines may run concurrently on different threads (PLAN.md); the critical sections are tiny.
 internal static class CallbackTable
 {
     private static readonly object Gate = new object();
     private static readonly Dictionary<ulong, object> Targets = new Dictionary<ulong, object>();
 
-    // Starts at 1 so key 0 (the default(ulong) a zeroed struct or forgotten field produces) is never valid and Get catches it loudly.
+    // Starts at 1 so key 0 (what a zeroed struct or forgotten field produces) is never valid and Get catches it loudly.
     private static ulong nextKey = 1;
 
     internal static ulong Register(object target)
     {
         lock (Gate)
         {
-            // The counter is part of the same invariant as the dictionary -- one lock scope covers read, increment, and add.
+            // The counter shares the dictionary's invariant, so one lock scope covers both.
             ulong key = nextKey;
             nextKey += 1;
             Targets.Add(key, target);

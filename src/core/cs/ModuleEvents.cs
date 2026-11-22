@@ -6,7 +6,7 @@ using Buckminster.Ffi;
 
 namespace Buckminster;
 
-// The generic event dispatcher: drains the platform source's record stream and routes each record to the handler registered for its type id, itself knowing no event type at all -- modules register the types they own (windowing claims the window-addressed families; a windowless family like gamepad registers from its own module later). Dispatch is the envelope-level determinism seam: every live platform event flows through it, and the future recorded-input trace taps and replays there, covering every family at once.
+// The generic event dispatcher: drains the platform source's records and routes each to the handler registered for its type id, knowing no event type itself; modules register the types they own. Dispatch is the determinism seam: every live platform event flows through it, so the future input trace records and replays there for every family at once.
 internal sealed class ModuleEvents : IModule
 {
     internal delegate void HandlerEvent<T>(in T e) where T : unmanaged, IEventPayload;
@@ -16,7 +16,7 @@ internal sealed class ModuleEvents : IModule
     private readonly IPlatformEventSource? source;
     private readonly Dictionary<ulong, Decoder> handlers = new Dictionary<ulong, Decoder>();
 
-    // Sourceless: nothing pumps, but Dispatch still routes -- composition tests and the future trace replay enter there.
+    // Sourceless: nothing pumps, but Dispatch still routes (the future trace replay enters there).
     internal ModuleEvents()
     {
     }
@@ -26,7 +26,7 @@ internal sealed class ModuleEvents : IModule
         this.source = source;
     }
 
-    // Same known edge as the windowing seam: validated by TYPE, so forgetting to boot-list the platform module fails loudly here.
+    // Validated by type, so forgetting to boot-list the platform module fails loudly.
     public Type[] Dependencies
     {
         get { return source != null ? new[] { source.GetType() } : Type.EmptyTypes; }
@@ -56,7 +56,7 @@ internal sealed class ModuleEvents : IModule
             {
                 ulong typeId = MemoryMarshal.Read<ulong>(buffer.Slice(cursor, 8));
                 uint size = MemoryMarshal.Read<uint>(buffer.Slice(cursor + 8, 4));
-                // Framing validation, same stance as the per-type size check below: a declared size overrunning the polled bytes can only be our own producer's bug, and walking it would misdecode everything after it.
+                // An overrunning size can only be our own producer's bug, and walking it would misdecode everything after it.
                 if ((uint)cursor + 12u + size > written)
                 {
                     throw new InvalidOperationException($"event record at offset {cursor} declares {size} payload bytes, overrunning the {written} bytes polled: producer framing is corrupt");
@@ -75,7 +75,7 @@ internal sealed class ModuleEvents : IModule
     {
     }
 
-    // Registration is per-instance and happens in claimant constructors, so it survives Initialize/Shutdown cycling without re-registering.
+    // Claimants register in their constructors, so registration survives Initialize/Shutdown cycling.
     internal void Register<T>(HandlerEvent<T> handler) where T : unmanaged, IEventPayload
     {
         ulong typeId = T.BuckminsterTypeId;
@@ -85,13 +85,13 @@ internal sealed class ModuleEvents : IModule
         }
         handlers.Add(typeId, payload =>
         {
-            // MemoryMarshal.Read alone would silently ignore EXCESS bytes; a size disagreement between producer and consumer is always our own bug and must be loud.
+            // MemoryMarshal.Read would silently ignore excess bytes; a size disagreement is always our own bug.
             if (payload.Length != Unsafe.SizeOf<T>())
             {
                 throw new InvalidOperationException($"event record for type id {typeId:x16} carries {payload.Length} payload bytes but {typeof(T).Name} is {Unsafe.SizeOf<T>()}: producer and consumer disagree on the type's layout");
             }
             T e = MemoryMarshal.Read<T>(payload);
-            // Enum fields decoded by copy hold whatever bytes the producer wrote; the generated validator makes an undeclared discriminant loud here, before a handler ever sees a garbage enum.
+            // Enum fields hold whatever bytes the producer wrote; reject undeclared discriminants before a handler sees them.
             e.BuckminsterValidate();
             handler(in e);
         });
@@ -104,7 +104,7 @@ internal sealed class ModuleEvents : IModule
             decoder(payload);
             return;
         }
-        // An unregistered id is legitimate composition (a producer emitting a family nothing consumes) but also the exact symptom of an id drift bug: keyed by type id, the first sighting is loud and the rest stay out of the per-frame log.
+        // An unregistered id is legitimate (a family nothing consumes) but is also the symptom of id drift: warn once per id, then keep it out of the per-frame log.
         if (!Log.WarnOnce($"event type id {typeId:x16} has no registered handler; dropping it (and logging later drops of this id at Debug)", key: typeId))
         {
             Log.Debug($"event type id {typeId:x16} has no registered handler; dropped");

@@ -121,14 +121,14 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaRawType::Scalar { scalar: ::buckminster_core::ffi::meta::MetaScalar::U64 } }),
                     is_pointer: false,
                 });
-                // Naming the real Rid type here is the loudness guarantee: an unrelated local type called Rid mismatches in the body and fails the build. The marker rides along in the turbofish, so a handle for the wrong subsystem fails the same way.
+                // Naming the real Rid type makes an unrelated local Rid fail the build; the turbofish marker does the same for a wrong-subsystem handle.
                 preludes.push(
                     quote!(let #name = ::buckminster_core::rid::Rid::<#marker>::from_raw(#name);),
                 );
                 meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Rid { crate_name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::CRATE, name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME } }));
             }
             ParamKind::EnumVal(path) => {
-                // The type authors the rejection (it alone knows what it is and why the value is wrong); the glue says where the value arrived.
+                // The type authors the rejection message; the glue says where the value arrived.
                 let message_prefix = format!("{symbol_str}: {name_string}:");
                 raw_params.push(RawParam {
                     decl: quote!(#name: <#path as ::buckminster_core::ffi::BuckminsterRepr>::Repr),
@@ -213,7 +213,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     is_pointer: false,
                 });
                 if out {
-                    // Deliberately unvalidated: an out-buffer is caller memory to be FILLED, and its contents are nobody's promise -- validating would reject C#'s zero-filled stackalloc for any element enum without a 0 variant. That leaves from_raw_parts_mut over uninitialized enum-bearing elements as an unclosed hole with no consumer (the emitter stubs mirror slices), written down here rather than papered over.
+                    // Deliberately unvalidated: an out-buffer's contents are nobody's promise, and validating would reject C#'s zero-filled stackalloc for an element enum without a 0 variant. That leaves from_raw_parts_mut over uninitialized enum-bearing elements as an unclosed hole with no consumer (the emitter stubs mirror slices), written down here rather than papered over.
                     preludes.push(quote! {
                         let #name: &mut [#elem_ty] = if #count == 0 {
                             &mut []
@@ -224,7 +224,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         };
                     });
                 } else {
-                    // Every element validates on the raw pointer BEFORE the slice forms: from_raw_parts already asserts every element is a valid T. Scalar elements have nothing to check.
+                    // Every element validates on the raw pointer before the slice forms, because from_raw_parts already asserts every element is a valid T.
                     let validate = match elem.mirror_path() {
                         Some(path) => {
                             let validate_prefix = format!("{symbol_str}: {name_string}:");
@@ -267,7 +267,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaRawType::ConstPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }),
                     is_pointer: true,
                 });
-                // Validate the raw bytes BEFORE the reference exists: forming &T over an invalid enum discriminant is already UB.
+                // Validate before the reference exists: forming &T over an invalid enum discriminant is already UB.
                 preludes.push(quote! {
                     if #name.is_null() {
                         return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, #message));
@@ -296,7 +296,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #name_string, ty: #raw_meta }),
                     is_pointer: true,
                 });
-                // In-out means the caller promises a value on entry, so a mirror validates before &mut T forms (the *mut coerces to the *const the validator takes); a scalar has nothing to check.
+                // In-out means the caller promises a value on entry, so a mirror validates before &mut T forms.
                 let validate = match elem.mirror_path() {
                     Some(path) => {
                         let validate_prefix = format!("{symbol_str}: {name_string}:");
@@ -321,7 +321,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         }
     }
 
-    // Out-param tail + the call-and-write body. Out-params are non-null by caller contract (the standing convention); ptr::write avoids dropping whatever garbage the destination holds.
+    // Out-param tail and the call-and-write body. Out-params are non-null by caller contract; ptr::write avoids dropping whatever garbage the destination holds.
     let mut meta_returns: Vec<TokenStream> = Vec::new();
     let mut out_writes: Vec<TokenStream> = Vec::new();
     let mut tuple_locals: Vec<Ident> = Vec::new();
@@ -379,7 +379,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         });
     }
 
-    // Fallible bodies get `?` (their FfiError is the FFI-problem channel); plain bodies produce values directly -- the rails around them can still report Panic or a marshaling error.
+    // Plain bodies produce values directly; the rails can still report Panic or a marshaling error.
     let try_suffix = if fallible { quote!(?) } else { quote!() };
     let call = match returns.len() {
         0 => quote! {
@@ -460,7 +460,7 @@ mod tests {
     use proc_macro2::TokenStream;
     use quote::quote;
 
-    // These tests pin the invariant the raw_params design exists for: the recorded raw metadata must describe the extern signature the macro actually generated, per vocabulary shape. The C# emitter consumes raw_params verbatim, so a decl/metadata disagreement here becomes a silent ABI mismatch there. Assertions match proc-macro2's token stringification (single spaces between tokens), which the pinned toolchain keeps stable.
+    // The recorded raw metadata must describe the extern signature actually generated: the C# emitter consumes raw_params verbatim, so a disagreement becomes a silent ABI mismatch. Assertions match proc-macro2's token stringification, which the pinned toolchain keeps stable.
 
     fn expand_string(attr: TokenStream, item: TokenStream) -> String {
         super::expand(attr, item)
@@ -474,7 +474,7 @@ mod tests {
             .to_string()
     }
 
-    // raw_params is the LAST MetaExport field, so splitting at its key cleanly separates semantic metadata (before) from raw metadata (after).
+    // raw_params is the last MetaExport field, so splitting at its key separates semantic from raw metadata.
     fn split_semantic_raw(expansion: &str) -> (&str, &str) {
         let start = expansion
             .find("raw_params :")
@@ -852,7 +852,6 @@ mod tests {
 
     #[test]
     fn mirror_slice_out_and_scalar_shapes_do_not_validate() {
-        // An out-buffer is memory to be FILLED -- its contents are nobody's promise.
         let expansion = expand_string(
             TokenStream::new(),
             quote! {

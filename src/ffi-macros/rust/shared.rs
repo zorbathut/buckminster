@@ -226,7 +226,7 @@ pub fn classify_param(ty: &Type) -> syn::Result<ParamKind> {
         return Err(unreadable_rid_error(ty));
     }
     match ty {
-        // A bare non-scalar path is an enum-by-value: structs pass by reference, so this is the only thing a bare mirror can mean. Syntax alone cannot tell the two apart, so a struct written bare fails in the type system instead, on the BuckminsterRepr bound, whose on_unimplemented message says to pass it by reference. A #[buckminster_enum(flags)] bit enum written bare fails the same way (it crosses only as Flags<E>, which does implement BuckminsterRepr and rides this arm), and the same message says so.
+        // A bare non-scalar path can only be an enum-by-value, since structs pass by reference. Syntax can't tell them apart, so a bare struct (or a bare flags enum, which crosses only as Flags<E>) fails on the BuckminsterRepr bound, whose on_unimplemented message explains the fix.
         Type::Path(path) => Ok(ParamKind::EnumVal(path.path.clone())),
         Type::Reference(reference) => {
             let mutable = reference.mutability.is_some();

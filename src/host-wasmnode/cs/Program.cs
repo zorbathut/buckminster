@@ -3,7 +3,7 @@ using Buckminster.Tests;
 
 namespace Buckminster.Host.WasmNode;
 
-// The Node-hosted wasm host (the wasm-desktop run target). Its job is running the C# test suite in-host and carrying the result out through the process exit code (runMainAndExit in main.mjs) -- Environment.Exit is broken under wasm, the return value is not. This is the matrix's cs-wasm-node cell, a permanent role, not scaffolding; real wasm-desktop hosting gets designed when a milestone needs it, alongside the runner role rather than replacing it.
+// The Node-hosted wasm host (the wasm-desktop run target): runs the C# test suite in-host and exits with Main's return value (runMainAndExit in main.mjs), since Environment.Exit is broken under wasm. The matrix's cs-wasm-node cell, a permanent role; real wasm-desktop hosting will sit alongside it, not replace it.
 internal static class Program
 {
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "WasmHost.props publishes untrimmed (PublishTrimmed=false) and roots this assembly besides; no fixture can be trimmed away")]

@@ -9,7 +9,7 @@ namespace Buckminster.Tests;
 [TestFixture]
 public class FfiTests
 {
-    // The trait-machinery demonstrators: ICallbackDemo implementations that do arithmetic, throw, and reenter the FFI; the generated CallbackDemoThunks carry them across.
+    // ICallbackDemo implementations that do arithmetic, throw, and reenter the FFI.
     private sealed class DemoDouble : ICallbackDemo
     {
         public int ObservedValue;
@@ -61,7 +61,7 @@ public class FfiTests
         Assert.That(code, Is.EqualTo(FfiCode.Panic));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("deliberate panic"));
 
-        // The runtime survived the contained panic: a subsequent call works normally.
+        // The runtime survived the contained panic.
         FfiCode addCode = NativeMethods.buckminster_add(1, 1, out int sum);
         Assert.That(addCode, Is.EqualTo(FfiCode.Ok));
         Assert.That(sum, Is.EqualTo(2));
@@ -79,7 +79,7 @@ public class FfiTests
     [Test]
     public void LastErrorSurvivesReads()
     {
-        // Pins the non-destructive-read carve-out: buckminster_last_error_message must not route through the guard (which clears on success) or the first read would destroy the error.
+        // buckminster_last_error_message must not route through the guard (which clears on success), or the first read would destroy the error.
         NativeMethods.buckminster_test_panic();
         string? first = NativeMethods.LastErrorMessage();
         string? second = NativeMethods.LastErrorMessage();
@@ -95,9 +95,9 @@ public class FfiTests
         int result = Native.TestCallbackDemo(in vtable, 21);
 
         Assert.That(result, Is.EqualTo(42));
-        // The key-table-recovery proof: the instance registered up here observed the value inside the thunk.
+        // The thunk recovered this instance from the key table.
         Assert.That(demo.ObservedValue, Is.EqualTo(21));
-        // The Rust proxy dropped at export return, firing the release thunk: the registration is gone deterministically, no GC involved.
+        // The proxy dropped at export return and fired the release thunk, with no GC involved.
         Assert.That(() => CallbackTable.Get(vtable.Userdata), Throws.TypeOf<KeyNotFoundException>());
     }
 
@@ -115,18 +115,18 @@ public class FfiTests
     [Test]
     public void NullVtableFunctionPointersAreRejectedBeforeRustFormsAReference()
     {
-        // A vtable's fn-pointer fields are non-nullable on the Rust side, so a zeroed vtable is rejected by the generated raw-bytes validation naming the field -- before Rust forms the reference that would already be UB.
+        // Fn-pointer fields are non-nullable in Rust, so a zeroed vtable must be rejected on the raw bytes, before forming the reference would already be UB.
         CallbackDemoVtable vtable = default;
         Assert.That(NativeMethods.buckminster_test_callback_demo(in vtable, 1, out _), Is.EqualTo(FfiCode.InvalidArgument));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("callback: invoke: null function pointer"));
         Exception? caught = CallbackExceptionStash.Take();
         Assert.That(caught, Is.InstanceOf<InvalidOperationException>());
-        // Take-semantics: consuming the stash empties it, so a stale exception can't be misattributed later.
+        // Take-semantics: the stash is now empty.
         Assert.That(CallbackExceptionStash.Take(), Is.Null);
-        // Release fires on the ERROR return path too: the proxy dropped during Err propagation.
+        // Release fires on the error path too.
         Assert.That(() => CallbackTable.Get(vtable.Userdata), Throws.TypeOf<KeyNotFoundException>());
 
-        // The runtime survived the contained exception: a subsequent call works normally.
+        // The runtime survived the contained exception.
         FfiCode addCode = NativeMethods.buckminster_add(2, 2, out int sum);
         Assert.That(addCode, Is.EqualTo(FfiCode.Ok));
         Assert.That(sum, Is.EqualTo(4));
@@ -135,7 +135,7 @@ public class FfiTests
     [Test]
     public void CallbackReentersFfi()
     {
-        // Pins guard nesting: a callback calling back into buckminster_* on the same thread is the normal future state (PLAN.md: callbacks used freely), not an edge case. The pre-existing error proves nested success handles LAST_ERROR sanely.
+        // Callbacks re-entering buckminster_* on the same thread are normal (PLAN.md), not an edge case. The pre-existing error checks that a nested success handles LAST_ERROR sanely.
         NativeMethods.buckminster_test_panic();
         CallbackDemoVtable vtable = CallbackDemoThunks.Create(new DemoReenters());
         int result = Native.TestCallbackDemo(in vtable, 5);
@@ -163,7 +163,7 @@ public class FfiTests
     [Test]
     public void GeneratedBoolMarshalingRoundTrips()
     {
-        // The emitter's bool-as-u8 paths (param and return, both wrapper conversions) have no production consumer yet; this pins them against the permanent Rust probe on every target.
+        // The bool-as-u8 paths have no production consumer yet.
         Assert.That(Native.TestBoolNegate(false), Is.True);
         Assert.That(Native.TestBoolNegate(true), Is.False);
     }
@@ -171,7 +171,7 @@ public class FfiTests
     [Test]
     public void GeneratedStructReturnRoundTrips()
     {
-        // Same for the struct-by-ref parameter and struct-by-value return paths -- and, since the thresholds are enum fields, for the generated raw-bytes validation on the way in: an undeclared discriminant is InvalidArgument naming the field, before Rust ever forms a reference.
+        // Same for struct-by-ref and struct-by-value; the enum fields also exercise raw-bytes validation before Rust forms a reference.
         EngineConfig config = new EngineConfig { LogLevelMax = LogLevelFilter.Info, LogBufferCapacity = 64, LogStderrLevelMax = LogLevelFilter.Error };
         EngineConfig echoed = Native.TestConfigEcho(config);
         Assert.That(echoed.LogLevelMax, Is.EqualTo(LogLevelFilter.Info));
@@ -186,7 +186,7 @@ public class FfiTests
     [Test]
     public void NestedEnumFieldsValidateOnTheWayIntoRust()
     {
-        // The permanent nested probe: a valid payload round-trips through the generated struct-by-ref path, and an undeclared discriminant two levels down is InvalidArgument naming the full field path -- checked on the raw bytes before Rust forms a reference.
+        // A valid nested payload round-trips; an undeclared discriminant two levels down is rejected on the raw bytes, naming the full field path.
         EventTestNested payload = new EventTestNested { Tag = 5, Inner = new TestInner { Level = LogLevel.Debug, Value = 11 } };
         EventTestNested echoed = Native.TestNestedEcho(payload);
         Assert.That(echoed.Tag, Is.EqualTo((byte)5));
@@ -201,13 +201,13 @@ public class FfiTests
     [Test]
     public void FlagSetsValidateOnTheWayIntoRust()
     {
-        // By value: every OR of the declared bits crosses, the empty set included; an undeclared bit is InvalidArgument naming the vocabulary.
+        // By value: every OR of the declared bits crosses, the empty set included.
         Assert.That(Native.TestFlagsEcho(TestBits.None), Is.EqualTo(0u));
         Assert.That(Native.TestFlagsEcho(TestBits.A | TestBits.B), Is.EqualTo(3u));
         Assert.That(NativeMethods.buckminster_test_flags_echo((TestBits)0x10, out _), Is.EqualTo(FfiCode.InvalidArgument));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("bits").And.Contain("TestBits"));
 
-        // As a field two levels down: round-trips when declared, rejected with the full path on the raw bytes when not.
+        // As a field two levels down.
         EventTestNested payload = new EventTestNested { Tag = 1, Inner = new TestInner { Level = LogLevel.Info, Value = 2, Bits = TestBits.B } };
         Assert.That(Native.TestNestedEcho(payload).Inner.Bits, Is.EqualTo(TestBits.B));
         payload.Inner.Bits = TestBits.A | (TestBits)0x10;
@@ -218,7 +218,7 @@ public class FfiTests
     [Test]
     public void FlagsEnumsMirrorAsFlagsWithAnEmptySetMember()
     {
-        // The api-dump gate renders no attributes, so this reflection check is the only thing holding the emitter's [Flags] line.
+        // The api-dump gate renders no attributes, so only this check holds the emitter's [Flags] line.
         Assert.That(typeof(TestBits).IsDefined(typeof(FlagsAttribute), false), Is.True);
         Assert.That((uint)TestBits.None, Is.EqualTo(0u));
         Assert.That(Enum.GetUnderlyingType(typeof(TestBits)), Is.EqualTo(typeof(uint)));

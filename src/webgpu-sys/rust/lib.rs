@@ -14,7 +14,7 @@ pub mod wgpu_native;
 mod tests {
     use super::webgpu::*;
 
-    // Needs no GPU or adapter, so it runs on GPU-less CI -- what it proves is symbol resolution, shared-library loading, and that the provider initializes at all.
+    // Needs no adapter, so it runs on GPU-less CI: proves symbol resolution, library loading, and provider init.
     #[test]
     fn instance_create_and_release() {
         unsafe {
@@ -24,7 +24,7 @@ mod tests {
         }
     }
 
-    // wgpuGetVersion lives in the vendor header: a nonzero return proves the wgpu_native module's symbols link too, pinning the two-module split end to end.
+    // wgpuGetVersion lives in the vendor header, so this proves the wgpu_native module links too.
     #[test]
     fn wgpu_native_module_links() {
         let version = unsafe { super::wgpu_native::wgpuGetVersion() };

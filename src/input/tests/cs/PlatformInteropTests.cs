@@ -8,7 +8,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The C#<->Rust sync checks for the platform vocabulary. The KeyCode mirror is generated from the Rust enum, and is still verified EXHAUSTIVELY against the Rust name table -- every member, both directions, plus counts -- because a generator fault that transposed two of ~195 entries would otherwise produce wrong-key events forever and a spot-check would sail past it. The event payload structs are covered by the generated layout-assertion seam, and their type ids by the per-module EventTypeId canary tests. All of this runs on every cell: the probe exports ride the wasm archive via the wasm-root link list (the desktop platform layer itself is host-desktop-only).
+// KeyCode is generated from the Rust enum but still checked exhaustively against the Rust name table (every member, both directions, plus counts): a generator fault transposing two of ~195 entries would produce wrong-key events a spot-check would miss. Runs on every cell: the probe exports ride the wasm archive via the wasm-root link list.
 [TestFixture]
 public class PlatformInteropTests
 {
@@ -27,7 +27,7 @@ public class PlatformInteropTests
             string rustName = Encoding.UTF8.GetString(buf, checked((int)length));
             Assert.That(code.ToString(), Is.EqualTo(rustName), $"value {(uint)code}: C# name {code} vs Rust name {rustName}");
         }
-        // And a value beyond the enum must be loudly absent, not quietly named.
+        // A value beyond the enum must be loudly absent.
         byte* probe = stackalloc byte[64];
         Assert.That(Buckminster.Input.Ffi.NativeMethods.buckminster_test_keycode_name(rustCount, probe, 64, out _), Is.EqualTo(FfiCode.InvalidArgument));
     }

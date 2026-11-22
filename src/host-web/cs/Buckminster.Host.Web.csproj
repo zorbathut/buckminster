@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.WebAssembly">
 
-    <!-- The browser host. Project shape follows the wasmbrowser template (.NET 10): the WebAssembly SDK implies browser-wasm + Exe; the placeholder/fingerprint bits are how the template wires index.html to the built assets. -->
+    <!-- Shaped like the .NET 10 wasmbrowser template: the WebAssembly SDK implies browser-wasm + Exe, and the placeholder/fingerprint bits wire index.html to the built assets. -->
     <Import Project="../../WasmHost.props" />
 
     <PropertyGroup>

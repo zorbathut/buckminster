@@ -1,6 +1,6 @@
 """Staleness guard and regeneration for the committed webgpu-sys bindings (src/webgpu-sys/rust/{webgpu,wgpu_native}.rs, bindgen output from the vendored headers).
 
-Policy (owner call, a deliberate exception to the ffigen generated-code-is-never-committed rule): bindgen needs libclang, which is not on the install floor, and regeneration is only ever needed at header/pin bumps -- so the bindings are committed and a checksum stamp keeps them honest. The stamp hashes the inputs (vendored headers + the generation flags below) AND the outputs, so a changed header, a changed flag, a hand-edited binding, or a half-committed regeneration all read as stale. Build entry points auto-regenerate on stale when bindgen is available (tools/lib/buildtargets.py); `./tool.bat check` errors and never mutates -- it is the CI gate, and auto-regen there would let a stale commit ride through green."""
+A deliberate exception to the generated-code-is-never-committed rule: bindgen needs libclang, which is not on the install floor, and regeneration is only needed at header/pin bumps. The stamp hashes the inputs (vendored headers + generation flags) and the outputs, so a changed header or flag, a hand-edited binding, or a half-committed regeneration all read as stale. Build entry points auto-regenerate when bindgen is available (tools/lib/buildtargets.py); `./tool.bat check` only errors, since auto-regen in the CI gate would let a stale commit pass."""
 
 import dataclasses
 import hashlib
@@ -12,21 +12,21 @@ import subprocess
 from lib import util
 
 
-# The stamp's file labels use forward slashes unconditionally so the committed stamp is byte-identical across platforms.
+# Forward slashes so the committed stamp is byte-identical across platforms.
 _STAMP_LABEL = "rust/bindings.sha256"
 
 _COMMON_FLAGS = [
-    # core::ffi types only: the bindings must not assume std (and must stay platform-neutral -- no libc constants).
+    # The bindings must not assume std or libc.
     "--use-core",
-    # bindgen layout tests hardcode sizes from the generation platform (64-bit Linux); they would fail the moment this crate compiles for wasm32 at M7. ABI correctness is covered by the linked smoke tests and, eventually, the golden tests.
+    # Layout tests hardcode sizes from the generation platform (64-bit Linux) and would fail on wasm32. The linked smoke tests cover ABI correctness.
     "--no-layout-tests",
 ]
 
 
 @dataclasses.dataclass
 class _Spec:
-    header: str  # crate-relative bindgen input, forward slashes (it is also a stamp label)
-    output: str  # crate-relative output, forward slashes (likewise)
+    header: str  # crate-relative, forward slashes (also a stamp label)
+    output: str  # likewise
     flags: list[str]
     raw_lines: list[str]
 
@@ -44,7 +44,7 @@ _SPECS = [
     _Spec(
         header="vendor/wgpu.h",
         output="rust/wgpu_native.rs",
-        # Only items declared in wgpu.h itself: the shared webgpu.h types are deliberately not re-emitted here (--no-recursive-allowlist), so both modules share one nominal type set through the glob import below. The regex needs the slash so "webgpu.h" can't match; kept path-relative (bindgen runs with cwd = the crate dir) so it is machine-independent, and it must tolerate both separators for a Windows-run regen.
+        # Only items declared in wgpu.h: the shared webgpu.h types are not re-emitted, so both modules share one nominal type set through the glob import below. The slash keeps "webgpu.h" from matching, and both separators must match for a Windows-run regen.
         flags=["--allowlist-file", r".*[/\\]wgpu\.h", "--no-recursive-allowlist"],
         raw_lines=[_GENERATED_WARNING, _NAMING_ALLOWS, "use super::webgpu::*;"],
     ),
@@ -137,7 +137,7 @@ def regenerate(bindgen: str, cargo: str) -> int:
         command = [bindgen, spec.header, "-o", spec.output, *_COMMON_FLAGS, *spec.flags]
         for raw in spec.raw_lines:
             command += ["--raw-line", raw]
-        # cwd = the crate dir with relative paths: clang records the paths as given, which keeps the --allowlist-file regex machine-independent.
+        # Relative paths from the crate dir: clang records paths as given, keeping the --allowlist-file regex machine-independent.
         command += ["--", "-Ivendor"]
         print("Executing: " + " ".join(command))
         code = subprocess.run(command, cwd=crate).returncode
@@ -145,17 +145,17 @@ def regenerate(bindgen: str, cargo: str) -> int:
             return code
     duplicated = _duplicated_identifiers()
     if duplicated:
-        # A shared type re-emitted into wgpu_native.rs would compile fine (glob shadowing) while silently splitting the nominal type set the two-module design depends on.
+        # A shared type re-emitted into wgpu_native.rs would compile fine (glob shadowing) while silently splitting the nominal type set.
         print(f"Error: bindgen emitted the same top-level identifier(s) into both modules: {', '.join(duplicated)}; the --allowlist-file/--no-recursive-allowlist split in tools/lib/webgpubindings.py needs adjusting.")
         return 1
-    # The pinned toolchain's rustfmt, not bindgen's embedded one, so `cargo fmt --check` and the committed output can never disagree.
+    # The pinned toolchain's rustfmt, so `cargo fmt --check` and the committed output can't disagree.
     print("Executing: " + " ".join([cargo, "fmt", "-p", "buckminster-webgpu-sys"]))
     code = subprocess.run([cargo, "fmt", "-p", "buckminster-webgpu-sys"], cwd=os.path.join(util.repo_root(), "src")).returncode
     if code != 0:
         return code
     stamp_lines = [
         "# Staleness stamp for the committed webgpu-sys bindings; maintained by ./tool.bat webgpu-bindgen (tools/lib/webgpubindings.py).",
-        # Informational, excluded from comparison: hashing the bindgen version would false-stale every machine with a different bindgen; recording it diagnoses cross-maintainer output churn.
+        # Informational, excluded from comparison: hashing the bindgen version would false-stale every machine with a different bindgen; recorded to diagnose output churn.
         f"bindgen-version: {_bindgen_version(bindgen)}",
     ]
     for label, digest in sorted(_expected_entries().items()):

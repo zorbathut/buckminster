@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// Engine.Render's fan-out contract: IModuleRender is opt-in (rendering is order-critical, so no universal hook), implementors run in boot-list registration order, non-implementors are untouched, and pre-Ready runs nothing (mirroring Tick's gate -- no module's Initialize has run yet).
+// Engine.Render calls IModuleRender implementors in boot-list order, skips non-implementors, and runs nothing pre-Ready.
 [TestFixture]
 public class EngineRenderTests
 {
@@ -70,7 +70,7 @@ public class EngineRenderTests
         }
     }
 
-    // Distinct concrete type for the ordering test (the registry rejects duplicate types).
+    // The registry rejects duplicate types.
     private class ModuleRenderJournalSecond : IModule, IModuleRender
     {
         private readonly ModuleRenderJournal inner;
@@ -111,7 +111,7 @@ public class EngineRenderTests
     public void RenderFansOutToImplementorsInRegistrationOrder()
     {
         List<string> journal = new List<string>();
-        // A non-implementor between the two implementors: it must be skipped without disturbing the order.
+        // A non-implementor in between must be skipped without disturbing the order.
         IModule[] modules = new IModule[]
         {
             new ModuleRenderJournal(journal, "first"),
@@ -129,7 +129,7 @@ public class EngineRenderTests
     {
         List<string> journal = new List<string>();
         using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleRenderJournal(journal, "only") });
-        // No PumpEvents yet: the engine is initialized but not Ready, and no module's Initialize has run.
+        // No PumpEvents yet, so not Ready.
         Engine.Render();
         Assert.That(journal, Is.Empty);
         Engine.PumpEvents();

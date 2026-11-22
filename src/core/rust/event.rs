@@ -149,7 +149,7 @@ mod tests {
     struct EventProbe {
         window: u64,
         value: u32,
-        // 4 bytes of trailing padding: the zeroed-padding contract is exercised, not assumed.
+        // 4 bytes of trailing padding, so the zeroed-padding contract is exercised.
     }
     impl crate::ffi::BuckminsterMirrored for EventProbe {}
     unsafe impl BuckminsterWire for EventProbe {
@@ -187,7 +187,7 @@ mod tests {
         unsafe { std::ptr::read_unaligned(record[12..].as_ptr().cast::<T>()) }
     }
 
-    // The hash is a cross-language contract (ffigen emits the value the macro computed; the C# canary re-derives it through buckminster_test_event_type_id), so the algorithm is pinned by vector, not just by round-trip.
+    // The hash is a cross-language contract, so the algorithm is pinned by vector, not just by round-trip.
     #[test]
     fn type_id_hash_is_pinned() {
         assert_eq!(EventTypeId::of("a", "b").raw(), 0x19059f82dcfafc7e);
@@ -312,7 +312,7 @@ mod tests {
         value: u32,
     }
 
-    // The u8 forces three padding bytes before the nested struct: the padding contract now has to hold across a nesting boundary too.
+    // The u8 forces three padding bytes before the nested struct, so the padding contract must hold across nesting.
     #[crate::ffi::buckminster_struct(event)]
     #[repr(C)]
     #[derive(Clone, Copy, PartialEq, Debug)]

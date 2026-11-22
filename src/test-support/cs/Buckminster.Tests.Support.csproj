@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <!-- Shared test infrastructure, deliberately NOT at a path ending in tests/cs — that would trip the test-project autodetect in src/Directory.Build.props. Referenced by the per-module test projects and, via WasmHost.props, both wasm hosts. -->
+    <!-- Shared test infrastructure, deliberately not at a path ending in tests/cs (that would trip the test-project autodetect in src/Directory.Build.props). Referenced by the per-module test projects and, via WasmHost.props, both wasm hosts. -->
 
     <ItemGroup>
         <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
-        <!-- Core alone, on purpose: nearly every module's test project references this assembly, so anything here is visible to all of them. Test support that needs a module gets its own assembly beside it (Buckminster.Tests.Support.Windowing). -->
+        <!-- Core alone, on purpose: nearly every module's test project references this, so anything here is visible to all of them. Test support that needs a module gets its own assembly (Buckminster.Tests.Support.Windowing). -->
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
     </ItemGroup>
 

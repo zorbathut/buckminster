@@ -3,7 +3,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// Engine.QueueExit / ExitQueued: the deferred exit seam. The engine itself never acts on the flag -- a module calling mid-Tick sits under the engine's own iteration, so synchronous teardown is impossible; the host loop condition is what honors it (and MainLoop's mid-burst check, pinned in MainLoopTests, is pacing policy layered on top). These tests pin that division of labor as contract, not comment. The after-Shutdown throw and post-Shutdown readability live in EngineGlobalsTests with the rest of the static lifecycle.
+// Engine.QueueExit / ExitQueued: the engine itself never acts on the flag; the host loop honors it, and MainLoop's mid-burst check is pacing policy on top. Post-Shutdown behavior lives in EngineGlobalsTests.
 [TestFixture]
 public class EngineExitTests
 {
@@ -66,7 +66,7 @@ public class EngineExitTests
         Assert.That(Engine.ExitQueued, Is.False);
         Engine.QueueExit();
         Assert.That(Engine.ExitQueued, Is.True);
-        // Idempotent: queueing again is a no-op, not an error.
+        // Idempotent.
         Engine.QueueExit();
         Assert.That(Engine.ExitQueued, Is.True);
     }
@@ -84,7 +84,7 @@ public class EngineExitTests
     [Test]
     public void QueueExitFromModuleInitializeWorks()
     {
-        // The claimed scenario verbatim: a module queues exit from its own Initialize. Init still completes -- the flag never short-circuits anything engine-side.
+        // A module queues exit from its own Initialize; init still completes.
         using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleQueuesExitInInit() });
         Engine.PumpEvents();
         Assert.That(Engine.ExitQueued, Is.True);
@@ -100,7 +100,7 @@ public class EngineExitTests
         Engine.QueueExit();
         Engine.Tick(0.016);
         Engine.Tick(0.016);
-        // The engine never acts on the flag: honoring it is host policy, so ticking past it is fully functional. (MainLoop chooses not to -- that's ITS policy, not the engine's.)
+        // Honoring the flag is host policy, so ticking past it works.
         Assert.That(module.Ticks, Is.EqualTo(2));
         Assert.That(Engine.TickCount, Is.EqualTo(2));
     }

@@ -16,7 +16,7 @@ use buckminster_webgpu_sys::webgpu as wg;
 use crate::handle;
 use crate::render::{EncoderCtx, TextureCtx};
 
-// Rule for every entry type here and in surface.rs: a method body never releases a handle its entry's Drop owns. Drop is the single release site, so consume bodies release only what they themselves create (submit: the command buffer), and destroy bodies are empty.
+// Rule for every entry type here and in surface.rs: Drop is the single release site, so consume bodies release only what they create (submit: the command buffer) and destroy bodies are empty.
 pub(crate) struct TextureEntry {
     texture: wg::WGPUTexture,
     view: wg::WGPUTextureView,
@@ -25,7 +25,7 @@ pub(crate) struct TextureEntry {
     #[cfg(test)]
     pub(crate) drop_probe: Option<std::sync::mpsc::Sender<()>>,
 }
-// Raw wgpu handles; internally synchronized by the provider (same justification as RenderCore).
+// Raw wgpu handles; same justification as RenderCore.
 unsafe impl Send for TextureEntry {}
 
 // Null-guarded releases: test dummies carry null wgpu handles, and the release fns are not documented null-tolerant.
@@ -101,7 +101,7 @@ impl TextureEntry {
             viewFormatCount: 0,
             viewFormats: ptr::null(),
         };
-        // Validation failures surface through the uncaptured-error callback into the log -- fail-soft by construction; the returned object is the provider's error texture and later ops on it log the same way.
+        // Validation failures reach the log via the uncaptured-error callback; the result is then the provider's error texture, and later ops on it log the same way.
         let texture = unsafe { wg::wgpuDeviceCreateTexture(device, &descriptor) };
         let view = unsafe { wg::wgpuTextureCreateView(texture, ptr::null()) };
         Some(TextureEntry {
@@ -143,7 +143,7 @@ impl TextureEntry {
             ));
         }
 
-        // Copy the texture into a mappable staging buffer; WebGPU requires bytesPerRow be a 256 multiple, so rows are strided in the staging buffer and repacked tightly below.
+        // Copy into a mappable staging buffer; bytesPerRow must be a 256 multiple, so rows are repacked tightly below.
         let bytes_per_row = (width * 4).div_ceil(256) * 256;
         let buffer_size = bytes_per_row as u64 * height as u64;
         let buffer_descriptor = wg::WGPUBufferDescriptor {
@@ -199,7 +199,7 @@ impl TextureEntry {
                 callback_info,
             )
         };
-        // Bounded wait: DevicePoll(wait) blocks until queue progress, ProcessEvents delivers the map callback; the bound turns a never-delivered completion into a loud error instead of a spin.
+        // DevicePoll(wait) blocks until queue progress and ProcessEvents delivers the callback; the bound turns a lost completion into an error instead of a spin.
         let mut waits = 0;
         let (status, message) = loop {
             // vendor: wgpuDevicePoll is wgpu-native-only; blocking readback is the sanctioned native-only feature, and the browser path never reaches this export.
@@ -231,7 +231,7 @@ impl TextureEntry {
                 ),
             ));
         }
-        // Repack strided rows into the caller's tight buffer. Deliberately NOT wgpuBufferReadMappedRange (the header's wasm-preferred accessor): wgpu-native v29 panics todo!() on it inside a C frame, which is an instant abort -- revisit when the pin moves.
+        // Not wgpuBufferReadMappedRange (the header's wasm-preferred accessor): wgpu-native v29 panics todo!() on it inside a C frame, an instant abort. Revisit when the pin moves.
         let mapped = unsafe { wg::wgpuBufferGetConstMappedRange(buffer, 0, buffer_size as usize) };
         if mapped.is_null() {
             unsafe {
@@ -282,7 +282,7 @@ impl EncoderEntry {
     }
 
     /// Records a render pass onto the encoder that clears the texture to the given color and ends immediately.
-    // The four color components push the rid+ctx method shape past clippy's argument limit; a color struct before draws exist would be speculative API.
+    // A color struct before draws exist would be speculative API.
     #[allow(clippy::too_many_arguments)]
     fn clear_pass(
         &mut self,
@@ -294,7 +294,7 @@ impl EncoderEntry {
         b: f64,
         a: f64,
     ) -> Result<(), FfiError> {
-        // The sibling-registry reference in the ctx (the split borrow) is what resolves the texture here.
+        // Resolved through the ctx's split-borrowed sibling registry.
         let view = ctx
             .textures
             .try_get(texture)
@@ -340,11 +340,11 @@ impl EncoderEntry {
             wg::wgpuQueueSubmit(queue, 1, &commands);
             wg::wgpuCommandBufferRelease(commands);
         }
-        // `self` goes out of scope here; its Drop releases the encoder object.
+        // Drop releases the encoder.
     }
 }
 
-// The readback map completion slot: plain data (no raw handles), so Send derives and no unsafe impl is needed.
+// No raw handles, so Send derives.
 #[derive(Default)]
 struct MapDone {
     result: Option<(wg::WGPUMapAsyncStatus, String)>,
@@ -371,7 +371,7 @@ unsafe extern "C" fn buffer_map_done(
     }
 }
 
-// Native-only (the crate is native-only until M7, and readback stays native regardless); the run needs a WebGPU adapter -- CI installs mesa-vulkan-drivers.
+// Native-only like the rest of the crate (readback stays native regardless); needs a WebGPU adapter (CI installs mesa-vulkan-drivers).
 #[cfg(test)]
 #[cfg(not(target_os = "emscripten"))]
 mod tests {
@@ -407,7 +407,7 @@ mod tests {
         }
     }
 
-    // The whole v0 surface end to end: create, clear, submit, read back, and check the actual pixels. This is the proto-golden test item 3 formalizes into image-compare infrastructure.
+    // The whole v0 surface end to end, checking the actual pixels.
     #[test]
     fn clear_submits_and_reads_back_the_color() {
         let demesne = ready_demesne();
@@ -425,14 +425,14 @@ mod tests {
             "clear pass failed",
         );
         ok(render_encoder_submit(demesne, encoder), "submit failed");
-        // 7 wide so bytesPerRow (28) != the 256-aligned stride: the repack path is exercised, not just the aligned case.
+        // 7 wide so bytesPerRow (28) differs from the 256-aligned stride, exercising the repack.
         let mut pixels = vec![0u8; 7 * 5 * 4];
         ok(
             render_texture_read_rgba8(demesne, texture, &mut pixels),
             "readback failed",
         );
         for (index, pixel) in pixels.chunks_exact(4).enumerate() {
-            // Unorm conversion rounding is implementation-latitude; a 1-step tolerance pins the color without pinning the rounding mode.
+            // Unorm rounding is implementation latitude; allow one step.
             assert!(
                 pixel[0].abs_diff(128) <= 1,
                 "pixel {index} red was {}",
@@ -487,7 +487,7 @@ mod tests {
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
-    // Under nested storage a foreign handle fails the other demesne's allocator-id check -- structurally, before any entry is touched.
+    // Fails the other demesne's allocator-id check before any entry is touched.
     #[test]
     fn foreign_handles_are_rejected_by_the_other_registry() {
         let owner = ready_demesne();
@@ -510,7 +510,7 @@ mod tests {
         ok(demesne_destroy(other), "other demesne destroy failed");
     }
 
-    // The one handle lookup a BODY does rather than a wrapper: clear_pass resolves its texture through the ctx's split-borrowed sibling registry, so its error arm gets its own pin.
+    // The one handle lookup a body does rather than a wrapper, so its error arm gets its own test.
     #[test]
     fn clear_pass_rejects_null_stale_and_foreign_textures() {
         let demesne = ready_demesne();
@@ -546,7 +546,7 @@ mod tests {
         ok(demesne_destroy(other), "other demesne destroy failed");
     }
 
-    // Submit consumes: the entry is removed before dispatch, so a second submit is a stale-handle lifecycle error, never a double release.
+    // The entry is removed before dispatch, so a second submit is a stale handle, never a double release.
     #[test]
     fn double_submit_is_stale_not_double_release() {
         let demesne = ready_demesne();
@@ -575,7 +575,7 @@ mod tests {
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
-    // Undestroyed children must not outlive their demesne: teardown drops the nested registries and the entry Drop impls release the GPU objects -- observed through a texture entry's test-only drop probe. The allocator leak reports this deliberately provokes on stderr are the intended diagnostic for the lazy path.
+    // Undestroyed children must not outlive their demesne. The allocator leak reports this provokes on stderr are expected.
     #[test]
     fn demesne_teardown_releases_children() {
         let demesne = ready_demesne();

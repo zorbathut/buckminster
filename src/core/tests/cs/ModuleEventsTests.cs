@@ -9,7 +9,7 @@ namespace Buckminster.Tests;
 [TestFixture]
 public class ModuleEventsTests
 {
-    // Test-local payloads rather than any real module's event types: the dispatcher is generic and routes by id, so these pin exactly that -- the ids are arbitrary distinct values (identity honesty is the macro's contract, not the dispatcher's).
+    // Test-local payloads with arbitrary distinct ids: the dispatcher routes by id, and id honesty is the macro's contract, not the dispatcher's.
     private struct EventTestAlpha : IEventPayload
     {
         public static ulong BuckminsterTypeId
@@ -40,7 +40,7 @@ public class ModuleEventsTests
         }
     }
 
-    // A validator that always throws: pins that the dispatcher runs BuckminsterValidate after decode and before the handler, independent of any generated type.
+    // Always throws, to check the dispatcher validates after decode and before the handler.
     private struct EventTestPoison : IEventPayload
     {
         public static ulong BuckminsterTypeId
@@ -94,7 +94,7 @@ public class ModuleEventsTests
     [Test]
     public void GeneratedValidatorRejectsUndeclaredDiscriminantsAtAnyDepth()
     {
-        // Core's permanent nested probe event carries an enum two levels down; the generated validator names the full path and the raw value.
+        // Core's nested probe event carries an enum two levels down.
         EventSourceFake source = new EventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         List<string> journal = new List<string>();
@@ -111,7 +111,7 @@ public class ModuleEventsTests
     [Test]
     public void GeneratedValidatorRejectsUndeclaredFlagBitsAtAnyDepth()
     {
-        // The same probe's flag-set field: any OR of the declared bits decodes (the empty set included), an undeclared bit is rejected naming the full path and the vocabulary.
+        // The same probe's flag-set field: any OR of the declared bits decodes, the empty set included.
         EventSourceFake source = new EventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         List<TestBits> seen = new List<TestBits>();
@@ -129,7 +129,7 @@ public class ModuleEventsTests
     [Test]
     public void ManyBufferedEventsDrainInOrderAcrossPolls()
     {
-        // More than one 1KB poll buffer's worth: the drain loop keeps polling until the source is empty, order intact.
+        // More than one 1KB poll buffer's worth, so the drain loop must keep polling.
         EventSourceFake source = new EventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         List<uint> seen = new List<uint>();
@@ -195,7 +195,7 @@ public class ModuleEventsTests
     [Test]
     public void AnOversizeSourceRecordThrowsAndTheQueueKeepsDraining()
     {
-        // The fake mirrors the real queue's report-and-drop contract, which is what keeps the drain loop's written==0-means-transient invariant true; the record behind the dropped one still arrives.
+        // The fake mirrors the real queue's report-and-drop contract, which keeps the drain loop's written==0-means-transient invariant true; the record behind the dropped one still arrives.
         EventSourceFake source = new EventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         int received = 0;
@@ -210,7 +210,7 @@ public class ModuleEventsTests
     [Test]
     public void PayloadSizeMismatchIsLoud()
     {
-        // MemoryMarshal.Read alone would silently ignore excess bytes; a size disagreement is always our own bug.
+        // MemoryMarshal.Read alone would silently ignore excess bytes.
         EventSourceFake source = new EventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         events.Register<EventTestAlpha>((in EventTestAlpha e) => { });
@@ -224,7 +224,7 @@ public class ModuleEventsTests
         ModuleEvents events = new ModuleEvents();
         Assert.That(events.Dependencies, Is.Empty);
         Assert.DoesNotThrow(events.PumpEvents);
-        // Dispatch is the envelope-level entry (the future trace-replay seam) and works without any source.
+        // Dispatch works without any source.
         int received = 0;
         events.Register<EventTestAlpha>((in EventTestAlpha e) => received += 1);
         Span<byte> payload = stackalloc byte[System.Runtime.CompilerServices.Unsafe.SizeOf<EventTestAlpha>()];
@@ -244,7 +244,7 @@ public class ModuleEventsTests
     [Test]
     public void RegistrationSurvivesTwoEngineCycles()
     {
-        // Registration happens in claimant constructors, once per instance; cycling Initialize/Shutdown with the SAME instances (a legal host composition) must not double-register or lose handlers.
+        // Cycling Initialize/Shutdown with the same instances is legal and must not double-register or lose handlers.
         EventSourceFake source = new EventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         int received = 0;

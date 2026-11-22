@@ -13,7 +13,7 @@ use buckminster_webgpu_sys::webgpu as wg;
 use crate::handle;
 use crate::render::SurfaceCtx;
 
-// The platform handles a surface is built from, as plain data. The variants mirror webgpu.h's WGPUSurfaceSource* chain structs for the platforms the engine targets; the caller (the platform host) owns mapping its windowing library's handle types onto these.
+// Mirrors webgpu.h's WGPUSurfaceSource* chain structs; the platform host maps its windowing library's handles onto these.
 pub enum SurfaceSource {
     Wayland {
         display: *mut c_void,
@@ -29,7 +29,7 @@ pub enum SurfaceSource {
     },
 }
 
-// Four states so the frame path can tell a caller bug from the normal parked states: NeverConfigured is misuse (loud every frame -- correct for a bug), ZeroSized parks silently (minimized), Failed parks at debug level (a configure whose capabilities query came back unusable already delivered its error record at the causal call -- repeating it per frame at heartbeat rate would turn a hybrid-GPU mismatch into a crash loop under a throw-on-Error strict sink; a later resize retries the configure and can self-heal).
+// NeverConfigured is misuse (loud every frame), ZeroSized parks silently (minimized), and Failed parks at debug level: its configure already logged the error, and repeating it per frame would crash-loop a throw-on-Error sink. A later resize retries the configure.
 #[derive(Clone, Copy)]
 enum SurfaceConfig {
     NeverConfigured,
@@ -45,13 +45,13 @@ enum SurfaceConfig {
 pub(crate) struct SurfaceEntry {
     surface: wg::WGPUSurface,
     config: SurfaceConfig,
-    // Pins the native window (an opaque platform object) for the surface's lifetime; held only for its Drop, hence the underscore.
+    // Pins the native window for the surface's lifetime.
     _keep_alive: Box<dyn Any + Send>,
 }
-// Raw wgpu handle; internally synchronized by the provider (same justification as RenderCore).
+// Raw wgpu handle; same justification as RenderCore.
 unsafe impl Send for SurfaceEntry {}
 
-// Teardown order is load-bearing: wgpuSurfaceRelease runs in this body, BEFORE the fields (the keep-alive among them) drop -- releasing the keep-alive first could destroy the native window under a live WGPUSurface, the exact use-after-free the keep-alive exists to prevent. Null-guarded: test dummies carry a null surface, and the release fn is not documented null-tolerant.
+// The surface must be released before the fields drop: releasing the keep-alive first could destroy the native window under a live WGPUSurface. Null-guarded for test dummies; the release fn is not documented null-tolerant.
 impl Drop for SurfaceEntry {
     fn drop(&mut self) {
         if !self.surface.is_null() {
@@ -76,7 +76,7 @@ unsafe fn configure_raw(
         height,
         viewFormatCount: 0,
         viewFormats: ptr::null(),
-        // Auto alpha and Undefined present mode: the spec-guaranteed defaults (Inherit-equivalent compositing, Fifo vsync).
+        // The spec-guaranteed defaults (Fifo vsync).
         alphaMode: wg::WGPUCompositeAlphaMode_WGPUCompositeAlphaMode_Auto,
         presentMode: wg::WGPUPresentMode_WGPUPresentMode_Undefined,
     };
@@ -104,7 +104,7 @@ impl SurfaceEntry {
             data: ptr::null(),
             length: wg::WGPU_STRLEN as usize,
         };
-        // Each arm builds the platform chain struct as a local and creates the surface while it's alive; wgpuInstanceCreateSurface copies what it needs during the call.
+        // Each chain struct is a local that lives through the create call, which copies what it needs.
         let surface = unsafe {
             match source {
                 SurfaceSource::Wayland { display, surface } => {
@@ -188,7 +188,7 @@ impl SurfaceEntry {
             self.config = SurfaceConfig::ZeroSized;
             return;
         }
-        // The surface dictates its format: capabilities.formats is preference-ordered, and forcing a format the surface doesn't list is a validation error. freeMembers takes the struct by value and must run (the capability arrays are provider allocations).
+        // capabilities.formats is preference-ordered, and a format the surface doesn't list is a validation error. freeMembers must run on every path: the arrays are provider allocations.
         let format = unsafe {
             let mut capabilities = std::mem::zeroed::<wg::WGPUSurfaceCapabilities>();
             let status = wg::wgpuSurfaceGetCapabilities(self.surface, adapter, &mut capabilities);
@@ -199,7 +199,7 @@ impl SurfaceEntry {
                     ctx.demesne.raw(),
                     capabilities.formatCount
                 );
-                // Park rather than leave NeverConfigured: this record is the loud part, and the frame path must not repeat it per frame (SurfaceConfig's comment).
+                // Not NeverConfigured: the frame path must not repeat this record per frame (see SurfaceConfig).
                 self.config = SurfaceConfig::Failed;
                 return;
             }
@@ -251,12 +251,12 @@ impl SurfaceEntry {
                         surface.raw()
                     );
                 }
-                // Zero-size (minimized) is a normal parked state; stay silent.
+                // Minimized is normal; stay silent.
                 SurfaceConfig::ZeroSized | SurfaceConfig::Configured { .. } => {}
             }
             return;
         };
-        // Acquire, with one self-heal reconfigure on Outdated. The acquired texture is ReturnedWithOwnership on EVERY status, so each exit path releases a non-null texture. A post-retry failure skips at debug level: the stored size may be stale until the resize event arrives, and frames skipping until then is the intended shape.
+        // One self-heal reconfigure on Outdated. The texture is ReturnedWithOwnership on every status, so each exit path releases it. A post-retry failure skips quietly: the stored size may be stale until the resize event arrives.
         let texture = 'acquire: {
             for attempt in 0..2 {
                 let mut surface_texture = unsafe { std::mem::zeroed::<wg::WGPUSurfaceTexture>() };
@@ -304,7 +304,7 @@ impl SurfaceEntry {
                     }
                     _ => {
                         release_texture();
-                        // Lost/Error stay loud per frame deliberately: unlike the parked config states, a persisting acquire failure is live breakage that should not fade into a single scrolled-away record.
+                        // Loud per frame: unlike the parked states, a persisting acquire failure is live breakage.
                         log::error!(
                             "render_surface_clear: surface {:#x} acquire failed with status {status}; skipping the frame",
                             surface.raw()
@@ -363,7 +363,7 @@ impl SurfaceEntry {
     fn destroy(self) {}
 }
 
-// Native-only like the rest of the crate; the ready-demesne tests need a WebGPU adapter (CI installs mesa-vulkan-drivers). Real surfaces need a live window, so coverage here is exactly the headless-reachable set: fail-soft ordering, lifecycle errors, and keep-alive accounting.
+// The ready-demesne tests need a WebGPU adapter (CI installs mesa-vulkan-drivers). Real surfaces need a live window, so this covers only the headless-reachable paths.
 #[cfg(test)]
 #[cfg(not(target_os = "emscripten"))]
 mod tests {
@@ -406,7 +406,7 @@ mod tests {
         }
     }
 
-    // The fail-soft path must not hold the keep-alive: no surface entry exists to pin the window, so the probe drops before the call returns.
+    // No entry exists to pin the window, so the probe must drop before the call returns.
     #[test]
     fn create_without_ready_device_is_null_and_drops_the_keep_alive() {
         let demesne = ok(demesne_create(), "demesne create failed");
@@ -432,7 +432,7 @@ mod tests {
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
-    // Under nested storage, a demesne whose render init never started has no child registries: methods on it are lifecycle errors, not fail-soft skips -- the null handle fed onward fails hard, per the convention.
+    // A demesne whose render init never started has no child registries, so these are caller-bug errors, per the convention.
     #[test]
     fn configure_and_clear_before_init_are_loud() {
         let demesne = ok(demesne_create(), "demesne create failed");
@@ -445,7 +445,7 @@ mod tests {
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
-    // A dummy registry entry (null WGPUSurface, unit keep-alive) makes the stale and foreign arms reachable without a live window: every one of those paths errors before touching entry.surface, and the entry Drop null-guards the surface release.
+    // A null-surface dummy entry reaches the stale and foreign arms without a live window; those paths error before touching entry.surface.
     fn insert_dummy_entry(
         demesne: Rid<core_handle::Demesne>,
         keep_alive: Box<dyn std::any::Any + Send>,
@@ -495,7 +495,7 @@ mod tests {
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
-    // Foreignness is structural under nested storage: the other demesne's registry rejects the handle by allocator id before any entry is touched.
+    // The other demesne's registry rejects the handle by allocator id before any entry is touched.
     #[test]
     fn foreign_handles_are_rejected_before_any_use() {
         let owner = ready_demesne();
@@ -516,7 +516,7 @@ mod tests {
         ok(demesne_destroy(other), "other demesne destroy failed");
     }
 
-    // On a ready demesne the same null handle is a lifecycle bug: the fail-soft cascade's canonical value fed onward fails hard, per the convention.
+    // A null handle fed onward is a caller bug even on a ready demesne, per the convention.
     #[test]
     fn null_handles_on_a_ready_demesne_are_loud() {
         let demesne = ready_demesne();
@@ -532,7 +532,7 @@ mod tests {
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
-    // A surface left alive at demesne destroy is released by teardown (the entry -- keep-alive included -- drops with the nested registry); the allocator leak report this provokes on stderr is the intended diagnostic for the lazy path.
+    // The allocator leak report this provokes on stderr is expected.
     #[test]
     fn demesne_teardown_drops_a_live_surface_entry_and_its_keep_alive() {
         let demesne = ready_demesne();

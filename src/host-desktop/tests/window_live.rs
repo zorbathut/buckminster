@@ -36,7 +36,7 @@ fn create_pump_destroy_round_trip() {
             )
         };
         assert_eq!(poll, 0);
-        // Walk the record stream: type_id u64 + size u32 header, then the payload, whose first field is the window rid for every windowing/key event today.
+        // Header is type_id u64 + size u32; every windowing/key payload starts with the window rid.
         let mut cursor = 0;
         while cursor < written as usize {
             let size =
@@ -77,9 +77,9 @@ fn create_pump_destroy_round_trip() {
     );
 
     assert_eq!(buckminster::platform::buckminster_window_destroy(window), 0);
-    // Destroy again: stale handle must fail loudly, never alias.
+    // A stale handle must fail, never alias.
     assert_ne!(buckminster::platform::buckminster_window_destroy(window), 0);
 
-    // The compositor may or may not have delivered events in the window's brief life (Wayland often waits for a present); report rather than assert.
+    // Wayland often delivers nothing before a present, so report rather than assert.
     println!("window_live: saw events during the probe: {seen_any}");
 }

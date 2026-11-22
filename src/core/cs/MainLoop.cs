@@ -3,10 +3,10 @@ using System.Diagnostics;
 
 namespace Buckminster;
 
-// The core-provided frame composition: hosts have no interface -- each host drives Iterate() at whatever cadence its platform gives it (an owned loop on desktop, rAF on web, a display-link callback on mobile), and PACING LIVES HERE, not in hosts. Iterate turns real elapsed time into 0..N fixed-step ticks plus one render; the primitives (Engine.PumpEvents/Tick/Render) stay public as the granular seam for tests and the future replay harness. Heartbeat pacing (sleeping between iterates) remains the host's: this class converts elapsed to steps, it does not block.
+// Core-provided frame composition: each host calls Iterate() at its platform's cadence (owned loop, rAF, display link), and pacing lives here, not in hosts. Iterate turns elapsed time into 0..N fixed-step ticks plus one render; the Engine primitives stay public for tests and the future replay harness. It never blocks: sleeping between iterates is the host's job.
 public static class MainLoop
 {
-    // The fixed sim step Iterate feeds to Engine.Tick. Reset to the default by Engine.Initialize (it is cycle state like everything else); a host wanting a different step sets it after Initialize, before the first Iterate. Guarded because a nonpositive step would silently corrupt the accumulator math into zero-ticks-forever.
+    // Reset by Engine.Initialize, so a host wanting a different step sets it after Initialize, before the first Iterate. Guarded because a nonpositive step would silently mean zero ticks forever.
     public static double FixedStep
     {
         get
@@ -27,14 +27,14 @@ public static class MainLoop
 
     private const double FixedStepDefault = 1.0 / 60.0;
 
-    // The spiral-of-death clamp: one iterate runs at most this many fixed steps, and the un-run excess is dropped -- a stall converts into slowed sim time, never an unbounded catch-up burst.
+    // Spiral-of-death clamp: the excess beyond this many steps is dropped, so a stall becomes slowed sim time rather than an unbounded catch-up burst.
     internal const int MaxStepsPerIterate = 8;
 
     private static readonly Stopwatch clock = new Stopwatch();
     private static double lastIterateSeconds;
     private static double accumulator;
 
-    // The host's heartbeat: reads the monotonic clock and runs one frame. Wall-clock-free callers (tests) use IterateWithElapsed.
+    // Reads the monotonic clock and runs one frame.
     public static void Iterate()
     {
         if (!clock.IsRunning)
@@ -47,7 +47,7 @@ public static class MainLoop
         IterateCore(elapsed);
     }
 
-    // The deterministic core, exposed for tests (InternalsVisibleTo): identical to Iterate minus the clock read.
+    // Iterate minus the clock read.
     internal static void IterateWithElapsed(double elapsedSeconds)
     {
         IterateCore(elapsedSeconds);
@@ -59,17 +59,17 @@ public static class MainLoop
         Engine.PumpEvents();
         if (!Engine.IsReady)
         {
-            // Still initializing (async-shaped init: pump until Ready): nothing to pace, nothing to render.
+            // Still initializing: nothing to pace or render.
             return;
         }
         if (!wasReady)
         {
-            // The Ready latch: sim tick 0 is pinned to Ready (PLAN.md determinism), so elapsed init time must never convert into a tick burst -- the accumulator starts HERE. Deliberately no Render either: this iterate is lifecycle bookkeeping, and the first real frame (ticked, then rendered) is one heartbeat away.
+            // Tick 0 is pinned to Ready (PLAN.md determinism), so init time must never become a tick burst: the accumulator starts here. No Render either; the first real frame is one heartbeat away.
             accumulator = 0.0;
             return;
         }
         accumulator += elapsed;
-        // Clamp BEFORE dividing: it bounds the ratio to MaxStepsPerIterate, so the int cast can never overflow no matter how absurd the elapsed value was.
+        // Clamp before dividing, so the int cast can never overflow however absurd the elapsed value.
         int steps;
         if (accumulator >= FixedStep * MaxStepsPerIterate)
         {
@@ -86,7 +86,7 @@ public static class MainLoop
         {
             if (Engine.ExitQueued)
             {
-                // A queued exit ends the burst mid-iterate: the host's loop condition is about to see the flag, and ticking past the exit point would (among other things) make the exact-tick-count smoke sentinel timing-dependent.
+                // The host's loop condition is about to see the flag; ticking past the exit point would make the final tick count timing-dependent.
                 break;
             }
             Engine.Tick(FixedStep);

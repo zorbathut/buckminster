@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <!-- Commonly-used managed code that isn't strictly part of the minimum core. May reference Core but never does its own FFI; anything above core may reference it, modules and usergames included. -->
+    <!-- Commonly-used managed code outside the minimum core. May reference Core but does no FFI of its own; anything above core may reference it, modules and usergames included. -->
 
 </Project>

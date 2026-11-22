@@ -11,7 +11,7 @@ enum Disposition {
     Skip { reason: &'static str },
 }
 
-// One entry per workspace member, validated against src/Cargo.toml below: a new crate must take a stance here before the dump runs again -- never a silent omission. (Mirrors ffigen's _CRATES discipline.)
+// One entry per workspace member, validated against src/Cargo.toml, so a new crate can't be silently omitted (like ffigen's _CRATES).
 const CRATES: &[(&str, Disposition)] = &[
     (
         "api-dump",
@@ -78,7 +78,7 @@ const CRATES: &[(&str, Disposition)] = &[
 #[derive(serde::Serialize)]
 struct Dump {
     crates: Vec<extract::DumpedCrate>,
-    // What was deliberately excluded rides along in the artifact, so a reader of the dump never has to wonder whether an absence is a decision or a bug.
+    // Recorded so a reader can tell a deliberate absence from a bug.
     skipped: Vec<SkippedCrate>,
 }
 
@@ -129,7 +129,6 @@ fn crate_dependencies(src_dir: &Path, member: &str) -> Result<BTreeSet<String>, 
 }
 
 fn run(output_path: &str) -> Result<(), String> {
-    // The workspace src/ dir, located from this crate's own manifest dir so the tool works regardless of invocation cwd.
     let src_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the api-dump crate always lives one level under the workspace root")
@@ -151,7 +150,7 @@ fn run(output_path: &str) -> Result<(), String> {
     for (member, disposition) in CRATES {
         match disposition {
             Disposition::Dump { package } => {
-                // Crate root by repo convention (src/<module>/rust/lib.rs) -- deliberately not read from [lib] name, which can differ from the package name (host-desktop's lib is "buckminster").
+                // Crate root by repo convention, not from [lib], whose name can differ from the package (host-desktop's lib is "buckminster").
                 let root = src_dir.join(member).join("rust").join("lib.rs");
                 let dependencies = crate_dependencies(&src_dir, member)?;
                 crates.push(extract::extract_crate(
@@ -220,7 +219,7 @@ mod tests {
             rid.items.iter().any(|item| item.contains("pub const NULL")),
             "the associated const Rid::NULL must survive impl pruning"
         );
-        // EngineConfig is `pub` inside the private globals module: reachability must exclude the declaration (its API is the generated C# mirror; doc prose may still mention the name).
+        // EngineConfig is `pub` inside the private globals module, so reachability must exclude it; doc prose may still mention the name.
         assert!(
             !format!("{core:?}").contains("struct EngineConfig"),
             "EngineConfig leaked out of the private globals module"

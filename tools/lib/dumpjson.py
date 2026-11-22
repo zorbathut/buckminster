@@ -1,4 +1,4 @@
-"""Strict walkers for the generators' JSON dump artifacts, shared by ffigen and apigen: every accessor validates shape and raises a loud SchemaError with a `where` breadcrumb, so schema drift between a dump producer and its consumer never parses into garbage."""
+"""Strict walkers for the generators' JSON dumps: every accessor validates shape and raises SchemaError with a `where` breadcrumb, so producer/consumer schema drift never parses into garbage."""
 
 
 class SchemaError(Exception):

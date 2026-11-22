@@ -23,7 +23,7 @@ fn main() {
     };
 
     let lib_dir = artifact_dir.join("lib");
-    // On MSVC the archive dir holds both wgpu_native.lib (the unusable static) and wgpu_native.dll.lib (the import library); naming the lib "wgpu_native.dll" below is what makes the linker resolve the latter.
+    // On MSVC the dir holds both wgpu_native.lib (the unusable static) and wgpu_native.dll.lib (the import library); naming the lib "wgpu_native.dll" below selects the latter.
     let lib_file = match target_os.as_str() {
         "windows" => "wgpu_native.dll.lib",
         "macos" => "libwgpu_native.dylib",
@@ -38,20 +38,20 @@ fn main() {
     }
 
     println!("cargo:rustc-link-search=native={}", lib_dir.display());
-    // Published through the links key as DEP_WGPU_NATIVE_LIBDIR: dependents' build scripts (rll, host-desktop, ffi-dump) read it for their own rpaths instead of re-deriving the cache path. Direct dependents only -- cargo does not propagate DEP_ metadata transitively, which is why those crates each list webgpu-sys as a direct dependency.
+    // Read as DEP_WGPU_NATIVE_LIBDIR by dependents' build scripts (rll, host-desktop, ffi-dump) for their rpaths. Cargo doesn't propagate DEP_ metadata transitively, so each lists webgpu-sys directly.
     println!("cargo:libdir={}", lib_dir.display());
     if target_os == "windows" {
         println!("cargo:rustc-link-lib=dylib=wgpu_native.dll");
-        // No rpath equivalent on windows: binaries that load the dll need its dir on PATH (the tool's test commands arrange this) or the dll beside them (the staging copy below).
+        // No rpath on windows: loaders need the dll dir on PATH (the tool's test commands arrange this) or the dll beside them (the staging copy below).
     } else {
         println!("cargo:rustc-link-lib=dylib=wgpu_native");
-        // The rpath makes this crate's own test binaries runnable under bare cargo. rustc-link-arg from a build script applies only to this package's linkable targets, so this dev-machine path cannot leak into a consumer's shipped artifacts -- those must ship the library next to themselves ($ORIGIN) instead.
+        // For this crate's test binaries under bare cargo. Build-script link args apply only to this package's targets, so the dev-machine path can't leak into a consumer's shipped artifacts.
         println!("cargo:rustc-link-arg=-Wl,-rpath,{}", lib_dir.display());
     }
     stage_shared_library(&lib_dir, &target_os);
 }
 
-// Copies the shared library into the profile dir (target/debug or target/release), giving bare cargo runs, `dotnet build`'s csproj copy, and the shipped-artifact story one stable location. OUT_DIR has no first-class profile-dir accessor; the three-level walk-up (target/<profile>/build/<crate>-<hash>/out) is the de-facto-stable workaround, documented here as the assumption it is.
+// Copies the shared library into the profile dir, one stable location for bare cargo runs, the csproj copy, and shipping. Cargo has no profile-dir accessor; the three-level walk-up from OUT_DIR (target/<profile>/build/<crate>-<hash>/out) is a de-facto-stable assumption.
 fn stage_shared_library(lib_dir: &Path, target_os: &str) {
     let file = match target_os {
         "windows" => "wgpu_native.dll",
@@ -70,7 +70,7 @@ fn stage_shared_library(lib_dir: &Path, target_os: &str) {
     let dest = profile_dir.join(file);
     let source_bytes = std::fs::read(&source)
         .unwrap_or_else(|error| panic!("cannot read {}: {error}", source.display()));
-    // Compare-before-write: a no-op rerun must not rewrite a library some running process still has loaded (a sharing violation on windows), nor churn downstream copy timestamps.
+    // A no-op rerun must not rewrite a library a running process has loaded (a sharing violation on windows), nor churn downstream timestamps.
     if let Ok(dest_bytes) = std::fs::read(&dest)
         && dest_bytes == source_bytes
     {
@@ -80,9 +80,9 @@ fn stage_shared_library(lib_dir: &Path, target_os: &str) {
         .unwrap_or_else(|error| panic!("cannot stage {}: {error}", dest.display()));
 }
 
-// cfg!(target_os) in a build script reflects the machine the build runs on, which is exactly right for locating its cache.
+// cfg!(target_os) in a build script reflects the build machine, which is right for locating its cache.
 fn default_cache_dir(tag: &str) -> PathBuf {
-    // Counterpart: tools/lib/toolchains.py::_cache_root computes this same path in Python -- the duplication is what keeps bare cargo/rust-analyzer working after any one tool run, and the two must not drift.
+    // Counterpart: tools/lib/toolchains.py::_cache_root computes the same path, so bare cargo works after any one tool run. The two must not drift.
     let root = if cfg!(target_os = "windows") {
         env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)

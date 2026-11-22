@@ -4,14 +4,14 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The demesne lifecycle: the raw FFI registry contracts -- create/destroy, handle staleness, per-instance poison-on-panic -- plus the near-empty C# Demesne class and its deliberately-dormant Current. The demesne is render residency; it grows real content with the render layer, and these tests are the registry armor waiting for it.
+// The demesne registry over raw FFI (create/destroy, handle staleness, per-instance poison-on-panic), plus the C# Demesne class and its dormant Current.
 [TestFixture]
 public class DemesneLifecycleTests
 {
     [TearDown]
     public void TearDown()
     {
-        // One leaked test-set value would poison later assertions on the shared NUnit thread.
+        // A leaked value would poison later assertions on the shared NUnit thread.
         Demesne.Current = null;
     }
 
@@ -24,7 +24,7 @@ public class DemesneLifecycleTests
         Assert.That(NativeMethods.buckminster_demesne_destroy(demesne), Is.EqualTo(FfiCode.Ok));
     }
 
-    // The raw NativeMethods layer traffics in ulong, the idiomatic Native layer in RidDemesne. Pin that they are the same handle by crossing between them in both directions: a typed handle destroyed through the raw layer, and a raw handle destroyed through the typed one.
+    // The raw layer uses ulong and the Native layer RidDemesne; crossing in both directions pins that they are the same handle.
     [Test]
     public void TypedAndRawLayersAgreeOnTheHandle()
     {
@@ -59,7 +59,7 @@ public class DemesneLifecycleTests
         NativeMethods.buckminster_demesne_create(out ulong first);
         NativeMethods.buckminster_demesne_destroy(first);
         NativeMethods.buckminster_demesne_create(out ulong second);
-        // The slot got reused (LIFO free list) but the generation moved on -- the old handle must not alias the new demesne (a live second would return Panic from the probe, never InvalidArgument).
+        // The slot was reused but the generation moved on, so the old handle must not alias the new demesne (a live one would return Panic, not InvalidArgument).
         Assert.That(NativeMethods.buckminster_demesne_test_panic(first), Is.EqualTo(FfiCode.InvalidArgument));
         Assert.That(NativeMethods.buckminster_demesne_test_panic(second), Is.EqualTo(FfiCode.Panic));
         NativeMethods.buckminster_demesne_destroy(second);
@@ -70,7 +70,7 @@ public class DemesneLifecycleTests
     {
         NativeMethods.buckminster_demesne_create(out ulong demesne);
         Assert.That(NativeMethods.buckminster_demesne_test_panic(demesne), Is.EqualTo(FfiCode.Panic));
-        // The demesne-scoped inner catch is a different path from guard's outer one -- pin that the original panic text survives it.
+        // The demesne-scoped catch differs from guard's outer one; the panic text must survive it.
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("deliberate panic"));
         Assert.That(NativeMethods.buckminster_demesne_test_panic(demesne), Is.EqualTo(FfiCode.Poisoned));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("poisoned"));
@@ -83,7 +83,7 @@ public class DemesneLifecycleTests
         NativeMethods.buckminster_demesne_create(out ulong poisonedDemesne);
         NativeMethods.buckminster_demesne_create(out ulong healthyDemesne);
         NativeMethods.buckminster_demesne_test_panic(poisonedDemesne);
-        // The sibling demesne and fresh creation must be untouched -- the panic poisons one demesne, not the registry.
+        // The panic poisons one demesne, not the registry.
         Assert.That(NativeMethods.buckminster_demesne_test_panic(healthyDemesne), Is.EqualTo(FfiCode.Panic));
         Assert.That(NativeMethods.buckminster_demesne_create(out ulong thirdDemesne), Is.EqualTo(FfiCode.Ok));
         Assert.That(NativeMethods.buckminster_demesne_destroy(poisonedDemesne), Is.EqualTo(FfiCode.Ok));
@@ -94,7 +94,7 @@ public class DemesneLifecycleTests
     [Test]
     public void DemesneClassDisposesIdempotentlyAndCurrentIsSettable()
     {
-        // The C# face: create-through-ctor, idempotent Dispose, and the dormant thread-local Current slot (nothing engine-side reads it yet; this pins the pattern).
+        // Create through the ctor, idempotent Dispose, and the dormant thread-local Current.
         Demesne demesne = new Demesne();
         Assert.That(Demesne.Current, Is.Null);
         Demesne.Current = demesne;

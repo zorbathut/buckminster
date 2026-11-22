@@ -24,7 +24,7 @@ pub struct EngineConfig {
 struct Globals {
     initialized: bool,
     tick_count: u64,
-    // Set when a panic was caught inside the globals scope: the state is suspect, so every subsequent globals op returns Poisoned -- except shutdown (teardown must keep working) and init (re-initializing IS the recovery path; C#'s wedge-then-Shutdown-then-Initialize flow lands here).
+    // Set by a caught panic: every later globals op returns Poisoned, except shutdown (teardown must keep working) and init (the recovery path).
     poisoned: bool,
 }
 
@@ -34,7 +34,7 @@ static GLOBALS: Mutex<Globals> = Mutex::new(Globals {
     poisoned: false,
 });
 
-// Every globals-scoped export goes through here; same panic-containment discipline as demesne.rs's with_demesne: the catch_unwind runs INSIDE the lock scope so a panic can never poison the std mutex. Unlike with_demesne's two-phase locking, this ONE global lock is held across the whole body, so the strict form of the rule applies here: the body must not invoke callbacks into C# and must not re-enter ANY buckminster_* export while the lock is held.
+// As with demesne.rs's with_demesne, catch_unwind runs inside the lock scope so a panic can never poison the std mutex. Unlike with_demesne, the one global lock is held across the whole body, so the body must not call into C# or re-enter any buckminster_* export.
 fn with_globals<R>(body: impl FnOnce(&mut Globals) -> Result<R, FfiError>) -> Result<R, FfiError> {
     let mut globals = GLOBALS
         .lock()
@@ -63,7 +63,7 @@ fn with_globals<R>(body: impl FnOnce(&mut Globals) -> Result<R, FfiError>) -> Re
 /// Initializes the engine globals for one cycle: configures the log pipeline (last-wins) and resets the tick count and poison. A re-init without shutdown is simply a reset; the C# facade guards against it.
 #[buckminster_export]
 fn globals_init(config: &EngineConfig) -> Result<(), FfiError> {
-    // Config validation (including the capacity >= 1 rule) lives in logging::configure, the module that owns the constraint.
+    // Validation lives in logging::configure, which owns the constraints.
     crate::logging::configure(
         config.log_level_max,
         config.log_stderr_level_max,
@@ -78,7 +78,7 @@ fn globals_init(config: &EngineConfig) -> Result<(), FfiError> {
         tick_count: 0,
         poisoned: false,
     };
-    // The log-record tick mirror resets with the counter, inside the same lock scope, so the two cannot diverge across cycles.
+    // Same lock scope as the counter reset, so the two cannot diverge across cycles.
     crate::logging::store_tick(0);
     Ok(())
 }
@@ -96,7 +96,7 @@ fn globals_shutdown() {
 #[buckminster_export(ret_names(tick_count))]
 fn globals_tick(dt: f64) -> Result<u64, FfiError> {
     with_globals(|globals| {
-        // dt is unused until a subsystem consumes it; the signature is the tick-as-callee contract from PLAN.md.
+        // Unused until a subsystem consumes it; the signature is PLAN.md's tick-as-callee contract.
         let _ = dt;
         globals.tick_count += 1;
         crate::logging::store_tick(globals.tick_count);

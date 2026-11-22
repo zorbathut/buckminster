@@ -33,7 +33,7 @@ public readonly struct LogRecord
     {
         if (File.Length == 0)
         {
-            // Category stays even when the site is unknown -- the records with no file (like the engine's own drop report) are the ones whose provenance most needs stating.
+            // Category stays: records with no file (like the engine's drop report) are the ones whose provenance most needs stating.
             return $"[{Level}] {Category} {Message}";
         }
         return $"[{Level}] {Category} {File}:{Line} {Message}";

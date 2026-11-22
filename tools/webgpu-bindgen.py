@@ -1,4 +1,4 @@
-"""`./tool.bat webgpu-bindgen` -- force-regenerate the committed webgpu-sys bindings from the vendored headers. The maintainer path for header/pin bumps; normal builds regenerate automatically only when the staleness stamp trips (tools/lib/webgpubindings.py has the policy)."""
+"""`./tool.bat webgpu-bindgen` -- force-regenerate the committed webgpu-sys bindings from the vendored headers, for header/pin bumps. Normal builds regenerate only when the staleness stamp trips (policy in tools/lib/webgpubindings.py)."""
 
 import sys
 

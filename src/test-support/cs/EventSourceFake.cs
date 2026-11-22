@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace Buckminster.Tests;
 
-// A scripted IPlatformEventSource: buffers whole event-wire records and drains them with the same whole-records-only framing the Rust queue implements, and doubles as a boot-listable IModule the way a real platform module is (ModuleEvents declares a by-type dependency on its source). Push takes the type id explicitly rather than constraining on core's internal IEventPayload -- a public member cannot name an internal interface in its constraints; call sites pass the generated BuckminsterTypeId constant.
+// A scripted IPlatformEventSource that drains whole records only, like the Rust queue; boot-listable because ModuleEvents depends on its source by type. Push takes the type id explicitly because a public member cannot name core's internal IEventPayload in a constraint; pass the generated BuckminsterTypeId.
 public sealed class EventSourceFake : IModule, IPlatformEventSource
 {
     private readonly List<byte[]> records = new List<byte[]>();
@@ -59,7 +59,7 @@ public sealed class EventSourceFake : IModule, IPlatformEventSource
 
     (uint Written, uint Remaining) IPlatformEventSource.Poll(Span<byte> buffer)
     {
-        // Both halves of the real queue's contract: whole records only, and an oversize head record is reported loudly AND dropped -- returning (0, N) forever would wedge the caller's drain loop, turning a bad test into a hung suite instead of a failed one.
+        // The real queue's contract: whole records only, and an oversize head record is reported and dropped; returning (0, N) forever would hang the drain loop instead of failing the test.
         if (records.Count > 0 && records[0].Length > buffer.Length && buffer.Length > 0)
         {
             int length = records[0].Length;

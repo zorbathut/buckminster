@@ -5,7 +5,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The demo usergame end-to-end, in-process: the same boot-list/MainLoop cycle the desktop host runs (driven through the deterministic IterateWithElapsed instead of the wall clock), so the wasm cells get demo AND pacing coverage the native-only smoke row can't give them.
+// The demo usergame end to end, in-process, through the deterministic IterateWithElapsed instead of the wall clock, so the wasm cells get demo and pacing coverage the native-only smoke row can't give them.
 [TestFixture]
 public class UsergameDemoTests
 {
@@ -13,7 +13,7 @@ public class UsergameDemoTests
     public void DemoRunsToExactlyOneHundredTicks()
     {
         using EngineScope scope = new EngineScope(modules: UsergameDemo.Modules());
-        // One fixed step of elapsed per iterate: the first latches Ready (no ticks), each later one runs exactly one. Runaway bound well above 100 so "never exited" reads as its own failure, not an off-by-one.
+        // One fixed step per iterate: the first latches Ready (no ticks), each later one runs exactly one. The runaway bound sits well above 100 so "never exited" reads as its own failure, not an off-by-one.
         int iterates = 0;
         while (!Engine.ExitQueued && iterates < 1000)
         {
@@ -24,7 +24,7 @@ public class UsergameDemoTests
         Assert.That(Engine.TickCount, Is.EqualTo(100));
     }
 
-    // The windowed composition with the host's half faked: the shared harness stands in for the platform, and events reach the demo the way live ones do.
+    // The host's half faked by the shared harness; events reach the demo the way live ones do.
     private static (WindowingHarness Harness, ModuleDemoWindowed Demo, IModule[] Modules) WindowedComposition()
     {
         WindowingHarness harness = new WindowingHarness();

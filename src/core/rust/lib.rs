@@ -1,6 +1,6 @@
 //! buckminster-core: kernel primitives under a flat C FFI.
 
-// The buckminster_* macros emit paths rooted at ::buckminster_core::ffi so the same expansion works from any exporting crate; this alias makes those paths resolve inside this crate too.
+// The macros emit ::buckminster_core::ffi paths so they work from any crate; this alias makes them resolve here too.
 extern crate self as buckminster_core;
 
 pub mod demesne;
@@ -17,7 +17,7 @@ use ffi::{
 };
 use globals::EngineConfig;
 
-// Export conventions (see ARCHITECTURE.md, FFI section): fallible exports return an i32 FfiCode and write results through out-params; out-params are non-null by caller contract. #[buckminster_export] mechanizes all of this; buckminster_last_error_message (ffi.rs) is the one deliberate hand-written exception.
+// Export conventions (ARCHITECTURE.md, FFI section): fallible exports return an i32 FfiCode and write results through out-params (non-null by caller contract). #[buckminster_export] mechanizes this; buckminster_last_error_message (ffi.rs) is the one hand-written exception.
 
 /// Adds two i32s, erroring on overflow; the permanent demonstrator of the fallible-export path.
 #[buckminster_export(ret_names(sum))]

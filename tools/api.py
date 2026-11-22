@@ -1,4 +1,4 @@
-"""`./tool.bat api` -- regenerate the committed public-API dump under docs/api (both language halves, one markdown file per module); `--check` verifies it is current without writing, which is the CI staleness gate."""
+"""`./tool.bat api` -- regenerate the public-API dump under docs/api, one markdown file per module; `--check` is the CI staleness gate."""
 
 import os
 import sys
@@ -19,9 +19,9 @@ def run(args: list[str]) -> None:
     env = dict(os.environ)
     env["BUCKMINSTER_CARGO"] = tc.cargo
     env["BUCKMINSTER_DOTNET"] = tc.dotnet
-    # The dumped C# assemblies need the native library and the Generated/ bindings to compile, so build those first. A cold run can auto-heal stale webgpu bindings through build-rust's dependency -- the same behavior ./tool.bat test has, and no gate-integrity hazard: CI's check step hard-errors on that staleness before this ever runs.
+    # The dumped C# assemblies need the native library and Generated/ bindings. A cold run can auto-heal stale webgpu bindings, which is no gate hazard: CI's check step hard-errors on that staleness first.
     util.run(["scons", "build-rust", "build-codegen"], cwd=root, env=env)
-    # Absolute artifact paths: the cargo run has cwd=src (toolchain discovery) and the dotnet run has cwd=root (global.json convention), so a relative path would land in different places.
+    # Absolute because the cargo run has cwd=src and the dotnet run has cwd=root.
     rust_json = os.path.join(src, "target", "api-rust.json")
     cs_json = os.path.join(src, "target", "api-cs.json")
     util.run([tc.cargo, "run", "-p", "buckminster-api-dump", "--", rust_json], cwd=src)

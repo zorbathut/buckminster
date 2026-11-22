@@ -5,25 +5,25 @@ using Buckminster.Windowing.Ffi;
 
 namespace Buckminster;
 
-// The window abstraction module (PLAN.md layering: a module that RELIES ON platform-specific modules). With a platform wired, windows are native-backed and this module registers for the window-addressed event families on ModuleEvents -- window-addressed families route through windowing because target/focus resolution is windowing's job, so future per-window families (pointer, text) register here too, while windowless families (gamepad) register from their own modules. Without a platform, windows are virtual: they can be created, titled, and destroyed, and their events never fire -- headless composition for free; a test that wants events wires a fake platform. Multiple windows are supported structurally; nothing defaults to creating one.
+// The window abstraction module (PLAN.md layering: a module that relies on platform-specific modules). With a platform wired, windows are native-backed and this module registers for the window-addressed event families, because target/focus resolution is windowing's job; future per-window families (pointer, text) register here too, windowless ones (gamepad) in their own modules. Without a platform, windows are virtual: they can be created, titled and destroyed, but their events never fire. Multiple windows are supported; none is created by default.
 public sealed class ModuleWindow : IModule
 {
     private readonly IPlatformWindowing? platform;
     private readonly List<Window> windows = new List<Window>();
-    // The write side of every native-backed window, by the handle wire records address it with. This module is the only holder.
+    // The write side of every native-backed window, keyed by the handle wire records use. This module is the only holder.
     private readonly Dictionary<ulong, IWindowController> byNativeRid = new Dictionary<ulong, IWindowController>();
     private uint nextWindowId = 1;
 
-    // Two constructors rather than one defaulted parameter because the seam types are internal: the public surface (games and tests build virtual-window compositions) must not name them, while hosts -- IVT'd by this assembly -- wire their platform module through the internal one.
+    // Two constructors, not a defaulted parameter, because the seam types are internal: the public (virtual-window) surface must not name them, while IVT'd hosts wire their platform through the internal one.
     public ModuleWindow()
     {
     }
 
-    // Known edge, documented rather than machined away: the dependencies below are validated by TYPE, so a platform instance that was never listed in the boot list would pass validation while wired here -- forgetting to list it fails loudly via the missing-dependency error, the wrong-instance case waits for a registry lookup API.
+    // Known edge: dependencies are validated by type, so a wired platform instance that isn't the one in the boot list passes validation (an unlisted type still fails loudly). The wrong-instance case waits for a registry lookup API.
     internal ModuleWindow(ModuleEvents events, IPlatformWindowing platform)
     {
         this.platform = platform;
-        // Registered in the constructor, once per instance, so Initialize/Shutdown cycling never double-registers.
+        // In the constructor, once per instance, so Initialize/Shutdown cycling never double-registers.
         events.Register<EventWindowResized>(OnResized);
         events.Register<EventWindowCloseRequested>(OnCloseRequested);
         events.Register<EventWindowFocusChanged>(OnFocusChanged);
@@ -41,7 +41,7 @@ public sealed class ModuleWindow : IModule
 
     public void Shutdown()
     {
-        // Destroy whatever is still live: an exit queued by anything other than a cooperative close would otherwise leak native windows until process exit. Destroy is idempotent and removes from the list, hence the copy.
+        // An exit without a cooperative close would otherwise leak native windows until process exit. Destroy removes from the list, hence the copy.
         foreach (Window window in windows.ToArray())
         {
             window.Destroy();
@@ -66,7 +66,7 @@ public sealed class ModuleWindow : IModule
         Window window = Window.Create(this, nextWindowId, nativeRid, title, width, height, out IWindowController controller);
         nextWindowId += 1;
         windows.Add(window);
-        // A virtual window keeps no controller: wire records address windows by native handle (a platform never hands out zero), so nothing could ever deliver to it.
+        // A virtual window keeps no controller: wire records address windows by native handle, and a platform never hands out zero.
         if (nativeRid != 0)
         {
             byNativeRid.Add(nativeRid, controller);
@@ -82,7 +82,7 @@ public sealed class ModuleWindow : IModule
         }
     }
 
-    // The two halves of a window's teardown, split around its Destroyed event: tracking goes first so the dying window is unaddressable while handlers run, the native window goes last so attachment owners release what they hung on it first.
+    // The two halves of teardown, around the Destroyed event: untrack first so the dying window is unaddressable while handlers run, destroy the native window last so attachment owners release first.
     internal void OnWindowUntracked(Window window)
     {
         windows.Remove(window);
@@ -132,7 +132,7 @@ public sealed class ModuleWindow : IModule
         }
     }
 
-    // The one place an event for a dead window is dropped: Destroy untracks the window as it latches, before any handler runs, so a record still queued for it misses here and never reaches a controller.
+    // The one place an event for a dead window is dropped: Destroy untracks the window before any handler runs, so a still-queued record misses here.
     private bool Resolve(ulong nativeRid, out IWindowController controller)
     {
         if (byNativeRid.TryGetValue(nativeRid, out IWindowController? found))
@@ -140,7 +140,7 @@ public sealed class ModuleWindow : IModule
             controller = found;
             return true;
         }
-        // Queued native events can outlive an explicit destroy by a pump; written-down drop, never silent.
+        // Queued native events can outlive a destroy by a pump; logged, never silent.
         Log.Debug($"platform event for unknown native window {nativeRid:x} dropped (destroyed last frame?)");
         controller = null!;
         return false;

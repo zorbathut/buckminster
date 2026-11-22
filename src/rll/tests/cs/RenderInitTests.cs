@@ -4,7 +4,7 @@ using RllNative = Buckminster.Rll.Ffi.Native;
 
 namespace Buckminster.Tests;
 
-// The RLL's async init shape through the generated C# bindings: Create kicks off the requests, pumping advances them, readiness is per-demesne polled state. This is the raw layer under the public RenderContext (RenderContextTests covers that face); the Demesne.Handle accessor is the IVT-scoped bridge.
+// The raw layer under RenderContext, through the generated bindings; Demesne.Handle is the IVT-scoped bridge.
 [TestFixture]
 public class RenderInitTests
 {
@@ -31,7 +31,7 @@ public class RenderInitTests
     public void PumpWithoutInitReportsFailedNotException()
     {
         using Demesne demesne = new Demesne();
-        // The fail-soft convention's C#-visible face: misuse is a log record plus queryable state, never an exception from the generated layer.
+        // Misuse is a log record plus queryable state, never an exception.
         (bool ready, bool failed) = RllNative.RenderPump(demesne.Handle);
         Assert.That(ready, Is.False);
         Assert.That(failed, Is.True);

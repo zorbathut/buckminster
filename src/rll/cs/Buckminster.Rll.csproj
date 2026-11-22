@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
-        <!-- Tests reach the internal Native.*/handles; the desktop host reaches the internal RidSurface its generated surface-create wrapper names, plus the RenderSurface internal constructor (surface creation is the per-host seam). -->
+        <!-- Tests reach the internals; the desktop host needs the internal RidSurface its generated surface-create wrapper names, and the internal RenderSurface constructor (surface creation is the per-host seam). -->
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
         <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />

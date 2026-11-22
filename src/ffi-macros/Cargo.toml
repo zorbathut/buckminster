@@ -15,5 +15,5 @@ quote = "1"
 syn = { version = "2", features = ["full"] }
 
 [dev-dependencies]
-# Compile-fail tests: "anything outside the vocabulary is a loud compile error" is a stated contract, so the rejection paths are pinned with stderr snapshots (stable under the exact-pinned toolchain).
+# Compile-fail tests pin the rejection paths with stderr snapshots (stable under the exact-pinned toolchain).
 trybuild = "1"

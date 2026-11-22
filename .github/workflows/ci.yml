@@ -1,9 +1,9 @@
 # CI: the full test matrix on Linux, plus the Windows build check.
 #
 # Discipline notes:
-# - Do NOT add raw cargo steps here: rustup resolves rust-toolchain.toml from the invocation cwd, and a root-cwd cargo call silently uses the runner's default toolchain instead of the pin. All cargo invocations belong inside the tools (they run with cwd=src/).
-# - global.json (rollForward latestPatch) pins the SDK to the verified 10.0.1xx band; the runner image preinstalls a 10.0.1xx SDK, and the workload's emscripten pack must match the pin in docs/wasm-toolchain.md's matched set.
-# - The workload install is a known .NET 10 footgun class (workload-set manifest skew, dotnet/sdk#52090; `dotnet workload restore` is the occasional nudge). Fallback if the sudo route proves flaky: drop the system SDK from PATH and let the tool bootstrap provision a user-local ~/.dotnet, where ensure_dotnet_wasm auto-installs the workload without sudo.
+# - Do NOT add raw cargo steps here: rustup resolves rust-toolchain.toml from the invocation cwd, so a root-cwd cargo call silently ignores the pin. Cargo runs only inside the tools (cwd=src/).
+# - global.json pins the SDK to the verified 10.0.1xx band, which the runner image preinstalls; the workload's emscripten pack must match docs/wasm-toolchain.md's matched set.
+# - The workload install is a known .NET 10 footgun (manifest skew, dotnet/sdk#52090); `dotnet workload restore` is the occasional nudge. If sudo proves flaky: drop the system SDK from PATH so the bootstrap provisions a user-local ~/.dotnet, where the workload installs without sudo.
 name: ci
 on:
   push:
@@ -14,23 +14,23 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      # Node 24 is the pinned matched-set dimension (docs/wasm-toolchain.md): it hosts the wasm-desktop target and runs the wasm test suites. Pinned explicitly rather than trusting the runner default, which changes under us.
+      # Node 24 is the matched-set pin (docs/wasm-toolchain.md); pinned explicitly because the runner default changes under us.
       - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Install the wasm-tools workload
         run: sudo dotnet workload install wasm-tools
-      # lavapipe (mesa's software Vulkan) is what gives the GPU-less runner a WebGPU adapter -- the render tests and the M6 golden tests are lavapipe-friendly by decree (PLAN.md M6 done-when).
+      # lavapipe (mesa's software Vulkan) gives the GPU-less runner a WebGPU adapter; the render and M6 golden tests are lavapipe-friendly by decree (PLAN.md M6 done-when).
       - name: Install the software Vulkan driver
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - name: Static gates (pyright strict, rustfmt, clippy)
         run: ./tool.bat check
       - name: Full test matrix
         run: ./tool.bat test-all
-      # After the matrix on purpose: every build this triggers internally is a warm no-op by then, and a test failure (the more important signal) surfaces before a staleness failure.
+      # After the matrix: the builds this step triggers are warm no-ops by then, and a test failure surfaces first.
       - name: API surface dump staleness gate
         run: ./tool.bat api --check
-      # A failed golden test dumps the actual image and a diff mask next to the test binary; without this upload the dumps are invisible exactly where they matter most.
+      # A failed golden test dumps the actual image and a diff mask next to the test binary; this upload is the only way to see them in CI.
       - name: Upload golden-test failure dumps
         if: failure()
         uses: actions/upload-artifact@v4
@@ -39,7 +39,7 @@ jobs:
           path: src/*/tests/cs/bin/**/golden-failures/**
           if-no-files-found: ignore
 
-  # The Windows build check: build-only, not the test matrix -- the daily matrix stays Linux, Windows proves the toolchain and the .dll wiring compile+link. Runs tool.bat's cmd branch deliberately (the path a Windows user double-clicks); its on-failure pause is CI-defused inside tool.bat.
+  # Build-only: the test matrix stays Linux, and Windows proves the toolchain and .dll wiring compile and link. Runs tool.bat's cmd branch deliberately (the double-click path); its on-failure pause is CI-defused inside tool.bat.
   build-windows:
     runs-on: windows-latest
     steps:

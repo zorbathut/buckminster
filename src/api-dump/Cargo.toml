@@ -9,9 +9,9 @@ license = "MIT"
 name = "buckminster-api-dump"
 path = "rust/main.rs"
 
-# No workspace-crate dependencies on purpose: this tool parses source text, so it must never need the engine to compile in order to describe it.
+# No workspace-crate dependencies: the tool parses source text, so it must not need the engine to compile.
 [dependencies]
-# prettyplease renders the pruned syn items; a version bump can reflow every committed docs/api file, so treat updates as a reviewable (contentless) diff, not a routine lockfile refresh.
+# A prettyplease bump can reflow every committed docs/api file; treat updates as a reviewable diff, not a routine lockfile refresh.
 prettyplease = "0.2"
 quote = "1"
 serde = { version = "1", features = ["derive"] }

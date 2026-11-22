@@ -12,7 +12,7 @@ if %errorlevel% neq 0 (
 )
 py -3 "%~dp0\tools\lib\bootstrap.py" %*
 set BUCKMINSTER_EXIT=%errorlevel%
-REM The pause is a double-click convenience for interactive failures; CI (which defines CI=true) must not wait on a keypress. The errorlevel capture is defensive hardening, not a bugfix: pause and bare exit /b both preserve errorlevel, but an explicit BUCKMINSTER_EXIT survives future edits inserting commands that do clobber it.
+REM The pause is a double-click convenience; CI (which defines CI=true) must not wait on a keypress. BUCKMINSTER_EXIT is defensive: pause and exit /b preserve errorlevel today, but an explicit capture survives future edits that insert commands which clobber it.
 if %BUCKMINSTER_EXIT% neq 0 if not defined CI pause
 exit /b %BUCKMINSTER_EXIT%
 '

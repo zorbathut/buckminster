@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <!-- The wasm-desktop target: the same browser-wasm build the web host uses, hosted by Node (see runtimeconfig.template.json). Project shape follows the wasmconsole template (plain Microsoft.NET.Sdk + WasmMainJSPath, NOT Microsoft.NET.Sdk.WebAssembly, which is the browser-app variant). -->
+    <!-- The wasm-desktop target: the web host's browser-wasm build, hosted by Node (see runtimeconfig.template.json). Shaped like the wasmconsole template: plain Microsoft.NET.Sdk + WasmMainJSPath, not the browser-app Microsoft.NET.Sdk.WebAssembly. -->
     <Import Project="../../WasmHost.props" />
 
     <PropertyGroup>

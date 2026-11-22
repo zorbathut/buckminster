@@ -6,7 +6,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// Reflection fixtures for the signature pins below. Internal types are fine: the renderer filters on member visibility, not type visibility.
+// Internal fixture types are fine: the renderer filters on member visibility, not type visibility.
 internal sealed class ApiDumpFixture
 {
     public bool Alpha { get; set; }
@@ -75,7 +75,7 @@ internal enum ApiDumpFixtureFlags : ulong
     High = 18446744073709551615,
 }
 
-// Signature-rendering pins: the committed docs/api dump is a golden test only for shapes the engine has today, so shapes it doesn't (tuples, generic methods, operators, ulong enums) are pinned here before their first real appearance can regress silently.
+// The docs/api dump only covers shapes the engine uses today; shapes it doesn't yet (tuples, generic methods, operators, ulong enums) are pinned here.
 [TestFixture]
 public class SignatureFormatTests
 {

@@ -5,7 +5,7 @@ using System.Text;
 
 namespace Buckminster.Tests;
 
-// Minimal PNG codec for the golden-test infrastructure: 8-bit RGBA, non-interlaced, one filter-None IDAT, zlib via the BCL's ZLibStream. The decoder accepts exactly what the encoder writes (plus CRC-valid ancillary chunks, which it skips) -- golden references are only ever produced by the bless workflow, so any other PNG flavor arriving here is corruption or a hand-edited file, and strict rejection turns that into a loud InvalidDataException instead of a wrong comparison. Every decode failure is InvalidDataException -- the one exception type the golden layer's corrupt-reference branch relies on -- and the messages describe the PNG problem only; workflow advice (re-blessing) is the golden layer's job.
+// Minimal PNG codec for golden tests: 8-bit RGBA, non-interlaced, one filter-None IDAT. The decoder accepts exactly what the encoder writes (plus CRC-valid ancillary chunks): references only come from the bless workflow, so any other flavor is corruption and must fail rather than compare wrong. Every decode failure is InvalidDataException, which Golden's corrupt-reference branch relies on; workflow advice belongs to Golden, not these messages.
 internal static class Png
 {
     internal static readonly byte[] Signature = { 137, 80, 78, 71, 13, 10, 26, 10 };
@@ -73,7 +73,7 @@ internal static class Png
             {
                 throw new InvalidDataException($"truncated: chunk {type} runs past the end of the file");
             }
-            // Within int range now: the declared length fits inside the file, whose own length is an int.
+            // Fits an int: the declared length fits inside the file, whose length is an int.
             int length = (int)declaredLength;
             uint recorded = ReadBigEndian(file, offset + 8 + length);
             uint computed = Crc32(file, offset + 4, length + 4);
@@ -117,7 +117,7 @@ internal static class Png
                     sawEnd = true;
                     break;
                 default:
-                    // Ancillary chunks (already CRC-verified) carry nothing the comparison needs; skip them.
+                    // Ancillary chunks carry nothing the comparison needs.
                     break;
             }
             offset += 8 + length + 4;

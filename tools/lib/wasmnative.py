@@ -1,12 +1,12 @@
 """The m2n staleness checker (docs/wasm-toolchain.md glossary: "same abort, but ... a NEW signature shape").
 
-The .NET wasm build precompiles one interp-to-native trampoline per pinvoke signature shape ("cookie" strings like ILDI = i32(u64, f64, ptr)) into dotnet.native.wasm, generated via wasm_m2n_invoke.g.h. The SDK's incremental native pipeline does not track that generated file, so a new signature shape can regenerate the table on disk while the shipped binary keeps the old one -- mono then aborts at the first call, with the error text compiled out of the runtime. This module mechanizes TWO invariants that catch it, checked together by find_problems:
+The .NET wasm build precompiles one interp-to-native trampoline per pinvoke signature shape ("cookie" strings like ILDI = i32(u64, f64, ptr)) into dotnet.native.wasm, generated via wasm_m2n_invoke.g.h. The SDK's incremental pipeline doesn't track that file, so a new shape can update the table while the shipped binary keeps the old one, and mono aborts at the first call with no error text. find_problems checks TWO invariants:
 
-1. Content: every cookie in a for-* dir's wasm_m2n_invoke.g.h must appear in the sibling dotnet.native.wasm. Match rule: the cookie bytes followed by NUL, as a plain substring (cookie + b"\\0"). NOT null-delimited on both sides: the linker's string pooling stores short cookies as tails of longer strings, so a leading-NUL requirement false-alarms on genuinely-present cookies (observed on FFFF, pooled as the tail of a non-cookie string). Honest residual: short cookies (~3 chars or fewer) can be masked by coincidental tails of unrelated strings (observed: ILD via "...BUILD\\0", and a new f64-shape cookie masked against a week-stale driver.o).
+1. Content: every cookie in a for-* dir's wasm_m2n_invoke.g.h must appear in the sibling dotnet.native.wasm, as the substring cookie + b"\\0". Not NUL-delimited on both sides, because linker string pooling stores short cookies as tails of longer strings. Residual: short cookies (~3 chars or fewer) can be masked by unrelated strings' tails (observed: ILD via "...BUILD\\0").
 
-2. Chain mtimes, which close that residual without inspecting bytes: the generate->compile->link chain must be monotone -- wasm_m2n_invoke.g.h is compiled into driver.o, which is linked into dotnet.native.wasm, so an input strictly newer than its output means the SDK skipped that stage. Sound because the table generation is write-if-changed at the msbuild level (verified 2026-07-19: a no-op build AND a managed-source rebuild both leave the header's mtime and hash untouched; only a genuine cookie-set change rewrites it), so a fresher header always means fresher content.
+2. Chain mtimes, closing that residual: the table compiles into driver.o, which links into dotnet.native.wasm, so an input strictly newer than its output means the SDK skipped that stage. Sound because table generation is write-if-changed (verified 2026-07-19: a no-op build and a managed-source rebuild both leave the header's mtime and hash untouched), so a fresher header means fresher content.
 
-Three assumptions, each verified at time of writing and worth re-verifying at its named trigger: (1) the cookie rule's byte-level soundness leans on the -O1/no-wasm-opt link pin in src/WasmHost.props -- wasm-opt's memory packing strips zero runs from data segments, which could delete the trailing NULs this matches on; re-verify if EmccLinkOptimizationFlag changes. (2) The obj-pair binary checked here is hash-identical to the binary that actually runs (the AppBundle copy / the fingerprinted wwwroot copy); if the SDK ever transforms the binary between the obj dir and the output, the check must move to the served copy. (3) The chain rule's soundness leans on the table generation being write-if-changed (invariant 2 above); re-verify on a .NET SDK / wasm-tools workload bump -- a rewrite-every-build regression there would turn the chain check into a permanent false alarm (loud, healed by one relink per build, but a bump-blocking cost)."""
+Three assumptions; re-verify each at its trigger: (1) the cookie rule leans on the -O1/no-wasm-opt link pin in src/WasmHost.props, since wasm-opt's memory packing could strip the trailing NULs; re-verify if EmccLinkOptimizationFlag changes. (2) The obj-pair binary is hash-identical to the one that runs (the AppBundle / fingerprinted wwwroot copy); if the SDK ever transforms it in between, check the served copy instead. (3) Invariant 2's write-if-changed premise; re-verify on a .NET SDK or wasm-tools workload bump, since a regression would make the chain check a permanent (loud, self-healing, bump-blocking) false alarm."""
 
 import glob
 import os
@@ -16,12 +16,12 @@ import shutil
 _TABLE_FILE = "wasm_m2n_invoke.g.h"
 _DRIVER_FILE = "driver.o"
 _BINARY_FILE = "dotnet.native.wasm"
-# The anchor text disambiguates; a letter-class like [IVLFD]+ would silently exempt any cookie letter mono adds later -- exactly the newest shapes, the ones most likely to be stale.
+# Anchor on the surrounding text: a letter class like [IVLFD]+ would silently exempt any cookie letter mono adds later, exactly the newest and likeliest-stale shapes.
 _COOKIE_PATTERN = re.compile(r'\{"(\w+)", wasm_invoke_')
 
 
 def find_checkable_pairs(host_dir: str, kind: str) -> list[str]:
-    """Dirs under host_dir's obj tree holding BOTH the generated m2n table and the linked binary, for the given kind ("build" or "publish"). Globbed rather than hardcoding config/TFM path segments: a TFM bump or -c Release must surface as different paths found, never as zero-checked-and-green."""
+    """Dirs under host_dir's obj tree holding both the m2n table and the linked binary, for kind "build" or "publish". Globbed rather than hardcoding config/TFM segments, so a TFM bump or -c Release shows up as different paths, never as zero-checked-and-green."""
     pairs: list[str] = []
     for candidate in sorted(glob.glob(os.path.join(host_dir, "obj", "**", "wasm", f"for-{kind}"), recursive=True)):
         if os.path.isfile(os.path.join(candidate, _TABLE_FILE)) and os.path.isfile(os.path.join(candidate, _BINARY_FILE)):
@@ -30,7 +30,7 @@ def find_checkable_pairs(host_dir: str, kind: str) -> list[str]:
 
 
 def find_stale_cookies(pair_dir: str) -> list[str]:
-    """Cookies present in the pair's generated table but missing from its binary -- the content-level staleness signature. Empty means this check passes."""
+    """Cookies in the pair's table but missing from its binary (invariant 1). Empty means the check passes."""
     with open(os.path.join(pair_dir, _TABLE_FILE), encoding="utf-8") as table_file:
         cookies = _COOKIE_PATTERN.findall(table_file.read())
     with open(os.path.join(pair_dir, _BINARY_FILE), "rb") as binary_file:
@@ -39,13 +39,13 @@ def find_stale_cookies(pair_dir: str) -> list[str]:
 
 
 def find_stale_chain(pair_dir: str) -> str | None:
-    """The mtime-level staleness signature (module doc, invariant 2): an input strictly newer than its output along table -> driver.o -> binary. None means this check passes. Float mtimes deliberately: sub-second resolution catches a skipped stage whose stale output was written within the same second as the regenerated input (equality passes either way -- a write-if-changed skip preserves the old stamp)."""
+    """The first chain violation along table -> driver.o -> binary (invariant 2), or None. Float mtimes, so a skipped stage written in the same second as its input is still caught. Equality passes: a write-if-changed skip preserves the old stamp."""
     try:
         table = os.path.getmtime(os.path.join(pair_dir, _TABLE_FILE))
         driver = os.path.getmtime(os.path.join(pair_dir, _DRIVER_FILE))
         binary = os.path.getmtime(os.path.join(pair_dir, _BINARY_FILE))
     except FileNotFoundError as missing:
-        # driver.o vanishing would mean the SDK's obj layout drifted; reported as a problem (a heal's full regeneration either restores it or escalates to the hard error), never as silent-green.
+        # driver.o vanishing means the obj layout drifted; reported as a problem (a heal either restores it or escalates to the hard error), never silent-green.
         return f"chain file missing ({missing.filename}); the SDK obj layout has drifted"
     if table > driver:
         return "the m2n table is newer than driver.o (the table regenerated but the SDK skipped the recompile)"
@@ -55,7 +55,7 @@ def find_stale_chain(pair_dir: str) -> str | None:
 
 
 def find_problems(pair_dir: str) -> list[str]:
-    """Every detected staleness in one pair, human-described: cookie gaps (content-level) plus chain violations (mtime-level). Empty means the pair is consistent."""
+    """Every staleness detected in one pair, human-described: cookie gaps plus chain violations. Empty means the pair is consistent."""
     problems: list[str] = []
     stale = find_stale_cookies(pair_dir)
     if stale:
@@ -67,7 +67,7 @@ def find_problems(pair_dir: str) -> list[str]:
 
 
 def delete_wasm_obj_dirs(host_dirs: list[str]) -> None:
-    """Removes each host's obj/**/wasm trees entirely (table, caches, objects, binary together), forcing the next build/publish to regenerate and relink from scratch -- the manual fix from the glossary, mechanized. Loud on failure."""
+    """Removes each host's obj/**/wasm trees entirely, forcing the next build/publish to regenerate and relink from scratch: the glossary's manual fix, mechanized."""
     for host_dir in host_dirs:
         for wasm_dir in sorted(glob.glob(os.path.join(host_dir, "obj", "**", "wasm"), recursive=True)):
             print(f"m2n heal: deleting {wasm_dir}")

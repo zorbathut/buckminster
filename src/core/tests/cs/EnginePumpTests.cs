@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// IModule.PumpEvents: the per-pump hook that carries the platform module's winit pump. The lifecycle contract pinned here: a module's PumpEvents is only ever called after its Initialize has completed -- in the current one-pump init world that means the init pump runs NO module pumps, and every later pump runs them in boot-list order.
+// IModule.PumpEvents is only called after Initialize has completed: the init pump runs no module pumps, and later pumps run them in boot-list order.
 [TestFixture]
 public class EnginePumpTests
 {
@@ -44,7 +44,7 @@ public class EnginePumpTests
         }
     }
 
-    // Exists only because the registry rejects duplicate concrete types -- the ordering test needs two DISTINCT module types, so this wraps the same journaling behavior under a second identity.
+    // A second identity for the same behavior, since the registry rejects duplicate concrete types.
     private class ModuleJournalSecond : IModule
     {
         private readonly ModuleJournal inner;
@@ -85,7 +85,7 @@ public class EnginePumpTests
         List<string> journal = new List<string>();
         using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleJournal(journal, "a"), new ModuleJournalSecond(journal, "b") });
         Engine.PumpEvents();
-        // The init pump: Initializes ran, module PumpEvents did NOT (a module's PumpEvents is only ever called after ALL init completed -- pinned floor for the future multi-pump async init question).
+        // The init pump ran Initializes but no module PumpEvents.
         Assert.That(journal, Is.EqualTo(new[] { "init:a", "init:b" }));
         Engine.PumpEvents();
         Assert.That(journal, Is.EqualTo(new[] { "init:a", "init:b", "pump:a", "pump:b" }));

@@ -10,14 +10,14 @@ name = "buckminster-ffi-dump"
 path = "rust/main.rs"
 
 [dependencies]
-# Feature-union rule (PLAN.md, binding-generation entry): the dump must see every feature-gated export, so each exporting-crate dependency lists the union of that crate's features (currently: just the ffi-dump registration switch each).
+# Feature-union rule (PLAN.md, binding-generation entry): each exporting-crate dependency lists the union of that crate's features, so no gated export is missed.
 buckminster-core = { path = "../core", features = ["ffi-dump"] }
-# Renamed dependency: the host crate's lib name is "buckminster" (the executor artifact), and the rename gives main.rs a readable extern name for its keep-the-crate-linked reference.
+# Renamed because the host crate's lib name is "buckminster" (the executor artifact); main.rs needs a readable extern name to keep it linked.
 buckminster_host_desktop = { path = "../host-desktop", package = "buckminster-host-desktop", features = ["ffi-dump"] }
 buckminster-input = { path = "../input", features = ["ffi-dump"] }
 buckminster-rll = { path = "../rll", features = ["ffi-dump"] }
 buckminster-windowing = { path = "../windowing", features = ["ffi-dump"] }
-# Direct on purpose despite also arriving through rll: this binary now loads the wgpu-native shared library at run time (rll links it), and build.rs needs DEP_WGPU_NATIVE_LIBDIR for the rpath -- cargo hands a links-key's DEP_ metadata to direct dependents only.
+# Direct despite arriving through rll: build.rs needs DEP_WGPU_NATIVE_LIBDIR for the wgpu-native rpath, and cargo hands DEP_ metadata to direct dependents only.
 buckminster-webgpu-sys = { path = "../webgpu-sys" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

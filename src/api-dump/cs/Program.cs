@@ -1,4 +1,4 @@
-// The C# half of ./tool.bat api: reflects over the built engine assemblies and emits their public surface -- rendered declarations with first doc lines, per namespace, sorted -- as JSON for tools/lib/apigen.py to lay out into the committed docs/api files. Reflection on purpose: it sees the gitignored Generated/ types (EngineConfig, KeyCode, RenderSurface, ...) that ARE public API, and excludes the internal FFI plumbing without any name-based guessing.
+// The C# half of ./tool.bat api: reflects over the built engine assemblies and emits their public surface as JSON for tools/lib/apigen.py. Reflection because it sees the gitignored Generated/ types that are public API, and excludes internal FFI plumbing without name-based guessing.
 
 using System;
 using System.Collections.Generic;
@@ -20,7 +20,7 @@ internal sealed class ApiDumpException : Exception
     }
 }
 
-// The JSON model stays shallow on purpose -- rendered strings only, so the Python renderer assembles files without growing a semantic model of C#.
+// Rendered strings only, so the Python side never grows a semantic model of C#.
 internal sealed class DumpRoot
 {
     [JsonPropertyName("assemblies")]
@@ -59,7 +59,7 @@ internal sealed class DumpType
 
 internal static class Program
 {
-    // One typeof anchor per dumped assembly: a dropped ProjectReference becomes a compile error here, never a silently thinner dump.
+    // A dropped ProjectReference becomes a compile error here, not a silently thinner dump.
     private static readonly (string Name, Type Anchor)[] Assemblies = new (string, Type)[]
     {
         ("Buckminster.Core", typeof(Buckminster.Engine)),
@@ -86,7 +86,7 @@ internal static class Program
             JsonSerializerOptions options = new JsonSerializerOptions
             {
                 WriteIndented = true,
-                // Environment-independent output: LF regardless of platform, and readable angle brackets in the signature strings.
+                // LF on every platform, and unescaped angle brackets in signatures.
                 NewLine = "\n",
                 Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             };
@@ -120,7 +120,7 @@ internal static class Program
 
     private static DumpAssembly DumpOneAssembly(string name, Assembly assembly)
     {
-        // The compiler-emitted XML doc file is the only carrier of doc comments past compilation; its absence means the build ran without GenerateDocumentationFile, which src/Directory.Build.props turns on for every non-test project.
+        // A missing XML doc file means the build ran without GenerateDocumentationFile, which src/Directory.Build.props turns on for every non-test project.
         string xmlPath = Path.ChangeExtension(assembly.Location, ".xml");
         if (!File.Exists(xmlPath))
         {

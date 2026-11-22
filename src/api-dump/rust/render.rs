@@ -53,7 +53,7 @@ fn postprocess(text: &str) -> String {
             out.push(format!("{};", head.trim_end()));
             continue;
         }
-        // Elided body, expanded render: the sentinel on its own line between `... {` and `}` collapses the three lines into `...;`.
+        // Elided body, expanded render: the three lines collapse into `...;`.
         if line.trim() == ELIDED_BODY {
             let prev = out
                 .last_mut()
@@ -74,7 +74,7 @@ fn postprocess(text: &str) -> String {
             }
             continue;
         }
-        // Private-fields sentinel: as a named field (`__x: (),`), a tuple field, or inline -- all become the comment marker.
+        // Private-fields sentinel, as a named field, tuple field or inline: all become the comment marker.
         if line.contains(PRIVATE_FIELDS) {
             let replaced = line
                 .replace(&format!("{PRIVATE_FIELDS}: (),"), "/* private fields */")

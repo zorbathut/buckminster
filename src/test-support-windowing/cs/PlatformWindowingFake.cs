@@ -2,7 +2,7 @@ using System;
 
 namespace Buckminster.Tests;
 
-// A fake window-ops provider for the IPlatformWindowing seam (the real one lives in the host-desktop assembly, which tests can't reference -- it would drag pinvoke-bearing code into the wasm publishes). Boot-listable like the real platform module, because ModuleWindow declares a by-type dependency on its provider. It hands out handles and nothing else: no window ever exists.
+// A fake IPlatformWindowing provider (the real one is in host-desktop, which tests can't reference: it would drag pinvoke code into the wasm publishes). Boot-listable because ModuleWindow depends on its provider by type. It hands out handles and nothing else: no window ever exists.
 public sealed class PlatformWindowingFake : IModule, IPlatformWindowing
 {
     private ulong nextRid = 1;
@@ -30,7 +30,7 @@ public sealed class PlatformWindowingFake : IModule, IPlatformWindowing
 
     ulong IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
     {
-        // Distinct nonzero handles: nonzero marks the window native-backed, distinct keeps two windows addressable separately.
+        // Nonzero marks the window native-backed; distinct keeps windows separately addressable.
         return nextRid++;
     }
 

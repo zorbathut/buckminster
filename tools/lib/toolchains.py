@@ -1,4 +1,4 @@
-"""Toolchain audit and user-local auto-provisioning. Policy (PLAN.md): the install floor is git + Python + platform C++ build tools; everything else is either auto-provisioned user-local here (pinned, no admin rights) or audited with exact install instructions on failure."""
+"""Toolchain audit and user-local auto-provisioning. Policy (PLAN.md): the install floor is git + Python + platform C++ build tools; everything else is auto-provisioned user-local (pinned, no admin rights) or audited with exact install instructions."""
 
 import dataclasses
 import json
@@ -115,7 +115,7 @@ def ensure_cargo() -> str:
         _install_rustup()
         rustup = os.path.join(_cargo_bin(), _exe("rustup"))
 
-    # Prefer the cargo proxy sitting next to rustup (covers distro rustup packages, whose proxies live outside ~/.cargo); fall back to the standard user-local location.
+    # Prefer the cargo proxy next to rustup (distro rustup packages keep their proxies outside ~/.cargo); fall back to the standard user-local location.
     for candidate in [os.path.join(os.path.dirname(rustup), _exe("cargo")), os.path.join(_cargo_bin(), _exe("cargo"))]:
         if os.path.exists(candidate):
             return candidate
@@ -138,14 +138,14 @@ def _install_rustup() -> None:
         installer = os.path.join(tmp, os.path.basename(url))
         _download(url, installer)
         os.chmod(installer, os.stat(installer).st_mode | stat.S_IXUSR)
-        # No default toolchain: rustup auto-installs the rust-toolchain.toml pin (with its components/targets) on first cargo use, and any other toolchain would just be a second multi-hundred-MB download nothing uses. Minimal profile: rustc/cargo/std only.
+        # No default toolchain: rustup installs the rust-toolchain.toml pin (with its components/targets) on first cargo use, and any other would be a wasted multi-hundred-MB download. Minimal profile: rustc/cargo/std only.
         util.run([installer, "-y", "--no-modify-path", "--profile", "minimal", "--default-toolchain", "none"])
 
 
 # --- Node (audit-only; PATH node is the wasm-desktop target's engine and the wasm test runner) ---
 
 
-# The node major version the wasm targets are verified against -- the Node row of docs/wasm-toolchain.md's matched set. Warn-only tripwire: newer V8s change wasm-EH flavor support, the "fails on Node, works in browser" glossary class.
+# The Node major the wasm targets are verified against (docs/wasm-toolchain.md's matched set). Warn-only tripwire: newer V8s change wasm-EH flavor support, the "fails on Node, works in browser" glossary class.
 _NODE_PIN = 24
 
 
@@ -165,15 +165,15 @@ def ensure_node() -> None:
         print(f"Warning: node is {version or 'unknown'}, verified pin is v{_NODE_PIN}.x; wasm-EH flavor support differs across V8 versions (docs/wasm-toolchain.md) -- run the re-verification checklist if wasm tests misbehave.")
 
 
-# --- .NET wasm workload (auto-provisioned when the SDK root is user-writable, e.g. the bootstrap's own ~/.dotnet; a root-owned system SDK gets instructions instead, never auto-sudo) ---
+# --- .NET wasm workload (auto-provisioned into a user-writable SDK such as the bootstrap's ~/.dotnet; a root-owned system SDK gets instructions, never auto-sudo) ---
 
 
-# The emscripten the repo is verified against -- one component of docs/wasm-toolchain.md's matched set. Audit-time drift tripwire only; real verification is always link-and-run per that doc.
+# The emscripten the repo is verified against (docs/wasm-toolchain.md's matched set). A drift tripwire only; real verification is always link-and-run.
 _EMSCRIPTEN_PIN = "3.1.56"
 
 
 def ensure_dotnet_wasm(dotnet: str) -> None:
-    """Audit that the wasm-tools workload is installed (it supplies the emscripten that links the Rust staticlib into the wasm hosts). Costs a ~1s `dotnet workload list` per tool invocation; acceptable until it isn't."""
+    """Audit the wasm-tools workload, which supplies the emscripten that links the Rust staticlib into the wasm hosts. Costs a ~1s `dotnet workload list` per tool invocation."""
     try:
         result = subprocess.run([dotnet, "workload", "list"], cwd=util.repo_root(), capture_output=True, text=True, timeout=120)
     except (subprocess.TimeoutExpired, OSError):
@@ -199,7 +199,7 @@ def ensure_dotnet_wasm(dotnet: str) -> None:
 
 
 def emsdk_env(dotnet: str) -> dict[str, str]:
-    """Environment for cargo invocations that link wasm executables: the workload's emscripten on PATH, configured exactly the way BrowserWasmApp.targets configures it (the pack's .emscripten config is entirely env-var-driven). Always the workload's emsdk, never a stray one -- the matched set (docs/wasm-toolchain.md) depends on it. Note the deliberate node split: emcc's internals run on the Node pack's node (DOTNET_EMSCRIPTEN_NODE_JS, same as the workload), while the test *runner* is PATH node -- the engine the wasm-desktop target actually ships on -- which is why the Node pack stays off PATH."""
+    """Environment for cargo invocations that link wasm executables: the workload's emscripten, configured exactly as BrowserWasmApp.targets does (the pack's config is entirely env-var-driven), never a stray emsdk. Deliberate node split: emcc's internals run on the Node pack's node, while the test runner is PATH node, the wasm-desktop target's engine, so the Node pack stays off PATH."""
     packs = os.path.join(os.path.dirname(os.path.realpath(dotnet)), "packs")
     sdk_major = _dotnet_major(dotnet)
     rid = _dotnet_rid()
@@ -215,7 +215,7 @@ def emsdk_env(dotnet: str) -> dict[str, str]:
     env["EM_FROZEN_CACHE"] = "1"
     env["PYTHONUTF8"] = "1"
     env["EM_WORKAROUND_PYTHON_BUG_34780"] = "1"
-    # Emscripten defaults EXIT_RUNTIME=0, under which a browser-hosted exit() never fires Module.onExit -- and the browser test harness reads its pass/fail from exactly that hook (wasmbrowser.py's sentinel). Applied at link by emcc; rustc only uses emcc as the linker, so this can't leak into compiles.
+    # Emscripten defaults EXIT_RUNTIME=0, under which a browser-hosted exit() never fires Module.onExit, the hook wasmbrowser.py's sentinel relies on. emcc applies it at link; rustc uses emcc only as the linker, so it can't leak into compiles.
     env["EMCC_CFLAGS"] = "-sEXIT_RUNTIME=1"
     return env
 
@@ -243,7 +243,7 @@ def _dotnet_rid() -> str:
 
 
 def _emscripten_pack_dir(packs: str, kind: str, rid: str, sdk_major: int) -> str:
-    """Resolve one emscripten pack (Sdk/Node/Cache) at the pinned version: the highest pack-version dir whose major matches the resolved SDK's major -- packs carry version dirs for several SDK bands, and a cross-band pick would violate the matched set without tripping the version pin."""
+    """Resolve one emscripten pack (Sdk/Node/Cache) at the pinned version: the highest pack-version dir matching the resolved SDK's major. Packs carry dirs for several SDK bands, and a cross-band pick would violate the matched set without tripping the version pin."""
     pack_root = os.path.join(packs, f"Microsoft.NET.Runtime.Emscripten.{_EMSCRIPTEN_PIN}.{kind}.{rid}")
     if not os.path.isdir(pack_root):
         found = sorted(name for name in os.listdir(packs) if name.startswith("Microsoft.NET.Runtime.Emscripten.")) if os.path.isdir(packs) else []
@@ -266,7 +266,7 @@ def _emscripten_pack_dir(packs: str, kind: str, rid: str, sdk_major: int) -> str
 
 
 def _warn_on_emscripten_drift(dotnet: str) -> None:
-    # Warn-only: a version-string mismatch is a heads-up to re-run the docs/wasm-toolchain.md checklist, not proof of breakage (and a match is not proof of health -- link-and-run is).
+    # Warn-only: a version mismatch is a cue to re-run the docs/wasm-toolchain.md checklist, not proof of breakage (nor is a match proof of health; link-and-run is).
     packs = os.path.join(os.path.dirname(os.path.realpath(dotnet)), "packs")
     if not os.path.isdir(packs):
         return
@@ -281,7 +281,7 @@ def _warn_on_emscripten_drift(dotnet: str) -> None:
 # --- wgpu-native (auto-provision user-local; the pin lives in src/webgpu-sys/wgpu-native-version) ---
 
 
-# Release-flavor assets only (the debug archives exist for debugging wgpu itself). Keyed like _RUSTUP_INIT_URLS; windows is the msvc build because the MSVC install floor makes x86_64-pc-windows-msvc the host triple.
+# Release assets only (debug archives are for debugging wgpu itself). Keyed like _RUSTUP_INIT_URLS; windows is the msvc build because the MSVC install floor makes x86_64-pc-windows-msvc the host triple.
 _WGPU_NATIVE_ASSETS = {
     ("linux", "x86_64"): "wgpu-linux-x86_64-release.zip",
     ("linux", "aarch64"): "wgpu-linux-aarch64-release.zip",
@@ -299,7 +299,7 @@ def _wgpu_native_pin() -> str:
 
 
 def _cache_root() -> str:
-    # Counterpart: src/webgpu-sys/build.rs computes this same per-platform path so bare cargo works after any one tool run -- the two must not drift.
+    # Counterpart: src/webgpu-sys/build.rs computes this same path so bare cargo works after any one tool run; the two must not drift.
     return util.platformswitch(
         linux=os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(os.path.expanduser("~"), ".cache")), "buckminster"),
         windows=os.path.join(os.environ.get("LOCALAPPDATA", os.path.join(os.path.expanduser("~"), "AppData", "Local")), "buckminster"),
@@ -326,11 +326,11 @@ def _wgpu_header_mismatches(artifact_dir: str) -> list[str]:
 
 
 def ensure_wgpu_native() -> str:
-    """Resolve the wgpu-native prebuilt (the desktop WebGPU provider the RLL links against), fetching the pinned release archive user-local on first use. Every resolution re-verifies the artifact's headers against the vendored copies -- bindings generated from one header revision running against a library built from another is the ABI hazard the lockstep rule exists to prevent (PLAN.md, "webgpu.h divergence") -- so enforcement never depends on whether this machine's cache is warm."""
+    """Resolve the wgpu-native prebuilt (the desktop WebGPU provider the RLL links against), fetching the pinned release user-local on first use. Headers are re-verified against the vendored copies on every resolution, so the lockstep rule (PLAN.md, "webgpu.h divergence") never depends on a warm cache."""
     tag = _wgpu_native_pin()
     override = os.environ.get("BUCKMINSTER_WGPU_NATIVE")
     if override is not None:
-        # The override exists for testing custom wgpu-native builds, so header drift is a warning here rather than an error -- but it must be loud.
+        # The override exists for testing custom wgpu-native builds, so header drift only warns here, but loudly.
         mismatched = _wgpu_header_mismatches(override)
         if mismatched:
             print(f"Warning: BUCKMINSTER_WGPU_NATIVE={override} ships {', '.join(mismatched)} differing from (or missing against) src/webgpu-sys/vendor; the committed bindings were generated from the vendored headers and may not match this library's ABI.")
@@ -359,7 +359,7 @@ def _install_wgpu_native(tag: str, dest: str) -> None:
         sys.exit(1)
     url = f"https://github.com/gfx-rs/wgpu-native/releases/download/{tag}/{asset}"
     print(f"wgpu-native {tag} not found; installing it user-local into {dest} (nothing system-wide is touched).")
-    # Staging inside the cache root rather than a system tempdir: the final rename must stay on one filesystem (/tmp is commonly tmpfs), and rename-into-place is what keeps an interrupted install from half-existing. mkdtemp rather than a fixed name so concurrent tool runs can't rmtree each other's half-written staging.
+    # Stage inside the cache root: the rename-into-place that keeps an interrupted install from half-existing must stay on one filesystem. mkdtemp so concurrent runs can't rmtree each other's staging.
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     staging = tempfile.mkdtemp(prefix=".staging-", dir=os.path.dirname(dest))
     archive = os.path.join(staging, asset)
@@ -370,7 +370,7 @@ def _install_wgpu_native(tag: str, dest: str) -> None:
     try:
         os.rename(staging, dest)
     except OSError:
-        # A concurrent tool run winning the rename race is success -- but only a dest with lib/ counts as won; anything else stays a loud failure.
+        # A concurrent run winning the rename race is success, but only if dest has lib/; anything else stays a loud failure.
         if os.path.isdir(os.path.join(dest, "lib")):
             shutil.rmtree(staging, ignore_errors=True)
         else:
@@ -381,7 +381,7 @@ def _install_wgpu_native(tag: str, dest: str) -> None:
 
 
 def ensure_dotnet() -> str:
-    """Resolve the .NET SDK. `dotnet --version` run at the repo root applies global.json itself and fails when unsatisfiable, so version arbitration stays in global.json -- we never reimplement rollForward. A previously-provisioned ~/.dotnet takes precedence over PATH so a distro install can't shadow the pin."""
+    """Resolve the .NET SDK. `dotnet --version` at the repo root applies global.json and fails when unsatisfiable, so never reimplement rollForward. A provisioned ~/.dotnet beats PATH so a distro install can't shadow the pin."""
     provisioned = os.path.join(os.path.expanduser("~"), ".dotnet", _exe("dotnet"))
     candidates = [provisioned]
     on_path = shutil.which("dotnet")

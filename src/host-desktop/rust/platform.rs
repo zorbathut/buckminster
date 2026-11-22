@@ -30,7 +30,7 @@ use buckminster_windowing::{
 
 use crate::handle;
 
-// Consumes the input module's exported single-source keycode list to build the winit translation -- the same list its KeyCode enum is built from, so the two can never fork. winit's KeyCode is #[non_exhaustive], so the wildcard arm is mandatory: variants winit adds later degrade to Unidentified rather than failing the build -- accepted, since Unidentified is loud in name and the exhaustive C#<->Rust check still holds.
+// Built from the same keycode list as KeyCode, so the two can't fork. winit's KeyCode is #[non_exhaustive], so variants winit adds later degrade to Unidentified rather than failing the build: accepted, since Unidentified is loud in name and the exhaustive C#<->Rust check still holds.
 macro_rules! winit_mapping {
     ($(($name:ident, $value:literal, $winit:ident)),* $(,)?) => {
         fn keycode_from_winit(code: winit::keyboard::KeyCode) -> KeyCode {
@@ -44,7 +44,7 @@ macro_rules! winit_mapping {
 
 buckminster_input::keycode_list!(winit_mapping);
 
-// Thread affinity: winit's EventLoop is !Send, so all platform state lives in a thread_local and an atomic owner token makes any wrong-thread call a loud error instead of an invisible second event loop. Thread tokens are process-unique counters (ThreadId::as_u64 is unstable).
+// State lives in a thread_local; the atomic owner token makes a wrong-thread call a loud error instead of an invisible second event loop. Tokens are counters because ThreadId::as_u64 is unstable.
 static NEXT_THREAD_TOKEN: AtomicU64 = AtomicU64::new(1);
 static OWNER_TOKEN: AtomicU64 = AtomicU64::new(0);
 thread_local! {
@@ -55,7 +55,7 @@ thread_local! {
 struct PlatformState {
     event_loop: EventLoop<()>,
     app: App,
-    // Set when a pump reports PumpStatus::Exit: the loop is dead, later window creates must fail loudly instead of queueing forever.
+    // The loop is dead: later window creates must fail loudly instead of queueing forever.
     exited: bool,
 }
 
@@ -69,20 +69,20 @@ struct CommandCreate {
 // softbuffer 0RGB: dark slate -- obviously a window, obviously not rendering yet.
 const CLEAR_COLOR: u32 = 0x0020_2430;
 
-// The interim clear presenter. Field order is drop order: surface before context. It exists because Wayland MAPS a window only once a buffer is committed -- without a present, the window is a taskbar entry with no surface on screen.
+// Interim clear presenter: Wayland maps a window only once a buffer is committed. Field order is drop order: surface before context.
 struct Presenter {
     surface: softbuffer::Surface<Arc<Window>, Arc<Window>>,
     _context: softbuffer::Context<Arc<Window>>,
 }
 
-// A live window plus its presentation state. The window is an Arc because a WebGPU render surface clones it as a keep-alive (the RLL pins the native window for the surface's lifetime; a demesne destroyed off the platform thread then drops the winit Window there -- sound by winit's Send+Sync contract, though Windows' thread-affine HWND destruction is the case the build-only Windows CI never exercises). The presenter is None once a render surface owns presentation -- dropped at attach and never restored, so it doubles as a one-attach-per-window-EVER guard: two live swapchains on one native window is compositor-level breakage, and surface RE-creation (the device-loss recovery path) is deliberately unbuilt until M7/M8 brings that story.
+// The window is an Arc because a render surface holds a clone as keep-alive; a demesne destroyed off the platform thread then drops the Window there, sound by winit's Send+Sync contract (Windows' thread-affine HWND destruction is untested by the build-only Windows CI). The presenter is None once a render surface owns presentation and is never restored, so it doubles as a one-attach-per-window guard: two swapchains on one native window break the compositor, and surface re-creation (device-loss recovery) is unbuilt.
 struct WindowEntry {
     presenter: Option<Presenter>,
     window: Arc<Window>,
 }
 
 impl WindowEntry {
-    // A present failure is diagnostics, not a crash: log and let the next redraw retry. No-op once a render surface owns presentation (frames are C#-driven from then on).
+    // A present failure is logged and the next redraw retries. No-op once a render surface owns presentation.
     fn present_clear(&mut self) {
         let Some(presenter) = self.presenter.as_mut() else {
             return;
@@ -111,12 +111,12 @@ struct App {
     create_queue: Vec<CommandCreate>,
     create_results: Vec<(u64, Result<Rid<handle::Window>, String>)>,
     next_create_token: u64,
-    // Deliberately ONE field, not per-window, even though winit addresses ModifiersChanged to a window: the keyboard is one physical device, key events only reach the focused window, and winit re-delivers modifier state on focus change, so device-global self-corrects. (A ModifiersChanged for a just-destroyed window is dropped by the unknown-window gate above the match -- also self-correcting at the next focus.)
+    // One field, not per-window: the keyboard is one device, key events only reach the focused window, and winit re-delivers modifier state on focus change, so it self-corrects (including after a ModifiersChanged dropped for a destroyed window).
     modifiers: Flags<KeyModifiers>,
 }
 
 impl App {
-    // Constructing the window allocator claims a process-global RID allocator id, so this panics if the id space is exhausted -- the one way App::new can fail. Unwinding out of with_platform leaves the PLATFORM slot unassigned, so the next platform call builds a second EventLoop in a process that is supposed to have exactly one. Unreachable short of ~16.7M allocators in one process, so it stays a panic rather than a fallible return.
+    // Panics if the RID allocator id space is exhausted, leaving PLATFORM unassigned so the next call would build a second EventLoop. Unreachable short of ~16.7M allocators, so it stays a panic.
     fn new() -> App {
         App {
             windows: RidAllocator::new("host-desktop::windows"),
@@ -150,11 +150,11 @@ fn modifier_set(state: ModifiersState) -> Flags<KeyModifiers> {
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, _event_loop: &ActiveEventLoop) {
-        // Desktop fires this once at startup and window creation happens via the command queue in about_to_wait; Android-style surface lifecycles are a future-platform concern. NOTE the render-work cliff: winit requires RedrawRequested/Suspended/Resumed to be handled synchronously inside the callback, NOT buffered like our event set -- the render surface work must come back here.
+        // Desktop fires this once at startup; windows are created in about_to_wait. Note winit requires RedrawRequested/Suspended/Resumed to be handled synchronously in-callback, not buffered like our event set, so the render surface work must come back here.
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        // The only place &ActiveEventLoop exists, hence the only place windows can be created; buckminster_window_create queues a command and pumps once to flush through here.
+        // The only place &ActiveEventLoop exists, hence the only place windows can be created.
         for command in self.create_queue.drain(..) {
             let attributes = Window::default_attributes()
                 .with_title(&command.title)
@@ -168,7 +168,7 @@ impl ApplicationHandler for App {
                             .map(|surface| (context, surface))
                     }) {
                         Ok((context, surface)) => {
-                            // The first present happens on the RedrawRequested this triggers; until then the window is unmapped on Wayland.
+                            // Until the first present this triggers, the window is unmapped on Wayland.
                             window.request_redraw();
                             let rid = self.windows.insert(WindowEntry {
                                 presenter: Some(Presenter {
@@ -203,7 +203,7 @@ impl ApplicationHandler for App {
         event: WindowEvent,
     ) {
         let Some(&rid) = self.by_winit_id.get(&window_id) else {
-            // Queued events can outlive an explicit destroy by a pump; nothing to attach them to, and C# never learns the id. Debug-visible, not silent.
+            // Queued events can outlive a destroy by one pump.
             log::debug!(
                 "platform event for unknown window {window_id:?} dropped (destroyed last pump?)"
             );
@@ -211,7 +211,7 @@ impl ApplicationHandler for App {
         };
         match event {
             WindowEvent::RedrawRequested => {
-                // Serviced synchronously in-callback per winit's pump contract (the cliff noted in resumed, arrived early via the clear presenter).
+                // Synchronous in-callback, per winit's contract (see resumed).
                 if let Some(entry) = self.windows.get_mut(rid) {
                     entry.present_clear();
                 }
@@ -227,7 +227,7 @@ impl ApplicationHandler for App {
                 });
             }
             WindowEvent::CloseRequested => {
-                // Advisory only: C# decides whether to destroy; the platform layer never tears down a window on its own.
+                // Advisory: the platform layer never tears down a window on its own.
                 self.events
                     .push(&EventWindowCloseRequested { window: rid.raw() });
             }
@@ -238,7 +238,7 @@ impl ApplicationHandler for App {
                 });
             }
             WindowEvent::ModifiersChanged(modifiers) => {
-                // Replaced wholesale, never merged into: re-deriving the field from winit's state each time is what makes the device-global field self-correcting.
+                // Replaced wholesale, never merged, which is what makes it self-correcting.
                 self.modifiers = modifier_set(modifiers.state());
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -271,7 +271,7 @@ fn claim_or_verify_owner() -> Result<(), FfiError> {
     }
 }
 
-// Runs body with the platform state, creating the event loop on first use. The RefCell stays borrowed across the body, so platform exports must never re-enter each other -- same shape as the demesne registry's lock discipline.
+// The RefCell stays borrowed across the body, so platform exports must never re-enter each other.
 fn with_platform<R>(
     body: impl FnOnce(&mut PlatformState) -> Result<R, FfiError>,
 ) -> Result<R, FfiError> {
@@ -280,7 +280,7 @@ fn with_platform<R>(
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
             let mut builder = EventLoop::builder();
-            // with_any_thread: the atomic owner token is the real guard; winit's own main-thread assertion would otherwise panic when the host's first platform call happens to run off the process main thread (legal under our contract). macOS has no such override and hard-requires the main thread -- a documented future-platform note.
+            // The owner token is the real guard; winit's main-thread assertion would otherwise panic on a legal off-main-thread first call. macOS has no such override and requires the main thread.
             #[cfg(target_os = "linux")]
             {
                 use winit::platform::wayland::EventLoopBuilderExtWayland;
@@ -319,7 +319,7 @@ fn platform_pump() -> Result<(), FfiError> {
     with_platform(|state| {
         pump_once(state);
         if state.exited {
-            // A dead loop must not pump green forever -- that's the banned silent-swallow shape. events_poll stays functional so the buffered tail can still drain.
+            // A dead loop must not pump green forever. events_poll still works so the buffered tail can drain.
             return Err(FfiError::new(
                 FfiCode::InvalidArgument,
                 "the platform event loop has exited and cannot be pumped again",
@@ -358,7 +358,7 @@ fn window_create(title: &str, width: u32, height: u32) -> Result<Rid<handle::Win
             width,
             height,
         });
-        // Flush the command through about_to_wait immediately so creation is synchronous; the pump may buffer unrelated events, which simply poll out later.
+        // The pump may also buffer unrelated events, which poll out later.
         pump_once(state);
         if let Some(index) = state
             .app
@@ -374,7 +374,7 @@ fn window_create(title: &str, width: u32, height: u32) -> Result<Rid<handle::Win
                 )),
             }
         } else {
-            // The command never drained: the loop exited (PumpStatus::Exit) or the pump never reached about_to_wait. Loud, never a garbage RID.
+            // The loop exited or the pump never reached about_to_wait.
             state
                 .app
                 .create_queue
@@ -394,7 +394,7 @@ fn window_destroy(window: Rid<handle::Window>) -> Result<(), FfiError> {
         match state.app.windows.remove(window) {
             Ok(entry) => {
                 state.app.by_winit_id.remove(&entry.window.id());
-                // Dropping the entry (presenter, then the window Arc) closes it -- unless a live render surface still holds the keep-alive Arc, in which case the native window survives untracked until that surface is destroyed. Correct order is surface-then-window; the keep-alive makes the wrong order safe, not invisible.
+                // Closes the window unless a live render surface still holds the keep-alive Arc; then it survives untracked until that surface is destroyed. Correct order is surface-then-window; the keep-alive makes the wrong order safe, not invisible.
                 drop(entry);
                 Ok(())
             }
@@ -437,7 +437,7 @@ fn window_render_surface_create(
     use winit::raw_window_handle::{
         HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle,
     };
-    // Phase 1, under the platform borrow: resolve the entry, copy the raw handles out as data, clone the keep-alive Arc. The borrow is released before the RLL call so no cross-module lock edge exists (the platform is thread-bound, so nothing races the entry in between).
+    // Phase 1, under the platform borrow: copy the raw handles out and clone the keep-alive. The borrow is released before the RLL call so no cross-module lock edge exists; the platform is thread-bound, so nothing races the entry meanwhile.
     let resolved = with_platform(|state| {
         let Some(entry) = state.app.windows.get(window) else {
             let raw = window.raw();
@@ -481,7 +481,7 @@ fn window_render_surface_create(
                     display: display
                         .display
                         .map_or(std::ptr::null_mut(), |pointer| pointer.as_ptr()),
-                    // Not useless everywhere: rwh's Xlib window id is c_ulong, which is only u64 on this target's family; the lossless conversion is what keeps other widths compiling.
+                    // rwh's Xlib window id is c_ulong, which isn't u64 on every target.
                     #[allow(clippy::useless_conversion)]
                     window: u64::from(xlib_window.window),
                 }
@@ -508,13 +508,13 @@ fn window_render_surface_create(
     let Some((source, keep_alive)) = resolved else {
         return Ok(Rid::NULL);
     };
-    // Phase 2, no platform state held: the RLL takes the demesne's own lock internally.
+    // Phase 2, no platform state held: the RLL takes the demesne lock.
     let surface =
         buckminster_rll::surface::render_surface_create(demesne, source, Box::new(keep_alive))?;
     if surface.is_null() {
         return Ok(surface);
     }
-    // Phase 3: the render surface owns presentation now; drop the interim presenter (kept on every failure path above, so a surfaceless window never goes permanently unpainted).
+    // Phase 3: drop the interim presenter. Every failure path above keeps it, so a surfaceless window never goes unpainted.
     with_platform(|state| {
         if let Some(entry) = state.app.windows.get_mut(window) {
             entry.presenter = None;
@@ -565,7 +565,7 @@ mod tests {
 
     #[test]
     fn winit_mapping_is_name_faithful() {
-        // Every winit code we map must land on the identically-named Buckminster code -- spot anchors plus the structural guarantee from the shared keycode_list.
+        // Spot anchors; the shared keycode_list gives the structural guarantee.
         assert_eq!(
             keycode_from_winit(winit::keyboard::KeyCode::Escape),
             KeyCode::Escape

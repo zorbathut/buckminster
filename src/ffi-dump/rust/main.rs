@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 use buckminster_core::ffi::meta::{MetaEnum, MetaExport, MetaObject, MetaStruct, MetaTrait};
-// Inventory submissions only exist in crates the binary actually links; an unreferenced dependency is dropped and its exports silently vanish from the dump.
+// An unreferenced dependency is not linked, and its exports would silently vanish from the dump.
 use buckminster_host_desktop as _;
 use buckminster_input as _;
 use buckminster_rll as _;
@@ -161,7 +161,7 @@ mod tests {
             })
             .collect();
         assert_eq!(raw, vec![("demesne".to_string(), "scalar".to_string())]);
-        // The out-param/named-return encoding, pinned against buckminster_globals_tick (dt scalar in, tick_count out through a mut_ptr_scalar, return named).
+        // The out-param/named-return encoding.
         let tick = exports
             .iter()
             .find(|entry| entry["symbol"] == "buckminster_globals_tick")
@@ -188,7 +188,7 @@ mod tests {
             ]
         );
         assert_eq!(tick["returns"][0]["name"], "tick_count");
-        // The raw layer is plain u64 (asserted above); semantically the handle carries its marker's identity, which is what lets the emitter name a typed C# handle.
+        // The raw layer is plain u64; the marker's identity is what lets the emitter name a typed C# handle.
         assert_eq!(probe["params"][0]["ty"]["kind"], "rid");
         assert_eq!(probe["params"][0]["ty"]["crate_name"], "buckminster-core");
         assert_eq!(probe["params"][0]["ty"]["name"], "Demesne");
@@ -205,7 +205,7 @@ mod tests {
         );
         assert_eq!(window["params"][0]["ty"]["name"], "Window");
 
-        // The load-bearing case: an export in host-desktop taking a handle core owns. Both assertions above hold even if the macro recorded the EXPORTING crate, because owner and exporter coincide there; this is the one that fails if identity stops following the marker -- and it decides which assembly the generated C# handle is declared in.
+        // The load-bearing case: a host-desktop export taking a core-owned handle. Only this one fails if identity follows the exporting crate instead of the marker, which decides the C# handle's assembly.
         let cross = exports
             .iter()
             .find(|entry| entry["symbol"] == "buckminster_test_host_handle_probe")
@@ -213,7 +213,7 @@ mod tests {
         assert_eq!(cross["crate_name"], "buckminster-host-desktop");
         assert_eq!(cross["params"][0]["ty"]["crate_name"], "buckminster-core");
         assert_eq!(cross["params"][0]["ty"]["name"], "Demesne");
-        // Doc comments written ABOVE the attribute must still flow into the dump (attribute macros see sibling attrs); the emitter turns them into C# XML docs.
+        // Doc comments written above the attribute must still reach the dump.
         assert!(
             !probe["docs"]
                 .as_array()
@@ -223,7 +223,7 @@ mod tests {
         );
     }
 
-    // The object join table: each RLL child's methods, kinds, and export names -- plus the name-stability pin that the conversion to #[buckminster_object] left every render_* symbol in place (C# call sites and tests bind these by name).
+    // Each RLL child's methods, kinds and export names; the render_* symbols are pinned because C# binds them by name.
     #[test]
     fn dump_records_the_rll_objects_and_keeps_their_export_names() {
         let value = parsed();
@@ -254,7 +254,7 @@ mod tests {
                     })
                     .collect()
             };
-        // Surface's rust_only create is deliberately absent from the join table: it has no export. Surface is also the one object with a C# class (the cs_class flag, name derived from the prefix); textures/encoders stay Native.*-only until M8 reshapes them.
+        // Surface's rust_only create has no export, so it is absent. Surface is the one object with a C# class; textures/encoders stay Native.*-only until M8 reshapes them.
         assert_eq!(
             methods_of("Surface", serde_json::Value::from("RenderSurface")),
             vec![
@@ -342,7 +342,7 @@ mod tests {
             .iter()
             .find(|entry| entry["symbol"] == "buckminster_test_host_probe")
             .expect("buckminster_test_host_probe present");
-        // The crate_name is what routes this export to the host-desktop assembly in ffigen's crate mapping; a wrong or missing name would silently merge it into core's bindings.
+        // crate_name routes this export to the host-desktop assembly; a wrong one would silently merge it into core's bindings.
         assert_eq!(probe["crate_name"], "buckminster-host-desktop");
     }
 
@@ -362,7 +362,7 @@ mod tests {
             .expect("EngineConfig present");
         assert_eq!(engine_config["public"], true);
         assert_eq!(engine_config["fields"].as_array().expect("fields").len(), 4);
-        // The whole typed-field vocabulary turns on mirror fields reaching the dump with a resolvable name: an enum field on a plain mirror, a nested struct field on an event.
+        // Typed fields depend on mirror fields reaching the dump with a resolvable name: an enum field on a plain mirror, a nested struct field on an event.
         let level_max = engine_config["fields"]
             .as_array()
             .expect("fields")
@@ -409,7 +409,7 @@ mod tests {
             .expect("KeyModifiers present");
         assert_eq!(key_modifiers["flags"], true);
         assert_eq!(key_modifiers["public"], true);
-        // A flags enum is recorded as one, and a Flags<E> field reads as a mirror of the BIT ENUM's name -- the emitter resolves the set semantics from the enum record.
+        // A Flags<E> field reads as a mirror of the bit enum's name; the emitter takes the set semantics from the enum record.
         let test_bits = enums
             .iter()
             .find(|entry| entry["name"] == "TestBits")

@@ -25,7 +25,7 @@ def platformswitch(linux: T, windows: T, mac: T) -> T:
 
 
 def run(command: list[str], check: bool = True, cwd: str | None = None, env: dict[str, str] | None = None) -> int:
-    """Run a command, echoing it first. With check (the default), a failure prints the exit code and exits the process with it -- tool scripts have nothing useful to do past a failed step, and the failing command has already printed its own error."""
+    """Run a command, echoing it first. With check, a failure prints the exit code and exits the process with it: tool scripts have nothing useful to do past a failed step, and the command has already printed its own error."""
     print("Executing: " + " ".join(command))
     result = subprocess.run(command, cwd=cwd, env=env)
     if check and result.returncode != 0:

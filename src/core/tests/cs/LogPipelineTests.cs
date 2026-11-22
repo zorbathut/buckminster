@@ -7,13 +7,13 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The unified log pipeline: C# and Rust records share one buffer and one delivery path, and the exit-drain at the tail of every buckminster_* call delivers records synchronously within the emitting call -- causal C# stacks, records-before-result on failures. Log.* is the C# entry point and round-trips through Rust (buckminster_log), so these tests exercise the real pipeline end to end.
+// The log pipeline end to end, through Log.* and the exit-drain.
 [TestFixture]
 public class LogPipelineTests
 {
     private static EngineScope CreateEngine(Action<LogRecord> logSink, LogLevelFilter levelMax = LogLevelFilter.Trace, uint capacity = 1024, LogLevelFilter stacktraceMax = LogLevelFilter.Error)
     {
-        // Stderr echo off in tests: the echo channel is verified by eye via the desktop host; asserting our own process stderr isn't worth the contortion.
+        // Stderr echo off: the echo channel is verified by eye via the desktop host.
         return new EngineScope(logSink, config: new EngineConfig { LogLevelMax = levelMax, LogBufferCapacity = capacity, LogStderrLevelMax = LogLevelFilter.Off, LogStacktraceLevelMax = stacktraceMax });
     }
 
@@ -23,7 +23,7 @@ public class LogPipelineTests
         List<(LogLevel Level, string Message)> received = new List<(LogLevel, string)>();
         using EngineScope engine = CreateEngine(record => received.Add((record.Level, record.Message)));
         Log.Info("first");
-        // The record arrived before Log.Info returned -- delivered by that call's own exit-drain, not some later pump.
+        // Delivered by Log.Info's own exit-drain, before it returned.
         Assert.That(received, Is.EqualTo(new[] { (LogLevel.Info, "first") }));
         Log.Warn("second");
         Assert.That(received, Is.EqualTo(new[] { (LogLevel.Info, "first"), (LogLevel.Warn, "second") }));
@@ -35,12 +35,12 @@ public class LogPipelineTests
         List<string> received = new List<string>();
         using EngineScope engine = CreateEngine(record => received.Add(record.Message));
         Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
-        // The probe logs two records then panics: both must reach the log sink, in emission order, BEFORE the Panic code comes back -- in-order reporting is the hard guarantee, and a failed call's diagnostics deserve delivery MORE, not less.
+        // The probe logs two records then panics: both must reach the sink, in order, before the Panic code returns.
         FfiCode code = NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne);
         Assert.That(code, Is.EqualTo(FfiCode.Panic));
         Assert.That(received, Is.EqualTo(new[] { "first record before the panic", "second record before the panic" }));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("deliberate panic after logging"));
-        // And the panic still poisoned the demesne (delivery is orthogonal to the poison policy).
+        // The panic still poisoned the demesne; delivery is orthogonal to the poison policy.
         Assert.That(NativeMethods.buckminster_demesne_test_panic(rawDemesne), Is.EqualTo(FfiCode.Poisoned));
         Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
     }
@@ -48,13 +48,13 @@ public class LogPipelineTests
     [Test]
     public void LastErrorSurvivesASinkThatReentersTheFfi()
     {
-        // The write-last sequencing rule made distinguishable: a sink that re-enters buckminster_* during a failing call's drain runs a nested guard whose own exit updates the thread's last-error state -- so the outer failure's message survives ONLY because it is stored after the drain. An implementation storing it before the drain passes every other test in this fixture.
+        // The sink's nested call updates last-error, so the outer message survives only if stored after the drain; no other test here distinguishes that.
         List<FfiCode> nestedCodes = new List<FfiCode>();
         using EngineScope engine = CreateEngine(record => nestedCodes.Add(NativeMethods.buckminster_add(1, 2, out _)));
         Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
         Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("deliberate panic after logging"));
-        // Journal-style check that the nested calls really ran and succeeded (asserting inside the sink would surface as CallbackError and muddy the path under test).
+        // Journaled because asserting inside the sink would surface as CallbackError and muddy the path under test.
         Assert.That(nestedCodes, Is.Not.Empty);
         Assert.That(nestedCodes, Is.All.EqualTo(FfiCode.Ok));
         Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
@@ -71,7 +71,7 @@ public class LogPipelineTests
             if (!nested)
             {
                 nested = true;
-                // A sink that logs: the nested buckminster_log's own exit-drain must skip (draining flag), the record waits for the next exit -- no recursion, no loss.
+                // The nested buckminster_log's exit-drain must skip (draining flag); the record waits for the next exit.
                 Log.Info("from inside the sink");
             }
         });
@@ -96,7 +96,7 @@ public class LogPipelineTests
     [Test]
     public void OverflowDropsOldestAndReportsTheLossLoudly()
     {
-        // Overflow requires records to accumulate without a drain between them; the natural accumulation point under exit-drain is nested emission (a sink that logs runs under the draining flag, so its records buffer for the next exit).
+        // In this setup records accumulate only during nested emission, so the sink itself logs.
         List<(LogLevel Level, string Message)> received = new List<(LogLevel, string)>();
         using EngineScope engine = CreateEngine(record =>
         {
@@ -108,7 +108,7 @@ public class LogPipelineTests
                 Log.Info("nested-three");
             }
         }, capacity: 2);
-        // The three nested records buffer under capacity 2: "nested-one" is dropped-oldest. "final" then pushes "nested-two" out as well before its exit-drain runs.
+        // The three nested records buffer under capacity 2, dropping "nested-one"; "final" then evicts "nested-two" before its exit-drain runs.
         Log.Info("outer");
         Log.Info("final");
         Assert.That(received, Has.Count.EqualTo(4));
@@ -135,7 +135,7 @@ public class LogPipelineTests
         });
         sinkHealthy = false;
         Log.Info("before");
-        // "boom"'s own Log.Info throws -- the causal call site, not a later pump. The record is lost with this exception as its marker.
+        // "boom"'s own Log.Info throws, at the causal call site. The record is lost with this exception as its marker.
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => Log.Info("boom"))!;
         Assert.That(error.Message, Does.Contain("sink deliberately failing"));
         Assert.That(received, Is.EqualTo(new[] { "before" }));
@@ -157,11 +157,11 @@ public class LogPipelineTests
             }
             received.Add(record.Message);
         });
-        // Stranding needs a multi-record batch whose sink fails partway (a single Log call's batch is one record -- its failure leaves no tail). The two-record probe delivers exactly that: sink fails on record one (lost), record two is pushed back stranded.
+        // Stranding needs a sink failing partway through a multi-record batch: the probe's record one is lost, record two pushed back.
         Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
         sinkHealthy = false;
         Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
-        // The sink's exception is stashed (the body's Panic won the return code); take it so it can't misattribute to a later call.
+        // The body's Panic won the return code, so the sink's exception is still stashed; take it so it can't misattribute to a later call.
         Assert.That(CallbackExceptionStash.Take(), Is.Not.Null);
         sinkHealthy = true;
         // Disposing the scope (Engine.Shutdown) destroys first; destroy's own exit-drain delivers the stranded tail through the still-registered sink. The raw probe demesne is destroyed after (its exit sees a cleared sink and delivers nothing).
@@ -173,7 +173,7 @@ public class LogPipelineTests
     [Test]
     public void DropReportSurvivesAThrowingSink()
     {
-        // The one record whose loss would defeat the loudness invariant: if the sink throws on the synthesized drop-report itself, the count must persist and be re-reported (with any accrued additions) once delivery works.
+        // If the sink throws on the synthesized drop report itself, the count must persist and be re-reported, with any additions, once delivery works.
         List<string> received = new List<string>();
         bool reportBlocked = true;
         using EngineScope engine = CreateEngine(record =>
@@ -191,7 +191,7 @@ public class LogPipelineTests
             }
         }, capacity: 2);
         Log.Info("outer");
-        // nested-one was dropped (capacity 2); "mid" evicts nested-two; the drain leads with the report, which the sink rejects -- report lost from the batch but its count persists, tail pushed back.
+        // nested-one was dropped, "mid" evicts nested-two, and the sink rejects the leading report: its count persists and the tail goes back.
         Assert.Throws<InvalidOperationException>(() => Log.Info("mid"));
         reportBlocked = false;
         // "post" evicts nested-three (count now 3); this drain's report must claim all three.
@@ -218,7 +218,7 @@ public class LogPipelineTests
         Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
         Assert.That(CallbackExceptionStash.Take(), Is.Not.Null);
         sinkHealthy = true;
-        // One batch, two records: the redelivered tail must precede the fresh record -- it is chronologically older.
+        // The redelivered tail must precede the fresh record: it is chronologically older.
         Log.Info("fresh");
         Assert.That(received, Is.EqualTo(new[] { "second record before the panic", "fresh" }));
         Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
@@ -227,7 +227,7 @@ public class LogPipelineTests
     [Test]
     public void CreateFailureCleansUpTheSinkRegistration()
     {
-        // The regression test for the create-failure path: a new sink that throws on buffered residue during registration must leave NO dangling Rust-side registration -- reversed cleanup order once left a dead key installed, breaking every subsequent create in the process.
+        // A new sink that throws on buffered residue during registration must leave no dangling Rust-side registration, or every later create in the process breaks against the dead key.
         List<string> received = new List<string>();
         bool sinkHealthy = true;
         EngineScope first = CreateEngine(record =>
@@ -237,14 +237,14 @@ public class LogPipelineTests
                 throw new InvalidOperationException("first sink down");
             }
         });
-        // Three fresh raw demesnes (the probe poisons its demesne, so each round needs its own), created while the sink is healthy and the buffer empty.
+        // One raw demesne per round, since the probe poisons its demesne, created while the sink is healthy and the buffer empty.
         ulong[] rawDemesnes = new ulong[3];
         for (int i = 0; i < rawDemesnes.Length; i++)
         {
             Assert.That(NativeMethods.buckminster_demesne_create(out rawDemesnes[i]), Is.EqualTo(FfiCode.Ok));
         }
         sinkHealthy = false;
-        // Three probe rounds: each drain loses exactly one record to the down sink and pushes the rest back, netting a growing tail. After round three the tail is three records; shutting down (loses one) leaves two -- enough residue to survive the rejecting sink below (which loses one more) and still prove delivery to the healthy create.
+        // Each round loses one record to the down sink and pushes the rest back, growing the tail to three. Shutdown loses one, leaving enough to survive the rejecting sink below (one more lost) and still prove delivery to the healthy create.
         foreach (ulong rawDemesne in rawDemesnes)
         {
             Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
@@ -277,7 +277,7 @@ public class LogPipelineTests
     [Test]
     public void EmptyMessageIsSafe()
     {
-        // C#'s fixed on an empty array pins NULL; the Rust side must handle (null, 0) without touching the pointer (from_raw_parts(null, 0) is a non-unwinding abort no guard can contain).
+        // C#'s fixed on an empty array pins NULL; (null, 0) must not reach from_raw_parts, a non-unwinding abort no guard can contain.
         List<string> received = new List<string>();
         using EngineScope engine = CreateEngine(record => received.Add(record.Message));
         Log.Info("");
@@ -292,7 +292,7 @@ public class LogPipelineTests
         Log.Info("sited");
         Log.Info("categorized", category: "Game");
         Assert.That(received, Has.Count.EqualTo(2));
-        // Relational, not exact: the caller attributes must name THIS file (repo-relative via PathMap, so no absolute build path) at a real line, and two call sites must differ.
+        // The caller attributes name this file, repo-relative via PathMap, at a real line, and two call sites differ.
         Assert.That(received[0].Category, Is.EqualTo("cs"));
         Assert.That(received[0].File, Does.Contain("LogPipelineTests.cs"));
         Assert.That(received[0].File, Does.Not.StartWith("/"));
@@ -313,7 +313,7 @@ public class LogPipelineTests
         using EngineScope engine = CreateEngine(record => received.Add(record));
         Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
         Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
-        // The probe's records were emitted by log::error! in demesne.rs: category is the Rust module path, file the Rust source -- stamped by the macro, not by anything C# passed.
+        // Emitted by log::error! in demesne.rs: category and file are stamped by the macro, not passed from C#.
         Assert.That(received, Has.Count.EqualTo(2));
         Assert.That(received[0].Category, Is.EqualTo("buckminster_core::demesne"));
         Assert.That(received[0].File, Does.Contain("demesne.rs"));
@@ -341,7 +341,7 @@ public class LogPipelineTests
     public void CategoryOverridesFilterAndOpenTheBufferedChannel()
     {
         List<LogRecord> received = new List<LogRecord>();
-        // Base threshold Warn: Info is normally dropped, so an override ABOVE the base proves the global gate widens, and one below proves per-category quieting.
+        // Base threshold Warn: an override above it proves the global gate widens, one below proves per-category quieting.
         using EngineScope engine = CreateEngine(record => received.Add(record), levelMax: LogLevelFilter.Warn);
         Log.CategoryLevelSet("chatty", LogLevelFilter.Trace);
         Log.CategoryLevelSet("noisy", LogLevelFilter.Off);
@@ -379,12 +379,12 @@ public class LogPipelineTests
         Assert.That(received, Has.Count.GreaterThanOrEqualTo(2));
         if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
         {
-            // Native capture is Unsupported on wasm, but Mono's walker crosses the reverse-P/Invoke, so a same-call record still carries the MANAGED half (proven empirically -- the plan expected neither).
+            // Native capture is Unsupported on wasm, but Mono's walker crosses the reverse-P/Invoke, so the managed half still arrives.
             Assert.That(received[0].Trace, Does.StartWith("--- managed ---"));
             Assert.That(received[0].Trace, Does.Not.Contain("ffi::guard"));
             return;
         }
-        // The probe's Error records cleared the default threshold: a symbolized trace naming the emitting Rust code, with the capture noise and FFI rails pruned away.
+        // A symbolized trace naming the emitting Rust code, with capture noise and FFI rails pruned.
         Assert.That(received[0].Trace, Is.Not.Null);
         Assert.That(received[0].Trace, Does.Contain("demesne"));
         Assert.That(received[0].Trace, Does.Not.Contain("ffi::guard"));
@@ -395,7 +395,7 @@ public class LogPipelineTests
     public void TraceCaptureHonorsTheThresholdAndSkipsManagedRecords()
     {
         List<LogRecord> received = new List<LogRecord>();
-        // Threshold Off: never capture -- the same Rust Error records now arrive bare on every cell.
+        // Threshold Off: the same Rust Error records arrive bare on every cell.
         using (EngineScope quiet = CreateEngine(record => received.Add(record), stacktraceMax: LogLevelFilter.Off))
         {
             Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
@@ -405,7 +405,7 @@ public class LogPipelineTests
             Assert.That(received.TrueForAll(record => record.Trace == null), Is.True);
         }
         received.Clear();
-        // Managed-originated records skip NATIVE capture even under a permissive threshold -- their interesting stack is managed and arrives via the splice; the native side would only photograph the log export's plumbing, so the trace is the managed block alone.
+        // Managed-originated records skip native capture even under a permissive threshold, so the trace is the managed splice alone.
         using (EngineScope open = CreateEngine(record => received.Add(record), stacktraceMax: LogLevelFilter.Trace))
         {
             Log.Error("managed error");
@@ -421,14 +421,14 @@ public class LogPipelineTests
         using EngineScope engine = CreateEngine(record => received.Add(record));
         if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
         {
-            // Mono's wasm walker crosses the reverse-P/Invoke in practice, so the managed splice holds here too; only the native half is absent (backtrace Unsupported).
+            // Mono's wasm walker crosses the reverse-P/Invoke, so the managed splice holds; only the native half is absent.
             Log.Error("wasm managed splice");
             Assert.That(received, Has.Count.EqualTo(1));
             Assert.That(received[0].Trace, Does.StartWith("--- managed ---"));
             Assert.That(received[0].Trace, Does.Contain(nameof(SpliceAttachesTheManagedStackToSameCallRecords)));
             return;
         }
-        // A managed Error record: no native half, but the delivery-time managed stack is provably this call's -- the trace is the managed block alone, naming this test method and not the engine glue.
+        // A managed Error record has no native half: the trace is the managed block alone, naming this test method and not the engine glue.
         Log.Error("managed spliced");
         Assert.That(received, Has.Count.EqualTo(1));
         Assert.That(received[0].Trace, Is.Not.Null);
@@ -446,7 +446,7 @@ public class LogPipelineTests
         Assert.That(received[0].Trace, Does.Contain("demesne"));
         Assert.That(received[0].Trace, Does.Contain("--- managed ---"));
         Assert.That(received[0].Trace, Does.Contain(nameof(SpliceAttachesTheManagedStackToSameCallRecords)));
-        // Both probe records rode one drain batch: exactly ONE managed capture happened (the counter is the proof -- identical strings alone cannot distinguish one capture from two identical ones), and both records carry it.
+        // Both probe records rode one drain batch: exactly one managed capture happened, and both records carry it.
         Assert.That(received, Has.Count.EqualTo(2));
         Assert.That(Engine.ManagedStackCaptures - capturesBefore, Is.EqualTo(1));
         string ManagedHalf(string trace)
@@ -463,7 +463,7 @@ public class LogPipelineTests
     {
         if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
         {
-            // std::thread::spawn fails on this emscripten configuration (no thread support); the probe export is native-cell machinery.
+            // std::thread::spawn fails on this emscripten configuration (no thread support).
             Assert.Pass("no threads on wasm");
         }
         List<LogRecord> received = new List<LogRecord>();
@@ -471,7 +471,7 @@ public class LogPipelineTests
         Native.LogTestEmitOffThread("from a worker");
         Assert.That(received, Has.Count.EqualTo(1));
         Assert.That(received[0].Message, Is.EqualTo("from a worker"));
-        // The worker's record carries its own native trace but no managed block: the delivery-time managed stack belongs to THIS call, not to the emitter, and a wrong splice is worse than none.
+        // The worker's record carries its own native trace but no managed block: the delivery-time managed stack belongs to this call, not the emitter.
         Assert.That(received[0].Trace, Is.Not.Null);
         Assert.That(received[0].Trace, Does.Not.Contain("--- managed ---"));
     }
@@ -487,7 +487,7 @@ public class LogPipelineTests
             if (!reentered)
             {
                 reentered = true;
-                // A nested FFI call mid-drain runs a nested guard; its token scope must RESTORE the outer token, or the batch's remaining records lose their splice.
+                // The nested guard must restore the outer token, or the batch's remaining records lose their splice.
                 NativeMethods.buckminster_add(1, 2, out _);
             }
         });
@@ -505,7 +505,7 @@ public class LogPipelineTests
         using EngineScope engine = CreateEngine(record => { });
         Assert.That(NativeMethods.buckminster_test_panic(), Is.EqualTo(FfiCode.Panic));
         string message = NativeMethods.LastErrorMessage()!;
-        // The payload text leads unchanged; the hook's capture appends the panic's source location, and (where capture is supported) the pruned Rust frames -- so the exception a panic becomes C#-side carries the Rust half of the story alongside its own managed stack.
+        // The payload text leads unchanged; the hook's capture appends the panic's location and, where capture is supported, the pruned Rust frames.
         Assert.That(message, Does.Contain("deliberate panic for FFI containment testing"));
         Assert.That(message, Does.Contain("panicked at"));
         Assert.That(message, Does.Contain("lib.rs"));
@@ -523,7 +523,7 @@ public class LogPipelineTests
         bool firstFired = false;
         for (int i = 0; i < 3; i++)
         {
-            // One call site executed three times: exactly one delivery, and the return value reports who fired.
+            // One call site executed three times: exactly one delivery, and the return value reports which call fired.
             bool fired = Log.WarnOnce("site-latched");
             firstFired = firstFired || (i == 0 && fired);
             if (i > 0)
@@ -581,7 +581,7 @@ public class LogPipelineTests
     [Test]
     public void InvalidConfigLevelsAreRejected()
     {
-        // Each threshold is validated by the generated raw-bytes walk over EngineConfig before Rust forms a reference, and the error names the offending field -- so the five cases are distinguishable, not one blanket throw.
+        // The generated raw-bytes walk over EngineConfig names the offending field, so the five cases are distinguishable.
         Assert.That(() => CreateEngine(record => { }, levelMax: (LogLevelFilter)6), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_level_max"));
         Assert.That(() => CreateEngine(record => { }, levelMax: (LogLevelFilter)(-1)), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_level_max"));
         Assert.That(() => new EngineScope(record => { }, config: new EngineConfig { LogLevelMax = LogLevelFilter.Trace, LogBufferCapacity = 16, LogStderrLevelMax = (LogLevelFilter)9 }), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_stderr_level_max"));
@@ -589,7 +589,7 @@ public class LogPipelineTests
         Assert.That(() => CreateEngine(record => { }, stacktraceMax: (LogLevelFilter)(-1)), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("log_stacktrace_level_max"));
     }
 
-    // A deliberately-discarding sink: silent log dropping is banned as a DEFAULT, and writing the discard down as an implementation is the sanctioned form.
+    // A deliberately discarding sink: silent log dropping is banned as a default, and writing the discard down is the sanctioned form.
     private sealed class SinkNull : ILogSink
     {
         public void Write(ReadOnlySpan<byte> record)
@@ -600,7 +600,7 @@ public class LogPipelineTests
     [Test]
     public void SinkReplacementReleasesTheSupersededRegistration()
     {
-        // The no-manual-bookkeeping lifetime claim, pinned: every transition (set-over-set, clear) must release exactly the superseded key via the Rust proxy's drop firing the release thunk.
+        // Every transition (set over set, clear) must release exactly the superseded key, via the Rust proxy's drop firing the release thunk.
         LogSinkVtable first = LogSinkThunks.Create(new SinkNull());
         Native.LogSinkSet(in first);
         LogSinkVtable second = LogSinkThunks.Create(new SinkNull());

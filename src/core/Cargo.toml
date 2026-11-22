@@ -4,20 +4,20 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
-# Module layout convention: language subdirs inside src/<module>/, so the crate root lives in rust/ rather than cargo's default src/.
+# Language subdirs per module, so the crate root lives in rust/ rather than cargo's default src/.
 [lib]
 path = "rust/lib.rs"
-# rlib only: core is a library, not an executor. The desktop cdylib C# loads is built from buckminster-host-desktop (host-as-executor composition), with this rlib linked in. The emscripten staticlib the wasm hosts link is built from buckminster-wasm-root (the wasm executor root), with this rlib linked in.
+# rlib only: core is a library, not an executor. The desktop cdylib and the wasm staticlib are built from buckminster-host-desktop and buckminster-wasm-root, which link this rlib.
 crate-type = ["rlib"]
 
 [features]
-# Dump-only FFI metadata registration (the #[cfg] the buckminster_* macros emit, plus ffi::meta). Enabled exclusively by buckminster-ffi-dump, which lives outside the workspace default-members so feature unification can never switch this on in a shipped artifact.
+# Dump-only FFI metadata registration (the macros' #[cfg], plus ffi::meta). Enabled only by buckminster-ffi-dump, which is outside the workspace default-members so feature unification can never enable it in a shipped artifact.
 ffi-dump = ["dep:inventory", "dep:serde"]
 
 [dependencies]
-# The FFI binding macros (#[buckminster_export]/#[buckminster_struct]/#[buckminster_enum]); a separate crate only because proc-macro crates cannot carry runtime code -- the rails they call live right here in ffi.rs.
+# The FFI binding macros; a separate crate only because proc-macro crates can't carry runtime code. The rails they call live in ffi.rs.
 buckminster-ffi-macros = { path = "../ffi-macros" }
-# The logging facade: records buffer behind it in logging.rs and drain to the C# sink.
+# Records buffer behind the facade in logging.rs and drain to the C# sink.
 log = "0.4"
 # Dump-only (see the ffi-dump feature): inventory carries the macros' metadata registrations, serde serializes them.
 inventory = { version = "0.3", optional = true }

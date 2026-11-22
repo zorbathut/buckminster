@@ -1,4 +1,4 @@
-// Builds the compiler's XML doc-comment IDs (T:/M:/P:/F:/E:) from reflection, so summaries can be joined back onto members. TryMemberId returns null for shapes outside its vocabulary (e.g. function pointers); DocXml.ValidateAgainst then makes any documented-but-unbuildable ID a hard error instead of a silently missing doc line.
+// Builds the compiler's XML doc-comment IDs (T:/M:/P:/F:/E:) from reflection, so summaries can be joined onto members. TryMemberId returns null for shapes outside its vocabulary (e.g. function pointers); DocXml.ValidateAgainst makes any documented-but-unbuildable ID a hard error.
 
 using System;
 using System.Collections.Generic;

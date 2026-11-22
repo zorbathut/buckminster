@@ -7,38 +7,38 @@ using Buckminster.Ffi;
 
 namespace Buckminster;
 
-// The static true-globals facade: process-global concerns live here because they ARE process-global -- one log pipeline, one module list, one exit flag; the multi-instantiable render-residency unit is Demesne. Lifecycle: Initialize(config, sink, modules) -> pump until IsReady -> the host drives MainLoop -> Shutdown. Module init runs inside PumpEvents because init is async-shaped from the foundation up -- today it completes in one pump, but hosts must not assume that. Initialize/Shutdown are cyclable within a process: INITIALIZE is what returns every static (including the Lifecycle invocation list) to virgin, so post-Shutdown reads stay valid until the next cycle begins. All state is host-thread single-threaded; per-instance concurrency is a Demesne concern.
+// Process-global engine state (log pipeline, module list, exit flag); per-instance state lives in Demesne. Lifecycle: Initialize -> PumpEvents until IsReady -> MainLoop -> Shutdown. Init is async-shaped: hosts must not assume it completes in one pump. Cycles are supported; Initialize (not Shutdown) resets the statics, so post-Shutdown reads stay valid. Host-thread only.
 public static class Engine
 {
     private static bool initialized;
-    // The init lifecycle latch: a failed module init wedges the engine loudly -- re-pumping after a failure would silently re-run the Initializes that succeeded before it. Recovery is Shutdown + a fresh Initialize.
+    // A failed module init wedges the engine: re-pumping would re-run the Initializes that already succeeded. Recovery is Shutdown + Initialize.
     private static bool initFailed;
     private static readonly List<IModule> modules = new List<IModule>();
-    // The recorded actual init order (topo order isn't unique); Shutdown walks it in reverse, and only over modules whose Initialize completed.
+    // Actual init order (topo order isn't unique); Shutdown walks it in reverse.
     private static readonly List<IModule> initOrder = new List<IModule>();
 
     public static bool IsReady { get; private set; }
 
-    // The deferred exit flag: QueueExit's caller is typically a module mid-Tick, sitting under the engine's own iteration, where synchronous teardown is impossible -- so the frame finishes and the host loop condition is what honors the flag. The engine itself never acts on it (ticking past it is legal and fully functional; MainLoop's mid-burst check is pacing policy, not engine policy). Read stays valid post-Shutdown like IsReady/TickCount.
+    // Deferred because the caller is usually a module mid-Tick, where synchronous teardown is impossible; the host loop honors it. The engine itself never acts on it, and ticking past it is legal.
     public static bool ExitQueued { get; private set; }
 
-    // Completed ticks, assigned from the native counter's return after the modules and the native tick have all run -- a thrown module Tick advances neither side, and the two cannot desync.
+    // Mirrors the native tick counter; a throwing module Tick advances neither.
     public static ulong TickCount { get; private set; }
 
-    // App-lifecycle notifications (LifecycleEvent doc): hosts call NotifyLifecycle, modules and the game subscribe here (typically in their Initialize). The invocation list is cleared by the next Initialize, so cycle N-1's subscribers can never ghost into cycle N.
+    // Raised by NotifyLifecycle (see LifecycleEvent). Cleared by the next Initialize, so subscribers never carry over between cycles.
     public static event Action<LifecycleEvent>? Lifecycle;
 
-    // Test observability for the per-drain managed-capture cache: the identical-halves assertion alone cannot distinguish one capture from two identical ones.
+    // Test observability: identical stack text can't distinguish one capture from two.
     internal static int ManagedStackCaptures;
 
-    // The log sink is mandatory: silent log dropping is banned and there is no principled "absent" value -- a host that truly wants to discard logs writes that decision down as a discarding delegate. The sink registration is process-global last-wins on the Rust side; raw-FFI tests that register their own sinks around an initialized Engine inherit that contract knowingly.
+    // The log sink is mandatory: a host that wants to discard logs passes a discarding delegate. The registration is process-global and last-wins on the Rust side.
     public static void Initialize(EngineConfig config, Action<LogRecord> logSink, IReadOnlyList<IModule> bootModules)
     {
         if (initialized)
         {
             throw new InvalidOperationException("Engine is already initialized; Shutdown first (Initialize/Shutdown cycles are supported)");
         }
-        // Duplicate concrete types make every dependency declaration on that type ambiguous; the boot list is validated before anything irreversible happens.
+        // Validated before anything irreversible happens.
         HashSet<Type> moduleTypes = new HashSet<Type>();
         foreach (IModule module in bootModules)
         {
@@ -51,17 +51,17 @@ public static class Engine
         LogSinkVtable vtable = LogSinkThunks.Create(new SinkAdapter(logSink));
         try
         {
-            // buckminster_log_sink_set's own exit is the first delivery point, and the buffer may hold residue (a previous cycle's pushback tail); if the new sink throws on it, the just-initialized Rust globals and the registration must not leak.
+            // The set call's exit-drain is the first delivery and may carry a previous cycle's residue; if the sink throws on it, the globals and registration must not leak.
             Native.LogSinkSet(in vtable);
         }
         catch
         {
-            // Cleanup ORDER is load-bearing: clear the Rust registration FIRST (dropping the Rust-side proxy fires the release thunk, which unregisters the callback key deterministically), so nothing later can fire a dead key. The two return codes are deliberately unchecked raw calls: with the registration already cleared they can only fail via states that would themselves have thrown above, and the sink's original exception must win. Known narrow gap: if the set failed BEFORE storing (today only the poisoned-mutex panic path), the proxy was never registered Rust-side, clear releases nothing, and the key leaks -- accepted for a path that already means the process is broken.
+            // Order matters: clear the registration first so nothing later can fire a dead callback key. Return codes are unchecked so the sink's original exception wins. Accepted gap: if the set failed before storing (poisoned mutex), the key leaks.
             NativeMethods.buckminster_log_sink_clear();
             NativeMethods.buckminster_globals_shutdown();
             throw;
         }
-        // Point of no return: reset every static to virgin AFTER the fallible work, so a failed Initialize leaves the previous cycle's post-Shutdown reads intact.
+        // Reset statics only after the fallible work, so a failed Initialize leaves the previous cycle's reads intact.
         initialized = true;
         initFailed = false;
         IsReady = false;
@@ -79,13 +79,13 @@ public static class Engine
     {
         if (!initialized)
         {
-            // Idempotent: teardown paths (finally blocks, scope helpers) may run it twice.
+            // Idempotent.
             return;
         }
         initialized = false;
         try
         {
-            // Module teardown first, in reverse recorded init order, while the engine's services are still up -- a module's Shutdown may legitimately log. Policy: a throwing module Shutdown must not hold the REST of teardown hostage, so its exception is reported through the log pipeline (loud, synchronous via the sink) and the walk continues; Shutdown itself only throws from the native-teardown path below. (If the sink itself throws while delivering that report, that exception surfaces from here -- the throwing-sink family's normal behavior.)
+            // Modules shut down first, in reverse init order, while logging still works. A throwing module Shutdown is logged and the walk continues; only native teardown (or a throwing sink) throws out of Shutdown.
             for (int i = initOrder.Count - 1; i >= 0; i--)
             {
                 try
@@ -102,25 +102,25 @@ public static class Engine
         {
             try
             {
-                // The globals shutdown's own exit-drain delivers the buffered tail -- including records logged by module Shutdowns -- through the still-registered log sink. A throwing sink surfaces from here, but teardown is not hostage to it: the finally clears the registration either way.
+                // Its exit-drain delivers the buffered tail, including module Shutdown logs, through the still-registered sink.
                 Native.GlobalsShutdown();
             }
             finally
             {
-                // Clearing drops the Rust-side proxy, whose release thunk unregisters the callback key -- no manual bookkeeping.
+                // Also unregisters the callback key, via the proxy's release thunk.
                 Native.LogSinkClear();
             }
         }
     }
 
-    // Idempotent, and legal pre-Ready (a module may queue exit from its own Initialize).
+    // Idempotent, and legal pre-Ready.
     public static void QueueExit()
     {
         ThrowIfNotInitialized();
         ExitQueued = true;
     }
 
-    // The host-called lifecycle entry (LifecycleEvent doc). No host produces these yet -- the channel ships consumer-proven by test, producer-pending.
+    // Called by hosts (see LifecycleEvent).
     public static void NotifyLifecycle(LifecycleEvent lifecycleEvent)
     {
         ThrowIfNotInitialized();
@@ -149,7 +149,7 @@ public static class Engine
         }
         else
         {
-            // Module pumps run on Ready-and-later pumps only -- the init pump runs none, so a module's PumpEvents is never called before its Initialize (the IModule contract, pinned by MainLoopTests/EnginePumpTests).
+            // The init pump runs no module pumps, so a module's PumpEvents never precedes its Initialize.
             foreach (IModule module in modules)
             {
                 module.PumpEvents();
@@ -162,14 +162,13 @@ public static class Engine
         ThrowIfNotInitialized();
         if (!IsReady)
         {
-            // The host idiom is pump-and-tick until Ready (PLAN.md async-shaped init), so a pre-Ready Tick is a harmless no-op, not an error: no module runs, no counter advances, sim tick 0 stays pinned to Ready.
+            // Hosts pump and tick until Ready, so a pre-Ready Tick is a no-op rather than an error; tick 0 stays pinned to Ready.
             return;
         }
         foreach (IModule module in modules)
         {
             module.Tick(dt);
         }
-        // Assigning the native counter's return keeps the two sides trivially in sync -- and a thrown module Tick above means neither advanced.
         TickCount = Native.GlobalsTick(dt);
     }
 
@@ -178,10 +177,10 @@ public static class Engine
         ThrowIfNotInitialized();
         if (!IsReady)
         {
-            // Same gate as Tick: pre-Ready no module's Initialize has run, and the host idiom pumps until Ready.
+            // Same gate as Tick.
             return;
         }
-        // Fan-out over the boot list (registration order, same as PumpEvents/Tick -- deterministic and host-written), to exactly the modules that opted in; see IModuleRender for why the hook is opt-in.
+        // Boot-list order, like PumpEvents/Tick; see IModuleRender for why the hook is opt-in.
         foreach (IModule module in modules)
         {
             if (module is IModuleRender renderer)
@@ -191,7 +190,7 @@ public static class Engine
         }
     }
 
-    // Init in stable topological order: repeatedly take the first listed module whose dependencies are all initialized, so ordering is fully determined by declarations + boot-list order (deterministic, per the Determinism rules). Every completed Initialize is recorded into initOrder for Shutdown's reverse walk -- including ones that ran before a later module's init failure.
+    // Stable topological order: repeatedly take the first listed module whose dependencies are initialized, so order is fully determined by declarations and boot-list order. Completed inits are recorded even if a later one fails, so Shutdown still unwinds them.
     private static void InitializeModules()
     {
         HashSet<Type> moduleTypes = new HashSet<Type>();
@@ -243,7 +242,7 @@ public static class Engine
         }
     }
 
-    // Walk dependency edges among the stuck modules until a type repeats; the walk can't escape (every stuck module has at least one stuck dependency, else it would have initialized).
+    // Walk dependency edges among the stuck modules until a type repeats; every stuck module has a stuck dependency, so the walk can't escape.
     private static string DescribeCycle(List<IModule> remaining)
     {
         Dictionary<Type, IModule> byType = new Dictionary<Type, IModule>();
@@ -282,13 +281,13 @@ public static class Engine
         return cycle.ToString();
     }
 
-    // Adapts the host's sink delegate to the generated ILogSink interface; LogSinkThunks carries it across the boundary. Decodes the serialized record per the wire format documented on the Rust LogSink trait -- the producer is our own in-process drain, so a malformed buffer is an engine bug and the span slicing's own exceptions are its loud report. StackTraceHidden so a spliced managed stack starts at the record's causal caller, not here.
+    // Decodes the wire format documented on the Rust LogSink trait. The producer is our own drain, so a malformed buffer is an engine bug and the slicing exceptions are its report. StackTraceHidden so a spliced managed stack starts at the caller.
     [StackTraceHidden]
     private sealed class SinkAdapter : ILogSink
     {
         private const uint FlagSpliceManaged = 1;
 
-        // Per-drain managed-capture cache: every splice-flagged record of one drain batch sees the identical live stack (one delivery point, one loop, one depth), and the call id uniquely names the batch (one guard call, at most one drain) -- sound only because the Rust-side token counter NEVER resets within a process (documented on CALL_TOKEN in ffi.rs). ThreadStatic because the sink is invoked concurrently from multiple threads under concurrent demesnes.
+        // Per-drain cache: every record of one drain sees the same live stack, and the call id names the drain uniquely because CALL_TOKEN (ffi.rs) never resets within a process. ThreadStatic because concurrent demesnes invoke the sink from multiple threads.
         [ThreadStatic]
         private static ulong cachedCallId;
         [ThreadStatic]
@@ -304,7 +303,7 @@ public static class Engine
         public void Write(ReadOnlySpan<byte> record)
         {
             int cursor = 0;
-            // The cast is safe by construction: the drain validates every buffered level against the LogLevel discriminants before serializing.
+            // Safe: the drain validates every level before serializing.
             LogLevel level = (LogLevel)MemoryMarshal.Read<int>(record.Slice(cursor, 4));
             cursor += 4;
             uint line = MemoryMarshal.Read<uint>(record.Slice(cursor, 4));
@@ -325,10 +324,10 @@ public static class Engine
             string msg = ReadString(record, ref cursor);
             if (cursor != record.Length)
             {
-                // Same stance as the event wire's framing check: a size disagreement can only be our own producer's bug, and decoding past it silently would be worse than failing here.
+                // A size disagreement can only be our own producer's bug; fail rather than decode past it.
                 throw new InvalidOperationException($"log record decoded {cursor} bytes but the wire carried {record.Length}: producer and consumer disagree on the record layout");
             }
-            // The splice flag is Rust's verdict that the live managed stack belongs to this record (same thread, same FFI call, level cleared the threshold) -- C# holds no policy of its own. fNeedFileInfo: the PDB read is per-assembly-cached and this path is level-gated and per-batch-cached, so file:line parity with the native half is worth it.
+            // The splice decision is Rust's; C# holds no policy. File info is worth its cost here: the path is level-gated and per-drain cached.
             string? managed = null;
             if ((flags & FlagSpliceManaged) != 0)
             {

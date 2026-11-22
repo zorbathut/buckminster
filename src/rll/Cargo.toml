@@ -10,12 +10,12 @@ path = "rust/lib.rs"
 crate-type = ["rlib"]
 
 [features]
-# Dump-only FFI metadata registration, forwarded: the #[cfg(feature = "ffi-dump")] the buckminster_* macros emit evaluates in the EXPORTING crate, so this crate needs its own switch; the metadata types it registers live behind core's.
+# The #[cfg(feature = "ffi-dump")] the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch.
 ffi-dump = ["buckminster-core/ffi-dump"]
 
 [dependencies]
 buckminster-core = { path = "../core" }
-# The raw webgpu.h surface this crate is the safe layer over. Also the source of the DEP_WGPU_NATIVE_LIBDIR link metadata build.rs consumes -- cargo hands DEP_ metadata to direct dependents only, so this dep must stay direct.
+# Must stay direct: cargo hands DEP_ metadata to direct dependents only, and build.rs needs DEP_WGPU_NATIVE_LIBDIR.
 buckminster-webgpu-sys = { path = "../webgpu-sys" }
-# Diagnostics ride the process-global log pipeline; under the fail-soft convention the log record IS the error report.
+# Under the fail-soft convention the log record is the error report.
 log = "0.4"

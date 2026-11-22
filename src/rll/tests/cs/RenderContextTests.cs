@@ -3,7 +3,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The public render-init surface (RenderContext wraps the internal Native.* drive shape RenderInitTests pins): construction starts async init, Pump advances it, readiness/failure are polled state.
+// The public face of what RenderInitTests drives through Native.*.
 [TestFixture]
 public class RenderContextTests
 {

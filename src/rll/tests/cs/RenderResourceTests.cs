@@ -7,7 +7,7 @@ using RllNative = Buckminster.Rll.Ffi.Native;
 
 namespace Buckminster.Tests;
 
-// The v0 resource surface through the generated bindings: texture create, clear pass, submit, readback, compared against the committed golden reference -- plus the fail-soft null-handle convention's C#-visible shape.
+// The v0 resource surface through the generated bindings, plus the null-handle convention's C#-visible shape.
 [TestFixture]
 public class RenderResourceTests
 {
@@ -33,7 +33,7 @@ public class RenderResourceTests
     {
         using Demesne demesne = new Demesne();
         RidDemesne handle = PumpToReady(demesne);
-        // 6 wide keeps bytesPerRow off the 256-aligned staging stride, so the readback repack path stays under golden coverage.
+        // 6 wide keeps bytesPerRow off the 256-aligned stride, covering the readback repack.
         RidTexture texture = RllNative.RenderTextureCreate(handle, 6, 4);
         Assert.That(texture.Raw, Is.Not.Zero);
         RidEncoder encoder = RllNative.RenderEncoderCreate(handle);
@@ -42,9 +42,9 @@ public class RenderResourceTests
         RllNative.RenderEncoderSubmit(handle, encoder);
         byte[] pixels = new byte[6 * 4 * 4];
         RllNative.RenderTextureReadRgba8(handle, texture, pixels);
-        // Explicit destroy before the demesne goes: relying on teardown release is a warned backstop (it prints a leak report), not the contract.
+        // Teardown release is a backstop that prints a leak report, not the contract.
         RllNative.RenderTextureDestroy(handle, texture);
-        // Tolerance 1: unorm rounding latitude on the 0.5 channel (127.5 legitimately rounds either way per driver); 0 and 1 convert exactly.
+        // 0.5 (127.5) legitimately rounds either way per driver; 0 and 1 convert exactly.
         Golden.Check("clear-color", pixels, 6, 4, tolerance: 1);
     }
 
@@ -52,7 +52,7 @@ public class RenderResourceTests
     public void TextureCreateWithoutDeviceFailsSoftThenTheCascadeIsLoud()
     {
         using Demesne demesne = new Demesne();
-        // No render init: the create fail-softs to the null handle (the reason is logged, though delivery needs a configured pipeline and these tests run engine-less); feeding that handle onward is the lifecycle-bug branch and throws.
+        // No render init: create returns the null handle (the log record is dropped engine-less), and feeding it onward throws.
         RidTexture texture = RllNative.RenderTextureCreate(demesne.Handle, 4, 4);
         Assert.That(texture.Raw, Is.Zero);
         Assert.Throws<InvalidOperationException>(() => RllNative.RenderTextureDestroy(demesne.Handle, texture));

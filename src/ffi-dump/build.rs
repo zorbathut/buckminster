@@ -5,7 +5,7 @@ use std::env;
 fn main() {
     let target_os = env::var("CARGO_CFG_TARGET_OS")
         .expect("cargo always sets CARGO_CFG_TARGET_OS for build scripts");
-    // Windows has no rpath mechanism; the loader finds the dll beside the executable via webgpu-sys's profile-dir staging copy. (This binary never builds for emscripten.)
+    // Windows has no rpath; the loader finds the dll beside the executable via webgpu-sys's staging copy. This binary never builds for emscripten.
     if target_os == "windows" {
         return;
     }

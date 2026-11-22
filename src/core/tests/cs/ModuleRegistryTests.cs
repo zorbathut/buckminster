@@ -4,11 +4,11 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The module registry's two ordering contracts (init = stable topological order with boot-list-order tiebreak; tick = pure boot-list order) and its loud failure modes (cycles named, missing dependencies named, duplicates rejected at Initialize). Registration is the host-assembled boot list handed to Engine.Initialize -- there is no post-Initialize registration surface at all.
+// The module registry's ordering (init: stable topological with boot-list tiebreak; tick: boot-list) and its loud failures (cycles, missing dependencies, duplicates).
 [TestFixture]
 public class ModuleRegistryTests
 {
-    // Test modules record their lifecycle into a shared journal so ordering is asserted on evidence, not inference.
+    // Test modules record their lifecycle into a shared journal.
     private class ModuleRecorder : IModule
     {
         private readonly List<string> journal;
@@ -46,7 +46,7 @@ public class ModuleRegistryTests
         }
     }
 
-    // Distinct concrete types for dependency declarations (the registry keys by concrete type, so ModuleRecorder instances can't depend on each other).
+    // Distinct concrete types, since the registry keys by concrete type and ModuleRecorder instances can't depend on each other.
     private class ModuleAlpha : ModuleRecorder
     {
         public ModuleAlpha(List<string> journal) : base(journal, "alpha")
@@ -120,7 +120,7 @@ public class ModuleRegistryTests
         }
     }
 
-    // A chain that leads INTO the cycle without being part of it -- exercises DescribeCycle's lead-in trim.
+    // Leads into the cycle without being part of it, exercising DescribeCycle's lead-in trim.
     private class ModuleChain : ModuleEmpty
     {
         public ModuleChain() : base(typeof(ModuleCycleA))
@@ -132,7 +132,7 @@ public class ModuleRegistryTests
     public void InitIsTopoOrderTickIsBootListOrder()
     {
         List<string> journal = new List<string>();
-        // Listed dependent-first: init must reorder to alpha, bravo; tick must NOT reorder.
+        // Listed dependent-first: init reorders, tick must not.
         using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleBravo(journal), new ModuleAlpha(journal) });
         Engine.PumpEvents();
         Engine.Tick(0.016);
@@ -145,7 +145,7 @@ public class ModuleRegistryTests
         List<string> journal = new List<string>();
         using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleBravo(journal), new ModuleAlpha(journal), new ModuleCharlie(journal) });
         Engine.PumpEvents();
-        // Topo constraints: alpha before bravo, bravo before charlie. The stable tiebreak keeps everything else in boot-list order.
+        // Alpha before bravo before charlie; the stable tiebreak keeps everything else in boot-list order.
         Assert.That(journal, Is.EqualTo(new[] { "init alpha", "init bravo", "init charlie" }));
     }
 
@@ -171,7 +171,7 @@ public class ModuleRegistryTests
     public void DuplicateConcreteTypeThrowsAtInitialize()
     {
         List<string> journal = new List<string>();
-        // Validated before anything irreversible happens, so the failed Initialize leaves the process clean for the next cycle (proven by the scope below succeeding).
+        // The failed Initialize must leave the process clean for the next cycle.
         Assert.Throws<InvalidOperationException>(() => new EngineScope(modules: new IModule[] { new ModuleAlpha(journal), new ModuleAlpha(journal) }));
         using EngineScope scope = new EngineScope();
     }
@@ -187,7 +187,7 @@ public class ModuleRegistryTests
     [Test]
     public void CycleMessageTrimsTheLeadInChain()
     {
-        // Listed first, so the cycle walk starts at the chain module and must trim it out of the reported loop.
+        // Listed first, so the cycle walk must trim it out of the reported loop.
         using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleChain(), new ModuleCycleA(), new ModuleCycleB() });
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(Engine.PumpEvents)!;
         Assert.That(error.Message, Does.Contain("ModuleCycleA -> ModuleCycleB -> ModuleCycleA"));
@@ -199,7 +199,7 @@ public class ModuleRegistryTests
     {
         List<string> journal = new List<string>();
         using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleAlpha(journal) });
-        // PLAN.md's host idiom is pump-and-tick until Ready, so a pre-Ready Tick must be harmless: no module ticks, no count advance.
+        // Hosts pump and tick until Ready, so a pre-Ready Tick must be harmless.
         Engine.Tick(0.016);
         Assert.That(Engine.IsReady, Is.False);
         Assert.That(Engine.TickCount, Is.Zero);

@@ -116,7 +116,7 @@ fn classify_kind(method: &ImplItemFn) -> syn::Result<(Kind, Option<usize>)> {
     match found {
         Some((kind, index)) => Ok((kind, Some(index))),
         None => {
-            // No mark: the ordinary method shape, which must take &mut self (a &self method has no consumer, and a missing receiver means a forgotten mark).
+            // No mark: must take &mut self. A &self method has no consumer, and a missing receiver means a forgotten mark.
             let Some(receiver) = method.sig.receiver() else {
                 return Err(syn::Error::new_spanned(
                     &method.sig,
@@ -210,7 +210,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         .last()
         .expect("a type path has at least one segment")
         .ident;
-    // The handle parameter name (and create's ret_names): snake of the marker, e.g. Surface -> surface. The object noun in error messages is the same word.
+    // The handle parameter name, create's ret_name and the error-message noun: snake of the marker.
     let noun = shared::pascal_to_snake(&marker_ident.to_string());
     let handle_ident = format_ident!("{}", noun);
     let access = &args.access;
@@ -237,7 +237,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         let docs = doc_attrs(&method.attrs);
         let params = typed_params(method)?;
 
-        // Binding names the wrapper introduces are double-underscored, keeping them out of any plausible method parameter's way (a deliberate `__ctx` extra would still collide, and fails as a type error); the two names that MUST be plain (they become C# parameter names) are fenced against instead -- but only for the EXTRA params that get copied into the export signature, since the method's own handle param legitimately carries the noun.
+        // Wrapper bindings are double-underscored to avoid method parameters (a deliberate `__ctx` collision fails as a type error). The two plain names, which become C# parameter names, are fenced against instead, but only for the extra params copied into the export signature, since the method's own handle param legitimately carries the noun.
         let check_extra_names = |extra: &[MethodParam]| -> syn::Result<()> {
             for param in extra {
                 if param.ident == "demesne" || param.ident == handle_ident {
@@ -452,7 +452,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         }
     }
 
-    // The derived class name removes a drift-capable free string: cs_class is a flag, and the name is Pascal(prefix) -- render_surface -> RenderSurface.
+    // A flag with a derived name, so there is no free string to drift.
     let cs_class = if args.cs_class {
         let class_name = shared::snake_to_pascal(&prefix);
         quote!(::core::option::Option::Some(#class_name))
@@ -493,7 +493,7 @@ mod tests {
     use proc_macro2::TokenStream;
     use quote::quote;
 
-    // These tests pin the wrapper shapes the conversion relies on -- hook-first ordering, the fail-soft create branches, reason-bearing handle resolution, removal for consume/destroy -- plus the join-table metadata the C# class emitter consumes. Assertions match proc-macro2's token stringification, like export.rs's tests.
+    // Assertions match proc-macro2's token stringification, like export.rs's tests.
 
     fn expand_string(attr: TokenStream, item: TokenStream) -> String {
         super::expand(attr, item)
@@ -533,12 +533,12 @@ mod tests {
             expansion.contains("extern \"C\" fn buckminster_render_widget_resize"),
             "the wrapper goes through the export expansion: {expansion}"
         );
-        // The absolute path is the load-bearing property: it must resolve from a foreign consuming crate.
+        // The absolute path must resolve from a foreign consuming crate.
         assert!(
             expansion.contains(":: buckminster_core :: ffi :: object_access_check"),
             "the hook resolves through the stable ffi path: {expansion}"
         );
-        // Hook-first ordering: the access check runs before the accessor, so a future wrong-thread failure reports as itself rather than as no-state or stale.
+        // The access check runs before the accessor, so a wrong-thread failure reports as itself rather than as no-state or stale.
         let hook = expansion
             .find("object_access_check")
             .expect("hook call present");

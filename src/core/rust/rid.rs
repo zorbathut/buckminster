@@ -21,7 +21,7 @@ use std::sync::Mutex;
 /// ```
 pub struct Rid<M> {
     raw: u64,
-    // fn(M) -> M rather than M: a function-pointer type carries the auto-traits unconditionally, so Rid stays Send/Sync/Copy no matter what M is, and the fn(M) -> M form is invariant -- the defensive default for a pure identity marker.
+    // fn(M) -> M rather than M: a function pointer carries the auto-traits unconditionally, so Rid stays Send/Sync/Copy whatever M is, and the form is invariant, the defensive default for an identity marker.
     marker: PhantomData<fn(M) -> M>,
 }
 
@@ -34,7 +34,7 @@ const INDEX_MAX: u32 = (1 << INDEX_BITS) - 1;
 const GENERATION_MAX: u32 = (1 << GENERATION_BITS) - 1;
 const ALLOCATOR_MAX: u32 = (1 << ALLOCATOR_BITS) - 1;
 
-// Hand-written rather than derived: a derive would bound each impl on M, and a marker is never required to be Clone/Eq/Hash itself.
+// Hand-written because a derive would bound each impl on M.
 impl<M> Clone for Rid<M> {
     fn clone(&self) -> Rid<M> {
         *self
@@ -117,12 +117,12 @@ impl<M> Rid<M> {
     }
 }
 
-// Process-global allocator-id assignment. The vec index IS the id, so there is no separate counter that could drift from the name list. Slot 0 is seeded None and never claimed: it keeps a zeroed or small-integer garbage handle attributable to nobody, and keeps allocator_name's None branch meaningful. Ids are never recycled -- handing a dead allocator's id to a live one is exactly the aliasing the id exists to reject -- so the space is consumed monotonically and exhaustion is loud rather than wrapping.
+// Process-global allocator-id assignment. The vec index is the id, so no separate counter can drift from the name list. Slot 0 is seeded None and never claimed, so a zeroed or small garbage handle belongs to nobody. Ids are never recycled (reuse is exactly the aliasing the id exists to reject), so exhaustion is loud rather than wrapping.
 //
-// Leaf lock. Nothing is called while ALLOCATOR_NAMES is held -- no `log::` macro above all, since the log path is the callback-rule-4 tripwire the demesne and platform lock-discipline comments exist for.
+// Leaf lock: nothing is called while ALLOCATOR_NAMES is held, above all no `log::` macro, since logging is the callback-rule-4 tripwire.
 static ALLOCATOR_NAMES: Mutex<Vec<Option<&'static str>>> = Mutex::new(Vec::new());
 
-// The guard is released before the cap check, so an exhaustion panic fires outside the lock. Checking first would panic while holding it, poisoning ALLOCATOR_NAMES and replacing the exhaustion diagnostic with "mutex poisoned" on every construction after the first failure. The cost of this order is a recorded name at an index no id can reach, on a path that has already panicked.
+// The guard is released before the cap check so an exhaustion panic fires outside the lock; panicking under it would poison ALLOCATOR_NAMES and bury the diagnostic under "mutex poisoned". The cost is one unreachable recorded name on a path that has already panicked.
 fn claim_allocator_id(name: &'static str) -> u32 {
     let slot = {
         let mut names = ALLOCATOR_NAMES
@@ -137,7 +137,7 @@ fn claim_allocator_id(name: &'static str) -> u32 {
     allocator_slot_to_value(slot, name)
 }
 
-// Split out from claim_allocator_id so exhaustion is testable without burning the process-global id space.
+// Split out so exhaustion is testable without burning the process-global id space.
 fn allocator_slot_to_value(slot: usize, name: &str) -> u32 {
     if slot > ALLOCATOR_MAX as usize {
         panic!(
@@ -147,7 +147,7 @@ fn allocator_slot_to_value(slot: usize, name: &str) -> u32 {
     slot as u32
 }
 
-// The name of the allocator owning this id. Resolved only when a mismatch error is formatted, never on a lookup path -- ids are never recycled, so a name is immutable once claimed and there is nothing to gain by resolving eagerly.
+// Resolved only when a mismatch error is formatted, never on a lookup path; names never change once claimed, so eager resolution gains nothing.
 fn allocator_name(id: u32) -> Option<&'static str> {
     let names = ALLOCATOR_NAMES
         .lock()
@@ -170,7 +170,7 @@ impl std::fmt::Display for RidError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             RidError::Null => write!(f, "null RID"),
-            // The id rides along with the name: per-parent child allocators share names ("rll::textures" many times over), so the name alone would read as a nonsense self-mismatch.
+            // The id rides along with the name: child allocators share names, so the name alone could read as a self-mismatch.
             RidError::WrongAllocator { allocator } => match allocator_name(*allocator) {
                 Some(owner) => write!(
                     f,
@@ -187,10 +187,10 @@ impl std::fmt::Display for RidError {
 }
 
 enum Slot<T> {
-    // `generation` in Free is the value the next occupant will be stamped with (incremented at free time, not reuse time, so the free list never holds a retirable slot).
+    // `generation` is the next occupant's stamp, incremented at free time so the free list never holds a retirable slot.
     Free { generation: u32 },
     Occupied { generation: u32, value: T },
-    // A slot whose 20-bit generation space is exhausted; never reused, so an ancient stale RID can never alias a new object. ~1M reuses per slot before this triggers.
+    // Generation space exhausted (~1M reuses); never reused, so an ancient stale RID can never alias a new object.
     Retired,
 }
 
@@ -199,7 +199,7 @@ pub struct RidAllocator<M, P> {
     name: &'static str,
     id: u32,
     slots: Vec<Slot<P>>,
-    // LIFO free stack -- deterministic given deterministic call order, per the Determinism rules (nothing randomizes reuse).
+    // LIFO free stack: reuse is deterministic given deterministic call order.
     free: Vec<u32>,
     live: usize,
     marker: PhantomData<fn(M) -> M>,
@@ -221,7 +221,7 @@ impl<M, P> RidAllocator<M, P> {
     }
 
     pub fn insert(&mut self, value: P) -> Rid<M> {
-        // `live` increments at the end of each path, not up front: this crate's FFI layer catches panics and keeps allocators alive afterward, so invariants must survive unwinding.
+        // `live` increments last because the FFI layer catches panics and keeps allocators alive, so invariants must survive unwinding.
         if let Some(index) = self.free.pop() {
             let Slot::Free { generation } = self.slots[index as usize] else {
                 unreachable!("free list pointed at a non-free slot");
@@ -246,7 +246,7 @@ impl<M, P> RidAllocator<M, P> {
         Rid::encode(index as u32, self.id, 1)
     }
 
-    // The Option adapters over try_get/try_get_mut: a stale lookup is a normal query the caller decides about (the doc on RidError), so this is the one sanctioned place the RidError is discarded.
+    // A stale lookup is a normal query (see RidError), so this is the one sanctioned place the RidError is discarded.
     pub fn get(&self, rid: Rid<M>) -> Option<&P> {
         self.try_get(rid).ok()
     }
@@ -299,7 +299,7 @@ impl<M, P> RidAllocator<M, P> {
         self.live == 0
     }
 
-    // Every still-live RID, in index order. The shutdown leak report; also usable by future engine-destroy assertions.
+    // Every still-live RID, in index order, for the leak report.
     pub fn leaks(&self) -> Vec<Rid<M>> {
         let mut leaked = Vec::new();
         for (index, slot) in self.slots.iter().enumerate() {
@@ -310,13 +310,13 @@ impl<M, P> RidAllocator<M, P> {
         leaked
     }
 
-    // Split out of Drop so the report is observable: a diagnostic that only ever fires from a destructor is otherwise untestable.
+    // Split out of Drop so the report is testable.
     fn leak_report(&self) -> Option<String> {
         let leaked = self.leaks();
         if leaked.is_empty() {
             return None;
         }
-        // The allocator id rides along for the same reason mismatch errors carry it: per-parent child allocators share names, and two demesnes' otherwise-identical reports must be tellable apart.
+        // Child allocators share names, so the id tells otherwise-identical reports apart.
         Some(format!(
             "RidAllocator({}, allocator {}) dropped with {} live RID(s) leaked: {}",
             self.name,
@@ -330,7 +330,7 @@ impl<M, P> RidAllocator<M, P> {
         ))
     }
 
-    // The one validity check behind both lookup and removal: Ok(index into slots) only when the RID carries this allocator's id and the slot is occupied at exactly the RID's generation.
+    // The validity check behind lookup and removal: this allocator's id, and the slot occupied at exactly the RID's generation.
     fn resolve(&self, rid: Rid<M>) -> Result<usize, RidError> {
         if rid.is_null() {
             return Err(RidError::Null);
@@ -348,9 +348,9 @@ impl<M, P> RidAllocator<M, P> {
     }
 }
 
-// Shutdown leak report, Godot's "%d RID allocations were leaked at exit" in spirit: raw IDs only for now, richer attribution (allocation sites) later. Straight to stderr because this fires during teardown -- the buffered log pipeline may already be gone, and a leak report that can itself be leaked is no report at all.
+// Shutdown leak report, raw IDs only for now. Straight to stderr because this fires during teardown, when the buffered log pipeline may already be gone.
 //
-// The report reads self.name and never consults ALLOCATOR_NAMES, for a harder reason than convenience: an allocator can live in a thread_local (host-desktop's window registry does), so this runs during thread teardown, possibly while a panic is already unwinding through ffi::guard. A lock panic there would be a double panic -- an abort, taking the FFI's whole panic-containment story with it.
+// Reads self.name and never ALLOCATOR_NAMES: an allocator can live in a thread_local (host-desktop's window registry does), so this may run while a panic unwinds through ffi::guard, and a lock panic there would be a double panic and an abort.
 impl<M, P> Drop for RidAllocator<M, P> {
     fn drop(&mut self) {
         if let Some(report) = self.leak_report() {
@@ -382,10 +382,10 @@ macro_rules! buckminster_handle_markers {
 mod tests {
     use super::*;
 
-    // A marker exists only to give the tests a handle identity; it is never constructed. Static separation of two markers is pinned by the compile_fail doctest on Rid, not here -- these tests are about the runtime allocator id, which is what defends the FFI boundary where the marker is erased to a u64.
+    // Never constructed. Static marker separation is pinned by the compile_fail doctest on Rid; these tests cover the runtime allocator id, which defends the FFI boundary where the marker is erased.
     struct MarkerA;
 
-    // Allocator ids are claimed from a process-global registry, so no assertion below hardcodes an id value: the whole binary shares the space and tests run in parallel. The bit layout is pinned separately by bit_layout_roundtrip, which needs no allocator at all.
+    // No assertion hardcodes an id value: the whole binary shares the id space and tests run in parallel.
 
     #[test]
     fn insert_get_roundtrip() {
@@ -399,7 +399,7 @@ mod tests {
         assert_eq!(rid.generation(), 1);
     }
 
-    // The one place the three fields' widths and offsets are pinned, using distinct values per field. The literal raw value is the load-bearing assertion: the accessors alone would agree with themselves under any layout, since encode and the getters move together.
+    // Pins the field widths and offsets. The literal raw value is the load-bearing assertion: encode and the getters would agree with themselves under any layout.
     #[test]
     fn bit_layout_roundtrip() {
         let rid = Rid::<MarkerA>::encode(5, 200, 3);
@@ -410,7 +410,7 @@ mod tests {
         assert_eq!(Rid::from_raw(rid.raw()), rid);
     }
 
-    // Index and generation both lean on explicit masks (neither field ends at a natural cast boundary); all-ceilings tiles the full 64 bits exactly, which is what catches a field bleeding into its neighbor.
+    // All-ceilings tiles the full 64 bits, catching a field bleeding into its neighbor through the explicit masks.
     #[test]
     fn ceiling_values_roundtrip_without_field_bleed() {
         let rid = Rid::<MarkerA>::encode(INDEX_MAX, ALLOCATOR_MAX, GENERATION_MAX);
@@ -459,7 +459,7 @@ mod tests {
         assert_eq!(allocator.remove(rid), Err(RidError::Stale));
     }
 
-    // Both allocators hold i32: ids are claimed per instance, so two allocators over the SAME payload type are still distinguishable -- the sim-side/render-side case, and the two-demesnes-same-child-type case.
+    // Same payload type in both: ids are per instance, so the two are still distinguishable (e.g. two demesnes' same-typed children).
     #[test]
     fn allocator_mismatch_rejected() {
         let mut apples: RidAllocator<MarkerA, i32> = RidAllocator::new("test::apples");
@@ -467,7 +467,7 @@ mod tests {
         assert_ne!(apples.id, oranges.id);
         let apple = apples.insert(1);
         let orange = oranges.insert(2);
-        // Same index and generation in both; only the allocator id differs -- the exact confusion the id exists to reject.
+        // Same index and generation; only the allocator id differs.
         assert_eq!(orange.index(), apple.index());
         assert_eq!(orange.generation(), apple.generation());
         assert_eq!(oranges.get(apple), None);
@@ -490,7 +490,7 @@ mod tests {
                 allocator: windows.id
             }
         );
-        // The id must ride along with the name: same-named allocators (per-parent children) are told apart by nothing else.
+        // Same-named allocators are told apart by nothing else.
         assert!(why.to_string().contains("test::windows"));
         assert!(
             why.to_string()
@@ -498,7 +498,7 @@ mod tests {
         );
     }
 
-    // Id 0 is seeded and never claimed, so it is the one id guaranteed to belong to nobody. A zeroed or small-integer garbage handle therefore reports as garbage rather than as some subsystem's.
+    // Id 0 is never claimed, so a zeroed or small garbage handle reports as garbage rather than as some subsystem's.
     #[test]
     fn unclaimed_allocator_id_reports_as_belonging_to_no_allocator() {
         let mut allocator: RidAllocator<MarkerA, i32> = RidAllocator::new("test::unclaimed_id");
@@ -516,7 +516,7 @@ mod tests {
         assert_eq!(allocator_name(0), None);
     }
 
-    // The name is a diagnostic label, not an identity: new() promises two instances get distinct ids no matter what they are called.
+    // The name is a label, not an identity.
     #[test]
     fn duplicate_names_still_get_distinct_ids() {
         let first: RidAllocator<MarkerA, i32> = RidAllocator::new("test::same_name");
@@ -524,7 +524,7 @@ mod tests {
         assert_ne!(first.id, second.id);
     }
 
-    // The reason-bearing lookups behind get/get_mut: generated object wrappers report exactly why a resolve failed, so all three reasons must come through.
+    // Generated object wrappers report why a resolve failed, so all three reasons must come through.
     #[test]
     fn try_get_reports_the_reason() {
         let mut allocator: RidAllocator<MarkerA, i32> = RidAllocator::new("test::try_get");
@@ -544,9 +544,9 @@ mod tests {
         assert_eq!(allocator.try_get(rid).err(), Some(RidError::Stale));
     }
 
-    // The claim is what the process-global registry exists to make safe, and allocators are built from whatever thread reaches them first.
+    // Allocators are built from whatever thread reaches them first, so the claim must be thread-safe.
     //
-    // Native-only: the emscripten cells are single-threaded, so thread::spawn fails there outright. Nothing is lost -- a single-threaded target cannot race this claim.
+    // Native-only: thread::spawn fails on single-threaded emscripten, which cannot race this claim anyway.
     #[cfg(not(target_os = "emscripten"))]
     #[test]
     fn concurrent_claims_are_all_distinct() {
@@ -607,7 +607,7 @@ mod tests {
         assert_eq!((a.index(), b.index(), c.index()), (0, 1, 2));
         allocator.remove(a).unwrap();
         allocator.remove(c).unwrap();
-        // Freed 0 then 2; LIFO reuse must hand back 2 first, then 0. This exact order is part of the determinism contract -- if it changes, that is a breaking determinism event, not a refactor detail.
+        // Freed 0 then 2, so LIFO hands back 2 then 0. This order is part of the determinism contract: changing it is a breaking determinism event, not a refactor detail.
         let first = allocator.insert("first");
         let second = allocator.insert("second");
         assert_eq!(first.index(), 2);
@@ -621,7 +621,7 @@ mod tests {
         let mut allocator: RidAllocator<MarkerA, &str> =
             RidAllocator::new("test::generation_exhaustion");
         let rid = allocator.insert("about to retire");
-        // In-module test surgery: age the slot to the last usable generation instead of cycling it 16M times.
+        // Age the slot to the last usable generation instead of cycling it.
         allocator.slots[0] = Slot::Occupied {
             generation: GENERATION_MAX,
             value: "about to retire",
@@ -630,9 +630,9 @@ mod tests {
         assert_eq!(allocator.get(aged), Some(&"about to retire"));
         assert_eq!(allocator.get(rid), None);
         allocator.remove(aged).unwrap();
-        // The retire branch is the one remove path that skips the free-list push -- pin that it still keeps the live count right.
+        // The retire branch skips the free-list push; it must still keep the live count right.
         assert_eq!(allocator.len(), 0);
-        // The slot is retired, not freed: the next insert must use a fresh index, and the aged RID stays dead forever.
+        // Retired, not freed: the next insert uses a fresh index and the aged RID stays dead.
         let next = allocator.insert("fresh");
         assert_eq!(next.index(), 1);
         assert_eq!(allocator.len(), 1);
@@ -662,7 +662,7 @@ mod tests {
         let report = allocator.leak_report().expect("one live RID is a leak");
         assert!(report.contains("test::leak_report"));
         assert!(report.contains(&format!("{:#x}", rid.raw())));
-        // Drain it so dropping this allocator does not print a leak report the test deliberately provoked.
+        // Drain it so dropping this allocator prints no leak report.
         allocator.remove(rid).unwrap();
     }
 

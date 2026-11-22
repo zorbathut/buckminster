@@ -2,7 +2,7 @@ using System;
 
 namespace Buckminster.Usergame.Demo;
 
-// The demo's dependent module: declares the Clock dependency (init order runs through the registry's topo sort) and holds the instance by constructor -- explicit boot-list assembly means the usergame wires its own instances; the parameterless-ctor convention belongs to the future discovery model, not this.
+// The demo's dependent module: declares the Clock dependency and holds the instance by constructor -- explicit boot-list assembly means the usergame wires its own instances; the parameterless-ctor convention belongs to the future discovery model, not this.
 public sealed class ModuleDemoReporter : IModule
 {
     private const int TicksToRun = 100;

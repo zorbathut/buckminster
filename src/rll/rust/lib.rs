@@ -6,5 +6,5 @@ use buckminster_core as _;
 pub mod handle;
 mod render;
 mod resource;
-// Public (not just exported): the platform host calls render_surface_create Rust-to-Rust, since platform pointers have no FFI vocabulary.
+// Public: the platform host calls render_surface_create Rust-to-Rust, since platform pointers have no FFI vocabulary.
 pub mod surface;

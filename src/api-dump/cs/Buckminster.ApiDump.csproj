@@ -2,14 +2,13 @@
 
     <PropertyGroup>
         <OutputType>Exe</OutputType>
-        <!-- The sibling Cargo.toml is the api-dump tool's own bin crate, not an FFI pair: this cs half has no bindings, so opt out of the Rust-half autodetect (src/Directory.Build.props) before it demands Ffi/Generated bindings that will never exist. -->
+        <!-- The sibling Cargo.toml is the tool's own bin crate, not an FFI pair, so opt out of the Rust-half autodetect (src/Directory.Build.props). -->
         <BuckminsterHasRustHalf>false</BuckminsterHasRustHalf>
     </PropertyGroup>
 
     <ItemGroup>
-        <!-- The signature-pinning tests reach the internal SignatureFormat/DocIds/DocXml directly. -->
         <InternalsVisibleTo Include="Buckminster.Tests.ApiDump" />
-        <!-- The dumped assemblies. host-web and host-wasmnode are absent by necessity, not oversight: their wasm SDK build wiring cannot be ProjectReferenced from a plain console app, so their (host-entry-only) public surface goes unreviewed; recorded in tools/lib/apigen.py's module table. -->
+        <!-- The dumped assemblies. host-web and host-wasmnode are wasm SDK projects, which a console app cannot ProjectReference; recorded in tools/lib/apigen.py's module table. -->
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
         <ProjectReference Include="../../general/cs/Buckminster.General.csproj" />
         <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />
