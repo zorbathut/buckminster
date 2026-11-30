@@ -301,8 +301,16 @@ unsafe extern "C" fn uncaptured_error(
 ) {
     let outcome = catch_unwind(|| {
         let message = string_view_owned(message);
+        // A validation error means the engine issued an invalid command; out-of-memory is resource exhaustion, nobody's bug; the other kinds are the provider's.
+        let fault = if kind == wg::WGPUErrorType_WGPUErrorType_Validation {
+            "an engine bug"
+        } else if kind == wg::WGPUErrorType_WGPUErrorType_OutOfMemory {
+            "resource exhaustion"
+        } else {
+            "a provider fault"
+        };
         log::error!(
-            "uncaptured WebGPU error on demesne {:#x} (type {kind}): {message}",
+            "uncaptured WebGPU error on demesne {:#x} (type {kind}, {fault}): {message}",
             userdata1 as usize
         );
     });

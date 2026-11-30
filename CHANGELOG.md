@@ -62,6 +62,8 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- An uncaptured WebGPU error's log record says whose fault it is: a validation error is labelled an engine bug, an out-of-memory error resource exhaustion, and internal and unknown errors provider faults. It is still logged only, since an asynchronous error has no call site to throw from.
+
 - The Rust API dump (`docs/api/*.md`) lists an impl of one of the crate's own traits for a foreign type, such as `impl BuckminsterWire for bool`, under the trait, as rustdoc lists implementors. The dump tool used to reject such impls as unattachable.
 
 - `docs/api/coverage.md` lists the C# test projects (every `src/*/tests/cs/*.csproj`) as their own exclusion category, so the page accounts for every csproj in the tree instead of leaving the test projects unmentioned.
