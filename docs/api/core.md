@@ -671,7 +671,7 @@ public sealed class EngineExternalException : Exception
 {
 }
 
-/// The engine reached a state that should be impossible: a Rust panic, a poisoned engine scope, or malformed data from the engine's own producers. Report it as an engine bug. Fault attribution says whose bug to report; it is not a taxonomy to branch on to recover domain behavior.
+/// The engine reached a state that should be impossible: a Rust panic, a poisoned engine scope, or malformed data from the engine's own producers. Report it as an engine bug. Escaping Engine.PumpEvents, Tick or Render, it latches the engine until Shutdown and a fresh Initialize. Fault attribution says whose bug to report; it is not a taxonomy to branch on to recover domain behavior.
 public sealed class EngineInternalException : Exception
 {
 }

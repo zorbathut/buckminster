@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Buckminster.Ffi;
 using NUnit.Framework;
 
 namespace Buckminster.Tests;
@@ -337,19 +338,179 @@ public class EngineGlobalsTests
     }
 
     [Test]
-    public void FailedInitWedgesUntilShutdownAndReinitializeRecovers()
+    public void FailedInit_CallerFault_RefusedAsInvalidOperationUntilReinitialize()
     {
         Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { new ModuleCycleA(), new ModuleCycleB() });
-        Assert.Throws<InvalidOperationException>(Engine.PumpEvents);
-        // Re-pumping must not re-run what initialized before the failure.
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(Engine.PumpEvents)!;
-        Assert.That(error.Message, Does.Contain("previously failed"));
+        InvalidOperationException original = Assert.Throws<InvalidOperationException>(Engine.PumpEvents)!;
+        // Re-pumping must not re-run what initialized before the failure, and the pre-Ready no-ops refuse too.
+        AssertLatched<InvalidOperationException>(original);
         Assert.That(Engine.IsReady, Is.False);
         // Recovery: Shutdown + a fresh Initialize.
         Engine.Shutdown();
         Engine.Initialize(EngineScope.ConfigTest, record => { }, Array.Empty<IModule>());
         Engine.PumpEvents();
         Assert.That(Engine.IsReady, Is.True);
+        Engine.Shutdown();
+    }
+
+    [Test]
+    public void FailedInit_ExternalFault_RefusedAsInvalidOperation()
+    {
+        // A dependency's fault stalls the init but is not the engine's bug, so the refusal must not relabel it internal.
+        ModuleFaultsOnCue module = new ModuleFaultsOnCue();
+        module.OnInitialize = () =>
+        {
+            RidDemesne demesne = Native.DemesneCreate();
+            try
+            {
+                Native.DemesneTestExternalFault(demesne);
+            }
+            finally
+            {
+                Native.DemesneDestroy(demesne);
+            }
+        };
+        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
+        EngineExternalException original = Assert.Throws<EngineExternalException>(Engine.PumpEvents)!;
+        AssertLatched<InvalidOperationException>(original);
+        AssertRecoversAfterReinitialize();
+    }
+
+    [Test]
+    public void FailedInit_InternalFault_RefusedAsInternal()
+    {
+        ModuleFaultsOnCue module = new ModuleFaultsOnCue();
+        module.OnInitialize = Native.TestPanic;
+        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
+        EngineInternalException original = Assert.Throws<EngineInternalException>(Engine.PumpEvents)!;
+        AssertLatched<EngineInternalException>(original);
+        AssertRecoversAfterReinitialize();
+    }
+
+    // Runs each hook at its entry point, so a test can fault the engine from exactly one of them.
+    private sealed class ModuleFaultsOnCue : IModule, IModuleRender
+    {
+        public Action? OnInitialize;
+        public Action? OnShutdown;
+        public Action? OnPump;
+        public Action? OnTick;
+        public Action? OnRender;
+
+        public Type[] Dependencies
+        {
+            get { return Type.EmptyTypes; }
+        }
+
+        public void Initialize()
+        {
+            OnInitialize?.Invoke();
+        }
+
+        public void Shutdown()
+        {
+            OnShutdown?.Invoke();
+        }
+
+        public void PumpEvents()
+        {
+            OnPump?.Invoke();
+        }
+
+        public void Tick(double dt)
+        {
+            OnTick?.Invoke();
+        }
+
+        public void Render()
+        {
+            OnRender?.Invoke();
+        }
+    }
+
+    // Every latched entry point refuses, wrapping the fault that latched it in an exception of the same attribution: internal for an internal fault, a caller-fault refusal for anything else.
+    private static void AssertLatched<TRefusal>(Exception original) where TRefusal : Exception
+    {
+        foreach (Action entry in new Action[] { Engine.PumpEvents, () => Engine.Tick(0.016), Engine.Render })
+        {
+            Exception refused = Assert.Throws<TRefusal>(() => entry())!;
+            Assert.That(refused.InnerException, Is.SameAs(original));
+        }
+    }
+
+    private static void AssertRecoversAfterReinitialize()
+    {
+        Engine.Shutdown();
+        Engine.Initialize(EngineScope.ConfigTest, record => { }, Array.Empty<IModule>());
+        Engine.PumpEvents();
+        Engine.Tick(0.016);
+        Engine.Render();
+        Assert.That(Engine.TickCount, Is.EqualTo(1));
+        Engine.Shutdown();
+    }
+
+    [Test]
+    public void InternalFaultInPumpEventsLatchesUntilReinitialize()
+    {
+        ModuleFaultsOnCue module = new ModuleFaultsOnCue();
+        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
+        Engine.PumpEvents();
+        module.OnPump = Native.TestPanic;
+        EngineInternalException original = Assert.Throws<EngineInternalException>(Engine.PumpEvents)!;
+        module.OnPump = null;
+        AssertLatched<EngineInternalException>(original);
+        AssertRecoversAfterReinitialize();
+    }
+
+    [Test]
+    public void InternalFaultInRenderLatchesUntilReinitialize()
+    {
+        ModuleFaultsOnCue module = new ModuleFaultsOnCue();
+        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
+        Engine.PumpEvents();
+        module.OnRender = Native.TestPanic;
+        EngineInternalException original = Assert.Throws<EngineInternalException>(Engine.Render)!;
+        module.OnRender = null;
+        AssertLatched<EngineInternalException>(original);
+        AssertRecoversAfterReinitialize();
+    }
+
+    [Test]
+    public void DemesnePanicInTickLatchesTheEngine()
+    {
+        // The Rust side poisons only the demesne; the C# latch carries the fault engine-wide.
+        ModuleFaultsOnCue module = new ModuleFaultsOnCue();
+        RidDemesne demesne = default;
+        module.OnInitialize = () => demesne = Native.DemesneCreate();
+        module.OnShutdown = () => Native.DemesneDestroy(demesne);
+        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
+        Engine.PumpEvents();
+        module.OnTick = () => Native.DemesneTestPanic(demesne);
+        EngineInternalException original = Assert.Throws<EngineInternalException>(() => Engine.Tick(0.016))!;
+        module.OnTick = null;
+        Assert.That(Engine.TickCount, Is.Zero);
+        AssertLatched<EngineInternalException>(original);
+        // Shutdown still tears down, destroying the poisoned demesne.
+        AssertRecoversAfterReinitialize();
+    }
+
+    [Test]
+    public void CallerAndExternalFaultsEscapingAnEntryPointDoNotLatch()
+    {
+        ModuleFaultsOnCue module = new ModuleFaultsOnCue();
+        RidDemesne demesne = default;
+        module.OnInitialize = () => demesne = Native.DemesneCreate();
+        module.OnShutdown = () => Native.DemesneDestroy(demesne);
+        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
+        Engine.PumpEvents();
+        module.OnTick = () => throw new InvalidOperationException("deliberate caller-fault stand-in");
+        Assert.Throws<InvalidOperationException>(() => Engine.Tick(0.016));
+        module.OnTick = () => Native.DemesneTestExternalFault(demesne);
+        Assert.Throws<EngineExternalException>(() => Engine.Tick(0.016));
+        module.OnTick = null;
+        Engine.PumpEvents();
+        Engine.Tick(0.016);
+        Engine.Render();
+        Assert.That(Engine.TickCount, Is.EqualTo(1));
         Engine.Shutdown();
     }
 }

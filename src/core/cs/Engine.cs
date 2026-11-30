@@ -11,8 +11,8 @@ namespace Buckminster;
 public static class Engine
 {
     private static bool initialized;
-    // A failed module init wedges the engine: re-pumping would re-run the Initializes that already succeeded. Recovery is Shutdown + Initialize.
-    private static bool initFailed;
+    // The fault that left the engine unable to continue, refused by PumpEvents, Tick and Render until Shutdown + Initialize. A failed module init sets it, since re-pumping would re-run the Initializes that already succeeded; so does an internal fault escaping one of those entry points, since the state it leaves is suspect. First fault wins.
+    private static Exception? latched;
     private static readonly List<IModule> modules = new List<IModule>();
     // Actual init order (topo order isn't unique); Shutdown walks it in reverse.
     private static readonly List<IModule> initOrder = new List<IModule>();
@@ -63,7 +63,7 @@ public static class Engine
         }
         // Reset statics only after the fallible work, so a failed Initialize leaves the previous cycle's reads intact.
         initialized = true;
-        initFailed = false;
+        latched = null;
         IsReady = false;
         ExitQueued = false;
         TickCount = 0;
@@ -130,29 +130,32 @@ public static class Engine
     public static void PumpEvents()
     {
         ThrowIfNotInitialized();
-        if (initFailed)
-        {
-            throw new InvalidOperationException("module initialization previously failed; the engine is wedged -- Shutdown and Initialize a fresh cycle");
-        }
+        ThrowIfLatched();
         if (!IsReady)
         {
             try
             {
                 InitializeModules();
             }
-            catch
+            catch (Exception exception) when (Latch(exception))
             {
-                initFailed = true;
-                throw;
+                throw new UnreachableException();
             }
             IsReady = true;
         }
         else
         {
-            // The init pump runs no module pumps, so a module's PumpEvents never precedes its Initialize.
-            foreach (IModule module in modules)
+            try
             {
-                module.PumpEvents();
+                // The init pump runs no module pumps, so a module's PumpEvents never precedes its Initialize.
+                foreach (IModule module in modules)
+                {
+                    module.PumpEvents();
+                }
+            }
+            catch (EngineInternalException exception) when (Latch(exception))
+            {
+                throw new UnreachableException();
             }
         }
     }
@@ -160,33 +163,69 @@ public static class Engine
     public static void Tick(double dt)
     {
         ThrowIfNotInitialized();
+        ThrowIfLatched();
         if (!IsReady)
         {
             // Hosts pump and tick until Ready, so a pre-Ready Tick is a no-op rather than an error; tick 0 stays pinned to Ready.
             return;
         }
-        foreach (IModule module in modules)
+        try
         {
-            module.Tick(dt);
+            foreach (IModule module in modules)
+            {
+                module.Tick(dt);
+            }
+            TickCount = Native.GlobalsTick(dt);
         }
-        TickCount = Native.GlobalsTick(dt);
+        catch (EngineInternalException exception) when (Latch(exception))
+        {
+            throw new UnreachableException();
+        }
     }
 
     public static void Render()
     {
         ThrowIfNotInitialized();
+        ThrowIfLatched();
         if (!IsReady)
         {
             // Same gate as Tick.
             return;
         }
-        // Boot-list order, like PumpEvents/Tick; see IModuleRender for why the hook is opt-in.
-        foreach (IModule module in modules)
+        try
         {
-            if (module is IModuleRender renderer)
+            // Boot-list order, like PumpEvents/Tick; see IModuleRender for why the hook is opt-in.
+            foreach (IModule module in modules)
             {
-                renderer.Render();
+                if (module is IModuleRender renderer)
+                {
+                    renderer.Render();
+                }
             }
+        }
+        catch (EngineInternalException exception) when (Latch(exception))
+        {
+            throw new UnreachableException();
+        }
+    }
+
+    // An exception filter that never matches: it observes the fault without catching it, so the exception propagates with its original stack.
+    private static bool Latch(Exception exception)
+    {
+        latched ??= exception;
+        return false;
+    }
+
+    // The refusal keeps the latching fault's attribution: only an internal fault is re-raised as internal, so a module init that failed for a caller or dependency reason isn't relabelled an engine bug.
+    private static void ThrowIfLatched()
+    {
+        if (latched is EngineInternalException)
+        {
+            throw new EngineInternalException("the engine is latched by an earlier internal fault (the inner exception) and cannot continue; Shutdown and Initialize a fresh cycle", latched);
+        }
+        if (latched != null)
+        {
+            throw new InvalidOperationException("the engine is latched by an earlier failure (the inner exception) -- Shutdown and Initialize a fresh cycle", latched);
         }
     }
 
