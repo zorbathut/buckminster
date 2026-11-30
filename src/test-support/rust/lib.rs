@@ -1,4 +1,4 @@
-//! Rust test support: the strict test logger. Every Rust test in the workspace runs under `#[buckminster_test_support::test]`, which opens a [`LogStrict`] guard; a Warn or Error record the test didn't declare with [`LogStrict::expect`] fails it.
+//! Rust test support: the strict test logger. Every Rust test in the workspace runs under `#[buckminster_test_support::test]`, which opens a [`LogStrict`] guard; a Warn or Error record the test didn't declare with [`LogStrict::expect`] fails it. A check rule in `./tool.bat check` (tools/lib/conventions.py) bans a bare `#[test]`.
 //!
 //! Records go through the `log` facade to one process-wide test logger, never through the engine pipeline: test binaries never call `buckminster_core::logging::configure`, which needs a whole engine cycle per process while libtest runs tests on parallel threads. A test that reaches `configure` panics at its `set_logger`.
 //!
@@ -195,7 +195,7 @@ fn describe(unexpected: &[Record], orphans: &[Record], unmet: &[&Expectation]) -
 mod tests {
     use super::log_strict;
 
-    // Bare #[test] on purpose: these tests open and drop guards by hand to exercise the guard itself.
+    // Bare #[test] on purpose (allowlisted in tools/lib/conventions.py): these tests open and drop guards by hand to exercise the guard itself.
 
     #[test]
     #[should_panic(expected = "unexpected record")]

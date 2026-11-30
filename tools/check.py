@@ -13,7 +13,7 @@ def run(args: list[str]) -> None:
     if args:
         print(f"check takes no arguments (got: {' '.join(args)})")
         sys.exit(1)
-    # The tooling's unit tests: generator fences and table invariants that only a hand-built registry or the tree's own project files reach. In-process, so the environment is this script's (tools/ on sys.path, as `from lib import ...` needs); discovery, so a new *_test.py cannot silently not run.
+    # The tooling's unit tests: generator fences and table invariants that only a hand-built registry or the tree's own project files reach, and the source conventions over the tree (conventions.py). In-process, so the environment is this script's (tools/ on sys.path, as `from lib import ...` needs); discovery, so a new *_test.py cannot silently not run.
     suite = unittest.TestLoader().discover(start_dir=os.path.join(util.repo_root(), "tools", "lib"), pattern="*_test.py")
     if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():
         sys.exit(1)

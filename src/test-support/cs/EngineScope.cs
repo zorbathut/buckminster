@@ -7,7 +7,7 @@ using NUnit.Framework.Internal;
 
 namespace Buckminster.Tests;
 
-// Per-test globals cycle: Initialize on construction, Shutdown on dispose, and the one way C# tests call Engine.Initialize (the raw-FFI globals tests drive buckminster_globals_init directly). Cycles never overlap within a runner (NUnit runs suites sequentially; no [Parallelizable] anywhere), but the per-module test runners are separate processes dotnet test may run concurrently, so machine-shared state (files, ports, displays) is off-limits in tests. Null defaults: no modules, ConfigTest, and no observer.
+// Per-test globals cycle: Initialize on construction, Shutdown on dispose, and the one way C# tests call Engine.Initialize (a check rule in tools/lib/conventions.py bans it elsewhere in test code; the raw-FFI globals tests drive buckminster_globals_init directly). Cycles never overlap within a runner (NUnit runs suites sequentially; no [Parallelizable] anywhere), but the per-module test runners are separate processes dotnet test may run concurrently, so machine-shared state (files, ports, displays) is off-limits in tests. Null defaults: no modules, ConfigTest, and no observer.
 //
 // The strict sink fails the test on any Error or Warn record the test didn't declare with Expect, and lets Info and below pass. In the body it throws at the emitting call, for the causal stack. Dispose also records every such record it saw, and every unmet expectation, as a failed assertion on the current NUnit result, because a throw can be lost on the way out (a raw export call returns it as a code, FfiCall nests it under the body's own failure) and because throwing from Dispose would mask the exception already unwinding through the using. During Shutdown it only collects: a throw there would also abort the module shutdown walk.
 public sealed class EngineScope : IDisposable
@@ -78,7 +78,7 @@ public sealed class EngineScope : IDisposable
         phase = Phase.Body;
     }
 
-    // No checking at all: for tests whose subject is the sink itself (a throwing sink, residue rejection, records drained between cycles).
+    // No checking at all: for tests whose subject is the sink itself (a throwing sink, residue rejection, records drained between cycles). A check rule in tools/lib/conventions.py limits it to an allowlist of named tests.
     public static EngineScope CreateSinkRaw(Action<LogRecord> logSink, EngineConfig? config = null)
     {
         return new EngineScope(logSink, config ?? ConfigTest);
