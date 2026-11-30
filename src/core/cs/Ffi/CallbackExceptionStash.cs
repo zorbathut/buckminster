@@ -13,7 +13,7 @@ internal static class CallbackExceptionStash
         stashed = exception;
     }
 
-    // Null is legitimate: a callback may return nonzero for a non-exception failure.
+    // Null when nothing was stashed. After a CallbackError that is an engine bug, since the generated thunks stash before every nonzero return; FfiCall reports it as internal.
     internal static Exception? Take()
     {
         Exception? taken = stashed;

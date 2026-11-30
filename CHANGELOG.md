@@ -106,6 +106,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- FFI failures surface as the exception type of whoever is at fault. `Panic` and `Poisoned` throw `EngineInternalException` where they threw `InvalidOperationException`, and so do a `CallbackError` with nothing stashed and a code the C# side doesn't declare. `External` throws `EngineExternalException`. Unchanged: `InvalidArgument` throws `InvalidOperationException`, and a `CallbackError` with a stashed exception rethrows that exception. The stashed callback exception stays the inner exception for every type.
+
 - `RngStream.StreamId` replaces `RngStream.StreamIncrement`: the stream reads back in the constructor's vocabulary instead of as the internal LCG increment. Only the low 63 bits of a stream id are significant, since the increment is `(streamId << 1) | 1`; `StreamId` returns those bits, so ids differing only in bit 63 are the same stream and read back as the same id.
 
 - `RenderContext.Status`, a `RenderInitStatus` (`Pending`, `Ready`, `Failed`), replaces `RenderContext.IsReady` and `RenderContext.IsFailed`. It reads `Pending` until the first `Pump` reports otherwise; `Ready` and `Failed` are terminal. On the raw layer, `buckminster_render_pump` returns one `RenderInitStatus` (u32) out-param instead of the `ready` and `failed` bools.

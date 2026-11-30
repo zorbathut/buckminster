@@ -68,11 +68,84 @@ public class FfiTests
     }
 
     [Test]
+    public void ThrowOnError_MapsEachCodeToItsFaultKindAndKeepsTheStashAsInner()
+    {
+        (FfiCode Code, Type Expected)[] cases =
+        {
+            (FfiCode.Panic, typeof(EngineInternalException)),
+            (FfiCode.Poisoned, typeof(EngineInternalException)),
+            (FfiCode.External, typeof(EngineExternalException)),
+            (FfiCode.InvalidArgument, typeof(InvalidOperationException)),
+        };
+        foreach ((FfiCode code, Type expected) in cases)
+        {
+            Exception stashed = new FormatException("stashed by a failing callback");
+            CallbackExceptionStash.Stash(stashed);
+            Exception thrown = Assert.Catch(() => FfiCall.ThrowOnError(code, "probe"))!;
+            Assert.That(thrown, Is.TypeOf(expected), $"{code}");
+            Assert.That(thrown.Message, Is.Not.Empty, $"{code}");
+            Assert.That(thrown.InnerException, Is.SameAs(stashed), $"{code}");
+            Assert.That(CallbackExceptionStash.Take(), Is.Null, $"{code}: the stash is taken on every failure");
+        }
+    }
+
+    [Test]
+    public void ThrowOnError_CallbackErrorRethrowsTheStashedExceptionItself()
+    {
+        Exception stashed = new FormatException("stashed by a failing callback");
+        CallbackExceptionStash.Stash(stashed);
+        Exception thrown = Assert.Catch(() => FfiCall.ThrowOnError(FfiCode.CallbackError, "probe"))!;
+        Assert.That(thrown, Is.SameAs(stashed));
+    }
+
+    [Test]
+    public void ThrowOnError_CallbackErrorWithNoStashIsInternal()
+    {
+        // The generated thunks always stash, so a nonzero callback return with nothing stashed is the engine's own bug.
+        CallbackExceptionStash.Take();
+        Assert.That(() => FfiCall.ThrowOnError(FfiCode.CallbackError, "probe"), Throws.TypeOf<EngineInternalException>());
+    }
+
+    [Test]
+    public void ThrowOnError_AnUnknownCodeIsInternal()
+    {
+        CallbackExceptionStash.Take();
+        Assert.That(() => FfiCall.ThrowOnError((FfiCode)99, "probe"), Throws.TypeOf<EngineInternalException>().With.Message.Contains("99"));
+    }
+
+    [Test]
     public void FaultExceptionsDeriveDirectlyFromException()
     {
         // Deriving from InvalidOperationException would let a caller-fault catch swallow engine and dependency faults.
         Assert.That(typeof(EngineInternalException).BaseType, Is.EqualTo(typeof(Exception)));
         Assert.That(typeof(EngineExternalException).BaseType, Is.EqualTo(typeof(Exception)));
+    }
+
+    [Test]
+    public void PanicThroughItsWrapperIsInternal()
+    {
+        Assert.That(Native.TestPanic, Throws.TypeOf<EngineInternalException>().With.Message.Contains("deliberate panic"));
+    }
+
+    [Test]
+    public void DemesneFaults_PanicAndPoisonAreInternal()
+    {
+        RidDemesne demesne = Native.DemesneCreate();
+        Assert.That(() => Native.DemesneTestPanic(demesne), Throws.TypeOf<EngineInternalException>());
+        Assert.That(NativeMethods.buckminster_demesne_test_panic(demesne.Raw), Is.EqualTo(FfiCode.Poisoned));
+        Assert.That(() => Native.DemesneTestPanic(demesne), Throws.TypeOf<EngineInternalException>());
+        Native.DemesneDestroy(demesne);
+    }
+
+    [Test]
+    public void DemesneFaults_ExternalIsExternalAndLeavesTheDemesneUsable()
+    {
+        RidDemesne demesne = Native.DemesneCreate();
+        Assert.That(() => Native.DemesneTestExternalFault(demesne), Throws.TypeOf<EngineExternalException>());
+        // Not Poisoned: the same demesne still runs scoped bodies.
+        Assert.That(() => Native.DemesneTestExternalFault(demesne), Throws.TypeOf<EngineExternalException>());
+        Assert.That(NativeMethods.buckminster_demesne_test_panic(demesne.Raw), Is.EqualTo(FfiCode.Panic));
+        Native.DemesneDestroy(demesne);
     }
 
     [Test]
