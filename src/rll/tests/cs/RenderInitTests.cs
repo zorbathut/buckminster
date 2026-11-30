@@ -11,13 +11,14 @@ public class RenderInitTests
     [Test]
     public void InitReachesReadyWithinBoundedPumps()
     {
+        using EngineScope scope = new EngineScope();
         using Demesne demesne = new Demesne();
         RllNative.RenderInitStart(demesne.Handle);
         int pumps = 0;
         while (true)
         {
             RenderInitStatus status = RllNative.RenderPump(demesne.Handle);
-            Assert.That(status, Is.Not.EqualTo(RenderInitStatus.Failed), "render init reported failure (these tests run engine-less, so the diagnostic record was dropped; rerun under an initialized engine to capture it)");
+            Assert.That(status, Is.Not.EqualTo(RenderInitStatus.Failed), "render init reported failure (EngineScope reports the provider's record)");
             if (status == RenderInitStatus.Ready)
             {
                 break;
@@ -30,6 +31,8 @@ public class RenderInitTests
     [Test]
     public void PumpWithoutInitReportsFailedNotException()
     {
+        using EngineScope scope = new EngineScope();
+        scope.Expect(LogLevel.Error, record => record.Category == "buckminster_rll::render");
         using Demesne demesne = new Demesne();
         // Misuse is a log record plus queryable state, never an exception.
         Assert.That(RllNative.RenderPump(demesne.Handle), Is.EqualTo(RenderInitStatus.Failed));

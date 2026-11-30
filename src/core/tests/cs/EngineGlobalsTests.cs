@@ -9,13 +9,6 @@ namespace Buckminster.Tests;
 [TestFixture]
 public class EngineGlobalsTests
 {
-    [TearDown]
-    public void TearDown()
-    {
-        // These tests manage cycles by hand; this keeps a failure mid-cycle from cascading "already initialized" into every later test.
-        Engine.Shutdown();
-    }
-
     private class ModuleJournal : IModule
     {
         private readonly List<string> journal;
@@ -102,31 +95,33 @@ public class EngineGlobalsTests
         // Cycle 1: dirty every piece of static state.
         List<string> journal = new List<string>();
         List<LifecycleEvent> firstCycleObserved = new List<LifecycleEvent>();
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { new ModuleAlpha(journal) });
-        Engine.Lifecycle += firstCycleObserved.Add;
-        MainLoop.FixedStep = 1.0 / 30.0;
-        Engine.PumpEvents();
-        Engine.Tick(0.016);
-        Engine.QueueExit();
-        Assert.That(Engine.IsReady, Is.True);
-        Assert.That(Engine.TickCount, Is.EqualTo(1));
-        Assert.That(Engine.ExitQueued, Is.True);
-        Engine.Shutdown();
+        using (EngineScope first = new EngineScope(modules: new IModule[] { new ModuleAlpha(journal) }))
+        {
+            Engine.Lifecycle += firstCycleObserved.Add;
+            MainLoop.FixedStep = 1.0 / 30.0;
+            Engine.PumpEvents();
+            Engine.Tick(0.016);
+            Engine.QueueExit();
+            Assert.That(Engine.IsReady, Is.True);
+            Assert.That(Engine.TickCount, Is.EqualTo(1));
+            Assert.That(Engine.ExitQueued, Is.True);
+        }
 
         // Cycle 2: virgin state, and the cycle-1 subscriber must be gone.
         List<string> secondJournal = new List<string>();
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { new ModuleAlpha(secondJournal) });
-        Assert.That(Engine.IsReady, Is.False);
-        Assert.That(Engine.TickCount, Is.Zero);
-        Assert.That(Engine.ExitQueued, Is.False);
-        Engine.PumpEvents();
-        Engine.NotifyLifecycle(LifecycleEvent.Suspended);
-        Assert.That(firstCycleObserved, Is.Empty);
-        Engine.Tick(0.016);
-        Assert.That(Engine.TickCount, Is.EqualTo(1));
-        // MainLoop's pacing knob is cycle state too.
-        Assert.That(MainLoop.FixedStep, Is.EqualTo(1.0 / 60.0));
-        Engine.Shutdown();
+        using (EngineScope second = new EngineScope(modules: new IModule[] { new ModuleAlpha(secondJournal) }))
+        {
+            Assert.That(Engine.IsReady, Is.False);
+            Assert.That(Engine.TickCount, Is.Zero);
+            Assert.That(Engine.ExitQueued, Is.False);
+            Engine.PumpEvents();
+            Engine.NotifyLifecycle(LifecycleEvent.Suspended);
+            Assert.That(firstCycleObserved, Is.Empty);
+            Engine.Tick(0.016);
+            Assert.That(Engine.TickCount, Is.EqualTo(1));
+            // MainLoop's pacing knob is cycle state too.
+            Assert.That(MainLoop.FixedStep, Is.EqualTo(1.0 / 60.0));
+        }
         // Cycle 2's shutdown must not have re-run cycle 1's module.
         Assert.That(journal, Is.EqualTo(new[] { "init alpha", "tick alpha", "shutdown alpha" }));
         Assert.That(secondJournal, Is.EqualTo(new[] { "init alpha", "tick alpha", "shutdown alpha" }));
@@ -137,9 +132,10 @@ public class EngineGlobalsTests
     {
         List<string> journal = new List<string>();
         // Registered dependent-first, so init runs alpha, bravo and shutdown must run bravo, alpha.
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { new ModuleBravo(journal), new ModuleAlpha(journal) });
-        Engine.PumpEvents();
-        Engine.Shutdown();
+        using (EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleBravo(journal), new ModuleAlpha(journal) }))
+        {
+            Engine.PumpEvents();
+        }
         Assert.That(journal, Is.EqualTo(new[] { "init alpha", "init bravo", "shutdown bravo", "shutdown alpha" }));
     }
 
@@ -148,17 +144,16 @@ public class EngineGlobalsTests
     {
         // Modules whose Initialize never ran must not see Shutdown.
         List<string> journal = new List<string>();
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { new ModuleAlpha(journal) });
-        Engine.Shutdown();
+        new EngineScope(modules: new IModule[] { new ModuleAlpha(journal) }).Dispose();
         Assert.That(journal, Is.Empty);
     }
 
     [Test]
     public void ShutdownIsIdempotentAndCallsAfterShutdownThrow()
     {
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, Array.Empty<IModule>());
+        using EngineScope scope = new EngineScope();
         Engine.PumpEvents();
-        Engine.Shutdown();
+        scope.Dispose();
         Engine.Shutdown();
         Assert.Throws<InvalidOperationException>(Engine.PumpEvents);
         Assert.Throws<InvalidOperationException>(() => Engine.Tick(0.016));
@@ -170,19 +165,19 @@ public class EngineGlobalsTests
     [Test]
     public void InitializeTwiceWithoutShutdownThrows()
     {
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, Array.Empty<IModule>());
-        Assert.Throws<InvalidOperationException>(() => Engine.Initialize(EngineScope.ConfigTest, record => { }, Array.Empty<IModule>()));
-        Engine.Shutdown();
+        using EngineScope scope = new EngineScope();
+        Assert.Throws<InvalidOperationException>(() => new EngineScope());
     }
 
     [Test]
     public void PostShutdownReadsStayValidUntilTheNextInitialize()
     {
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, Array.Empty<IModule>());
-        Engine.PumpEvents();
-        Engine.Tick(0.016);
-        Engine.QueueExit();
-        Engine.Shutdown();
+        using (EngineScope scope = new EngineScope())
+        {
+            Engine.PumpEvents();
+            Engine.Tick(0.016);
+            Engine.QueueExit();
+        }
         // The reset happens at the next Initialize, not here.
         Assert.That(Engine.ExitQueued, Is.True);
         Assert.That(Engine.TickCount, Is.EqualTo(1));
@@ -194,12 +189,11 @@ public class EngineGlobalsTests
     {
         // No host produces these yet, so this is the channel's only exercise.
         ModuleObservesLifecycle module = new ModuleObservesLifecycle();
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
+        using EngineScope scope = new EngineScope(modules: new IModule[] { module });
         Engine.PumpEvents();
         Engine.NotifyLifecycle(LifecycleEvent.FocusLost);
         Engine.NotifyLifecycle(LifecycleEvent.Suspended);
         Assert.That(module.Observed, Is.EqualTo(new[] { LifecycleEvent.FocusLost, LifecycleEvent.Suspended }));
-        Engine.Shutdown();
     }
 
     private class ModuleThrowsInInit : IModule
@@ -268,10 +262,11 @@ public class EngineGlobalsTests
     {
         // Only alpha completed, so Shutdown runs exactly "shutdown alpha"; the failed module's Shutdown throws if run.
         List<string> journal = new List<string>();
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { new ModuleAlpha(journal), new ModuleThrowsInInit() });
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(Engine.PumpEvents)!;
-        Assert.That(error.Message, Does.Contain("deliberate init failure"));
-        Engine.Shutdown();
+        using (EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleAlpha(journal), new ModuleThrowsInInit() }))
+        {
+            InvalidOperationException error = Assert.Throws<InvalidOperationException>(Engine.PumpEvents)!;
+            Assert.That(error.Message, Does.Contain("deliberate init failure"));
+        }
         Assert.That(journal, Is.EqualTo(new[] { "init alpha", "shutdown alpha" }));
     }
 
@@ -281,9 +276,11 @@ public class EngineGlobalsTests
         // A throwing module Shutdown is logged and the walk continues: earlier modules still tear down, and Shutdown completes.
         List<string> journal = new List<string>();
         List<string> reported = new List<string>();
-        Engine.Initialize(EngineScope.ConfigTest, record => reported.Add(record.Message), new IModule[] { new ModuleAlpha(journal), new ModuleShutdownThrows(journal) });
-        Engine.PumpEvents();
-        Engine.Shutdown();
+        using (EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleAlpha(journal), new ModuleShutdownThrows(journal) }, observe: record => reported.Add(record.Message)))
+        {
+            scope.Expect(LogLevel.Error, record => record.File.EndsWith("/Engine.cs", StringComparison.Ordinal));
+            Engine.PumpEvents();
+        }
         Assert.That(journal, Is.EqualTo(new[] { "init alpha", "init thrower", "shutdown thrower", "shutdown alpha" }));
         Assert.That(reported.FindAll(message => message.Contains("threw during Shutdown")), Has.Count.EqualTo(1));
         Assert.That(reported.FindAll(message => message.Contains("deliberate shutdown failure")), Has.Count.EqualTo(1));
@@ -340,17 +337,16 @@ public class EngineGlobalsTests
     [Test]
     public void FailedInit_CallerFault_RefusedAsInvalidOperationUntilReinitialize()
     {
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { new ModuleCycleA(), new ModuleCycleB() });
+        using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleCycleA(), new ModuleCycleB() });
         InvalidOperationException original = Assert.Throws<InvalidOperationException>(Engine.PumpEvents)!;
         // Re-pumping must not re-run what initialized before the failure, and the pre-Ready no-ops refuse too.
         AssertLatched<InvalidOperationException>(original);
         Assert.That(Engine.IsReady, Is.False);
         // Recovery: Shutdown + a fresh Initialize.
-        Engine.Shutdown();
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, Array.Empty<IModule>());
+        scope.Dispose();
+        using EngineScope recovered = new EngineScope();
         Engine.PumpEvents();
         Assert.That(Engine.IsReady, Is.True);
-        Engine.Shutdown();
     }
 
     [Test]
@@ -370,10 +366,10 @@ public class EngineGlobalsTests
                 Native.DemesneDestroy(demesne);
             }
         };
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
+        using EngineScope scope = new EngineScope(modules: new IModule[] { module });
         EngineExternalException original = Assert.Throws<EngineExternalException>(Engine.PumpEvents)!;
         AssertLatched<InvalidOperationException>(original);
-        AssertRecoversAfterReinitialize();
+        AssertRecoversAfterReinitialize(scope);
     }
 
     [Test]
@@ -381,10 +377,10 @@ public class EngineGlobalsTests
     {
         ModuleFaultsOnCue module = new ModuleFaultsOnCue();
         module.OnInitialize = Native.TestPanic;
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
+        using EngineScope scope = new EngineScope(modules: new IModule[] { module });
         EngineInternalException original = Assert.Throws<EngineInternalException>(Engine.PumpEvents)!;
         AssertLatched<EngineInternalException>(original);
-        AssertRecoversAfterReinitialize();
+        AssertRecoversAfterReinitialize(scope);
     }
 
     // Runs each hook at its entry point, so a test can fault the engine from exactly one of them.
@@ -437,41 +433,40 @@ public class EngineGlobalsTests
         }
     }
 
-    private static void AssertRecoversAfterReinitialize()
+    private static void AssertRecoversAfterReinitialize(EngineScope faulted)
     {
-        Engine.Shutdown();
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, Array.Empty<IModule>());
+        faulted.Dispose();
+        using EngineScope recovered = new EngineScope();
         Engine.PumpEvents();
         Engine.Tick(0.016);
         Engine.Render();
         Assert.That(Engine.TickCount, Is.EqualTo(1));
-        Engine.Shutdown();
     }
 
     [Test]
     public void InternalFaultInPumpEventsLatchesUntilReinitialize()
     {
         ModuleFaultsOnCue module = new ModuleFaultsOnCue();
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
+        using EngineScope scope = new EngineScope(modules: new IModule[] { module });
         Engine.PumpEvents();
         module.OnPump = Native.TestPanic;
         EngineInternalException original = Assert.Throws<EngineInternalException>(Engine.PumpEvents)!;
         module.OnPump = null;
         AssertLatched<EngineInternalException>(original);
-        AssertRecoversAfterReinitialize();
+        AssertRecoversAfterReinitialize(scope);
     }
 
     [Test]
     public void InternalFaultInRenderLatchesUntilReinitialize()
     {
         ModuleFaultsOnCue module = new ModuleFaultsOnCue();
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
+        using EngineScope scope = new EngineScope(modules: new IModule[] { module });
         Engine.PumpEvents();
         module.OnRender = Native.TestPanic;
         EngineInternalException original = Assert.Throws<EngineInternalException>(Engine.Render)!;
         module.OnRender = null;
         AssertLatched<EngineInternalException>(original);
-        AssertRecoversAfterReinitialize();
+        AssertRecoversAfterReinitialize(scope);
     }
 
     [Test]
@@ -482,7 +477,7 @@ public class EngineGlobalsTests
         RidDemesne demesne = default;
         module.OnInitialize = () => demesne = Native.DemesneCreate();
         module.OnShutdown = () => Native.DemesneDestroy(demesne);
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
+        using EngineScope scope = new EngineScope(modules: new IModule[] { module });
         Engine.PumpEvents();
         module.OnTick = () => Native.DemesneTestPanic(demesne);
         EngineInternalException original = Assert.Throws<EngineInternalException>(() => Engine.Tick(0.016))!;
@@ -490,7 +485,7 @@ public class EngineGlobalsTests
         Assert.That(Engine.TickCount, Is.Zero);
         AssertLatched<EngineInternalException>(original);
         // Shutdown still tears down, destroying the poisoned demesne.
-        AssertRecoversAfterReinitialize();
+        AssertRecoversAfterReinitialize(scope);
     }
 
     [Test]
@@ -500,7 +495,7 @@ public class EngineGlobalsTests
         RidDemesne demesne = default;
         module.OnInitialize = () => demesne = Native.DemesneCreate();
         module.OnShutdown = () => Native.DemesneDestroy(demesne);
-        Engine.Initialize(EngineScope.ConfigTest, record => { }, new IModule[] { module });
+        using EngineScope scope = new EngineScope(modules: new IModule[] { module });
         Engine.PumpEvents();
         module.OnTick = () => throw new InvalidOperationException("deliberate caller-fault stand-in");
         Assert.Throws<InvalidOperationException>(() => Engine.Tick(0.016));
@@ -511,6 +506,5 @@ public class EngineGlobalsTests
         Engine.Tick(0.016);
         Engine.Render();
         Assert.That(Engine.TickCount, Is.EqualTo(1));
-        Engine.Shutdown();
     }
 }

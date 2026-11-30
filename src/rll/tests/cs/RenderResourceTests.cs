@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Buckminster;
 using Buckminster.Ffi;
 using Buckminster.Rll.Ffi;
@@ -31,6 +32,7 @@ public class RenderResourceTests
     [Test]
     public void ClearMatchesTheCommittedGolden()
     {
+        using EngineScope scope = new EngineScope();
         using Demesne demesne = new Demesne();
         RidDemesne handle = PumpToReady(demesne);
         // 6 wide keeps bytesPerRow off the 256-aligned stride, covering the readback repack.
@@ -51,10 +53,26 @@ public class RenderResourceTests
     [Test]
     public void TextureCreateWithoutDeviceFailsSoftThenTheCascadeIsLoud()
     {
+        using EngineScope scope = new EngineScope();
+        scope.Expect(LogLevel.Error, record => record.Category == "buckminster_rll::resource");
         using Demesne demesne = new Demesne();
-        // No render init: create returns the null handle (the log record is dropped engine-less), and feeding it onward throws.
+        // No render init: create returns the null handle, and feeding it onward throws.
         RidTexture texture = RllNative.RenderTextureCreate(demesne.Handle, 4, 4);
         Assert.That(texture.Raw, Is.Zero);
         Assert.Throws<InvalidOperationException>(() => RllNative.RenderTextureDestroy(demesne.Handle, texture));
+    }
+
+    // The one deliberately engine-less RLL test: engine-less consumers are a supported mode (resource.rs's error convention), and resource calls must fail soft without an engine exactly as under one. A process that has run an engine keeps the Rust logger installed, so the record buffers instead of vanishing; the leading cycle makes that true whatever ran before, and a raw sink drains it, since a checked scope rejects residue.
+    [Test]
+    public void TextureCreate_EngineLess_FailsSoftAndBuffersItsRecord()
+    {
+        new EngineScope().Dispose();
+        using (Demesne demesne = new Demesne())
+        {
+            Assert.That(RllNative.RenderTextureCreate(demesne.Handle, 4, 4).Raw, Is.Zero);
+        }
+        List<LogRecord> drained = new List<LogRecord>();
+        EngineScope.CreateSinkRaw(drained.Add).Dispose();
+        Assert.That(drained.ConvertAll(record => (record.Level, record.Category)), Is.EqualTo(new[] { (LogLevel.Error, "buckminster_rll::resource") }));
     }
 }

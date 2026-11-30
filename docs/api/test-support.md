@@ -14,8 +14,10 @@ InternalsVisibleTo: `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckmi
 public sealed class EngineScope : IDisposable
 {
     public static readonly EngineConfig ConfigTest;
-    public EngineScope(Action<LogRecord>? logSink = null, IReadOnlyList<IModule>? modules = null, EngineConfig? config = null);
+    public EngineScope(IReadOnlyList<IModule>? modules = null, EngineConfig? config = null, Action<LogRecord>? observe = null);
+    public static EngineScope CreateSinkRaw(Action<LogRecord> logSink, EngineConfig? config = null);
     public void Dispose();
+    public void Expect(LogLevel level, Func<LogRecord, bool> match, string file = "", int line = 0);
 }
 
 public sealed class ModuleEventSourceFake : IModule

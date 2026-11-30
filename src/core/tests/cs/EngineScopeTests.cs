@@ -9,7 +9,7 @@ using NUnit.Framework.Internal;
 
 namespace Buckminster.Tests;
 
-// EngineScope's strict default sink. Every case runs its scope inside an isolated NUnit context, so the failures it records land on a throwaway result instead of this test's, and the assertions run outside, on what escaped and what was recorded.
+// EngineScope's strict sink and its expectations. Every case whose scope fails runs it inside an isolated NUnit context, so the failures it records land on a throwaway result instead of this test's, and the assertions run outside, on what escaped and what was recorded.
 [TestFixture]
 public class EngineScopeTests
 {
@@ -209,7 +209,7 @@ public class EngineScopeTests
         int constructionsFailed = 0;
         (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
         {
-            new EngineScope(record => { }).Dispose();
+            new EngineScope().Dispose();
             Native.LogTestEmitOffThread("probe residue one");
             Native.LogTestEmitOffThread("probe residue two");
             try
@@ -233,4 +233,140 @@ public class EngineScopeTests
         Assert.That(after, Is.Null);
         Assert.That(afterStatus, Is.EqualTo(TestStatus.Passed));
     }
+
+    private static bool IsFromThisFile(LogRecord record)
+    {
+        return record.File.EndsWith($"/{nameof(EngineScopeTests)}.cs", StringComparison.Ordinal);
+    }
+
+    // Strands the Rust demesne probe's two Error records between cycles: they buffer until the next Initialize. No threads, so it runs on the wasm cells too.
+    private static void StrandProbeRecords()
+    {
+        new EngineScope().Dispose();
+        Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
+        Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+    }
+
+    [Test]
+    public void Observe_DoesNotDisableChecking()
+    {
+        List<string> seen = new List<string>();
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope(observe: record => seen.Add(record.Message));
+            Log.Error("probe observed");
+        });
+        Assert.That(escaped, Is.TypeOf<AssertionException>().With.Message.Contains("probe observed"));
+        Assert.That(status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(recorded, Has.Count.EqualTo(1));
+        Assert.That(seen, Is.EqualTo(new[] { "probe observed" }));
+    }
+
+    [Test]
+    public void Observe_Throwing_PropagatesFromTheEmittingCall()
+    {
+        (Exception? escaped, _, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope(observe: record => throw new InvalidOperationException("observer deliberately failing"));
+            Log.Info("probe");
+        });
+        Assert.That(escaped, Is.TypeOf<InvalidOperationException>().With.Message.Contains("observer deliberately failing"));
+        Assert.That(status, Is.EqualTo(TestStatus.Passed));
+    }
+
+    [Test]
+    public void Expect_Met_Passes()
+    {
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope();
+            scope.Expect(LogLevel.Warn, IsFromThisFile);
+            scope.Expect(LogLevel.Error, IsFromThisFile);
+            Log.Error("probe expected error");
+            Log.Warn("probe expected warn");
+        });
+        Assert.That(escaped, Is.Null);
+        Assert.That(recorded, Is.Empty);
+        Assert.That(status, Is.EqualTo(TestStatus.Passed));
+    }
+
+    [Test]
+    public void Expect_Unmet_FailsAtDispose()
+    {
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope();
+            scope.Expect(LogLevel.Error, IsFromThisFile);
+            Log.Info("probe not an error");
+        });
+        Assert.That(escaped, Is.Null);
+        Assert.That(status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(recorded, Has.Count.EqualTo(1));
+        Assert.That(recorded[0].Message, Does.Contain(nameof(EngineScopeTests) + ".cs"));
+    }
+
+    [Test]
+    public void Expect_ConsumesOneRecordEach()
+    {
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope();
+            scope.Expect(LogLevel.Warn, IsFromThisFile);
+            Log.Warn("probe first");
+            Log.Warn("probe second");
+        });
+        Assert.That(escaped, Is.TypeOf<AssertionException>().With.Message.Contains("probe second"));
+        Assert.That(status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(recorded, Has.Count.EqualTo(1));
+        Assert.That(recorded[0].Message, Does.Contain("probe second"));
+    }
+
+    [Test]
+    public void Expect_MetDuringShutdown_Counts()
+    {
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleShutdownThrows() });
+            scope.Expect(LogLevel.Error, record => record.File.EndsWith("/Engine.cs", StringComparison.Ordinal));
+            Engine.PumpEvents();
+        });
+        Assert.That(escaped, Is.Null);
+        Assert.That(recorded, Is.Empty);
+        Assert.That(status, Is.EqualTo(TestStatus.Passed));
+    }
+
+    [Test]
+    public void Expect_Residue_CannotSatisfyIt()
+    {
+        // Records stranded before the scope fail its construction; they are never held back for an expectation the body would have declared.
+        bool declared = false;
+        (Exception? escaped, List<AssertionResult> recorded, _) = RunIsolated(() =>
+        {
+            StrandProbeRecords();
+            using EngineScope scope = new EngineScope();
+            scope.Expect(LogLevel.Error, record => record.Category == "buckminster_core::demesne");
+            scope.Expect(LogLevel.Error, record => record.Category == "buckminster_core::demesne");
+            declared = true;
+        });
+        Assert.That(escaped, Is.TypeOf<AssertionException>().With.Message.Contains("first record before the panic").And.Message.Contains("second record before the panic"));
+        Assert.That(declared, Is.False);
+        Assert.That(recorded, Is.Empty);
+    }
+
+    [Test]
+    public void Expect_BelowWarn_Throws()
+    {
+        using EngineScope scope = new EngineScope();
+        Assert.Throws<ArgumentOutOfRangeException>(() => scope.Expect(LogLevel.Info, record => true));
+        Assert.Throws<ArgumentOutOfRangeException>(() => scope.Expect(LogLevel.Trace, record => true));
+    }
+
+    [Test]
+    public void ConfigBelowWarn_Throws()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EngineScope(config: EngineScope.ConfigTest with { LogLevelMax = LogLevelFilter.Error }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EngineScope(config: EngineScope.ConfigTest with { LogLevelMax = LogLevelFilter.Off }));
+    }
+
 }

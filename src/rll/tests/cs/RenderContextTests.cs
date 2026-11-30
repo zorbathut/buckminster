@@ -10,6 +10,7 @@ public class RenderContextTests
     [Test]
     public void ContextReachesReadyWithinBoundedPumps()
     {
+        using EngineScope scope = new EngineScope();
         using Demesne demesne = new Demesne();
         RenderContext context = new RenderContext(demesne);
         Assert.That(context.Status, Is.EqualTo(RenderInitStatus.Pending), "readiness is polled state; construction alone must not report ready");
@@ -17,7 +18,7 @@ public class RenderContextTests
         while (context.Status != RenderInitStatus.Ready)
         {
             context.Pump();
-            Assert.That(context.Status, Is.Not.EqualTo(RenderInitStatus.Failed), "render init reported failure (these tests run engine-less, so the diagnostic record was dropped; rerun under an initialized engine to capture it)");
+            Assert.That(context.Status, Is.Not.EqualTo(RenderInitStatus.Failed), "render init reported failure (EngineScope reports the provider's record)");
             pumps += 1;
             Assert.That(pumps, Is.LessThan(1000), "render init never became ready");
         }

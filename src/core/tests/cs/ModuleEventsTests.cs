@@ -182,7 +182,8 @@ public class ModuleEventsTests
     {
         // Under an engine because each drop is logged: Warn for the first record of an id, then Debug for repeats.
         List<LogRecord> seen = new List<LogRecord>();
-        using EngineScope scope = new EngineScope(record => seen.Add(record));
+        using EngineScope scope = new EngineScope(observe: record => seen.Add(record));
+        scope.Expect(LogLevel.Warn, record => record.File.EndsWith("/ModuleEvents.cs", StringComparison.Ordinal));
         ModuleEventSourceFake source = new ModuleEventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         source.Push(Resized(1));
