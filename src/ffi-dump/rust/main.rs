@@ -124,6 +124,7 @@ mod tests {
             "buckminster_add",
             "buckminster_demesne_create",
             "buckminster_demesne_destroy",
+            "buckminster_demesne_test_external_fault",
             "buckminster_demesne_test_log_then_panic",
             "buckminster_demesne_test_panic",
             "buckminster_globals_init",
@@ -391,7 +392,7 @@ mod tests {
             .iter()
             .find(|entry| entry["name"] == "FfiCode")
             .expect("FfiCode present");
-        assert_eq!(ffi_code["variants"].as_array().expect("variants").len(), 5);
+        assert_eq!(ffi_code["variants"].as_array().expect("variants").len(), 6);
         assert_eq!(ffi_code["repr"], "i32");
         let key_code = enums
             .iter()

@@ -68,6 +68,14 @@ public class FfiTests
     }
 
     [Test]
+    public void FaultExceptionsDeriveDirectlyFromException()
+    {
+        // Deriving from InvalidOperationException would let a caller-fault catch swallow engine and dependency faults.
+        Assert.That(typeof(EngineInternalException).BaseType, Is.EqualTo(typeof(Exception)));
+        Assert.That(typeof(EngineExternalException).BaseType, Is.EqualTo(typeof(Exception)));
+    }
+
+    [Test]
     public void LastErrorClearsOnSuccess()
     {
         NativeMethods.buckminster_test_panic();

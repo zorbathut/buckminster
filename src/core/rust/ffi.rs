@@ -230,7 +230,7 @@ impl<E: BuckminsterFlags + meta::BuckminsterMirror> meta::BuckminsterMirror for 
     const NAME: &'static str = <E as meta::BuckminsterMirror>::NAME;
 }
 
-/// Error codes returned by every fallible buckminster_* export. Future codes append; no generic catch-all.
+/// Error codes returned by every fallible buckminster_* export. Each failure code attributes the fault: Panic and Poisoned are the engine's own (internal), External is a dependency's, InvalidArgument is the FFI caller's, and CallbackError carries whatever the callback threw. Attribution says whose bug to report and is never branched on to recover domain behavior. Future codes append.
 #[buckminster_enum]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -240,9 +240,10 @@ pub enum FfiCode {
     CallbackError = 2,
     InvalidArgument = 3,
     Poisoned = 4,
+    External = 5,
 }
 
-/// The FFI-problem channel: stale handles, poisoned scopes, wrong-thread calls, protocol violations, unconfigured subsystems. Surfaced to C# as exceptions because each means a bug or a dead object. Domain failures are not FfiErrors: return them as ordinary data.
+/// The FFI-problem channel, surfaced to C# as exceptions because each is a bug somewhere: the caller's (stale handles, wrong-thread calls, protocol violations, unconfigured subsystems: InvalidArgument), a dependency's (a driver, provider or OS breaking its contract during the call: External), or the engine's own, which is a panic rather than a returned code. A dead object is the aftermath of an engine bug (Poisoned). Domain failures, and dependency outcomes a correct program must plan for (no GPU adapter), are not FfiErrors: return them as ordinary data.
 #[derive(Debug)]
 pub struct FfiError {
     pub code: FfiCode,

@@ -241,7 +241,7 @@ unsafe impl<E: BuckminsterFlags> BuckminsterValidate for Flags<E>;
 impl<E: BuckminsterFlags + meta::BuckminsterMirror> meta::BuckminsterMirror
 for Flags<E>;
 
-/// Error codes returned by every fallible buckminster_* export. Future codes append; no generic catch-all.
+/// Error codes returned by every fallible buckminster_* export. Each failure code attributes the fault: Panic and Poisoned are the engine's own (internal), External is a dependency's, InvalidArgument is the FFI caller's, and CallbackError carries whatever the callback threw. Attribution says whose bug to report and is never branched on to recover domain behavior. Future codes append.
 #[buckminster_enum]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -251,9 +251,10 @@ pub enum FfiCode {
     CallbackError = 2,
     InvalidArgument = 3,
     Poisoned = 4,
+    External = 5,
 }
 
-/// The FFI-problem channel: stale handles, poisoned scopes, wrong-thread calls, protocol violations, unconfigured subsystems. Surfaced to C# as exceptions because each means a bug or a dead object. Domain failures are not FfiErrors: return them as ordinary data.
+/// The FFI-problem channel, surfaced to C# as exceptions because each is a bug somewhere: the caller's (stale handles, wrong-thread calls, protocol violations, unconfigured subsystems: InvalidArgument), a dependency's (a driver, provider or OS breaking its contract during the call: External), or the engine's own, which is a panic rather than a returned code. A dead object is the aftermath of an engine bug (Poisoned). Domain failures, and dependency outcomes a correct program must plan for (no GPU adapter), are not FfiErrors: return them as ordinary data.
 #[derive(Debug)]
 pub struct FfiError {
     pub code: FfiCode,
@@ -663,6 +664,16 @@ public struct EngineConfig
     public LogLevelFilter LogStacktraceLevelMax;
     /// Threshold for the immediate stderr echo, independent of log_level_max: records clearing it go to stderr at emit time, before buffering, so it survives crashes.
     public LogLevelFilter LogStderrLevelMax;
+}
+
+/// A dependency the engine called (a driver, a graphics provider, the OS windowing layer) broke its contract during the call. Report it against that dependency. It leaves the engine usable. Fault attribution says whose bug to report; it is not a taxonomy to branch on to recover domain behavior.
+public sealed class EngineExternalException : Exception
+{
+}
+
+/// The engine reached a state that should be impossible: a Rust panic, a poisoned engine scope, or malformed data from the engine's own producers. Report it as an engine bug. Fault attribution says whose bug to report; it is not a taxonomy to branch on to recover domain behavior.
+public sealed class EngineInternalException : Exception
+{
 }
 
 public interface IModule

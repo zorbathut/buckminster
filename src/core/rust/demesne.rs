@@ -300,3 +300,14 @@ fn demesne_test_log_then_panic(demesne: Rid<handle::Demesne>) -> Result<(), FfiE
         panic!("deliberate panic after logging")
     })
 }
+
+/// Permanent test-only export: returns an External fault from inside the demesne scope, proving a dependency's fault reports without poisoning the demesne.
+#[buckminster_export]
+fn demesne_test_external_fault(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
+    with_demesne(demesne, |_demesne| {
+        Err(FfiError::new(
+            FfiCode::External,
+            "deliberate external fault for attribution testing",
+        ))
+    })
+}
