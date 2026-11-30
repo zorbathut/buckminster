@@ -44,6 +44,12 @@ fn test_callback_demo(callback: &CallbackDemoVtable, value: i32) -> Result<i32, 
     proxy.invoke(value)
 }
 
+/// Permanent test-only export: takes a parameter named `value`, the name the macro gives an unnamed single return, so every C# build compiles the parameter beside the out-param derived from that return.
+#[buckminster_export]
+fn test_value_increment(value: i32) -> i32 {
+    value.wrapping_add(1)
+}
+
 /// Permanent test-only export: proves panic containment. Not feature-gated, so tests run against the shipped artifact.
 #[buckminster_export]
 fn test_panic() -> Result<(), FfiError> {

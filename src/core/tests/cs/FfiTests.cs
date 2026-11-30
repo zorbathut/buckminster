@@ -248,6 +248,13 @@ public class FfiTests
     }
 
     [Test]
+    public void GeneratedWrapperReturnsTheOutParamBesideASameNamedParam()
+    {
+        // The parameter and the return are both named `value` on the Rust side; the increment tells the out-param from the parameter.
+        Assert.That(Native.TestValueIncrement(41), Is.EqualTo(42));
+    }
+
+    [Test]
     public void GeneratedEnumReturnRoundTrips()
     {
         // Every variant, so a defaulted out value can't pass.

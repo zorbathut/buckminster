@@ -5,6 +5,7 @@
 import dataclasses
 import glob
 import os
+import re
 import unittest
 import xml.etree.ElementTree as ElementTree
 
@@ -112,27 +113,105 @@ def _enum_returning(flags: bool) -> tuple[ffigen.Export, ffigen._Mirrors]:
 class EnumReturns(unittest.TestCase):
     def test_a_plain_enum_returns_by_value_through_its_out_param(self) -> None:
         export, mirrors = _enum_returning(flags=False)
-        self.assertEqual(ffigen._import_params(export, mirrors), ["out Status status"])
+        self.assertEqual(ffigen._import_params(export, mirrors), ["out Status out_status"])
         wrapper = "\n".join(ffigen._wrapper(export, mirrors))
         self.assertIn("internal static Status StatusGet()", wrapper)
-        self.assertIn("NativeMethods.buckminster_status_get(out Status status)", wrapper)
-        self.assertIn("return status;", wrapper)
+        self.assertIn("NativeMethods.buckminster_status_get(out Status out_status)", wrapper)
+        self.assertIn("return out_status;", wrapper)
 
     def test_an_enum_returns_inside_a_tuple(self) -> None:
         export, mirrors = _enum_returning(flags=False)
         count = ffigen.Ret(name="count", ty=ffigen.TypeRef(kind="scalar", scalar="u32"))
         export = dataclasses.replace(export, returns=export.returns + (count,), raw_params=export.raw_params + (ffigen.RawParam(name="out_count", kind="mut_ptr_scalar", scalar="u32"),))
-        self.assertEqual(ffigen._import_params(export, mirrors), ["out Status status", "out uint count"])
+        self.assertEqual(ffigen._import_params(export, mirrors), ["out Status out_status", "out uint out_count"])
         wrapper = "\n".join(ffigen._wrapper(export, mirrors))
         self.assertIn("internal static (Status Status, uint Count) StatusGet()", wrapper)
-        self.assertIn("return (status, count);", wrapper)
+        self.assertIn("return (out_status, out_count);", wrapper)
 
     def test_a_flag_set_returns_like_a_plain_enum(self) -> None:
         export, mirrors = _enum_returning(flags=True)
-        self.assertEqual(ffigen._import_params(export, mirrors), ["out Status status"])
+        self.assertEqual(ffigen._import_params(export, mirrors), ["out Status out_status"])
         wrapper = "\n".join(ffigen._wrapper(export, mirrors))
         self.assertIn("internal static Status StatusGet()", wrapper)
-        self.assertIn("return status;", wrapper)
+        self.assertIn("return out_status;", wrapper)
+
+
+def _i32() -> ffigen.TypeRef:
+    return ffigen.TypeRef(kind="scalar", scalar="i32")
+
+
+def _declared(declaration: str) -> str:
+    return declaration.split(" ")[-1]
+
+
+def _wrapper_scope(export: ffigen.Export) -> tuple[list[str], list[str]]:
+    """The wrapper's parameter names, then every local it declares: out arguments, string byte arrays, and fixed-block pointers."""
+    text = "\n".join(ffigen._wrapper(export, ffigen._Mirrors(structs={}, enums={})))
+    signature = re.search(r"\w+\((.*)\)\n", text)
+    assert signature is not None
+    params = [_declared(declaration) for declaration in signature.group(1).split(", ") if declaration]
+    locals_ = re.findall(r"\bout \w+ (\w+)", text) + re.findall(r"byte\[\] (\w+) =", text) + re.findall(r"fixed \(\S+ (\w+) =", text)
+    return params, locals_
+
+
+class GeneratedNamesNeverClashWithUserNames(unittest.TestCase):
+    def assert_export_names_distinct(self, export: ffigen.Export) -> None:
+        raw = [_declared(declaration) for declaration in ffigen._import_params(export, ffigen._Mirrors(structs={}, enums={}))]
+        self.assertEqual(len(raw), len(set(raw)), f"raw import parameters: {raw}")
+        params, locals_ = _wrapper_scope(export)
+        # Guards the regexes: one wrapper parameter per semantic parameter, and one local per return plus two per string (byte array, pinned pointer).
+        self.assertEqual(len(params), len(export.params))
+        self.assertEqual(len(locals_), len(export.returns) + 2 * sum(param.ty.kind == "str" for param in export.params))
+        names = params + locals_
+        self.assertEqual(len(names), len(set(names)), f"wrapper parameters {params}, locals {locals_}")
+
+    def test_a_param_named_like_the_default_return(self) -> None:
+        # An unnamed single return is named `value` by the export macro.
+        export = ffigen.Export(name="echo", symbol="buckminster_echo", crate="buckminster-core", docs=(), public=False, params=(ffigen.Param(name="value", ty=_i32()),), returns=(ffigen.Ret(name="value", ty=_i32()),), raw_params=(ffigen.RawParam(name="value", kind="scalar", scalar="i32"), ffigen.RawParam(name="out_value", kind="mut_ptr_scalar", scalar="i32")))
+        self.assert_export_names_distinct(export)
+
+    def test_a_param_named_like_an_explicit_return(self) -> None:
+        bool_ty = ffigen.TypeRef(kind="scalar", scalar="bool")
+        export = ffigen.Export(name="pair", symbol="buckminster_pair", crate="buckminster-core", docs=(), public=False, params=(ffigen.Param(name="sum", ty=_i32()), ffigen.Param(name="ok", ty=bool_ty)), returns=(ffigen.Ret(name="sum", ty=_i32()), ffigen.Ret(name="ok", ty=bool_ty)), raw_params=(ffigen.RawParam(name="sum", kind="scalar", scalar="i32"), ffigen.RawParam(name="ok", kind="scalar", scalar="u8"), ffigen.RawParam(name="out_sum", kind="mut_ptr_scalar", scalar="i32"), ffigen.RawParam(name="out_ok", kind="mut_ptr_scalar", scalar="u8")))
+        self.assert_export_names_distinct(export)
+
+    def test_a_param_named_like_a_string_params_byte_array(self) -> None:
+        export = ffigen.Export(name="named", symbol="buckminster_named", crate="buckminster-core", docs=(), public=False, params=(ffigen.Param(name="name", ty=ffigen.TypeRef(kind="str")), ffigen.Param(name="name_bytes", ty=_i32())), returns=(), raw_params=(ffigen.RawParam(name="name_ptr", kind="const_ptr_scalar", scalar="u8"), ffigen.RawParam(name="name_len", kind="scalar", scalar="usize"), ffigen.RawParam(name="name_bytes", kind="scalar", scalar="i32")))
+        self.assert_export_names_distinct(export)
+
+    def test_a_string_param_whose_byte_array_matches_a_return(self) -> None:
+        # Raw names out_name_ptr, out_name_len and out_name_bytes are distinct, so rustc accepts this; only the C#-only byte array could clash.
+        export = ffigen.Export(name="named", symbol="buckminster_named", crate="buckminster-core", docs=(), public=False, params=(ffigen.Param(name="out_name", ty=ffigen.TypeRef(kind="str")),), returns=(ffigen.Ret(name="name_bytes", ty=_i32()),), raw_params=(ffigen.RawParam(name="out_name_ptr", kind="const_ptr_scalar", scalar="u8"), ffigen.RawParam(name="out_name_len", kind="scalar", scalar="usize"), ffigen.RawParam(name="out_name_bytes", kind="mut_ptr_scalar", scalar="i32")))
+        self.assert_export_names_distinct(export)
+
+    def test_trait_method_params_named_like_the_thunks_own_names(self) -> None:
+        # Rust accepts duplicate parameter names in the vtable's fn-pointer type, so only the emitter stands between these and a C# compile error.
+        params = tuple(ffigen.Param(name=name, ty=_i32()) for name in ("userdata", "target", "exception", "out_value"))
+        raw = tuple(ffigen.RawParam(name=param.name, kind="scalar", scalar="i32") for param in params) + (ffigen.RawParam(name="out_value", kind="mut_ptr_scalar", scalar="i32"),)
+        method = ffigen.Method(name="invoke", docs=(), params=params, returns=(ffigen.Ret(name="value", ty=_i32()),), raw_params=raw)
+        trait = ffigen.Trait(name="Clash", docs=(), public=False, vtable="ClashVtable", methods=(method,))
+        mirrors = ffigen._Mirrors(structs={}, enums={})
+        thunk_params, _, _, _, _ = ffigen._thunk_pieces(trait, method, mirrors)
+        names = [_declared(declaration) for declaration in thunk_params]
+        self.assertEqual(len(names), len(set(names)), f"thunk parameters: {names}")
+        text = ffigen._emit_trait_thunks(trait, mirrors)
+        locals_ = set(re.findall(r"IClash (\w+) =", text) + re.findall(r"catch \(Exception (\w+)\)", text))
+        self.assertEqual(len(locals_), 2, text)
+        self.assertFalse(set(locals_) & set(names), f"thunk locals {locals_} clash with parameters {names}")
+
+    def test_object_method_params_named_like_the_class_fields(self) -> None:
+        def rid(name: str) -> ffigen.TypeRef:
+            return ffigen.TypeRef(kind="rid", handle_crate="buckminster-core", handle_name=name)
+
+        params = (ffigen.Param(name="demesne", ty=rid("Demesne")), ffigen.Param(name="surface", ty=rid("Surface")), ffigen.Param(name="handle", ty=_i32()))
+        export = ffigen.Export(name="surface_poke", symbol="buckminster_surface_poke", crate="buckminster-core", docs=(), public=False, params=params, returns=(), raw_params=())
+        binding = ffigen.ObjectBinding(crate="buckminster-core", name="Surface", docs=(), cs_class="SurfaceThing", parent_crate="buckminster-core", parent_name="Demesne", methods=(ffigen.ObjectMethod(name="poke", kind="method", export="surface_poke"),))
+        text = ffigen._emit_object_class(binding, {("buckminster-core", "surface_poke"): export})
+        trampoline = re.search(r"public void Poke\((.*)\)\n(?:.*\n)*?.*Native\.SurfacePoke\((.*)\);", text)
+        assert trampoline is not None, text
+        declared = {_declared(declaration) for declaration in trampoline.group(1).split(", ")}
+        class_args = trampoline.group(2).split(", ")[:2]
+        self.assertFalse(declared & set(class_args), f"the class's own handles {class_args} are shadowed by parameters {sorted(declared)}")
 
 
 if __name__ == "__main__":

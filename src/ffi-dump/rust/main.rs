@@ -189,6 +189,33 @@ mod tests {
             ]
         );
         assert_eq!(tick["returns"][0]["name"], "tick_count");
+        // The name-collision canary: a parameter sharing its name with the macro's default return name, which only stays a canary while the two still match.
+        let value_increment = exports
+            .iter()
+            .find(|entry| entry["symbol"] == "buckminster_test_value_increment")
+            .expect("buckminster_test_value_increment present");
+        let value_increment_raw: Vec<(String, String)> = value_increment["raw_params"]
+            .as_array()
+            .expect("raw_params is an array")
+            .iter()
+            .map(|param| {
+                (
+                    param["name"].as_str().expect("param name").to_string(),
+                    param["ty"]["kind"]
+                        .as_str()
+                        .expect("param kind")
+                        .to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            value_increment_raw,
+            vec![
+                ("value".to_string(), "scalar".to_string()),
+                ("out_value".to_string(), "mut_ptr_scalar".to_string()),
+            ]
+        );
+        assert_eq!(value_increment["returns"][0]["name"], "value");
         // The raw layer is plain u64; the marker's identity is what lets the emitter name a typed C# handle.
         assert_eq!(probe["params"][0]["ty"]["kind"], "rid");
         assert_eq!(probe["params"][0]["ty"]["crate_name"], "buckminster-core");

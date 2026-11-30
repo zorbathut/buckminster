@@ -395,15 +395,10 @@ def _pascal(snake: str) -> str:
     return "".join(part.capitalize() for part in snake.split("_"))
 
 
+# Every C# parameter or local derived from a user-authored Rust name goes through _camel, whose result never contains "_". Every one the emitter invents beside it is either a raw parameter name verbatim (out_value, name_ptr; the macros keep those distinct) or "__"-prefixed, so a user name can never collide with an invented one. Class fields are reached through `this.` instead.
 def _camel(snake: str) -> str:
     name = _pascal(snake)
     return name[0].lower() + name[1:]
-
-
-def _out_name(raw_name: str, symbol: str) -> str:
-    if not raw_name.startswith("out_"):
-        raise GenError(f"{symbol}: return raw param '{raw_name}' does not start with out_")
-    return _camel(raw_name.removeprefix("out_"))
 
 
 def _xml_escape(text: str) -> str:
@@ -517,34 +512,34 @@ def _import_params(export: Export, mirrors: _Mirrors) -> list[str]:
             head = take(param.name, "const_ptr_mirror", expected_mirror=param.ty.mirror_name)
             declarations.append(f"in {mirrors.struct(head.mirror_name, export.symbol).name} {_camel(param.name)}")
         elif param.ty.kind == "str":
-            take(f"{param.name}_ptr", "const_ptr_scalar", expected_scalar="u8")
-            take(f"{param.name}_len", "scalar", expected_scalar="usize")
-            declarations.append(f"byte* {_camel(param.name)}Ptr")
-            declarations.append(f"nuint {_camel(param.name)}Len")
+            ptr = take(f"{param.name}_ptr", "const_ptr_scalar", expected_scalar="u8")
+            length = take(f"{param.name}_len", "scalar", expected_scalar="usize")
+            declarations.append(f"byte* {ptr.name}")
+            declarations.append(f"nuint {length.name}")
         elif param.ty.kind == "slice_out":
             elem = param.ty.elem
             elem_cs = _elem_cs(elem, mirrors, export.symbol)
-            take(f"{param.name}_ptr", "mut_ptr_scalar", expected_scalar=elem.scalar if elem else "")
-            take(f"{param.name}_cap", "scalar", expected_scalar="usize")
-            declarations.append(f"{elem_cs}* {_camel(param.name)}Ptr")
-            declarations.append(f"nuint {_camel(param.name)}Cap")
+            ptr = take(f"{param.name}_ptr", "mut_ptr_scalar", expected_scalar=elem.scalar if elem else "")
+            capacity = take(f"{param.name}_cap", "scalar", expected_scalar="usize")
+            declarations.append(f"{elem_cs}* {ptr.name}")
+            declarations.append(f"nuint {capacity.name}")
         else:
             raise GenError(f"{export.symbol}: parameter shape '{param.ty.kind}' has no converted consumer yet; its emission lands with its first consumer")
 
     for ret in export.returns:
         if ret.ty.kind == "scalar":
             head = take(f"out_{ret.name}", "mut_ptr_scalar", expected_scalar=_expected_raw_scalar(ret.ty.scalar))
-            declarations.append(f"out {_raw_scalar_cs(head.scalar, export.symbol)} {_out_name(head.name, export.symbol)}")
+            declarations.append(f"out {_raw_scalar_cs(head.scalar, export.symbol)} {head.name}")
         elif ret.ty.kind == "rid":
             head = take(f"out_{ret.name}", "mut_ptr_scalar", expected_scalar="u64")
-            declarations.append(f"out ulong {_out_name(head.name, export.symbol)}")
+            declarations.append(f"out ulong {head.name}")
         elif ret.ty.kind == "mirror" and mirrors.is_enum(ret.ty.mirror_name):
             # A plain enum or flag set returns through a typed out-param, unchecked like every Rust-authored out value.
             head = take(f"out_{ret.name}", "mut_ptr_mirror", expected_mirror=ret.ty.mirror_name)
-            declarations.append(f"out {mirrors.enum_(ret.ty.mirror_name, export.symbol).name} {_out_name(head.name, export.symbol)}")
+            declarations.append(f"out {mirrors.enum_(ret.ty.mirror_name, export.symbol).name} {head.name}")
         elif ret.ty.kind == "mirror":
             head = take(f"out_{ret.name}", "mut_ptr_mirror", expected_mirror=ret.ty.mirror_name)
-            declarations.append(f"out {mirrors.struct(head.mirror_name, export.symbol).name} {_out_name(head.name, export.symbol)}")
+            declarations.append(f"out {mirrors.struct(head.mirror_name, export.symbol).name} {head.name}")
         else:
             raise GenError(f"{export.symbol}: return shape '{ret.ty.kind}' has no converted consumer yet; its emission lands with its first consumer")
 
@@ -578,15 +573,15 @@ def _wrapper(export: Export, mirrors: _Mirrors) -> list[str]:
             arguments.append(f"in {name}")
         elif param.ty.kind == "str":
             params.append(f"string {name}")
-            prelude.append(f"byte[] {name}Bytes = Encoding.UTF8.GetBytes({name});")
-            pins.append((f"byte* {name}Ptr", f"{name}Bytes"))
-            arguments.append(f"{name}Ptr")
-            arguments.append(f"(nuint){name}Bytes.Length")
+            prelude.append(f"byte[] __{param.name}_bytes = Encoding.UTF8.GetBytes({name});")
+            pins.append((f"byte* {param.name}_ptr", f"__{param.name}_bytes"))
+            arguments.append(f"{param.name}_ptr")
+            arguments.append(f"(nuint)__{param.name}_bytes.Length")
         elif param.ty.kind == "slice_out":
             elem_cs = _elem_cs(param.ty.elem, mirrors, export.symbol)
             params.append(f"Span<{elem_cs}> {name}")
-            pins.append((f"{elem_cs}* {name}Ptr", name))
-            arguments.append(f"{name}Ptr")
+            pins.append((f"{elem_cs}* {param.name}_ptr", name))
+            arguments.append(f"{param.name}_ptr")
             arguments.append(f"(nuint){name}.Length")
         else:
             raise GenError(f"{export.symbol}: parameter shape '{param.ty.kind}' has no converted consumer yet; its emission lands with its first consumer")
@@ -595,7 +590,7 @@ def _wrapper(export: Export, mirrors: _Mirrors) -> list[str]:
     return_types: list[str] = []
     return_exprs: list[str] = []
     for ret in export.returns:
-        result = _camel(ret.name)
+        result = f"out_{ret.name}"
         if ret.ty.kind == "scalar" and ret.ty.scalar == "bool":
             arguments.append(f"out byte {result}")
             return_types.append("bool")
@@ -1036,7 +1031,8 @@ def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, s
         lines.append(f"    public void {_pascal(method.name)}({', '.join(decls)})")
         lines.append("    {")
         lines.append("        ThrowIfDestroyed();")
-        lines.append(f"        Native.{wrapper_name}({', '.join(['demesne', 'handle', *args])});")
+        # Qualified, since a method parameter may share a field's name.
+        lines.append(f"        Native.{wrapper_name}({', '.join(['this.demesne', 'this.handle', *args])});")
         lines.append("    }")
     lines.append("")
     lines.append("    private void ThrowIfDestroyed()")
@@ -1175,7 +1171,7 @@ def _thunk_pieces(trait: Trait, method: Method, mirrors: _Mirrors) -> tuple[list
             raise GenError(f"{where}: raw param '{head.name}' recorded as mirror {head.mirror_name}, expected {expected_mirror} (macro/emitter derivation drift)")
         return head
 
-    thunk_params: list[str] = ["ulong userdata"]
+    thunk_params: list[str] = ["ulong __userdata"]
     marshal: list[str] = []
     call_args: list[str] = []
     for param in method.params:
@@ -1183,11 +1179,11 @@ def _thunk_pieces(trait: Trait, method: Method, mirrors: _Mirrors) -> tuple[list
         if param.ty.kind == "scalar" and param.ty.scalar == "bool":
             raise GenError(f"{where}: bool trait-method params have no consumer yet; their emission lands with their first consumer")
         elif param.ty.kind == "slice_in" and param.ty.elem is not None and param.ty.elem.kind == "scalar" and param.ty.elem.scalar == "u8":
-            take(f"{param.name}_ptr", "const_ptr_scalar", expected_scalar="u8")
-            take(f"{param.name}_len", "scalar", expected_scalar="usize")
-            thunk_params.append(f"byte* {name}Ptr")
-            thunk_params.append(f"nuint {name}Len")
-            call_args.append(f"new ReadOnlySpan<byte>({name}Ptr, checked((int){name}Len))")
+            ptr = take(f"{param.name}_ptr", "const_ptr_scalar", expected_scalar="u8")
+            length = take(f"{param.name}_len", "scalar", expected_scalar="usize")
+            thunk_params.append(f"byte* {ptr.name}")
+            thunk_params.append(f"nuint {length.name}")
+            call_args.append(f"new ReadOnlySpan<byte>({ptr.name}, checked((int){length.name}))")
         elif param.ty.kind == "scalar":
             head = take(param.name, "scalar", expected_scalar=param.ty.scalar)
             thunk_params.append(f"{_raw_scalar_cs(head.scalar, where)} {name}")
@@ -1197,17 +1193,17 @@ def _thunk_pieces(trait: Trait, method: Method, mirrors: _Mirrors) -> tuple[list
             thunk_params.append(f"{mirrors.enum_(param.ty.mirror_name, where).name} {name}")
             call_args.append(name)
         elif param.ty.kind == "str":
-            take(f"{param.name}_ptr", "const_ptr_scalar", expected_scalar="u8")
-            take(f"{param.name}_len", "scalar", expected_scalar="usize")
-            thunk_params.append(f"byte* {name}Ptr")
-            thunk_params.append(f"nuint {name}Len")
-            marshal.append(f"string {name} = {name}Len == 0 ? \"\" : Encoding.UTF8.GetString({name}Ptr, checked((int){name}Len));")
+            ptr = take(f"{param.name}_ptr", "const_ptr_scalar", expected_scalar="u8")
+            length = take(f"{param.name}_len", "scalar", expected_scalar="usize")
+            thunk_params.append(f"byte* {ptr.name}")
+            thunk_params.append(f"nuint {length.name}")
+            marshal.append(f"string {name} = {length.name} == 0 ? \"\" : Encoding.UTF8.GetString({ptr.name}, checked((int){length.name}));")
             call_args.append(name)
         else:
             raise GenError(f"{where}: trait-method parameter shape '{param.ty.kind}' has no consumer yet; its emission lands with its first consumer")
 
     interface_return = "void"
-    invoke_statement = f"target.{_pascal(method.name)}({', '.join(call_args)});"
+    invoke_statement = f"__target.{_pascal(method.name)}({', '.join(call_args)});"
     if method.returns:
         if len(method.returns) > 1:
             raise GenError(f"{where}: multi-value trait-method returns have no consumer yet")
@@ -1218,9 +1214,9 @@ def _thunk_pieces(trait: Trait, method: Method, mirrors: _Mirrors) -> tuple[list
             raise GenError(f"{where}: {ret.ty.scalar} trait-method returns have no consumer yet; their emission lands with their first consumer")
         head = take("out_value", "mut_ptr_scalar", expected_scalar=_expected_raw_scalar(ret.ty.scalar))
         raw_cs = _raw_scalar_cs(head.scalar, where)
-        thunk_params.append(f"{raw_cs}* outValue")
+        thunk_params.append(f"{raw_cs}* {head.name}")
         interface_return = raw_cs
-        invoke_statement = f"*outValue = target.{_pascal(method.name)}({', '.join(call_args)});"
+        invoke_statement = f"*{head.name} = __target.{_pascal(method.name)}({', '.join(call_args)});"
 
     if raw:
         raise GenError(f"{where}: raw signature has {len(raw)} unconsumed params starting at '{raw[0].name}' (macro/emitter derivation drift)")
@@ -1307,30 +1303,30 @@ def _emit_trait_thunks(trait: Trait, mirrors: _Mirrors) -> str:
         lines.append("    {")
         lines.append("        try")
         lines.append("        {")
-        lines.append(f"            I{trait.name} target = (I{trait.name})CallbackTable.Get(userdata);")
+        lines.append(f"            I{trait.name} __target = (I{trait.name})CallbackTable.Get(__userdata);")
         for statement in marshal:
             lines.append(f"            {statement}")
         lines.append(f"            {invoke_statement}")
         lines.append("            return 0;")
         lines.append("        }")
-        lines.append("        catch (Exception exception)")
+        lines.append("        catch (Exception __exception)")
         lines.append("        {")
-        lines.append("            CallbackExceptionStash.Stash(exception);")
+        lines.append("            CallbackExceptionStash.Stash(__exception);")
         lines.append("            return 1;")
         lines.append("        }")
         lines.append("    }")
     lines.append("")
     lines.append("    [UnmanagedCallersOnly]")
-    lines.append("    private static int ReleaseThunk(ulong userdata)")
+    lines.append("    private static int ReleaseThunk(ulong __userdata)")
     lines.append("    {")
     lines.append("        try")
     lines.append("        {")
-    lines.append("            CallbackTable.Unregister(userdata);")
+    lines.append("            CallbackTable.Unregister(__userdata);")
     lines.append("            return 0;")
     lines.append("        }")
-    lines.append("        catch (Exception exception)")
+    lines.append("        catch (Exception __exception)")
     lines.append("        {")
-    lines.append("            CallbackExceptionStash.Stash(exception);")
+    lines.append("            CallbackExceptionStash.Stash(__exception);")
     lines.append("            return 1;")
     lines.append("        }")
     lines.append("    }")
