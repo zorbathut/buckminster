@@ -110,21 +110,20 @@ public class FfiTests
 
         Assert.That(code, Is.EqualTo(FfiCode.CallbackError));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("CallbackDemo::invoke returned error code 1"));
+        // The proxy's drop releases the registration on the failure path too.
+        Assert.That(() => CallbackTable.Get(vtable.Userdata), Throws.TypeOf<KeyNotFoundException>());
     }
 
     [Test]
     public void NullVtableFunctionPointersAreRejectedBeforeRustFormsAReference()
     {
         // Fn-pointer fields are non-nullable in Rust, so a zeroed vtable must be rejected on the raw bytes, before forming the reference would already be UB.
+        CallbackExceptionStash.Take();
         CallbackDemoVtable vtable = default;
         Assert.That(NativeMethods.buckminster_test_callback_demo(in vtable, 1, out _), Is.EqualTo(FfiCode.InvalidArgument));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("callback: invoke: null function pointer"));
-        Exception? caught = CallbackExceptionStash.Take();
-        Assert.That(caught, Is.InstanceOf<InvalidOperationException>());
-        // Take-semantics: the stash is now empty.
+        // Rejected before any callback could run, so nothing was stashed.
         Assert.That(CallbackExceptionStash.Take(), Is.Null);
-        // Release fires on the error path too.
-        Assert.That(() => CallbackTable.Get(vtable.Userdata), Throws.TypeOf<KeyNotFoundException>());
 
         // The runtime survived the contained exception.
         FfiCode addCode = NativeMethods.buckminster_add(2, 2, out int sum);
