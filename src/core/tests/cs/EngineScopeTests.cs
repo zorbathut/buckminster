@@ -79,12 +79,26 @@ public class EngineScopeTests
     }
 
     [Test]
-    public void WarnAndBelowPass()
+    public void AWarnFailsTheTestLikeAnError()
     {
         (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
         {
             using EngineScope scope = new EngineScope();
             Log.Warn("probe warn");
+        });
+        Assert.That(escaped, Is.TypeOf<AssertionException>().With.Message.Contains("probe warn"));
+        Assert.That(status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(recorded, Has.Count.EqualTo(1));
+        Assert.That(recorded[0].Status, Is.EqualTo(AssertionStatus.Failed));
+        Assert.That(recorded[0].Message, Does.Contain("probe warn"));
+    }
+
+    [Test]
+    public void InfoAndBelowPass()
+    {
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope();
             Log.Info("probe info");
             Log.Debug("probe debug");
             Log.Trace("probe trace");
