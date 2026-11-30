@@ -176,7 +176,7 @@ public class ModuleWindowTests
 
         // A bit the Rust vocabulary does not declare is an exception at the dispatcher, never a mystery modifier in a Key handler.
         source.Push(new EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = KeyModifiers.Shift | (KeyModifiers)0x10 });
-        Assert.That(() => harness.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("KeyModifiers"));
+        Assert.That(() => harness.PumpEvents(), Throws.TypeOf<EngineInternalException>().With.Message.Contains("KeyModifiers"));
         Assert.That(seen.Count, Is.EqualTo(2));
     }
 
@@ -198,7 +198,7 @@ public class ModuleWindowTests
         bool handled = false;
         window.Key += (w, key) => handled = true;
         source.Push(new EventKey { Window = window.NativeRid, Keycode = (KeyCode)9999, Pressed = true, Repeat = false, Modifiers = 0 });
-        Assert.That(() => harness.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("KeyCode"));
+        Assert.That(() => harness.PumpEvents(), Throws.TypeOf<EngineInternalException>().With.Message.Contains("KeyCode"));
         Assert.That(handled, Is.False);
     }
 

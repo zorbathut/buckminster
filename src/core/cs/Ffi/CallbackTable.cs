@@ -29,7 +29,8 @@ internal static class CallbackTable
         {
             if (!Targets.TryGetValue(key, out object? target))
             {
-                throw new KeyNotFoundException($"CallbackTable has no entry for key {key} -- stale, unregistered, or never-registered userdata key crossed the FFI.");
+                // Only engine code holds keys (Rust's vtable copies and the generated thunks), so a missing one is an engine bug.
+                throw new EngineInternalException($"CallbackTable has no entry for key {key} -- stale, unregistered, or never-registered userdata key crossed the FFI.");
             }
             return target;
         }
@@ -41,7 +42,7 @@ internal static class CallbackTable
         {
             if (!Targets.Remove(key))
             {
-                throw new KeyNotFoundException($"CallbackTable.Unregister: no entry for key {key} -- double-unregister or never-registered key.");
+                throw new EngineInternalException($"CallbackTable.Unregister: no entry for key {key} -- double-unregister or never-registered key.");
             }
         }
     }

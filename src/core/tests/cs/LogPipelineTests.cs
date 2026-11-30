@@ -596,6 +596,15 @@ public class LogPipelineTests
         }
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void MalformedLogRecordReachesTheCallerAsInternal(bool trailingByte)
+    {
+        // Through the real sink registration: the decoder's failure (a field overrunning the record, or bytes left after the last field) crosses as CallbackError, and FfiCall rethrows it with its own type.
+        using EngineScope engine = CreateEngine(record => { });
+        Assert.That(() => Native.LogTestWriteMalformed(trailingByte), Throws.TypeOf<EngineInternalException>());
+    }
+
     [Test]
     public void SinkReplacementReleasesTheSupersededRegistration()
     {
@@ -604,10 +613,10 @@ public class LogPipelineTests
         Native.LogSinkSet(in first);
         LogSinkVtable second = LogSinkThunks.Create(new SinkNull());
         Native.LogSinkSet(in second);
-        Assert.That(() => CallbackTable.Get(first.Userdata), Throws.TypeOf<System.Collections.Generic.KeyNotFoundException>());
+        Assert.That(() => CallbackTable.Get(first.Userdata), Throws.TypeOf<EngineInternalException>());
         Assert.That(CallbackTable.Get(second.Userdata), Is.Not.Null);
         Native.LogSinkClear();
-        Assert.That(() => CallbackTable.Get(second.Userdata), Throws.TypeOf<System.Collections.Generic.KeyNotFoundException>());
+        Assert.That(() => CallbackTable.Get(second.Userdata), Throws.TypeOf<EngineInternalException>());
     }
 
     [Test]

@@ -281,7 +281,7 @@ public static class Engine
         return cycle.ToString();
     }
 
-    // Decodes the wire format documented on the Rust LogSink trait. The producer is our own drain, so a malformed buffer is an engine bug and the slicing exceptions are its report. StackTraceHidden so a spliced managed stack starts at the caller.
+    // Decodes the wire format documented on the Rust LogSink trait. The producer is our own drain, so a malformed buffer is an engine bug, reported as one by explicit bounds checks. StackTraceHidden so a spliced managed stack starts at the caller.
     [StackTraceHidden]
     private sealed class SinkAdapter : ILogSink
     {
@@ -304,20 +304,13 @@ public static class Engine
         {
             int cursor = 0;
             // Safe: the drain validates every level before serializing.
-            LogLevel level = (LogLevel)MemoryMarshal.Read<int>(record.Slice(cursor, 4));
-            cursor += 4;
-            uint line = MemoryMarshal.Read<uint>(record.Slice(cursor, 4));
-            cursor += 4;
-            ulong tick = MemoryMarshal.Read<ulong>(record.Slice(cursor, 8));
-            cursor += 8;
-            ulong timeMicros = MemoryMarshal.Read<ulong>(record.Slice(cursor, 8));
-            cursor += 8;
-            ulong thread = MemoryMarshal.Read<ulong>(record.Slice(cursor, 8));
-            cursor += 8;
-            ulong callId = MemoryMarshal.Read<ulong>(record.Slice(cursor, 8));
-            cursor += 8;
-            uint flags = MemoryMarshal.Read<uint>(record.Slice(cursor, 4));
-            cursor += 4;
+            LogLevel level = (LogLevel)MemoryMarshal.Read<int>(Take(record, ref cursor, 4));
+            uint line = MemoryMarshal.Read<uint>(Take(record, ref cursor, 4));
+            ulong tick = MemoryMarshal.Read<ulong>(Take(record, ref cursor, 8));
+            ulong timeMicros = MemoryMarshal.Read<ulong>(Take(record, ref cursor, 8));
+            ulong thread = MemoryMarshal.Read<ulong>(Take(record, ref cursor, 8));
+            ulong callId = MemoryMarshal.Read<ulong>(Take(record, ref cursor, 8));
+            uint flags = MemoryMarshal.Read<uint>(Take(record, ref cursor, 4));
             string category = ReadString(record, ref cursor);
             string file = ReadString(record, ref cursor);
             string trace = ReadString(record, ref cursor);
@@ -325,7 +318,7 @@ public static class Engine
             if (cursor != record.Length)
             {
                 // A size disagreement can only be our own producer's bug; fail rather than decode past it.
-                throw new InvalidOperationException($"log record decoded {cursor} bytes but the wire carried {record.Length}: producer and consumer disagree on the record layout");
+                throw new EngineInternalException($"log record decoded {cursor} bytes but the wire carried {record.Length}: producer and consumer disagree on the record layout");
             }
             // The splice decision is Rust's; C# holds no policy. File info is worth its cost here: the path is level-gated and per-drain cached.
             string? managed = null;
@@ -361,11 +354,20 @@ public static class Engine
 
         private static string ReadString(ReadOnlySpan<byte> record, ref int cursor)
         {
-            int length = checked((int)MemoryMarshal.Read<uint>(record.Slice(cursor, 4)));
-            cursor += 4;
-            string value = length == 0 ? "" : Encoding.UTF8.GetString(record.Slice(cursor, length));
-            cursor += length;
-            return value;
+            uint length = MemoryMarshal.Read<uint>(Take(record, ref cursor, 4));
+            return length == 0 ? "" : Encoding.UTF8.GetString(Take(record, ref cursor, length));
+        }
+
+        // Unsigned, so a string's declared length is checked before it is ever narrowed to int.
+        private static ReadOnlySpan<byte> Take(ReadOnlySpan<byte> record, ref int cursor, uint length)
+        {
+            if (length > (uint)(record.Length - cursor))
+            {
+                throw new EngineInternalException($"log record field at offset {cursor} needs {length} bytes, overrunning the {record.Length}-byte record: producer and consumer disagree on the record layout");
+            }
+            ReadOnlySpan<byte> field = record.Slice(cursor, (int)length);
+            cursor += (int)length;
+            return field;
         }
     }
 

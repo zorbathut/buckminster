@@ -826,7 +826,7 @@ def _checked_fields_flattened(struct: Struct, mirrors: _Mirrors, prefix: str) ->
 
 
 def _validator_lines(struct: Struct, checked_fields: list[_CheckedField]) -> list[str]:
-    """The event payload's BuckminsterValidate: one check per reachable enum or bool field (a switch for a plain enum, a mask for a flags enum, a range check on a bool's backing byte; no reflection, for AOT/wasm), throwing InvalidOperationException, as a Rust-side InvalidArgument surfaces through FfiCall."""
+    """The event payload's BuckminsterValidate: one check per reachable enum or bool field (a switch for a plain enum, a mask for a flags enum, a range check on a bool's backing byte; no reflection, for AOT/wasm), throwing EngineInternalException: the bytes came from the engine's own Rust producer, so a value outside the vocabulary is an engine bug. Global-qualified so it resolves identically from namespace Buckminster and every crate's ffi namespace."""
     summary = (
         "Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler."
         if checked_fields
@@ -847,7 +847,7 @@ def _validator_lines(struct: Struct, checked_fields: list[_CheckedField]) -> lis
         if enum is None:
             lines.append(f"        if ({checked.read} > 1)")
             lines.append("        {")
-            lines.append(f'            throw new InvalidOperationException($"{struct.name}.{path}: invalid bool byte {{{checked.read}}}");')
+            lines.append(f'            throw new global::Buckminster.EngineInternalException($"{struct.name}.{path}: invalid bool byte {{{checked.read}}}");')
             lines.append("        }")
             continue
         repr_cs = _enum_underlying(enum)
@@ -855,7 +855,7 @@ def _validator_lines(struct: Struct, checked_fields: list[_CheckedField]) -> lis
             undeclared = f"({repr_cs}){path} & ~({repr_cs})({' | '.join(f'{enum.name}.{variant.name}' for variant in enum.variants)})"
             lines.append(f"        if (({undeclared}) != 0)")
             lines.append("        {")
-            lines.append(f'            throw new InvalidOperationException($"{struct.name}.{path}: undeclared {enum.name} bits 0x{{{undeclared}:x}} in 0x{{({repr_cs}){path}:x}}");')
+            lines.append(f'            throw new global::Buckminster.EngineInternalException($"{struct.name}.{path}: undeclared {enum.name} bits 0x{{{undeclared}:x}} in 0x{{({repr_cs}){path}:x}}");')
             lines.append("        }")
             continue
         lines.append(f"        switch ({path})")
@@ -864,7 +864,7 @@ def _validator_lines(struct: Struct, checked_fields: list[_CheckedField]) -> lis
             lines.append(f"            case {enum.name}.{variant.name}:")
         lines.append("                break;")
         lines.append("            default:")
-        lines.append(f'                throw new InvalidOperationException($"{struct.name}.{path}: invalid {enum.name} discriminant {{({repr_cs}){path}}}");')
+        lines.append(f'                throw new global::Buckminster.EngineInternalException($"{struct.name}.{path}: invalid {enum.name} discriminant {{({repr_cs}){path}}}");')
         lines.append("        }")
     lines.append("    }")
     return lines
@@ -876,7 +876,7 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
     # Only event payloads validate, since they are decoded from producer-written bytes; plain mirrors from Rust were built from real enum variants.
     checked_fields = _checked_fields_flattened(struct, mirrors, "") if struct.type_id is not None else []
     usings = {"System.Runtime.InteropServices"}
-    if any(field.ty.kind == "fn_ptr" for field in struct.fields) or checked_fields:
+    if any(field.ty.kind == "fn_ptr" for field in struct.fields):
         usings.add("System")
     for field in struct.fields:
         if field.ty.kind == "mirror":

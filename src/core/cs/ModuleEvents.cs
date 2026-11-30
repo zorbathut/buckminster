@@ -57,13 +57,13 @@ internal sealed class ModuleEvents : IModule
                 // Overrunning framing can only be our own producer's bug, and walking it would misdecode everything after it.
                 if ((uint)cursor + 12u > written)
                 {
-                    throw new InvalidOperationException($"event record at offset {cursor} has no room for its 12-byte header in the {written} bytes polled: producer framing is corrupt");
+                    throw new EngineInternalException($"event record at offset {cursor} has no room for its 12-byte header in the {written} bytes polled: producer framing is corrupt");
                 }
                 ulong typeId = MemoryMarshal.Read<ulong>(buffer.Slice(cursor, 8));
                 uint size = MemoryMarshal.Read<uint>(buffer.Slice(cursor + 8, 4));
                 if ((uint)cursor + 12u + size > written)
                 {
-                    throw new InvalidOperationException($"event record at offset {cursor} declares {size} payload bytes, overrunning the {written} bytes polled: producer framing is corrupt");
+                    throw new EngineInternalException($"event record at offset {cursor} declares {size} payload bytes, overrunning the {written} bytes polled: producer framing is corrupt");
                 }
                 Dispatch(typeId, buffer.Slice(cursor + 12, (int)size));
                 cursor += 12 + (int)size;
@@ -79,20 +79,20 @@ internal sealed class ModuleEvents : IModule
     {
     }
 
-    // Claimants register in their constructors, so registration survives Initialize/Shutdown cycling.
+    // Claimants register in their constructors, so registration survives Initialize/Shutdown cycling. Every claimant is engine code, so a double registration is an engine bug like a type-id collision.
     internal void Register<T>(HandlerEvent<T> handler) where T : unmanaged, IEventPayload
     {
         ulong typeId = T.BuckminsterTypeId;
         if (handlers.ContainsKey(typeId))
         {
-            throw new InvalidOperationException($"event type id {typeId:x16} is already registered: a double registration, or a type-id collision the dump-time validation should have caught");
+            throw new EngineInternalException($"event type id {typeId:x16} is already registered: a double registration, or a type-id collision the dump-time validation should have caught");
         }
         handlers.Add(typeId, payload =>
         {
             // MemoryMarshal.Read would silently ignore excess bytes; a size disagreement is always our own bug.
             if (payload.Length != Unsafe.SizeOf<T>())
             {
-                throw new InvalidOperationException($"event record for type id {typeId:x16} carries {payload.Length} payload bytes but {typeof(T).Name} is {Unsafe.SizeOf<T>()}: producer and consumer disagree on the type's layout");
+                throw new EngineInternalException($"event record for type id {typeId:x16} carries {payload.Length} payload bytes but {typeof(T).Name} is {Unsafe.SizeOf<T>()}: producer and consumer disagree on the type's layout");
             }
             T e = MemoryMarshal.Read<T>(payload);
             // Enum fields hold whatever bytes the producer wrote; reject undeclared discriminants before a handler sees them.

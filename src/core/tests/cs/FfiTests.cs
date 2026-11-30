@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Buckminster;
 using Buckminster.Ffi;
 using NUnit.Framework;
@@ -179,7 +178,7 @@ public class FfiTests
         // The thunk recovered this instance from the key table.
         Assert.That(demo.ObservedValue, Is.EqualTo(21));
         // The proxy dropped at export return and fired the release thunk, with no GC involved.
-        Assert.That(() => CallbackTable.Get(vtable.Userdata), Throws.TypeOf<KeyNotFoundException>());
+        Assert.That(() => CallbackTable.Get(vtable.Userdata), Throws.TypeOf<EngineInternalException>());
     }
 
     [Test]
@@ -192,7 +191,7 @@ public class FfiTests
         Assert.That(code, Is.EqualTo(FfiCode.CallbackError));
         Assert.That(NativeMethods.LastErrorMessage(), Does.Contain("CallbackDemo::invoke returned error code 1"));
         // The proxy's drop releases the registration on the failure path too.
-        Assert.That(() => CallbackTable.Get(vtable.Userdata), Throws.TypeOf<KeyNotFoundException>());
+        Assert.That(() => CallbackTable.Get(vtable.Userdata), Throws.TypeOf<EngineInternalException>());
     }
 
     [Test]
@@ -227,8 +226,8 @@ public class FfiTests
     [Test]
     public void CallbackTableGetMissingThrows()
     {
-        Assert.That(() => CallbackTable.Get(0), Throws.TypeOf<KeyNotFoundException>());
-        Assert.That(() => CallbackTable.Get(ulong.MaxValue), Throws.TypeOf<KeyNotFoundException>());
+        Assert.That(() => CallbackTable.Get(0), Throws.TypeOf<EngineInternalException>());
+        Assert.That(() => CallbackTable.Get(ulong.MaxValue), Throws.TypeOf<EngineInternalException>());
     }
 
     [Test]
@@ -236,8 +235,8 @@ public class FfiTests
     {
         ulong key = CallbackTable.Register(new object());
         CallbackTable.Unregister(key);
-        Assert.That(() => CallbackTable.Get(key), Throws.TypeOf<KeyNotFoundException>());
-        Assert.That(() => CallbackTable.Unregister(key), Throws.TypeOf<KeyNotFoundException>());
+        Assert.That(() => CallbackTable.Get(key), Throws.TypeOf<EngineInternalException>());
+        Assert.That(() => CallbackTable.Unregister(key), Throws.TypeOf<EngineInternalException>());
     }
 
     [Test]

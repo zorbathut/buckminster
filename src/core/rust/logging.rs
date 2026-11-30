@@ -653,6 +653,43 @@ fn log_test_emit_off_thread(msg: &str) -> Result<(), FfiError> {
     Ok(())
 }
 
+/// Permanent test-only export: writes one serialized record straight to the registered sink, minus its final byte or with one trailing byte, proving a malformed record fails the C# decoder loudly and reaches the caller through CallbackError. Bypasses the drain loop, which only ever serializes whole records.
+#[buckminster_export]
+fn log_test_write_malformed(trailing_byte: bool) -> Result<(), FfiError> {
+    // A copied vtable with no lock held across the call, as in drain_at_exit.
+    let Some(mut sink) = LOG_SINK
+        .lock()
+        .expect("log sink mutex poisoned")
+        .as_ref()
+        .map(LogSinkProxy::vtable)
+    else {
+        return Err(FfiError::new(
+            FfiCode::InvalidArgument,
+            "log_test_write_malformed: no log sink is registered",
+        ));
+    };
+    let record = BufferedRecord {
+        level: log::Level::Info as i32,
+        category: "buckminster_core::logging".to_string(),
+        file: Cow::Borrowed(""),
+        line: 0,
+        tick: TICK.load(Ordering::Relaxed),
+        time_micros: time_micros_now(),
+        thread: current_thread_id(),
+        call_id: 0,
+        trace: None,
+        message: "malformed record".to_string(),
+    };
+    let mut wire = Vec::new();
+    serialize_record(&record, false, "", &mut wire);
+    if trailing_byte {
+        wire.push(0);
+    } else {
+        wire.pop();
+    }
+    sink.write(&wire)
+}
+
 /// The C# logging entry point behind the `Log` facade, converging on the same emit_record path as Rust records.
 #[buckminster_export]
 fn log(level: LogLevel, category: &str, msg: &str, file: &str, line: u32) -> Result<(), FfiError> {

@@ -52,7 +52,7 @@ public class ModuleEventsTests
 
         public void BuckminsterValidate()
         {
-            throw new InvalidOperationException($"EventTestPoison.Value: rejected {Value}");
+            throw new EngineInternalException($"EventTestPoison.Value: rejected {Value}");
         }
     }
 
@@ -87,7 +87,7 @@ public class ModuleEventsTests
         bool handled = false;
         events.Register<EventTestPoison>((in EventTestPoison e) => handled = true);
         source.Push(new EventTestPoison { Value = 7 });
-        Assert.That(() => events.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("EventTestPoison.Value"));
+        Assert.That(() => events.PumpEvents(), Throws.TypeOf<EngineInternalException>().With.Message.Contains("EventTestPoison.Value"));
         Assert.That(handled, Is.False);
     }
 
@@ -104,7 +104,7 @@ public class ModuleEventsTests
         Assert.That(journal, Is.EqualTo(new[] { "3:Warn:9" }));
 
         source.Push(new EventTestNested { Tag = 3, Inner = new TestInner { Level = (LogLevel)99, Value = 9 } });
-        Assert.That(() => events.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("EventTestNested.Inner.Level").And.Message.Contains("99"));
+        Assert.That(() => events.PumpEvents(), Throws.TypeOf<EngineInternalException>().With.Message.Contains("EventTestNested.Inner.Level").And.Message.Contains("99"));
         Assert.That(journal.Count, Is.EqualTo(1));
     }
 
@@ -122,7 +122,7 @@ public class ModuleEventsTests
         Assert.That(seen, Is.EqualTo(new[] { TestBits.None, TestBits.A | TestBits.B }));
 
         source.Push(new EventTestNested { Tag = 3, Inner = new TestInner { Level = LogLevel.Warn, Value = 9, Bits = TestBits.A | (TestBits)0x10 } });
-        Assert.That(() => events.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("EventTestNested.Inner.Bits").And.Message.Contains("TestBits"));
+        Assert.That(() => events.PumpEvents(), Throws.TypeOf<EngineInternalException>().With.Message.Contains("EventTestNested.Inner.Bits").And.Message.Contains("TestBits"));
         Assert.That(seen.Count, Is.EqualTo(2));
     }
 
@@ -144,7 +144,7 @@ public class ModuleEventsTests
         byte[] payload = new byte[Marshal.SizeOf<EventTestNested>()];
         MemoryMarshal.Write(payload, in invalid);
         source.PushRaw(EventTestNested.BuckminsterTypeId, payload);
-        Assert.That(() => events.PumpEvents(), Throws.TypeOf<InvalidOperationException>().With.Message.Contains("EventTestNested.Inner.Flag").And.Message.Contains("2"));
+        Assert.That(() => events.PumpEvents(), Throws.TypeOf<EngineInternalException>().With.Message.Contains("EventTestNested.Inner.Flag").And.Message.Contains("2"));
         Assert.That(seen.Count, Is.EqualTo(2));
     }
 
@@ -171,9 +171,10 @@ public class ModuleEventsTests
     [Test]
     public void DuplicateRegistrationThrows()
     {
+        // Registration is internal API, so a double registration is as much an engine bug as a type-id collision.
         ModuleEvents events = new ModuleEvents();
         events.Register<EventTestAlpha>((in EventTestAlpha e) => { });
-        Assert.Throws<InvalidOperationException>(() => events.Register<EventTestAlpha>((in EventTestAlpha e) => { }));
+        Assert.Throws<EngineInternalException>(() => events.Register<EventTestAlpha>((in EventTestAlpha e) => { }));
     }
 
     [Test]
@@ -224,14 +225,14 @@ public class ModuleEventsTests
     public void CorruptFramingIsLoud()
     {
         ModuleEvents events = new ModuleEvents(new SourceCorrupt(16));
-        Assert.Throws<InvalidOperationException>(events.PumpEvents);
+        Assert.Throws<EngineInternalException>(events.PumpEvents);
     }
 
     [Test]
     public void ShortRecordHeaderIsLoud()
     {
         ModuleEvents events = new ModuleEvents(new SourceCorrupt(5));
-        Assert.Throws<InvalidOperationException>(events.PumpEvents);
+        Assert.Throws<EngineInternalException>(events.PumpEvents);
     }
 
     [Test]
@@ -257,7 +258,7 @@ public class ModuleEventsTests
         ModuleEvents events = new ModuleEvents(source);
         events.Register<EventTestAlpha>((in EventTestAlpha e) => { });
         source.PushRaw(EventTestAlpha.BuckminsterTypeId, new byte[3]);
-        Assert.Throws<InvalidOperationException>(events.PumpEvents);
+        Assert.Throws<EngineInternalException>(events.PumpEvents);
     }
 
     [Test]
