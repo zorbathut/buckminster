@@ -492,7 +492,7 @@ pub fn configure(
     EPOCH.get_or_init(Instant::now);
     INSTALL.call_once(|| {
         log::set_logger(&LOGGER)
-            .expect("a logger was already installed by something else in the process");
+            .expect("a logger was already installed in this process; in a Rust test binary that is buckminster-test-support's strict test logger, and Rust tests can't run the engine log pipeline (they log through the facade to that logger instead)");
     });
     install_panic_hook();
     apply_global_max_level();
@@ -726,7 +726,7 @@ fn log(level: LogLevel, category: &str, msg: &str, file: &str, line: u32) -> Res
 mod tests {
     use super::*;
 
-    #[test]
+    #[buckminster_test_support::test]
     fn override_matching_is_segment_aware() {
         assert!(override_applies("winit", "winit"));
         assert!(override_applies("winit", "winit::event_loop"));
@@ -736,31 +736,8 @@ mod tests {
         assert!(!override_applies("winit::event_loop", "winit"));
     }
 
-    struct LoggerCapture;
-
-    static CAPTURED: Mutex<Vec<(i32, String)>> = Mutex::new(Vec::new());
-
-    impl log::Log for LoggerCapture {
-        fn enabled(&self, _metadata: &log::Metadata) -> bool {
-            true
-        }
-
-        fn log(&self, record: &log::Record) {
-            CAPTURED
-                .lock()
-                .expect("capture mutex poisoned")
-                .push((record.level() as i32, record.args().to_string()));
-        }
-
-        fn flush(&self) {}
-    }
-
-    // configure never runs in the unit-test process, so the logger slot is free; set_logger is once per process, so other tests needing one must share this install.
-    #[test]
+    #[buckminster_test_support::test]
     fn once_macros_fire_exactly_once_per_site() {
-        log::set_logger(&LoggerCapture)
-            .expect("no other logger installed in the unit-test process");
-        log::set_max_level(log::LevelFilter::Trace);
         for _ in 0..3 {
             crate::warn_once!("repeat site");
         }
@@ -769,21 +746,20 @@ mod tests {
         }
         // A distinct call site is a distinct latch, even with identical text.
         crate::error_once!("error site sibling");
-        // Other tests log through the same global logger; only this test's messages are in scope.
-        let captured = CAPTURED.lock().expect("capture mutex poisoned");
-        let mine: Vec<(i32, String)> = captured
-            .iter()
-            .filter(|(_, message)| {
-                message.starts_with("repeat site") || message.starts_with("error site")
-            })
-            .cloned()
+        log.expect(log::Level::Warn, |record| record.target == module_path!());
+        log.expect(log::Level::Error, |record| record.target == module_path!());
+        log.expect(log::Level::Error, |record| record.target == module_path!());
+        let seen: Vec<(log::Level, String)> = log
+            .records()
+            .into_iter()
+            .map(|record| (record.level, record.message))
             .collect();
         assert_eq!(
-            mine.as_slice(),
-            &[
-                (log::Level::Warn as i32, "repeat site".to_string()),
-                (log::Level::Error as i32, "error site".to_string()),
-                (log::Level::Error as i32, "error site sibling".to_string())
+            seen,
+            vec![
+                (log::Level::Warn, "repeat site".to_string()),
+                (log::Level::Error, "error site".to_string()),
+                (log::Level::Error, "error site sibling".to_string())
             ]
         );
     }
@@ -794,7 +770,7 @@ mod tests {
         std::backtrace::Backtrace::force_capture()
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     #[cfg(not(target_os = "emscripten"))]
     fn prune_strips_capture_noise_and_test_runner_rails() {
         let trace = capture_here();
@@ -814,7 +790,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn prune_stops_at_the_guard_and_keeps_continuation_lines() {
         // The frame/at line structure of a real std Backtrace Display, ending in a guarded export's rail frames.
         let formatted = "   0: buckminster_core::logging::emit_record
@@ -851,7 +827,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn prune_stops_at_the_first_unresolvable_frame_and_empties_unsupported() {
         let formatted = "   0: game::simulate
    1: <unknown>
@@ -869,7 +845,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn panic_capture_stashes_location_and_pruned_trace() {
         install_panic_hook();
         let result = std::panic::catch_unwind(|| panic!("stash probe"));
@@ -899,7 +875,7 @@ mod tests {
     }
 
     // The only test touching the global override state: nothing else here reads it (configure never runs), and it restores emptiness on exit.
-    #[test]
+    #[buckminster_test_support::test]
     fn longest_override_wins_and_absent_falls_back() {
         LEVEL_BUFFER.store(2, Ordering::Relaxed);
         {

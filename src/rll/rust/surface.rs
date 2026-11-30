@@ -452,8 +452,11 @@ mod tests {
     }
 
     // No entry exists to pin the window, so the probe must drop before the call returns.
-    #[test]
+    #[buckminster_test_support::test]
     fn create_without_ready_device_is_null_and_drops_the_keep_alive() {
+        log.expect(log::Level::Error, |record| {
+            record.target == "buckminster_rll::surface"
+        });
         let demesne = ok(demesne_create(), "demesne create failed");
         let (sender, receiver) = mpsc::channel();
         let surface = ok(
@@ -481,7 +484,7 @@ mod tests {
     }
 
     // A demesne whose render init never started has no child registries, so these are caller-bug errors, per the convention.
-    #[test]
+    #[buckminster_test_support::test]
     fn configure_and_clear_before_init_are_loud() {
         let demesne = ok(demesne_create(), "demesne create failed");
         let error = render_surface_configure(demesne, Rid::NULL, 64, 64)
@@ -526,7 +529,7 @@ mod tests {
         )
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn stale_handles_on_a_ready_demesne_are_loud() {
         let demesne = ready_demesne();
         let surface = insert_dummy_entry(demesne, Box::new(()));
@@ -544,7 +547,7 @@ mod tests {
     }
 
     // The other demesne's registry rejects the handle by allocator id before any entry is touched.
-    #[test]
+    #[buckminster_test_support::test]
     fn foreign_handles_are_rejected_before_any_use() {
         let owner = ready_demesne();
         let other = ready_demesne();
@@ -565,7 +568,7 @@ mod tests {
     }
 
     // A null handle fed onward is a caller bug even on a ready demesne, per the convention.
-    #[test]
+    #[buckminster_test_support::test]
     fn null_handles_on_a_ready_demesne_are_loud() {
         let demesne = ready_demesne();
         let error = render_surface_configure(demesne, Rid::NULL, 64, 64)
@@ -581,7 +584,7 @@ mod tests {
     }
 
     // The allocator leak report this provokes on stderr is expected.
-    #[test]
+    #[buckminster_test_support::test]
     fn demesne_teardown_drops_a_live_surface_entry_and_its_keep_alive() {
         let demesne = ready_demesne();
         let (sender, receiver) = mpsc::channel();

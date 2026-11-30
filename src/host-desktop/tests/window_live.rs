@@ -1,6 +1,6 @@
 //! Live windowing smoke test. Needs a display server, so it is #[ignore]d; run manually with `cargo test --test window_live -- --ignored` (cwd src/).
 
-#[test]
+#[buckminster_test_support::test]
 #[ignore = "needs a display server; run manually"]
 fn create_pump_destroy_round_trip() {
     let mut window: u64 = 0;

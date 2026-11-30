@@ -515,7 +515,7 @@ mod tests {
         )
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn method_wrapper_checks_access_resolves_with_reason_and_dispatches() {
         let expansion = expand_string(
             attr(),
@@ -569,7 +569,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn fallible_method_dispatch_is_the_tail_expression() {
         let expansion = expand_string(
             attr(),
@@ -591,7 +591,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn create_wrapper_fail_softs_to_null_on_both_branches_and_names_its_return() {
         let expansion = expand_string(
             attr(),
@@ -631,7 +631,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn rust_only_create_emits_no_extern_and_no_export_metadata() {
         let expansion = expand_string(
             attr(),
@@ -662,7 +662,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn consume_and_destroy_remove_the_entry() {
         let expansion = expand_string(
             attr(),
@@ -696,7 +696,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn join_table_records_kinds_exports_and_the_parent() {
         let expansion = expand_string(
             attr(),
@@ -733,7 +733,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn cs_class_flag_derives_the_class_name_from_the_prefix() {
         let expansion = expand_string(
             quote!(
@@ -755,7 +755,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn value_returning_methods_are_rejected() {
         let error = expand_err(
             attr(),
@@ -773,7 +773,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn extra_params_may_not_take_the_wrapper_names() {
         let error = expand_err(
             attr(),

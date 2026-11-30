@@ -15,7 +15,7 @@ mod tests {
     use super::webgpu::*;
 
     // Needs no adapter, so it runs on GPU-less CI: proves symbol resolution, library loading, and provider init.
-    #[test]
+    #[buckminster_test_support::test]
     fn instance_create_and_release() {
         unsafe {
             let instance = wgpuCreateInstance(core::ptr::null());
@@ -25,7 +25,7 @@ mod tests {
     }
 
     // wgpuGetVersion lives in the vendor header, so this proves the wgpu_native module links too.
-    #[test]
+    #[buckminster_test_support::test]
     fn wgpu_native_module_links() {
         let version = unsafe { super::wgpu_native::wgpuGetVersion() };
         assert_ne!(version, 0);

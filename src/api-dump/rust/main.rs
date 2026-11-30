@@ -56,6 +56,18 @@ const CRATES: &[(&str, Disposition)] = &[
         },
     ),
     (
+        "test-macros",
+        Disposition::Skip {
+            reason: "test harness, a dev-dependency only; nothing shipped links it",
+        },
+    ),
+    (
+        "test-support",
+        Disposition::Skip {
+            reason: "test harness, a dev-dependency only; nothing shipped links it",
+        },
+    ),
+    (
         "wasm-root",
         Disposition::Skip {
             reason: "wasm executor root, no library API of its own",
@@ -191,7 +203,7 @@ mod tests {
     use super::*;
 
     /// Pins a few load-bearing facts against the real tree; the committed docs/api gate does the exhaustive pinning.
-    #[test]
+    #[buckminster_test_support::test]
     fn real_workspace_extraction_holds_the_load_bearing_facts() {
         let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let members = workspace_members(src_dir).expect("workspace members must parse");

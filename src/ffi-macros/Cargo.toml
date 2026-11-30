@@ -15,5 +15,7 @@ quote = "1"
 syn = { version = "2", features = ["full"] }
 
 [dev-dependencies]
+# Every test runs under the strict test logger (#[buckminster_test_support::test]).
+buckminster-test-support = { path = "../test-support" }
 # Compile-fail tests pin the rejection paths with stderr snapshots (stable under the exact-pinned toolchain).
 trybuild = "1"

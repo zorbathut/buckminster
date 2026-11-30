@@ -1,0 +1,13 @@
+[package]
+name = "buckminster-test-support"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+path = "rust/lib.rs"
+
+[dependencies]
+buckminster-test-macros = { path = "../test-macros" }
+# The facade only, never buckminster-core: the strict test logger must not drag the engine into every crate's test build.
+log = "0.4"

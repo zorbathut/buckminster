@@ -1,0 +1,14 @@
+[package]
+name = "buckminster-test-macros"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+# The #[test] wrapper re-exported as buckminster_test_support::test; a separate crate only because proc-macro crates can't carry runtime code.
+[lib]
+path = "rust/lib.rs"
+proc-macro = true
+
+[dependencies]
+quote = "1"
+syn = { version = "2", features = ["full"] }

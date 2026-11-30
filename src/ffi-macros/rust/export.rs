@@ -482,7 +482,7 @@ mod tests {
         (&expansion[..start], &expansion[start..])
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn bool_raw_layer_is_u8_in_decl_and_metadata() {
         let expansion = expand_string(
             TokenStream::new(),
@@ -515,7 +515,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn str_raw_layer_is_ptr_len() {
         let expansion = expand_string(
             TokenStream::new(),
@@ -546,7 +546,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn scalar_slices_cross_as_ptr_and_len() {
         let expansion = expand_string(
             TokenStream::new(),
@@ -573,7 +573,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn mirror_slices_out_cross_as_mut_ptr_and_cap() {
         let expansion = expand_string(
             quote!(ret_names(written, remaining)),
@@ -603,7 +603,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn mirror_ref_crosses_as_const_ptr() {
         let expansion = expand_string(
             TokenStream::new(),
@@ -625,7 +625,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn ref_in_out_crosses_as_mut_ptr() {
         let expansion = expand_string(
             TokenStream::new(),
@@ -652,7 +652,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn struct_return_crosses_as_mut_ptr_out_param() {
         let expansion = expand_string(
             TokenStream::new(),
@@ -674,7 +674,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn rid_crosses_as_u64_with_hidden_glue() {
         let expansion = expand_string(
             TokenStream::new(),
@@ -712,7 +712,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn bare_rid_is_rejected_by_name() {
         let error = expand_err(
             TokenStream::new(),
@@ -729,7 +729,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn plain_form_calls_the_body_without_the_error_channel() {
         let expansion = expand_string(
             TokenStream::new(),
@@ -753,7 +753,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn enum_params_cross_as_repr_with_validated_glue() {
         let expansion = expand_string(
             TokenStream::new(),
@@ -799,7 +799,7 @@ mod tests {
         assert!(a < b, "{first:?} must precede {second:?}: {expansion}");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn mirror_ref_validates_raw_bytes_before_the_reference_forms() {
         let expansion = expand_string(
             TokenStream::new(),
@@ -816,7 +816,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn mirror_ref_in_out_validates_raw_bytes_before_the_reference_forms() {
         let expansion = expand_string(
             TokenStream::new(),
@@ -833,7 +833,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn mirror_slice_in_validates_every_element_before_the_slice_forms() {
         let expansion = expand_string(
             TokenStream::new(),
@@ -850,7 +850,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn mirror_slice_out_and_scalar_shapes_do_not_validate() {
         let expansion = expand_string(
             TokenStream::new(),
@@ -866,7 +866,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn usize_param_stays_usize_at_the_raw_layer() {
         let expansion = expand_string(
             TokenStream::new(),

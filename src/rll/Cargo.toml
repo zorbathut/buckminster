@@ -19,3 +19,7 @@ buckminster-core = { path = "../core" }
 buckminster-webgpu-sys = { path = "../webgpu-sys" }
 # Under the fail-soft convention the log record is the error report.
 log = "0.4"
+
+[dev-dependencies]
+# Every test runs under the strict test logger (#[buckminster_test_support::test]).
+buckminster-test-support = { path = "../test-support" }

@@ -91,7 +91,7 @@ mod tests {
             .collect()
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn dump_is_deterministic_and_sorted() {
         assert_eq!(dump_json(), dump_json());
         let value = parsed();
@@ -116,7 +116,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn dump_contains_the_pilot_exports() {
         let value = parsed();
         let symbols = names_of(&value, "exports", "symbol");
@@ -139,7 +139,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn dump_records_the_pilot_signature_and_handle_identity() {
         let value = parsed();
         let exports = value["exports"].as_array().expect("exports is an array");
@@ -225,7 +225,7 @@ mod tests {
     }
 
     // Each RLL child's methods, kinds and export names; the render_* symbols are pinned because C# binds them by name.
-    #[test]
+    #[buckminster_test_support::test]
     fn dump_records_the_rll_objects_and_keeps_their_export_names() {
         let value = parsed();
         let objects = value["objects"].as_array().expect("objects is an array");
@@ -335,7 +335,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn dump_contains_the_host_desktop_probe() {
         let value = parsed();
         let exports = value["exports"].as_array().expect("exports is an array");
@@ -347,7 +347,7 @@ mod tests {
         assert_eq!(probe["crate_name"], "buckminster-host-desktop");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn dump_contains_the_pilot_mirrors() {
         let value = parsed();
         let structs = names_of(&value, "structs", "name");
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(bits_field["ty"]["name"], "TestBits");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn event_structs_carry_type_ids_and_plain_structs_do_not() {
         let value = parsed();
         let structs = value["structs"].as_array().expect("structs is an array");
@@ -463,7 +463,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     #[should_panic(expected = "event type id collision")]
     fn colliding_event_ids_are_a_loud_error() {
         static A: MetaStruct = MetaStruct {

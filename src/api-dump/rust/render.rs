@@ -101,7 +101,7 @@ mod tests {
         item(syn::parse_str::<syn::Item>(source).expect("test item must parse"))
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn elided_fn_body_renders_as_a_signature() {
         let mut f: syn::ItemFn =
             syn::parse_str("pub fn add(a: i32, b: i32) -> i32 { a + b }").unwrap();
@@ -110,7 +110,7 @@ mod tests {
         assert_eq!(text, "pub fn add(a: i32, b: i32) -> i32;");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn elided_method_bodies_collapse_inside_an_impl_block() {
         let mut i: syn::ItemImpl = syn::parse_str(
             "impl Foo { pub fn a(&self) { body() } pub fn b(&mut self, x: u32) -> u32 { x } }",
@@ -128,7 +128,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn private_fields_sentinel_renders_as_the_comment_marker() {
         let mut s: syn::ItemStruct = syn::parse_str("pub struct Rid<M> { pub a: u64 }").unwrap();
         if let syn::Fields::Named(named) = &mut s.fields {
@@ -139,7 +139,7 @@ mod tests {
         assert!(!text.contains(PRIVATE_FIELDS), "sentinel leaked: {text}");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn tuple_private_fields_sentinel_renders_inline() {
         let mut s: syn::ItemStruct = syn::parse_str("pub struct Wrapper(pub u32);").unwrap();
         if let syn::Fields::Unnamed(unnamed) = &mut s.fields {
@@ -150,7 +150,7 @@ mod tests {
         assert!(!text.contains(PRIVATE_FIELDS), "sentinel leaked: {text}");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn trait_impl_header_is_a_one_liner() {
         let mut i: syn::ItemImpl =
             syn::parse_str("impl<M> Clone for Rid<M> { fn clone(&self) -> Self { *self } }")
@@ -159,7 +159,7 @@ mod tests {
         assert_eq!(trait_impl_header(i), "impl<M> Clone for Rid<M>;");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn ordinary_items_render_unchanged() {
         assert_eq!(
             render_source_item("pub const MAX: u32 = 7;"),

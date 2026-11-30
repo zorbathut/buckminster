@@ -544,7 +544,7 @@ fn window_render_surface_create(
 mod tests {
     use super::*;
 
-    #[test]
+    #[buckminster_test_support::test]
     fn modifier_state_maps_each_key_to_its_own_bit() {
         for (state, modifier) in [
             (ModifiersState::SHIFT, KeyModifiers::Shift),
@@ -561,7 +561,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn an_event_record_too_big_for_the_poll_buffer_panics_and_is_dropped() {
         let mut events = EventQueue::new();
         events.push(&EventWindowResized {
@@ -582,7 +582,7 @@ mod tests {
         assert_eq!(events_drain(&mut events, &mut buf), (20, 0));
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn winit_mapping_is_name_faithful() {
         // Spot anchors; the shared keycode_list gives the structural guarantee.
         assert_eq!(

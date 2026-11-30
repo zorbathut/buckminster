@@ -790,7 +790,7 @@ mod tests {
             })
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn pub_items_in_private_modules_are_unreachable_and_absent() {
         let dump = extract(&[
             ("lib.rs", "mod hidden;\npub mod open;"),
@@ -812,7 +812,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn restricted_visibility_is_not_api() {
         let dump = extract(&[(
             "lib.rs",
@@ -822,7 +822,7 @@ mod tests {
         assert_eq!(module(&dump, "crate").items, vec!["pub fn shown();"]);
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn cfg_test_modules_are_excluded_entirely() {
         let dump = extract(&[(
             "lib.rs",
@@ -833,7 +833,7 @@ mod tests {
         assert!(!format!("{dump:?}").contains("helper"));
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn both_module_file_forms_resolve() {
         let dump = extract(&[
             ("lib.rs", "pub mod flat;\npub mod nested;"),
@@ -852,7 +852,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn impls_attach_after_their_type_across_modules() {
         let dump = extract(&[("lib.rs", "pub mod a;\nmod b;"), ("a.rs", "pub struct Thing { secret: u32 }"), ("b.rs", "use crate::a::Thing;\nimpl Thing { pub fn get(&self) -> u32 { self.secret } fn private(&self) {} }\nimpl Clone for Thing { fn clone(&self) -> Self { Thing { secret: self.secret } } }")]).unwrap();
         let items = &module(&dump, "crate::a").items;
@@ -861,13 +861,13 @@ mod tests {
         assert_eq!(items[2], "impl Clone for Thing;");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn impls_on_non_api_local_types_are_skipped() {
         let dump = extract(&[("lib.rs", "pub(crate) struct Entry;\nimpl Entry { pub fn touch(&self) {} }\nimpl Drop for Entry { fn drop(&mut self) {} }")]).unwrap();
         assert!(module(&dump, "crate").items.is_empty());
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn foreign_type_and_blanket_impls_are_loud() {
         let foreign =
             extract(&[("lib.rs", "impl SomethingElse { pub fn x(&self) {} }")]).unwrap_err();
@@ -877,7 +877,7 @@ mod tests {
         assert!(blanket.contains("blanket"), "got: {blanket}");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn foreign_type_trait_impls_attach_to_the_local_type_argument() {
         let dump = extract(&[("lib.rs", "pub struct Level;\nimpl From<Level> for u32 { fn from(level: Level) -> u32 { let _ = level; 0 } }")]).unwrap();
         let items = &module(&dump, "crate").items;
@@ -896,7 +896,7 @@ mod tests {
         assert!(ambiguous.contains("ambiguous"), "got: {ambiguous}");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn foreign_type_impls_of_a_local_trait_attach_to_the_trait() {
         let dump = extract(&[(
             "lib.rs",
@@ -915,7 +915,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn ambiguous_impl_attachment_is_loud() {
         let error = extract(&[
             (
@@ -929,7 +929,7 @@ mod tests {
         assert!(error.contains("ambiguous"), "got: {error}");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn docs_keep_only_the_first_line_and_derives_survive() {
         let dump = extract(&[("lib.rs", "/// Summary line.\n/// Detail that the dump elides.\n#[derive(Clone, Copy)]\npub struct Neat { pub value: u32 }")]).unwrap();
         assert_eq!(
@@ -938,7 +938,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn associated_consts_and_trait_signatures_survive() {
         let dump = extract(&[("lib.rs", "pub struct Rid;\nimpl Rid { pub const NULL: u64 = 0; pub fn raw(&self) -> u64 { 0 } }\npub trait Sink { fn write(&mut self, level: i32); fn flush(&mut self) { let _ = self; } }")]).unwrap();
         let items = &module(&dump, "crate").items;
@@ -952,7 +952,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn cfg_gated_pub_mod_keeps_its_cfg_on_the_declaration() {
         let dump = extract(&[
             ("lib.rs", "#[cfg(feature = \"extra\")]\npub mod meta;"),
@@ -966,7 +966,7 @@ mod tests {
         assert_eq!(module(&dump, "crate::meta").items, vec!["pub struct Meta;"]);
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn macro_markers_are_emitted_and_private_macros_are_not() {
         let source = "#[macro_export]\nmacro_rules! exported { () => {}; }\nmacro_rules! private_helper { () => {}; }\nsome_generator!(A, B);\nthread_local! { static X: u32 = 0; }";
         let dump = extract(&[("lib.rs", source)]).unwrap();
@@ -980,7 +980,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn cross_crate_reexports_render_and_intra_crate_ones_are_loud() {
         let dump = extract(&[("lib.rs", "pub use other_crate::{a, b};")]).unwrap();
         assert_eq!(
@@ -997,7 +997,7 @@ mod tests {
         assert!(glob.contains("glob"), "got: {glob}");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn non_dependency_reexports_are_loud_even_from_nested_modules() {
         // The leading ident here is a *child* module of crate::a, which no top-level-only fence would catch.
         let error = extract(&[
@@ -1009,7 +1009,7 @@ mod tests {
         assert!(error.contains("declared dependency"), "got: {error}");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn std_reexports_pass_the_dependency_fence() {
         let dump = extract(&[("lib.rs", "pub use std::fmt::Debug;")]).unwrap();
         assert_eq!(
@@ -1018,7 +1018,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn compound_cfg_involving_test_is_loud() {
         let error = extract(&[(
             "lib.rs",
@@ -1028,7 +1028,7 @@ mod tests {
         assert!(error.contains("compound cfg"), "got: {error}");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn generator_impl_blocks_render_in_place_with_all_method_signatures() {
         let source = "pub(crate) struct SurfaceEntry;\n#[buckminster_object(prefix = render_surface, cs_class)]\nimpl SurfaceEntry {\n    /// Creates.\n    #[object(create(rust_only))]\n    pub fn create(x: u32) -> Option<SurfaceEntry> { None }\n    pub(crate) fn configure(&mut self, w: u32) { let _ = w; }\n}";
         let dump = extract(&[("lib.rs", source)]).unwrap();
@@ -1054,7 +1054,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn module_docs_carry_the_first_inner_line() {
         let dump = extract(&[
             (
@@ -1074,7 +1074,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn unsupported_public_items_are_loud() {
         let error = extract(&[("lib.rs", "pub union U { f: u32 }")]).unwrap_err();
         assert!(error.contains("union"), "got: {error}");

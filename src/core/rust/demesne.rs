@@ -175,7 +175,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn bodies_of_different_demesnes_overlap() {
         let a = ok(demesne_create(), "demesne A create failed");
         let b = ok(demesne_create(), "demesne B create failed");
@@ -206,7 +206,7 @@ mod tests {
         ok(demesne_destroy(b), "demesne B destroy failed");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn destroy_waits_out_in_flight_body_and_drops_on_destroying_thread() {
         // Inserted directly so the payload carries the drop probe (struct-update syntax can't move out of a Drop type).
         let (probe_tx, probe_rx) = mpsc::channel();
@@ -259,7 +259,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn body_arriving_after_destroy_began_is_rejected() {
         // Sets the flag directly: the racing interleaving has no deterministic external trigger.
         let rid = DEMESNES

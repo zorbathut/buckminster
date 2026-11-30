@@ -35,7 +35,7 @@ mod tests {
         out
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn probe_round_trips_through_the_generated_extern() {
         assert_eq!(probe(20), 41);
         assert_eq!(probe(-1), -1);

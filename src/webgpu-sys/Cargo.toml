@@ -11,3 +11,7 @@ links = "wgpu_native"
 [lib]
 path = "rust/lib.rs"
 crate-type = ["rlib"]
+
+[dev-dependencies]
+# Every test runs under the strict test logger (#[buckminster_test_support::test]).
+buckminster-test-support = { path = "../test-support" }

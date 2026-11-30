@@ -277,7 +277,7 @@ fn test_keycode_count() -> u32 {
 mod tests {
     use super::*;
 
-    #[test]
+    #[buckminster_test_support::test]
     fn from_raw_roundtrips_every_code() {
         let mut found = 0;
         for raw in 0..KeyCode::COUNT {
@@ -291,7 +291,7 @@ mod tests {
         assert!(KeyCode::from_raw(u32::MAX).is_none());
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn names_are_unique_and_nonempty() {
         let mut seen = std::collections::HashSet::new();
         for raw in 0..KeyCode::COUNT {

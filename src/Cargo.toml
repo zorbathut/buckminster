@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["api-dump", "core", "ffi-dump", "ffi-macros", "host-desktop", "input", "rll", "wasm-root", "webgpu-sys", "windowing"]
+members = ["api-dump", "core", "ffi-dump", "ffi-macros", "host-desktop", "input", "rll", "test-macros", "test-support", "wasm-root", "webgpu-sys", "windowing"]
 # Not default members, each added via explicit -p on the cells where it belongs. ffi-dump enables core's ffi-dump feature, which feature unification would otherwise compile into the shipped cdylib/staticlib. host-desktop is native-only (the winit platform layer), and the wasm cells run plain default-member `cargo test`. webgpu-sys and rll until M7: their native tests link the provisioned wgpu-native, which the wasm cells must never attempt. api-dump is a host-side source-analysis tool; the wasm cells have no business compiling syn/prettyplease. wasm-root is the wasm executor root: nothing to test, built only by build-rust-wasm's explicit -p.
-default-members = ["core", "ffi-macros", "input", "windowing"]
+default-members = ["core", "ffi-macros", "input", "test-macros", "test-support", "windowing"]
 
 # Release backtraces need file:line; "line-tables-only" is the minimum for symbolized frames. A future release wasm build should opt back out (backtraces are Unsupported there), but not via [target] rustflags, which would strip dev wasm debug info too.
 [profile.release]

@@ -353,7 +353,7 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
 mod tests {
     use quote::quote;
 
-    #[test]
+    #[buckminster_test_support::test]
     fn event_structs_gain_the_payload_impl() {
         let expansion = super::expand_struct(
             quote!(event),
@@ -383,7 +383,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn non_event_structs_record_no_type_id() {
         let expansion = super::expand_struct(
             quote!(),
@@ -407,7 +407,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn event_structs_accept_mirror_fields_and_every_struct_validates() {
         let expansion = super::expand_struct(
             quote!(event),
@@ -436,7 +436,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn rid_fields_record_their_handle_and_cross_as_the_core_rid() {
         let expansion = super::expand_struct(
             quote!(event),
@@ -473,7 +473,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn enums_gain_wire_and_validate_impls() {
         let expansion = super::expand_enum(
             quote!(),
@@ -509,7 +509,7 @@ mod tests {
         super::expand_enum(quote!(flags), item).map(|tokens| tokens.to_string())
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn flags_enums_gain_the_bit_vocabulary_and_none_of_the_crossing_rails() {
         let expansion = expand_flags(quote! {
             #[repr(u32)]
@@ -543,7 +543,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn flags_enums_reject_everything_that_is_not_a_u32_bit() {
         let signed = expand_flags(quote! {
             #[repr(i32)]
@@ -589,7 +589,7 @@ mod tests {
         .expect("bit 31 is a u32 bit");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn plain_enums_record_that_they_are_not_flags() {
         let expansion = super::expand_enum(
             proc_macro2::TokenStream::new(),

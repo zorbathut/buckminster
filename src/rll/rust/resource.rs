@@ -415,7 +415,7 @@ mod tests {
     }
 
     // The whole v0 surface end to end, checking the actual pixels.
-    #[test]
+    #[buckminster_test_support::test]
     fn clear_submits_and_reads_back_the_color() {
         let demesne = ready_demesne();
         let texture = ok(
@@ -460,8 +460,11 @@ mod tests {
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn texture_create_without_ready_device_is_null_plus_log() {
+        log.expect(log::Level::Error, |record| {
+            record.target == "buckminster_rll::resource"
+        });
         let demesne = ok(demesne_create(), "demesne create failed");
         let texture = ok(
             render_texture_create(demesne, 4, 4),
@@ -474,7 +477,7 @@ mod tests {
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn null_and_stale_handles_are_loud() {
         let demesne = ready_demesne();
         let error = render_texture_destroy(demesne, Rid::NULL)
@@ -495,7 +498,7 @@ mod tests {
     }
 
     // Fails the other demesne's allocator-id check before any entry is touched.
-    #[test]
+    #[buckminster_test_support::test]
     fn foreign_handles_are_rejected_by_the_other_registry() {
         let owner = ready_demesne();
         let other = ready_demesne();
@@ -518,7 +521,7 @@ mod tests {
     }
 
     // The one handle lookup a body does rather than a wrapper, so its error arm gets its own test.
-    #[test]
+    #[buckminster_test_support::test]
     fn clear_pass_rejects_null_stale_and_foreign_textures() {
         let demesne = ready_demesne();
         let encoder = ok(render_encoder_create(demesne), "encoder create failed");
@@ -554,7 +557,7 @@ mod tests {
     }
 
     // The entry is removed before dispatch, so a second submit is a stale handle, never a double release.
-    #[test]
+    #[buckminster_test_support::test]
     fn double_submit_is_stale_not_double_release() {
         let demesne = ready_demesne();
         let encoder = ok(render_encoder_create(demesne), "encoder create failed");
@@ -568,7 +571,7 @@ mod tests {
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn wrong_size_readback_buffer_is_invalid_argument() {
         let demesne = ready_demesne();
         let texture = ok(
@@ -583,7 +586,7 @@ mod tests {
     }
 
     // Undestroyed children must not outlive their demesne. The allocator leak reports this provokes on stderr are expected.
-    #[test]
+    #[buckminster_test_support::test]
     fn demesne_teardown_releases_children() {
         let demesne = ready_demesne();
         let texture = ok(

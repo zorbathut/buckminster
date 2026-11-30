@@ -432,7 +432,7 @@ mod tests {
         })
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn guard_contains_panic_and_captures_message() {
         // Installed explicitly: the hook is process-global, so otherwise the enrichment below would depend on test order. Installing is Once-idempotent.
         crate::logging::install_panic_hook();
@@ -449,14 +449,14 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn guard_maps_error_to_its_code() {
         let code = guard(|| Err(FfiError::new(FfiCode::InvalidArgument, "bad input")));
         assert_eq!(code, FfiCode::InvalidArgument as i32);
         assert_eq!(stored_error().as_deref(), Some("bad input"));
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn guard_success_clears_stored_error() {
         guard(|| Err(FfiError::new(FfiCode::InvalidArgument, "bad input")));
         let code = guard(|| Ok(()));
@@ -464,7 +464,7 @@ mod tests {
         assert_eq!(stored_error(), None);
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn store_error_sanitizes_interior_nuls() {
         store_error("before\0after".to_string());
         assert_eq!(stored_error().as_deref(), Some("before\\0after"));
@@ -479,7 +479,7 @@ mod tests {
         D = 8,
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn from_bits_accepts_exactly_the_declared_bits() {
         assert_eq!(Bits::ALL, 11);
         assert_eq!(Flags::<Bits>::from_bits(0), Some(Flags::empty()));
@@ -488,7 +488,7 @@ mod tests {
         assert_eq!(Flags::<Bits>::from_bits(12), None);
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn sets_build_from_bits_with_or() {
         let set = Bits::A | Bits::D;
         assert_eq!(Some(set), Flags::from_bits(9));
@@ -501,7 +501,7 @@ mod tests {
         assert_eq!(format!("{grown:?}"), "Bits(0x3)");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn the_enum_rail_round_trips_and_rejects_with_the_offending_bits() {
         let set = Flags::<Bits>::buckminster_from_raw(3).expect("declared bits");
         assert_eq!(set.buckminster_raw(), 3);
@@ -511,7 +511,7 @@ mod tests {
         assert!(error.contains("0x13"), "{error}");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn wire_and_raw_validation_go_through_the_u32() {
         let mut out = [0u8; 4];
         (Bits::A | Bits::D).buckminster_write_wire(&mut out);
@@ -527,7 +527,7 @@ mod tests {
         assert!(error.contains("Bits"), "{error}");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn bool_writes_one_wire_byte_and_validates_only_zero_and_one() {
         let mut out = [7u8; 1];
         true.buckminster_write_wire(&mut out);

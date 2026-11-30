@@ -468,7 +468,7 @@ mod tests {
             .to_string()
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn vtable_shape_and_release_on_drop() {
         let expansion = expand_string(quote! {
             trait Probe {
@@ -512,7 +512,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn internal_flag_marks_the_metadata_nonpublic() {
         let expansion = super::expand(
             quote!(internal),
@@ -530,7 +530,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn byte_slice_param_crosses_as_ptr_len() {
         let expansion = expand_string(quote! {
             trait Probe {
@@ -555,7 +555,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn method_metadata_omits_the_implicit_userdata() {
         let expansion = expand_string(quote! {
             trait Probe {

@@ -105,6 +105,7 @@ dependencies = [
 name = "buckminster-api-dump"
 version = "0.1.0"
 dependencies = [
+ "buckminster-test-support",
  "prettyplease",
  "quote",
  "serde",
@@ -118,6 +119,7 @@ name = "buckminster-core"
 version = "0.1.0"
 dependencies = [
  "buckminster-ffi-macros",
+ "buckminster-test-support",
  "inventory",
  "log",
  "serde",
@@ -132,6 +134,7 @@ dependencies = [
  "buckminster-host-desktop",
  "buckminster-input",
  "buckminster-rll",
+ "buckminster-test-support",
  "buckminster-webgpu-sys",
  "buckminster-windowing",
  "serde",
@@ -142,6 +145,7 @@ dependencies = [
 name = "buckminster-ffi-macros"
 version = "0.1.0"
 dependencies = [
+ "buckminster-test-support",
  "proc-macro2",
  "quote",
  "syn",
@@ -155,6 +159,7 @@ dependencies = [
  "buckminster-core",
  "buckminster-input",
  "buckminster-rll",
+ "buckminster-test-support",
  "buckminster-webgpu-sys",
  "buckminster-windowing",
  "log",
@@ -167,6 +172,7 @@ name = "buckminster-input"
 version = "0.1.0"
 dependencies = [
  "buckminster-core",
+ "buckminster-test-support",
 ]
 
 [[package]]
@@ -174,7 +180,24 @@ name = "buckminster-rll"
 version = "0.1.0"
 dependencies = [
  "buckminster-core",
+ "buckminster-test-support",
  "buckminster-webgpu-sys",
+ "log",
+]
+
+[[package]]
+name = "buckminster-test-macros"
+version = "0.1.0"
+dependencies = [
+ "quote",
+ "syn",
+]
+
+[[package]]
+name = "buckminster-test-support"
+version = "0.1.0"
+dependencies = [
+ "buckminster-test-macros",
  "log",
 ]
 
@@ -190,6 +213,9 @@ dependencies = [
 [[package]]
 name = "buckminster-webgpu-sys"
 version = "0.1.0"
+dependencies = [
+ "buckminster-test-support",
+]
 
 [[package]]
 name = "buckminster-windowing"

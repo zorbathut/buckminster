@@ -8,6 +8,8 @@ Every project is either dumped into a sibling per-module file or listed here:
 
 - `api-dump` -- tool bin, no library API
 - `ffi-dump` -- tool bin, no library API
+- `test-macros` -- test harness, a dev-dependency only; nothing shipped links it
+- `test-support` -- test harness, a dev-dependency only; nothing shipped links it
 - `wasm-root` -- wasm executor root, no library API of its own
 - `webgpu-sys` -- committed bindgen output, guarded by its checksum stamp; dumping ~1900 generated pub items would drown the reviewable files
 

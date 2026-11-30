@@ -70,7 +70,7 @@ fn last_error() -> String {
         .to_string()
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn str_in_valid_and_empty_and_null() {
     let text = "hello";
     let mut len = 0u64;
@@ -92,7 +92,7 @@ fn str_in_valid_and_empty_and_null() {
     );
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn str_in_rejects_invalid_utf8() {
     let bytes = [0xffu8, 0xfe];
     let mut len = 0u64;
@@ -105,7 +105,7 @@ fn str_in_rejects_invalid_utf8() {
     );
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn slice_in_sums_and_checks_null() {
     let values = [1u32, 2, 3, 4];
     let mut sum = 0u64;
@@ -121,7 +121,7 @@ fn slice_in_sums_and_checks_null() {
     assert_eq!(code, FfiCode::InvalidArgument as i32);
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn slice_out_fills_and_returns_the_poll_tuple() {
     let mut buf = [0u32; 3];
     let mut written = 0u32;
@@ -142,7 +142,7 @@ fn slice_out_fills_and_returns_the_poll_tuple() {
     assert_eq!(remaining, 5);
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn ref_in_out_doubles_and_checks_null() {
     let mut value = 21u64;
     let code = unsafe { buckminster_probe_double(&mut value) };
@@ -158,7 +158,7 @@ fn ref_in_out_doubles_and_checks_null() {
     );
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn bool_crosses_as_u8_both_directions() {
     let mut out = 7u8;
     let code = unsafe { buckminster_probe_toggle(0, &mut out) };
@@ -171,7 +171,7 @@ fn bool_crosses_as_u8_both_directions() {
     assert_eq!(out, 0);
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn struct_ref_in_and_struct_return() {
     let pair = ProbePair { a: 40, b: 2 };
     let mut sum = 0u64;
@@ -212,7 +212,7 @@ fn probe_pair_swap(pair: &mut ProbePair) -> Result<(), FfiError> {
     Ok(())
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn mirror_slice_out_fills_structs() {
     let mut buf = [ProbePair { a: 99, b: 99 }; 2];
     let mut written = 0u32;
@@ -222,7 +222,7 @@ fn mirror_slice_out_fills_structs() {
     assert_eq!((buf[1].a, buf[1].b), (1, 10));
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn mirror_ref_in_out_mutates_in_place() {
     let mut pair = ProbePair { a: 1, b: 2 };
     let code = unsafe { buckminster_probe_pair_swap(&mut pair) };
@@ -239,7 +239,7 @@ fn probe_rid_roundtrip(rid: Rid<handle::Demesne>) -> Result<Rid<handle::Demesne>
     Ok(rid)
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn rid_round_trips_as_plain_u64() {
     let mut out = 0u64;
     let code = unsafe { buckminster_probe_rid_roundtrip(0x1234_5678_9abc_def0, &mut out) };
@@ -253,7 +253,7 @@ fn probe_plain_double(value: u32) -> u64 {
     u64::from(value) * 2
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn plain_form_returns_through_out_param() {
     let mut out = 0u64;
     let code = unsafe { buckminster_probe_plain_double(21, &mut out) };
@@ -281,7 +281,7 @@ fn probe_mode_echo(mode: ProbeMode) -> ProbeMode {
     mode
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn enum_return_writes_its_discriminant() {
     // Starts at the other variant, so a skipped write can't pass.
     let mut out = ProbeMode::Alpha;
@@ -305,7 +305,7 @@ fn probe_signed_value(mode: ProbeSigned) -> i32 {
     mode as i32
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn signed_enum_param_validates_discriminants() {
     let mut out = 0i32;
     let code = unsafe { buckminster_probe_signed_value(-1, &mut out) };
@@ -321,7 +321,7 @@ fn signed_enum_param_validates_discriminants() {
     );
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn enum_param_validates_discriminants() {
     let mut out = 0u32;
     let code = unsafe { buckminster_probe_mode_value(2, &mut out) };
@@ -424,7 +424,7 @@ fn write_at<T: Copy>(words: &mut [u32], offset: usize, value: T) {
     };
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn enum_field_in_a_struct_ref_validates_before_the_reference_forms() {
     let mut out = 0u32;
     let words = tagged_words(2, 5);
@@ -444,7 +444,7 @@ fn enum_field_in_a_struct_ref_validates_before_the_reference_forms() {
     );
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn enum_field_in_a_struct_ref_in_out_validates_on_entry() {
     let mut words = tagged_words(1, 0);
     let code = unsafe { buckminster_probe_tagged_flip(words.as_mut_ptr().cast()) };
@@ -466,7 +466,7 @@ fn enum_field_in_a_struct_ref_in_out_validates_on_entry() {
     );
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn enum_field_in_a_slice_in_validates_every_element_before_the_slice_forms() {
     let mut out = 0u32;
     let items = [tagged_words(1, 1), tagged_words(2, 2)];
@@ -491,7 +491,7 @@ fn enum_field_in_a_slice_in_validates_every_element_before_the_slice_forms() {
     assert_eq!(out, 0);
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn nested_struct_fields_validate_with_the_full_path() {
     let mut out = 0u32;
     let words = nested_words(3, 2, 4);
@@ -537,7 +537,7 @@ fn probe_flagged_value(flagged: &ProbeFlagged) -> Result<u32, FfiError> {
     Ok(flagged.value * 100 + flagged.bits.bits())
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn flags_param_accepts_any_declared_set_and_rejects_undeclared_bits() {
     let mut out = 99u32;
     let sets = [
@@ -566,7 +566,7 @@ fn flags_param_accepts_any_declared_set_and_rejects_undeclared_bits() {
     assert!(message.contains("0x12"), "unexpected message: {message}");
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn flags_field_in_a_struct_ref_validates_with_its_field_path() {
     assert_eq!(std::mem::size_of::<ProbeFlagged>(), 8);
     let mut out = 0u32;
@@ -605,7 +605,7 @@ fn probe_switch_value(switch: &ProbeSwitch) -> Result<u32, FfiError> {
     Ok(switch.value * 10 + u32::from(switch.on))
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn bool_field_in_a_struct_ref_accepts_zero_and_one_and_rejects_other_bytes() {
     assert_eq!(std::mem::size_of::<ProbeSwitch>(), 8);
     let mut out = 0u32;
@@ -629,7 +629,7 @@ fn bool_field_in_a_struct_ref_accepts_zero_and_one_and_rejects_other_bytes() {
     assert!(message.contains("bool"), "unexpected message: {message}");
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn bool_field_writes_one_wire_byte() {
     use buckminster_core::ffi::BuckminsterWire;
     let mut out = [0u8; 8];
@@ -652,7 +652,7 @@ fn probe_handled_raw(handled: &ProbeHandled) -> Result<u64, FfiError> {
     Ok(handled.demesne.raw() ^ u64::from(handled.tag))
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn rid_field_in_a_struct_ref_crosses_every_raw_value() {
     assert_eq!(std::mem::size_of::<ProbeHandled>(), 16);
     assert_eq!(std::mem::offset_of!(ProbeHandled, demesne), 8);
@@ -668,7 +668,7 @@ fn rid_field_in_a_struct_ref_crosses_every_raw_value() {
     }
 }
 
-#[test]
+#[buckminster_test_support::test]
 fn rid_field_writes_its_raw_value_to_the_wire() {
     use buckminster_core::ffi::BuckminsterWire;
     let mut out = [0u8; 16];

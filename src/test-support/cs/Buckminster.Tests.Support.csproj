@@ -2,6 +2,11 @@
 
     <!-- Shared test infrastructure, deliberately not at a path ending in tests/cs (that would trip the test-project autodetect in src/Directory.Build.props). Referenced by the per-module test projects and, via WasmHost.props, both wasm hosts. -->
 
+    <PropertyGroup>
+        <!-- The sibling Cargo.toml is the Rust test-support crate, not an FFI pair, so opt out of the Rust-half autodetect (src/Directory.Build.props). -->
+        <BuckminsterHasRustHalf>false</BuckminsterHasRustHalf>
+    </PropertyGroup>
+
     <ItemGroup>
         <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
         <!-- Core alone, on purpose: every test project references this (via the test-project autodetect in src/Directory.Build.props), so anything here is visible to all of them. Test support that needs a module gets its own assembly (Buckminster.Tests.Support.Windowing). -->

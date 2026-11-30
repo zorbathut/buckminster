@@ -188,7 +188,7 @@ mod tests {
     }
 
     // The hash is a cross-language contract, so the algorithm is pinned by vector, not just by round-trip.
-    #[test]
+    #[buckminster_test_support::test]
     fn type_id_hash_is_pinned() {
         assert_eq!(EventTypeId::of("a", "b").raw(), 0x19059f82dcfafc7e);
         assert_eq!(
@@ -199,7 +199,7 @@ mod tests {
         assert_eq!(fnv1a(FNV_OFFSET, b"a::b"), EventTypeId::of("a", "b").raw());
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn push_then_drain_round_trips() {
         let mut queue = EventQueue::new();
         queue.push(&EventProbe {
@@ -226,7 +226,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn padding_bytes_are_zero_on_the_wire() {
         assert_eq!(
             size_of::<EventProbe>(),
@@ -244,7 +244,7 @@ mod tests {
         assert_eq!(&out[RECORD_HEADER + 12..RECORD_HEADER + 16], &[0, 0, 0, 0]);
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn a_record_that_does_not_fit_waits_for_the_next_call() {
         let mut queue = EventQueue::new();
         queue.push(&EventTiny { value: 1 });
@@ -259,7 +259,7 @@ mod tests {
         assert_eq!(decode::<EventTiny>(&out).value, 2);
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn an_oversize_record_reports_and_drops() {
         let mut queue = EventQueue::new();
         queue.push(&EventProbe {
@@ -285,7 +285,7 @@ mod tests {
         assert_eq!(decode::<EventTiny>(&out[..RECORD_HEADER + 4]).value, 3);
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn an_empty_out_buffer_probes_without_dropping() {
         let mut queue = EventQueue::new();
         queue.push(&EventTiny { value: 5 });
@@ -321,7 +321,7 @@ mod tests {
         inner: ProbeTagged,
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn enum_and_nested_struct_fields_write_their_bytes_and_leave_padding_zero() {
         assert_eq!(
             size_of::<EventNested>(),
@@ -361,7 +361,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn draining_an_empty_queue_is_a_quiet_no_op() {
         let mut queue = EventQueue::new();
         let mut out = [0u8; 16];

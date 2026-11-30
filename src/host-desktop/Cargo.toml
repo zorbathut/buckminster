@@ -29,3 +29,7 @@ log = "0.4"
 winit = "=0.30.13"
 # The interim window-clear presenter: Wayland never maps a window until a buffer is committed, so an unpainted window is invisible.
 softbuffer = "0.4"
+
+[dev-dependencies]
+# Every test runs under the strict test logger (#[buckminster_test_support::test]).
+buckminster-test-support = { path = "../test-support" }

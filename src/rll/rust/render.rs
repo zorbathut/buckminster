@@ -500,7 +500,7 @@ mod tests {
     }
 
     // Against the real provider: Ready within bounded pumps, no call blocking.
-    #[test]
+    #[buckminster_test_support::test]
     fn init_reaches_ready_within_bounded_pumps() {
         let demesne = ok(demesne_create(), "demesne create failed");
         ok(render_init_start(demesne), "init start failed");
@@ -510,7 +510,7 @@ mod tests {
             assert_ne!(
                 status,
                 RenderInitStatus::Failed,
-                "render init reported failure (the stderr echo above has the provider's message)"
+                "render init reported failure (the log guard prints the provider's record below)"
             );
             if status == RenderInitStatus::Ready {
                 break;
@@ -530,8 +530,11 @@ mod tests {
     }
 
     // Injected rather than hoping a provider misbehaves on cue.
-    #[test]
+    #[buckminster_test_support::test]
     fn injected_adapter_failure_reports_failed_and_stays_failed() {
+        log.expect(log::Level::Error, |record| {
+            record.target == "buckminster_rll::render"
+        });
         let demesne = ok(demesne_create(), "demesne create failed");
         ok(render_init_start(demesne), "init start failed");
         ok(
@@ -565,7 +568,7 @@ mod tests {
     }
 
     // Must neither hang nor crash: the provider's cancellation path runs during instance release.
-    #[test]
+    #[buckminster_test_support::test]
     fn destroy_mid_init_is_clean() {
         let demesne = ok(demesne_create(), "demesne create failed");
         ok(render_init_start(demesne), "init start failed");
@@ -573,8 +576,11 @@ mod tests {
     }
 
     // Fail-soft: reported as failed, never an error.
-    #[test]
+    #[buckminster_test_support::test]
     fn pump_before_init_reports_failed() {
+        log.expect(log::Level::Error, |record| {
+            record.target == "buckminster_rll::render"
+        });
         let demesne = ok(demesne_create(), "demesne create failed");
         assert_eq!(
             ok(render_pump(demesne), "pump failed"),

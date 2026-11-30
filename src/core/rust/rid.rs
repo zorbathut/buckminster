@@ -408,7 +408,7 @@ mod tests {
 
     // No assertion hardcodes an id value: the whole binary shares the id space and tests run in parallel.
 
-    #[test]
+    #[buckminster_test_support::test]
     fn insert_get_roundtrip() {
         let mut allocator: RidAllocator<MarkerA, &str> =
             RidAllocator::new("test::insert_get_roundtrip");
@@ -421,7 +421,7 @@ mod tests {
     }
 
     // Pins the field widths and offsets. The literal raw value is the load-bearing assertion: encode and the getters would agree with themselves under any layout.
-    #[test]
+    #[buckminster_test_support::test]
     fn bit_layout_roundtrip() {
         let rid = Rid::<MarkerA>::encode(5, 200, 3);
         assert_eq!(rid.raw(), 0x0000_C800_0030_0005);
@@ -432,7 +432,7 @@ mod tests {
     }
 
     // All-ceilings tiles the full 64 bits, catching a field bleeding into its neighbor through the explicit masks.
-    #[test]
+    #[buckminster_test_support::test]
     fn ceiling_values_roundtrip_without_field_bleed() {
         let rid = Rid::<MarkerA>::encode(INDEX_MAX, ALLOCATOR_MAX, GENERATION_MAX);
         assert_eq!(rid.raw(), u64::MAX);
@@ -441,7 +441,7 @@ mod tests {
         assert_eq!(rid.generation(), GENERATION_MAX);
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn get_mut_mutates() {
         let mut allocator: RidAllocator<MarkerA, i32> = RidAllocator::new("test::get_mut_mutates");
         let rid = allocator.insert(10);
@@ -449,7 +449,7 @@ mod tests {
         assert_eq!(allocator.get(rid), Some(&15));
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn remove_returns_value_and_stales_the_rid() {
         let mut allocator: RidAllocator<MarkerA, i32> =
             RidAllocator::new("test::remove_returns_value");
@@ -459,7 +459,7 @@ mod tests {
         assert_eq!(allocator.len(), 0);
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn reuse_gets_new_generation_and_stale_rid_never_aliases() {
         let mut allocator: RidAllocator<MarkerA, &str> =
             RidAllocator::new("test::reuse_gets_new_generation");
@@ -472,7 +472,7 @@ mod tests {
         assert_eq!(allocator.get(new), Some(&"new"));
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn double_free_is_a_loud_error() {
         let mut allocator: RidAllocator<MarkerA, i32> = RidAllocator::new("test::double_free");
         let rid = allocator.insert(1);
@@ -481,7 +481,7 @@ mod tests {
     }
 
     // Same payload type in both: ids are per instance, so the two are still distinguishable (e.g. two demesnes' same-typed children).
-    #[test]
+    #[buckminster_test_support::test]
     fn allocator_mismatch_rejected() {
         let mut apples: RidAllocator<MarkerA, i32> = RidAllocator::new("test::apples");
         let mut oranges: RidAllocator<MarkerA, i32> = RidAllocator::new("test::oranges");
@@ -499,7 +499,7 @@ mod tests {
         ));
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn allocator_mismatch_error_names_the_minting_allocator_and_its_id() {
         let mut windows: RidAllocator<MarkerA, i32> = RidAllocator::new("test::windows");
         let mut demesnes: RidAllocator<MarkerA, i32> = RidAllocator::new("test::demesnes");
@@ -520,7 +520,7 @@ mod tests {
     }
 
     // Id 0 is never claimed, so a zeroed or small garbage handle reports as garbage rather than as some subsystem's.
-    #[test]
+    #[buckminster_test_support::test]
     fn unclaimed_allocator_id_reports_as_belonging_to_no_allocator() {
         let mut allocator: RidAllocator<MarkerA, i32> = RidAllocator::new("test::unclaimed_id");
         assert_ne!(allocator.id, 0);
@@ -530,7 +530,7 @@ mod tests {
         assert!(why.to_string().contains("belongs to no allocator"));
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn allocator_name_resolves_owners_and_rejects_the_unclaimed() {
         let allocator: RidAllocator<MarkerA, i32> = RidAllocator::new("test::allocator_name");
         assert_eq!(allocator_name(allocator.id), Some("test::allocator_name"));
@@ -538,7 +538,7 @@ mod tests {
     }
 
     // The name is a label, not an identity.
-    #[test]
+    #[buckminster_test_support::test]
     fn duplicate_names_still_get_distinct_ids() {
         let first: RidAllocator<MarkerA, i32> = RidAllocator::new("test::same_name");
         let second: RidAllocator<MarkerA, i32> = RidAllocator::new("test::same_name");
@@ -546,7 +546,7 @@ mod tests {
     }
 
     // Generated object wrappers report why a resolve failed, so all three reasons must come through.
-    #[test]
+    #[buckminster_test_support::test]
     fn try_get_reports_the_reason() {
         let mut allocator: RidAllocator<MarkerA, i32> = RidAllocator::new("test::try_get");
         assert_eq!(allocator.try_get(Rid::NULL).err(), Some(RidError::Null));
@@ -569,7 +569,7 @@ mod tests {
     //
     // Native-only: thread::spawn fails on single-threaded emscripten, which cannot race this claim anyway.
     #[cfg(not(target_os = "emscripten"))]
-    #[test]
+    #[buckminster_test_support::test]
     fn concurrent_claims_are_all_distinct() {
         let claimed: Vec<u32> = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..8)
@@ -590,7 +590,7 @@ mod tests {
         assert_eq!(distinct.len(), claimed.len());
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn allocator_slot_at_the_ceiling_is_valid() {
         assert_eq!(
             allocator_slot_to_value(ALLOCATOR_MAX as usize, "test::ceiling"),
@@ -598,20 +598,20 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     #[should_panic(expected = "id space exhausted")]
     fn allocator_id_space_exhaustion_is_loud() {
         allocator_slot_to_value(ALLOCATOR_MAX as usize + 1, "test::one_too_many");
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn null_rid_rejected() {
         let mut allocator: RidAllocator<MarkerA, i32> = RidAllocator::new("test::null_rid");
         assert_eq!(allocator.get(Rid::NULL), None);
         assert_eq!(allocator.remove(Rid::NULL), Err(RidError::Null));
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn out_of_range_index_is_stale_not_panic() {
         let mut allocator: RidAllocator<MarkerA, i32> = RidAllocator::new("test::out_of_range");
         let bogus = Rid::encode(999, allocator.id, 1);
@@ -619,7 +619,7 @@ mod tests {
         assert_eq!(allocator.remove(bogus), Err(RidError::Stale));
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn free_list_is_lifo_and_order_pinned() {
         let mut allocator: RidAllocator<MarkerA, &str> = RidAllocator::new("test::free_list_lifo");
         let a = allocator.insert("a");
@@ -637,7 +637,7 @@ mod tests {
         assert_eq!(third.index(), 3);
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn generation_exhaustion_retires_the_slot() {
         let mut allocator: RidAllocator<MarkerA, &str> =
             RidAllocator::new("test::generation_exhaustion");
@@ -661,7 +661,7 @@ mod tests {
         assert_eq!(allocator.remove(aged), Err(RidError::Stale));
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn leaks_lists_live_rids_in_index_order() {
         let mut allocator: RidAllocator<MarkerA, &str> =
             RidAllocator::new("test::leaks_in_index_order");
@@ -675,7 +675,7 @@ mod tests {
         assert_eq!(allocator.leaks(), Vec::new());
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn leak_report_names_the_allocator() {
         let mut allocator: RidAllocator<MarkerA, &str> = RidAllocator::new("test::leak_report");
         assert_eq!(allocator.leak_report(), None);
@@ -687,7 +687,7 @@ mod tests {
         allocator.remove(rid).unwrap();
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn raw_roundtrip_is_the_ffi_contract() {
         let mut allocator: RidAllocator<MarkerA, &str> = RidAllocator::new("test::raw_roundtrip");
         let rid = allocator.insert("crossing");
@@ -696,7 +696,7 @@ mod tests {
         assert_eq!(Rid::<MarkerA>::NULL.raw(), 0);
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn rid_is_layout_identical_to_u64() {
         assert_eq!(
             std::mem::size_of::<Rid<MarkerA>>(),
@@ -708,7 +708,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn rid_writes_its_raw_value_to_the_wire() {
         let rid = Rid::<MarkerA>::from_raw(0x0123_4567_89ab_cdef);
         let mut out = [0u8; 8];
@@ -716,7 +716,7 @@ mod tests {
         assert_eq!(out, 0x0123_4567_89ab_cdef_u64.to_ne_bytes());
     }
 
-    #[test]
+    #[buckminster_test_support::test]
     fn every_raw_value_validates() {
         for raw in [0u64, 1, 0x0123_4567_89ab_cdef, u64::MAX] {
             let ptr = std::ptr::from_ref(&raw).cast::<Rid<MarkerA>>();
