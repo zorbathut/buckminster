@@ -20,6 +20,14 @@ public sealed class EngineScope : IDisposable
     public void Expect(LogLevel level, Func<LogRecord, bool> match, string file = "", int line = 0);
 }
 
+public sealed class EngineScopeAfterEachTestAttribute : Attribute, ITestAction
+{
+    public EngineScopeAfterEachTestAttribute();
+    public ActionTargets Targets { get; }
+    public void AfterTest(ITest test);
+    public void BeforeTest(ITest test);
+}
+
 public sealed class ModuleEventSourceFake : IModule
 {
     public ModuleEventSourceFake();

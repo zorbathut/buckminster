@@ -66,7 +66,7 @@ public sealed class EngineScope : IDisposable
             // Collected rather than thrown one at a time, so N leaked records fail this one construction instead of the next N.
             Engine.Shutdown();
             List<string> lines = residue.ConvertAll(record => record.Format());
-            throw new AssertionException($"{residue.Count} Error or Warn record(s) logged while no engine was alive reached EngineScope's strict sink at Initialize; they were most likely emitted by an earlier test:\n{string.Join("\n", lines)}");
+            throw new AssertionException($"{residue.Count} Error or Warn record(s) logged while no engine was alive reached EngineScope's strict sink at Initialize. The current test emitted them outside any EngineScope: before its scope opened, or, when this fails in EngineScopeAfterEachTest's cycle, after its scopes closed:\n{string.Join("\n", lines)}");
         }
         phase = Phase.Body;
     }

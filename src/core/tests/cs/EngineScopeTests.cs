@@ -9,7 +9,7 @@ using NUnit.Framework.Internal;
 
 namespace Buckminster.Tests;
 
-// EngineScope's strict sink and its expectations. Every case whose scope fails runs it inside an isolated NUnit context, so the failures it records land on a throwaway result instead of this test's, and the assertions run outside, on what escaped and what was recorded.
+// EngineScope's strict sink, its expectations, and the after-each-test cycle. Every case whose scope fails runs it inside an isolated NUnit context, so the failures it records land on a throwaway result instead of this test's, and the assertions run outside, on what escaped and what was recorded.
 [TestFixture]
 public class EngineScopeTests
 {
@@ -363,10 +363,46 @@ public class EngineScopeTests
     }
 
     [Test]
+    public void AfterEachTest_StrandedRecord_FailsTheTestThatStrandedIt()
+    {
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            StrandProbeRecords();
+            new EngineScopeAfterEachTestAttribute().AfterTest(TestExecutionContext.CurrentContext.CurrentTest);
+        });
+        Assert.That(escaped, Is.Null);
+        Assert.That(status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(recorded.Select(result => result.Message), Has.One.Contains("first record before the panic").And.Contains("second record before the panic"));
+    }
+
+    [Test]
+    public void AfterEachTest_LeakedEngine_FailsTheTestAndShutsItDown()
+    {
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            new EngineScope();
+            new EngineScopeAfterEachTestAttribute().AfterTest(TestExecutionContext.CurrentContext.CurrentTest);
+        });
+        Assert.That(escaped, Is.Null);
+        Assert.That(status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(recorded, Has.Count.EqualTo(1));
+        // Shut down: the next cycle opens cleanly.
+        new EngineScope().Dispose();
+    }
+
+    [Test]
     public void ConfigBelowWarn_Throws()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new EngineScope(config: EngineScope.ConfigTest with { LogLevelMax = LogLevelFilter.Error }));
         Assert.Throws<ArgumentOutOfRangeException>(() => new EngineScope(config: EngineScope.ConfigTest with { LogLevelMax = LogLevelFilter.Off }));
     }
 
+    // The props wiring is the forgettable half: the action only runs where the assembly carries it, on native and on the wasm hosts alike.
+    [Test]
+    public void AfterEachTest_AppliedToThisAssembly()
+    {
+        object[] applied = typeof(EngineScopeTests).Assembly.GetCustomAttributes(typeof(EngineScopeAfterEachTestAttribute), false);
+        Assert.That(applied, Has.Length.EqualTo(1));
+        Assert.That(((EngineScopeAfterEachTestAttribute)applied[0]).Targets, Is.EqualTo(ActionTargets.Test));
+    }
 }
