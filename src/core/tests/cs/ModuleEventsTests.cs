@@ -192,10 +192,16 @@ public class ModuleEventsTests
         Assert.That(seen.ConvertAll(record => record.Level), Is.EqualTo(new[] { LogLevel.Warn, LogLevel.Debug }));
     }
 
-    // A source whose framing lies: the declared size overruns the polled bytes.
+    // A source whose framing lies: it reports `written` bytes polled behind a header declaring a 100-byte payload, so the size overruns them, or with fewer than 12 the header itself does.
     private sealed class SourceCorrupt : IPlatformEventSource
     {
+        private readonly uint written;
         private bool served;
+
+        public SourceCorrupt(uint written)
+        {
+            this.written = written;
+        }
 
         public void Pump()
         {
@@ -210,14 +216,21 @@ public class ModuleEventsTests
             served = true;
             MemoryMarshal.Write(buffer.Slice(0, 8), 0xF00DUL);
             MemoryMarshal.Write(buffer.Slice(8, 4), 100u);
-            return (16, 0);
+            return (written, 0);
         }
     }
 
     [Test]
     public void CorruptFramingIsLoud()
     {
-        ModuleEvents events = new ModuleEvents(new SourceCorrupt());
+        ModuleEvents events = new ModuleEvents(new SourceCorrupt(16));
+        Assert.Throws<InvalidOperationException>(events.PumpEvents);
+    }
+
+    [Test]
+    public void ShortRecordHeaderIsLoud()
+    {
+        ModuleEvents events = new ModuleEvents(new SourceCorrupt(5));
         Assert.Throws<InvalidOperationException>(events.PumpEvents);
     }
 

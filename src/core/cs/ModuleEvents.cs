@@ -54,9 +54,13 @@ internal sealed class ModuleEvents : IModule
             int cursor = 0;
             while (cursor < (int)written)
             {
+                // Overrunning framing can only be our own producer's bug, and walking it would misdecode everything after it.
+                if ((uint)cursor + 12u > written)
+                {
+                    throw new InvalidOperationException($"event record at offset {cursor} has no room for its 12-byte header in the {written} bytes polled: producer framing is corrupt");
+                }
                 ulong typeId = MemoryMarshal.Read<ulong>(buffer.Slice(cursor, 8));
                 uint size = MemoryMarshal.Read<uint>(buffer.Slice(cursor + 8, 4));
-                // An overrunning size can only be our own producer's bug, and walking it would misdecode everything after it.
                 if ((uint)cursor + 12u + size > written)
                 {
                     throw new InvalidOperationException($"event record at offset {cursor} declares {size} payload bytes, overrunning the {written} bytes polled: producer framing is corrupt");

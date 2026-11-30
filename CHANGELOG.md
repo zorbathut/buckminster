@@ -184,6 +184,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `ModuleEvents` misreading a truncated event record header: with fewer than 12 bytes left in the poll, it read the header past the polled bytes and reported the leftover bytes as an overrunning payload size.
+
 - `buckminster-host-desktop`'s `ffi-dump` feature forwards to `buckminster-rll/ffi-dump`. Built on its own (`cargo check -p buckminster-host-desktop --features ffi-dump`), the crate failed to compile, because `window_render_surface_create`'s dump metadata names rll's `Surface` handle. The dump build never noticed: buckminster-ffi-dump enables every crate's feature, and cargo unifies features across them.
 
 - `Buckminster.Input` grants `InternalsVisibleTo` to `Buckminster.Host.Desktop`. ffigen's assembly-edge table already declared that edge, so generated desktop-host code naming an internal Input mirror would have failed the C# build. `./tool.bat check` now runs the build tooling's unit tests first. The first of them checks every assembly edge ffigen declares against the projects' `ProjectReference` and `InternalsVisibleTo` items.
