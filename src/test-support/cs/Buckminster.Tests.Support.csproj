@@ -4,7 +4,7 @@
 
     <ItemGroup>
         <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
-        <!-- Core alone, on purpose: nearly every module's test project references this, so anything here is visible to all of them. Test support that needs a module gets its own assembly (Buckminster.Tests.Support.Windowing). -->
+        <!-- Core alone, on purpose: every test project references this (via the test-project autodetect in src/Directory.Build.props), so anything here is visible to all of them. Test support that needs a module gets its own assembly (Buckminster.Tests.Support.Windowing). -->
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
     </ItemGroup>
 

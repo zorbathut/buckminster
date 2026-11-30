@@ -23,8 +23,9 @@
     <ItemGroup Condition="'$(BuckminsterTestProject)' == 'true'">
         <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
         <PackageReference Include="NUnit3TestAdapter" Version="6.2.0" />
-        <!-- The sibling module's project; other references are declared per test project. -->
+        <!-- The sibling module's project, and test-support for EngineScope; other references are declared per test project. -->
         <ProjectReference Include="$(MSBuildProjectDirectory)/../../cs/*.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support/cs/Buckminster.Tests.Support.csproj" />
     </ItemGroup>
 
     <!-- Rust-half autodetect: a module with a sibling Cargo.toml is a crate+bindings pair, so its cs half is FFI-bearing. The other half of the convention is ffigen's _CRATES table (tools/lib/ffigen.py); a new Rust-half module joins both, or overrides these properties if its cs half has no FFI. -->
