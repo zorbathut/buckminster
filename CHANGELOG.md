@@ -68,6 +68,8 @@ All notable changes to this project will be documented in this file.
 
 - `./tool.bat check` enforces the test conventions mechanically: `Engine.Initialize` appears in C# test code only inside `EngineScope`, `EngineScope.CreateSinkRaw` only in an allowlist of named tests, and a Rust test attribute other than `#[buckminster_test_support::test]` (`#[test]`, a spelled-out path to it, a third-party one) only in an allowlist of files (tools/lib/conventions.py). An allowlist entry that no longer applies fails the check too.
 
+- `./tool.bat test-all`'s desktop smoke fails on any output the host writes to stderr, which is where the host echoes Warn and Error records.
+
 - An uncaptured WebGPU error's log record says whose fault it is: a validation error is labelled an engine bug, an out-of-memory error resource exhaustion, and internal and unknown errors provider faults. It is still logged only, since an asynchronous error has no call site to throw from.
 
 - The Rust API dump (`docs/api/*.md`) lists an impl of one of the crate's own traits for a foreign type, such as `impl BuckminsterWire for bool`, under the trait, as rustdoc lists implementors. The dump tool used to reject such impls as unattachable.

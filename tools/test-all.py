@@ -6,6 +6,7 @@ import subprocess
 import sys
 from typing import cast
 
+from lib import desktopsmoke
 from lib import toolchains
 from lib import util
 from lib import wasmbrowser
@@ -43,7 +44,7 @@ def _run_browser_page(chrome: str | None, serve_dir: str, page: str, label: str)
     return code == 0
 
 
-# The desktop demo smoke: the built host runs the demo usergame to 100 ticks and exits clean. Runs the dll scons built (dotnet run would rebuild outside scons's rust-before-dotnet ordering). Exit 0 alone is not a pass: the sentinel line proves the demo ran.
+# The desktop demo smoke: the built host runs the demo usergame to 100 ticks and exits clean (verdict: desktopsmoke.judge). Runs the dll scons built (dotnet run would rebuild outside scons's rust-before-dotnet ordering).
 def _run_desktop_smoke(dotnet: str, src: str) -> bool:
     command = [dotnet, os.path.join(src, "host-desktop", "cs", "bin", "Debug", "net10.0", "Buckminster.Host.Desktop.dll"), "--headless"]
     print("Executing: " + " ".join(command))
@@ -54,11 +55,8 @@ def _run_desktop_smoke(dotnet: str, src: str) -> bool:
         if completed.stderr:
             print("--- host stderr ---")
             print(completed.stderr, end="")
-        if completed.returncode != 0:
-            print(f"FAIL: the desktop host exited with code {completed.returncode}")
-            ok = False
-        if "BUCKMINSTER-DEMO-EXIT ticks=100" not in completed.stdout.splitlines():
-            print("FAIL: the desktop host never printed the exact 'BUCKMINSTER-DEMO-EXIT ticks=100' sentinel line; exit 0 without the demo provably running is not a pass")
+        for reason in desktopsmoke.judge(completed.returncode, completed.stdout, completed.stderr):
+            print(f"FAIL: {reason}")
             ok = False
     except subprocess.TimeoutExpired as error:
         # The exception carries whatever the host printed before hanging; swallowing it would make a hang undiagnosable.
