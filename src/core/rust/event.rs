@@ -50,7 +50,7 @@ pub unsafe trait EventPayload:
 
 const RECORD_HEADER: usize = 12;
 
-/// Why an event drain failed. A failed drain also drops the record: the C# loop treats written == 0 with records remaining as "retry with the same buffer", so an undrainable record would spin it forever. The error (InvalidArgument at the export) keeps the bug loud.
+/// Why an event drain failed. A failed drain also drops the record: the C# loop treats written == 0 with records remaining as "retry with the same buffer", so an undrainable record would spin it forever. The error keeps the bug loud.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EventDrainError {
     /// The head record can never fit the caller's buffer and has been dropped. Carries the raw id because type names are not retained at runtime.

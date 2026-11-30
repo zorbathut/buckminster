@@ -245,7 +245,7 @@ public class ModuleEventsTests
         events.Register<EventTestAlpha>((in EventTestAlpha e) => received += 1);
         source.PushRaw(0xB16, new byte[2048]);
         source.Push(Resized(1));
-        Assert.Throws<InvalidOperationException>(events.PumpEvents);
+        Assert.Throws<EngineInternalException>(events.PumpEvents);
         events.PumpEvents();
         Assert.That(received, Is.EqualTo(1));
     }

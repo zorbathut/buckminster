@@ -62,12 +62,12 @@ public sealed class ModuleEventSourceFake : IModule, IPlatformEventSource
 
     (uint Written, uint Remaining) IPlatformEventSource.Poll(Span<byte> buffer)
     {
-        // The real queue's contract: whole records only, and an oversize head record is reported and dropped; returning (0, N) forever would hang the drain loop instead of failing the test.
+        // The real queue's contract: whole records only, and an oversize head record is dropped and reported as an internal fault (the poll buffer is ModuleEvents' own); returning (0, N) forever would hang the drain loop instead of failing the test.
         if (records.Count > 0 && records[0].Length > buffer.Length && buffer.Length > 0)
         {
             int length = records[0].Length;
             records.RemoveAt(0);
-            throw new InvalidOperationException($"event record of {length} bytes cannot fit the {buffer.Length}-byte poll buffer and was dropped");
+            throw new EngineInternalException($"event record of {length} bytes cannot fit the {buffer.Length}-byte poll buffer and was dropped");
         }
         int written = 0;
         while (records.Count > 0 && records[0].Length <= buffer.Length - written)

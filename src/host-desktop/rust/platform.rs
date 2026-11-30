@@ -2,7 +2,7 @@
 //!
 //! A process singleton (one event loop, one event buffer) and thread-bound: the first platform call claims its thread and every later call must come from it, because winit's EventLoop is !Send. Stricter than the engine's general threading model; ARCHITECTURE.md's threading section carries the contract.
 //!
-//! Unavailability (no display server, dead loop) reports as InvalidArgument with a descriptive message, not a dedicated code: a host that wants to fall back headless programmatically needs a capability query (future work), not error-code probing.
+//! Event loop and window creation failures (no display server, a window the OS refuses) and a dead loop are the windowing layer's and report as External with a descriptive message: nothing here ever asks the loop to exit, so an exited loop is winit's or the OS's doing. A wrong-thread call is the caller's, InvalidArgument. Neither is a fallback signal: a host that wants to fall back headless programmatically needs a capability query (future work), not error-code probing.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -292,7 +292,7 @@ fn with_platform<R>(
                 use winit::platform::windows::EventLoopBuilderExtWindows;
                 EventLoopBuilderExtWindows::with_any_thread(&mut builder, true);
             }
-            let event_loop = builder.build().map_err(|error| FfiError::new(FfiCode::InvalidArgument, format!("platform event loop creation failed (headless environment / no display server? winit selects Wayland when WAYLAND_DISPLAY is set, else X11 via DISPLAY): {error}")))?;
+            let event_loop = builder.build().map_err(|error| FfiError::new(FfiCode::External, format!("platform event loop creation failed (headless environment / no display server? winit selects Wayland when WAYLAND_DISPLAY is set, else X11 via DISPLAY): {error}")))?;
             *slot = Some(PlatformState { event_loop, app: App::new(), exited: false });
         }
         body(slot.as_mut().expect("just initialized above"))
@@ -320,7 +320,7 @@ fn platform_pump() -> Result<(), FfiError> {
         if state.exited {
             // A dead loop must not pump green forever. events_poll still works so the buffered tail can drain.
             return Err(FfiError::new(
-                FfiCode::InvalidArgument,
+                FfiCode::External,
                 "the platform event loop has exited and cannot be pumped again",
             ));
         }
@@ -331,18 +331,21 @@ fn platform_pump() -> Result<(), FfiError> {
 /// Polls buffered platform events into `buf` as whole event-wire records (format on buckminster_core::event), returning the bytes written and how many records remain buffered.
 #[buckminster_export(ret_names(written, remaining))]
 fn platform_events_poll(buf: &mut [u8]) -> Result<(u32, u32), FfiError> {
-    with_platform(|state| match state.app.events.drain_into(buf) {
-        Ok((written, remaining)) => Ok((written as u32, remaining as u32)),
+    with_platform(|state| Ok(events_drain(&mut state.app.events, buf)))
+}
+
+// Panics on a record that can never fit: the poll buffer is ModuleEvents' own fixed one, so an engine event outgrowing it is an engine bug.
+fn events_drain(events: &mut EventQueue, buf: &mut [u8]) -> (u32, u32) {
+    match events.drain_into(buf) {
+        Ok((written, remaining)) => (written as u32, remaining as u32),
         Err(EventDrainError::RecordOversize {
             type_id,
             record_len,
-        }) => Err(FfiError::new(
-            FfiCode::InvalidArgument,
-            format!(
-                "event record (type id {type_id:#018x}, {record_len} bytes) cannot fit the poll buffer and was dropped; grow the buffer"
-            ),
-        )),
-    })
+        }) => panic!(
+            "event record (type id {type_id:#018x}, {record_len} bytes) cannot fit the {}-byte poll buffer and was dropped; grow ModuleEvents' poll buffer",
+            buf.len()
+        ),
+    }
 }
 
 /// Creates a native window and returns its handle. Synchronous: the command is flushed through about_to_wait by an immediate pump, and one that cannot drain (dead loop) is an error.
@@ -368,7 +371,7 @@ fn window_create(title: &str, width: u32, height: u32) -> Result<Rid<handle::Win
             match state.app.create_results.swap_remove(index).1 {
                 Ok(rid) => Ok(rid),
                 Err(message) => Err(FfiError::new(
-                    FfiCode::InvalidArgument,
+                    FfiCode::External,
                     format!("window creation failed: {message}"),
                 )),
             }
@@ -379,7 +382,7 @@ fn window_create(title: &str, width: u32, height: u32) -> Result<Rid<handle::Win
                 .create_queue
                 .retain(|command| command.token != token);
             Err(FfiError::new(
-                FfiCode::InvalidArgument,
+                FfiCode::External,
                 "window creation did not complete: the platform event loop is no longer running",
             ))
         }
@@ -556,6 +559,27 @@ mod tests {
             modifier_set(ModifiersState::SHIFT | ModifiersState::SUPER),
             KeyModifiers::Shift | KeyModifiers::Meta
         );
+    }
+
+    #[test]
+    fn an_event_record_too_big_for_the_poll_buffer_panics_and_is_dropped() {
+        let mut events = EventQueue::new();
+        events.push(&EventWindowResized {
+            window: Rid::from_raw(1),
+            width: 2,
+            height: 3,
+        });
+        events.push(&EventWindowCloseRequested {
+            window: Rid::from_raw(1),
+        });
+        // Fits the close request's record but not the resize's.
+        let mut buf = [0u8; 20];
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            events_drain(&mut events, &mut buf)
+        }));
+        assert!(outcome.is_err(), "an oversize record must panic");
+        // The panic still dropped the record, so the drain loop moves on to the one behind it.
+        assert_eq!(events_drain(&mut events, &mut buf), (20, 0));
     }
 
     #[test]

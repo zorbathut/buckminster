@@ -2,7 +2,7 @@
 //!
 //! Storage is nested-in-parent: each demesne's RenderState (render.rs) owns one RidAllocator per child type, so a foreign demesne's handle fails the allocator-id check, and an undestroyed child is released with its demesne and reported by the allocator's leak report. Every export body runs under the demesne mutex (with_demesne), which serializes all access to that demesne's children. #[buckminster_object] generates the wrappers and exports around the entry methods.
 //!
-//! Error convention: domain failures (no ready device at create, zero-size texture) log and return the null RID; caller bugs (a never-initialized demesne, stale or foreign handles, a wrong-size readback buffer) are InvalidArgument. A null RID fed back in takes the caller-bug branch: the original failure was already logged at its causal site. Records are only delivered once logging is configured (buckminster_globals_init), so an engine-less consumer gets fail-soft behavior with the diagnostics dropped.
+//! Error convention: domain failures (no ready device at create, zero-size texture) log and return the null RID; caller bugs (a never-initialized demesne, stale or foreign handles, a wrong-size readback buffer) are InvalidArgument; a provider failing what it promised during the call (a readback map that never completes, is cancelled, or yields a null range) is External; a map the provider rejects as invalid or aborted is the engine's own bug and panics. A null RID fed back in takes the caller-bug branch: the original failure was already logged at its causal site. Records are only delivered once logging is configured (buckminster_globals_init), so an engine-less consumer gets fail-soft behavior with the diagnostics dropped.
 
 use std::ffi::c_void;
 use std::panic::catch_unwind;
@@ -210,15 +210,23 @@ impl TextureEntry {
             if waits > 10_000 {
                 unsafe { wg::wgpuBufferRelease(buffer) };
                 return Err(FfiError::new(
-                    FfiCode::InvalidArgument,
-                    "render_texture_read_rgba8: the buffer map never completed; this is an engine or provider bug",
+                    FfiCode::External,
+                    "render_texture_read_rgba8: the buffer map never completed",
                 ));
             }
         };
         if status != wg::WGPUMapAsyncStatus_WGPUMapAsyncStatus_Success {
             unsafe { wg::wgpuBufferRelease(buffer) };
+            // Error and Aborted reject the request itself (an invalid map, or the buffer unmapped or destroyed under it), and this function built the request and owns the buffer.
+            if status == wg::WGPUMapAsyncStatus_WGPUMapAsyncStatus_Error
+                || status == wg::WGPUMapAsyncStatus_WGPUMapAsyncStatus_Aborted
+            {
+                panic!(
+                    "render_texture_read_rgba8: the engine's own buffer map request was rejected with status {status}: {message}"
+                );
+            }
             return Err(FfiError::new(
-                FfiCode::InvalidArgument,
+                FfiCode::External,
                 format!(
                     "render_texture_read_rgba8: the buffer map failed with status {status}: {message}"
                 ),
@@ -232,7 +240,7 @@ impl TextureEntry {
                 wg::wgpuBufferRelease(buffer);
             }
             return Err(FfiError::new(
-                FfiCode::InvalidArgument,
+                FfiCode::External,
                 "render_texture_read_rgba8: the mapped range came back null despite a successful map",
             ));
         }
