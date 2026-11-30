@@ -481,6 +481,34 @@ def _elem_cs(elem: "TypeRef | None", mirrors: "_Mirrors", where: str) -> str:
     raise GenError(f"{where}: unsupported slice element kind '{elem.kind}'")
 
 
+def _foreign_in_layout(struct: Struct, crate: str, mirrors: _Mirrors, path: str) -> str | None:
+    """The first type in the struct's layout -- the struct itself, then every struct, enum and handle in its fields at any depth -- that crate's own assembly does not define, described for an error message; None when there is none."""
+    if struct.crate != crate:
+        return f"{path} is the struct {struct.name}, which crate '{struct.crate}' owns"
+    for field in struct.fields:
+        where = f"{path}.{field.name}"
+        if field.ty.kind == "rid" and field.ty.handle_crate != crate:
+            return f"{where} is the handle {_handle_cs_name(field.ty)}, which crate '{field.ty.handle_crate}' owns"
+        if field.ty.kind == "mirror" and mirrors.is_enum(field.ty.mirror_name):
+            enum = mirrors.enum_(field.ty.mirror_name, where)
+            if enum.crate != crate:
+                return f"{where} is the enum {enum.name}, which crate '{enum.crate}' owns"
+        elif field.ty.kind == "mirror":
+            found = _foreign_in_layout(mirrors.struct(field.ty.mirror_name, where), crate, mirrors, where)
+            if found is not None:
+                return found
+    return None
+
+
+def _struct_by_pointer(export: Export, name: str, mirror_name: str, mirrors: _Mirrors) -> Struct:
+    """The struct a raw `in`/`out` parameter names, fenced to the export's own assembly (ARCHITECTURE.md, FFI: the SYSLIB1051 placement limit). Every arm that declares a struct by `in`, `out` or `ref` goes through here; enums by value and raw pointers are unaffected."""
+    struct = mirrors.struct(mirror_name, export.symbol)
+    foreign = _foreign_in_layout(struct, export.crate, mirrors, struct.name)
+    if foreign is not None:
+        raise GenError(f"{export.symbol}: '{name}' crosses by pointer as {struct.name}, but {foreign}. [LibraryImport] treats a struct as blittable only when it and every struct, enum and handle type in its fields are defined in the calling assembly (crate '{export.crate}'), so this would fail the C# build with SYSLIB1051. A struct whose layout spans assemblies cannot cross by pointer until that limit is lifted (ARCHITECTURE.md, FFI), which is a design decision, not a generator fix.")
+    return struct
+
+
 # Raw parameter declarations, from zipping semantic roles onto the macro-authored raw list. The zip asserts each raw name, kind and payload matches the semantic walk's prediction, catching macro/emitter drift in the expansion rules.
 def _import_params(export: Export, mirrors: _Mirrors) -> list[str]:
     raw = list(export.raw_params)
@@ -510,7 +538,7 @@ def _import_params(export: Export, mirrors: _Mirrors) -> list[str]:
             declarations.append(f"{mirrors.enum_(param.ty.mirror_name, export.symbol).name} {_camel(param.name)}")
         elif param.ty.kind == "mirror":
             head = take(param.name, "const_ptr_mirror", expected_mirror=param.ty.mirror_name)
-            declarations.append(f"in {mirrors.struct(head.mirror_name, export.symbol).name} {_camel(param.name)}")
+            declarations.append(f"in {_struct_by_pointer(export, param.name, head.mirror_name, mirrors).name} {_camel(param.name)}")
         elif param.ty.kind == "str":
             ptr = take(f"{param.name}_ptr", "const_ptr_scalar", expected_scalar="u8")
             length = take(f"{param.name}_len", "scalar", expected_scalar="usize")
@@ -539,7 +567,7 @@ def _import_params(export: Export, mirrors: _Mirrors) -> list[str]:
             declarations.append(f"out {mirrors.enum_(ret.ty.mirror_name, export.symbol).name} {head.name}")
         elif ret.ty.kind == "mirror":
             head = take(f"out_{ret.name}", "mut_ptr_mirror", expected_mirror=ret.ty.mirror_name)
-            declarations.append(f"out {mirrors.struct(head.mirror_name, export.symbol).name} {head.name}")
+            declarations.append(f"out {_struct_by_pointer(export, ret.name, head.mirror_name, mirrors).name} {head.name}")
         else:
             raise GenError(f"{export.symbol}: return shape '{ret.ty.kind}' has no converted consumer yet; its emission lands with its first consumer")
 

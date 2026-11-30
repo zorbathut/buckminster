@@ -66,6 +66,8 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- A generator error for a mirrored-struct export parameter or return (both cross by pointer) whose layout reaches into another crate's assembly: the struct itself, or any struct, enum or `Rid` handle in its fields at any depth. It names the export, the first foreign field and SYSLIB1051, the `[LibraryImport]` error the C# build would otherwise fail with.
+
 - `./tool.bat check` enforces the test conventions mechanically: `Engine.Initialize` appears in C# test code only inside `EngineScope`, `EngineScope.CreateSinkRaw` only in an allowlist of named tests, and a Rust test attribute other than `#[buckminster_test_support::test]` (`#[test]`, a spelled-out path to it, a third-party one) only in an allowlist of files (tools/lib/conventions.py). An allowlist entry that no longer applies fails the check too.
 
 - `./tool.bat test-all`'s desktop smoke fails on any output the host writes to stderr, which is where the host echoes Warn and Error records.

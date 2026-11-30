@@ -214,5 +214,59 @@ class GeneratedNamesNeverClashWithUserNames(unittest.TestCase):
         self.assertFalse(declared & set(class_args), f"the class's own handles {class_args} are shadowed by parameters {sorted(declared)}")
 
 
+def _by_pointer(export_crate: str, struct: ffigen.Struct, as_return: bool) -> ffigen.Export:
+    ty = ffigen.TypeRef(kind="mirror", mirror_name=struct.name)
+    if as_return:
+        return ffigen.Export(name="take", symbol="buckminster_take", crate=export_crate, docs=(), public=False, params=(), returns=(ffigen.Ret(name="value", ty=ty),), raw_params=(ffigen.RawParam(name="out_value", kind="mut_ptr_mirror", mirror_name=struct.name),))
+    return ffigen.Export(name="take", symbol="buckminster_take", crate=export_crate, docs=(), public=False, params=(ffigen.Param(name="holder", ty=ty),), returns=(), raw_params=(ffigen.RawParam(name="holder", kind="const_ptr_mirror", mirror_name=struct.name),))
+
+
+class ByPointerStructsStayInTheExportsAssembly(unittest.TestCase):
+    def assert_fenced(self, export: ffigen.Export, mirrors: ffigen._Mirrors, culprit: str) -> None:
+        with self.assertRaises(ffigen.GenError) as caught:
+            ffigen._import_params(export, mirrors)
+        for named in (export.symbol, culprit, "SYSLIB1051"):
+            self.assertIn(named, str(caught.exception))
+
+    def test_a_foreign_handle_field_is_a_gen_error(self) -> None:
+        holder = _handle_holder("buckminster-windowing", "buckminster-input", public=False)
+        self.assert_fenced(_by_pointer("buckminster-windowing", holder, as_return=False), ffigen._Mirrors(structs={"EventHolder": holder}, enums={}), "EventHolder.window")
+
+    def test_a_struct_another_crate_owns_is_a_gen_error_even_without_handles(self) -> None:
+        holder = _bool_holder("buckminster-core")
+        self.assert_fenced(_by_pointer("buckminster-windowing", holder, as_return=True), ffigen._Mirrors(structs={"Holder": holder}, enums={}), "Holder")
+
+    def test_a_foreign_enum_field_is_a_gen_error(self) -> None:
+        status = ffigen.Enum(name="Status", crate="buckminster-core", docs=(), public=False, repr_scalar="u32", flags=False, variants=(ffigen.Variant(name="A", value=1, docs=()),))
+        holder = ffigen.Struct(name="Holder", crate="buckminster-windowing", docs=(), public=False, type_id=None, fields=(ffigen.Field(name="status", ty=ffigen.TypeRef(kind="mirror", mirror_name="Status"), docs=()),))
+        self.assert_fenced(_by_pointer("buckminster-windowing", holder, as_return=False), ffigen._Mirrors(structs={"Holder": holder}, enums={"Status": status}), "Holder.status")
+
+    def test_a_foreign_handle_nested_at_depth_is_a_gen_error(self) -> None:
+        inner = _handle_holder("buckminster-windowing", "buckminster-input", public=False)
+        outer = ffigen.Struct(name="Outer", crate="buckminster-windowing", docs=(), public=False, type_id=None, fields=(ffigen.Field(name="inner", ty=ffigen.TypeRef(kind="mirror", mirror_name="EventHolder"), docs=()),))
+        self.assert_fenced(_by_pointer("buckminster-windowing", outer, as_return=False), ffigen._Mirrors(structs={"Outer": outer, "EventHolder": inner}, enums={}), "Outer.inner.window")
+
+    def test_a_foreign_struct_nested_at_depth_is_a_gen_error(self) -> None:
+        inner = _bool_holder("buckminster-core")
+        outer = ffigen.Struct(name="Outer", crate="buckminster-windowing", docs=(), public=False, type_id=None, fields=(ffigen.Field(name="inner", ty=ffigen.TypeRef(kind="mirror", mirror_name="Holder"), docs=()),))
+        self.assert_fenced(_by_pointer("buckminster-windowing", outer, as_return=True), ffigen._Mirrors(structs={"Outer": outer, "Holder": inner}, enums={}), "Outer.inner")
+
+    def test_a_same_assembly_handle_field_crosses(self) -> None:
+        holder = _handle_holder("buckminster-windowing", "buckminster-windowing", public=False)
+        mirrors = ffigen._Mirrors(structs={"EventHolder": holder}, enums={})
+        self.assertEqual(ffigen._import_params(_by_pointer("buckminster-windowing", holder, as_return=False), mirrors), ["in EventHolder holder"])
+        self.assertEqual(ffigen._import_params(_by_pointer("buckminster-windowing", holder, as_return=True), mirrors), ["out EventHolder out_value"])
+
+    def test_an_enum_another_crate_owns_still_crosses_by_value(self) -> None:
+        status = ffigen.Enum(name="Status", crate="buckminster-core", docs=(), public=False, repr_scalar="u32", flags=True, variants=(ffigen.Variant(name="A", value=1, docs=()),))
+        export = ffigen.Export(name="take", symbol="buckminster_take", crate="buckminster-windowing", docs=(), public=False, params=(ffigen.Param(name="status", ty=ffigen.TypeRef(kind="mirror", mirror_name="Status")),), returns=(), raw_params=(ffigen.RawParam(name="status", kind="enum_repr", mirror_name="Status"),))
+        self.assertEqual(ffigen._import_params(export, ffigen._Mirrors(structs={}, enums={"Status": status})), ["Status status"])
+
+    def test_an_enum_another_crate_owns_still_returns(self) -> None:
+        export, mirrors = _enum_returning(flags=False)
+        export = dataclasses.replace(export, crate="buckminster-windowing")
+        self.assertEqual(ffigen._import_params(export, mirrors), ["out Status out_status"])
+
+
 if __name__ == "__main__":
     unittest.main()
