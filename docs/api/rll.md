@@ -98,10 +98,14 @@ InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Tests.Rll`
 ### namespace `Buckminster`
 
 ```csharp
+/// A demesne's render initialization: construction starts the async device requests, and Pump, called every frame for the context's lifetime, advances them; Status settles once it leaves Pending. Init never blocks, and failure is queryable through Status, never an exception; the log carries the diagnosis. Owns nothing and needs no Dispose: render state tears down with the demesne.
 public sealed class RenderContext
 {
+    /// Starts render initialization on the demesne.
     public RenderContext(Demesne demesne);
+    /// Where initialization stands as of the last Pump; Pending before the first.
     public RenderInitStatus Status { get; }
+    /// Advances initialization and updates Status. Call it every frame: it is cheap once Ready or Failed, and future async completions ride the same pump.
     public void Pump();
 }
 
