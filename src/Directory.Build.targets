@@ -1,4 +1,8 @@
 <Project>
+    <!-- Directory.Build.props reads the engine version out of Cargo.toml; an empty match would leave the SDK's 1.0.0 default in place without a word. -->
+    <Target Name="BuckminsterCheckVersion" BeforeTargets="BeforeBuild">
+        <Error Condition="'$(BuckminsterVersion)' == ''" Text="Could not read the engine version from src/Cargo.toml's [workspace.package] version; Directory.Build.props expects it as the section's first line." />
+    </Target>
     <!-- Ffi/Generated is gitignored codegen output; this turns a clean-checkout build's wall of missing-type errors into one instruction. Skipped for design-time builds so IDE project load doesn't half-fail. Named ...Ffi, not ...Generated: this file imports after the project body, so it would silently override a same-named project-local target (like the tests project's BuckminsterCheckGeneratedTests). -->
     <Target Name="BuckminsterCheckGeneratedFfi" BeforeTargets="AssignTargetPaths" Condition="'$(BuckminsterHasRustHalf)' == 'true' and '$(DesignTimeBuild)' != 'true'">
         <Error Condition="!Exists('$(MSBuildProjectDirectory)/Ffi/Generated/NativeMethods.g.cs')" Text="Generated FFI bindings not found under Ffi/Generated -- run './tool.bat build' (the codegen step emits them) before building the .NET solution. If this is a new Rust-half module, its crate also needs an entry in ffigen's _CRATES table (tools/lib/ffigen.py)." />

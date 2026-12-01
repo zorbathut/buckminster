@@ -8,6 +8,9 @@
         <BuckminsterNUnitVersion>4.6.1</BuckminsterNUnitVersion>
         <!-- Repo-relative source paths in CallerFilePath sites and PDBs, matching Rust's file!() and keeping build-machine paths out of shipped assemblies. -->
         <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))/=./</PathMap>
+        <!-- The engine version, one for both languages: Cargo.toml's [workspace.package] version is its home. -->
+        <BuckminsterVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)Cargo.toml')), '(?&lt;=\[workspace\.package\]\s+version = ")[^"]+').Value)</BuckminsterVersion>
+        <Version>$(BuckminsterVersion)</Version>
     </PropertyGroup>
     <!-- Test-project autodetect: a project dir ending in tests/cs is an NUnit test runner with a sibling module project at <module>/cs. Its wasm half is WasmHost.props' test-source glob, which matches exactly one module level, so a deeper-nested test project would silently miss the wasm cells. -->
     <PropertyGroup Condition="$(MSBuildProjectDirectory.Replace('\', '/').EndsWith('/tests/cs'))">

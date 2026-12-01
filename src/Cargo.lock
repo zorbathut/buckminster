@@ -103,7 +103,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-api-dump"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "buckminster-test-support",
  "prettyplease",
@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-core"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "buckminster-ffi-macros",
  "buckminster-test-support",
@@ -128,7 +128,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-ffi-dump"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-host-desktop",
@@ -143,7 +143,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-ffi-macros"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "buckminster-test-support",
  "proc-macro2",
@@ -154,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-host-desktop"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-input",
@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-input"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-test-support",
@@ -177,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-rll"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-test-support",
@@ -188,7 +188,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-test-macros"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "quote",
  "syn",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-test-support"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "buckminster-test-macros",
  "log",
@@ -204,7 +204,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-wasm-root"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-input",
@@ -213,14 +213,14 @@ dependencies = [
 
 [[package]]
 name = "buckminster-webgpu-sys"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "buckminster-test-support",
 ]
 
 [[package]]
 name = "buckminster-windowing"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-input",
