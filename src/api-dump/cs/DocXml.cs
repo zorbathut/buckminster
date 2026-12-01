@@ -27,7 +27,12 @@ internal sealed class DocXml
 
     public static DocXml Load(string path)
     {
-        XDocument document = XDocument.Load(path);
+        return Parse(XDocument.Load(path), path);
+    }
+
+    /// <summary>Builds a DocXml from an already-parsed document; source names it in errors.</summary>
+    public static DocXml Parse(XDocument document, string source)
+    {
         Dictionary<string, string> summaries = new Dictionary<string, string>(StringComparer.Ordinal);
         List<string> documentedIds = new List<string>();
         foreach (XElement member in document.Descendants("member"))
@@ -38,16 +43,22 @@ internal sealed class DocXml
                 continue;
             }
             documentedIds.Add(id);
+            // Bare `///` text with no <summary> compiles fine but carries no doc line, so it would vanish from the dump silently. Docs made only of other tags (<inheritdoc/>, <param>) carry no summary by design and pass.
+            if (member.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
+            {
+                throw new ApiDumpException($"{source}: {id} has doc text outside any tag; wrap it in <summary>...</summary>");
+            }
             XElement? summary = member.Element("summary");
             if (summary == null)
             {
                 continue;
             }
             string? firstLine = Flatten(summary).Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0);
-            if (firstLine != null)
+            if (firstLine == null)
             {
-                summaries[id] = firstLine;
+                throw new ApiDumpException($"{source}: {id} has an empty <summary>; write one or delete it");
             }
+            summaries[id] = firstLine;
         }
         return new DocXml(summaries, documentedIds);
     }
