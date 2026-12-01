@@ -1,0 +1,161 @@
+"""Unit tests for the windowed smoke's pure parts: the line matcher, the PPM parser, the color check, the ICD glob and the judge."""
+
+import os
+import platform
+import tempfile
+import unittest
+
+from lib import windowsmoke
+
+# Host-desktop's softbuffer fallback fill (platform.rs CLEAR_COLOR).
+_SLATE = (0x20, 0x24, 0x30)
+
+
+def _demo_line(tail: str) -> str:
+    return f"[Info] cs ./src/usergame-demo/cs/ModuleDemoWindowed.cs:37 ModuleDemoWindowed: {tail}"
+
+
+def _concrete(pattern: str) -> str:
+    # The live host prints a value wherever a step leaves modifiers unasserted (`modifiers=*`).
+    return pattern.replace("modifiers=*", "modifiers=None")
+
+
+def _clean_stdout(extra_tails: list[str] | None = None) -> str:
+    tails = [_concrete(pattern) for pattern in windowsmoke.expected_events(windowsmoke.STEPS)]
+    lines = [_demo_line("window 1 created at 640x360")]
+    lines += [_demo_line(tail) for tail in (extra_tails or []) + tails]
+    lines += [_demo_line("shutting down"), "BUCKMINSTER-DEMO-EXIT ticks=190"]
+    return "\n".join(lines) + "\n"
+
+
+def _solid(width: int, height: int, color: tuple[int, int, int]) -> windowsmoke.Image:
+    return windowsmoke.Image(width, height, bytes(color) * (width * height))
+
+
+class Judge(unittest.TestCase):
+    def test_a_clean_run_passes_whatever_its_tick_count(self) -> None:
+        for ticks in ("1", "190", "4000"):
+            self.assertEqual(windowsmoke.judge(0, _clean_stdout().replace("ticks=190", f"ticks={ticks}"), "", windowsmoke.STEPS), [])
+
+    def test_extra_focus_and_resize_lines_are_allowed(self) -> None:
+        self.assertEqual(windowsmoke.judge(0, _clean_stdout(["focus lost", "resized to 640x360"]), "", windowsmoke.STEPS), [])
+
+    def test_a_missing_line_fails(self) -> None:
+        stdout = _clean_stdout().replace(_demo_line("key KeyB up modifiers=Control") + "\n", "")
+        self.assertEqual(len(windowsmoke.judge(0, stdout, "", windowsmoke.STEPS)), 1)
+
+    def test_key_lines_out_of_order_fail(self) -> None:
+        down = _demo_line("key KeyA down modifiers=None")
+        up = _demo_line("key KeyA up modifiers=None")
+        stdout = _clean_stdout().replace(f"{down}\n{up}", f"{up}\n{down}", 1)
+        self.assertEqual(len(windowsmoke.judge(0, stdout, "", windowsmoke.STEPS)), 1)
+
+    def test_an_extra_key_line_fails(self) -> None:
+        self.assertEqual(len(windowsmoke.judge(0, _clean_stdout(["key KeyZ down modifiers=None"]), "", windowsmoke.STEPS)), 1)
+
+    def test_a_wrong_modifier_set_fails(self) -> None:
+        stdout = _clean_stdout().replace("key KeyA down modifiers=Shift", "key KeyA down modifiers=None")
+        self.assertEqual(len(windowsmoke.judge(0, stdout, "", windowsmoke.STEPS)), 1)
+
+    def test_stderr_fails(self) -> None:
+        self.assertEqual(len(windowsmoke.judge(0, _clean_stdout(), "[buckminster:2] warning\n", windowsmoke.STEPS)), 1)
+
+    def test_a_missing_or_inexact_sentinel_fails(self) -> None:
+        stdout = _clean_stdout()
+        self.assertEqual(len(windowsmoke.judge(0, stdout.replace("ticks=190", "ticks="), "", windowsmoke.STEPS)), 1)
+        self.assertEqual(len(windowsmoke.judge(0, stdout.replace("BUCKMINSTER", "prefix BUCKMINSTER"), "", windowsmoke.STEPS)), 1)
+
+    def test_the_output_verdict_skips_exit_and_sentinel(self) -> None:
+        stdout = _clean_stdout().replace("BUCKMINSTER-DEMO-EXIT ticks=190", "")
+        self.assertEqual(windowsmoke.judge_output(stdout, "", windowsmoke.STEPS), [])
+        self.assertEqual(len(windowsmoke.judge_output(stdout, "boom\n", windowsmoke.STEPS)), 1)
+
+    def test_every_reason_is_reported_and_each_reads_differently(self) -> None:
+        reasons = windowsmoke.judge(3, "", "boom\n", windowsmoke.STEPS)
+        self.assertEqual(len(reasons), 4)
+        self.assertEqual(len(set(reasons)), 4)
+
+
+class MatchEvents(unittest.TestCase):
+    def test_progress_counts_the_expectations_met_so_far(self) -> None:
+        expected = ["focus gained", "key KeyA down modifiers=None"]
+        self.assertEqual(windowsmoke.match_events(["focus lost", "focus gained"], expected), (1, None))
+        self.assertEqual(windowsmoke.match_events(["focus gained", "key KeyA down modifiers=None"], expected), (2, None))
+
+    def test_an_unasserted_modifier_set_matches_any(self) -> None:
+        self.assertEqual(windowsmoke.match_events(["key ShiftLeft down modifiers=Shift, Control"], ["key ShiftLeft down modifiers=*"]), (1, None))
+
+    def test_a_contradicting_key_line_breaks_off_matching(self) -> None:
+        matched, broke = windowsmoke.match_events(["key KeyB down modifiers=None"], ["key KeyA down modifiers=None"])
+        self.assertEqual(matched, 0)
+        self.assertIsNotNone(broke)
+
+    def test_only_the_demos_key_focus_and_resize_tails_are_events(self) -> None:
+        stdout = "\n".join([_demo_line("window 1 created at 640x360"), _demo_line("focus gained"), "[Info] key KeyA down from elsewhere", _demo_line("shutting down")])
+        self.assertEqual(windowsmoke.demo_events(stdout), ["focus gained"])
+
+
+class Ppm(unittest.TestCase):
+    def test_an_8_bit_ppm_parses_to_its_pixels(self) -> None:
+        image = windowsmoke.parse_ppm(b"P6\n# comment\n2 1\n255\n" + bytes([1, 2, 3, 4, 5, 6]))
+        self.assertEqual((image.width, image.height), (2, 1))
+        self.assertEqual(image.pixel(1, 0), (4, 5, 6))
+
+    def test_samples_that_start_with_a_whitespace_byte_survive(self) -> None:
+        image = windowsmoke.parse_ppm(b"P6 1 1 255\n" + bytes([10, 32, 9]))
+        self.assertEqual(image.pixel(0, 0), (10, 32, 9))
+
+    def test_a_16_bit_ppm_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            windowsmoke.parse_ppm(b"P6\n1 1\n65535\n" + bytes(6))
+
+    def test_a_short_or_foreign_ppm_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            windowsmoke.parse_ppm(b"P6\n2 2\n255\n" + bytes(3))
+        with self.assertRaises(ValueError):
+            windowsmoke.parse_ppm(b"P3\n1 1\n255\n0 0 0\n")
+
+
+class Shot(unittest.TestCase):
+    def test_the_clear_color_is_the_srgb_encoding_of_the_demos_linear_color(self) -> None:
+        # Measured from a lavapipe screenshot of the demo.
+        self.assertEqual(windowsmoke.clear_color_srgb(), (0x89, 0xC4, 0xA0))
+
+    def test_a_window_filled_with_the_clear_color_passes_within_tolerance(self) -> None:
+        red, green, blue = windowsmoke.clear_color_srgb()
+        self.assertEqual(windowsmoke.shot_reasons(_solid(4, 3, (red + windowsmoke.COLOR_TOLERANCE, green, blue)), (4, 3)), [])
+
+    def test_a_slate_or_black_window_fails(self) -> None:
+        self.assertEqual(len(windowsmoke.shot_reasons(_solid(4, 3, _SLATE), (4, 3))), 1)
+        self.assertEqual(len(windowsmoke.shot_reasons(_solid(4, 3, (0, 0, 0)), (4, 3))), 1)
+
+    def test_a_black_region_beyond_the_old_size_fails(self) -> None:
+        clear = windowsmoke.clear_color_srgb()
+        rows = [bytes(clear) * 640 + bytes(3) * 160 for _ in range(450)]
+        self.assertEqual(len(windowsmoke.shot_reasons(windowsmoke.Image(800, 450, b"".join(rows)), (800, 450))), 1)
+
+    def test_a_wrong_size_fails(self) -> None:
+        self.assertEqual(len(windowsmoke.shot_reasons(_solid(640, 360, windowsmoke.clear_color_srgb()), (800, 450))), 1)
+
+
+class LavapipeIcd(unittest.TestCase):
+    def test_the_glob_prefers_this_machines_architecture(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ["lvp_icd.aaa_other.json", "lvp_icd.json", f"lvp_icd.{platform.machine()}.json", "radeon_icd.json"]:
+                open(os.path.join(directory, name), "w").close()
+            self.assertEqual(windowsmoke.find_lavapipe_icd([directory]), os.path.join(directory, f"lvp_icd.{platform.machine()}.json"))
+
+    def test_an_unsuffixed_manifest_is_found(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            open(os.path.join(directory, "lvp_icd.json"), "w").close()
+            self.assertEqual(windowsmoke.find_lavapipe_icd([directory, os.path.join(directory, "absent")]), os.path.join(directory, "lvp_icd.json"))
+
+    def test_no_manifest_for_this_machine_is_none(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ["radeon_icd.json", "lvp_icd.aaa_other.json"]:
+                open(os.path.join(directory, name), "w").close()
+            self.assertIsNone(windowsmoke.find_lavapipe_icd([directory]))
+
+
+if __name__ == "__main__":
+    unittest.main()

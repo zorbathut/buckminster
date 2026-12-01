@@ -18,6 +18,10 @@ class Judge(unittest.TestCase):
         self.assertEqual(len(desktopsmoke.judge(0, "[Info] cs demo ran\n", "")), 1)
         self.assertEqual(len(desktopsmoke.judge(0, f"prefix {desktopsmoke.SENTINEL}\n", "")), 1)
 
+    def test_the_tick_count_is_pinned_exactly(self) -> None:
+        for ticks in (99, 101):
+            self.assertEqual(len(desktopsmoke.judge(0, _CLEAN.replace("ticks=100", f"ticks={ticks}"), "")), 1)
+
     def test_any_stderr_fails_even_with_exit_zero_and_the_sentinel(self) -> None:
         self.assertEqual(len(desktopsmoke.judge(0, _CLEAN, "[buckminster:2] cs late warning\n")), 1)
 

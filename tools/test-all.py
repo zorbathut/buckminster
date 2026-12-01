@@ -11,6 +11,7 @@ from lib import toolchains
 from lib import util
 from lib import wasmbrowser
 from lib import wasmnative
+from lib import windowsmoke
 
 
 def _banner(name: str) -> None:
@@ -71,6 +72,23 @@ def _run_desktop_smoke(dotnet: str, src: str) -> bool:
     return ok
 
 
+# The windowed demo smoke: the same host dll on an owned Xvfb with lavapipe, driven by xdotool (driver and verdict: windowsmoke). Screenshot failures dump next to the dll, where CI's failure upload collects them.
+def _run_windowed_smoke(dotnet: str, src: str) -> bool:
+    bin_dir = os.path.join(src, "host-desktop", "cs", "bin", "Debug", "net10.0")
+    try:
+        outcome = windowsmoke.run(dotnet, os.path.join(bin_dir, "Buckminster.Host.Desktop.dll"), util.repo_root(), os.path.join(bin_dir, "golden-failures"))
+    except (RuntimeError, OSError) as error:
+        print(f"FAIL: {error}")
+        return False
+    print(outcome.stdout, end="")
+    if outcome.stderr:
+        print("--- host stderr ---")
+        print(outcome.stderr, end="")
+    for reason in outcome.reasons:
+        print(f"FAIL: {reason}")
+    return not outcome.reasons
+
+
 def run(args: list[str]) -> None:
     if args:
         print(f"test-all takes no arguments (got: {' '.join(args)})")
@@ -125,6 +143,9 @@ def run(args: list[str]) -> None:
 
     _banner("cs-desktop-host")
     results.append(("cs-desktop-host", _run_desktop_smoke(tc.dotnet, src)))
+
+    _banner("cs-desktop-windowed")
+    results.append(("cs-desktop-windowed", _run_windowed_smoke(tc.dotnet, src)))
 
     _banner("cs-wasm-node")
     bundle = os.path.join(src, "host-wasmnode", "cs", "bin", "Debug", "net10.0", "browser-wasm", "AppBundle")

@@ -11,6 +11,11 @@ namespace Buckminster.Host.Desktop;
 // The windowed demo's render half. Host-side because the usergame assembly compiles into the wasm hosts and must not reference Buckminster.Rll until render symbols reach the wasm archive. Owns the windowed composition's demesne and publishes Demesne.Current.
 internal sealed class ModuleDemoSurface : IModule, IModuleRender
 {
+    // tools/lib/windowsmoke.py's CLEAR_COLOR_LINEAR repeats this color, and the windowed smoke fails when the two disagree.
+    private const double ClearRed = 0.25;
+    private const double ClearGreen = 0.55;
+    private const double ClearBlue = 0.35;
+
     private readonly ModuleDemoWindowed windowed;
     private Demesne? demesne;
     private RenderContext? context;
@@ -59,7 +64,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
 
     public void Render()
     {
-        surface?.Clear(0.25, 0.55, 0.35, 1.0);
+        surface?.Clear(ClearRed, ClearGreen, ClearBlue, 1.0);
     }
 
     public void Tick(double dt)

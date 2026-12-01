@@ -59,7 +59,7 @@ internal static class Program
         }
         // Info, not Trace: the Rust log crate is process-global, so winit's internal Debug/Trace records flow through this pipeline too.
         //
-        // Stderr at Warn is load-bearing beyond the console: the desktop smoke (tools/lib/desktopsmoke.py) fails on any stderr, which is how it catches Warn and Error records.
+        // Stderr at Warn is load-bearing beyond the console: the desktop smokes (tools/lib/desktopsmoke.py, and tools/lib/windowsmoke.py for the windowed run) fail on any stderr, which is how they catch Warn and Error records.
         Engine.Initialize(new EngineConfig { LogLevelMax = LogLevelFilter.Info, LogBufferCapacity = 1024, LogStderrLevelMax = LogLevelFilter.Warn, LogStacktraceLevelMax = LogLevelFilter.Error }, record =>
         {
             Console.WriteLine(record.Format());

@@ -24,6 +24,7 @@ public sealed class ModuleDemoWindowed : IModule
     {
         Window window = moduleWindow.CreateWindow("Buckminster demo -- Escape or close button quits", 640, 360);
         Window = window;
+        // The windowed smoke (tools/lib/windowsmoke.py) parses these lines: the window creation, and the tails of the key, focus and resize lines. Rewording them means updating its step table.
         Log.Info($"ModuleDemoWindowed: window {window.Id} created at {window.Width}x{window.Height}");
         window.Resized += w => Log.Info($"ModuleDemoWindowed: resized to {w.Width}x{w.Height}");
         window.FocusChanged += (w, focused) => Log.Info($"ModuleDemoWindowed: focus {(focused ? "gained" : "lost")}");
