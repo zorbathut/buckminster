@@ -248,6 +248,7 @@ public readonly struct KeyEventData
 {
     public KeyEventData(KeyCode code, bool pressed, bool repeat, KeyModifiers modifiers);
     public KeyCode Code { get; }
+    /// The modifier keys held once this event has applied: a Shift press carries Shift, and its release drops it unless the other Shift is still down.
     public KeyModifiers Modifiers { get; }
     public bool Pressed { get; }
     public bool Repeat { get; }

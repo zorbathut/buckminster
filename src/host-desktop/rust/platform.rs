@@ -16,7 +16,8 @@ use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::keyboard::{ModifiersState, PhysicalKey};
+use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{Window, WindowId};
 
 use buckminster_core::event::{EventDrainError, EventQueue};
@@ -113,6 +114,8 @@ struct App {
     next_create_token: u64,
     // One field, not per-window: the keyboard is one device, key events only reach the focused window, and winit re-delivers modifier state on focus change, so it self-corrects (including after a ModifiersChanged dropped for a destroyed window).
     modifiers: Flags<KeyModifiers>,
+    // Process-wide like `modifiers`. Cleared on every focus change, gain included: releases made while unfocused never arrive, nor does focus loss for a destroyed window, and on gain X11 re-presses every held key synthetically.
+    modifier_keys_held: ModifierKeysHeld,
 }
 
 impl App {
@@ -126,6 +129,7 @@ impl App {
             create_results: Vec::new(),
             next_create_token: 1,
             modifiers: Flags::empty(),
+            modifier_keys_held: ModifierKeysHeld::default(),
         }
     }
 }
@@ -146,6 +150,80 @@ fn modifier_set(state: ModifiersState) -> Flags<KeyModifiers> {
         held |= KeyModifiers::Meta;
     }
     held
+}
+
+/// The modifier bit a key sets while held, by its logical key without modifiers applied: a remap (Caps Lock as Control) counts and AltGr does not, and a layout's shifted level (Shift+Alt as Meta_L, which winit reports as unidentified) cannot hide the key. Super is the key W3C (and KeyModifiers) calls Meta.
+fn modifier_bit(logical: &Key) -> Option<KeyModifiers> {
+    match logical {
+        Key::Named(NamedKey::Shift) => Some(KeyModifiers::Shift),
+        Key::Named(NamedKey::Control) => Some(KeyModifiers::Control),
+        Key::Named(NamedKey::Alt) => Some(KeyModifiers::Alt),
+        Key::Named(NamedKey::Super) => Some(KeyModifiers::Meta),
+        // A level shift with no bit in the set.
+        Key::Named(NamedKey::AltGraph) => None,
+        _ => None,
+    }
+}
+
+/// The modifier keys down right now, by physical key, each with the bit it set at press: releasing one Shift while the other is down must keep Shift.
+#[derive(Default)]
+struct ModifierKeysHeld(Vec<(PhysicalKey, KeyModifiers)>);
+
+impl ModifierKeysHeld {
+    /// Records a key event and returns its modifier set as it stands once the event has applied, from winit's `reported` state (see modifiers_for_key).
+    fn modifiers_for_event(
+        &mut self,
+        reported: Flags<KeyModifiers>,
+        physical: PhysicalKey,
+        logical: &Key,
+        pressed: bool,
+    ) -> Flags<KeyModifiers> {
+        let (bit, still_held) = self.apply(physical, logical, pressed);
+        modifiers_for_key(reported, bit, still_held)
+    }
+
+    /// Records a key event; returns the modifier bit the key carries (None for any other key) and whether some key still holds that bit afterwards.
+    fn apply(
+        &mut self,
+        physical: PhysicalKey,
+        logical: &Key,
+        pressed: bool,
+    ) -> (Option<KeyModifiers>, bool) {
+        let recorded = self.0.iter().position(|&(key, _)| key == physical);
+        // The bit recorded at press wins over the event's own logical key, which a layout change mid-hold can alter.
+        let bit = match (recorded, pressed) {
+            (Some(index), true) => Some(self.0[index].1),
+            (Some(index), false) => Some(self.0.remove(index).1),
+            (None, pressed) => {
+                let bit = modifier_bit(logical);
+                if let (Some(bit), true) = (bit, pressed) {
+                    self.0.push((physical, bit));
+                }
+                bit
+            }
+        };
+        let still_held = bit.is_some_and(|bit| self.0.iter().any(|&(_, held)| held == bit));
+        (bit, still_held)
+    }
+
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
+/// A key event's modifier set as it stands once the event has applied, whether winit's reported state is from before the event or after it.
+fn modifiers_for_key(
+    reported: Flags<KeyModifiers>,
+    bit: Option<KeyModifiers>,
+    still_held: bool,
+) -> Flags<KeyModifiers> {
+    let mut modifiers = reported;
+    match bit {
+        Some(bit) if still_held => modifiers |= bit,
+        Some(bit) => modifiers.remove(bit),
+        None => {}
+    }
+    modifiers
 }
 
 impl ApplicationHandler for App {
@@ -231,6 +309,7 @@ impl ApplicationHandler for App {
                 self.events.push(&EventWindowCloseRequested { window: rid });
             }
             WindowEvent::Focused(focused) => {
+                self.modifier_keys_held.clear();
                 self.events.push(&EventWindowFocusChanged {
                     window: rid,
                     focused,
@@ -245,12 +324,19 @@ impl ApplicationHandler for App {
                     PhysicalKey::Code(code) => keycode_from_winit(code),
                     PhysicalKey::Unidentified(_) => KeyCode::Unidentified,
                 };
+                let pressed = event.state == ElementState::Pressed;
+                let modifiers = self.modifier_keys_held.modifiers_for_event(
+                    self.modifiers,
+                    event.physical_key,
+                    &event.key_without_modifiers(),
+                    pressed,
+                );
                 self.events.push(&EventKey {
                     window: rid,
                     keycode,
-                    pressed: event.state == ElementState::Pressed,
+                    pressed,
                     repeat: event.repeat,
-                    modifiers: self.modifiers,
+                    modifiers,
                 });
             }
             _ => {}
@@ -559,6 +645,211 @@ mod tests {
             modifier_set(ModifiersState::SHIFT | ModifiersState::SUPER),
             KeyModifiers::Shift | KeyModifiers::Meta
         );
+    }
+
+    use winit::keyboard::KeyCode as Code;
+
+    const SHIFT: Key = Key::Named(NamedKey::Shift);
+
+    fn key(
+        held: &mut ModifierKeysHeld,
+        reported: Flags<KeyModifiers>,
+        code: Code,
+        logical: &Key,
+        pressed: bool,
+    ) -> Flags<KeyModifiers> {
+        held.modifiers_for_event(reported, PhysicalKey::Code(code), logical, pressed)
+    }
+
+    #[buckminster_test_support::test]
+    fn a_modifier_keys_own_event_carries_the_state_after_it() {
+        for (code, logical, modifier) in [
+            (Code::ShiftLeft, SHIFT, KeyModifiers::Shift),
+            (
+                Code::ControlLeft,
+                Key::Named(NamedKey::Control),
+                KeyModifiers::Control,
+            ),
+            (Code::AltLeft, Key::Named(NamedKey::Alt), KeyModifiers::Alt),
+            (
+                Code::SuperLeft,
+                Key::Named(NamedKey::Super),
+                KeyModifiers::Meta,
+            ),
+        ] {
+            let mut held = ModifierKeysHeld::default();
+            // Reported from before each event, as X11 delivers it.
+            assert_eq!(
+                key(&mut held, Flags::empty(), code, &logical, true),
+                Flags::from(modifier),
+                "{code:?} down"
+            );
+            assert_eq!(
+                key(&mut held, Flags::from(modifier), code, &logical, false),
+                Flags::empty(),
+                "{code:?} up"
+            );
+        }
+    }
+
+    #[buckminster_test_support::test]
+    fn a_reported_state_from_after_the_event_gives_the_same_result() {
+        let mut held = ModifierKeysHeld::default();
+        let shift = Flags::from(KeyModifiers::Shift);
+        assert_eq!(key(&mut held, shift, Code::ShiftLeft, &SHIFT, true), shift);
+        assert_eq!(
+            key(&mut held, Flags::empty(), Code::ShiftLeft, &SHIFT, false),
+            Flags::empty()
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn releasing_one_of_two_held_shifts_keeps_shift() {
+        let mut held = ModifierKeysHeld::default();
+        let shift = Flags::from(KeyModifiers::Shift);
+        assert_eq!(
+            key(&mut held, Flags::empty(), Code::ShiftLeft, &SHIFT, true),
+            shift
+        );
+        assert_eq!(key(&mut held, shift, Code::ShiftRight, &SHIFT, true), shift);
+        assert_eq!(key(&mut held, shift, Code::ShiftLeft, &SHIFT, false), shift);
+        assert_eq!(
+            key(&mut held, shift, Code::ShiftRight, &SHIFT, false),
+            Flags::empty()
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn other_modifiers_held_are_left_alone() {
+        let mut held = ModifierKeysHeld::default();
+        let control = Flags::from(KeyModifiers::Control);
+        assert_eq!(
+            key(&mut held, control, Code::ShiftLeft, &SHIFT, true),
+            KeyModifiers::Control | KeyModifiers::Shift
+        );
+        assert_eq!(
+            key(
+                &mut held,
+                KeyModifiers::Control | KeyModifiers::Shift,
+                Code::ShiftLeft,
+                &SHIFT,
+                false
+            ),
+            control
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn altgr_on_the_right_alt_key_adds_no_bit() {
+        let mut held = ModifierKeysHeld::default();
+        let altgr = Key::Named(NamedKey::AltGraph);
+        assert_eq!(
+            key(&mut held, Flags::empty(), Code::AltRight, &altgr, true),
+            Flags::empty()
+        );
+        assert_eq!(
+            key(&mut held, Flags::empty(), Code::AltRight, &altgr, false),
+            Flags::empty()
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_remapped_logical_modifier_is_honoured() {
+        let mut held = ModifierKeysHeld::default();
+        let control = Key::Named(NamedKey::Control);
+        assert_eq!(
+            key(&mut held, Flags::empty(), Code::CapsLock, &control, true),
+            Flags::from(KeyModifiers::Control)
+        );
+        assert_eq!(
+            key(
+                &mut held,
+                Flags::from(KeyModifiers::Control),
+                Code::CapsLock,
+                &control,
+                false
+            ),
+            Flags::empty()
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn focus_loss_forgets_the_held_keys() {
+        let mut held = ModifierKeysHeld::default();
+        let shift = Flags::from(KeyModifiers::Shift);
+        key(&mut held, Flags::empty(), Code::ShiftLeft, &SHIFT, true);
+        held.clear();
+        assert_eq!(
+            key(&mut held, Flags::empty(), Code::ShiftRight, &SHIFT, true),
+            shift
+        );
+        assert_eq!(
+            key(&mut held, shift, Code::ShiftRight, &SHIFT, false),
+            Flags::empty()
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_repeat_press_is_idempotent() {
+        let mut held = ModifierKeysHeld::default();
+        let shift = Flags::from(KeyModifiers::Shift);
+        key(&mut held, Flags::empty(), Code::ShiftLeft, &SHIFT, true);
+        assert_eq!(key(&mut held, shift, Code::ShiftLeft, &SHIFT, true), shift);
+        assert_eq!(
+            key(&mut held, shift, Code::ShiftLeft, &SHIFT, false),
+            Flags::empty()
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn the_bit_recorded_at_press_wins_over_a_changed_logical_key() {
+        let mut held = ModifierKeysHeld::default();
+        let control = Key::Named(NamedKey::Control);
+        let shift = Flags::from(KeyModifiers::Shift);
+        assert_eq!(
+            key(&mut held, Flags::empty(), Code::CapsLock, &SHIFT, true),
+            shift
+        );
+        assert_eq!(key(&mut held, shift, Code::CapsLock, &control, true), shift);
+        assert_eq!(
+            key(&mut held, shift, Code::CapsLock, &control, false),
+            Flags::empty()
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_release_never_seen_pressed_drops_only_its_own_bit() {
+        let mut held = ModifierKeysHeld::default();
+        assert_eq!(
+            key(
+                &mut held,
+                KeyModifiers::Control | KeyModifiers::Shift,
+                Code::ShiftLeft,
+                &SHIFT,
+                false
+            ),
+            Flags::from(KeyModifiers::Control)
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_non_modifier_key_passes_the_reported_state_through() {
+        let mut held = ModifierKeysHeld::default();
+        let letter = Key::Character("a".into());
+        for reported in [
+            Flags::empty(),
+            Flags::from(KeyModifiers::Shift),
+            KeyModifiers::Shift | KeyModifiers::Alt,
+        ] {
+            assert_eq!(
+                key(&mut held, reported, Code::KeyA, &letter, true),
+                reported
+            );
+            assert_eq!(
+                key(&mut held, reported, Code::KeyA, &letter, false),
+                reported
+            );
+        }
     }
 
     #[buckminster_test_support::test]

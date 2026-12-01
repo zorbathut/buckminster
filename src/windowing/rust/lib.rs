@@ -47,6 +47,6 @@ pub struct EventKey {
     pub pressed: bool,
     /// True for an OS auto-repeat while the key is held (a flag, not a separate event kind), false for a fresh transition.
     pub repeat: bool,
-    /// The modifier keys held when the event fired. Validated on decode like `keycode`: a bit `KeyModifiers` does not declare is loud at the dispatcher.
+    /// The modifier keys held once this event has applied: a Shift press carries `Shift`, and its release drops it unless the other Shift is still down. Validated on decode like `keycode`: a bit `KeyModifiers` does not declare is loud at the dispatcher.
     pub modifiers: Flags<KeyModifiers>,
 }
