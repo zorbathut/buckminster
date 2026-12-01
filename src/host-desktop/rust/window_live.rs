@@ -1,4 +1,6 @@
-//! Live windowing smoke test. Needs a display server, so it is #[ignore]d; run manually with `cargo test --test window_live -- --ignored` (cwd src/).
+//! Live windowing smoke test. Needs a display server, so it is #[ignore]d; run manually with `cargo test -p buckminster-host-desktop window_live -- --ignored` (cwd src/).
+//!
+//! It shares the lib test binary's process, and the platform layer is a per-process singleton (one winit EventLoop, latched to its first thread), so no other test in this binary may touch the platform layer while this one exists.
 
 #[buckminster_test_support::test]
 #[ignore = "needs a display server; run manually"]
@@ -6,7 +8,7 @@ fn create_pump_destroy_round_trip() {
     let mut window: u64 = 0;
     let title = "buckminster window_live probe";
     let code = unsafe {
-        buckminster::platform::buckminster_window_create(
+        crate::platform::buckminster_window_create(
             title.as_ptr(),
             title.len(),
             320,
@@ -23,12 +25,12 @@ fn create_pump_destroy_round_trip() {
     // A few pumps to let the compositor configure the window; poll everything that shows up.
     let mut seen_any = false;
     for _ in 0..20 {
-        assert_eq!(buckminster::platform::buckminster_platform_pump(), 0);
+        assert_eq!(crate::platform::buckminster_platform_pump(), 0);
         let mut buf = [0u8; 1024];
         let mut written: u32 = 0;
         let mut remaining: u32 = 0;
         let poll = unsafe {
-            buckminster::platform::buckminster_platform_events_poll(
+            crate::platform::buckminster_platform_events_poll(
                 buf.as_mut_ptr(),
                 buf.len(),
                 &mut written,
@@ -56,7 +58,7 @@ fn create_pump_destroy_round_trip() {
     let new_title = "buckminster window_live probe (retitled)";
     assert_eq!(
         unsafe {
-            buckminster::platform::buckminster_window_set_title(
+            crate::platform::buckminster_window_set_title(
                 window,
                 new_title.as_ptr(),
                 new_title.len(),
@@ -65,9 +67,9 @@ fn create_pump_destroy_round_trip() {
         0
     );
 
-    assert_eq!(buckminster::platform::buckminster_window_destroy(window), 0);
+    assert_eq!(crate::platform::buckminster_window_destroy(window), 0);
     // A stale handle must fail, never alias.
-    assert_ne!(buckminster::platform::buckminster_window_destroy(window), 0);
+    assert_ne!(crate::platform::buckminster_window_destroy(window), 0);
 
     // Wayland often delivers nothing before a present, so report rather than assert.
     println!("window_live: saw events during the probe: {seen_any}");

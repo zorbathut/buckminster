@@ -6,7 +6,7 @@ use buckminster_input as _;
 use buckminster_rll as _;
 use buckminster_windowing as _;
 
-pub mod platform;
+mod platform;
 
 use buckminster_core::ffi::buckminster_export;
 
@@ -23,6 +23,9 @@ fn test_host_handle_probe(
 ) -> u64 {
     demesne.raw()
 }
+
+#[cfg(test)]
+mod window_live;
 
 #[cfg(test)]
 mod tests {

@@ -10,17 +10,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 > buckminster-host-desktop: the desktop executor's Rust half, the native link root C# loads on desktop (core is a library linked into this cdylib), and the home of the winit platform layer (platform.rs).
 
-```rust
-pub mod platform;
-```
-
-### `crate::platform`
-
-> The desktop platform layer: winit in pump mode behind flat buckminster_platform_*/buckminster_window_* exports (host territory, which keeps windowing symbols out of the wasm builds). Events buffer on core's event wire (buckminster_core::event) and C# pulls them via bulk poll; no Rust->C# callback fires from here, which keeps callback rule 4 honest against winit's dispatch reentrancy.
-
-```rust
-buckminster_input::keycode_list! { /* generated items elided */ }
-```
+_(no public items)_
 
 ## C# -- assembly `Buckminster.Host.Desktop`
 

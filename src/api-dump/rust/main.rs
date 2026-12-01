@@ -269,8 +269,8 @@ mod tests {
         )
         .expect("host-desktop must extract");
         assert!(
-            host.modules.iter().any(|m| m.path == "crate::platform"),
-            "host-desktop's platform module must be present (thin is correct; absent is not)"
+            host.modules.iter().any(|m| m.path == "crate"),
+            "host-desktop's crate root must be present (empty is correct; absent is not)"
         );
 
         let macros = extract::extract_crate(
