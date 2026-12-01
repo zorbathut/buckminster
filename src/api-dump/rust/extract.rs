@@ -662,14 +662,24 @@ fn first_doc_line(attrs: &[syn::Attribute], inner: bool) -> Option<String> {
     None
 }
 
-/// Keeps outer non-doc attributes and the first doc line; drops the rest of the docs and inner attributes, which cannot render on a declaration line.
+/// Lint levels steer the compiler's warnings about the implementation; they say nothing about the API. Single-segment paths only, so tool and diagnostic attributes are untouched.
+fn is_lint_attr(attr: &syn::Attribute) -> bool {
+    ["allow", "expect", "warn", "deny", "forbid"]
+        .iter()
+        .any(|lint| attr.path().is_ident(lint))
+}
+
+/// Keeps outer non-doc, non-lint attributes and the first doc line; drops the rest of the docs and inner attributes, which cannot render on a declaration line.
 fn prepared_attrs(attrs: &[syn::Attribute]) -> Vec<syn::Attribute> {
     let mut result: Vec<syn::Attribute> = Vec::new();
     if let Some(line) = first_doc_line(attrs, false) {
         result.push(syn::parse_quote!(#[doc = #line]));
     }
     for attr in attrs {
-        if matches!(attr.style, syn::AttrStyle::Outer) && !attr.path().is_ident("doc") {
+        if matches!(attr.style, syn::AttrStyle::Outer)
+            && !attr.path().is_ident("doc")
+            && !is_lint_attr(attr)
+        {
             result.push(attr.clone());
         }
     }
@@ -809,6 +819,23 @@ mod tests {
         assert_eq!(
             module(&dump, "crate::open").items,
             vec!["pub struct Shown;"]
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn lint_attributes_are_not_api() {
+        let dump = extract(&[(
+            "lib.rs",
+            "#[expect(unused_variables)]\npub fn a(x: u32) {}\n#[allow(clippy::too_many_arguments)]\n#[deprecated]\npub fn b() {}\n#[deny(missing_docs)]\n#[must_use]\n#[diagnostic::do_not_recommend]\npub fn c() -> u32 { 0 }",
+        )])
+        .unwrap();
+        assert_eq!(
+            module(&dump, "crate").items,
+            vec![
+                "pub fn a(x: u32);",
+                "#[deprecated]\npub fn b();",
+                "#[must_use]\n#[diagnostic::do_not_recommend]\npub fn c() -> u32;"
+            ]
         );
     }
 

@@ -271,7 +271,6 @@ impl FfiError {
 pub fn guard(body: impl FnOnce() -> Result<(), FfiError>) -> i32;
 
 /// The per-call access-check seam for object bindings, called first in every child-object export so a future wrong-thread or conformance failure reports as itself, not as a stale handle. Empty until a policy exists; retrofitting the hook later is the expensive version. Expose any per-demesne state it reads as `pub(crate)`, not `pub`: widening Demesne's public surface would undo the point of housing the check here.
-#[expect(unused_variables)]
 #[inline]
 pub fn object_access_check(
     demesne: &Demesne,

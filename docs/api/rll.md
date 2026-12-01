@@ -67,7 +67,6 @@ impl SurfaceEntry {
     #[object(create(rust_only))]
     pub fn create(ctx: SurfaceCtx, source: SurfaceSource) -> Option<SurfaceEntry>;
     /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure.
-    #[expect(unused_variables)]
     fn configure(
         &mut self,
         surface: Rid<handle::Surface>,
