@@ -516,13 +516,33 @@ fn render_generator_impl(mut impl_item: syn::ItemImpl) -> String {
     render::item(syn::Item::Impl(impl_item))
 }
 
-// The type an impl block attaches to: its self type when local; otherwise, for a trait impl, the one local type among the trait's generic arguments (`impl From<Local> for Foreign` is Local's API), or failing that the trait itself when it is local (`impl LocalTrait for Foreign` lists an implementor, as rustdoc does). A local type argument takes precedence over a local trait; rustdoc would list such an impl in both places, and the dump has to pick one. A foreign target naming nothing local has nowhere to go.
+// The type an impl block attaches to: for a blanket impl (`impl<T> LocalTrait for T`), the trait; else its self type when local; otherwise, for a trait impl, the one local type among the trait's generic arguments (`impl From<Local> for Foreign` is Local's API), or failing that the trait itself when it is local (`impl LocalTrait for Foreign` lists an implementor, as rustdoc does). A local type argument takes precedence over a local trait; rustdoc would list such an impl in both places, and the dump has to pick one. A foreign target naming nothing local has nowhere to go.
 fn impl_attach_ident(
     found_in: &str,
     impl_item: &syn::ItemImpl,
     types: &HashMap<String, Vec<TypeSite>>,
 ) -> Result<String, String> {
     let ident = impl_self_ident(found_in, impl_item)?;
+    let self_is_bare_ident = matches!(impl_item.self_ty.as_ref(), syn::Type::Path(path) if path.path.segments.len() == 1);
+    let is_blanket = self_is_bare_ident
+        && impl_item
+            .generics
+            .params
+            .iter()
+            .any(|param| matches!(param, syn::GenericParam::Type(t) if t.ident == ident));
+    if is_blanket {
+        let local_trait = impl_item
+            .trait_
+            .as_ref()
+            .and_then(|(_, trait_path, _)| trait_path.segments.last())
+            .map(|segment| segment.ident.to_string())
+            .filter(|trait_ident| types.contains_key(trait_ident));
+        return local_trait.ok_or_else(|| {
+            format!(
+                "blanket impl over a type parameter in {found_in} names a trait the extractor did not find among this crate's items; there is nothing to attach it to"
+            )
+        });
+    }
     if types.contains_key(&ident) {
         return Ok(ident);
     }
@@ -586,16 +606,6 @@ fn impl_self_ident(found_in: &str, impl_item: &syn::ItemImpl) -> Result<String, 
         .expect("a type path always has at least one segment")
         .ident
         .to_string();
-    let is_blanket = impl_item
-        .generics
-        .params
-        .iter()
-        .any(|param| matches!(param, syn::GenericParam::Type(t) if t.ident == ident));
-    if is_blanket {
-        return Err(format!(
-            "blanket impl over a type parameter in {found_in}; there is no type to attach it to"
-        ));
-    }
     Ok(ident)
 }
 
@@ -895,13 +905,26 @@ mod tests {
     }
 
     #[buckminster_test_support::test]
-    fn foreign_type_and_blanket_impls_are_loud() {
+    fn foreign_type_and_foreign_trait_blanket_impls_are_loud() {
         let foreign =
             extract(&[("lib.rs", "impl SomethingElse { pub fn x(&self) {} }")]).unwrap_err();
         assert!(foreign.contains("SomethingElse"), "got: {foreign}");
-        let blanket =
-            extract(&[("lib.rs", "pub trait Marker {}\nimpl<T> Marker for T {}")]).unwrap_err();
+        // Uncompilable fixture (orphan rule): in real code this arm means the trait is local but the extractor never indexed it.
+        let blanket = extract(&[("lib.rs", "impl<T> Clone for T {}")]).unwrap_err();
         assert!(blanket.contains("blanket"), "got: {blanket}");
+    }
+
+    #[buckminster_test_support::test]
+    fn blanket_impls_of_a_local_trait_attach_to_the_trait() {
+        let dump = extract(&[(
+            "lib.rs",
+            "pub trait Marker {}\nimpl<T: Send> Marker for T {}\ntrait Hidden {}\nimpl<T: Sync> Hidden for T {}",
+        )])
+        .unwrap();
+        assert_eq!(
+            module(&dump, "crate").items,
+            &["pub trait Marker {}", "impl<T: Send> Marker for T;"]
+        );
     }
 
     #[buckminster_test_support::test]
