@@ -1,24 +1,29 @@
-//! The window surface path: create a WGPUSurface from platform handles, configure it to the window size, and clear-and-present frames. Surface creation is the RLL's one platform-specific seam: the host passes raw handles as data, with an opaque keep-alive pinning the native window, in a `SurfaceSource` through a plain Rust API, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch configuration fails soft with a log record.
+//! The window surface path: create a WGPUSurface from a host's window, configure it to the window size, and clear-and-present frames. Surface creation is the RLL's one platform-specific seam: the host hands over its window as anything implementing raw-window-handle's traits, in a `SurfaceSource` through a plain Rust API, and the RLL maps its handles onto webgpu.h privately, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch configuration fails soft with a log record.
 //!
 //! Same storage, wrapper and Drop discipline as resource.rs. The frame path is a single export (acquire, clear, submit, present), since a frame API with acquire/present handles and no draw operations would be speculative.
 
-use std::any::Any;
 use std::ffi::c_void;
 use std::ptr;
 
 use buckminster_core::ffi::buckminster_object;
 use buckminster_core::rid::Rid;
 use buckminster_webgpu_sys::webgpu as wg;
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 
 use crate::handle;
 use crate::render::{LIVE_CHILD_IMPLIES_READY, SurfaceCtx};
 
-/// Raw platform window handles for [`render_surface_create`], mirroring webgpu.h's WGPUSurfaceSource* chain structs, plus the opaque keep-alive that pins the native window; the platform host maps its windowing library's handles onto these. Built only through the `unsafe` per-platform constructors, since wgpu dereferences the handles. The keep-alive lives as long as the render surface, or drops immediately if creation fails.
+// One object-safe name for the window bound, so a single boxed window answers both handle traits.
+trait SurfaceWindow: HasWindowHandle + HasDisplayHandle + Send {}
+impl<T: HasWindowHandle + HasDisplayHandle + Send> SurfaceWindow for T {}
+
+/// A host window for [`render_surface_create`], owned for the render surface's lifetime. Its handles are read and translated once, at construction, onto webgpu.h's WGPUSurfaceSource* chain structs. The window drops after the render surface releases, or with the source if creation fails.
 pub struct SurfaceSource {
     kind: SurfaceSourceKind,
-    keep_alive: Box<dyn Any + Send>,
+    window: Box<dyn SurfaceWindow>,
 }
 
+#[cfg_attr(test, derive(Debug, PartialEq))]
 enum SurfaceSourceKind {
     Wayland {
         display: *mut c_void,
@@ -35,51 +40,69 @@ enum SurfaceSourceKind {
 }
 
 impl SurfaceSource {
-    /// A Wayland surface.
+    /// Pins `window` for the surface's lifetime and reads its handles now; None, with the reason logged, when they're unavailable or of a flavor the RLL can't present to.
     ///
-    /// # Safety
-    ///
-    /// `display` must be a live `wl_display` and `surface` a live `wl_surface` on it, and `keep_alive` must keep both valid while it lives.
-    pub unsafe fn wayland(
-        display: *mut c_void,
-        surface: *mut c_void,
-        keep_alive: Box<dyn Any + Send>,
-    ) -> SurfaceSource {
-        SurfaceSource {
-            kind: SurfaceSourceKind::Wayland { display, surface },
-            keep_alive,
-        }
+    /// Call it on the thread that owns the window: some platforms hand out handles only there. The window drops wherever the surface is released, which may be another thread, under the demesne lock.
+    pub fn window(
+        window: impl HasWindowHandle + HasDisplayHandle + Send + 'static,
+    ) -> Option<SurfaceSource> {
+        // Handles are read from the boxed window, at the address it keeps until it drops.
+        let window: Box<dyn SurfaceWindow> = Box::new(window);
+        let kind = surface_source_kind(&*window)?;
+        Some(SurfaceSource { kind, window })
     }
+}
 
-    /// An Xlib window.
-    ///
-    /// # Safety
-    ///
-    /// `display` must be a live Xlib `Display*` and `window` a live X window id on it, and `keep_alive` must keep both valid while it lives.
-    pub unsafe fn xlib(
-        display: *mut c_void,
-        window: u64,
-        keep_alive: Box<dyn Any + Send>,
-    ) -> SurfaceSource {
-        SurfaceSource {
-            kind: SurfaceSourceKind::Xlib { display, window },
-            keep_alive,
+fn surface_source_kind(window: &dyn SurfaceWindow) -> Option<SurfaceSourceKind> {
+    let handles = window.display_handle().and_then(|display| {
+        window
+            .window_handle()
+            .map(|w| (display.as_raw(), w.as_raw()))
+    });
+    let (display, window_handle) = match handles {
+        Ok(pair) => pair,
+        Err(error) => {
+            log::error!(
+                "SurfaceSource::window: the window's handles are unavailable ({error}); no surface can be created for it"
+            );
+            return None;
         }
-    }
-
-    /// A Win32 window.
-    ///
-    /// # Safety
-    ///
-    /// `hwnd` must be a live `HWND`, and `hinstance` its module's `HINSTANCE` or null (wgpu-native then falls back to `GetModuleHandle`), and `keep_alive` must keep both valid while it lives.
-    pub unsafe fn windows_hwnd(
-        hinstance: *mut c_void,
-        hwnd: *mut c_void,
-        keep_alive: Box<dyn Any + Send>,
-    ) -> SurfaceSource {
-        SurfaceSource {
-            kind: SurfaceSourceKind::WindowsHwnd { hinstance, hwnd },
-            keep_alive,
+    };
+    match (display, window_handle) {
+        (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(surface)) => {
+            Some(SurfaceSourceKind::Wayland {
+                display: display.display.as_ptr(),
+                surface: surface.surface.as_ptr(),
+            })
+        }
+        (RawDisplayHandle::Xlib(display), RawWindowHandle::Xlib(xlib_window)) => {
+            let Some(xlib_display) = display.display else {
+                log::error!(
+                    "SurfaceSource::window: the window reports no Xlib display; no surface can be created for it"
+                );
+                return None;
+            };
+            Some(SurfaceSourceKind::Xlib {
+                display: xlib_display.as_ptr(),
+                // rwh's Xlib window id is c_ulong, which isn't u64 on every target.
+                #[allow(clippy::useless_conversion)]
+                window: u64::from(xlib_window.window),
+            })
+        }
+        (RawDisplayHandle::Windows(_), RawWindowHandle::Win32(win32)) => {
+            Some(SurfaceSourceKind::WindowsHwnd {
+                // hinstance may legitimately be absent; wgpu-native falls back to GetModuleHandle on null.
+                hinstance: win32
+                    .hinstance
+                    .map_or(ptr::null_mut(), |value| value.get() as *mut c_void),
+                hwnd: win32.hwnd.get() as *mut c_void,
+            })
+        }
+        (display, window_handle) => {
+            log::error!(
+                "SurfaceSource::window: unsupported handle flavor (display {display:?}, window {window_handle:?}); no surface can be created for it"
+            );
+            None
         }
     }
 }
@@ -100,13 +123,13 @@ enum SurfaceConfig {
 pub(crate) struct SurfaceEntry {
     surface: wg::WGPUSurface,
     config: SurfaceConfig,
-    // Pins the native window for the surface's lifetime.
-    _keep_alive: Box<dyn Any + Send>,
+    // Owned so the handles stay valid for the surface's lifetime; never read again after construction.
+    _window: Box<dyn SurfaceWindow>,
 }
 // Raw wgpu handle; same justification as RenderCore.
 unsafe impl Send for SurfaceEntry {}
 
-// The surface must be released before the fields drop: releasing the keep-alive first could destroy the native window under a live WGPUSurface. Null-guarded for test dummies; the release fn is not documented null-tolerant.
+// The surface must be released before the fields drop: dropping the window first could destroy the native window under a live WGPUSurface. Null-guarded for test dummies; the release fn is not documented null-tolerant.
 impl Drop for SurfaceEntry {
     fn drop(&mut self) {
         if !self.surface.is_null() {
@@ -141,10 +164,10 @@ unsafe fn configure_raw(
 /// A window-backed render target. Created through a per-host seam, hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events: the RLL owns the surface, the window module just reports. The C# Destroy is idempotent; a surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
 #[buckminster_object(prefix = render_surface, marker = crate::handle::Surface, access = crate::render::surface_children, cs_class)]
 impl SurfaceEntry {
-    /// Creates a WGPUSurface on the demesne's instance from raw platform handles. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device. The source's keep-alive drops with the surface entry, or immediately on failure.
+    /// Creates a WGPUSurface on the demesne's instance for the source's window. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device. The window drops when the surface is released, or immediately on failure.
     #[object(create(rust_only))]
     pub fn create(ctx: SurfaceCtx, source: SurfaceSource) -> Option<SurfaceEntry> {
-        let SurfaceSource { kind, keep_alive } = source;
+        let SurfaceSource { kind, window } = source;
         let Some((_adapter, _device, _queue)) = ctx.ready else {
             log::error!(
                 "render_surface_create: demesne {:#x} has no ready render device; returning the null handle",
@@ -156,6 +179,7 @@ impl SurfaceEntry {
             data: ptr::null(),
             length: wg::WGPU_STRLEN as usize,
         };
+        // SAFETY: `kind` was read from `window`, which the entry owns and drops only after releasing the surface; raw-window-handle's contract is that an object's handles last as long as it does (the reading wgpu's safe create_surface relies on). An X window id is outside that promise: a stale one is an X protocol error, not memory unsafety.
         // Each chain struct is a local that lives through the create call, which copies what it needs.
         let surface = unsafe {
             match kind {
@@ -216,7 +240,7 @@ impl SurfaceEntry {
         Some(SurfaceEntry {
             surface,
             config: SurfaceConfig::NeverConfigured,
-            _keep_alive: keep_alive,
+            _window: window,
         })
     }
 
@@ -399,7 +423,7 @@ impl SurfaceEntry {
         }
     }
 
-    /// Destroys a surface, releasing its GPU object and the native-window keep-alive immediately rather than at demesne teardown.
+    /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.
     #[object(destroy)]
     fn destroy(self) {}
 }
@@ -408,11 +432,18 @@ impl SurfaceEntry {
 #[cfg(test)]
 #[cfg(not(target_os = "emscripten"))]
 mod tests {
+    use std::num::NonZeroIsize;
+    use std::ptr::NonNull;
     use std::sync::mpsc;
 
     use buckminster_core::demesne::{demesne_create, demesne_destroy, with_demesne};
     use buckminster_core::ffi::{FfiCode, FfiError};
     use buckminster_core::handle as core_handle;
+    use raw_window_handle::{
+        DisplayHandle, HandleError, RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle,
+        WaylandWindowHandle, Win32WindowHandle, WindowHandle, WindowsDisplayHandle,
+        XcbDisplayHandle, XcbWindowHandle, XlibDisplayHandle, XlibWindowHandle,
+    };
 
     use crate::render::{RenderInitStatus, render_init_start, render_pump};
 
@@ -451,26 +482,210 @@ mod tests {
         }
     }
 
+    // Its handles wrap dangling pointers, which translation only copies. A fake may reach `create` only on a demesne without a ready device, which fails before any handle is used: on a ready demesne wgpu would dereference them.
+    struct FakeWindow {
+        display: Option<RawDisplayHandle>,
+        window: Option<RawWindowHandle>,
+        _probe: Option<DropProbe>,
+    }
+    // The raw handles are !Send only for their pointers, which nothing dereferences.
+    unsafe impl Send for FakeWindow {}
+
+    impl HasDisplayHandle for FakeWindow {
+        fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+            let raw = self.display.ok_or(HandleError::Unavailable)?;
+            Ok(unsafe { DisplayHandle::borrow_raw(raw) })
+        }
+    }
+
+    impl HasWindowHandle for FakeWindow {
+        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+            let raw = self.window.ok_or(HandleError::Unavailable)?;
+            Ok(unsafe { WindowHandle::borrow_raw(raw) })
+        }
+    }
+
+    fn fake_address(address: usize) -> NonNull<c_void> {
+        NonNull::new(ptr::without_provenance_mut(address)).expect("fake addresses are nonzero")
+    }
+
+    fn fake_xlib_window(probe: Option<DropProbe>) -> FakeWindow {
+        FakeWindow {
+            display: Some(RawDisplayHandle::Xlib(XlibDisplayHandle::new(
+                Some(fake_address(0x1000)),
+                0,
+            ))),
+            window: Some(RawWindowHandle::Xlib(XlibWindowHandle::new(0x42))),
+            _probe: probe,
+        }
+    }
+
+    // Reports its own address as its Wayland surface, so the test sees where the handles were read from. Not zero-sized, so its box is a real allocation with an address of its own.
+    struct SelfAddressedWindow(#[allow(dead_code)] u8);
+
+    impl HasDisplayHandle for SelfAddressedWindow {
+        fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+            let raw = RawDisplayHandle::Wayland(WaylandDisplayHandle::new(fake_address(0x1000)));
+            Ok(unsafe { DisplayHandle::borrow_raw(raw) })
+        }
+    }
+
+    impl HasWindowHandle for SelfAddressedWindow {
+        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+            let raw =
+                RawWindowHandle::Wayland(WaylandWindowHandle::new(NonNull::from(self).cast()));
+            Ok(unsafe { WindowHandle::borrow_raw(raw) })
+        }
+    }
+
+    #[buckminster_test_support::test]
+    fn window_handles_are_read_from_the_boxed_window() {
+        let source = SurfaceSource::window(SelfAddressedWindow(0))
+            .expect("supported handles must yield a source");
+        let SurfaceSourceKind::Wayland { surface, .. } = source.kind else {
+            panic!("a Wayland window must translate to the Wayland kind");
+        };
+        let boxed = ptr::from_ref(&*source.window).cast::<c_void>().cast_mut();
+        assert_eq!(surface, boxed);
+    }
+
+    fn translated(window: FakeWindow) -> SurfaceSourceKind {
+        SurfaceSource::window(window)
+            .expect("supported handles must yield a source")
+            .kind
+    }
+
+    #[buckminster_test_support::test]
+    fn window_translates_wayland_handles() {
+        let kind = translated(FakeWindow {
+            display: Some(RawDisplayHandle::Wayland(WaylandDisplayHandle::new(
+                fake_address(0x1000),
+            ))),
+            window: Some(RawWindowHandle::Wayland(WaylandWindowHandle::new(
+                fake_address(0x2000),
+            ))),
+            _probe: None,
+        });
+        assert_eq!(
+            kind,
+            SurfaceSourceKind::Wayland {
+                display: fake_address(0x1000).as_ptr(),
+                surface: fake_address(0x2000).as_ptr(),
+            }
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn window_translates_xlib_handles() {
+        let kind = translated(fake_xlib_window(None));
+        assert_eq!(
+            kind,
+            SurfaceSourceKind::Xlib {
+                display: fake_address(0x1000).as_ptr(),
+                window: 0x42,
+            }
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn window_translates_win32_handles_with_and_without_an_hinstance() {
+        let hwnd = NonZeroIsize::new(0x2000).expect("nonzero");
+        let mut with_hinstance = Win32WindowHandle::new(hwnd);
+        with_hinstance.hinstance = NonZeroIsize::new(0x1000);
+        for (window, hinstance) in [
+            (with_hinstance, fake_address(0x1000).as_ptr()),
+            (Win32WindowHandle::new(hwnd), ptr::null_mut()),
+        ] {
+            let kind = translated(FakeWindow {
+                display: Some(RawDisplayHandle::Windows(WindowsDisplayHandle::new())),
+                window: Some(RawWindowHandle::Win32(window)),
+                _probe: None,
+            });
+            assert_eq!(
+                kind,
+                SurfaceSourceKind::WindowsHwnd {
+                    hinstance,
+                    hwnd: fake_address(0x2000).as_ptr(),
+                }
+            );
+        }
+    }
+
+    // Each case logs its own reason and must drop the window before returning.
+    fn assert_rejected(window: impl FnOnce(DropProbe) -> FakeWindow) {
+        let (sender, receiver) = mpsc::channel();
+        assert!(
+            SurfaceSource::window(window(DropProbe(sender))).is_none(),
+            "unusable handles must yield no source"
+        );
+        receiver
+            .try_recv()
+            .expect("a rejected window must drop before the constructor returns");
+    }
+
+    #[buckminster_test_support::test]
+    fn window_with_unavailable_handles_is_rejected() {
+        log.expect(log::Level::Error, |record| {
+            record.target == "buckminster_rll::surface"
+        });
+        assert_rejected(|probe| FakeWindow {
+            display: None,
+            window: None,
+            _probe: Some(probe),
+        });
+    }
+
+    #[buckminster_test_support::test]
+    fn window_whose_window_handle_fails_after_its_display_resolves_is_rejected() {
+        log.expect(log::Level::Error, |record| {
+            record.target == "buckminster_rll::surface"
+        });
+        assert_rejected(|probe| FakeWindow {
+            window: None,
+            ..fake_xlib_window(Some(probe))
+        });
+    }
+
+    #[buckminster_test_support::test]
+    fn window_of_an_unsupported_flavor_is_rejected() {
+        log.expect(log::Level::Error, |record| {
+            record.target == "buckminster_rll::surface"
+        });
+        assert_rejected(|probe| FakeWindow {
+            display: Some(RawDisplayHandle::Xcb(XcbDisplayHandle::new(
+                Some(fake_address(0x1000)),
+                0,
+            ))),
+            window: Some(RawWindowHandle::Xcb(XcbWindowHandle::new(
+                std::num::NonZeroU32::new(0x42).expect("nonzero"),
+            ))),
+            _probe: Some(probe),
+        });
+    }
+
+    #[buckminster_test_support::test]
+    fn window_without_an_xlib_display_is_rejected() {
+        log.expect(log::Level::Error, |record| {
+            record.target == "buckminster_rll::surface"
+        });
+        assert_rejected(|probe| FakeWindow {
+            display: Some(RawDisplayHandle::Xlib(XlibDisplayHandle::new(None, 0))),
+            ..fake_xlib_window(Some(probe))
+        });
+    }
+
     // No entry exists to pin the window, so the probe must drop before the call returns.
     #[buckminster_test_support::test]
-    fn create_without_ready_device_is_null_and_drops_the_keep_alive() {
+    fn create_without_ready_device_is_null_and_drops_the_window() {
         log.expect(log::Level::Error, |record| {
             record.target == "buckminster_rll::surface"
         });
         let demesne = ok(demesne_create(), "demesne create failed");
         let (sender, receiver) = mpsc::channel();
+        let source = SurfaceSource::window(fake_xlib_window(Some(DropProbe(sender))))
+            .expect("supported handles must yield a source");
         let surface = ok(
-            render_surface_create(
-                demesne,
-                // In-crate, bypassing the unsafe constructor: the handles are never read on the no-device path.
-                SurfaceSource {
-                    kind: SurfaceSourceKind::Xlib {
-                        display: ptr::null_mut(),
-                        window: 0,
-                    },
-                    keep_alive: Box::new(DropProbe(sender)),
-                },
-            ),
+            render_surface_create(demesne, source),
             "surface create errored instead of fail-softing",
         );
         assert!(
@@ -479,7 +694,7 @@ mod tests {
         );
         receiver
             .try_recv()
-            .expect("the keep-alive must drop on the fail-soft path");
+            .expect("the window must drop on the fail-soft path");
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
@@ -499,7 +714,7 @@ mod tests {
     // A null-surface dummy entry reaches the stale and foreign arms without a live window; those paths error before touching entry.surface.
     fn insert_dummy_entry(
         demesne: Rid<core_handle::Demesne>,
-        keep_alive: Box<dyn std::any::Any + Send>,
+        window: FakeWindow,
     ) -> Rid<handle::Surface> {
         ok(
             with_demesne(demesne, |d| {
@@ -508,7 +723,7 @@ mod tests {
                 Ok(registry.insert(SurfaceEntry {
                     surface: ptr::null_mut(),
                     config: SurfaceConfig::NeverConfigured,
-                    _keep_alive: keep_alive,
+                    _window: Box::new(window),
                 }))
             }),
             "dummy entry insert failed",
@@ -532,7 +747,7 @@ mod tests {
     #[buckminster_test_support::test]
     fn stale_handles_on_a_ready_demesne_are_loud() {
         let demesne = ready_demesne();
-        let surface = insert_dummy_entry(demesne, Box::new(()));
+        let surface = insert_dummy_entry(demesne, fake_xlib_window(None));
         remove_dummy_entry(demesne, surface);
         let error = render_surface_configure(demesne, surface, 4, 4)
             .expect_err("a removed handle must be stale");
@@ -551,7 +766,7 @@ mod tests {
     fn foreign_handles_are_rejected_before_any_use() {
         let owner = ready_demesne();
         let other = ready_demesne();
-        let surface = insert_dummy_entry(owner, Box::new(()));
+        let surface = insert_dummy_entry(owner, fake_xlib_window(None));
         let error = render_surface_configure(other, surface, 4, 4)
             .expect_err("a foreign handle must be rejected");
         assert_eq!(error.code, FfiCode::InvalidArgument);
@@ -585,13 +800,13 @@ mod tests {
 
     // The allocator leak report this provokes on stderr is expected.
     #[buckminster_test_support::test]
-    fn demesne_teardown_drops_a_live_surface_entry_and_its_keep_alive() {
+    fn demesne_teardown_drops_a_live_surface_entry_and_its_window() {
         let demesne = ready_demesne();
         let (sender, receiver) = mpsc::channel();
-        let _surface = insert_dummy_entry(demesne, Box::new(DropProbe(sender)));
+        let _surface = insert_dummy_entry(demesne, fake_xlib_window(Some(DropProbe(sender))));
         ok(demesne_destroy(demesne), "demesne destroy failed");
         receiver
             .try_recv()
-            .expect("the surface entry's keep-alive must drop at demesne teardown");
+            .expect("the surface entry's window must drop at demesne teardown");
     }
 }

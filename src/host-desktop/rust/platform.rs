@@ -6,7 +6,6 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::c_void;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -76,7 +75,7 @@ struct Presenter {
     _context: softbuffer::Context<Arc<Window>>,
 }
 
-// The window is an Arc because a render surface holds a clone as keep-alive; a demesne destroyed off the platform thread then drops the Window there, sound by winit's Send+Sync contract (Windows' thread-affine HWND destruction is untested by the build-only Windows CI). The presenter is None once a render surface owns presentation and is never restored, so it doubles as a one-attach-per-window guard: two swapchains on one native window break the compositor, and surface re-creation (device-loss recovery) is unbuilt.
+// The window is an Arc because a render surface owns a clone of it; a demesne destroyed off the platform thread then drops the Window there, sound by winit's Send+Sync contract (Windows' thread-affine HWND destruction is untested by the build-only Windows CI). The presenter is None once a render surface owns presentation and is never restored, so it doubles as a one-attach-per-window guard: two swapchains on one native window break the compositor, and surface re-creation (device-loss recovery) is unbuilt.
 struct WindowEntry {
     presenter: Option<Presenter>,
     window: Arc<Window>,
@@ -482,7 +481,7 @@ fn window_destroy(window: Rid<handle::Window>) -> Result<(), FfiError> {
         match state.app.windows.remove(window) {
             Ok(entry) => {
                 state.app.by_winit_id.remove(&entry.window.id());
-                // Closes the window unless a live render surface still holds the keep-alive Arc; then it survives untracked until that surface is destroyed. Correct order is surface-then-window; the keep-alive makes the wrong order safe, not invisible.
+                // Closes the window unless a live render surface still owns a clone of the Arc; then it survives untracked until that surface is destroyed. Correct order is surface-then-window; the surface's clone makes the wrong order safe, not invisible.
                 drop(entry);
                 Ok(())
             }
@@ -515,17 +514,14 @@ fn window_set_title(window: Rid<handle::Window>, title: &str) -> Result<(), FfiE
     })
 }
 
-/// Creates a WebGPU render surface for the window on the given demesne; on success the render surface owns presentation. Platform pointers go Rust-to-Rust into the RLL and never cross the FFI. Returns the null handle, with the reason logged, when the window already has a surface, its handles are unavailable or of an unsupported flavor, or the demesne has no ready render device.
+/// Creates a WebGPU render surface for the window on the given demesne; on success the render surface owns presentation and holds the window until it is destroyed. Platform pointers go Rust-to-Rust into the RLL and never cross the FFI. Returns the null handle, with the reason logged, when the window already has a surface, its handles are unavailable or of an unsupported flavor, or the demesne has no ready render device.
 #[buckminster_export(ret_names(surface))]
 fn window_render_surface_create(
     window: Rid<handle::Window>,
     demesne: Rid<buckminster_core::handle::Demesne>,
 ) -> Result<Rid<buckminster_rll::handle::Surface>, FfiError> {
     use buckminster_rll::surface::SurfaceSource;
-    use winit::raw_window_handle::{
-        HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle,
-    };
-    // Phase 1, under the platform borrow: copy the raw handles out and clone the keep-alive. The borrow is released before the RLL call so no cross-module lock edge exists; the platform is thread-bound, so nothing races the entry meanwhile.
+    // Phase 1, under the platform borrow: hand the RLL a clone of the window's Arc, whose handles it reads here. The borrow is released before the RLL takes the demesne lock so no cross-module lock edge exists; the platform is thread-bound, so nothing races the entry meanwhile.
     let resolved = with_platform(|state| {
         let entry = match state.app.windows.try_get(window) {
             Ok(entry) => entry,
@@ -544,69 +540,7 @@ fn window_render_surface_create(
             );
             return Ok(None);
         }
-        let handles = entry.window.display_handle().and_then(|display| {
-            entry
-                .window
-                .window_handle()
-                .map(|w| (display.as_raw(), w.as_raw()))
-        });
-        let (display, window_handle) = match handles {
-            Ok(pair) => pair,
-            Err(error) => {
-                log::error!(
-                    "window render surface create: raw handles unavailable for window {:#x} ({error}); returning the null handle",
-                    window.raw()
-                );
-                return Ok(None);
-            }
-        };
-        // SAFETY (every arm): the handles come from this live winit window, and the keep-alive is a clone of the window's Arc, so the window and its handles stay valid while it lives.
-        let keep_alive = Box::new(entry.window.clone());
-        let source = match (display, window_handle) {
-            (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(surface)) => unsafe {
-                SurfaceSource::wayland(
-                    display.display.as_ptr(),
-                    surface.surface.as_ptr(),
-                    keep_alive,
-                )
-            },
-            (RawDisplayHandle::Xlib(display), RawWindowHandle::Xlib(xlib_window)) => {
-                let Some(xlib_display) = display.display else {
-                    log::error!(
-                        "window render surface create: the windowing library reports no Xlib display for window {:#x}; returning the null handle",
-                        window.raw()
-                    );
-                    return Ok(None);
-                };
-                unsafe {
-                    SurfaceSource::xlib(
-                        xlib_display.as_ptr(),
-                        // rwh's Xlib window id is c_ulong, which isn't u64 on every target.
-                        #[allow(clippy::useless_conversion)]
-                        u64::from(xlib_window.window),
-                        keep_alive,
-                    )
-                }
-            }
-            (RawDisplayHandle::Windows(_), RawWindowHandle::Win32(win32)) => unsafe {
-                SurfaceSource::windows_hwnd(
-                    // hinstance may legitimately be absent; wgpu-native falls back to GetModuleHandle on null.
-                    win32
-                        .hinstance
-                        .map_or(std::ptr::null_mut(), |value| value.get() as *mut c_void),
-                    win32.hwnd.get() as *mut c_void,
-                    keep_alive,
-                )
-            },
-            _ => {
-                log::error!(
-                    "window render surface create: unsupported platform handle flavor for window {:#x}; returning the null handle",
-                    window.raw()
-                );
-                return Ok(None);
-            }
-        };
-        Ok(Some(source))
+        Ok(SurfaceSource::window(entry.window.clone()))
     })?;
     let Some(source) = resolved else {
         return Ok(Rid::NULL);

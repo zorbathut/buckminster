@@ -26,33 +26,19 @@ buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
 
 ### `crate::surface`
 
-> The window surface path: create a WGPUSurface from platform handles, configure it to the window size, and clear-and-present frames. Surface creation is the RLL's one platform-specific seam: the host passes raw handles as data, with an opaque keep-alive pinning the native window, in a `SurfaceSource` through a plain Rust API, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch configuration fails soft with a log record.
+> The window surface path: create a WGPUSurface from a host's window, configure it to the window size, and clear-and-present frames. Surface creation is the RLL's one platform-specific seam: the host hands over its window as anything implementing raw-window-handle's traits, in a `SurfaceSource` through a plain Rust API, and the RLL maps its handles onto webgpu.h privately, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch configuration fails soft with a log record.
 
 ```rust
-/// Raw platform window handles for [`render_surface_create`], mirroring webgpu.h's WGPUSurfaceSource* chain structs, plus the opaque keep-alive that pins the native window; the platform host maps its windowing library's handles onto these. Built only through the `unsafe` per-platform constructors, since wgpu dereferences the handles. The keep-alive lives as long as the render surface, or drops immediately if creation fails.
+/// A host window for [`render_surface_create`], owned for the render surface's lifetime. Its handles are read and translated once, at construction, onto webgpu.h's WGPUSurfaceSource* chain structs. The window drops after the render surface releases, or with the source if creation fails.
 pub struct SurfaceSource {
     /* private fields */
 }
 
 impl SurfaceSource {
-    /// A Wayland surface.
-    pub unsafe fn wayland(
-        display: *mut c_void,
-        surface: *mut c_void,
-        keep_alive: Box<dyn Any + Send>,
-    ) -> SurfaceSource;
-    /// An Xlib window.
-    pub unsafe fn xlib(
-        display: *mut c_void,
-        window: u64,
-        keep_alive: Box<dyn Any + Send>,
-    ) -> SurfaceSource;
-    /// A Win32 window.
-    pub unsafe fn windows_hwnd(
-        hinstance: *mut c_void,
-        hwnd: *mut c_void,
-        keep_alive: Box<dyn Any + Send>,
-    ) -> SurfaceSource;
+    /// Pins `window` for the surface's lifetime and reads its handles now; None, with the reason logged, when they're unavailable or of a flavor the RLL can't present to.
+    pub fn window(
+        window: impl HasWindowHandle + HasDisplayHandle + Send + 'static,
+    ) -> Option<SurfaceSource>;
 }
 
 /// A window-backed render target. Created through a per-host seam, hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events: the RLL owns the surface, the window module just reports. The C# Destroy is idempotent; a surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
@@ -63,7 +49,7 @@ impl SurfaceSource {
     cs_class
 )]
 impl SurfaceEntry {
-    /// Creates a WGPUSurface on the demesne's instance from raw platform handles. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device. The source's keep-alive drops with the surface entry, or immediately on failure.
+    /// Creates a WGPUSurface on the demesne's instance for the source's window. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device. The window drops when the surface is released, or immediately on failure.
     #[object(create(rust_only))]
     pub fn create(ctx: SurfaceCtx, source: SurfaceSource) -> Option<SurfaceEntry>;
     /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure.
@@ -84,7 +70,7 @@ impl SurfaceEntry {
         b: f64,
         a: f64,
     );
-    /// Destroys a surface, releasing its GPU object and the native-window keep-alive immediately rather than at demesne teardown.
+    /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.
     #[object(destroy)]
     fn destroy(self);
 }
@@ -126,7 +112,7 @@ public sealed class RenderSurface
     public void Clear(double r, double g, double b, double a);
     /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure.
     public void Configure(uint width, uint height);
-    /// Destroys a surface, releasing its GPU object and the native-window keep-alive immediately rather than at demesne teardown.
+    /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.
     public void Destroy();
 }
 ```

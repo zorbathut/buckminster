@@ -19,6 +19,8 @@ buckminster-core = { path = "../core" }
 buckminster-webgpu-sys = { path = "../webgpu-sys" }
 # Under the fail-soft convention the log record is the error report.
 log = "0.4"
+# The window-handle vocabulary hosts get from their windowing library; must stay on the major winit uses (0.6 for winit 0.30). alloc for the Box/Arc impls, so a shared window qualifies without leaning on the host's feature set.
+raw-window-handle = { version = "0.6", features = ["alloc"] }
 
 [dev-dependencies]
 # Every test runs under the strict test logger (#[buckminster_test_support::test]).

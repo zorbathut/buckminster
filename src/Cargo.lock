@@ -183,6 +183,7 @@ dependencies = [
  "buckminster-test-support",
  "buckminster-webgpu-sys",
  "log",
+ "raw-window-handle",
 ]
 
 [[package]]

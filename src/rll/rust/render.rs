@@ -29,7 +29,7 @@ pub enum RenderInitStatus {
     Failed = 2,
 }
 
-// Field order is teardown order: child entries release their GPU objects (and surface keep-alives) before `core` releases the device chain.
+// Field order is teardown order: child entries release their GPU objects (and surfaces their windows) before `core` releases the device chain.
 pub(crate) struct RenderState {
     pub(crate) encoders: RidAllocator<crate::handle::Encoder, crate::resource::EncoderEntry>,
     pub(crate) textures: RidAllocator<crate::handle::Texture, crate::resource::TextureEntry>,
