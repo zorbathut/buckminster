@@ -538,6 +538,17 @@ fn probe_flagged_value(flagged: &ProbeFlagged) -> Result<u32, FfiError> {
 }
 
 #[buckminster_test_support::test]
+fn flags_remove_clears_only_its_own_bit() {
+    let mut set = ProbeBits::Low | ProbeBits::High;
+    set.remove(ProbeBits::Low);
+    assert_eq!(set, Flags::from(ProbeBits::High));
+    set.remove(ProbeBits::Low);
+    assert_eq!(set, Flags::from(ProbeBits::High));
+    set.remove(ProbeBits::High);
+    assert_eq!(set, Flags::empty());
+}
+
+#[buckminster_test_support::test]
 fn flags_param_accepts_any_declared_set_and_rejects_undeclared_bits() {
     let mut out = 99u32;
     let sets = [

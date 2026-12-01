@@ -211,6 +211,8 @@ impl<E: BuckminsterFlags> Flags<E> {
     pub fn bits(self) -> u32;
     /// Whether `flag`'s bit is in the set.
     pub fn contains(self, flag: E) -> bool;
+    /// Clears `flag`'s bit; a no-op when it is not in the set.
+    pub fn remove(&mut self, flag: E);
 }
 
 impl<E> Clone for Flags<E>;

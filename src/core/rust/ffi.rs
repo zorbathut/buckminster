@@ -145,6 +145,11 @@ impl<E: BuckminsterFlags> Flags<E> {
     pub fn contains(self, flag: E) -> bool {
         (self.0 & flag.bit()) != 0
     }
+
+    /// Clears `flag`'s bit; a no-op when it is not in the set.
+    pub fn remove(&mut self, flag: E) {
+        self.0 &= !flag.bit();
+    }
 }
 
 impl<E> Clone for Flags<E> {
