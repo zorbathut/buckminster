@@ -11,9 +11,8 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ```csharp
 public sealed class RngStream
 {
-    public RngStream(ulong seed, ulong streamId);
+    public RngStream(ulong seed);
     public ulong State { get; }
-    public ulong StreamId { get; }
     public double NextDouble();
     public uint NextUInt32();
     public ulong NextUInt64();

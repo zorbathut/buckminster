@@ -1,31 +1,24 @@
-using System;
-
 namespace Buckminster;
 
-// Seeded PRNG stream: PCG32-setseq (O'Neill's pcg32; the stream id selects the increment). Pure 64-bit integer math, so outputs are identical on every target including wasm. State and StreamId are readable so an owner can hash or compare a stream. Seeds come from the caller; OS entropy never touches this type.
+// Seeded PRNG stream: O'Neill's pcg32 on one fixed stream, so the seed alone picks the sequence. Pure 64-bit integer math, so outputs are identical on every target including wasm. State is readable so an owner can hash or compare a stream. Seeds come from the caller; OS entropy never touches this type.
 public sealed class RngStream
 {
     private const ulong Multiplier = 6364136223846793005;
 
-    private ulong state;
-    private readonly ulong increment;
+    // pcg32-demo's stream 54, so the reference's printed sequence pins this type; it must stay odd, or the LCG loses its full period. Changing it changes every sequence, so it is a determinism event. PCG's selectable streams aren't exposed because related stream ids give correlated output; related raw seeds (base + i) are just as correlated on one LCG, so independent streams need seeds put through a mixing hash such as SplitMix64 (a derived-seed split, when a consumer needs one).
+    private const ulong Increment = (54ul << 1) | 1;
 
-    // Same (State, StreamId) means same future draws.
+    private ulong state;
+
+    // Same State means same future draws.
     public ulong State
     {
         get { return state; }
     }
 
-    // Only the low 63 bits of the constructor's streamId are significant: the increment is (streamId << 1) | 1, so bit 63 is shifted out and ids differing only there are one stream, read back as one id.
-    public ulong StreamId
+    public RngStream(ulong seed)
     {
-        get { return increment >> 1; }
-    }
-
-    public RngStream(ulong seed, ulong streamId)
-    {
-        // The reference's pcg32_srandom: the increment must be odd for a full-period LCG, and two advances fold the seed in so nearby seeds don't produce nearby states.
-        increment = (streamId << 1) | 1;
+        // The reference's pcg32_srandom: two advances fold the seed in so nearby seeds don't produce nearby states.
         state = 0;
         Step();
         state += seed;
@@ -58,6 +51,6 @@ public sealed class RngStream
 
     private void Step()
     {
-        state = state * Multiplier + increment;
+        state = state * Multiplier + Increment;
     }
 }
