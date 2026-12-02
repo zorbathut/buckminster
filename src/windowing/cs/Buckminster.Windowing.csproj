@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
-        <!-- Tests reach ModuleWindow's internal wiring; the desktop host and the Tests.Support.Windowing harness implement the internal IPlatformWindowing seam and call the internal platform-wired constructor (the harness also reads Window.NativeRid); the wasm hosts glob-compile the test sources under their own identities. -->
+        <!-- Tests reach ModuleWindow's internal wiring; the desktop host and the Tests.Support.Windowing harness implement the internal IPlatformWindowing seam and call the internal platform-wired constructor (the harness also reads Window.NativeRid); the wasm hosts glob-compile the test sources under their own identities; the RLL reads a window's platform and native handle to make its surface. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Support.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
+        <InternalsVisibleTo Include="Buckminster.Rll" />
         <InternalsVisibleTo Include="Buckminster.Host.Web" />
         <InternalsVisibleTo Include="Buckminster.Host.WasmNode" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />

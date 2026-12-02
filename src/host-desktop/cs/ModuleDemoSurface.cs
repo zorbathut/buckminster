@@ -1,10 +1,6 @@
 using System;
 using Buckminster;
-using Buckminster.Host.Desktop.Ffi;
-using Buckminster.Rll.Ffi;
 using Buckminster.Usergame.Demo;
-// Aliased because both this assembly's and the RLL's generated plumbing name a Native class.
-using HostNative = Buckminster.Host.Desktop.Ffi.Native;
 
 namespace Buckminster.Host.Desktop;
 
@@ -20,7 +16,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
     private Demesne? demesne;
     private RenderContext? context;
     private RenderSurface? surface;
-    // A null from the seam (already logged) must not retry per frame.
+    // A null from CreateSurface (already logged) must not retry per frame.
     private bool surfaceAttempted;
 
     public ModuleDemoSurface(ModuleDemoWindowed windowed)
@@ -88,13 +84,6 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         {
             return;
         }
-        RidSurface rid = HostNative.WindowRenderSurfaceCreate(window.NativeRid, demesne!.Handle);
-        if (rid.Raw == 0)
-        {
-            // Already logged.
-            return;
-        }
-        surface = new RenderSurface(demesne.Handle, rid);
-        surface.Configure(window.Width, window.Height);
+        surface = context!.CreateSurface(window);
     }
 }

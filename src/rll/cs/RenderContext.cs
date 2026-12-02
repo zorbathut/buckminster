@@ -1,3 +1,5 @@
+using System;
+using Buckminster.Rll.Ffi;
 using Native = Buckminster.Rll.Ffi.Native;
 
 namespace Buckminster;
@@ -15,6 +17,33 @@ public sealed class RenderContext
     {
         this.demesne = demesne;
         Native.RenderInitStart(demesne.Handle);
+    }
+
+    /// <summary>Makes a surface presenting to the window, configured to its current size. Null, with the reason logged, when the window's platform can't present. Throws before Status is Ready. The caller owns the result: Destroy it before the window goes, which the window's Destroyed event is the place for.</summary>
+    public RenderSurface? CreateSurface(Window window)
+    {
+        if (Status != RenderInitStatus.Ready)
+        {
+            throw new InvalidOperationException($"CreateSurface needs a Ready render context (status is {Status}); call it once Pump reports Ready");
+        }
+        if (window.IsDestroyed)
+        {
+            throw new InvalidOperationException($"CreateSurface on destroyed window {window.Id}");
+        }
+        if (window.Platform is not IPlatformRenderSurfaces surfaces)
+        {
+            Log.Error($"window {window.Id}'s platform ({window.Platform.GetType().Name}) can't make render surfaces; nothing will present to it");
+            return null;
+        }
+        RidSurface rid = surfaces.CreateRenderSurface(window.NativeRid, demesne.Handle);
+        if (rid.Raw == 0)
+        {
+            // The provider logged the reason.
+            return null;
+        }
+        RenderSurface surface = new RenderSurface(demesne.Handle, rid);
+        surface.Configure(window.Width, window.Height);
+        return surface;
     }
 
     /// <summary>Advances initialization and updates Status. Call it every frame: it is cheap once Ready or Failed, and future async completions ride the same pump.</summary>

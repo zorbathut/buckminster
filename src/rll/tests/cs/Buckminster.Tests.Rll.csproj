@@ -2,4 +2,9 @@
 
     <!-- Runner/package/reference plumbing comes from the test-project autodetect in src/Directory.Build.props. -->
 
+    <ItemGroup>
+        <!-- Surface creation takes a Window, which the harness's fake platform provides. -->
+        <ProjectReference Include="../../../test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
+    </ItemGroup>
+
 </Project>

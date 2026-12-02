@@ -10,6 +10,11 @@ public sealed class Window
 {
     private readonly ModuleWindow module;
     internal RidWindow NativeRid { get; }
+    // The platform module backing this window, where other modules probe for optional capabilities (the RLL's surface seam).
+    internal IPlatformWindowing Platform
+    {
+        get { return module.Platform; }
+    }
 
     public uint Id { get; }
     public string Title { get; private set; }

@@ -95,6 +95,9 @@ public sealed class RenderContext
     /// Where initialization stands as of the last Pump; Pending before the first.
     public RenderInitStatus Status { get; }
 
+    /// Makes a surface presenting to the window, configured to its current size. Null, with the reason logged, when the window's platform can't present. Throws before Status is Ready. The caller owns the result: Destroy it before the window goes, which the window's Destroyed event is the place for.
+    public RenderSurface? CreateSurface(Window window);
+
     /// Advances initialization and updates Status. Call it every frame: it is cheap once Ready or Failed, and future async completions ride the same pump.
     public void Pump();
 }

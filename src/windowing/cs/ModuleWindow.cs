@@ -50,6 +50,11 @@ public sealed class ModuleWindow : IModule
     {
     }
 
+    internal IPlatformWindowing Platform
+    {
+        get { return platform; }
+    }
+
     public Window CreateWindow(string title, uint width, uint height)
     {
         RidWindow nativeRid = platform.CreateNativeWindow(title, width, height);

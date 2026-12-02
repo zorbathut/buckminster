@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
-        <!-- Tests reach the internals; the desktop host needs the internal RidSurface its generated surface-create wrapper names, and the internal RenderSurface constructor (surface creation is the per-host seam). -->
+        <!-- Tests reach the internals; the desktop host implements the internal IPlatformRenderSurfaces seam, whose signature names the internal RidSurface. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
         <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <!-- Surfaces are made for windows: CreateSurface takes a Window and reaches its platform. -->
+        <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
     </ItemGroup>
 
 </Project>

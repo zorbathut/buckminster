@@ -73,7 +73,7 @@ buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
 
 ## C# -- assembly `Buckminster.Windowing`
 
-InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckminster.Tests.Support.Windowing`, `Buckminster.Tests.Windowing`
+InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.WasmNode`, `Buckminster.Host.Web`, `Buckminster.Rll`, `Buckminster.Tests.Support.Windowing`, `Buckminster.Tests.Windowing`
 
 ### namespace `Buckminster`
 
