@@ -1,0 +1,5 @@
+<project format="1" name="Buckminster Demo">
+    <package name="windowing"/>
+    <package name="rll"/>
+    <entry usergame="Buckminster.Usergame.Demo.UsergameDemo"/>
+</project>

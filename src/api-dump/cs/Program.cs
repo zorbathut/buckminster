@@ -67,15 +67,9 @@ internal static class Program
         ("Buckminster.Input", typeof(Buckminster.KeyEventData)),
         ("Buckminster.Rll", typeof(Buckminster.RenderContext)),
         ("Buckminster.Windowing", typeof(Buckminster.Window)),
-        ("Buckminster.Usergame.Demo", typeof(Buckminster.Usergame.Demo.UsergameDemo)),
+        ("Buckminster.Host.Desktop", typeof(Buckminster.HostDesktop)),
         ("Buckminster.Tests.Support", typeof(Buckminster.Tests.EngineScope)),
         ("Buckminster.Tests.Support.Windowing", typeof(Buckminster.Tests.WindowingHarness)),
-    };
-
-    // Assemblies with no public type to anchor on, loaded by name from the ProjectReference's copy; a dropped reference fails the load loudly. tools/lib/apigen.py asserts their dump stays empty.
-    private static readonly string[] AssembliesWithoutPublicTypes = new string[]
-    {
-        "Buckminster.Host.Desktop",
     };
 
     private static int Main(string[] args)
@@ -118,10 +112,6 @@ internal static class Program
                 throw new ApiDumpException($"anchor type {anchor.FullName} lives in assembly {actual}, not the declared {name}; fix the anchor table");
             }
             root.Assemblies.Add(DumpOneAssembly(name, assembly));
-        }
-        foreach (string name in AssembliesWithoutPublicTypes)
-        {
-            root.Assemblies.Add(DumpOneAssembly(name, Assembly.Load(new AssemblyName(name))));
         }
         root.Assemblies.Sort((a, b) => string.CompareOrdinal(a.Assembly, b.Assembly));
         return root;

@@ -21,7 +21,7 @@ CLEAR_COLOR_LINEAR = (0.25, 0.55, 0.35)
 # Per channel, in 8-bit sRGB: room for a rasterizer's rounding, far short of host-desktop's slate fallback or black.
 COLOR_TOLERANCE = 3
 
-SENTINEL = re.compile(r"BUCKMINSTER-DEMO-EXIT ticks=\d+")
+SENTINEL = re.compile(r"BUCKMINSTER-EXIT ticks=\d+")
 
 _DEMO_MARKER = "ModuleDemoWindowed: "
 _DUMP_PREFIX = "windowed-smoke-"
@@ -111,7 +111,7 @@ def judge(returncode: int, stdout: str, stderr: str, steps: list[Step]) -> list[
     if returncode != 0:
         reasons.append(f"the desktop host exited with code {returncode}")
     if not any(SENTINEL.fullmatch(line) for line in stdout.splitlines()):
-        reasons.append("the desktop host never printed a 'BUCKMINSTER-DEMO-EXIT ticks=N' sentinel line")
+        reasons.append("the desktop host never printed a 'BUCKMINSTER-EXIT ticks=N' sentinel line")
     return reasons + judge_output(stdout, stderr, steps)
 
 

@@ -716,6 +716,13 @@ public interface IModuleRender
     void Render();
 }
 
+/// A game's code entry: the type a project's project.xml names as its usergame. The host constructs it with its parameterless constructor and asks it for the game's modules once, before the engine initializes.
+public interface IUsergame
+{
+    /// The game's modules, appended to the host's in the boot list. Host-wired modules the game builds on (windowing's ModuleWindow on a windowed run) are found in the context's HostModules; one absent there is a host or mode that doesn't provide it.
+    IEnumerable<IModule> Modules(UsergameContext context);
+}
+
 public enum LifecycleEvent
 {
     Suspended = 0,
@@ -780,5 +787,18 @@ public static class MainLoop
 {
     public static double FixedStep { get; set; }
     public static void Iterate();
+}
+
+/// What the host hands a usergame when asking for its modules.
+public sealed class UsergameContext
+{
+    /// For hosts and for tests that stand in for one.
+    public UsergameContext(string projectName, IReadOnlyList<IModule> hostModules);
+
+    /// The modules the host constructed and wired, in boot-list order; the game's own follow them.
+    public IReadOnlyList<IModule> HostModules { get; }
+
+    /// The project's name, from its project.xml.
+    public string ProjectName { get; }
 }
 ```

@@ -12,7 +12,7 @@ _SLATE = (0x20, 0x24, 0x30)
 
 
 def _demo_line(tail: str) -> str:
-    return f"[Info] cs ./src/usergame-demo/cs/ModuleDemoWindowed.cs:37 ModuleDemoWindowed: {tail}"
+    return f"[Info] cs ./ModuleDemoWindowed.cs:37 ModuleDemoWindowed: {tail}"
 
 
 def _concrete(pattern: str) -> str:
@@ -24,7 +24,7 @@ def _clean_stdout(extra_tails: list[str] | None = None) -> str:
     tails = [_concrete(pattern) for pattern in windowsmoke.expected_events(windowsmoke.STEPS)]
     lines = [_demo_line("window 1 created at 640x360")]
     lines += [_demo_line(tail) for tail in (extra_tails or []) + tails]
-    lines += [_demo_line("shutting down"), "BUCKMINSTER-DEMO-EXIT ticks=190"]
+    lines += [_demo_line("shutting down"), "BUCKMINSTER-EXIT ticks=190"]
     return "\n".join(lines) + "\n"
 
 
@@ -66,7 +66,7 @@ class Judge(unittest.TestCase):
         self.assertEqual(len(windowsmoke.judge(0, stdout.replace("BUCKMINSTER", "prefix BUCKMINSTER"), "", windowsmoke.STEPS)), 1)
 
     def test_the_output_verdict_skips_exit_and_sentinel(self) -> None:
-        stdout = _clean_stdout().replace("BUCKMINSTER-DEMO-EXIT ticks=190", "")
+        stdout = _clean_stdout().replace("BUCKMINSTER-EXIT ticks=190", "")
         self.assertEqual(windowsmoke.judge_output(stdout, "", windowsmoke.STEPS), [])
         self.assertEqual(len(windowsmoke.judge_output(stdout, "boom\n", windowsmoke.STEPS)), 1)
 

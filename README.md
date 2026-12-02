@@ -85,10 +85,10 @@ There is one entry point, `tool.bat`, which runs under both sh and cmd:
 ./tool.bat serve       # build, then serve the browser host locally
 ```
 
-After a build, the desktop host runs the demo game in a window until Escape or the close button. With `--headless` it runs 100 ticks without a window and exits, which is what the test matrix uses as its smoke test.
+The demo game lives outside the engine's source as a Buckminster project. This runs it in a window until Escape or the close button; with `--headless` it runs 100 ticks without a window and exits, which is what the test matrix uses as its smoke test.
 
 ```
-dotnet src/host-desktop/cs/bin/Debug/net10.0/Buckminster.Host.Desktop.dll
+./tool.bat run demo/usergame [--headless]
 ```
 
 Run cargo directly only from inside `src/`, where the pinned toolchain file lives.
@@ -122,7 +122,7 @@ Source is organized by module, not by language. A module that spans both languag
 | `src/general` | General-purpose managed code, such as the seeded PRNG (likely slated for removal) |
 | `src/wasm-root` | The Rust link root for the two wasm targets |
 | `src/host-desktop`, `src/host-web`, `src/host-wasmnode` | The three hosts |
-| `src/usergame-demo` | The demo game the hosts run |
+| `demo/usergame`, `demo/empty` | Two Buckminster projects built outside the engine's source: the demo game (`./tool.bat run demo/usergame`), and a project with no code at all |
 | `src/test-support`, `src/test-support-windowing`, `src/api-dump` | Shared test infrastructure, the windowing test harness, and the extractor behind the `docs/api` dump |
 | `tools` | The build tooling behind `tool.bat`, all Python |
 | `docs/api` | The generated public API of every module, committed so API changes show up as diffs |

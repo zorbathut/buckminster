@@ -47,6 +47,8 @@ def execute(token: str | None, args: list[str]) -> None:
     # Without -u our prints get block-buffered on a pipe while children write straight through, so output arrives out of order. (Dispatched scripts run under `python -u`.)
     sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
 
+    # Commands that take a path from the user (run's project directory) resolve it against where they were invoked, which the chdir below discards.
+    os.environ["BUCKMINSTER_INVOCATION_DIR"] = os.getcwd()
     # Paths below are repo-root-relative; keyed off __file__ so invocation cwd doesn't matter.
     os.chdir(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 

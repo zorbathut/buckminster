@@ -5,6 +5,7 @@ import shutil
 import subprocess
 
 from lib import ffigen
+from lib import projectgen
 from lib import sconsfacade
 from lib import util
 from lib import wasmnative
@@ -105,16 +106,30 @@ def _build_dotnet() -> int:
     return _check_and_heal_m2n()
 
 
+# The engine's own projects (demo/*): generate each one's glue and build its solution, which builds its library, tests and executor against the engine projects build-dotnet just built.
+def _build_projects() -> int:
+    for project_dir in projectgen.discover(util.repo_root()):
+        try:
+            projectgen.build(project_dir, util.repo_root(), _tool_env("BUCKMINSTER_DOTNET"))
+        except (projectgen.ProjectError, projectgen.ProjectBuildError) as error:
+            print(f"Error: {error}")
+            return 1
+    return 0
+
+
 def define() -> None:
     webgpu_bindings = sconsfacade.phony("check-webgpu-bindings", _check_webgpu_bindings)
     rust = sconsfacade.phony("build-rust", _build_rust)
     rust_wasm = sconsfacade.phony("build-rust-wasm", _build_rust_wasm)
     codegen = sconsfacade.phony("build-codegen", _build_codegen)
     dotnet = sconsfacade.phony("build-dotnet", _build_dotnet)
+    projects = sconsfacade.phony("build-projects", _build_projects)
     # dotnet consumes the native library, the wasm staticlib and the codegen output, so all three must run first (alias-member order is no ordering contract, especially under -j). codegen-after-rust only keeps the dump's cargo run off build-rust's target-dir lock. The bindings gate runs before rust so cargo compiles the regenerated bindings.
     sconsfacade.depends(rust, webgpu_bindings)
     sconsfacade.depends(codegen, rust)
     sconsfacade.depends(dotnet, rust)
     sconsfacade.depends(dotnet, rust_wasm)
     sconsfacade.depends(dotnet, codegen)
-    sconsfacade.default(sconsfacade.group("build", [webgpu_bindings, rust, rust_wasm, codegen, dotnet]))
+    # Projects build against the engine's built assemblies and native library; their own dotnet build re-evaluates the engine projects, which are then up to date.
+    sconsfacade.depends(projects, dotnet)
+    sconsfacade.default(sconsfacade.group("build", [webgpu_bindings, rust, rust_wasm, codegen, dotnet, projects]))

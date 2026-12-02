@@ -32,7 +32,6 @@ _MODULES: dict[str, _ModuleInfo] = {
     "rll": _ModuleInfo(crate="buckminster-rll", assemblies=("Buckminster.Rll",)),
     "test-support": _ModuleInfo(crate=None, assemblies=("Buckminster.Tests.Support",)),
     "test-support-windowing": _ModuleInfo(crate=None, assemblies=("Buckminster.Tests.Support.Windowing",)),
-    "usergame-demo": _ModuleInfo(crate=None, assemblies=("Buckminster.Usergame.Demo",)),
     "windowing": _ModuleInfo(crate="buckminster-windowing", assemblies=("Buckminster.Windowing",)),
 }
 
@@ -41,11 +40,6 @@ _SKIPPED_ASSEMBLIES: dict[str, str] = {
     "Buckminster.ApiDump": "the dump tool itself; no engine API",
     "Buckminster.Host.WasmNode": "wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal today, unenforced since the dump cannot load it",
     "Buckminster.Host.Web": "wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal today, unenforced since the dump cannot load it",
-}
-
-# Dumped assemblies whose public surface must stay empty; a public type appearing in one fails the dump.
-_ASSEMBLIES_EMPTY: dict[str, str] = {
-    "Buckminster.Host.Desktop": "the desktop executable; nothing outside it constructs its modules",
 }
 
 # Static prose only: anything environment-derived would break the idempotence gate and churn the dump on toolchain bumps.
@@ -146,11 +140,6 @@ def _validate_coverage(crates: dict[str, _RustCrate], assemblies: dict[str, _CsA
     table_assemblies = {assembly for info in _MODULES.values() for assembly in info.assemblies}
     if table_assemblies != set(assemblies):
         raise ApiError(f"module table / C# dump mismatch: table has {sorted(table_assemblies)}, dump has {sorted(assemblies)}; every dumped assembly needs a module row and vice versa")
-    for name in sorted(_ASSEMBLIES_EMPTY):
-        if name not in assemblies:
-            raise ApiError(f"{name} is declared must-dump-empty in tools/lib/apigen.py but is not in the C# dump")
-        if assemblies[name].namespaces:
-            raise ApiError(f"{name} must have no public types ({_ASSEMBLIES_EMPTY[name]}), but the dump has some; make them internal or remove the assembly from _ASSEMBLIES_EMPTY")
     # Every actual non-test csproj must be dumped or a recorded skip; test projects live at src/*/tests/cs, a different depth, and coverage.md lists them as their own category.
     found = set(_csproj_names(repo_root, "src/*/cs/*.csproj"))
     declared = table_assemblies | set(_SKIPPED_ASSEMBLIES)
@@ -203,9 +192,6 @@ def _render_cs_section(assembly: _CsAssembly) -> list[str]:
     lines = [f"## C# -- assembly `{assembly.name}`", ""]
     if assembly.internals_visible_to:
         lines.append("InternalsVisibleTo: " + ", ".join(f"`{name}`" for name in assembly.internals_visible_to))
-        lines.append("")
-    if assembly.name in _ASSEMBLIES_EMPTY:
-        lines.append(f"_(no public types, asserted by apigen: {_ASSEMBLIES_EMPTY[assembly.name]})_")
         lines.append("")
     for namespace in assembly.namespaces:
         lines.append(f"### namespace `{namespace.name}`")

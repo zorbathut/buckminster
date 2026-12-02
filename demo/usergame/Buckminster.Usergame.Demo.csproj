@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The demo usergame: a Buckminster project with code. The build glue comes from the generated import; the properties below are the engine's own code policy, which projects opt into. -->
+    <Import Project=".buckminster/Project.props" />
+
+    <PropertyGroup>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    </PropertyGroup>
+
+</Project>

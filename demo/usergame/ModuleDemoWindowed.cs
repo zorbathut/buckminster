@@ -2,7 +2,7 @@ using System;
 
 namespace Buckminster.Usergame.Demo;
 
-// The windowed demo: creates one window (the desktop host's surface demo renders into it), logs every event kind it receives, and on Escape or the close button destroys the window, then queues exit. Windows still live at Engine.Shutdown are destroyed by ModuleWindow's IModule.Shutdown (ARCHITECTURE's shutdown contract); the demo models the cooperative path.
+// The windowed demo: creates one window (ModuleDemoSurface renders into it), logs every event kind it receives, and on Escape or the close button destroys the window, then queues exit. Windows still live at Engine.Shutdown are destroyed by ModuleWindow's IModule.Shutdown (ARCHITECTURE's shutdown contract); the demo models the cooperative path.
 public sealed class ModuleDemoWindowed : IModule
 {
     private readonly ModuleWindow moduleWindow;

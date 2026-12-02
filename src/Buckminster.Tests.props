@@ -1,5 +1,5 @@
 <Project>
-    <!-- An NUnit test runner over the engine's test harness, imported by the engine's test-project autodetect (Directory.Build.props), and importable by any test project building against the engine. The importer adds the project under test. -->
+    <!-- An NUnit test runner over the engine's test harness, imported by the engine's test-project autodetect (Directory.Build.props) and by a project's generated ProjectTests.props (tools/lib/projectgen.py). The importer adds the project under test. -->
     <PropertyGroup>
         <BuckminsterTestProject>true</BuckminsterTestProject>
         <OutputType>Exe</OutputType>

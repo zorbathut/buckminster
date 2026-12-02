@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <PropertyGroup>
-        <OutputType>Exe</OutputType>
-    </PropertyGroup>
+    <!-- The desktop host as a library: a project's generated executable references it and calls HostDesktop.Run. -->
 
     <ItemGroup>
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
@@ -10,7 +8,6 @@
         <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />
         <ProjectReference Include="../../rll/cs/Buckminster.Rll.csproj" />
         <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
-        <ProjectReference Include="../../usergame-demo/cs/Buckminster.Usergame.Demo.csproj" />
     </ItemGroup>
 
 </Project>

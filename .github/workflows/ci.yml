@@ -30,7 +30,7 @@ jobs:
       # After the matrix: the builds this step triggers are warm no-ops by then, and a test failure surfaces first.
       - name: API surface dump staleness gate
         run: ./tool.bat api --check
-      # A failed golden test dumps the actual image and a diff mask next to the test binary, and a failed windowed smoke its last screenshot next to the host; this upload is the only way to see them in CI.
+      # A failed golden test dumps the actual image and a diff mask next to the test binary, and a failed windowed smoke its last screenshot next to the demo's executable; this upload is the only way to see them in CI.
       - name: Upload golden-test failure dumps
         if: failure()
         uses: actions/upload-artifact@v4
@@ -38,8 +38,10 @@ jobs:
           name: golden-failures
           path: |
             src/*/tests/cs/bin/**/golden-failures/**
-            src/host-desktop/cs/bin/**/golden-failures/**
+            demo/*/.buckminster/desktop/bin/**/golden-failures/**
           if-no-files-found: ignore
+          # The windowed smoke's dump sits under a project's .buckminster/, which upload-artifact skips as hidden unless told otherwise.
+          include-hidden-files: true
 
   # Build-only: the test matrix stays Linux, and Windows proves the toolchain and .dll wiring compile and link. Runs tool.bat's cmd branch deliberately (the double-click path); its on-failure pause is CI-defused inside tool.bat.
   build-windows:

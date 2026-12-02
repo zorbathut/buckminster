@@ -14,7 +14,6 @@
         <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />
         <ProjectReference Include="../../rll/cs/Buckminster.Rll.csproj" />
         <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
-        <ProjectReference Include="../../usergame-demo/cs/Buckminster.Usergame.Demo.csproj" />
         <ProjectReference Include="../../host-desktop/cs/Buckminster.Host.Desktop.csproj" />
         <ProjectReference Include="../../test-support/cs/Buckminster.Tests.Support.csproj" />
         <ProjectReference Include="../../test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />

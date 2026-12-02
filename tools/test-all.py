@@ -7,6 +7,7 @@ import sys
 from typing import cast
 
 from lib import desktopsmoke
+from lib import projectgen
 from lib import toolchains
 from lib import util
 from lib import wasmbrowser
@@ -45,9 +46,9 @@ def _run_browser_page(chrome: str | None, serve_dir: str, page: str, label: str)
     return code == 0
 
 
-# The desktop demo smoke: the built host runs the demo usergame to 100 ticks and exits clean (verdict: desktopsmoke.judge). Runs the dll scons built (dotnet run would rebuild outside scons's rust-before-dotnet ordering).
-def _run_desktop_smoke(dotnet: str, src: str) -> bool:
-    command = [dotnet, os.path.join(src, "host-desktop", "cs", "bin", "Debug", "net10.0", "Buckminster.Host.Desktop.dll"), "--headless"]
+# The desktop demo smoke: the demo project's built executable runs its headless composition to 100 ticks and exits clean (verdict: desktopsmoke.judge). Runs the dll scons built (dotnet run would rebuild outside scons's rust-before-dotnet ordering).
+def _run_desktop_smoke(dotnet: str, dll: str) -> bool:
+    command = [dotnet, dll, "--headless"]
     print("Executing: " + " ".join(command))
     ok = True
     try:
@@ -72,11 +73,10 @@ def _run_desktop_smoke(dotnet: str, src: str) -> bool:
     return ok
 
 
-# The windowed demo smoke: the same host dll on an owned Xvfb with lavapipe, driven by xdotool (driver and verdict: windowsmoke). Screenshot failures dump next to the dll, where CI's failure upload collects them.
-def _run_windowed_smoke(dotnet: str, src: str) -> bool:
-    bin_dir = os.path.join(src, "host-desktop", "cs", "bin", "Debug", "net10.0")
+# The windowed demo smoke: the same executable on an owned Xvfb with lavapipe, driven by xdotool (driver and verdict: windowsmoke). Screenshot failures dump next to the dll, where CI's failure upload collects them.
+def _run_windowed_smoke(dotnet: str, dll: str) -> bool:
     try:
-        outcome = windowsmoke.run(dotnet, os.path.join(bin_dir, "Buckminster.Host.Desktop.dll"), util.repo_root(), os.path.join(bin_dir, "golden-failures"))
+        outcome = windowsmoke.run(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "golden-failures"))
     except (RuntimeError, OSError) as error:
         print(f"FAIL: {error}")
         return False
@@ -87,6 +87,21 @@ def _run_windowed_smoke(dotnet: str, src: str) -> bool:
     for reason in outcome.reasons:
         print(f"FAIL: {reason}")
     return not outcome.reasons
+
+
+# The engine's projects that have tests, as the solutions dotnet test takes; the build already generated their glue.
+def _project_test_solutions() -> list[str]:
+    layouts = [projectgen.plan(project_dir, util.repo_root()) for project_dir in projectgen.discover(util.repo_root())]
+    return [layout.solution for layout in layouts if layout.tests]
+
+
+# The smokes' subject: the demo project's desktop executable, as MSBuild names it.
+def _demo_executable(dotnet: str) -> str | None:
+    try:
+        return projectgen.executable(projectgen.plan(os.path.join(util.repo_root(), "demo", "usergame"), util.repo_root()), util.repo_root(), dotnet)
+    except (projectgen.ProjectError, RuntimeError) as error:
+        print(f"FAIL: {error}")
+        return None
 
 
 def run(args: list[str]) -> None:
@@ -139,13 +154,18 @@ def run(args: list[str]) -> None:
     results.append(("rust-wasm-browser", ok))
 
     _banner("cs-native")
-    results.append(("cs-native", _run_section([tc.dotnet, "test", "--solution", "Buckminster.slnx", "--no-build"], cwd=util.repo_root())))
+    ok = _run_section([tc.dotnet, "test", "--solution", "Buckminster.slnx", "--no-build"], cwd=util.repo_root())
+    for solution in _project_test_solutions():
+        ok = _run_section([tc.dotnet, "test", "--solution", solution, "--no-build"], cwd=util.repo_root()) and ok
+    results.append(("cs-native", ok))
+
+    demo_dll = _demo_executable(tc.dotnet)
 
     _banner("cs-desktop-host")
-    results.append(("cs-desktop-host", _run_desktop_smoke(tc.dotnet, src)))
+    results.append(("cs-desktop-host", demo_dll is not None and _run_desktop_smoke(tc.dotnet, demo_dll)))
 
     _banner("cs-desktop-windowed")
-    results.append(("cs-desktop-windowed", _run_windowed_smoke(tc.dotnet, src)))
+    results.append(("cs-desktop-windowed", demo_dll is not None and _run_windowed_smoke(tc.dotnet, demo_dll)))
 
     _banner("cs-wasm-node")
     bundle = os.path.join(src, "host-wasmnode", "cs", "bin", "Debug", "net10.0", "browser-wasm", "AppBundle")

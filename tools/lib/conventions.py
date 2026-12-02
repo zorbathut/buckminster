@@ -32,12 +32,14 @@ _TEST_ATTRIBUTE = re.compile(r"#\[\s*(?:::)?(?:[A-Za-z_]\w*::)*test\s*\]")
 _GUARDED_TEST = "buckminster_test_support::test"
 # A member declaration at class-body indent in a file-scoped-namespace test file; lambda bodies and nested blocks sit deeper.
 _MEMBER = re.compile(r"^    (?:public|private|internal|protected)\b[^=;]*?\b(\w+)\s*\(")
-_SKIPPED_DIRS = {"bin", "obj", "target"}
+_SKIPPED_DIRS = {"bin", "obj", "target", ".buckminster"}
 
 
 def _is_cs_test_code(path: str) -> bool:
     parts = path.split("/")
-    return path.endswith(".cs") and (("tests" in parts and "cs" in parts) or (len(parts) > 2 and parts[1].startswith("test-support")))
+    # Engine test projects sit at src/<module>/tests/cs; a project's at demo/<project>/tests/<name>.
+    in_tests = "tests" in parts and ("cs" in parts or parts[0] == "demo")
+    return path.endswith(".cs") and (in_tests or (len(parts) > 2 and parts[1].startswith("test-support")))
 
 
 def _enclosing_member(lines: list[str], index: int) -> str | None:
@@ -99,15 +101,20 @@ def bare_test_violations(files: dict[str, str], allowed: frozenset[str]) -> list
     return violations
 
 
+# The engine, and the engine's own projects, whose tests ride the same harness rules.
+_SOURCE_ROOTS = ("src", "demo")
+
+
 def _read_sources(root: str) -> dict[str, str]:
     files: dict[str, str] = {}
-    for directory, subdirectories, names in os.walk(os.path.join(root, "src")):
-        subdirectories[:] = sorted(name for name in subdirectories if name not in _SKIPPED_DIRS)
-        for name in names:
-            if name.endswith(".cs") or name.endswith(".rs"):
-                path = os.path.join(directory, name)
-                with open(path, encoding="utf-8") as handle:
-                    files[os.path.relpath(path, root).replace(os.sep, "/")] = handle.read()
+    for source_root in _SOURCE_ROOTS:
+        for directory, subdirectories, names in os.walk(os.path.join(root, source_root)):
+            subdirectories[:] = sorted(name for name in subdirectories if name not in _SKIPPED_DIRS)
+            for name in names:
+                if name.endswith(".cs") or name.endswith(".rs"):
+                    path = os.path.join(directory, name)
+                    with open(path, encoding="utf-8") as handle:
+                        files[os.path.relpath(path, root).replace(os.sep, "/")] = handle.read()
     return files
 
 

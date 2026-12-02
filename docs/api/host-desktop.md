@@ -14,4 +14,26 @@ _(no public items)_
 
 ## C# -- assembly `Buckminster.Host.Desktop`
 
-_(no public types, asserted by apigen: the desktop executable; nothing outside it constructs its modules)_
+### namespace `Buckminster`
+
+```csharp
+/// The desktop host's bootstrap: what a project's generated executable calls. Run's composition is public pieces (CreatePlatform, Engine, MainLoop) plus two host-internal extras a bootstrap of one's own can do without: a startup FFI self-check and the no-code project's default window. An executable that wants a different bootstrap composes the public pieces itself.
+public static class HostDesktop
+{
+    /// The platform modules for a windowed run. The platform layer is a process singleton bound to the first thread that pumps it, so call this once per process, from the thread that will run the loop.
+    public static HostDesktopPlatform CreatePlatform();
+
+    /// Runs a project to completion and returns the process exit code. Arguments: none for a windowed run, --headless for one with no platform (the usergame then finds no ModuleWindow). A null usergame is a project with no code: windowed, it opens a window titled projectName that quits on close; headless, it idles until killed.
+    public static int Run(string projectName, IUsergame? usergame, string[] args);
+}
+
+/// The desktop platform's host-wired modules, constructed and wired together: the winit platform, the event dispatcher it feeds, and the ModuleWindow over both. List Modules first in the boot list; the game's modules reach windowing through ModuleWindow.
+public sealed class HostDesktopPlatform
+{
+    /// The window module wired to this platform.
+    public ModuleWindow ModuleWindow { get; }
+
+    /// Boot-list order, dependencies first.
+    public IReadOnlyList<IModule> Modules { get; }
+}
+```

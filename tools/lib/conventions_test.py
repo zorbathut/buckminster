@@ -28,10 +28,17 @@ class EngineInitialize(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn(_TEST_FILE, found[0])
 
+    def test_a_projects_tests_are_test_code(self) -> None:
+        path = "demo/testproject/tests/Unit/ProbeTests.cs"
+        found = conventions.engine_initialize_violations({path: _cs_test("        Engine.Initialize(EngineScope.ConfigTest, record => { }, modules);")})
+        self.assertEqual(len(found), 1)
+        self.assertIn(path, found[0])
+
     def test_engine_scope_and_product_code_are_exempt(self) -> None:
         files = {
             "src/test-support/cs/EngineScope.cs": "Engine.Initialize(config, SinkStrict, modules);",
-            "src/host-desktop/cs/Program.cs": "Engine.Initialize(config, sink, modules);",
+            "src/host-desktop/cs/HostDesktop.cs": "Engine.Initialize(config, sink, modules);",
+            "demo/testproject/Main.cs": "Engine.Initialize(config, sink, modules);",
         }
         self.assertEqual(conventions.engine_initialize_violations(files), [])
 

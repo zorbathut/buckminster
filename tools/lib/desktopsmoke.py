@@ -1,10 +1,10 @@
 """The desktop demo smoke's verdict, separate from running the host so the tools tests can pin it."""
 
-SENTINEL = "BUCKMINSTER-DEMO-EXIT ticks=100"
+SENTINEL = "BUCKMINSTER-EXIT ticks=100"
 
 
 def judge(returncode: int, stdout: str, stderr: str) -> list[str]:
-    """Why the smoke failed, or an empty list for a pass. Exit 0 alone is not a pass: the sentinel line proves the demo ran. Any stderr fails it too: the host echoes Warn and Error records there (Program.cs's LogStderrLevelMax), so stderr is the smoke's logged-errors check."""
+    """Why the smoke failed, or an empty list for a pass. Exit 0 alone is not a pass: the sentinel line proves the demo ran. Any stderr fails it too: the host echoes Warn and Error records there (HostDesktop.Run's LogStderrLevelMax), so stderr is the smoke's logged-errors check."""
     reasons: list[str] = []
     if returncode != 0:
         reasons.append(f"the desktop host exited with code {returncode}")

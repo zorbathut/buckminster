@@ -28,5 +28,4 @@ Every `src/*/tests/cs/*.csproj` -- test fixtures, which nothing references as AP
 - `Buckminster.Tests.General`
 - `Buckminster.Tests.Input`
 - `Buckminster.Tests.Rll`
-- `Buckminster.Tests.UsergameDemo`
 - `Buckminster.Tests.Windowing`

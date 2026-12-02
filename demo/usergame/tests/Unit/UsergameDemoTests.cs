@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Buckminster.Usergame.Demo;
@@ -5,14 +6,14 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The demo usergame end to end, in-process, through EngineScope's deterministic IterateWithElapsed instead of the wall clock, so the wasm cells get demo and pacing coverage the native-only smoke row can't give them.
+// The demo usergame end to end, in-process, through EngineScope's deterministic IterateWithElapsed instead of the wall clock.
 [TestFixture]
 public class UsergameDemoTests
 {
     [Test]
     public void DemoRunsToExactlyOneHundredTicks()
     {
-        using EngineScope scope = new EngineScope(modules: UsergameDemo.Modules());
+        using EngineScope scope = new EngineScope(modules: new UsergameDemo().Modules(new UsergameContext("test", Array.Empty<IModule>())).ToArray());
         // One fixed step per iterate: the first latches Ready (no ticks), each later one runs exactly one. The runaway bound sits well above 100 so "never exited" reads as its own failure, not an off-by-one.
         int iterates = 0;
         while (!Engine.ExitQueued && iterates < 1000)
@@ -24,15 +25,14 @@ public class UsergameDemoTests
         Assert.That(Engine.TickCount, Is.EqualTo(100));
     }
 
-    // The host's half faked by the shared harness; events reach the demo the way live ones do.
+    // The host's half faked by the shared harness, so the usergame sees a ModuleWindow and composes its windowed half; events reach the demo the way live ones do. The render half is dropped: the harness's platform can't present, and the windowed smoke covers rendering.
     private static (WindowingHarness Harness, ModuleDemoWindowed Demo, IModule[] Modules) WindowedComposition()
     {
         WindowingHarness harness = new WindowingHarness();
-        IModule[] usergame = UsergameDemo.ModulesWindowed(harness.ModuleWindow);
-        List<IModule> modules = new List<IModule>(harness.Modules);
-        modules.AddRange(usergame);
-        // Found by type rather than position, the way the desktop host finds it.
+        List<IModule> usergame = new UsergameDemo().Modules(new UsergameContext("test", harness.Modules)).ToList();
         ModuleDemoWindowed demo = usergame.OfType<ModuleDemoWindowed>().Single();
+        List<IModule> modules = new List<IModule>(harness.Modules);
+        modules.Add(demo);
         return (harness, demo, modules.ToArray());
     }
 

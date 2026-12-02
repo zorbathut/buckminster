@@ -1,13 +1,30 @@
-"""Engine packages: a package is an engine module directory marked by src/<module>/package.xml, whose cs/ project is what something building against the engine references. Its edges are that project's ProjectReferences, so the csprojs stay the one place the dependency graph is written; this module discovers the packages and resolves a closure over them."""
+"""Project build glue: a Buckminster project is a directory holding a project.xml, plus at most one library csproj of its own and test csprojs under tests/*/. This module reads project.xml and the engine's packages, resolves the project's package closure, and writes the generated .buckminster/ directory the project's csprojs import: the MSBuild props, the per-target executable project (desktop only, for now), and a solution covering them.
+
+A package is an engine module directory marked by src/<module>/package.xml, whose cs/ project is what a project references; its edges are that project's ProjectReferences, so the csprojs stay the one place the dependency graph is written."""
 
 import glob
 import os
+import re
+import subprocess
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
+
+PROJECT_FILE = "project.xml"
+GENERATED_DIR = ".buckminster"
+# project.xml's format version; a file naming another is refused rather than half-read.
+PROJECT_FORMAT = "1"
+
+_HOST_DESKTOP_PROJECT = os.path.join("src", "host-desktop", "cs", "Buckminster.Host.Desktop.csproj")
+_TEST_SUPPORT_WINDOWING_PROJECT = os.path.join("src", "test-support-windowing", "cs", "Buckminster.Tests.Support.Windowing.csproj")
+_DOTTED_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
 
 
 class ProjectError(Exception):
     """A user mistake in a project or package file; the message is complete and names the file."""
+
+
+class ProjectBuildError(Exception):
+    """A project's build failed; the tool it ran has already printed why."""
 
 
 @dataclass(frozen=True)
@@ -19,6 +36,15 @@ class Package:
     depends: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class Project:
+    name: str
+    # As declared, in file order; the closure is computed separately.
+    packages: tuple[str, ...]
+    # The IUsergame type's full name; None for a project with no code entry.
+    usergame: str | None
+
+
 def _refuse_unknown_attributes(element: ElementTree.Element, allowed: set[str], source: str) -> None:
     for attribute in sorted(element.attrib):
         if attribute not in allowed:
@@ -28,6 +54,52 @@ def _refuse_unknown_attributes(element: ElementTree.Element, allowed: set[str], 
 def _refuse_text(element: ElementTree.Element, source: str) -> None:
     if (element.text or "").strip() or any((child.tail or "").strip() for child in element):
         raise ProjectError(f"{source}: <{element.tag}> holds text; project files carry data only in elements and attributes")
+
+
+def _required_attribute(element: ElementTree.Element, attribute: str, source: str) -> str:
+    value = element.get(attribute)
+    if value is None or not value.strip():
+        raise ProjectError(f"{source}: <{element.tag}> needs a non-empty '{attribute}' attribute")
+    return value
+
+
+def parse_project(text: str, source: str) -> Project:
+    try:
+        root = ElementTree.fromstring(text)
+    except ElementTree.ParseError as error:
+        raise ProjectError(f"{source}: not well-formed XML: {error}") from error
+    if root.tag != "project":
+        raise ProjectError(f"{source}: the root element must be <project>, not <{root.tag}>")
+    _refuse_unknown_attributes(root, {"format", "name"}, source)
+    _refuse_text(root, source)
+    file_format = _required_attribute(root, "format", source)
+    if file_format != PROJECT_FORMAT:
+        raise ProjectError(f"{source}: format \"{file_format}\" is not one this engine reads (it reads \"{PROJECT_FORMAT}\")")
+    name = _required_attribute(root, "name", source)
+    packages: list[str] = []
+    usergame: str | None = None
+    entry_seen = False
+    for child in root:
+        _refuse_text(child, source)
+        if len(child):
+            raise ProjectError(f"{source}: <{child.tag}> takes no child elements")
+        if child.tag == "package":
+            _refuse_unknown_attributes(child, {"name"}, source)
+            package = _required_attribute(child, "name", source)
+            if package in packages:
+                raise ProjectError(f"{source}: package '{package}' is listed twice")
+            packages.append(package)
+        elif child.tag == "entry":
+            _refuse_unknown_attributes(child, {"usergame"}, source)
+            if entry_seen:
+                raise ProjectError(f"{source}: more than one <entry>")
+            entry_seen = True
+            usergame = _required_attribute(child, "usergame", source)
+            if not _DOTTED_IDENTIFIER.fullmatch(usergame):
+                raise ProjectError(f"{source}: <entry usergame=\"{usergame}\"> must be a type's full name, like My.Game.Usergame")
+        else:
+            raise ProjectError(f"{source}: unknown element <{child.tag}> (known: <package>, <entry>)")
+    return Project(name=name, packages=tuple(packages), usergame=usergame)
 
 
 def _project_references(csproj: str) -> list[str]:
@@ -104,3 +176,212 @@ def package_closure(packages: dict[str, Package], roots: tuple[str, ...], source
     for root in sorted(roots):
         visit(root)
     return order
+
+
+def assembly_name(project_name: str, source: str) -> str:
+    """The executable's name, from the project's: its letter-and-digit runs, each capitalized, run together ("My Game 2" -> "MyGame2")."""
+    words = re.findall(r"[A-Za-z0-9]+", project_name)
+    name = "".join(word[0].upper() + word[1:] for word in words)
+    if not name or name[0].isdigit():
+        raise ProjectError(f"{source}: the project name \"{project_name}\" must start with a letter, since the executable is named after it")
+    return name
+
+
+def _cs_string(value: str) -> str:
+    escaped: list[str] = []
+    for character in value:
+        if character in "\"\\":
+            escaped.append("\\" + character)
+        elif ord(character) < 0x20 or ord(character) == 0x7F:
+            escaped.append(f"\\u{ord(character):04x}")
+        else:
+            escaped.append(character)
+    return '"' + "".join(escaped) + '"'
+
+
+def _xml_attribute(value: str) -> str:
+    return value.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _msbuild_path(path: str) -> str:
+    # Forward slashes, which MSBuild accepts on every platform, so the generated files read the same everywhere.
+    return _xml_attribute(path.replace("\\", "/"))
+
+
+@dataclass(frozen=True)
+class Layout:
+    """Where a project's pieces are, and the files generation writes."""
+
+    project_dir: str
+    library: str | None
+    tests: tuple[str, ...]
+    files: dict[str, str]
+
+    @property
+    def solution(self) -> str:
+        return os.path.join(self.project_dir, GENERATED_DIR, "Project.slnx")
+
+    @property
+    def executable_project(self) -> str:
+        return os.path.join(self.project_dir, GENERATED_DIR, "desktop", "Desktop.csproj")
+
+
+_HEADER = "<!-- Generated by the Buckminster tooling from project.xml and rewritten on every build; edits are lost. -->"
+
+
+def plan(project_dir: str, engine_root: str) -> Layout:
+    """Reads the project and the engine's packages and computes every generated file; writes nothing."""
+    project_dir = os.path.abspath(project_dir)
+    engine_root = os.path.abspath(engine_root)
+    source = os.path.join(project_dir, PROJECT_FILE)
+    if not os.path.isfile(source):
+        raise ProjectError(f"{project_dir} is not a Buckminster project: it has no {PROJECT_FILE}")
+    with open(source, encoding="utf-8") as handle:
+        project = parse_project(handle.read(), source)
+    packages = load_packages(engine_root)
+    closure = package_closure(packages, project.packages, source)
+    executable = assembly_name(project.name, source)
+    libraries = sorted(glob.glob(os.path.join(project_dir, "*.csproj")))
+    if len(libraries) > 1:
+        raise ProjectError(f"{project_dir}: a project holds at most one library csproj at its root, found {', '.join(os.path.basename(path) for path in libraries)}")
+    library = libraries[0] if libraries else None
+    if library is None and project.usergame is not None:
+        raise ProjectError(f"{source}: <entry usergame=\"{project.usergame}\"> names code, but the project has no library csproj to hold it")
+    # The executable copies every assembly it references into one directory, so a name it shares with one of them is a collision.
+    taken = {os.path.splitext(os.path.basename(packages[name].project))[0].lower() for name in packages}
+    taken.add(os.path.splitext(os.path.basename(_HOST_DESKTOP_PROJECT))[0].lower())
+    if library is not None:
+        taken.add(os.path.splitext(os.path.basename(library))[0].lower())
+    if executable.lower() in taken:
+        raise ProjectError(f"{source}: the project name \"{project.name}\" makes the executable {executable}.dll, which collides with an assembly of the same name it references; rename the project or the library csproj")
+    tests = tuple(sorted(glob.glob(os.path.join(project_dir, "tests", "*", "*.csproj"))))
+    if tests and library is None:
+        raise ProjectError(f"{project_dir}: tests/ holds test projects, but the project has no library csproj for them to test")
+
+    generated = os.path.join(project_dir, GENERATED_DIR)
+    root_ref = _msbuild_path(engine_root.rstrip(os.sep) + "/")
+    # Repo-relative source paths in CallerFilePath sites and PDBs, as the engine's own projects have (src/Directory.Build.props): the project root reads as ./, and build-machine paths stay out of the assemblies.
+    common = "\n".join([
+        "    <PropertyGroup>",
+        f"        <BuckminsterRoot>{root_ref}</BuckminsterRoot>",
+        "        <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))/=./</PathMap>",
+        "    </PropertyGroup>",
+        "    <Import Project=\"$(BuckminsterRoot)src/Buckminster.Common.props\" />",
+    ])
+    package_refs = "\n".join(f"        <ProjectReference Include=\"$(BuckminsterRoot){_msbuild_path(os.path.relpath(packages[name].project, engine_root))}\" />" for name in closure)
+    project_props = "\n".join([
+        "<Project>",
+        "    " + _HEADER,
+        common,
+        "    <PropertyGroup>",
+        "        <!-- A library's sources are everything under the project root except its tests and this directory. -->",
+        "        <DefaultItemExcludes>$(DefaultItemExcludes);tests/**;.buckminster/**</DefaultItemExcludes>",
+        "    </PropertyGroup>",
+        "    <!-- The package closure of project.xml's <package> list, dependencies first. -->",
+        "    <ItemGroup>",
+        package_refs,
+        "    </ItemGroup>",
+        "</Project>",
+        "",
+    ])
+    tests_props_refs = [f"        <ProjectReference Include=\"{_msbuild_path(path)}\" />" for path in ([library] if library else [])]
+    tests_props_refs.append(f"        <ProjectReference Include=\"$(BuckminsterRoot){_msbuild_path(_TEST_SUPPORT_WINDOWING_PROJECT)}\" />")
+    tests_props = "\n".join([
+        "<Project>",
+        "    " + _HEADER,
+        common,
+        "    <Import Project=\"$(BuckminsterRoot)src/Buckminster.Tests.props\" />",
+        "    <ItemGroup>",
+        *tests_props_refs,
+        "    </ItemGroup>",
+        "</Project>",
+        "",
+    ])
+    executable_refs = [f"        <ProjectReference Include=\"$(BuckminsterRoot){_msbuild_path(_HOST_DESKTOP_PROJECT)}\" />"]
+    if library is not None:
+        executable_refs.append(f"        <ProjectReference Include=\"{_msbuild_path(library)}\" />")
+    executable_project = "\n".join([
+        "<Project Sdk=\"Microsoft.NET.Sdk\">",
+        "    " + _HEADER,
+        "    <Import Project=\"../Project.props\" />",
+        "    <PropertyGroup>",
+        "        <OutputType>Exe</OutputType>",
+        f"        <AssemblyName>{executable}</AssemblyName>",
+        "    </PropertyGroup>",
+        "    <ItemGroup>",
+        *executable_refs,
+        "    </ItemGroup>",
+        "</Project>",
+        "",
+    ])
+    usergame_expression = f"new global::{project.usergame}()" if project.usergame is not None else "null"
+    program = "\n".join([
+        "// <auto-generated/> by the Buckminster tooling from project.xml; rewritten on every build.",
+        "internal static class Program",
+        "{",
+        "    private static int Main(string[] args)",
+        "    {",
+        f"        return global::Buckminster.HostDesktop.Run({_cs_string(project.name)}, {usergame_expression}, args);",
+        "    }",
+        "}",
+        "",
+    ])
+    solution_projects = [path for path in ([library] if library else [])] + list(tests)
+    solution = "\n".join([
+        "<Solution>",
+        *(f"    <Project Path=\"{_msbuild_path(os.path.relpath(path, generated))}\" />" for path in solution_projects),
+        "    <Project Path=\"desktop/Desktop.csproj\" />",
+        "</Solution>",
+        "",
+    ])
+    files = {
+        ".gitignore": "# Generated build glue; every file here is rewritten on every build.\n*\n",
+        "Project.props": project_props,
+        "ProjectTests.props": tests_props,
+        "Project.slnx": solution,
+        os.path.join("desktop", "Desktop.csproj"): executable_project,
+        os.path.join("desktop", "Program.g.cs"): program,
+    }
+    return Layout(project_dir=project_dir, library=library, tests=tests, files=files)
+
+
+def write(layout: Layout) -> None:
+    """Writes the generated files, rewriting only those whose content changed so MSBuild's incremental checks hold."""
+    generated = os.path.join(layout.project_dir, GENERATED_DIR)
+    for name, content in layout.files.items():
+        path = os.path.join(generated, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.exists(path):
+            with open(path, encoding="utf-8", newline="") as handle:
+                if handle.read() == content:
+                    continue
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(content)
+
+
+def discover(engine_root: str) -> list[str]:
+    """The projects the engine's own build and tests cover: each demo/<name>/ with a project.xml, sorted."""
+    return sorted(os.path.dirname(path) for path in glob.glob(os.path.join(engine_root, "demo", "*", PROJECT_FILE)))
+
+
+def build(project_dir: str, engine_root: str, dotnet: str) -> Layout:
+    """Generates a project's glue and builds its solution (library, tests, executable). A failing build raises ProjectBuildError after dotnet has printed its errors."""
+    layout = plan(project_dir, engine_root)
+    write(layout)
+    command = [dotnet, "build", layout.solution]
+    print("Executing: " + " ".join(command))
+    # cwd in the engine, whose global.json pins the SDK and opts into the test runner; a project outside the checkout has none of its own.
+    code = subprocess.run(command, cwd=engine_root).returncode
+    if code != 0:
+        raise ProjectBuildError(f"building {layout.project_dir} failed (dotnet exit {code}; its errors are above)")
+    return layout
+
+
+def executable(layout: Layout, engine_root: str, dotnet: str) -> str:
+    """The built executable's dll, as MSBuild names it, so callers never hand-assemble bin/ paths."""
+    result = subprocess.run([dotnet, "msbuild", layout.executable_project, "-getProperty:TargetPath"], cwd=engine_root, capture_output=True, text=True, timeout=120)
+    path = result.stdout.strip()
+    if result.returncode != 0 or not path:
+        # Infrastructure, not a user mistake: the project just built.
+        raise RuntimeError(f"could not ask MSBuild for {layout.executable_project}'s TargetPath (exit {result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
+    return path

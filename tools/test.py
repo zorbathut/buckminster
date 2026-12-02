@@ -3,6 +3,7 @@
 import os
 import sys
 
+from lib import projectgen
 from lib import toolchains
 from lib import util
 
@@ -29,6 +30,11 @@ def run(args: list[str]) -> None:
     util.run([tc.cargo, "test", "-p", "buckminster-rll"], cwd=os.path.join(util.repo_root(), "src"), env=webgpu_env)
     # MTP mode (opted into via global.json "test.runner"; .NET 10 offers no per-project alternative) takes --solution, not a bare path. --no-build: scons just built this configuration, and rebuilding would re-run the wasm hosts' emcc link.
     util.run([tc.dotnet, "test", "--solution", "Buckminster.slnx", "--no-build"], cwd=util.repo_root())
+    # The engine's projects (demo/*) carry their own tests, in their own generated solutions; the build generated and built them.
+    for project_dir in projectgen.discover(util.repo_root()):
+        layout = projectgen.plan(project_dir, util.repo_root())
+        if layout.tests:
+            util.run([tc.dotnet, "test", "--solution", layout.solution, "--no-build"], cwd=util.repo_root())
     # Neither gate is part of the test suites; without this tail, fmt/clippy-dirty commits and stale api dumps get through. They run last so a red test shows first, and check's never-mutate contract holds once the build's mutations are done. Subprocesses because both scripts sys.exit on failure.
     tools = os.path.join(util.repo_root(), "tools")
     util.run([sys.executable, "-u", os.path.join(tools, "check.py")], cwd=tools)

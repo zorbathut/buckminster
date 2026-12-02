@@ -1,4 +1,4 @@
-"""Unit tests for projectgen: package discovery and closure over fixture engines built in temp dirs, and the real tree's packages."""
+"""Unit tests for projectgen: project.xml parsing and refusals, package discovery and closure over fixture engines built in temp dirs, the generated glue, and the real tree's packages."""
 
 import os
 import tempfile
@@ -32,6 +32,41 @@ def _engine(directory: str) -> str:
     _package(engine, "testwindow", ["testcore", "testinput"])
     _package(engine, "testgeneral", [])
     return engine
+
+
+def _project_xml(body: str, name: str = "Test Game") -> str:
+    return f'<project format="1" name="{name}">{body}</project>'
+
+
+class ParseProject(unittest.TestCase):
+    def test_a_full_project_parses(self) -> None:
+        project = projectgen.parse_project(_project_xml('<package name="b"/><package name="a"/><entry usergame="Test.Game.Entry"/>'), "p.xml")
+        self.assertEqual(project, projectgen.Project(name="Test Game", packages=("b", "a"), usergame="Test.Game.Entry"))
+
+    def test_a_zero_code_project_parses(self) -> None:
+        self.assertIsNone(projectgen.parse_project(_project_xml(""), "p.xml").usergame)
+
+    def test_refusals_name_what_is_wrong(self) -> None:
+        cases = {
+            "unknown element": (_project_xml("<scene/>"), "scene"),
+            "unknown attribute": (_project_xml('<package name="a" version="2"/>'), "version"),
+            "unknown root attribute": ('<project format="1" name="x" author="y"/>', "author"),
+            "missing format": ('<project name="x"/>', "format"),
+            "unknown format": ('<project format="2" name="x"/>', '"2"'),
+            "missing name": ('<project format="1"/>', "name"),
+            "wrong root": ('<game format="1" name="x"/>', "<game>"),
+            "duplicate package": (_project_xml('<package name="a"/><package name="a"/>'), "twice"),
+            "two entries": (_project_xml('<entry usergame="A"/><entry usergame="B"/>'), "more than one"),
+            "entry not a type name": (_project_xml('<entry usergame="new Foo()"/>'), "full name"),
+            "text content": (_project_xml("hello"), "text"),
+            "malformed": ("<project", "well-formed"),
+        }
+        for case, (text, fragment) in cases.items():
+            with self.subTest(case=case):
+                with self.assertRaises(projectgen.ProjectError) as raised:
+                    projectgen.parse_project(text, "p.xml")
+                self.assertIn(fragment, str(raised.exception))
+                self.assertIn("p.xml", str(raised.exception))
 
 
 class Packages(unittest.TestCase):
@@ -118,3 +153,104 @@ class Packages(unittest.TestCase):
         packages = projectgen.load_packages(util.repo_root())
         self.assertTrue(packages)
         projectgen.package_closure(packages, tuple(packages), "the real tree")
+
+
+class AssemblyName(unittest.TestCase):
+    def test_words_run_together_capitalized(self) -> None:
+        self.assertEqual(projectgen.assembly_name("usergame demo-2", "p.xml"), "UsergameDemo2")
+
+    def test_a_name_without_a_leading_letter_is_refused(self) -> None:
+        for name in ["2 Fast", "!!!"]:
+            with self.subTest(name=name):
+                with self.assertRaises(projectgen.ProjectError):
+                    projectgen.assembly_name(name, "p.xml")
+
+
+class Plan(unittest.TestCase):
+    def _project(self, directory: str, body: str, library: bool, name: str = "Test Game") -> str:
+        project = os.path.join(directory, "testproject")
+        _write(os.path.join(project, "project.xml"), _project_xml(body, name))
+        if library:
+            _write(os.path.join(project, "Test.Game.csproj"), '<Project Sdk="Microsoft.NET.Sdk"><Import Project=".buckminster/Project.props" /></Project>')
+        return project
+
+    def test_a_project_with_code_references_its_closure_and_its_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            project = self._project(directory, '<package name="testwindow"/><entry usergame="Test.Game.Entry"/>', library=True)
+            layout = projectgen.plan(project, engine)
+            props = layout.files["Project.props"]
+            for name in ["testcore", "testinput", "testwindow"]:
+                self.assertIn(f"Test.{name}.csproj", props)
+            self.assertNotIn("testgeneral", props)
+            self.assertLess(props.index("Test.testcore.csproj"), props.index("Test.testwindow.csproj"))
+            program = layout.files[os.path.join("desktop", "Program.g.cs")]
+            self.assertIn('HostDesktop.Run("Test Game", new global::Test.Game.Entry(), args)', program)
+            executor = layout.files[os.path.join("desktop", "Desktop.csproj")]
+            self.assertIn("<AssemblyName>TestGame</AssemblyName>", executor)
+            self.assertIn("Test.Game.csproj", executor)
+
+    def test_a_zero_code_project_runs_no_usergame_and_references_no_library(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            layout = projectgen.plan(self._project(directory, "", library=False), _engine(directory))
+            self.assertIn("HostDesktop.Run(\"Test Game\", null, args)", layout.files[os.path.join("desktop", "Program.g.cs")])
+            self.assertNotIn("Test.Game.csproj", layout.files[os.path.join("desktop", "Desktop.csproj")])
+            self.assertIsNone(layout.library)
+
+    def test_the_name_is_a_safe_cs_literal(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            layout = projectgen.plan(self._project(directory, "", library=False, name='Say &quot;hi&quot; \\o/'), _engine(directory))
+            self.assertIn('Run("Say \\"hi\\" \\\\o/", null, args)', layout.files[os.path.join("desktop", "Program.g.cs")])
+
+    def test_structural_refusals(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            entry_without_code = self._project(directory, '<entry usergame="Test.Game.Entry"/>', library=False)
+            with self.assertRaises(projectgen.ProjectError):
+                projectgen.plan(entry_without_code, engine)
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            two_libraries = self._project(directory, "", library=True)
+            _write(os.path.join(two_libraries, "Test.Other.csproj"), "<Project/>")
+            with self.assertRaises(projectgen.ProjectError) as raised:
+                projectgen.plan(two_libraries, engine)
+            self.assertIn("at most one library", str(raised.exception))
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(projectgen.ProjectError) as raised:
+                projectgen.plan(os.path.join(directory, "nothing"), _engine(directory))
+            self.assertIn("project.xml", str(raised.exception))
+
+    def test_an_executable_named_like_its_library_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = self._project(directory, "", library=False, name="Test Game")
+            _write(os.path.join(project, "TestGame.csproj"), "<Project/>")
+            with self.assertRaises(projectgen.ProjectError) as raised:
+                projectgen.plan(project, _engine(directory))
+            self.assertIn("collides", str(raised.exception))
+
+    def test_tests_without_a_library_are_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = self._project(directory, "", library=False)
+            _write(os.path.join(project, "tests", "Unit", "Test.Game.Tests.csproj"), "<Project/>")
+            with self.assertRaises(projectgen.ProjectError) as raised:
+                projectgen.plan(project, _engine(directory))
+            self.assertIn("no library", str(raised.exception))
+
+    def test_tests_are_found_and_solved(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = self._project(directory, "", library=True)
+            _write(os.path.join(project, "tests", "Unit", "Test.Game.Tests.csproj"), "<Project/>")
+            layout = projectgen.plan(project, _engine(directory))
+            self.assertEqual(len(layout.tests), 1)
+            self.assertIn("../tests/Unit/Test.Game.Tests.csproj", layout.files["Project.slnx"])
+            self.assertIn("../Test.Game.csproj", layout.files["Project.slnx"])
+
+    def test_write_is_idempotent(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            layout = projectgen.plan(self._project(directory, "", library=False), _engine(directory))
+            projectgen.write(layout)
+            program = os.path.join(layout.project_dir, projectgen.GENERATED_DIR, "desktop", "Program.g.cs")
+            before = os.stat(program).st_mtime_ns
+            os.utime(program, ns=(before - 10_000_000_000, before - 10_000_000_000))
+            projectgen.write(layout)
+            self.assertEqual(os.stat(program).st_mtime_ns, before - 10_000_000_000, "an unchanged file must not be rewritten")
