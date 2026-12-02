@@ -80,10 +80,7 @@ impl RenderState {
 pub(crate) fn state_mut(
     demesne: &mut buckminster_core::demesne::Demesne,
 ) -> Option<&mut RenderState> {
-    demesne.render.as_mut().map(|slot| {
-        slot.downcast_mut::<RenderState>()
-            .expect("the demesne render slot holds a foreign type; only the RLL may populate it")
-    })
+    demesne.state_mut::<RenderState>()
 }
 
 // Per-call contexts for child method bodies: copies, never borrows, except EncoderCtx's textures, a split borrow that lets an encoder body resolve a texture while its wrapper holds the encoder registry mutably.
@@ -342,7 +339,7 @@ unsafe extern "C" fn device_lost(
 #[buckminster_export]
 pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     with_demesne(demesne, |d| {
-        if d.render.is_some() {
+        if d.state::<RenderState>().is_some() {
             // Fail-soft: misuse logs and no-ops rather than growing an error taxonomy.
             log::error!(
                 "render_init_start: render initialization already started on demesne {:#x}; ignoring",
@@ -357,11 +354,7 @@ pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), Ffi
                 "render_init_start: wgpuCreateInstance returned null on demesne {:#x}; render initialization failed",
                 demesne.raw()
             );
-            d.render = Some(Box::new(RenderState::new(
-                Stage::Failed,
-                completions,
-                instance,
-            )));
+            d.insert_state(RenderState::new(Stage::Failed, completions, instance));
             return Ok(());
         }
         let callback_info = wg::WGPURequestAdapterCallbackInfo {
@@ -376,11 +369,11 @@ pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), Ffi
         // The future only serves wgpuInstanceWaitAny, unused here: ProcessEvents is the one pump shape both providers share.
         let _future =
             unsafe { wg::wgpuInstanceRequestAdapter(instance, ptr::null(), callback_info) };
-        d.render = Some(Box::new(RenderState::new(
+        d.insert_state(RenderState::new(
             Stage::RequestingAdapter,
             completions,
             instance,
-        )));
+        ));
         Ok(())
     })
 }
@@ -540,11 +533,8 @@ mod tests {
         ok(
             with_demesne(demesne, |d| {
                 let state = d
-                    .render
-                    .as_mut()
-                    .expect("init_start populated the slot")
-                    .downcast_mut::<RenderState>()
-                    .expect("the slot holds RenderState");
+                    .state_mut::<RenderState>()
+                    .expect("init_start attached the render state");
                 state.core.completions.lock().expect(SLOT_POISON).adapter = Some((
                     wg::WGPURequestAdapterStatus_WGPURequestAdapterStatus_Error,
                     ptr::null_mut(),

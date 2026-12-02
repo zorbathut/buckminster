@@ -68,9 +68,21 @@ pub struct EventTestNested {
 ```rust
 pub struct Demesne {
     pub poisoned: bool,
-    pub render: Option<Box<dyn std::any::Any + Send>>,
     /* private fields */
 }
+
+impl Demesne {
+    /// This demesne's state of type `T`, if a module inserted one.
+    pub fn state<T: Any + Send>(&self) -> Option<&T>;
+
+    /// This demesne's state of type `T`, mutably, if a module inserted one.
+    pub fn state_mut<T: Any + Send>(&mut self) -> Option<&mut T>;
+
+    /// Attaches a module's state. One value per type: a second insert of the same type is a module bug, so it panics (poisoning the demesne) rather than replacing state other handles still point into.
+    pub fn insert_state<T: Any + Send>(&mut self, state: T);
+}
+
+impl Drop for Demesne;
 
 pub fn with_demesne<R>(
     rid: Rid<handle::Demesne>,

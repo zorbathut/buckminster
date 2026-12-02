@@ -1,6 +1,6 @@
 //! #[buckminster_object] expansion: Rust owns the object, C# calls in. Each method gains a synthesized demesne-scoped free fn (access check -> child accessor -> handle resolution -> dispatch), fed through the #[buckminster_export] expansion so it matches a hand-written export exactly.
 //!
-//! The parent is hardcoded to Demesne until a second parent kind exists. The no-state error text says "render state" for the same reason: the only accessor family today is the RLL's.
+//! The parent is hardcoded to Demesne until a second parent kind exists. An accessor returns None when the module state it reads was never attached to the demesne (Demesne::insert_state), which the error text names generically, since any module crate may own objects.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -252,9 +252,12 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
             Ok(())
         };
 
-        let no_state_error = format!("{free_name}: demesne {{:#x}} has no render state");
-        let no_state_null =
-            format!("{free_name}: demesne {{:#x}} has no render state; returning the null handle");
+        let no_state_error = format!(
+            "{free_name}: demesne {{:#x}} has no state for this object's module (it was never initialized there)"
+        );
+        let no_state_null = format!(
+            "{free_name}: demesne {{:#x}} has no state for this object's module (it was never initialized there); returning the null handle"
+        );
         let invalid_handle = format!("invalid {noun} handle {{:#x}}: {{why}}");
 
         match kind {
@@ -555,7 +558,7 @@ mod tests {
             "resolution failure text carries the noun: {expansion}"
         );
         assert!(
-            expansion.contains("has no render state"),
+            expansion.contains("has no state for this object's module"),
             "no-state branch is a lifecycle error for methods: {expansion}"
         );
         assert!(
@@ -605,7 +608,7 @@ mod tests {
             },
         );
         assert!(
-            expansion.contains("has no render state; returning the null handle"),
+            expansion.contains("(it was never initialized there); returning the null handle"),
             "no-state branch logs and returns null: {expansion}"
         );
         assert!(

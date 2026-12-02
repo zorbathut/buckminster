@@ -12,11 +12,12 @@ All notable changes to this project will be documented in this file.
 - `HostDesktop`, the desktop bootstrap a project's executable runs.
 - `RenderContext.CreateSurface`, a render surface for a window.
 - `EngineScope.IterateWithElapsed`, deterministic frame stepping for tests.
-
+- `Demesne::state`, typed per-module state on a demesne.
 
 ### Breaking
 
 - The desktop host is a library rather than an executable; the demo game moved to `demo/usergame`.
+- `Demesne::render` is replaced by `Demesne::state`.
 
 ## [0.0.0-dev] - 2026-12-01
 

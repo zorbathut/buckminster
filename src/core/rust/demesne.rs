@@ -1,5 +1,6 @@
 //! Demesne lifecycle across the FFI: the multi-instantiable unit of render residency (the render layer's device, resources and surfaces hang off it). Simulation is not a demesne concern. Handles are real RIDs, so stale and reused-slot handles fail loudly.
 
+use std::any::{Any, TypeId};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -10,8 +11,8 @@ use crate::rid::{Rid, RidAllocator, RidError};
 pub struct Demesne {
     // Set by a caught panic: every later op returns Poisoned except destroy, which must keep working because explicit destroy is the teardown-ordering guarantee.
     pub poisoned: bool,
-    // The render layer's per-demesne state. Type-erased because core cannot depend on the RLL, which downcasts; Send because the demesne is shared across threads and may drop on the destroying thread.
-    pub render: Option<Box<dyn std::any::Any + Send>>,
+    // Module crates' per-demesne state (the render layer's device and resources, core's FFI probes), at most one value per type, in insertion order. Type-erased because core cannot depend on the modules that downcast it; Send because the demesne is shared across threads and may drop on the destroying thread. A Vec, never a map, so teardown order (reverse insertion, see Drop) is a property of call order rather than of hashing.
+    states: Vec<(TypeId, Box<dyn Any + Send>)>,
     // Set by destroy under this demesne's lock, so a with_demesne that resolved the Arc before removal but locks afterwards errors out instead of running.
     destroying: bool,
     #[cfg(test)]
@@ -22,7 +23,7 @@ impl Demesne {
     fn new() -> Demesne {
         Demesne {
             poisoned: false,
-            render: None,
+            states: Vec::new(),
             destroying: false,
             #[cfg(test)]
             drop_probe: None,
@@ -30,9 +31,49 @@ impl Demesne {
     }
 }
 
-#[cfg(test)]
+impl Demesne {
+    /// This demesne's state of type `T`, if a module inserted one.
+    pub fn state<T: Any + Send>(&self) -> Option<&T> {
+        self.states
+            .iter()
+            .find(|(id, _)| *id == TypeId::of::<T>())
+            .map(|(_, state)| {
+                state
+                    .downcast_ref::<T>()
+                    .expect("a demesne state slot holds the type its TypeId names")
+            })
+    }
+
+    /// This demesne's state of type `T`, mutably, if a module inserted one.
+    pub fn state_mut<T: Any + Send>(&mut self) -> Option<&mut T> {
+        self.states
+            .iter_mut()
+            .find(|(id, _)| *id == TypeId::of::<T>())
+            .map(|(_, state)| {
+                state
+                    .downcast_mut::<T>()
+                    .expect("a demesne state slot holds the type its TypeId names")
+            })
+    }
+
+    /// Attaches a module's state. One value per type: a second insert of the same type is a module bug, so it panics (poisoning the demesne) rather than replacing state other handles still point into.
+    pub fn insert_state<T: Any + Send>(&mut self, state: T) {
+        assert!(
+            self.state::<T>().is_none(),
+            "demesne state {} inserted twice; a module attaches its state once",
+            std::any::type_name::<T>()
+        );
+        self.states.push((TypeId::of::<T>(), Box::new(state)));
+    }
+}
+
+// Module states drop in reverse insertion order, so a module whose state was attached later (and may hold handles into an earlier one's) tears down first. Ordering within a module is that module's own state type's job.
 impl Drop for Demesne {
     fn drop(&mut self) {
+        while let Some(state) = self.states.pop() {
+            drop(state);
+        }
+        #[cfg(test)]
         if let Some(probe) = &self.drop_probe {
             probe
                 .send(std::thread::current().id())
@@ -204,6 +245,68 @@ mod tests {
         ok(thread_b.join().expect("thread B panicked"), "body B failed");
         ok(demesne_destroy(a), "demesne A destroy failed");
         ok(demesne_destroy(b), "demesne B destroy failed");
+    }
+
+    // Records its label into a shared log when dropped, to observe teardown order.
+    struct DropOrder {
+        label: &'static str,
+        log: Arc<Mutex<Vec<&'static str>>>,
+    }
+
+    impl Drop for DropOrder {
+        fn drop(&mut self) {
+            self.log.lock().unwrap().push(self.label);
+        }
+    }
+
+    struct TestStateFirst(DropOrder);
+    struct TestStateSecond(DropOrder);
+
+    #[buckminster_test_support::test]
+    fn states_are_typed_and_drop_in_reverse_insertion_order() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut demesne = Demesne::new();
+        assert!(demesne.state::<TestStateFirst>().is_none());
+        demesne.insert_state(TestStateFirst(DropOrder {
+            label: "first",
+            log: Arc::clone(&log),
+        }));
+        demesne.insert_state(TestStateSecond(DropOrder {
+            label: "second",
+            log: Arc::clone(&log),
+        }));
+        assert_eq!(
+            demesne
+                .state::<TestStateFirst>()
+                .expect("inserted above")
+                .0
+                .label,
+            "first"
+        );
+        demesne
+            .state_mut::<TestStateSecond>()
+            .expect("inserted above")
+            .0
+            .label = "second, mutated";
+        drop(demesne);
+        assert_eq!(*log.lock().unwrap(), vec!["second, mutated", "first"]);
+    }
+
+    #[buckminster_test_support::test]
+    fn inserting_a_state_type_twice_panics() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut demesne = Demesne::new();
+        demesne.insert_state(TestStateFirst(DropOrder {
+            label: "first",
+            log: Arc::clone(&log),
+        }));
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            demesne.insert_state(TestStateFirst(DropOrder {
+                label: "again",
+                log: Arc::clone(&log),
+            }));
+        }));
+        assert!(result.is_err(), "a second insert of one type must panic");
     }
 
     #[buckminster_test_support::test]
