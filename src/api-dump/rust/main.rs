@@ -56,6 +56,12 @@ const CRATES: &[(&str, Disposition)] = &[
         },
     ),
     (
+        "shader-compile",
+        Disposition::Skip {
+            reason: "tool bin, no library API",
+        },
+    ),
+    (
         "test-macros",
         Disposition::Skip {
             reason: "test harness, a dev-dependency only; nothing shipped links it",

@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 from lib import projectgen
+from lib import shadergen
 from lib import toolchains
 from lib import util
 
@@ -21,12 +22,13 @@ def run(args: list[str]) -> None:
     env = dict(os.environ)
     env["BUCKMINSTER_CARGO"] = tc.cargo
     env["BUCKMINSTER_DOTNET"] = tc.dotnet
+    env["BUCKMINSTER_DXC"] = tc.dxc
     # The engine's native half and generated bindings first, through scons's ordering; the project's own dotnet build then builds the engine assemblies it references, and nothing a desktop run doesn't use (the wasm hosts).
     util.run(["scons", "build-rust", "build-codegen"], cwd=util.repo_root(), env=env)
     try:
-        layout = projectgen.build(project_dir, util.repo_root(), tc.dotnet)
+        layout = projectgen.build(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
         dll = projectgen.executable(layout, util.repo_root(), tc.dotnet)
-    except (projectgen.ProjectError, projectgen.ProjectBuildError) as error:
+    except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError) as error:
         print(f"Error: {error}")
         sys.exit(1)
     command = [tc.dotnet, dll] + args[1:]

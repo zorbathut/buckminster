@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 import zipfile
@@ -21,6 +22,7 @@ class Toolchains:
     cargo: str
     dotnet: str
     wgpu_native: str
+    dxc: str
 
 
 def ensure_toolchains() -> Toolchains:
@@ -30,7 +32,8 @@ def ensure_toolchains() -> Toolchains:
     dotnet = ensure_dotnet()
     ensure_dotnet_wasm(dotnet)
     wgpu_native = ensure_wgpu_native()
-    return Toolchains(cargo=cargo, dotnet=dotnet, wgpu_native=wgpu_native)
+    dxc = ensure_dxc()
+    return Toolchains(cargo=cargo, dotnet=dotnet, wgpu_native=wgpu_native, dxc=dxc)
 
 
 def _exe(name: str) -> str:
@@ -372,6 +375,68 @@ def _install_wgpu_native(tag: str, dest: str) -> None:
     except OSError:
         # A concurrent run winning the rename race is success, but only if dest has lib/; anything else stays a loud failure.
         if os.path.isdir(os.path.join(dest, "lib")):
+            shutil.rmtree(staging, ignore_errors=True)
+        else:
+            raise
+
+
+# --- DXC (auto-provision user-local; the pin is _DXC_TAG) ---
+
+
+# The HLSL compiler of the shader build (tools/lib/shadergen.py). Microsoft publishes prebuilts for these two platforms only; elsewhere the engine does not build (an accepted limitation, ARCHITECTURE.md "Shaders"). Asset names carry build dates and irregular spellings ("x86_x64"), so each is recorded verbatim rather than derived from the tag. Bumping: pick a release at least two weeks old, update the tag and both names, and rerun the full test suite (the triangle golden test pins the pipeline's output).
+_DXC_TAG = "v1.9.2609"
+_DXC_ASSETS = {
+    ("linux", "x86_64"): ("linux_dxc_2026_09_28.x86_x64.tar.gz", os.path.join("bin", "dxc")),
+    ("windows", "AMD64"): ("dxc_2026_09_29.zip", os.path.join("bin", "x64", "dxc.exe")),
+}
+
+
+def ensure_dxc() -> str:
+    """Resolve the DXC executable, fetching the pinned release user-local on first use. BUCKMINSTER_DXC overrides with a dxc executable of your own (and is what the tool entry points export to the build, so the build and the override share one meaning)."""
+    override = os.environ.get("BUCKMINSTER_DXC")
+    if override is not None:
+        if not os.path.isfile(override):
+            print("--------")
+            print(f"Error: BUCKMINSTER_DXC={override} is not a file; point it at a dxc executable.")
+            sys.exit(1)
+        return override
+    key = (util.platformswitch(linux="linux", windows="windows", mac="darwin"), platform.machine())
+    release = _DXC_ASSETS.get(key)
+    if release is None:
+        print("--------")
+        print(f"Error: Microsoft publishes no DXC prebuilt for platform {key}, and the shader build needs DXC.")
+        print("Build DXC from https://github.com/microsoft/DirectXShaderCompiler (any release compatible with " + _DXC_TAG + ") and point BUCKMINSTER_DXC at its dxc executable.")
+        sys.exit(1)
+    asset, relative_exe = release
+    dest = os.path.join(_cache_root(), "dxc", _DXC_TAG)
+    exe = os.path.join(dest, relative_exe)
+    if not os.path.isfile(exe):
+        # A dest without the executable is a broken or pruned install; clear it so the staging rename can land.
+        shutil.rmtree(dest, ignore_errors=True)
+        _install_dxc(asset, dest, relative_exe)
+    return exe
+
+
+def _install_dxc(asset: str, dest: str, relative_exe: str) -> None:
+    url = f"https://github.com/microsoft/DirectXShaderCompiler/releases/download/{_DXC_TAG}/{asset}"
+    print(f"DXC {_DXC_TAG} not found; installing it user-local into {dest} (nothing system-wide is touched).")
+    # Same staging-then-rename discipline as _install_wgpu_native.
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    staging = tempfile.mkdtemp(prefix=".staging-", dir=os.path.dirname(dest))
+    archive = os.path.join(staging, asset)
+    _download(url, archive)
+    if asset.endswith(".zip"):
+        with zipfile.ZipFile(archive) as bundle:
+            bundle.extractall(staging)
+    else:
+        with tarfile.open(archive) as bundle:
+            bundle.extractall(staging, filter="data")
+    os.remove(archive)
+    try:
+        os.rename(staging, dest)
+    except OSError:
+        # A concurrent run winning the rename race is success, but only if dest has the executable.
+        if os.path.isfile(os.path.join(dest, relative_exe)):
             shutil.rmtree(staging, ignore_errors=True)
         else:
             raise

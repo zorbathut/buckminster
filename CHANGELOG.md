@@ -6,10 +6,13 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - Standalone game projects.
+- Initial shader support.
+  
 - `IUsergame`, a project's code entry.
 - `HostDesktop`, the desktop bootstrap a project's executable runs.
 - `RenderContext.CreateSurface`, a render surface for a window.
 - `EngineScope.IterateWithElapsed`, deterministic frame stepping for tests.
+
 
 ### Breaking
 

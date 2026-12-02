@@ -12,6 +12,7 @@ def run(args: list[str]) -> None:
     env = dict(os.environ)
     env["BUCKMINSTER_CARGO"] = tc.cargo
     env["BUCKMINSTER_DOTNET"] = tc.dotnet
+    env["BUCKMINSTER_DXC"] = tc.dxc
     util.run(["scons"] + args, cwd=util.repo_root(), env=env)
 
 

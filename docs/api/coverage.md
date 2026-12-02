@@ -8,6 +8,7 @@ Every project is either dumped into a sibling per-module file or listed here:
 
 - `api-dump` -- tool bin, no library API
 - `ffi-dump` -- tool bin, no library API
+- `shader-compile` -- tool bin, no library API
 - `test-macros` -- test harness, a dev-dependency only; nothing shipped links it
 - `test-support` -- test harness, a dev-dependency only; nothing shipped links it
 - `wasm-root` -- wasm executor root, no library API of its own

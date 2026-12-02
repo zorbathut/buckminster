@@ -17,11 +17,13 @@ def run(args: list[str]) -> None:
     env = dict(os.environ)
     env["BUCKMINSTER_CARGO"] = tc.cargo
     env["BUCKMINSTER_DOTNET"] = tc.dotnet
+    env["BUCKMINSTER_DXC"] = tc.dxc
     util.run(["scons"], cwd=util.repo_root(), env=env)
     # cwd src/ for workspace and rust-toolchain.toml discovery. Each non-default member tests in its own explicit -p invocation (reasons in src/Cargo.toml).
     util.run([tc.cargo, "test"], cwd=os.path.join(util.repo_root(), "src"))
     util.run([tc.cargo, "test", "-p", "buckminster-ffi-dump"], cwd=os.path.join(util.repo_root(), "src"))
     util.run([tc.cargo, "test", "-p", "buckminster-api-dump"], cwd=os.path.join(util.repo_root(), "src"))
+    util.run([tc.cargo, "test", "-p", "buckminster-shader-compile"], cwd=os.path.join(util.repo_root(), "src"))
     util.run([tc.cargo, "test", "-p", "buckminster-host-desktop"], cwd=os.path.join(util.repo_root(), "src"))
     # webgpu-sys and rll tests load wgpu-native at run time; windows has no rpath, so the lib dir joins PATH. No BUCKMINSTER_WGPU_NATIVE export (a user-set override flows through os.environ regardless): the build scripts resolve the same default, and an env differing from bare cargo/rust-analyzer runs would rebuild the crates on every alternation.
     webgpu_env = dict(os.environ)

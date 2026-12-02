@@ -113,6 +113,7 @@ def run(args: list[str]) -> None:
     env = dict(os.environ)
     env["BUCKMINSTER_CARGO"] = tc.cargo
     env["BUCKMINSTER_DOTNET"] = tc.dotnet
+    env["BUCKMINSTER_DXC"] = tc.dxc
     util.run(["scons"], cwd=util.repo_root(), env=env)
     emsdk = toolchains.emsdk_env(tc.dotnet)
     chrome = wasmbrowser.find_chrome()
@@ -124,6 +125,7 @@ def run(args: list[str]) -> None:
     rust_native_ok = _run_section([tc.cargo, "test"], cwd=src)
     rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-ffi-dump"], cwd=src) and rust_native_ok
     rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-api-dump"], cwd=src) and rust_native_ok
+    rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-shader-compile"], cwd=src) and rust_native_ok
     rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-desktop"], cwd=src) and rust_native_ok
     # Same wgpu-native PATH setup, and no BUCKMINSTER_WGPU_NATIVE export, as in tools/test.py.
     webgpu_env = dict(os.environ)

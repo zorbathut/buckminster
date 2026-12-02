@@ -7,6 +7,7 @@ import subprocess
 from lib import ffigen
 from lib import projectgen
 from lib import sconsfacade
+from lib import shadergen
 from lib import util
 from lib import wasmnative
 from lib import webgpubindings
@@ -106,12 +107,28 @@ def _build_dotnet() -> int:
     return _check_and_heal_m2n()
 
 
+def _shader_tools() -> shadergen.ShaderTools:
+    return shadergen.ShaderTools(cargo=_tool_env("BUCKMINSTER_CARGO"), dxc=_tool_env("BUCKMINSTER_DXC"), engine_root=util.repo_root())
+
+
+# The engine's shader trees (src/*/tests/hlsl), each compiled into its C# project's Generated.Shaders/ before dotnet builds it. Phony, and fast when nothing changed: each tree's stamp decides.
+def _build_shaders() -> int:
+    tools = _shader_tools()
+    for tree in shadergen.discover_engine(util.repo_root()):
+        try:
+            shadergen.build_tree(tree, tools)
+        except shadergen.ShaderError as error:
+            print(f"Error: {error}")
+            return 1
+    return 0
+
+
 # The engine's own projects (demo/*): generate each one's glue and build its solution, which builds its library, tests and executor against the engine projects build-dotnet just built.
 def _build_projects() -> int:
     for project_dir in projectgen.discover(util.repo_root()):
         try:
-            projectgen.build(project_dir, util.repo_root(), _tool_env("BUCKMINSTER_DOTNET"))
-        except (projectgen.ProjectError, projectgen.ProjectBuildError) as error:
+            projectgen.build(project_dir, util.repo_root(), _tool_env("BUCKMINSTER_DOTNET"), _shader_tools())
+        except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError) as error:
             print(f"Error: {error}")
             return 1
     return 0
@@ -122,6 +139,7 @@ def define() -> None:
     rust = sconsfacade.phony("build-rust", _build_rust)
     rust_wasm = sconsfacade.phony("build-rust-wasm", _build_rust_wasm)
     codegen = sconsfacade.phony("build-codegen", _build_codegen)
+    shaders = sconsfacade.phony("build-shaders", _build_shaders)
     dotnet = sconsfacade.phony("build-dotnet", _build_dotnet)
     projects = sconsfacade.phony("build-projects", _build_projects)
     # dotnet consumes the native library, the wasm staticlib and the codegen output, so all three must run first (alias-member order is no ordering contract, especially under -j). codegen-after-rust only keeps the dump's cargo run off build-rust's target-dir lock. The bindings gate runs before rust so cargo compiles the regenerated bindings.
@@ -130,6 +148,9 @@ def define() -> None:
     sconsfacade.depends(dotnet, rust)
     sconsfacade.depends(dotnet, rust_wasm)
     sconsfacade.depends(dotnet, codegen)
+    # The shader classes are C# the dotnet build compiles. After rust only to keep the naga tool's cargo run off build-rust's target-dir lock, as codegen does.
+    sconsfacade.depends(shaders, rust)
+    sconsfacade.depends(dotnet, shaders)
     # Projects build against the engine's built assemblies and native library; their own dotnet build re-evaluates the engine projects, which are then up to date.
     sconsfacade.depends(projects, dotnet)
-    sconsfacade.default(sconsfacade.group("build", [webgpu_bindings, rust, rust_wasm, codegen, dotnet, projects]))
+    sconsfacade.default(sconsfacade.group("build", [webgpu_bindings, rust, rust_wasm, codegen, shaders, dotnet, projects]))

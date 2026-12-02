@@ -9,6 +9,8 @@ import subprocess
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 
+from lib import shadergen
+
 PROJECT_FILE = "project.xml"
 GENERATED_DIR = ".buckminster"
 # project.xml's format version; a file naming another is refused rather than half-read.
@@ -216,6 +218,8 @@ class Layout:
     library: str | None
     tests: tuple[str, ...]
     files: dict[str, str]
+    # The project's shaders, compiled into the library; None for a project without a library (which plan has checked holds no shaders).
+    shaders: shadergen.ShaderTree | None
 
     @property
     def solution(self) -> str:
@@ -257,6 +261,12 @@ def plan(project_dir: str, engine_root: str) -> Layout:
     tests = tuple(sorted(glob.glob(os.path.join(project_dir, "tests", "*", "*.csproj"))))
     if tests and library is None:
         raise ProjectError(f"{project_dir}: tests/ holds test projects, but the project has no library csproj for them to test")
+    # The library's assembly name is its csproj's stem (projects don't override AssemblyName), and so is its default root namespace, where the shader classes go.
+    shaders = shadergen.project_tree(project_dir, GENERATED_DIR, os.path.splitext(os.path.basename(library))[0]) if library is not None else None
+    if library is None:
+        stray = shadergen.project_tree(project_dir, GENERATED_DIR, "")
+        if stray.sources:
+            raise ProjectError(f"{project_dir}: {os.path.relpath(stray.sources[0], project_dir)} is a shader, but the project has no library csproj to compile shaders into")
 
     generated = os.path.join(project_dir, GENERATED_DIR)
     root_ref = _msbuild_path(engine_root.rstrip(os.sep) + "/")
@@ -268,6 +278,13 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "    </PropertyGroup>",
         "    <Import Project=\"$(BuckminsterRoot)src/Buckminster.Common.props\" />",
     ])
+    # Shader classes belong to the library alone; the executable project imports this file too, so the item is conditioned on the importing project.
+    shader_items = [
+        "    <!-- The shader classes tools/lib/shadergen.py compiles from the project's .hlsl files. -->",
+        f"    <ItemGroup Condition=\"'$([MSBuild]::NormalizePath($(MSBuildProjectFullPath)))' == '$([MSBuild]::NormalizePath({_msbuild_path(library)}))'\">",
+        "        <Compile Include=\"$(MSBuildThisFileDirectory)shaders/*.g.cs\" />",
+        "    </ItemGroup>",
+    ] if library is not None else []
     package_refs = "\n".join(f"        <ProjectReference Include=\"$(BuckminsterRoot){_msbuild_path(os.path.relpath(packages[name].project, engine_root))}\" />" for name in closure)
     project_props = "\n".join([
         "<Project>",
@@ -281,6 +298,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "    <ItemGroup>",
         package_refs,
         "    </ItemGroup>",
+        *shader_items,
         "</Project>",
         "",
     ])
@@ -342,7 +360,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         os.path.join("desktop", "Desktop.csproj"): executable_project,
         os.path.join("desktop", "Program.g.cs"): program,
     }
-    return Layout(project_dir=project_dir, library=library, tests=tests, files=files)
+    return Layout(project_dir=project_dir, library=library, tests=tests, files=files, shaders=shaders)
 
 
 def write(layout: Layout) -> None:
@@ -364,10 +382,12 @@ def discover(engine_root: str) -> list[str]:
     return sorted(os.path.dirname(path) for path in glob.glob(os.path.join(engine_root, "demo", "*", PROJECT_FILE)))
 
 
-def build(project_dir: str, engine_root: str, dotnet: str) -> Layout:
-    """Generates a project's glue and builds its solution (library, tests, executable). A failing build raises ProjectBuildError after dotnet has printed its errors."""
+def build(project_dir: str, engine_root: str, dotnet: str, shader_tools: shadergen.ShaderTools) -> Layout:
+    """Generates a project's glue, compiles its shaders, and builds its solution (library, tests, executable). A failing build raises ProjectBuildError after dotnet has printed its errors; a failing shader raises shadergen.ShaderError."""
     layout = plan(project_dir, engine_root)
     write(layout)
+    if layout.shaders is not None:
+        shadergen.build_tree(layout.shaders, shader_tools)
     command = [dotnet, "build", layout.solution]
     print("Executing: " + " ".join(command))
     # cwd in the engine, whose global.json pins the SDK and opts into the test runner; a project outside the checkout has none of its own.

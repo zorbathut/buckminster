@@ -245,6 +245,28 @@ class Plan(unittest.TestCase):
             self.assertIn("../tests/Unit/Test.Game.Tests.csproj", layout.files["Project.slnx"])
             self.assertIn("../Test.Game.csproj", layout.files["Project.slnx"])
 
+    def test_shaders_compile_into_the_library_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = self._project(directory, "", library=True)
+            _write(os.path.join(project, "shaders", "tri.hlsl"), "")
+            layout = projectgen.plan(project, _engine(directory))
+            assert layout.shaders is not None
+            self.assertEqual([os.path.basename(path) for path in layout.shaders.sources], ["tri.hlsl"])
+            self.assertEqual(layout.shaders.namespace, "Test.Game")
+            props = layout.files["Project.props"]
+            # The executable imports Project.props too, so the shader items are conditioned on the library's own path.
+            self.assertIn("NormalizePath($(MSBuildProjectFullPath))", props)
+            self.assertIn("Test.Game.csproj", props)
+            self.assertIn("shaders/*.g.cs", props)
+
+    def test_shaders_without_a_library_are_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = self._project(directory, "", library=False)
+            _write(os.path.join(project, "tri.hlsl"), "")
+            with self.assertRaises(projectgen.ProjectError) as raised:
+                projectgen.plan(project, _engine(directory))
+            self.assertIn("tri.hlsl is a shader", str(raised.exception))
+
     def test_write_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             layout = projectgen.plan(self._project(directory, "", library=False), _engine(directory))
