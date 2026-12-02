@@ -1,0 +1,7 @@
+<Project>
+    <!-- What every project building against the engine shares, the engine's own projects through Directory.Build.props, and anything else that builds against the engine: one framework, and one NUnit version for every test cell, since a skew would undermine the same-suite-everywhere premise. -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <BuckminsterNUnitVersion>4.6.1</BuckminsterNUnitVersion>
+    </PropertyGroup>
+</Project>

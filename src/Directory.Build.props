@@ -1,36 +1,19 @@
 <Project>
+    <Import Project="$(MSBuildThisFileDirectory)Buckminster.Common.props" />
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ImplicitUsings>disable</ImplicitUsings>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-        <!-- One NUnit version for every test cell; a skew would undermine the same-suite-everywhere premise. -->
-        <BuckminsterNUnitVersion>4.6.1</BuckminsterNUnitVersion>
         <!-- Repo-relative source paths in CallerFilePath sites and PDBs, matching Rust's file!() and keeping build-machine paths out of shipped assemblies. -->
         <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))/=./</PathMap>
         <!-- The engine version, one for both languages: Cargo.toml's [workspace.package] version is its home. -->
         <BuckminsterVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)Cargo.toml')), '(?&lt;=\[workspace\.package\]\s+version = ")[^"]+').Value)</BuckminsterVersion>
         <Version>$(BuckminsterVersion)</Version>
     </PropertyGroup>
-    <!-- Test-project autodetect: a project dir ending in tests/cs is an NUnit test runner with a sibling module project at <module>/cs. Its wasm half is WasmHost.props' test-source glob, which matches exactly one module level, so a deeper-nested test project would silently miss the wasm cells. -->
-    <PropertyGroup Condition="$(MSBuildProjectDirectory.Replace('\', '/').EndsWith('/tests/cs'))">
-        <BuckminsterTestProject>true</BuckminsterTestProject>
-        <OutputType>Exe</OutputType>
-        <!-- All test code shares namespace Buckminster.Tests. Load-bearing: with the default RootNamespace, the MTP-generated entry point in e.g. Buckminster.Tests.UsergameDemo would shadow the UsergameDemo class from inside Buckminster.Tests. -->
-        <RootNamespace>Buckminster.Tests</RootNamespace>
-        <!-- The NUnit Microsoft.Testing.Platform runner. The MTP opt-in must live in global.json's "test" key: the .NET 10 SDK removed the per-project VSTest bridge (TestingPlatformDotnetTestSupport errors at build). -->
-        <EnableNUnitRunner>true</EnableNUnitRunner>
-        <!-- FFI-adjacent tests need unsafe (stackalloc, the generated layout tests' fixed blocks); granted uniformly since test code is not a product boundary. -->
-        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    </PropertyGroup>
+    <!-- Test-project autodetect: a project dir ending in tests/cs is an NUnit test runner (Buckminster.Tests.props) over its sibling module project at <module>/cs. Its wasm half is WasmHost.props' test-source glob, which matches exactly one module level, so a deeper-nested test project would silently miss the wasm cells. -->
+    <Import Project="$(MSBuildThisFileDirectory)Buckminster.Tests.props" Condition="$(MSBuildProjectDirectory.Replace('\', '/').EndsWith('/tests/cs'))" />
     <ItemGroup Condition="'$(BuckminsterTestProject)' == 'true'">
-        <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
-        <PackageReference Include="NUnit3TestAdapter" Version="6.2.0" />
-        <!-- The sibling module's project, and test-support for EngineScope and the attribute below; other references are declared per test project. -->
         <ProjectReference Include="$(MSBuildProjectDirectory)/../../cs/*.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support/cs/Buckminster.Tests.Support.csproj" />
-        <!-- Every test assembly runs an empty engine cycle after each test, so a record stranded outside any engine fails the test that stranded it. The wasm hosts carry the same item (src/WasmHost.props). -->
-        <AssemblyAttribute Include="Buckminster.Tests.EngineScopeAfterEachTestAttribute" />
     </ItemGroup>
 
     <!-- Rust-half autodetect: a module with a sibling Cargo.toml is a crate+bindings pair, so its cs half is FFI-bearing. The other half of the convention is ffigen's _CRATES table (tools/lib/ffigen.py); a new Rust-half module joins both, or overrides these properties if its cs half has no FFI. -->
