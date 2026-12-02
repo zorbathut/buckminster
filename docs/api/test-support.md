@@ -18,6 +18,7 @@ public sealed class EngineScope : IDisposable
     public static EngineScope CreateSinkRaw(Action<LogRecord> logSink, EngineConfig? config = null);
     public void Dispose();
     public void Expect(LogLevel level, Func<LogRecord, bool> match, string file = "", int line = 0);
+    public void IterateWithElapsed(double elapsedSeconds);
 }
 
 public sealed class EngineScopeAfterEachTestAttribute : Attribute, ITestAction

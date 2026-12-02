@@ -101,6 +101,16 @@ public sealed class EngineScope : IDisposable
         }
     }
 
+    // One MainLoop iterate with the given elapsed time instead of the wall clock: deterministic frame stepping for code outside the engine assemblies, which can't reach MainLoop's internal seam.
+    public void IterateWithElapsed(double elapsedSeconds)
+    {
+        if (phase != Phase.Body)
+        {
+            throw new InvalidOperationException($"IterateWithElapsed on a scope in its {phase} phase; it steps this scope's engine, so only between construction and Dispose");
+        }
+        MainLoop.IterateWithElapsed(elapsedSeconds);
+    }
+
     public void Dispose()
     {
         // Idempotent, so a test can end the cycle early and still hold the scope in a using.

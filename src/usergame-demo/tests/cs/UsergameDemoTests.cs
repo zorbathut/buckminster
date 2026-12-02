@@ -5,7 +5,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The demo usergame end to end, in-process, through the deterministic IterateWithElapsed instead of the wall clock, so the wasm cells get demo and pacing coverage the native-only smoke row can't give them.
+// The demo usergame end to end, in-process, through EngineScope's deterministic IterateWithElapsed instead of the wall clock, so the wasm cells get demo and pacing coverage the native-only smoke row can't give them.
 [TestFixture]
 public class UsergameDemoTests
 {
@@ -17,7 +17,7 @@ public class UsergameDemoTests
         int iterates = 0;
         while (!Engine.ExitQueued && iterates < 1000)
         {
-            MainLoop.IterateWithElapsed(MainLoop.FixedStep);
+            scope.IterateWithElapsed(MainLoop.FixedStep);
             iterates += 1;
         }
         Assert.That(Engine.ExitQueued, Is.True, $"ExitQueued never set after {Engine.TickCount} ticks");
@@ -41,12 +41,12 @@ public class UsergameDemoTests
     {
         (WindowingHarness harness, ModuleDemoWindowed demo, IModule[] modules) = WindowedComposition();
         using EngineScope scope = new EngineScope(modules: modules);
-        MainLoop.IterateWithElapsed(MainLoop.FixedStep);
+        scope.IterateWithElapsed(MainLoop.FixedStep);
         Window window = demo.Window!;
         Assert.That(Engine.ExitQueued, Is.False);
 
         harness.PushKey(window, new KeyEventData(KeyCode.Escape, pressed: true, repeat: false, KeyModifiers.None));
-        MainLoop.IterateWithElapsed(MainLoop.FixedStep);
+        scope.IterateWithElapsed(MainLoop.FixedStep);
         Assert.That(Engine.ExitQueued, Is.True);
         Assert.That(window.IsDestroyed, Is.True);
     }
@@ -56,11 +56,11 @@ public class UsergameDemoTests
     {
         (WindowingHarness harness, ModuleDemoWindowed demo, IModule[] modules) = WindowedComposition();
         using EngineScope scope = new EngineScope(modules: modules);
-        MainLoop.IterateWithElapsed(MainLoop.FixedStep);
+        scope.IterateWithElapsed(MainLoop.FixedStep);
         Window window = demo.Window!;
 
         harness.PushCloseRequested(window);
-        MainLoop.IterateWithElapsed(MainLoop.FixedStep);
+        scope.IterateWithElapsed(MainLoop.FixedStep);
         Assert.That(Engine.ExitQueued, Is.True);
         Assert.That(window.IsDestroyed, Is.True);
     }
@@ -70,7 +70,7 @@ public class UsergameDemoTests
     {
         (WindowingHarness harness, ModuleDemoWindowed demo, IModule[] modules) = WindowedComposition();
         using EngineScope scope = new EngineScope(modules: modules);
-        MainLoop.IterateWithElapsed(MainLoop.FixedStep);
+        scope.IterateWithElapsed(MainLoop.FixedStep);
         Window window = demo.Window!;
         // The test's own handler, so "did not quit" cannot pass by the keys never having arrived.
         int keysDelivered = 0;
@@ -80,7 +80,7 @@ public class UsergameDemoTests
         harness.PushKey(window, new KeyEventData(KeyCode.Escape, pressed: false, repeat: false, KeyModifiers.None));
         harness.PushResized(window, 800, 600);
         harness.PushFocusChanged(window, false);
-        MainLoop.IterateWithElapsed(MainLoop.FixedStep);
+        scope.IterateWithElapsed(MainLoop.FixedStep);
         Assert.That(keysDelivered, Is.EqualTo(2));
         Assert.That(Engine.ExitQueued, Is.False);
         Assert.That(window.IsDestroyed, Is.False);

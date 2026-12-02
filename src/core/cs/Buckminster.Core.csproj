@@ -12,8 +12,6 @@
     <ItemGroup>
         <!-- Raw FFI stays internal; tests reach it through these. The wasm hosts are listed because the test sources are compiled into those host assemblies. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Core" />
-        <!-- The demo usergame's tests drive frames through the internal MainLoop.IterateWithElapsed seam. -->
-        <InternalsVisibleTo Include="Buckminster.Tests.UsergameDemo" />
         <InternalsVisibleTo Include="Buckminster.Host.Web" />
         <InternalsVisibleTo Include="Buckminster.Host.WasmNode" />
         <!-- Generated FFI plumbing calls core's internal FfiCall/FfiCode. -->
