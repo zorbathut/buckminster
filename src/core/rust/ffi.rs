@@ -394,6 +394,26 @@ pub fn object_access_check(demesne: &Demesne, export: &'static str) -> Result<()
     Ok(())
 }
 
+/// What `#[buckminster_object]` implements on each entry type it binds: the entry's handle marker and its registry, the object's `access` accessor with the ctx discarded. Generated wrappers reach a consumed parameter's registry through it, so a `#[buckminster(consumes)]` parameter is written as the entry type the body receives (`Vec<Entry>` for a list) and the wrapper does the removal.
+pub trait ObjectEntry: Sized {
+    type Marker;
+    /// None when the module state holding the registry was never attached to the demesne.
+    fn registry(
+        demesne: crate::rid::Rid<crate::handle::Demesne>,
+        d: &mut Demesne,
+    ) -> Option<&mut crate::rid::RidAllocator<Self::Marker, Self>>;
+}
+
+/// A call-scope hook, named by `scope = <Type>` on `#[buckminster_object]` or an access-owning placed export: it runs a generated wrapper's body (everything after the access check, consumed-parameter removal included) under the demesne lock, and may turn the body's success into an error, typically a provider's validation report (FfiCode::Validation). It must not fail with InvalidArgument once the body ran: bindings read InvalidArgument from a consuming call as "refused before anything was removed". `call` is the export's name, for messages. A create's entry is inserted only after `run` succeeds, so a failing scope registers nothing.
+pub trait CallScope {
+    fn run<R>(
+        demesne: crate::rid::Rid<crate::handle::Demesne>,
+        d: &mut Demesne,
+        call: &'static str,
+        body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,
+    ) -> Result<R, FfiError>;
+}
+
 // CString::new fails on interior NULs; the message must never be silently lost, so sanitize instead.
 fn store_error(message: String) {
     let sanitized = message.replace('\0', "\\0");

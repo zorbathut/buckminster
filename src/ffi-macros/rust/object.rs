@@ -13,6 +13,8 @@ struct ObjectArgs {
     prefix: Ident,
     marker: syn::Path,
     access: syn::Path,
+    // A CallScope impl wrapping every member's body, if any.
+    scope: Option<syn::Path>,
     cs_class: bool,
     // False for cs_class(internal): a plumbing or probe class kept out of the public API.
     cs_public: bool,
@@ -22,6 +24,7 @@ fn parse_object_args(attr: TokenStream) -> syn::Result<ObjectArgs> {
     let mut prefix: Option<Ident> = None;
     let mut marker: Option<syn::Path> = None;
     let mut access: Option<syn::Path> = None;
+    let mut scope: Option<syn::Path> = None;
     let mut cs_class = false;
     let mut cs_public = true;
     let metas: Punctuated<Meta, Token![,]> =
@@ -50,7 +53,7 @@ fn parse_object_args(attr: TokenStream) -> syn::Result<ObjectArgs> {
         let Meta::NameValue(pair) = &meta else {
             return Err(syn::Error::new_spanned(
                 meta,
-                "unsupported argument: expected `prefix = <ident>`, `marker = <path>`, `access = <path>`, or the `cs_class` / `cs_class(internal)` flag",
+                "unsupported argument: expected `prefix = <ident>`, `marker = <path>`, `access = <path>`, `scope = <CallScope type>`, or the `cs_class` / `cs_class(internal)` flag",
             ));
         };
         let syn::Expr::Path(value) = &pair.value else {
@@ -65,10 +68,12 @@ fn parse_object_args(attr: TokenStream) -> syn::Result<ObjectArgs> {
             marker = Some(value.path.clone());
         } else if pair.path.is_ident("access") {
             access = Some(value.path.clone());
+        } else if pair.path.is_ident("scope") {
+            scope = Some(value.path.clone());
         } else {
             return Err(syn::Error::new_spanned(
                 &pair.path,
-                "unsupported argument: expected `prefix`, `marker`, `access`, or the `cs_class` flag",
+                "unsupported argument: expected `prefix`, `marker`, `access`, `scope`, or the `cs_class` flag",
             ));
         }
     }
@@ -82,6 +87,7 @@ fn parse_object_args(attr: TokenStream) -> syn::Result<ObjectArgs> {
         prefix: prefix.ok_or_else(|| missing("prefix"))?,
         marker: marker.ok_or_else(|| missing("marker"))?,
         access: access.ok_or_else(|| missing("access"))?,
+        scope,
         cs_class,
         cs_public,
     })
@@ -422,8 +428,16 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                                 &segment.arguments,
                                 syn::PathArguments::AngleBracketed(inner) if inner.args.len() == 1 || (segment.ident == "Result" && inner.args.len() == 2)
                             );
+                            let result_of_option = segment.ident == "Result"
+                                && one_argument
+                                && matches!(
+                                    &segment.arguments,
+                                    syn::PathArguments::AngleBracketed(inner) if matches!(inner.args.first(), Some(syn::GenericArgument::Type(Type::Path(payload))) if payload.path.segments.last().is_some_and(|last| last.ident == "Option"))
+                                );
                             if segment.ident == "Option" && one_argument {
                                 "option"
+                            } else if result_of_option {
+                                "result_option"
                             } else if segment.ident == "Result" && one_argument {
                                 "result"
                             } else {
@@ -436,10 +450,12 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 };
                 match (returns_option, return_wrapper) {
                     (true, Some("option")) | (false, Some("plain" | "result")) => {}
+                    // An optional create that can also fail: Ok(None) is the domain "no object", Err a caller or provider error.
+                    (true, Some("result_option")) if placement.is_some() => {}
                     (true, _) => {
                         return Err(syn::Error::new_spanned(
                             &method.sig.output,
-                            "#[object(create)] returns Option<Self>: Some(entry) to insert, None for the fail-soft null handle (or, with `optional`, for no object)",
+                            "#[object(create)] returns Option<Self>: Some(entry) to insert, None for the fail-soft null handle (or, with `optional`, for no object; an optional create that can also fail returns Result<Option<Self>, FfiError>)",
                         ));
                     }
                     (false, _) => {
@@ -462,6 +478,14 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     ));
                 }
                 check_extra_names(extra)?;
+                let consumed = crate::wrap::consumed_params(
+                    extra
+                        .iter()
+                        .map(|param| (&param.ident, &param.ty, &param.attrs[..])),
+                    &free_name,
+                    matches!(return_wrapper, Some("result" | "result_option")),
+                    &method.sig.output,
+                )?;
                 if placement.is_none()
                     && let Some(param) = extra.iter().find(|param| !param.attrs.is_empty())
                 {
@@ -489,7 +513,10 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                             .and_then(|ident| extra.iter().find(|param| param.ident == *ident));
                         match on_param {
                             Some(param) => {
-                                if shared::rid_marker(&param.ty).is_none() {
+                                let consumed_here = consumed
+                                    .as_ref()
+                                    .is_some_and(|consumed| consumed.ident == param.ident);
+                                if shared::rid_marker(&param.ty).is_none() && !consumed_here {
                                     return Err(syn::Error::new_spanned(
                                         on,
                                         "`on` names an object parameter (a Rid) or a root; this parameter is neither",
@@ -515,21 +542,16 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         }
                     }
                 };
-                let extra_decls: Vec<TokenStream> = extra
-                    .iter()
-                    .map(|param| {
-                        let ident = &param.ident;
-                        let ty = &param.ty;
-                        let attrs = &param.attrs;
-                        quote!(#(#attrs)* #ident: #ty)
-                    })
-                    .collect();
+                let extra_decls = export_decls(extra, consumed.as_ref());
+                if let Some(consumed) = &consumed {
+                    outputs.push(consumed.alias_item());
+                }
                 let extra_args: Vec<&Ident> = extra.iter().map(|param| &param.ident).collect();
                 // A placed create that always produces an object can't fail soft: a missing module state is a caller error, never a silent null the binding would have to check for.
                 let no_state = if placement.is_none() {
                     quote! {
                         ::log::error!(#no_state_null, demesne.raw());
-                        return Ok(::buckminster_core::rid::Rid::NULL);
+                        return Ok(::core::option::Option::None);
                     }
                 } else {
                     quote! {
@@ -538,17 +560,38 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 };
                 let produce = match return_wrapper {
                     Some("option") => quote! {
-                        let ::core::option::Option::Some(__entry) = #impl_path::#method_ident(__ctx #(, #extra_args)*) else {
-                            return Ok(::buckminster_core::rid::Rid::NULL);
-                        };
+                        Ok(#impl_path::#method_ident(__ctx #(, #extra_args)*))
                     },
                     Some("result") => quote! {
-                        let __entry = #impl_path::#method_ident(__ctx #(, #extra_args)*)?;
+                        #impl_path::#method_ident(__ctx #(, #extra_args)*).map(::core::option::Option::Some)
+                    },
+                    Some("result_option") => quote! {
+                        #impl_path::#method_ident(__ctx #(, #extra_args)*)
                     },
                     _ => quote! {
-                        let __entry = #impl_path::#method_ident(__ctx #(, #extra_args)*);
+                        Ok(::core::option::Option::Some(#impl_path::#method_ident(__ctx #(, #extra_args)*)))
                     },
                 };
+                let removal = consumed
+                    .as_ref()
+                    .map(|consumed| consumed.removal(&free_name));
+                // The entry is inserted only once the scope accepted the call, so a rejected create registers nothing (its entry drops, releasing what the body made).
+                let created = crate::wrap::scoped(
+                    args.scope.as_ref(),
+                    &free_name,
+                    &quote!(::core::option::Option<#impl_path>),
+                    quote! {
+                        // The module state is checked before anything is consumed, so a refused create consumes nothing.
+                        if #access(demesne, __d).is_none() {
+                            #no_state
+                        }
+                        #removal
+                        let ::core::option::Option::Some((_, __ctx)) = #access(demesne, __d) else {
+                            #no_state
+                        };
+                        #produce
+                    },
+                );
                 let item_tokens = quote! {
                     #(#docs)*
                     #vis fn #free_ident(
@@ -557,10 +600,12 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     ) -> ::core::result::Result<::buckminster_core::rid::Rid<#marker>, ::buckminster_core::ffi::FfiError> {
                         ::buckminster_core::demesne::with_demesne(demesne, |__d| {
                             ::buckminster_core::ffi::object_access_check(__d, #free_name)?;
-                            let ::core::option::Option::Some((__registry, __ctx)) = #access(demesne, __d) else {
-                                #no_state
+                            let ::core::option::Option::Some(__entry) = #created? else {
+                                return Ok(::buckminster_core::rid::Rid::NULL);
                             };
-                            #produce
+                            let ::core::option::Option::Some((__registry, _)) = #access(demesne, __d) else {
+                                return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#no_state_error, demesne.raw())));
+                            };
                             Ok(__registry.insert(__entry))
                         })
                     }
@@ -669,16 +714,34 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         }
                     }
                 }
-                let extra_decls: Vec<TokenStream> = extra
-                    .iter()
-                    .map(|param| {
-                        let ident = &param.ident;
-                        let ty = &param.ty;
-                        let attrs = &param.attrs;
-                        quote!(#(#attrs)* #ident: #ty)
-                    })
-                    .collect();
+                let consumed = crate::wrap::consumed_params(
+                    extra
+                        .iter()
+                        .map(|param| (&param.ident, &param.ty, &param.attrs[..])),
+                    &free_name,
+                    fallible,
+                    &method.sig.output,
+                )?;
+                let extra_decls = export_decls(extra, consumed.as_ref());
+                if let Some(consumed) = &consumed {
+                    outputs.push(consumed.alias_item());
+                }
                 let extra_args: Vec<&Ident> = extra.iter().map(|param| &param.ident).collect();
+                // The receiver is checked before anything is consumed, so a stale receiver consumes nothing.
+                let removal = consumed.as_ref().map(|consumed| {
+                    let receiver_check = consumed.receiver_check(&handle_ident, &free_name);
+                    let removal = consumed.removal(&free_name);
+                    quote! {
+                        {
+                            let ::core::option::Option::Some((__registry, _)) = #access(demesne, __d) else {
+                                return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#no_state_error, demesne.raw())));
+                            };
+                            __registry.try_get(#handle_ident).map_err(|why| ::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#invalid_handle, #handle_ident.raw())))?;
+                        }
+                        #receiver_check
+                        #removal
+                    }
+                });
                 let resolve = if consume {
                     quote! {
                         let __entry = __registry.remove(#handle_ident).map_err(|why| ::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#invalid_handle, #handle_ident.raw())))?;
@@ -695,6 +758,19 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     (Some((ty, _)), true) => (quote!(#ty), call),
                     (Some((ty, _)), false) => (quote!(#ty), quote!(Ok(#call))),
                 };
+                let body = crate::wrap::scoped(
+                    args.scope.as_ref(),
+                    &free_name,
+                    &payload,
+                    quote! {
+                        #removal
+                        let ::core::option::Option::Some((__registry, __ctx)) = #access(demesne, __d) else {
+                            return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#no_state_error, demesne.raw())));
+                        };
+                        #resolve
+                        #dispatch
+                    },
+                );
                 let item_tokens = quote! {
                     #(#docs)*
                     #vis fn #free_ident(
@@ -704,11 +780,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     ) -> ::core::result::Result<#payload, ::buckminster_core::ffi::FfiError> {
                         ::buckminster_core::demesne::with_demesne(demesne, |__d| {
                             ::buckminster_core::ffi::object_access_check(__d, #free_name)?;
-                            let ::core::option::Option::Some((__registry, __ctx)) = #access(demesne, __d) else {
-                                return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#no_state_error, demesne.raw())));
-                            };
-                            #resolve
-                            #dispatch
+                            #body
                         })
                     }
                 };
@@ -751,6 +823,19 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         "#[object(destroy)] cannot fail: removal already reported the lifecycle errors",
                     ));
                 }
+                let body = crate::wrap::scoped(
+                    args.scope.as_ref(),
+                    &free_name,
+                    &quote!(()),
+                    quote! {
+                        let ::core::option::Option::Some((__registry, _)) = #access(demesne, __d) else {
+                            return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#no_state_error, demesne.raw())));
+                        };
+                        let __entry = __registry.remove(#handle_ident).map_err(|why| ::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#invalid_handle, #handle_ident.raw())))?;
+                        __entry.#method_ident();
+                        Ok(())
+                    },
+                );
                 let item_tokens = quote! {
                     #(#docs)*
                     #vis fn #free_ident(
@@ -759,12 +844,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     ) -> ::core::result::Result<(), ::buckminster_core::ffi::FfiError> {
                         ::buckminster_core::demesne::with_demesne(demesne, |__d| {
                             ::buckminster_core::ffi::object_access_check(__d, #free_name)?;
-                            let ::core::option::Option::Some((__registry, _)) = #access(demesne, __d) else {
-                                return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#no_state_error, demesne.raw())));
-                            };
-                            let __entry = __registry.remove(#handle_ident).map_err(|why| ::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#invalid_handle, #handle_ident.raw())))?;
-                            __entry.#method_ident();
-                            Ok(())
+                            #body
                         })
                     }
                 };
@@ -804,13 +884,46 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         }
     };
 
+    let entry_impl = quote! {
+        impl ::buckminster_core::ffi::ObjectEntry for #impl_path {
+            type Marker = #marker;
+            fn registry(
+                demesne: ::buckminster_core::rid::Rid<::buckminster_core::handle::Demesne>,
+                d: &mut ::buckminster_core::demesne::Demesne,
+            ) -> ::core::option::Option<&mut ::buckminster_core::rid::RidAllocator<#marker, #impl_path>> {
+                #access(demesne, d).map(|(registry, _)| registry)
+            }
+        }
+    };
+
     Ok(quote! {
         #block
 
         #(#outputs)*
 
+        #entry_impl
+
         #metadata
     })
+}
+
+/// The synthesized export's declarations of a member's extra parameters: as written, except a consumed one, which crosses as its handle.
+fn export_decls(
+    extra: &[MethodParam],
+    consumed: Option<&crate::wrap::Consumed>,
+) -> Vec<TokenStream> {
+    extra
+        .iter()
+        .map(|param| {
+            let ident = &param.ident;
+            let ty = &param.ty;
+            let attrs = &param.attrs;
+            match consumed {
+                Some(consumed) if consumed.ident == *ident => consumed.export_decl(attrs),
+                _ => quote!(#(#attrs)* #ident: #ty),
+            }
+        })
+        .collect()
 }
 
 fn meta_method(
@@ -1110,6 +1223,69 @@ mod tests {
         assert!(
             expansion.contains("out_size"),
             "the out-param is named for the method: {expansion}"
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn scope_wraps_the_body_and_a_create_inserts_after_it_accepts() {
+        let expansion = expand_string(
+            quote!(
+                prefix = render_widget,
+                marker = crate::handle::Widget,
+                access = crate::render::widget_children,
+                scope = crate::render::DeviceScope
+            ),
+            quote! {
+                impl WidgetEntry {
+                    #[object(create(on = Device, name = create_widget))]
+                    fn create(ctx: WidgetCtx) -> WidgetEntry {
+                        WidgetEntry
+                    }
+                }
+            },
+        );
+        let run = expansion
+            .find("< crate :: render :: DeviceScope as :: buckminster_core :: ffi :: CallScope > :: run (demesne , __d , \"render_widget_create\"")
+            .unwrap_or_else(|| panic!("the scope runs the body: {expansion}"));
+        let insert = expansion
+            .find("__registry . insert (__entry)")
+            .unwrap_or_else(|| panic!("insert present: {expansion}"));
+        assert!(
+            run < insert,
+            "a rejected create must register nothing: {expansion}"
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn consumed_parameters_are_removed_after_the_receiver_checks_out() {
+        let expansion = expand_string(
+            attr(),
+            quote! {
+                impl WidgetEntry {
+                    fn absorb(&mut self, widget: Rid<crate::handle::Widget>, ctx: WidgetCtx, #[buckminster(consumes)] parts: Vec<PartEntry>) {}
+                }
+            },
+        );
+        assert!(
+            expansion.contains("type __buckminster_consumed_render_widget_absorb_parts = < PartEntry as :: buckminster_core :: ffi :: ObjectEntry > :: Marker"),
+            "the marker comes from the entry type: {expansion}"
+        );
+        assert!(
+            expansion.contains("parts : & [:: buckminster_core :: rid :: Rid < __buckminster_consumed_render_widget_absorb_parts >]"),
+            "a list crosses as a handle slice: {expansion}"
+        );
+        let check = expansion
+            .find("__registry . try_get (widget)")
+            .unwrap_or_else(|| panic!("receiver check: {expansion}"));
+        let remove = expansion
+            .find("remove_all (parts)")
+            .unwrap_or_else(|| panic!("removal: {expansion}"));
+        let dispatch = expansion
+            .find("__entry . absorb (widget , __ctx , parts)")
+            .unwrap_or_else(|| panic!("dispatch: {expansion}"));
+        assert!(
+            check < remove && remove < dispatch,
+            "check, remove, dispatch: {expansion}"
         );
     }
 

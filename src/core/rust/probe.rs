@@ -11,6 +11,8 @@ use crate::rid::{Rid, RidAllocator};
 pub(crate) struct ProbeState {
     objects: RidAllocator<handle::TestObject, TestObjectEntry>,
     parts: RidAllocator<handle::TestPart, TestPartEntry>,
+    // Armed by test_probe_fail_next: ProbeScope rejects the next probe call with this code after its body ran, as a provider's report would.
+    fail_next: Option<FfiCode>,
 }
 
 pub(crate) struct TestObjectEntry {
@@ -45,6 +47,7 @@ fn probe_state(d: &mut Demesne) -> &mut ProbeState {
         d.insert_state(ProbeState {
             objects: RidAllocator::new("core::test_objects"),
             parts: RidAllocator::new("core::test_parts"),
+            fail_next: None,
         });
     }
     d.state_mut::<ProbeState>()
@@ -58,7 +61,7 @@ pub(crate) fn test_object_children(
     &mut RidAllocator<handle::TestObject, TestObjectEntry>,
     TestObjectCtx<'_>,
 )> {
-    let ProbeState { objects, parts } = probe_state(d);
+    let ProbeState { objects, parts, .. } = probe_state(d);
     Some((objects, TestObjectCtx { parts }))
 }
 
@@ -69,8 +72,52 @@ pub(crate) fn test_part_children(
     &mut RidAllocator<handle::TestPart, TestPartEntry>,
     TestPartCtx<'_>,
 )> {
-    let ProbeState { objects, parts } = probe_state(d);
+    let ProbeState { objects, parts, .. } = probe_state(d);
     Some((parts, TestPartCtx { objects }))
+}
+
+/// The probes' call scope: after the body succeeds, an armed demesne rejects the call with FfiCode::Validation, the way the RLL's scope reports a provider's validation error after the operation took its consumed inputs.
+pub(crate) struct ProbeScope;
+
+impl crate::ffi::CallScope for ProbeScope {
+    fn run<R>(
+        _demesne: Rid<handle::Demesne>,
+        d: &mut Demesne,
+        call: &'static str,
+        body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,
+    ) -> Result<R, FfiError> {
+        let result = body(d)?;
+        let state = probe_state(d);
+        if let Some(code) = state.fail_next.take() {
+            return Err(FfiError::new(code, format!("{call}: injected failure")));
+        }
+        Ok(result)
+    }
+}
+
+/// The probe root members' accessor: attaches the probe state, and its ctx carries nothing.
+fn probe_root(_demesne: Rid<handle::Demesne>, d: &mut Demesne) -> Option<()> {
+    probe_state(d);
+    Some(())
+}
+
+/// Permanent test-only export: makes the probes' call scope reject the next probe call after its body ran, with Validation (a provider's validation report) or, when `external`, External (a provider fault).
+#[buckminster_export]
+fn test_probe_fail_next(demesne: Rid<handle::Demesne>, external: bool) -> Result<(), FfiError> {
+    with_demesne(demesne, |d| {
+        probe_state(d).fail_next = Some(if external {
+            FfiCode::External
+        } else {
+            FfiCode::Validation
+        });
+        Ok(())
+    })
+}
+
+/// Consumes every part passed and returns the sum of their values; a root member whose generated wrapper owns the lock and the removal.
+#[buckminster_export(on = TestRoot, name = seal_parts, access = crate::probe::probe_root, scope = crate::probe::ProbeScope)]
+fn test_root_seal_parts(_ctx: (), #[buckminster(consumes)] parts: Vec<TestPartEntry>) -> u64 {
+    parts.iter().map(|part| u64::from(part.value)).sum()
 }
 
 fn object_error(name: &str, rid: Rid<handle::TestObject>, why: impl std::fmt::Display) -> FfiError {
@@ -88,7 +135,7 @@ fn part_error(name: &str, rid: Rid<handle::TestPart>, why: impl std::fmt::Displa
 }
 
 /// A probe object holding a running value.
-#[buckminster_object(prefix = test_object, marker = crate::handle::TestObject, access = crate::probe::test_object_children, cs_class(internal))]
+#[buckminster_object(prefix = test_object, marker = crate::handle::TestObject, access = crate::probe::test_object_children, scope = crate::probe::ProbeScope, cs_class(internal))]
 impl TestObjectEntry {
     /// Creates a probe object starting at `start`.
     #[object(create(on = TestRoot, name = create_object))]
@@ -193,20 +240,9 @@ impl TestObjectEntry {
         &mut self,
         object: Rid<handle::TestObject>,
         ctx: TestObjectCtx<'_>,
-        #[buckminster(consumes)] parts: &[Rid<handle::TestPart>],
-    ) -> Result<(), FfiError> {
-        let removed = ctx.parts.remove_all(parts).map_err(|(position, why)| {
-            part_error(
-                &format!("test_object_absorb_parts: parts[{position}]"),
-                parts[position],
-                why,
-            )
-        })?;
-        self.value += removed
-            .iter()
-            .map(|part| u64::from(part.value))
-            .sum::<u64>();
-        Ok(())
+        #[buckminster(consumes)] parts: Vec<TestPartEntry>,
+    ) {
+        self.value += parts.iter().map(|part| u64::from(part.value)).sum::<u64>();
     }
 
     /// The running value.
@@ -243,7 +279,7 @@ impl TestObjectEntry {
 }
 
 /// A probe transient: it has no destroy, and ends only by being consumed.
-#[buckminster_object(prefix = test_part, marker = crate::handle::TestPart, access = crate::probe::test_part_children, cs_class(internal))]
+#[buckminster_object(prefix = test_part, marker = crate::handle::TestPart, access = crate::probe::test_part_children, scope = crate::probe::ProbeScope, cs_class(internal))]
 impl TestPartEntry {
     /// Creates a part holding `value`.
     #[object(create(on = TestRoot, name = create_part))]
@@ -280,17 +316,13 @@ impl TestPartEntry {
     /// Ends the object and creates a part holding its value.
     #[object(create(on = object, name = harvest))]
     fn harvest(
-        ctx: TestPartCtx<'_>,
-        #[buckminster(consumes)] object: Rid<handle::TestObject>,
-    ) -> Result<TestPartEntry, FfiError> {
-        let removed = ctx
-            .objects
-            .remove(object)
-            .map_err(|why| object_error("test_part_harvest", object, why))?;
-        // A value too large for a part truncates; harvest's subject is the consume, and failing after the removal would break all-or-none.
-        Ok(TestPartEntry {
-            value: removed.value as u32,
-        })
+        _ctx: TestPartCtx<'_>,
+        #[buckminster(consumes)] object: TestObjectEntry,
+    ) -> TestPartEntry {
+        // A value too large for a part truncates; harvest's subject is the consume, and a consuming call cannot fail.
+        TestPartEntry {
+            value: object.value as u32,
+        }
     }
 
     /// Creates a part holding `value`, or no part when it is zero (a domain outcome, not an error).
@@ -438,6 +470,115 @@ fn test_descriptor_echo(descriptor: TestDescriptor<'_>, out: &mut [u8]) -> usize
 mod tests {
     use super::*;
     use crate::ffi::desc::DescList;
+
+    fn ok<T>(result: Result<T, FfiError>, what: &str) -> T {
+        match result {
+            Ok(value) => value,
+            Err(error) => panic!("{what}: {}", error.message),
+        }
+    }
+
+    fn code<T>(result: Result<T, FfiError>, what: &str) -> FfiCode {
+        match result {
+            Ok(_) => panic!("{what}: expected an error"),
+            Err(error) => error.code,
+        }
+    }
+
+    // The receiver and every consumed handle are checked before anything is removed.
+    #[buckminster_test_support::test]
+    fn generated_consumes_remove_all_or_none() {
+        let demesne = ok(crate::demesne::demesne_create(), "demesne create");
+        let object = ok(test_object_create(demesne, 0), "object create");
+        let first = ok(test_part_create(demesne, 1), "part create");
+        let stale = ok(test_part_create(demesne, 2), "part create");
+        let last = ok(test_part_create(demesne, 4), "part create");
+        ok(test_part_seal(demesne, stale), "seal");
+        assert_eq!(
+            code(
+                test_object_absorb_parts(demesne, object, &[first, stale, last]),
+                "a stale part mid-list"
+            ),
+            FfiCode::InvalidArgument
+        );
+        assert_eq!(ok(test_part_value(demesne, first), "first survives"), 1);
+        assert_eq!(ok(test_part_value(demesne, last), "last survives"), 4);
+        // A stale receiver consumes nothing either.
+        let gone = ok(test_object_create(demesne, 0), "object create");
+        ok(test_object_destroy(demesne, gone), "destroy");
+        assert_eq!(
+            code(
+                test_object_absorb_parts(demesne, gone, &[first]),
+                "a stale receiver"
+            ),
+            FfiCode::InvalidArgument
+        );
+        assert_eq!(ok(test_part_value(demesne, first), "first survives"), 1);
+        ok(
+            test_object_absorb_parts(demesne, object, &[first, last]),
+            "absorb",
+        );
+        assert_eq!(ok(test_object_value(demesne, object), "value"), 5);
+        assert_eq!(
+            code(test_part_value(demesne, first), "consumed"),
+            FfiCode::InvalidArgument
+        );
+        ok(test_object_destroy(demesne, object), "destroy");
+        ok(crate::demesne::demesne_destroy(demesne), "demesne destroy");
+    }
+
+    #[buckminster_test_support::test]
+    fn root_export_with_access_owns_the_lock_and_the_removal() {
+        let demesne = ok(crate::demesne::demesne_create(), "demesne create");
+        let a = ok(test_part_create(demesne, 3), "part create");
+        let b = ok(test_part_create(demesne, 5), "part create");
+        assert_eq!(
+            code(test_root_seal_parts(demesne, &[a, a]), "a repeated part"),
+            FfiCode::InvalidArgument
+        );
+        assert_eq!(ok(test_root_seal_parts(demesne, &[a, b]), "seal"), 8);
+        assert_eq!(
+            code(test_part_value(demesne, b), "consumed"),
+            FfiCode::InvalidArgument
+        );
+        ok(crate::demesne::demesne_destroy(demesne), "demesne destroy");
+    }
+
+    // The scope rejects after the body ran: consumed inputs are gone, and a rejected create registers nothing.
+    #[buckminster_test_support::test]
+    fn scope_rejection_keeps_consumption_and_drops_the_created_entry() {
+        let demesne = ok(crate::demesne::demesne_create(), "demesne create");
+        let object = ok(test_object_create(demesne, 7), "object create");
+        ok(test_probe_fail_next(demesne, false), "arm");
+        assert_eq!(
+            code(test_object_finish(demesne, object), "armed finish"),
+            FfiCode::Validation
+        );
+        assert_eq!(
+            code(test_object_value(demesne, object), "finished"),
+            FfiCode::InvalidArgument
+        );
+        ok(test_probe_fail_next(demesne, false), "arm");
+        assert_eq!(
+            code(test_object_create(demesne, 1), "armed create"),
+            FfiCode::Validation
+        );
+        assert_eq!(ok(test_root_object_count(demesne, 0), "count"), 0);
+        let part = ok(test_part_create(demesne, 1), "part create");
+        ok(test_probe_fail_next(demesne, false), "arm");
+        assert_eq!(
+            code(test_root_seal_parts(demesne, &[part]), "armed seal"),
+            FfiCode::Validation
+        );
+        assert_eq!(
+            code(test_part_value(demesne, part), "sealed"),
+            FfiCode::InvalidArgument
+        );
+        // The flag is one-shot.
+        let again = ok(test_object_create(demesne, 1), "unarmed create");
+        ok(test_object_destroy(demesne, again), "destroy");
+        ok(crate::demesne::demesne_destroy(demesne), "demesne destroy");
+    }
 
     // The Rust tier builds descriptors over borrowed slices and calls the idiomatic fn directly, never touching an arena.
     #[buckminster_test_support::test]

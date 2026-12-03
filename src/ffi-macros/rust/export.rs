@@ -2,7 +2,7 @@
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::{FnArg, Ident, ItemFn, Pat};
+use syn::{FnArg, Ident, ItemFn, Pat, Type};
 
 use crate::shared::{self, Elem, ParamKind, RetItem, Scalar};
 
@@ -14,8 +14,11 @@ struct RawParam {
 }
 
 pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    let args = shared::parse_args(attr, &["public", "ret_names", "on", "member"])?;
+    let args = shared::parse_args(attr, &["public", "ret_names", "on", "member", "access"])?;
     let mut func: ItemFn = syn::parse2(item)?;
+    if args.access.is_some() || args.scope.is_some() {
+        return expand_accessed(&args, func);
+    }
     // Parameter annotations first, stripped from the fn that is re-emitted (Rust rejects unknown attributes on parameters).
     let mut param_attrs: Vec<shared::ParamAttrs> = Vec::new();
     for input in &mut func.sig.inputs {
@@ -141,6 +144,13 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
             return Err(syn::Error::new_spanned(
                 &typed.ty,
                 "#[buckminster(...)] parameter annotations describe a binding member, and this export has none; place it with `on = <Root>, name = <member>`",
+            ));
+        }
+        // Removal belongs to a generated wrapper (an object member's, or an access-owning placed export's), never to a hand-written body.
+        if attrs.consumes && !args.member {
+            return Err(syn::Error::new_spanned(
+                &typed.ty,
+                "a placed export consumes only through a generated wrapper: add `access = <accessor>` and write the parameter as the entry type the body receives",
             ));
         }
 
@@ -651,6 +661,168 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         }
 
         #metadata
+    })
+}
+
+/// `access = <accessor>[, scope = <CallScope>]` on a placed export: the author's fn takes the accessor's ctx first, and the export is a generated wrapper around it that owns the demesne lock (access check, scope, consumed-parameter removal), the same shape as an object member's.
+fn expand_accessed(args: &shared::MacroArgs, mut func: ItemFn) -> syn::Result<TokenStream> {
+    let (Some(on), Some(member)) = (&args.on, &args.name) else {
+        return Err(syn::Error::new_spanned(
+            &func.sig.ident,
+            "`access` and `scope` describe a placed export's wrapper: add `on = <Root>, name = <member>`",
+        ));
+    };
+    let Some(access) = &args.access else {
+        return Err(syn::Error::new_spanned(
+            &func.sig.ident,
+            "`scope` wraps a generated wrapper's body, which `access = <accessor>` asks for",
+        ));
+    };
+    let name = func.sig.ident.clone();
+    let free_name = name.to_string();
+    let mut params: Vec<(Ident, Type, Vec<syn::Attribute>)> = Vec::new();
+    for input in &mut func.sig.inputs {
+        let FnArg::Typed(typed) = input else {
+            return Err(syn::Error::new_spanned(
+                input,
+                "a placed export takes no self",
+            ));
+        };
+        let (annotations, kept): (Vec<syn::Attribute>, Vec<syn::Attribute>) = typed
+            .attrs
+            .drain(..)
+            .partition(|attr| attr.path().is_ident("buckminster"));
+        typed.attrs = kept;
+        let syn::Pat::Ident(pat) = &*typed.pat else {
+            return Err(syn::Error::new_spanned(
+                &typed.pat,
+                "placed export parameters must be plain identifiers",
+            ));
+        };
+        params.push((pat.ident.clone(), (*typed.ty).clone(), annotations));
+    }
+    let Some(((_, _, ctx_attrs), extra)) = params.split_first() else {
+        return Err(syn::Error::new_spanned(
+            &func.sig,
+            "an export with `access` takes the accessor's ctx as its first parameter",
+        ));
+    };
+    if let Some(attr) = ctx_attrs.first() {
+        return Err(syn::Error::new_spanned(
+            attr,
+            "the ctx parameter takes no #[buckminster(...)] annotations",
+        ));
+    }
+    if let Some((ident, _, _)) = extra.iter().find(|(ident, _, _)| ident == "demesne") {
+        return Err(syn::Error::new_spanned(
+            ident,
+            "parameters may not be named `demesne`: the wrapper's own parameter takes that name",
+        ));
+    }
+    let returns = shared::classify_returns(&func.sig.output)?;
+    let payload = match &func.sig.output {
+        syn::ReturnType::Default => quote!(()),
+        syn::ReturnType::Type(_, ty) if returns.fallible => {
+            let Type::Path(path) = &**ty else {
+                unreachable!("a fallible return is a Result path");
+            };
+            let segment = path
+                .path
+                .segments
+                .last()
+                .expect("a path has a last segment");
+            let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+                unreachable!("Result carries its arguments");
+            };
+            let Some(syn::GenericArgument::Type(inner)) = arguments.args.first() else {
+                unreachable!("Result's first argument is its payload type");
+            };
+            quote!(#inner)
+        }
+        syn::ReturnType::Type(_, ty) => quote!(#ty),
+    };
+    let consumed = crate::wrap::consumed_params(
+        extra
+            .iter()
+            .map(|(ident, ty, attrs)| (ident, ty, &attrs[..])),
+        &free_name,
+        returns.fallible,
+        &func.sig.output,
+    )?;
+    let extra_decls: Vec<TokenStream> = extra
+        .iter()
+        .map(|(ident, ty, attrs)| match &consumed {
+            Some(consumed) if consumed.ident == *ident => consumed.export_decl(attrs),
+            _ => quote!(#(#attrs)* #ident: #ty),
+        })
+        .collect();
+    let extra_args: Vec<&Ident> = extra.iter().map(|(ident, _, _)| ident).collect();
+    let alias = consumed.as_ref().map(crate::wrap::Consumed::alias_item);
+    let removal = consumed
+        .as_ref()
+        .map(|consumed| consumed.removal(&free_name));
+    let body_ident = format_ident!("__buckminster_body_{}", name);
+    func.sig.ident = body_ident.clone();
+    let docs: Vec<syn::Attribute> = func
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("doc"))
+        .cloned()
+        .collect();
+    func.attrs.retain(|attr| !attr.path().is_ident("doc"));
+    let vis = std::mem::replace(&mut func.vis, syn::Visibility::Inherited);
+    let call = quote!(#body_ident(__ctx #(, #extra_args)*));
+    let dispatch = if returns.fallible {
+        call
+    } else {
+        quote!(Ok(#call))
+    };
+    let no_state = format!(
+        "{free_name}: demesne {{:#x}} has no state for this member's module (it was never initialized there)"
+    );
+    let body = crate::wrap::scoped(
+        args.scope.as_ref(),
+        &free_name,
+        &payload,
+        quote! {
+            // The module state is checked before anything is consumed, so a refused call consumes nothing.
+            if #access(demesne, __d).is_none() {
+                return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#no_state, demesne.raw())));
+            }
+            #removal
+            let ::core::option::Option::Some(__ctx) = #access(demesne, __d) else {
+                return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#no_state, demesne.raw())));
+            };
+            #dispatch
+        },
+    );
+    let wrapper = quote! {
+        #(#docs)*
+        #vis fn #name(
+            demesne: ::buckminster_core::rid::Rid<::buckminster_core::handle::Demesne>,
+            #(#extra_decls),*
+        ) -> ::core::result::Result<#payload, ::buckminster_core::ffi::FfiError> {
+            ::buckminster_core::demesne::with_demesne(demesne, |__d| {
+                ::buckminster_core::ffi::object_access_check(__d, #free_name)?;
+                #body
+            })
+        }
+    };
+    let public = args.public.then(|| quote!(public,));
+    let ret_names = args
+        .ret_names
+        .as_ref()
+        .map(|names| quote!(ret_names(#(#names),*),));
+    let export = expand(
+        quote!(#public #ret_names on = #on, name = #member, member),
+        wrapper,
+    )?;
+    Ok(quote! {
+        #func
+
+        #alias
+
+        #export
     })
 }
 

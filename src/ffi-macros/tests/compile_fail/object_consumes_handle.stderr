@@ -1,0 +1,5 @@
+error: a consumed parameter is written as the entry type the body receives (`Entry`, or `Vec<Entry>` for a list); the wrapper removes it, so the body never sees the handle
+  --> tests/compile_fail/object_consumes_handle.rs:15:102
+   |
+15 |     fn absorb(&mut self, widget: Rid<handle::Widget>, ctx: WidgetCtx, #[buckminster(consumes)] part: Rid<handle::Part>) {}
+   |                                                                                                      ^^^^^^^^^^^^^^^^^

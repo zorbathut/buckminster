@@ -125,6 +125,67 @@ public class ObjectBindingTests
     }
 
     [Test]
+    public void Consumes_OnARootMemberRetireAfterSuccess()
+    {
+        using Demesne demesne = new Demesne();
+        TestRoot root = new TestRoot(demesne.Handle);
+        TestPart a = root.CreatePart(3);
+        TestPart b = root.CreatePart(5);
+        Assert.That(root.SealParts(new[] { a, b }), Is.EqualTo(8));
+        Assert.That(Assert.Throws<InvalidOperationException>(() => _ = a.Value)!.Message, Does.Contain("consumed by SealParts"));
+    }
+
+    // A provider rejection after the handles validated: the consumed objects are gone, so their wrappers retire, receiver included.
+    [Test]
+    public void Validation_RetiresWhatTheCallConsumed()
+    {
+        using Demesne demesne = new Demesne();
+        TestRoot root = new TestRoot(demesne.Handle);
+        TestObject probe = root.CreateObject(2);
+        TestPart part = root.CreatePart(1);
+        Native.TestProbeFailNext(demesne.Handle, false);
+        Assert.Throws<EngineValidationException>(() => probe.AbsorbParts(new[] { part }));
+        Assert.That(Assert.Throws<InvalidOperationException>(() => _ = part.Value)!.Message, Does.Contain("consumed by AbsorbParts"));
+
+        TestPart sealedByRoot = root.CreatePart(1);
+        Native.TestProbeFailNext(demesne.Handle, false);
+        Assert.Throws<EngineValidationException>(() => root.SealParts(new[] { sealedByRoot }));
+        Assert.That(Assert.Throws<InvalidOperationException>(() => _ = sealedByRoot.Value)!.Message, Does.Contain("consumed by SealParts"));
+
+        Native.TestProbeFailNext(demesne.Handle, false);
+        Assert.Throws<EngineValidationException>(() => probe.Finish());
+        Assert.That(Assert.Throws<InvalidOperationException>(() => probe.Add(1))!.Message, Does.Contain("ended by Finish"));
+
+        TestObject harvested = root.CreateObject(4);
+        Native.TestProbeFailNext(demesne.Handle, false);
+        Assert.Throws<EngineValidationException>(() => harvested.Harvest());
+        Assert.That(Assert.Throws<InvalidOperationException>(() => _ = harvested.Value)!.Message, Does.Contain("consumed by Harvest"));
+        Assert.That(root.Child.ObjectCount(), Is.Zero);
+    }
+
+    // Only a refusal before removal (InvalidOperationException) leaves consumed wrappers live; a provider fault after the removal retires them like success.
+    [Test]
+    public void ExternalAfterRemoval_RetiresWhatTheCallConsumed()
+    {
+        using Demesne demesne = new Demesne();
+        TestRoot root = new TestRoot(demesne.Handle);
+        TestPart part = root.CreatePart(1);
+        Native.TestProbeFailNext(demesne.Handle, true);
+        Assert.Throws<EngineExternalException>(() => root.SealParts(new[] { part }));
+        Assert.That(Assert.Throws<InvalidOperationException>(() => _ = part.Value)!.Message, Does.Contain("consumed by SealParts"));
+    }
+
+    [Test]
+    public void Validation_OnACreateRegistersNothing()
+    {
+        using Demesne demesne = new Demesne();
+        TestRoot root = new TestRoot(demesne.Handle);
+        Native.TestProbeFailNext(demesne.Handle, false);
+        Assert.Throws<EngineValidationException>(() => root.CreateObject(1));
+        Assert.That(root.Child.ObjectCount(), Is.Zero);
+    }
+
+    [Test]
     public void Consume_EndsTheObjectAndReturns()
     {
         using Demesne demesne = new Demesne();

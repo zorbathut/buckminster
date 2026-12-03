@@ -1,4 +1,4 @@
-error: #[object(create)] returns Option<Self>: Some(entry) to insert, None for the fail-soft null handle (or, with `optional`, for no object)
+error: #[object(create)] returns Option<Self>: Some(entry) to insert, None for the fail-soft null handle (or, with `optional`, for no object; an optional create that can also fail returns Result<Option<Self>, FfiError>)
  --> tests/compile_fail/object_create_bad_return.rs:9:31
   |
 9 |     fn create(ctx: WidgetCtx) -> WidgetEntry {

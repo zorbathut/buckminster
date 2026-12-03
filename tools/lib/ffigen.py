@@ -479,6 +479,14 @@ _OBJECT_KINDS = ("create", "method", "getter", "consume", "destroy")
 def _validate_objects(objects: list[ObjectBinding], exports_by_key: dict[tuple[str, str], Export]) -> None:
     """Validated even without cs_class, so a broken join (missing export, wrong kind, leading params drifting from the (parent, own-handle) shape) fails the build that introduced it, not the one that first sets cs_class."""
     by_key = exports_by_key
+    # Handles some export consumes as an argument: a transient may end only that way (a command buffer, consumed by a queue's submit).
+    consumed: set[tuple[str, str]] = set()
+    for export in exports_by_key.values():
+        for param in export.params:
+            if not param.consumes:
+                continue
+            ty = param.ty.elem if param.ty.kind == "slice_in" and param.ty.elem is not None else param.ty
+            consumed.add((ty.handle_crate, ty.handle_name))
     for binding in objects:
         where = f"object {binding.name} ({binding.crate})"
         if binding.parent_crate not in _CRATES:
@@ -486,9 +494,9 @@ def _validate_objects(objects: list[ObjectBinding], exports_by_key: dict[tuple[s
         if sum(1 for method in binding.methods if method.kind == "destroy") > 1:
             raise GenError(f"{where}: more than one destroy method")
         if binding.cs_class is not None:
-            # A resource ends by Destroy, a transient by consuming; a class with neither could never be released.
-            if not any(method.kind in ("destroy", "consume") for method in binding.methods):
-                raise GenError(f"{where}: cs_class requires a destroy or a consume method; otherwise its objects could never be released")
+            # A resource ends by Destroy, a transient by consuming (itself, or as another call's argument); a class with none of these could never be released.
+            if not any(method.kind in ("destroy", "consume") for method in binding.methods) and (binding.crate, binding.name) not in consumed:
+                raise GenError(f"{where}: cs_class requires a destroy or a consume method, or a call that consumes it; otherwise its objects could never be released")
         for method in binding.methods:
             method_where = f"{where}.{method.name}"
             if method.kind not in _OBJECT_KINDS:

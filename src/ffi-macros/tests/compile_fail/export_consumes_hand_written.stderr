@@ -1,0 +1,5 @@
+error: a placed export consumes only through a generated wrapper: add `access = <accessor>` and write the parameter as the entry type the body receives
+  --> tests/compile_fail/export_consumes_hand_written.rs:11:72
+   |
+11 | fn probe(demesne: Rid<handle::Demesne>, #[buckminster(consumes)] part: Rid<handle::Part>) -> Result<(), MyErr> {
+   |                                                                        ^^^^^^^^^^^^^^^^^

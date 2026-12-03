@@ -446,7 +446,10 @@ pub struct MacroArgs {
     // #[buckminster_export(on = Root, name = member)]: the root the export surfaces on, and its member name.
     pub on: Option<syn::Path>,
     pub name: Option<Ident>,
-    // Set by #[buckminster_object] on the wrappers it routes through the export expansion: the export is an object member, so its parameter annotations have a reader.
+    // #[buckminster_export(on = Root, ..., access = path[, scope = Type])]: the generated wrapper owns the demesne lock, and the body takes the accessor's ctx instead of the demesne handle.
+    pub access: Option<syn::Path>,
+    pub scope: Option<syn::Path>,
+    // Set on generated wrappers routed through the export expansion (an object member's, or an access-owning placed export's): its parameter annotations have a reader, and it may consume.
     pub member: bool,
 }
 
@@ -486,6 +489,8 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
         ret_names: None,
         on: None,
         name: None,
+        access: None,
+        scope: None,
         member: false,
     };
     if attr.is_empty() {
@@ -528,6 +533,22 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
                 };
                 args.name = Some(value.path.require_ident()?.clone());
             }
+            Meta::NameValue(pair)
+                if allowed.contains(&"access")
+                    && (pair.path.is_ident("access") || pair.path.is_ident("scope")) =>
+            {
+                let syn::Expr::Path(value) = &pair.value else {
+                    return Err(syn::Error::new_spanned(
+                        &pair.value,
+                        "`access` names an accessor fn and `scope` a CallScope type, by path",
+                    ));
+                };
+                if pair.path.is_ident("access") {
+                    args.access = Some(value.path.clone());
+                } else {
+                    args.scope = Some(value.path.clone());
+                }
+            }
             Meta::List(list)
                 if allowed.contains(&"ret_names") && list.path.is_ident("ret_names") =>
             {
@@ -543,6 +564,7 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
                     .map(|name| match *name {
                         "ret_names" => "`ret_names(...)`".to_string(),
                         "on" => "`on = <Root>, name = <member>`".to_string(),
+                        "access" => "`access = <accessor>`, `scope = <CallScope type>`".to_string(),
                         other => format!("`{other}`"),
                     })
                     .collect::<Vec<_>>()

@@ -1,0 +1,5 @@
+error: a call with a consumed parameter cannot fail: its entries are removed before the body runs, so validate what it needs elsewhere (a provider rejection reports through the scope hook)
+  --> tests/compile_fail/object_consumes_fallible.rs:15:119
+   |
+15 | ...Ctx, #[buckminster(consumes)] parts: Vec<PartEntry>) -> Result<(), FfiError> {
+   |                                                         ^^^^^^^^^^^^^^^^^^^^^^^

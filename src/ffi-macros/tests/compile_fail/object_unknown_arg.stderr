@@ -1,4 +1,4 @@
-error: unsupported argument: expected `prefix`, `marker`, `access`, or the `cs_class` flag
+error: unsupported argument: expected `prefix`, `marker`, `access`, `scope`, or the `cs_class` flag
  --> tests/compile_fail/object_unknown_arg.rs:5:119
   |
 5 | #[buckminster_object(prefix = render_widget, marker = crate::handle::Widget, access = crate::render::widget_children, flavor = spicy)]

@@ -1,4 +1,4 @@
-error: unsupported argument: expected `public` or `ret_names(...)` or `on = <Root>, name = <member>`
+error: unsupported argument: expected `public` or `ret_names(...)` or `on = <Root>, name = <member>` or `access = <accessor>`, `scope = <CallScope type>`
  --> tests/compile_fail/export_unknown_arg.rs:5:22
   |
 5 | #[buckminster_export(frobnicate)]

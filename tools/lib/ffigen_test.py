@@ -320,6 +320,11 @@ class ObjectClassFences(unittest.TestCase):
         with self.assertRaisesRegex(ffigen.GenError, "destroy or a consume"):
             ffigen._validate_objects([binding], exports)
 
+    def test_a_class_another_call_consumes_has_a_way_to_end(self) -> None:
+        binding, exports = _object_method(())
+        submit = ffigen.Export(name="queue_submit", symbol="buckminster_queue_submit", crate="buckminster-core", docs=(), public=False, params=(ffigen.Param(name="demesne", ty=_object_rid("Demesne")), ffigen.Param(name="widgets", ty=ffigen.TypeRef(kind="slice_in", elem=_object_rid("Widget")), consumes=True)), returns=(), raw_params=())
+        ffigen._validate_objects([binding], {**exports, ("buckminster-core", "queue_submit"): submit})
+
 
 class PlacementFences(unittest.TestCase):
     def _placed_create(self, placement: ffigen.Placement, params: tuple[ffigen.Param, ...]) -> tuple[list[ffigen.ObjectBinding], dict[tuple[str, str], ffigen.Export]]:

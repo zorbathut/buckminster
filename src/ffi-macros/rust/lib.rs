@@ -10,6 +10,7 @@ mod mirror;
 mod object;
 mod shared;
 mod trait_gen;
+mod wrap;
 
 /// On `fn name(...) -> Result<T, FfiError>` or `fn name(...) -> T`: generates the `#[no_mangle] extern "C" fn buckminster_name(...)` wrapper (guard, pointer checks, marshaling, returns as out-params) plus dump metadata. The Result form is for FFI/lifecycle problems only (stale handles, wrong thread, protocol violations); domain failures are ordinary returned data, and fns without such concerns use the plain form. Args: `public` (C# wrapper visibility), `ret_names(a, b, ...)` (out-param names; required for tuple returns).
 #[proc_macro_attribute]

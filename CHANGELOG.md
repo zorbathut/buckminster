@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file.
 - `Demesne::state`, typed per-module state on a demesne.
 - `#[buckminster_descriptor]`, nested in-only parameter structs that cross the FFI as one arena and bind as classes with defaults.
 - `EngineValidationException`, for a call the graphics provider rejected.
+- Call scopes (`scope = ...`) on object bindings and placed exports, which may reject a call after it ran.
 
 ### Breaking
 

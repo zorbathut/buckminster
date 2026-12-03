@@ -1,0 +1,5 @@
+error: at most one consumed parameter per call: all-or-none across several lists has no consumer yet
+  --> tests/compile_fail/object_consumes_twice.rs:15:150
+   |
+15 | ...mes)] parts: Vec<PartEntry>, #[buckminster(consumes)] more: PartEntry) {}
+   |                                                                ^^^^^^^^^
