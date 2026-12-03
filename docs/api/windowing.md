@@ -37,6 +37,7 @@ pub struct EventWindowCloseRequested {
 #[derive(Clone, Copy)]
 pub struct EventWindowFocusChanged {
     pub window: Rid<handle::Window>,
+
     /// True when the window gained focus, false when it lost it.
     pub focused: bool,
 }
@@ -47,12 +48,16 @@ pub struct EventWindowFocusChanged {
 #[derive(Clone, Copy)]
 pub struct EventKey {
     pub window: Rid<handle::Window>,
+
     /// The physical key. Validated on decode: a discriminant the Rust `KeyCode` list does not declare is rejected by the generated C# validator, loudly at the dispatcher, never a garbage enum in a handler.
     pub keycode: KeyCode,
+
     /// True when the key went down, false when it came up.
     pub pressed: bool,
+
     /// True for an OS auto-repeat while the key is held (a flag, not a separate event kind), false for a fresh transition.
     pub repeat: bool,
+
     /// The modifier keys held once this event has applied: a Shift press carries `Shift`, and its release drops it unless the other Shift is still down. Validated on decode like `keycode`: a bit `KeyModifiers` does not declare is loud at the dispatcher.
     pub modifiers: Flags<KeyModifiers>,
 }

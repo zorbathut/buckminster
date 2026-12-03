@@ -120,6 +120,7 @@ pub struct EventQueue {
 impl EventQueue {
     pub fn new() -> EventQueue;
     pub fn push<T: EventPayload>(&mut self, event: &T);
+
     /// Copies as many whole records as fit into `out` and returns (bytes written, records remaining). A record that doesn't fit stays queued, unless it could never fit `out` at all (the oversize error). An empty `out` is a sizing probe: it drains and drops nothing.
     pub fn drain_into(
         &mut self,
@@ -193,6 +194,7 @@ scalar_validate! { /* generated items elided */ }
 pub trait BuckminsterFlags: Copy {
     /// The enum's name, for rejection messages.
     const NAME: &'static str;
+
     /// Every declared bit, OR-ed together.
     const ALL: u32;
     fn bit(self) -> u32;
@@ -205,12 +207,16 @@ pub struct Flags<E>(/* private fields */);
 impl<E: BuckminsterFlags> Flags<E> {
     /// The set with no bits.
     pub const fn empty() -> Self;
+
     /// None if `bits` has a bit `E` does not declare.
     pub fn from_bits(bits: u32) -> Option<Self>;
+
     /// The raw bits, as they cross the FFI.
     pub fn bits(self) -> u32;
+
     /// Whether `flag`'s bit is in the set.
     pub fn contains(self, flag: E) -> bool;
+
     /// Clears `flag`'s bit; a no-op when it is not in the set.
     pub fn remove(&mut self, flag: E);
 }
@@ -321,18 +327,25 @@ pub enum MetaScalar {
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum MetaType {
     Scalar { scalar: MetaScalar },
+
     /// `&str` in; crosses as (ptr, len).
     Str,
+
     /// `&[T]` in; crosses as (ptr, len).
     SliceIn { elem: &'static MetaType },
+
     /// `&mut [T]` out-buffer (the poll shape); crosses as (ptr, cap).
     SliceOut { elem: &'static MetaType },
+
     /// `&mut T` in-out; C# `ref`.
     RefInOut { inner: &'static MetaType },
+
     /// A mirrored type, identified through the BuckminsterMirror trait (no token stringification). Enums implement it too, so the emitter resolves the name against both the structs and enums sections and fails loudly on a miss; the kind is deliberately not duplicated here.
     Mirror { crate_name: &'static str, name: &'static str },
+
     /// A registry handle: `Rid<Marker>` in Rust, plain u64 at the raw layer. Carries the marker's identity so the emitter can name a typed C# handle without guessing from parameter names.
     Rid { crate_name: &'static str, name: &'static str },
+
     /// An extern "C" fn pointer inside a #[buckminster_trait] vtable; C# sees IntPtr (a wasm binding constraint). Never appears in #[buckminster_struct] fields or export signatures.
     FnPtr,
 }
@@ -346,6 +359,7 @@ pub enum MetaRawType {
     MutPtrScalar { scalar: MetaScalar },
     ConstPtrMirror { crate_name: &'static str, name: &'static str },
     MutPtrMirror { crate_name: &'static str, name: &'static str },
+
     /// An enum crossing by value as its repr scalar; the emitter resolves the repr from the enums section.
     EnumRepr { crate_name: &'static str, name: &'static str },
 }
@@ -394,6 +408,7 @@ pub struct MetaStruct {
     pub name: &'static str,
     pub docs: &'static [&'static str],
     pub public: bool,
+
     /// Some for #[buckminster_struct(event)] types. Serialized as a hex string because ids exceed 2^53 and a double-parsing consumer would silently corrupt them.
     #[serde(serialize_with = "serialize_type_id")]
     pub type_id: Option<u64>,
@@ -414,6 +429,7 @@ pub struct MetaEnum {
     pub docs: &'static [&'static str],
     pub public: bool,
     pub repr: MetaScalar,
+
     /// A #[buckminster_enum(flags)] bit vocabulary: values crossing under this name are `Flags<E>` sets (any OR of the variants, including none), not single variants.
     pub flags: bool,
     pub variants: &'static [MetaVariant],
@@ -454,6 +470,7 @@ pub enum MetaObjectKind {
 pub struct MetaObjectMethod {
     pub name: &'static str,
     pub kind: MetaObjectKind,
+
     /// Joins MetaExport.name within the same crate. `rust_only` creates have no export and are omitted from the list entirely.
     pub export: &'static str,
 }
@@ -462,13 +479,16 @@ pub struct MetaObjectMethod {
 #[derive(Serialize, Debug)]
 pub struct MetaObject {
     pub crate_name: &'static str,
+
     /// The handle marker's name (BuckminsterHandle::NAME) -- the object's identity is its handle type.
     pub name: &'static str,
     pub docs: &'static [&'static str],
+
     /// Some = emit a C# class of this name over the exports; None = the object stays Native.*-only.
     pub cs_class: Option<&'static str>,
     pub parent_crate: &'static str,
     pub parent_name: &'static str,
+
     /// Declaration order, which is also the generated class's member order.
     pub methods: &'static [MetaObjectMethod],
 }
@@ -591,6 +611,7 @@ unsafe impl<M> BuckminsterValidate for Rid<M>;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RidError {
     Null,
+
     /// Carries the raw allocator id, not the name: `get`/`get_mut` discard the error, so resolving here would take the registry lock on every failed lookup for nothing. `Display` resolves it.
     WrongAllocator { allocator: u32 },
     Stale,
@@ -609,6 +630,7 @@ impl<M, P> RidAllocator<M, P> {
     pub fn insert(&mut self, value: P) -> Rid<M>;
     pub fn get(&self, rid: Rid<M>) -> Option<&P>;
     pub fn get_mut(&mut self, rid: Rid<M>) -> Option<&mut P>;
+
     /// Lookup for callers that report why it failed (null / wrong allocator / stale).
     pub fn try_get(&self, rid: Rid<M>) -> Result<&P, RidError>;
     pub fn try_get_mut(&mut self, rid: Rid<M>) -> Result<&mut P, RidError>;
@@ -659,10 +681,13 @@ public struct EngineConfig
 {
     /// Capacity of the log record buffer; oldest records drop (loudly reported) when a host never drains. Must be at least 1.
     public uint LogBufferCapacity;
+
     /// Threshold for the buffered log channel delivered to the log sink: records at or below it are buffered (Off disables the channel).
     public LogLevelFilter LogLevelMax;
+
     /// Threshold for native stacktrace capture on buffered Rust-side records (Off = never): records at or below it carry a backtrace, symbolized at delivery. Capture costs microseconds; symbolization (tens of ms the first time, ~100us after) is paid at delivery. Wasm has no native capture, but a record delivered under its own FFI call still carries the spliced managed stack.
     public LogLevelFilter LogStacktraceLevelMax;
+
     /// Threshold for the immediate stderr echo, independent of log_level_max: records clearing it go to stderr at emit time, before buffering, so it survives crashes.
     public LogLevelFilter LogStderrLevelMax;
 }
@@ -746,6 +771,7 @@ public readonly struct LogRecord
     public ulong Tick { get; }
     public ulong TimeMicros { get; }
     public string? Trace { get; }
+
     /// The standard one-line rendering, with the site when known. Trace is excluded; a sink that wants it prints it separately.
     public string Format();
 }

@@ -189,6 +189,16 @@ def _render_rust_section(crate: _RustCrate) -> list[str]:
     return lines
 
 
+def _join_members(members: list[str]) -> str:
+    """A type body's members, one per line, with a blank line ahead of each documented member after the first, so its doc comment never reads as part of the member above."""
+    joined: list[str] = []
+    for index, member in enumerate(members):
+        if index > 0 and member.lstrip().startswith("///"):
+            joined.append("")
+        joined.append(member)
+    return "\n".join(joined)
+
+
 def _render_cs_section(assembly: _CsAssembly) -> list[str]:
     lines = [f"## C# -- assembly `{assembly.name}`", ""]
     if assembly.internals_visible_to:
@@ -204,7 +214,7 @@ def _render_cs_section(assembly: _CsAssembly) -> list[str]:
         blocks: list[str] = []
         for type_entry in namespace.types:
             if type_entry.members:
-                body = "\n".join(_indent(member, "    ") for member in type_entry.members)
+                body = _join_members([_indent(member, "    ") for member in type_entry.members])
                 blocks.append(f"{type_entry.declaration}\n{{\n{body}\n}}")
             elif type_entry.declaration.rstrip().endswith(";"):
                 blocks.append(type_entry.declaration)

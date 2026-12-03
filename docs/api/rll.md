@@ -52,6 +52,7 @@ impl SurfaceEntry {
     /// Creates a WGPUSurface on the demesne's instance for the source's window. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device. The window drops when the surface is released, or immediately on failure.
     #[object(create(rust_only))]
     pub fn create(ctx: SurfaceCtx, source: SurfaceSource) -> Option<SurfaceEntry>;
+
     /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure.
     fn configure(
         &mut self,
@@ -60,6 +61,7 @@ impl SurfaceEntry {
         width: u32,
         height: u32,
     );
+
     /// Renders one frame: acquires the surface's current texture, clears it to the given color, submits, and presents. Skips the frame quietly when the surface is parked (zero-size), occluded, or mid-resize; a never-configured surface is a caller bug, logged as an error.
     fn clear(
         &mut self,
@@ -70,6 +72,7 @@ impl SurfaceEntry {
         b: f64,
         a: f64,
     );
+
     /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.
     #[object(destroy)]
     fn destroy(self);
@@ -88,8 +91,10 @@ public sealed class RenderContext
 {
     /// Starts render initialization on the demesne.
     public RenderContext(Demesne demesne);
+
     /// Where initialization stands as of the last Pump; Pending before the first.
     public RenderInitStatus Status { get; }
+
     /// Advances initialization and updates Status. Call it every frame: it is cheap once Ready or Failed, and future async completions ride the same pump.
     public void Pump();
 }
@@ -99,8 +104,10 @@ public enum RenderInitStatus : uint
 {
     /// Initialization is in flight: keep pumping.
     Pending = 0,
+
     /// The device is up. Terminal: further pumps keep reporting it.
     Ready = 1,
+
     /// Initialization can never complete, including when it was never started. Terminal; the log has the reason.
     Failed = 2,
 }
@@ -110,8 +117,10 @@ public sealed class RenderSurface
 {
     /// Renders one frame: acquires the surface's current texture, clears it to the given color, submits, and presents. Skips the frame quietly when the surface is parked (zero-size), occluded, or mid-resize; a never-configured surface is a caller bug, logged as an error.
     public void Clear(double r, double g, double b, double a);
+
     /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure.
     public void Configure(uint width, uint height);
+
     /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.
     public void Destroy();
 }

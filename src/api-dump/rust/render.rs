@@ -32,7 +32,26 @@ pub fn item(item: syn::Item) -> String {
         attrs: Vec::new(),
         items: vec![item],
     };
-    postprocess(&prettyplease::unparse(&file))
+    space_documented_members(&postprocess(&prettyplease::unparse(&file)))
+}
+
+/// A blank line ahead of each documented member inside a block (an impl's, trait's, struct's or enum's), unless it opens the block, so its doc comment never reads as part of the member above. Top-level items are already blank-separated.
+fn space_documented_members(text: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("///") && line.len() > trimmed.len() {
+            let opens_run = out.last().is_some_and(|previous| {
+                let previous = previous.trim();
+                !previous.is_empty() && !previous.starts_with("///") && !previous.ends_with('{')
+            });
+            if opens_run {
+                out.push("");
+            }
+        }
+        out.push(line);
+    }
+    out.join("\n")
 }
 
 /// Renders a trait impl as its one-line header; the caller clears its items, and the empty `{}` becomes `;`.
@@ -157,6 +176,17 @@ mod tests {
                 .unwrap();
         i.items.clear();
         assert_eq!(trait_impl_header(i), "impl<M> Clone for Rid<M>;");
+    }
+
+    #[buckminster_test_support::test]
+    fn documented_members_get_a_blank_line_unless_they_open_the_block() {
+        let text = render_source_item(
+            "impl Foo {\n    /// A.\n    pub fn a(&self) {}\n    /// B.\n    pub fn b(&self) {}\n    pub fn c(&self) {}\n}",
+        );
+        assert_eq!(
+            text,
+            "impl Foo {\n    /// A.\n    pub fn a(&self) {}\n\n    /// B.\n    pub fn b(&self) {}\n    pub fn c(&self) {}\n}"
+        );
     }
 
     #[buckminster_test_support::test]

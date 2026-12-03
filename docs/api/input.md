@@ -21,6 +21,7 @@ pub enum KeyModifiers {
     Shift = 1,
     Control = 2,
     Alt = 4,
+
     /// The OS key: Windows, Command, Super (winit's name for it).
     Meta = 8,
 }
@@ -248,6 +249,7 @@ public readonly struct KeyEventData
 {
     public KeyEventData(KeyCode code, bool pressed, bool repeat, KeyModifiers modifiers);
     public KeyCode Code { get; }
+
     /// The modifier keys held once this event has applied: a Shift press carries Shift, and its release drops it unless the other Shift is still down.
     public KeyModifiers Modifiers { get; }
     public bool Pressed { get; }
@@ -262,6 +264,7 @@ public enum KeyModifiers : uint
     Shift = 1,
     Control = 2,
     Alt = 4,
+
     /// The OS key: Windows, Command, Super (winit's name for it).
     Meta = 8,
 }
