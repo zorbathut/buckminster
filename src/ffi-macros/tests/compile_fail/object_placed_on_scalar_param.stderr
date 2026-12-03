@@ -1,0 +1,5 @@
+error: `on` names an object parameter (a Rid) or a root; this parameter is neither
+ --> tests/compile_fail/object_placed_on_scalar_param.rs:8:26
+  |
+8 |     #[object(create(on = count, name = make_widget))]
+  |                          ^^^^^

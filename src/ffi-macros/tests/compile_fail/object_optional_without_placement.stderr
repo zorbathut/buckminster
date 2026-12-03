@@ -1,0 +1,5 @@
+error: `optional` describes a placed create's result; add `on = ..., name = ...`
+ --> tests/compile_fail/object_optional_without_placement.rs:8:14
+  |
+8 |     #[object(create(optional))]
+  |              ^^^^^^^^^^^^^^^^

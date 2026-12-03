@@ -7,18 +7,18 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The generated object classes over core's permanent probes (core/rust/probe.rs), on every target: parameter kinds, defaults, getters, consumes, retirement, and internal members.
+// The generated object and root classes over core's permanent probes (core/rust/probe.rs), on every target: parameter kinds, defaults, getters, consumes, retirement, internal members, and placement.
 [TestFixture]
 public class ObjectBindingTests
 {
     private static TestObject NewObject(Demesne demesne, ulong start)
     {
-        return new TestObject(demesne.Handle, Native.TestObjectCreate(demesne.Handle, start));
+        return new TestRoot(demesne.Handle).CreateObject(start);
     }
 
     private static TestPart NewPart(Demesne demesne, uint value)
     {
-        return new TestPart(demesne.Handle, Native.TestPartCreate(demesne.Handle, value));
+        return new TestRoot(demesne.Handle).CreatePart(value);
     }
 
     [Test]
@@ -162,6 +162,47 @@ public class ObjectBindingTests
     {
         Assert.That(typeof(TestPart).GetMethod("Destroy"), Is.Null);
         Assert.That(typeof(TestPart).IsPublic, Is.False, "probe classes stay out of the public API");
+    }
+
+    [Test]
+    public void Placement_CreatesOnTheRootAndOnObjects()
+    {
+        using Demesne demesne = new Demesne();
+        TestRoot root = new TestRoot(demesne.Handle);
+        TestObject probe = root.CreateObject(5);
+        Assert.That(root.Child.ObjectCount(), Is.EqualTo(1), "an export placed on the child root");
+        Assert.That(root.Child.ObjectCount(10), Is.EqualTo(11), "with its parameter past the demesne");
+        TestPart part = probe.MakePart(2);
+        Assert.That(part.Value, Is.EqualTo(7));
+        Assert.That(probe.Value, Is.EqualTo(5), "a plain placed create leaves its receiver alive");
+        part.Seal();
+        probe.Destroy();
+    }
+
+    [Test]
+    public void Placement_ConsumingCreateRetiresItsReceiver()
+    {
+        using Demesne demesne = new Demesne();
+        TestRoot root = new TestRoot(demesne.Handle);
+        TestObject probe = root.CreateObject(8);
+        TestPart part = probe.Harvest();
+        Assert.That(part.Value, Is.EqualTo(8));
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => _ = probe.Value)!;
+        Assert.That(error.Message, Does.Contain("consumed by Harvest"));
+        Assert.That(root.Child.ObjectCount(), Is.Zero);
+        part.Seal();
+    }
+
+    [Test]
+    public void Placement_OptionalCreateReturnsNullForNoObject()
+    {
+        using Demesne demesne = new Demesne();
+        TestRoot root = new TestRoot(demesne.Handle);
+        Assert.That(root.MaybePart(0), Is.Null);
+        TestPart? part = root.MaybePart(3);
+        Assert.That(part, Is.Not.Null);
+        Assert.That(part!.Value, Is.EqualTo(3));
+        part.Seal();
     }
 
     [Test]

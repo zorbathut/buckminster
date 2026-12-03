@@ -1,0 +1,5 @@
+error: a placed create always produces an object: return the entry or Result<entry, FfiError> (or mark it `optional` and return Option<Self>)
+  --> tests/compile_fail/object_placed_create_returning_option.rs:10:31
+   |
+10 |     fn create(ctx: WidgetCtx) -> Option<WidgetEntry> {
+   |                               ^^^^^^^^^^^^^^^^^^^^^^

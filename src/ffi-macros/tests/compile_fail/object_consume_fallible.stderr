@@ -1,4 +1,4 @@
-error: #[object(consume)] bodies cannot fail: the entry is removed before the body runs, so validate what a consume needs elsewhere
+error: #[object(consume)] bodies cannot fail: the entry is removed before the body runs, so validate what a consume needs elsewhere (or end the object with a placed create that consumes its owner)
   --> tests/compile_fail/object_consume_fallible.rs:14:66
    |
 14 |     fn finish(self, widget: Rid<handle::Widget>, ctx: WidgetCtx) -> Result<(), FfiError> {

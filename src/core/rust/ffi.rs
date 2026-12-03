@@ -27,6 +27,41 @@ pub mod meta;
 )]
 pub trait BuckminsterMirrored {}
 
+/// A root declared by `buckminster_roots!`: a binding class whose identity is the demesne. Placements name roots by path, and the macros check the path against this trait, so a typo fails the build.
+pub trait BuckminsterRoot {
+    const CRATE: &'static str;
+    const NAME: &'static str;
+}
+
+/// Declares roots: binding classes whose identity is the demesne itself (WebGPU's device and queue), each a marker type that placements name. `public Name` or `internal Name`; `(member: Child, ...)` lists child roots the root hands out as members.
+#[macro_export]
+macro_rules! buckminster_roots {
+    ($($(#[doc = $doc:literal])* $visibility:ident $name:ident $(($($member:ident: $child:ident),* $(,)?))?),* $(,)?) => {
+        $(
+            $(#[doc = $doc])*
+            pub struct $name;
+
+            impl $crate::ffi::BuckminsterRoot for $name {
+                const CRATE: &'static str = ::core::env!("CARGO_PKG_NAME");
+                const NAME: &'static str = ::core::stringify!($name);
+            }
+
+            #[cfg(feature = "ffi-dump")]
+            $crate::ffi::inventory::submit! {
+                $crate::ffi::meta::MetaRoot {
+                    crate_name: ::core::env!("CARGO_PKG_NAME"),
+                    name: ::core::stringify!($name),
+                    docs: &[$($doc),*],
+                    public: $crate::buckminster_roots!(@public $visibility),
+                    children: &[$($($crate::ffi::meta::MetaRootChild { member: ::core::stringify!($member), root: <$child as $crate::ffi::BuckminsterRoot>::NAME }),*)?],
+                }
+            }
+        )*
+    };
+    (@public public) => { true };
+    (@public internal) => { false };
+}
+
 /// A type that crosses the FFI by value as a `Repr` scalar, validated on the way in: its values are exactly those of one generated C# enum. An invalid value is InvalidArgument, never a transmuted enum. Flags bit enums don't implement it; `Flags<E>` does. The type authors its rejection message (`invalid LogLevel discriminant 9`); the export glue only prefixes where the value arrived.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not cross the FFI by value",

@@ -436,8 +436,38 @@ pub struct MacroArgs {
     pub event: bool,
     pub flags: bool,
     pub ret_names: Option<Vec<Ident>>,
+    // #[buckminster_export(on = Root, name = member)]: the root the export surfaces on, and its member name.
+    pub on: Option<syn::Path>,
+    pub name: Option<Ident>,
     // Set by #[buckminster_object] on the wrappers it routes through the export expansion: the export is an object member, so its parameter annotations have a reader.
     pub member: bool,
+}
+
+/// The placement-metadata expression for a member on a root, checking at compile time that the path names a declared root.
+pub fn root_placement_tokens(
+    root: &syn::Path,
+    member: &Ident,
+    optional: bool,
+) -> (TokenStream, TokenStream) {
+    let member = member.to_string();
+    let check = quote! {
+        const _: fn() = || {
+            fn __is_root<T: ::buckminster_core::ffi::BuckminsterRoot>() {}
+            __is_root::<#root>();
+        };
+    };
+    let meta = quote! {
+        ::core::option::Option::Some(::buckminster_core::ffi::meta::MetaPlacement {
+            member: #member,
+            on_param: ::core::option::Option::None,
+            on_root: ::core::option::Option::Some(::buckminster_core::ffi::meta::MetaRootRef {
+                crate_name: <#root as ::buckminster_core::ffi::BuckminsterRoot>::CRATE,
+                name: <#root as ::buckminster_core::ffi::BuckminsterRoot>::NAME,
+            }),
+            optional: #optional,
+        })
+    };
+    (meta, check)
 }
 
 pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs> {
@@ -447,6 +477,8 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
         event: false,
         flags: false,
         ret_names: None,
+        on: None,
+        name: None,
         member: false,
     };
     if attr.is_empty() {
@@ -471,6 +503,24 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
             Meta::Path(path) if allowed.contains(&"member") && path.is_ident("member") => {
                 args.member = true;
             }
+            Meta::NameValue(pair) if allowed.contains(&"on") && pair.path.is_ident("on") => {
+                let syn::Expr::Path(value) = &pair.value else {
+                    return Err(syn::Error::new_spanned(
+                        &pair.value,
+                        "`on` names a root by path",
+                    ));
+                };
+                args.on = Some(value.path.clone());
+            }
+            Meta::NameValue(pair) if allowed.contains(&"on") && pair.path.is_ident("name") => {
+                let syn::Expr::Path(value) = &pair.value else {
+                    return Err(syn::Error::new_spanned(
+                        &pair.value,
+                        "`name` is a snake_case member name",
+                    ));
+                };
+                args.name = Some(value.path.require_ident()?.clone());
+            }
             Meta::List(list)
                 if allowed.contains(&"ret_names") && list.path.is_ident("ret_names") =>
             {
@@ -485,6 +535,7 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
                     .filter(|name| **name != "member")
                     .map(|name| match *name {
                         "ret_names" => "`ret_names(...)`".to_string(),
+                        "on" => "`on = <Root>, name = <member>`".to_string(),
                         other => format!("`{other}`"),
                     })
                     .collect::<Vec<_>>()

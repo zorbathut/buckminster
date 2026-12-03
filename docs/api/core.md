@@ -171,6 +171,16 @@ pub mod meta;
 )]
 pub trait BuckminsterMirrored {}
 
+/// A root declared by `buckminster_roots!`: a binding class whose identity is the demesne. Placements name roots by path, and the macros check the path against this trait, so a typo fails the build.
+pub trait BuckminsterRoot {
+    const CRATE: &'static str;
+    const NAME: &'static str;
+}
+
+/// Declares roots: binding classes whose identity is the demesne itself (WebGPU's device and queue), each a marker type that placements name. `public Name` or `internal Name`; `(member: Child, ...)` lists child roots the root hands out as members.
+#[macro_export]
+macro_rules! buckminster_roots { /* body elided */ }
+
 /// A type that crosses the FFI by value as a `Repr` scalar, validated on the way in: its values are exactly those of one generated C# enum. An invalid value is InvalidArgument, never a transmuted enum. Flags bit enums don't implement it; `Flags<E>` does. The type authors its rejection message (`invalid LogLevel discriminant 9`); the export glue only prefixes where the value arrived.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not cross the FFI by value",
@@ -426,6 +436,9 @@ pub struct MetaExport {
     pub params: &'static [MetaParam],
     pub returns: &'static [MetaReturn],
     pub raw_params: &'static [MetaRawParam],
+
+    /// From `#[buckminster_export(on = Root, name = member)]`: the export surfaces as a member of that root (its leading demesne parameter is the root's identity).
+    pub placement: Option<MetaPlacement>,
 }
 
 #[derive(Serialize, Debug)]
@@ -512,6 +525,45 @@ pub struct MetaObjectMethod {
 
     /// From `#[object(internal)]`: the method stays in the binding's plumbing layer and is never a member of the object's class.
     pub internal: bool,
+
+    /// Creates only: where a binding surfaces this create as a member, if anywhere. None leaves it in the plumbing layer.
+    pub placement: Option<MetaPlacement>,
+}
+
+/// Where a create or export appears in the bindings: as `member` on the class of the parameter named `on_param` (`encoder.begin_render_pass(...)`), or on the root `on_root` (`device.create_buffer(...)`). The member name is language-neutral snake_case; each binding cases it.
+#[derive(Serialize, Debug)]
+pub struct MetaPlacement {
+    pub member: &'static str,
+    pub on_param: Option<&'static str>,
+    pub on_root: Option<MetaRootRef>,
+
+    /// Creates only: the create may produce no object (a domain outcome, such as a skipped frame), so bindings return a nullable result. Otherwise a create always produces one.
+    pub optional: bool,
+}
+
+#[derive(Serialize, Debug)]
+pub struct MetaRootRef {
+    pub crate_name: &'static str,
+    pub name: &'static str,
+}
+
+/// A root: a class whose identity is the demesne itself, with no registry of its own (WebGPU's device and queue). Declared by `buckminster_roots!`; creates and exports placed on it become its members, and `children` are further roots it hands out as members.
+#[derive(Serialize, Debug)]
+pub struct MetaRoot {
+    pub crate_name: &'static str,
+    pub name: &'static str,
+    pub docs: &'static [&'static str],
+    pub public: bool,
+    pub children: &'static [MetaRootChild],
+}
+
+#[derive(Serialize, Debug)]
+pub struct MetaRootChild {
+    /// The member name, snake_case.
+    pub member: &'static str,
+
+    /// The child root's name, in the same crate.
+    pub root: &'static str,
 }
 
 /// A #[buckminster_object] impl: the join table between an object's methods and their exports (ordinary MetaExports), plus the class-shape facts the C# emitter needs.

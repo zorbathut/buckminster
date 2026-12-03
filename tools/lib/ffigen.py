@@ -1,4 +1,4 @@
-"""The C# emitter half of FFI binding generation: consumes the buckminster-ffi-dump JSON (whose raw_params the Rust macros author, never re-derived here) and emits the raw [LibraryImport] layer, idiomatic wrappers, mirrored types, object classes, and layout tests. Output is never checked in, and files in the owned Generated/ directories that this module did not emit are deleted.
+"""The C# emitter half of FFI binding generation: consumes the buckminster-ffi-dump JSON (whose raw_params the Rust macros author, never re-derived here) and emits the raw [LibraryImport] layer, idiomatic wrappers, mirrored types, object and root classes, and layout tests. Output is never checked in, and files in the owned Generated/ directories that this module did not emit are deleted.
 
 Anything outside the narrow type vocabulary is a loud GenError, never a new marshalling layer. In-vocabulary shapes with no consumer yet also error, so no emitter line ships unexercised."""
 
@@ -122,6 +122,16 @@ class Ret:
 
 
 @dataclass(frozen=True)
+class Placement:
+    """Where a create or export surfaces as a member: on the class of parameter on_param, or on root on_root (crate, name)."""
+
+    member: str
+    on_param: str | None
+    on_root: tuple[str, str] | None
+    optional: bool
+
+
+@dataclass(frozen=True)
 class Export:
     name: str
     symbol: str
@@ -131,6 +141,19 @@ class Export:
     params: tuple[Param, ...]
     returns: tuple[Ret, ...]
     raw_params: tuple[RawParam, ...]
+    placement: Placement | None = None
+
+
+@dataclass(frozen=True)
+class Root:
+    """A buckminster_roots! root: a class whose identity is the demesne, with child roots as members."""
+
+    crate: str
+    name: str
+    docs: tuple[str, ...]
+    public: bool
+    # (member, child root name), in declaration order.
+    children: tuple[tuple[str, str], ...]
 
 
 @dataclass(frozen=True)
@@ -178,6 +201,7 @@ class ObjectMethod:
     export: str
     # Kept off the object's class: Native-only plumbing.
     internal: bool
+    placement: Placement | None = None
 
 
 @dataclass(frozen=True)
@@ -259,6 +283,24 @@ def _parse_param(data: dict[str, object], where: str) -> Param:
     return Param(name=name, ty=_parse_type(_expect_obj(data, "ty", where), where), default=default, consumes=_expect_bool(data, "consumes", where))
 
 
+def _parse_placement(data: dict[str, object], where: str) -> Placement | None:
+    raw = data.get("placement")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise GenError(f"{where}: placement must be an object or null, got {raw!r}")
+    placement: dict[str, object] = {str(k): v for k, v in raw.items()}  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+    on_root: tuple[str, str] | None = None
+    raw_root = placement.get("on_root")
+    if raw_root is not None:
+        root = _expect_obj(placement, "on_root", where)
+        on_root = (_expect_str(root, "crate_name", where), _expect_str(root, "name", where))
+    on_param = dumpjson.expect_str_or_null(placement, "on_param", where)
+    if (on_param is None) == (on_root is None):
+        raise GenError(f"{where}: a placement names exactly one of on_param and on_root")
+    return Placement(member=_expect_str(placement, "member", where), on_param=on_param, on_root=on_root, optional=_expect_bool(placement, "optional", where))
+
+
 def _parse_raw_type(data: dict[str, object], where: str) -> tuple[str, str, str]:
     kind = _expect_str(data, "kind", where)
     if kind in ("scalar", "const_ptr_scalar", "mut_ptr_scalar"):
@@ -281,7 +323,7 @@ def _require_core(crate: str, where: str, what: str) -> None:
         raise GenError(f"{where}: {what} definitions outside {_CORE_CRATE} have no consumer yet; the cross-assembly trait-definition design lands with its first consumer")
 
 
-def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum], list[Trait], list[ObjectBinding]]:
+def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum], list[Trait], list[ObjectBinding], list[Root]]:
     with open(dump_path, encoding="utf-8") as handle:
         parsed: object = json.load(handle)
     if not isinstance(parsed, dict):
@@ -311,6 +353,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
             params=tuple(params),
             returns=tuple(returns),
             raw_params=tuple(raw_params),
+            placement=_parse_placement(data, symbol),
         ))
 
     structs: list[Struct] = []
@@ -367,7 +410,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
         if cs_class is not None and not isinstance(cs_class, str):
             raise GenError(f"{name}: cs_class must be a string or null, got {cs_class!r}")
         object_methods = tuple(
-            ObjectMethod(name=_expect_str(entry, "name", name), kind=_expect_str(entry, "kind", name), export=_expect_str(entry, "export", name), internal=_expect_bool(entry, "internal", name))
+            ObjectMethod(name=_expect_str(entry, "name", name), kind=_expect_str(entry, "kind", name), export=_expect_str(entry, "export", name), internal=_expect_bool(entry, "internal", name), placement=_parse_placement(entry, f"{name}.{_expect_str(entry, 'name', name)}"))
             for entry in _expect_list(data, "methods", name)
         )
         objects.append(ObjectBinding(
@@ -381,7 +424,16 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
             methods=object_methods,
         ))
 
-    return exports, structs, enums, traits, objects
+    roots: list[Root] = []
+    for data in _expect_list(root, "roots", "dump"):
+        name = _expect_str(data, "name", "root")
+        crate = _crate_of(data, name)
+        children = tuple((_expect_str(child, "member", name), _expect_str(child, "root", name)) for child in _expect_list(data, "children", name))
+        # buckminster_roots! passes doc literals through raw, with rustdoc's leading space.
+        root_docs = tuple(line[1:] if line.startswith(" ") else line for line in _expect_str_list(data, "docs", name))
+        roots.append(Root(crate=crate, name=name, docs=root_docs, public=_expect_bool(data, "public", name), children=children))
+
+    return exports, structs, enums, traits, objects, roots
 
 
 _OBJECT_KINDS = ("create", "method", "getter", "consume", "destroy")
@@ -1152,13 +1204,18 @@ class _Member:
     after: list[str]
 
 
-def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bool, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors, namespaces: set[str]) -> _Member:
-    """Lowers a member's parameters into the C# declarations, the Native call's arguments, and the statements around the call."""
+def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bool, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors, namespaces: set[str], owner: tuple[str, str] | None = None) -> _Member:
+    """Lowers a member's parameters. `owner` names the parameter the receiving object supplies itself (a create placed on that object): it passes this.Handle and, when it consumes, retires the receiver."""
     lowered = _Member(decls=[], args=[], before=[], after=[])
     seen_default = False
     for param in params:
         name = _camel(param.name)
         ty = param.ty
+        if owner is not None and param.name == owner[0]:
+            lowered.args.append("this.Handle")
+            if param.consumes:
+                lowered.after.append(f"Retire(\"consumed by {member}\");")
+            continue
         if ty.kind == "rid":
             target = classes.get((ty.handle_crate, ty.handle_name))
             if target is None:
@@ -1215,7 +1272,7 @@ def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bo
         if param.default is not None:
             seen_default = True
             lowered.decls.append(f"{cs_type} {name} = {_cs_default(param.default, cs_type, where)}")
-        elif ty.kind == "option" and all(later.ty.kind == "option" or later.default is not None for later in params[params.index(param) + 1:]):
+        elif ty.kind == "option" and all(later.ty.kind == "option" or later.default is not None for later in params[params.index(param) + 1:] if owner is None or later.name != owner[0]):
             # A trailing Option is absent when omitted; an earlier one is a plain nullable parameter, so Rust never reorders for C#'s sake.
             lowered.decls.append(f"{cs_type} {name} = null")
         else:
@@ -1262,6 +1319,49 @@ def _member_body(signature: str, lowered: _Member, call: str, return_type: str) 
     return lines
 
 
+@dataclass(frozen=True)
+class _PlacedCreate:
+    """A create surfacing as a member of another class: the created object's binding and the create's export."""
+
+    created: ObjectBinding
+    method: ObjectMethod
+    export: Export
+
+
+def _placed_create_member(placed: _PlacedCreate, receiver: str, owner: tuple[str, str] | None, public: bool, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors, namespaces: set[str]) -> list[str]:
+    """A placed create as a member of its receiver (an object or a root): lowers the create's parameters after the demesne, wraps the new handle in the created object's class, and returns null only for an optional create."""
+    placement = placed.method.placement
+    assert placement is not None
+    created = classes.get((placed.created.crate, placed.created.name))
+    if created is None:
+        raise GenError(f"object {placed.created.name}.{placed.method.name}: a placed create needs the created object to have a cs_class")
+    if public and not created.public:
+        raise GenError(f"object {placed.created.name}.{placed.method.name}: public {receiver} cannot hand out the internal class {created.name}")
+    namespaces.add(created.namespace)
+    member = _pascal(placement.member)
+    where = f"{receiver}.{member}"
+    lowered = _lower_params(placed.export.params[1:], member, where, public, classes, mirrors, namespaces, owner)
+    handle = _handle_cs_name(placed.export.returns[0].ty)
+    call = f"Native.{_pascal(placed.export.name)}({', '.join(['this.demesne', *lowered.args])})"
+    result_type = created.name + ("?" if placement.optional else "")
+    lines = _doc_lines(placed.export.docs, "    ")
+    lines.append(f"    public {result_type} {member}({', '.join(lowered.decls)})")
+    lines.append("    {")
+    for statement in lowered.before:
+        lines.append(f"        {statement}")
+    lines.append(f"        {handle} __handle = {call};")
+    for statement in lowered.after:
+        lines.append(f"        {statement}")
+    if placement.optional:
+        lines.append("        if (__handle.Raw == 0)")
+        lines.append("        {")
+        lines.append("            return null;")
+        lines.append("        }")
+    lines.append(f"        return new {created.name}(this.demesne, __handle);")
+    lines.append("    }")
+    return lines
+
+
 def _claim_member(taken: dict[str, str], member: str, source: str, where: str) -> None:
     """Refuses a C# member name the class already has: another member, or the generated plumbing (Handle, Retire)."""
     if member in taken:
@@ -1285,8 +1385,8 @@ def _class_header(info_namespace: str, namespace: str, namespaces: set[str]) -> 
     return lines
 
 
-def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, str], Export], classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors) -> str:
-    """The C# class over one #[buckminster_object(cs_class)]: handle fields, the internal constructor, one trampoline per method, and the retirement latch that Destroy, a consume, or being consumed as an argument sets. Pure delegation: every member is one Native call."""
+def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, str], Export], classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors, placed: list[_PlacedCreate]) -> str:
+    """The C# class over one #[buckminster_object(cs_class)]: handle fields, the internal constructor, one trampoline per method, the creates placed on it, and the retirement latch that Destroy, a consume, or being consumed as an argument sets. Pure delegation: every member is one Native call."""
     if binding.cs_class is None:
         raise GenError(f"object {binding.name}: _emit_object_class called without cs_class")
     cs_class = binding.cs_class
@@ -1342,6 +1442,12 @@ def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, s
             members.append("    }")
             continue
         members.extend(_member_body(f"public {return_type} {member}({', '.join(lowered.decls)})", lowered, call, return_type))
+    for create in placed:
+        placement = create.method.placement
+        assert placement is not None and placement.on_param is not None
+        _claim_member(taken, _pascal(placement.member), f"the create {create.created.name}.{create.method.name} placed here", f"object {binding.name}")
+        members.append("")
+        members.extend(_placed_create_member(create, cs_class, (placement.on_param, binding.name), binding.cs_public, classes, mirrors, namespaces))
 
     lines = _class_header(info.ffi_namespace, namespace, namespaces)
     lines.extend(_doc_lines(binding.docs, ""))
@@ -1380,6 +1486,98 @@ def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, s
     lines.extend(members)
     lines.append("}")
     return "\n".join(lines) + "\n"
+
+
+def _emit_root_class(root: Root, roots: dict[tuple[str, str], Root], placed: list[_PlacedCreate], placed_exports: list[Export], classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors) -> str:
+    """The C# class over one root: its identity is the demesne, so it holds only the demesne handle. Child roots are properties built once; creates and exports placed on the root are its members."""
+    info = _CRATES[root.crate]
+    visibility = "public" if root.public else "internal"
+    namespace = "Buckminster" if root.public else info.ffi_namespace
+    namespaces = {_CRATES[_CORE_CRATE].ffi_namespace, info.ffi_namespace}
+    members: list[str] = []
+    taken = {root.name: "the class itself"}
+    for member_name, _ in root.children:
+        _claim_member(taken, _pascal(member_name), f"child root {member_name}", f"root {root.name}")
+    for create in placed:
+        assert create.method.placement is not None
+        _claim_member(taken, _pascal(create.method.placement.member), f"the create {create.created.name}.{create.method.name}", f"root {root.name}")
+    for export in placed_exports:
+        assert export.placement is not None
+        _claim_member(taken, _pascal(export.placement.member), f"the export {export.name}", f"root {root.name}")
+    for member_name, child_name in root.children:
+        child = roots.get((root.crate, child_name))
+        if child is None:
+            raise GenError(f"root {root.name}: child '{child_name}' is not a root of {root.crate}")
+        if root.public and not child.public:
+            raise GenError(f"root {root.name}: public root cannot hand out the internal root {child.name}")
+        members.append("")
+        members.extend(_doc_lines(child.docs, "    "))
+        members.append(f"    public {child.name} {_pascal(member_name)} {{ get; }}")
+    for create in placed:
+        members.append("")
+        members.extend(_placed_create_member(create, root.name, None, root.public, classes, mirrors, namespaces))
+    for export in placed_exports:
+        placement = export.placement
+        assert placement is not None
+        member = _pascal(placement.member)
+        where = f"{root.name}.{member}"
+        lowered = _lower_params(export.params[1:], member, where, root.public, classes, mirrors, namespaces)
+        return_type = _value_return(export, where, root.public, mirrors)
+        call = f"Native.{_pascal(export.name)}({', '.join(['this.demesne', *lowered.args])})"
+        members.append("")
+        members.extend(_doc_lines(export.docs, "    "))
+        members.extend(_member_body(f"public {return_type} {member}({', '.join(lowered.decls)})", lowered, call, return_type))
+
+    lines = _class_header(info.ffi_namespace, namespace, namespaces)
+    lines.extend(_doc_lines(root.docs, ""))
+    lines.append(f"{visibility} sealed class {root.name}")
+    lines.append("{")
+    lines.append("    private readonly RidDemesne demesne;")
+    lines.append("")
+    lines.append(f"    internal {root.name}(RidDemesne demesne)")
+    lines.append("    {")
+    lines.append("        this.demesne = demesne;")
+    for member_name, child_name in root.children:
+        lines.append(f"        {_pascal(member_name)} = new {child_name}(demesne);")
+    lines.append("    }")
+    lines.extend(members)
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def _placements(objects: list[ObjectBinding], exports: list[Export], exports_by_key: dict[tuple[str, str], Export], roots: list[Root]) -> tuple[dict[tuple[str, str], list[_PlacedCreate]], dict[tuple[str, str], list[_PlacedCreate]], dict[tuple[str, str], list[Export]]]:
+    """Creates placed on objects (keyed by the receiving object's marker), creates placed on roots, and exports placed on roots (both keyed by root), each validated against what it names."""
+    root_keys = {(root.crate, root.name) for root in roots}
+    on_objects: dict[tuple[str, str], list[_PlacedCreate]] = {}
+    on_roots: dict[tuple[str, str], list[_PlacedCreate]] = {}
+    exports_on_roots: dict[tuple[str, str], list[Export]] = {}
+    for binding in objects:
+        for method in binding.methods:
+            placement = method.placement
+            if placement is None:
+                continue
+            where = f"object {binding.name}.{method.name}"
+            export = exports_by_key[(binding.crate, method.export)]
+            placed = _PlacedCreate(created=binding, method=method, export=export)
+            if placement.on_root is not None:
+                if placement.on_root not in root_keys:
+                    raise GenError(f"{where}: placed on unknown root {placement.on_root[1]} ({placement.on_root[0]})")
+                on_roots.setdefault(placement.on_root, []).append(placed)
+                continue
+            owner = next((param for param in export.params if param.name == placement.on_param), None)
+            if owner is None or owner.ty.kind != "rid":
+                raise GenError(f"{where}: placed on '{placement.on_param}', which is not one of its object parameters")
+            on_objects.setdefault((owner.ty.handle_crate, owner.ty.handle_name), []).append(placed)
+    for export in exports:
+        placement = export.placement
+        if placement is None:
+            continue
+        if placement.on_root is None or placement.on_root not in root_keys:
+            raise GenError(f"{export.symbol}: an export is placed on a declared root, and {placement.on_root} is not one")
+        if not export.params or export.params[0].ty.kind != "rid" or export.params[0].ty.handle_name != "Demesne":
+            raise GenError(f"{export.symbol}: an export placed on a root leads with the demesne handle, the root's identity")
+        exports_on_roots.setdefault(placement.on_root, []).append(export)
+    return on_objects, on_roots, exports_on_roots
 
 
 def _handle_cs_name(ty: TypeRef) -> str:
@@ -1679,7 +1877,7 @@ def _write_owned_dir(directory: str, files: dict[str, str]) -> None:
 def generate(dump_path: str, repo_root: str) -> int:
     """Emits all generated C# from the dump and returns a process exit code."""
     try:
-        exports, structs, enums, traits, objects = _parse_dump(dump_path)
+        exports, structs, enums, traits, objects, roots = _parse_dump(dump_path)
         mirrors = _Mirrors(structs={struct.name: struct for struct in structs}, enums={enum.name: enum for enum in enums})
         exports_by_key: dict[tuple[str, str], Export] = {(export.crate, export.name): export for export in exports}
         _validate_objects(objects, exports_by_key)
@@ -1705,6 +1903,8 @@ def generate(dump_path: str, repo_root: str) -> int:
         # Every mapped crate gets its raw and wrapper files even with zero exports, so the BuckminsterCheckGeneratedFfi guard (src/Directory.Build.targets) has a stable file to check. Mirrors emit into their owning crate's dir; traits stay core-fenced.
         handles = _collect_handles(exports, structs)
         classes = _object_classes(objects)
+        roots_by_key = {(root.crate, root.name): root for root in roots}
+        on_objects, on_roots, exports_on_roots = _placements(objects, exports, exports_by_key, roots)
         for crate, info in _CRATES.items():
             crate_exports = [export for export in exports if export.crate == crate]
             crate_structs = [struct for struct in structs if struct.crate == crate]
@@ -1715,7 +1915,11 @@ def generate(dump_path: str, repo_root: str) -> int:
                 _add_file(code_files, f"{_handle_cs_name(handle)}.g.cs", _emit_handle(handle, info.ffi_namespace))
             for binding in objects:
                 if binding.crate == crate and binding.cs_class is not None:
-                    _add_file(code_files, f"{binding.cs_class}.g.cs", _emit_object_class(binding, exports_by_key, classes, mirrors))
+                    _add_file(code_files, f"{binding.cs_class}.g.cs", _emit_object_class(binding, exports_by_key, classes, mirrors, on_objects.get((binding.crate, binding.name), [])))
+            for root in roots:
+                if root.crate == crate:
+                    key = (root.crate, root.name)
+                    _add_file(code_files, f"{root.name}.g.cs", _emit_root_class(root, roots_by_key, on_roots.get(key, []), exports_on_roots.get(key, []), classes, mirrors))
             for struct in crate_structs:
                 _add_file(code_files, f"{struct.name}.g.cs", _emit_struct(struct, mirrors))
             for enum in enums:

@@ -14,7 +14,7 @@ struct RawParam {
 }
 
 pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    let args = shared::parse_args(attr, &["public", "ret_names", "member"])?;
+    let args = shared::parse_args(attr, &["public", "ret_names", "on", "member"])?;
     let mut func: ItemFn = syn::parse2(item)?;
     // Parameter annotations first, stripped from the fn that is re-emitted (Rust rejects unknown attributes on parameters).
     let mut param_attrs: Vec<shared::ParamAttrs> = Vec::new();
@@ -136,11 +136,11 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
             ));
         }
         let param_consumes = attrs.consumes;
-        // Annotations describe a binding member, an object method (which marks its wrapper `member`); a free export has none, so nothing reads them.
-        if (attrs.default.is_some() || attrs.consumes) && !args.member {
+        // Annotations describe a binding member: an object method (which marks its wrapper `member`) or a placed export. Anywhere else nothing reads them.
+        if (attrs.default.is_some() || attrs.consumes) && !args.member && args.on.is_none() {
             return Err(syn::Error::new_spanned(
                 &typed.ty,
-                "#[buckminster(...)] parameter annotations describe a binding member, and a free export has none",
+                "#[buckminster(...)] parameter annotations describe a binding member, and this export has none; place it with `on = <Root>, name = <member>`",
             ));
         }
 
@@ -538,6 +538,28 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
 
     let docs = shared::docs_tokens(&shared::doc_lines(&func.attrs));
     let public = args.public;
+    let placement = match (&args.on, &args.name) {
+        (None, None) => quote!(::core::option::Option::None),
+        (Some(root), Some(member)) => {
+            // The root's identity is the demesne, which the export's leading parameter carries.
+            let leads_with_rid = sig.inputs.first().is_some_and(|input| matches!(input, FnArg::Typed(typed) if shared::rid_marker(&typed.ty).is_some_and(|marker| marker.segments.last().is_some_and(|segment| segment.ident == "Demesne"))));
+            if !leads_with_rid {
+                return Err(syn::Error::new_spanned(
+                    &sig.inputs,
+                    "an export placed on a root leads with the demesne handle, the root's identity",
+                ));
+            }
+            let (meta, check) = shared::root_placement_tokens(root, member, false);
+            assertions.push(check);
+            meta
+        }
+        _ => {
+            return Err(syn::Error::new_spanned(
+                &sig.ident,
+                "`on = <Root>` and `name = <member>` go together",
+            ));
+        }
+    };
 
     let metadata = quote! {
         #[cfg(feature = "ffi-dump")]
@@ -551,6 +573,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 params: &[#(#meta_params),*],
                 returns: &[#(#meta_returns),*],
                 raw_params: &[#(#raw_metas),*],
+                placement: #placement,
             }
         }
     };

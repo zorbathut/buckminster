@@ -1,4 +1,4 @@
-error: #[buckminster(...)] parameter annotations describe a binding member, and a free export has none
+error: #[buckminster(...)] parameter annotations describe a binding member, and this export has none; place it with `on = <Root>, name = <member>`
  --> tests/compile_fail/export_annotation_unplaced.rs:6:45
   |
 6 | fn probe(#[buckminster(default = 1)] count: u32) -> Result<(), MyErr> {

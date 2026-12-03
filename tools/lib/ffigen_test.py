@@ -206,7 +206,7 @@ class GeneratedNamesNeverClashWithUserNames(unittest.TestCase):
         params = (ffigen.Param(name="demesne", ty=rid("Demesne")), ffigen.Param(name="surface", ty=rid("Surface")), ffigen.Param(name="handle", ty=_i32()))
         export = ffigen.Export(name="surface_poke", symbol="buckminster_surface_poke", crate="buckminster-core", docs=(), public=False, params=params, returns=(), raw_params=())
         binding = ffigen.ObjectBinding(crate="buckminster-core", name="Surface", docs=(), cs_class="SurfaceThing", cs_public=True, parent_crate="buckminster-core", parent_name="Demesne", methods=(ffigen.ObjectMethod(name="poke", kind="method", export="surface_poke", internal=False),))
-        text = ffigen._emit_object_class(binding, {("buckminster-core", "surface_poke"): export}, {}, ffigen._Mirrors(structs={}, enums={}))
+        text = ffigen._emit_object_class(binding, {("buckminster-core", "surface_poke"): export}, {}, ffigen._Mirrors(structs={}, enums={}), [])
         trampoline = re.search(r"public void Poke\((.*)\)\n(?:.*\n)*?.*Native\.SurfacePoke\((.*)\);", text)
         assert trampoline is not None, text
         declared = {_declared(declaration) for declaration in trampoline.group(1).split(", ")}
@@ -284,19 +284,19 @@ class ObjectClassFences(unittest.TestCase):
     def test_a_handle_without_an_object_class_is_a_gen_error(self) -> None:
         binding, exports = _object_method((ffigen.Param(name="other", ty=_object_rid("Gadget")),))
         with self.assertRaisesRegex(ffigen.GenError, "no object class"):
-            ffigen._emit_object_class(binding, exports, {}, ffigen._Mirrors(structs={}, enums={}))
+            ffigen._emit_object_class(binding, exports, {}, ffigen._Mirrors(structs={}, enums={}), [])
 
     def test_a_public_class_taking_an_internal_one_is_a_gen_error(self) -> None:
         binding, exports = _object_method((ffigen.Param(name="other", ty=_object_rid("Gadget")),))
         classes = {("buckminster-core", "Gadget"): ffigen._ObjectClass(name="Gadget", public=False, namespace="Buckminster.Ffi")}
         with self.assertRaisesRegex(ffigen.GenError, "cannot take the internal class Gadget"):
-            ffigen._emit_object_class(binding, exports, classes, ffigen._Mirrors(structs={}, enums={}))
+            ffigen._emit_object_class(binding, exports, classes, ffigen._Mirrors(structs={}, enums={}), [])
 
     def test_a_mandatory_parameter_after_a_defaulted_one_is_a_gen_error(self) -> None:
         defaulted = ffigen.Param(name="times", ty=_i32(), default=ffigen.Default(kind="integer", value="2"))
         binding, exports = _object_method((defaulted, ffigen.Param(name="amount", ty=_i32())))
         with self.assertRaisesRegex(ffigen.GenError, "must trail"):
-            ffigen._emit_object_class(binding, exports, {}, ffigen._Mirrors(structs={}, enums={}))
+            ffigen._emit_object_class(binding, exports, {}, ffigen._Mirrors(structs={}, enums={}), [])
 
     def test_a_class_with_no_way_to_end_is_a_gen_error(self) -> None:
         binding, exports = _object_method(())
@@ -304,12 +304,29 @@ class ObjectClassFences(unittest.TestCase):
             ffigen._validate_objects([binding], exports)
 
 
+class PlacementFences(unittest.TestCase):
+    def _placed_create(self, placement: ffigen.Placement, params: tuple[ffigen.Param, ...]) -> tuple[list[ffigen.ObjectBinding], dict[tuple[str, str], ffigen.Export]]:
+        export = ffigen.Export(name="widget_create", symbol="buckminster_widget_create", crate="buckminster-core", docs=(), public=False, params=(ffigen.Param(name="demesne", ty=_object_rid("Demesne")), *params), returns=(ffigen.Ret(name="widget", ty=_object_rid("Widget")),), raw_params=())
+        binding = ffigen.ObjectBinding(crate="buckminster-core", name="Widget", docs=(), cs_class="Widget", cs_public=True, parent_crate="buckminster-core", parent_name="Demesne", methods=(ffigen.ObjectMethod(name="create", kind="create", export="widget_create", internal=False, placement=placement),))
+        return [binding], {("buckminster-core", "widget_create"): export}
+
+    def test_a_create_placed_on_an_unknown_root_is_a_gen_error(self) -> None:
+        objects, exports = self._placed_create(ffigen.Placement(member="create_widget", on_param=None, on_root=("buckminster-core", "Nowhere"), optional=False), ())
+        with self.assertRaisesRegex(ffigen.GenError, "unknown root Nowhere"):
+            ffigen._placements(objects, [], exports, [])
+
+    def test_a_create_placed_on_a_scalar_parameter_is_a_gen_error(self) -> None:
+        objects, exports = self._placed_create(ffigen.Placement(member="make", on_param="count", on_root=None, optional=False), (ffigen.Param(name="count", ty=_i32()),))
+        with self.assertRaisesRegex(ffigen.GenError, "not one of its object parameters"):
+            ffigen._placements(objects, [], exports, [])
+
+
 class MemberCollisions(unittest.TestCase):
     def test_a_method_named_like_the_generated_handle_is_a_gen_error(self) -> None:
         export = ffigen.Export(name="widget_handle", symbol="buckminster_widget_handle", crate="buckminster-core", docs=(), public=False, params=(ffigen.Param(name="demesne", ty=_object_rid("Demesne")), ffigen.Param(name="widget", ty=_object_rid("Widget"))), returns=(), raw_params=())
         binding = ffigen.ObjectBinding(crate="buckminster-core", name="Widget", docs=(), cs_class="Widget", cs_public=True, parent_crate="buckminster-core", parent_name="Demesne", methods=(ffigen.ObjectMethod(name="handle", kind="method", export="widget_handle", internal=False),))
         with self.assertRaisesRegex(ffigen.GenError, "collides with the generated handle accessor"):
-            ffigen._emit_object_class(binding, {("buckminster-core", "widget_handle"): export}, {}, ffigen._Mirrors(structs={}, enums={}))
+            ffigen._emit_object_class(binding, {("buckminster-core", "widget_handle"): export}, {}, ffigen._Mirrors(structs={}, enums={}), [])
 
 
 if __name__ == "__main__":

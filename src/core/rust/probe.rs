@@ -1,6 +1,6 @@
-//! Permanent test-only #[buckminster_object] probes: two object kinds that exercise every object-binding arm on every target, wasm included, where the RLL (the production consumer) doesn't run yet. TestObject is a resource (it ends by Destroy, or by its own consume); TestPart is a transient (it ends only by being consumed, by itself or by a TestObject). Their state lives in a demesne state slot, attached on first use. Their C# classes are internal, so they appear in no public API.
+//! Permanent test-only #[buckminster_object] probes: two object kinds and two roots that exercise every object-binding and placement arm on every target, wasm included, where the RLL (the production consumer) doesn't run yet. TestObject is a resource (it ends by Destroy, or by its own consume); TestPart is a transient (it ends only by being consumed, by itself or by a TestObject). TestRoot hands out both and a child root, TestRootChild, which carries a placed export. Their state lives in a demesne state slot, attached on first use. Their C# classes are internal, so they appear in no public API.
 
-use crate::demesne::Demesne;
+use crate::demesne::{Demesne, with_demesne};
 use crate::ffi::{FfiCode, FfiError, buckminster_export, buckminster_object};
 use crate::handle;
 use crate::logging::LogLevel;
@@ -26,7 +26,17 @@ pub(crate) struct TestObjectCtx<'a> {
     parts: &'a mut RidAllocator<handle::TestPart, TestPartEntry>,
 }
 
-pub(crate) struct TestPartCtx;
+// A TestPart create may read or consume the TestObject it is placed on, so its ctx carries the objects registry.
+pub(crate) struct TestPartCtx<'a> {
+    objects: &'a mut RidAllocator<handle::TestObject, TestObjectEntry>,
+}
+
+crate::buckminster_roots!(
+    /// A probe root: its identity is the demesne, and it hands out the probe objects.
+    internal TestRoot(child: TestRootChild),
+    /// A probe child root, handed out by TestRoot.
+    internal TestRootChild,
+);
 
 fn probe_state(d: &mut Demesne) -> &mut ProbeState {
     if d.state::<ProbeState>().is_none() {
@@ -55,9 +65,17 @@ pub(crate) fn test_part_children(
     d: &mut Demesne,
 ) -> Option<(
     &mut RidAllocator<handle::TestPart, TestPartEntry>,
-    TestPartCtx,
+    TestPartCtx<'_>,
 )> {
-    Some((&mut probe_state(d).parts, TestPartCtx))
+    let ProbeState { objects, parts } = probe_state(d);
+    Some((parts, TestPartCtx { objects }))
+}
+
+fn object_error(name: &str, rid: Rid<handle::TestObject>, why: impl std::fmt::Display) -> FfiError {
+    FfiError::new(
+        FfiCode::InvalidArgument,
+        format!("{name}: invalid test object handle {:#x}: {why}", rid.raw()),
+    )
 }
 
 fn part_error(name: &str, rid: Rid<handle::TestPart>, why: impl std::fmt::Display) -> FfiError {
@@ -71,13 +89,13 @@ fn part_error(name: &str, rid: Rid<handle::TestPart>, why: impl std::fmt::Displa
 #[buckminster_object(prefix = test_object, marker = crate::handle::TestObject, access = crate::probe::test_object_children, cs_class(internal))]
 impl TestObjectEntry {
     /// Creates a probe object starting at `start`.
-    #[object(create)]
-    fn create(_ctx: TestObjectCtx<'_>, start: u64) -> Option<TestObjectEntry> {
-        Some(TestObjectEntry {
+    #[object(create(on = TestRoot, name = create_object))]
+    fn create(_ctx: TestObjectCtx<'_>, start: u64) -> TestObjectEntry {
+        TestObjectEntry {
             value: start,
             limit: None,
             level: LogLevel::Info,
-        })
+        }
     }
 
     /// Adds `amount` `times` times; `times` has an authored default.
@@ -226,24 +244,84 @@ impl TestObjectEntry {
 #[buckminster_object(prefix = test_part, marker = crate::handle::TestPart, access = crate::probe::test_part_children, cs_class(internal))]
 impl TestPartEntry {
     /// Creates a part holding `value`.
-    #[object(create)]
-    fn create(_ctx: TestPartCtx, value: u32) -> Option<TestPartEntry> {
-        Some(TestPartEntry { value })
+    #[object(create(on = TestRoot, name = create_part))]
+    fn create(_ctx: TestPartCtx<'_>, value: u32) -> TestPartEntry {
+        TestPartEntry { value }
+    }
+
+    /// Creates a part holding the object's value plus `extra`, leaving the object alive.
+    #[object(create(on = object, name = make_part))]
+    fn make(
+        ctx: TestPartCtx<'_>,
+        object: Rid<handle::TestObject>,
+        extra: u32,
+    ) -> Result<TestPartEntry, FfiError> {
+        let found = ctx
+            .objects
+            .try_get(object)
+            .map_err(|why| object_error("test_part_make", object, why))?;
+        let value = u32::try_from(found.value)
+            .ok()
+            .and_then(|value| value.checked_add(extra))
+            .ok_or_else(|| {
+                FfiError::new(
+                    FfiCode::InvalidArgument,
+                    format!(
+                        "test_part_make: {} + {extra} does not fit a part",
+                        found.value
+                    ),
+                )
+            })?;
+        Ok(TestPartEntry { value })
+    }
+
+    /// Ends the object and creates a part holding its value.
+    #[object(create(on = object, name = harvest))]
+    fn harvest(
+        ctx: TestPartCtx<'_>,
+        #[buckminster(consumes)] object: Rid<handle::TestObject>,
+    ) -> Result<TestPartEntry, FfiError> {
+        let removed = ctx
+            .objects
+            .remove(object)
+            .map_err(|why| object_error("test_part_harvest", object, why))?;
+        // A value too large for a part truncates; harvest's subject is the consume, and failing after the removal would break all-or-none.
+        Ok(TestPartEntry {
+            value: removed.value as u32,
+        })
+    }
+
+    /// Creates a part holding `value`, or no part when it is zero (a domain outcome, not an error).
+    #[object(create(on = TestRoot, name = maybe_part, optional))]
+    fn maybe(_ctx: TestPartCtx<'_>, value: u32) -> Option<TestPartEntry> {
+        (value != 0).then_some(TestPartEntry { value })
     }
 
     /// The part's value.
     #[object(getter)]
     #[expect(unused_variables)]
-    fn value(&mut self, part: Rid<handle::TestPart>, ctx: TestPartCtx) -> u32 {
+    fn value(&mut self, part: Rid<handle::TestPart>, ctx: TestPartCtx<'_>) -> u32 {
         self.value
     }
 
     /// Ends the part, returning its value.
     #[object(consume)]
     #[expect(unused_variables)]
-    fn seal(self, part: Rid<handle::TestPart>, ctx: TestPartCtx) -> u32 {
+    fn seal(self, part: Rid<handle::TestPart>, ctx: TestPartCtx<'_>) -> u32 {
         self.value
     }
+}
+
+/// How many probe objects are live in the demesne, plus `offset` (default 0); placed on the child root.
+#[buckminster_export(on = TestRootChild, name = object_count)]
+fn test_root_object_count(
+    demesne: Rid<handle::Demesne>,
+    #[buckminster(default = 0)] offset: u32,
+) -> Result<u32, FfiError> {
+    with_demesne(
+        demesne,
+        |d| Ok(probe_state(d).objects.len() as u32 + offset),
+    )
 }
 
 /// Permanent test-only export: digests two optional parameters into one number (`value + 1` or 0, times 10, plus the level's discriminant or 0), exercising Option parameters of both inner kinds.

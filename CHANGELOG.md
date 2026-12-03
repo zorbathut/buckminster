@@ -13,6 +13,7 @@ All notable changes to this project will be documented in this file.
 - `HostDesktop`, the desktop bootstrap a project's executable runs.
 - `RenderContext.CreateSurface`, a render surface for a window.
 - `EngineScope.IterateWithElapsed`, deterministic frame stepping for tests.
+- `buckminster_roots!`, binding classes whose identity is the demesne, with creates and exports placed on them.
 - `Demesne::state`, typed per-module state on a demesne.
 
 ### Breaking

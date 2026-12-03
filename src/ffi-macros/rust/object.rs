@@ -87,10 +87,22 @@ fn parse_object_args(attr: TokenStream) -> syn::Result<ObjectArgs> {
     })
 }
 
+/// A create's `on = ..., name = ...[, optional]`: where bindings surface it. `on` is a parameter name (a member of that object's class) or a root path.
+struct CreatePlacement {
+    on: syn::Path,
+    member: Ident,
+    optional: bool,
+}
+
 enum Kind {
-    Create { rust_only: bool },
+    Create {
+        rust_only: bool,
+        placement: Option<CreatePlacement>,
+    },
     // `internal`: kept off the binding's object class (Native-only).
-    Method { internal: bool },
+    Method {
+        internal: bool,
+    },
     Getter,
     Consume,
     Destroy,
@@ -111,20 +123,81 @@ fn classify_kind(method: &ImplItemFn) -> syn::Result<(Kind, Option<usize>)> {
         }
         let meta: Meta = attr.parse_args()?;
         let kind = match &meta {
-            Meta::Path(path) if path.is_ident("create") => Kind::Create { rust_only: false },
+            Meta::Path(path) if path.is_ident("create") => Kind::Create {
+                rust_only: false,
+                placement: None,
+            },
             Meta::Path(path) if path.is_ident("consume") => Kind::Consume,
             Meta::Path(path) if path.is_ident("destroy") => Kind::Destroy,
             Meta::Path(path) if path.is_ident("getter") => Kind::Getter,
             Meta::Path(path) if path.is_ident("internal") => Kind::Method { internal: true },
             Meta::List(list) if list.path.is_ident("create") => {
-                let inner: Ident = list.parse_args()?;
-                if inner != "rust_only" {
+                let options: Punctuated<Meta, Token![,]> =
+                    list.parse_args_with(Punctuated::parse_terminated)?;
+                let mut rust_only = false;
+                let mut optional = false;
+                let mut on: Option<syn::Path> = None;
+                let mut member: Option<Ident> = None;
+                for option in options {
+                    match &option {
+                        Meta::Path(path) if path.is_ident("rust_only") => rust_only = true,
+                        Meta::Path(path) if path.is_ident("optional") => optional = true,
+                        Meta::NameValue(pair) if pair.path.is_ident("on") => {
+                            let syn::Expr::Path(value) = &pair.value else {
+                                return Err(syn::Error::new_spanned(
+                                    &pair.value,
+                                    "`on` names a parameter or a root",
+                                ));
+                            };
+                            on = Some(value.path.clone());
+                        }
+                        Meta::NameValue(pair) if pair.path.is_ident("name") => {
+                            let syn::Expr::Path(value) = &pair.value else {
+                                return Err(syn::Error::new_spanned(
+                                    &pair.value,
+                                    "`name` is a snake_case member name",
+                                ));
+                            };
+                            member = Some(value.path.require_ident()?.clone());
+                        }
+                        _ => {
+                            return Err(syn::Error::new_spanned(
+                                option,
+                                "unsupported create option: expected `rust_only`, or `on = <param or Root>, name = <member>` with an optional `optional`",
+                            ));
+                        }
+                    }
+                }
+                let placement = match (on, member) {
+                    (None, None) => None,
+                    (Some(on), Some(member)) => Some(CreatePlacement {
+                        on,
+                        member,
+                        optional,
+                    }),
+                    _ => {
+                        return Err(syn::Error::new_spanned(
+                            list,
+                            "`on = ...` and `name = ...` go together",
+                        ));
+                    }
+                };
+                if rust_only && placement.is_some() {
                     return Err(syn::Error::new_spanned(
-                        inner,
-                        "unsupported create option: expected `rust_only`",
+                        list,
+                        "a create(rust_only) has no binding to be placed in",
                     ));
                 }
-                Kind::Create { rust_only: true }
+                if optional && placement.is_none() {
+                    return Err(syn::Error::new_spanned(
+                        list,
+                        "`optional` describes a placed create's result; add `on = ..., name = ...`",
+                    ));
+                }
+                Kind::Create {
+                    rust_only,
+                    placement,
+                }
             }
             _ => {
                 return Err(syn::Error::new_spanned(
@@ -328,54 +401,154 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         let invalid_handle = format!("invalid {noun} handle {{:#x}}: {{why}}");
 
         match kind {
-            Kind::Create { rust_only } => {
+            Kind::Create {
+                rust_only,
+                placement,
+            } => {
                 if method.sig.receiver().is_some() {
                     return Err(syn::Error::new_spanned(
                         &method.sig,
                         "#[object(create)] fns take no self",
                     ));
                 }
-                let valid_return = match &method.sig.output {
+                // An unplaced or optional create returns Option<Self> (None: the fail-soft null handle, or a domain "no object"); a placed one always produces an object, so it returns the entry or Result<entry, FfiError>.
+                let returns_option = placement
+                    .as_ref()
+                    .is_none_or(|placement| placement.optional);
+                let return_wrapper = match &method.sig.output {
                     syn::ReturnType::Type(_, ty) => match &**ty {
-                        Type::Path(path) => path.path.segments.last().is_some_and(|segment| {
-                            segment.ident == "Option"
-                                && matches!(
-                                    &segment.arguments,
-                                    syn::PathArguments::AngleBracketed(inner) if inner.args.len() == 1
-                                )
+                        Type::Path(path) => path.path.segments.last().map(|segment| {
+                            let one_argument = matches!(
+                                &segment.arguments,
+                                syn::PathArguments::AngleBracketed(inner) if inner.args.len() == 1 || (segment.ident == "Result" && inner.args.len() == 2)
+                            );
+                            if segment.ident == "Option" && one_argument {
+                                "option"
+                            } else if segment.ident == "Result" && one_argument {
+                                "result"
+                            } else {
+                                "plain"
+                            }
                         }),
-                        _ => false,
+                        _ => None,
                     },
-                    syn::ReturnType::Default => false,
+                    syn::ReturnType::Default => None,
                 };
-                if !valid_return {
-                    return Err(syn::Error::new_spanned(
-                        &method.sig.output,
-                        "#[object(create)] returns Option<Self>: Some(entry) to insert, None for the fail-soft null handle",
-                    ));
+                match (returns_option, return_wrapper) {
+                    (true, Some("option")) | (false, Some("plain" | "result")) => {}
+                    (true, _) => {
+                        return Err(syn::Error::new_spanned(
+                            &method.sig.output,
+                            "#[object(create)] returns Option<Self>: Some(entry) to insert, None for the fail-soft null handle (or, with `optional`, for no object)",
+                        ));
+                    }
+                    (false, _) => {
+                        return Err(syn::Error::new_spanned(
+                            &method.sig.output,
+                            "a placed create always produces an object: return the entry or Result<entry, FfiError> (or mark it `optional` and return Option<Self>)",
+                        ));
+                    }
                 }
-                let Some((_ctx, extra)) = params.split_first() else {
+                let Some((ctx_param, extra)) = params.split_first() else {
                     return Err(syn::Error::new_spanned(
                         &method.sig,
                         "#[object(create)] takes the ctx as its first parameter",
                     ));
                 };
-                check_extra_names(extra)?;
-                if let Some(param) = params.iter().find(|param| !param.attrs.is_empty()) {
+                if !ctx_param.attrs.is_empty() {
                     return Err(syn::Error::new_spanned(
-                        &param.attrs[0],
-                        "a create has no binding member, so nothing would read its #[buckminster(...)] annotations",
+                        &ctx_param.attrs[0],
+                        "the ctx parameter takes no #[buckminster(...)] annotations",
                     ));
                 }
+                check_extra_names(extra)?;
+                if placement.is_none()
+                    && let Some(param) = extra.iter().find(|param| !param.attrs.is_empty())
+                {
+                    return Err(syn::Error::new_spanned(
+                        &param.attrs[0],
+                        "an unplaced create has no binding member, so nothing would read its #[buckminster(...)] annotations; place it with `on = ..., name = ...`",
+                    ));
+                }
+                if rust_only && let Some(param) = extra.iter().find(|param| !param.attrs.is_empty())
+                {
+                    return Err(syn::Error::new_spanned(
+                        &param.attrs[0],
+                        "#[buckminster(...)] parameter annotations describe a binding, and a create(rust_only) has none",
+                    ));
+                }
+                let placement_meta = match &placement {
+                    None => quote!(::core::option::Option::None),
+                    Some(CreatePlacement {
+                        on,
+                        member,
+                        optional,
+                    }) => {
+                        let on_param = on
+                            .get_ident()
+                            .and_then(|ident| extra.iter().find(|param| param.ident == *ident));
+                        match on_param {
+                            Some(param) => {
+                                if shared::rid_marker(&param.ty).is_none() {
+                                    return Err(syn::Error::new_spanned(
+                                        on,
+                                        "`on` names an object parameter (a Rid) or a root; this parameter is neither",
+                                    ));
+                                }
+                                let member = member.to_string();
+                                let param_name = param.ident.to_string();
+                                quote! {
+                                    ::core::option::Option::Some(::buckminster_core::ffi::meta::MetaPlacement {
+                                        member: #member,
+                                        on_param: ::core::option::Option::Some(#param_name),
+                                        on_root: ::core::option::Option::None,
+                                        optional: #optional,
+                                    })
+                                }
+                            }
+                            None => {
+                                let (meta, check) =
+                                    shared::root_placement_tokens(on, member, *optional);
+                                outputs.push(check);
+                                meta
+                            }
+                        }
+                    }
+                };
                 let extra_decls: Vec<TokenStream> = extra
                     .iter()
                     .map(|param| {
                         let ident = &param.ident;
                         let ty = &param.ty;
-                        quote!(#ident: #ty)
+                        let attrs = &param.attrs;
+                        quote!(#(#attrs)* #ident: #ty)
                     })
                     .collect();
                 let extra_args: Vec<&Ident> = extra.iter().map(|param| &param.ident).collect();
+                // A placed create that always produces an object can't fail soft: a missing module state is a caller error, never a silent null the binding would have to check for.
+                let no_state = if placement.is_none() {
+                    quote! {
+                        ::log::error!(#no_state_null, demesne.raw());
+                        return Ok(::buckminster_core::rid::Rid::NULL);
+                    }
+                } else {
+                    quote! {
+                        return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#no_state_error, demesne.raw())));
+                    }
+                };
+                let produce = match return_wrapper {
+                    Some("option") => quote! {
+                        let ::core::option::Option::Some(__entry) = #impl_path::#method_ident(__ctx #(, #extra_args)*) else {
+                            return Ok(::buckminster_core::rid::Rid::NULL);
+                        };
+                    },
+                    Some("result") => quote! {
+                        let __entry = #impl_path::#method_ident(__ctx #(, #extra_args)*)?;
+                    },
+                    _ => quote! {
+                        let __entry = #impl_path::#method_ident(__ctx #(, #extra_args)*);
+                    },
+                };
                 let item_tokens = quote! {
                     #(#docs)*
                     #vis fn #free_ident(
@@ -385,12 +558,9 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         ::buckminster_core::demesne::with_demesne(demesne, |__d| {
                             ::buckminster_core::ffi::object_access_check(__d, #free_name)?;
                             let ::core::option::Option::Some((__registry, __ctx)) = #access(demesne, __d) else {
-                                ::log::error!(#no_state_null, demesne.raw());
-                                return Ok(::buckminster_core::rid::Rid::NULL);
+                                #no_state
                             };
-                            let ::core::option::Option::Some(__entry) = #impl_path::#method_ident(__ctx #(, #extra_args)*) else {
-                                return Ok(::buckminster_core::rid::Rid::NULL);
-                            };
+                            #produce
                             Ok(__registry.insert(__entry))
                         })
                     }
@@ -400,7 +570,13 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 } else {
                     let export_attr = quote!(ret_names(#handle_ident), member);
                     outputs.push(crate::export::expand(export_attr, item_tokens)?);
-                    meta_methods.push(meta_method(&method_name, "Create", &free_name, false));
+                    meta_methods.push(meta_method(
+                        &method_name,
+                        "Create",
+                        &free_name,
+                        false,
+                        placement_meta,
+                    ));
                 }
             }
             Kind::Method { .. } | Kind::Getter | Kind::Consume => {
@@ -429,7 +605,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     // The entry leaves the registry before the body runs (it takes self by value), so a body that fails would leave the native object gone while every binding still holds a live wrapper.
                     return Err(syn::Error::new_spanned(
                         &method.sig.output,
-                        "#[object(consume)] bodies cannot fail: the entry is removed before the body runs, so validate what a consume needs elsewhere",
+                        "#[object(consume)] bodies cannot fail: the entry is removed before the body runs, so validate what a consume needs elsewhere (or end the object with a placed create that consumes its owner)",
                     ));
                 }
                 if params.len() < 2 {
@@ -550,7 +726,13 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 } else {
                     "Method"
                 };
-                meta_methods.push(meta_method(&method_name, role, &free_name, internal));
+                meta_methods.push(meta_method(
+                    &method_name,
+                    role,
+                    &free_name,
+                    internal,
+                    quote!(::core::option::Option::None),
+                ));
             }
             Kind::Destroy => {
                 let receiver_ok = method
@@ -587,7 +769,13 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     }
                 };
                 outputs.push(crate::export::expand(quote!(member), item_tokens)?);
-                meta_methods.push(meta_method(&method_name, "Destroy", &free_name, false));
+                meta_methods.push(meta_method(
+                    &method_name,
+                    "Destroy",
+                    &free_name,
+                    false,
+                    quote!(::core::option::Option::None),
+                ));
             }
         }
     }
@@ -625,9 +813,15 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     })
 }
 
-fn meta_method(name: &str, kind: &str, export: &str, internal: bool) -> TokenStream {
+fn meta_method(
+    name: &str,
+    kind: &str,
+    export: &str,
+    internal: bool,
+    placement: TokenStream,
+) -> TokenStream {
     let kind = format_ident!("{}", kind);
-    quote!(::buckminster_core::ffi::meta::MetaObjectMethod { name: #name, kind: ::buckminster_core::ffi::meta::MetaObjectKind::#kind, export: #export, internal: #internal })
+    quote!(::buckminster_core::ffi::meta::MetaObjectMethod { name: #name, kind: ::buckminster_core::ffi::meta::MetaObjectKind::#kind, export: #export, internal: #internal, placement: #placement })
 }
 
 #[cfg(test)]

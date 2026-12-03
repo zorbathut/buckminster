@@ -143,6 +143,8 @@ pub struct MetaExport {
     pub params: &'static [MetaParam],
     pub returns: &'static [MetaReturn],
     pub raw_params: &'static [MetaRawParam],
+    /// From `#[buckminster_export(on = Root, name = member)]`: the export surfaces as a member of that root (its leading demesne parameter is the root's identity).
+    pub placement: Option<MetaPlacement>,
 }
 
 #[derive(Serialize, Debug)]
@@ -234,6 +236,42 @@ pub struct MetaObjectMethod {
     pub export: &'static str,
     /// From `#[object(internal)]`: the method stays in the binding's plumbing layer and is never a member of the object's class.
     pub internal: bool,
+    /// Creates only: where a binding surfaces this create as a member, if anywhere. None leaves it in the plumbing layer.
+    pub placement: Option<MetaPlacement>,
+}
+
+/// Where a create or export appears in the bindings: as `member` on the class of the parameter named `on_param` (`encoder.begin_render_pass(...)`), or on the root `on_root` (`device.create_buffer(...)`). The member name is language-neutral snake_case; each binding cases it.
+#[derive(Serialize, Debug)]
+pub struct MetaPlacement {
+    pub member: &'static str,
+    pub on_param: Option<&'static str>,
+    pub on_root: Option<MetaRootRef>,
+    /// Creates only: the create may produce no object (a domain outcome, such as a skipped frame), so bindings return a nullable result. Otherwise a create always produces one.
+    pub optional: bool,
+}
+
+#[derive(Serialize, Debug)]
+pub struct MetaRootRef {
+    pub crate_name: &'static str,
+    pub name: &'static str,
+}
+
+/// A root: a class whose identity is the demesne itself, with no registry of its own (WebGPU's device and queue). Declared by `buckminster_roots!`; creates and exports placed on it become its members, and `children` are further roots it hands out as members.
+#[derive(Serialize, Debug)]
+pub struct MetaRoot {
+    pub crate_name: &'static str,
+    pub name: &'static str,
+    pub docs: &'static [&'static str],
+    pub public: bool,
+    pub children: &'static [MetaRootChild],
+}
+
+#[derive(Serialize, Debug)]
+pub struct MetaRootChild {
+    /// The member name, snake_case.
+    pub member: &'static str,
+    /// The child root's name, in the same crate.
+    pub root: &'static str,
 }
 
 /// A #[buckminster_object] impl: the join table between an object's methods and their exports (ordinary MetaExports), plus the class-shape facts the C# emitter needs.
@@ -270,3 +308,4 @@ inventory::collect!(MetaStruct);
 inventory::collect!(MetaEnum);
 inventory::collect!(MetaTrait);
 inventory::collect!(MetaObject);
+inventory::collect!(MetaRoot);
