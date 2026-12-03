@@ -205,6 +205,19 @@ impl TextureEntry {
         let gpu = ctx.device.live();
         let instance = ctx.device.instance;
         let (raw_texture, width, height) = (self.texture, self.width, self.height);
+        // The copy moves raw texels, so any other format would come back as wrong bytes rather than an error.
+        if !matches!(
+            self.format,
+            RenderTextureFormat::Rgba8Unorm | RenderTextureFormat::Rgba8UnormSrgb
+        ) {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "render_texture_read_rgba8: the texture is {:?}; readback takes Rgba8Unorm or Rgba8UnormSrgb",
+                    self.format
+                ),
+            ));
+        }
         let expected = width as usize * height as usize * 4;
         if pixels.len() != expected {
             return Err(FfiError::new(
@@ -865,6 +878,30 @@ mod tests {
         assert_eq!(error.code, FfiCode::InvalidArgument);
         ok(demesne_destroy(owner), "owner demesne destroy failed");
         ok(demesne_destroy(other), "other demesne destroy failed");
+    }
+
+    #[buckminster_test_support::test]
+    fn readback_refuses_a_format_other_than_rgba8() {
+        let demesne = ready_demesne();
+        let texture = ok(
+            render_texture_create(
+                demesne,
+                RenderTextureDescriptor {
+                    width: 4,
+                    height: 4,
+                    format: RenderTextureFormat::Bgra8Unorm,
+                    usage: Flags::from(RenderTextureUsage::RenderAttachment)
+                        | RenderTextureUsage::CopySrc,
+                    lifetime: PhantomData,
+                },
+            ),
+            "texture create failed",
+        );
+        let mut pixels = vec![0u8; 4 * 4 * 4];
+        let error = render_texture_read_rgba8(demesne, texture, &mut pixels)
+            .expect_err("a BGRA texture must be refused");
+        assert_eq!(error.code, FfiCode::InvalidArgument);
+        ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
     #[buckminster_test_support::test]

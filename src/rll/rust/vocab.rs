@@ -1,4 +1,4 @@
-//! The RLL's public vocabulary: WebGPU's enums, flag sets and descriptors with `GPU` renamed `Render`, carrying only the values the RLL honors, plus their mapping onto webgpu.h. Descriptors are in-only parameter trees (ffi/desc.rs); a descriptor's lifetime is the borrow of one call.
+//! The RLL's public vocabulary: WebGPU's enums, flag sets and descriptors with `GPU` renamed `Render`, with the texture and vertex formats complete and the rest carrying only the values the RLL honors, plus their mapping onto webgpu.h. Descriptors are in-only parameter trees (ffi/desc.rs); a descriptor's lifetime is the borrow of one call.
 
 use std::marker::PhantomData;
 
@@ -9,44 +9,241 @@ use buckminster_webgpu_sys::webgpu as wg;
 
 use crate::handle;
 
-/// A texture's texel format.
+// The webgpu.h mapping of a vocabulary enum written out above it: to_wgpu, the ALL list and from_wgpu all come from one list of variant => constant pairs. The match is exhaustive over the enum, so a variant missing here fails to compile, and ALL is built from the same list, so it is complete whenever the match is.
+macro_rules! wgpu_vocabulary {
+    ($name:ident: $wgpu:ty { $($variant:ident => $constant:path,)* }) => {
+        impl $name {
+            /// Every value, in declaration order.
+            pub(crate) const ALL: &'static [$name] = &[$($name::$variant,)*];
+
+            pub(crate) fn to_wgpu(self) -> $wgpu {
+                match self {
+                    $($name::$variant => $constant,)*
+                }
+            }
+
+            /// None for a provider value outside the vocabulary.
+            // Not every vocabulary reads provider values back (vertex formats never do outside the tests).
+            #[allow(dead_code)]
+            pub(crate) fn from_wgpu(value: $wgpu) -> Option<$name> {
+                $name::ALL.iter().copied().find(|candidate| candidate.to_wgpu() == value)
+            }
+        }
+    };
+}
+
+/// A texture's texel format: every format webgpu.h declares. Some need a device feature the RLL doesn't request yet (the compressed families, Depth32FloatStencil8, the 16-bit norm formats), so a texture in one fails validation.
 #[buckminster_enum(public)]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+// Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
 pub enum RenderTextureFormat {
-    Rgba8Unorm = 0,
-    Rgba8UnormSrgb = 1,
-    Bgra8Unorm = 2,
-    Bgra8UnormSrgb = 3,
+    R8Unorm = 1,
+    R8Snorm = 2,
+    R8Uint = 3,
+    R8Sint = 4,
+    R16Unorm = 5,
+    R16Snorm = 6,
+    R16Uint = 7,
+    R16Sint = 8,
+    R16Float = 9,
+    Rg8Unorm = 10,
+    Rg8Snorm = 11,
+    Rg8Uint = 12,
+    Rg8Sint = 13,
+    R32Float = 14,
+    R32Uint = 15,
+    R32Sint = 16,
+    Rg16Unorm = 17,
+    Rg16Snorm = 18,
+    Rg16Uint = 19,
+    Rg16Sint = 20,
+    Rg16Float = 21,
+    Rgba8Unorm = 22,
+    Rgba8UnormSrgb = 23,
+    Rgba8Snorm = 24,
+    Rgba8Uint = 25,
+    Rgba8Sint = 26,
+    Bgra8Unorm = 27,
+    Bgra8UnormSrgb = 28,
+    Rgb10a2Uint = 29,
+    Rgb10a2Unorm = 30,
+    Rg11b10Ufloat = 31,
+    Rgb9e5Ufloat = 32,
+    Rg32Float = 33,
+    Rg32Uint = 34,
+    Rg32Sint = 35,
+    Rgba16Unorm = 36,
+    Rgba16Snorm = 37,
+    Rgba16Uint = 38,
+    Rgba16Sint = 39,
+    Rgba16Float = 40,
+    Rgba32Float = 41,
+    Rgba32Uint = 42,
+    Rgba32Sint = 43,
+    Stencil8 = 44,
+    Depth16Unorm = 45,
+    Depth24Plus = 46,
+    Depth24PlusStencil8 = 47,
+    Depth32Float = 48,
+    Depth32FloatStencil8 = 49,
+    Bc1RgbaUnorm = 50,
+    Bc1RgbaUnormSrgb = 51,
+    Bc2RgbaUnorm = 52,
+    Bc2RgbaUnormSrgb = 53,
+    Bc3RgbaUnorm = 54,
+    Bc3RgbaUnormSrgb = 55,
+    Bc4RUnorm = 56,
+    Bc4RSnorm = 57,
+    Bc5RgUnorm = 58,
+    Bc5RgSnorm = 59,
+    Bc6hRgbUfloat = 60,
+    Bc6hRgbFloat = 61,
+    Bc7RgbaUnorm = 62,
+    Bc7RgbaUnormSrgb = 63,
+    Etc2Rgb8Unorm = 64,
+    Etc2Rgb8UnormSrgb = 65,
+    Etc2Rgb8a1Unorm = 66,
+    Etc2Rgb8a1UnormSrgb = 67,
+    Etc2Rgba8Unorm = 68,
+    Etc2Rgba8UnormSrgb = 69,
+    EacR11Unorm = 70,
+    EacR11Snorm = 71,
+    EacRg11Unorm = 72,
+    EacRg11Snorm = 73,
+    Astc4x4Unorm = 74,
+    Astc4x4UnormSrgb = 75,
+    Astc5x4Unorm = 76,
+    Astc5x4UnormSrgb = 77,
+    Astc5x5Unorm = 78,
+    Astc5x5UnormSrgb = 79,
+    Astc6x5Unorm = 80,
+    Astc6x5UnormSrgb = 81,
+    Astc6x6Unorm = 82,
+    Astc6x6UnormSrgb = 83,
+    Astc8x5Unorm = 84,
+    Astc8x5UnormSrgb = 85,
+    Astc8x6Unorm = 86,
+    Astc8x6UnormSrgb = 87,
+    Astc8x8Unorm = 88,
+    Astc8x8UnormSrgb = 89,
+    Astc10x5Unorm = 90,
+    Astc10x5UnormSrgb = 91,
+    Astc10x6Unorm = 92,
+    Astc10x6UnormSrgb = 93,
+    Astc10x8Unorm = 94,
+    Astc10x8UnormSrgb = 95,
+    Astc10x10Unorm = 96,
+    Astc10x10UnormSrgb = 97,
+    Astc12x10Unorm = 98,
+    Astc12x10UnormSrgb = 99,
+    Astc12x12Unorm = 100,
+    Astc12x12UnormSrgb = 101,
 }
 
-impl RenderTextureFormat {
-    pub(crate) fn to_wgpu(self) -> wg::WGPUTextureFormat {
-        match self {
-            RenderTextureFormat::Rgba8Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8Unorm,
-            RenderTextureFormat::Rgba8UnormSrgb => {
-                wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8UnormSrgb
-            }
-            RenderTextureFormat::Bgra8Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8Unorm,
-            RenderTextureFormat::Bgra8UnormSrgb => {
-                wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8UnormSrgb
-            }
-        }
-    }
-
-    /// Every format, for the reverse mapping; `to_wgpu`'s exhaustive match is what a new variant must update first, and the vocabulary test pins this list to it.
-    pub(crate) const ALL: [RenderTextureFormat; 4] = [
-        RenderTextureFormat::Rgba8Unorm,
-        RenderTextureFormat::Rgba8UnormSrgb,
-        RenderTextureFormat::Bgra8Unorm,
-        RenderTextureFormat::Bgra8UnormSrgb,
-    ];
-
-    /// None for a provider format outside the vocabulary.
-    pub(crate) fn from_wgpu(format: wg::WGPUTextureFormat) -> Option<RenderTextureFormat> {
-        RenderTextureFormat::ALL
-            .into_iter()
-            .find(|candidate| candidate.to_wgpu() == format)
+wgpu_vocabulary! {
+    RenderTextureFormat: wg::WGPUTextureFormat {
+        R8Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_R8Unorm,
+        R8Snorm => wg::WGPUTextureFormat_WGPUTextureFormat_R8Snorm,
+        R8Uint => wg::WGPUTextureFormat_WGPUTextureFormat_R8Uint,
+        R8Sint => wg::WGPUTextureFormat_WGPUTextureFormat_R8Sint,
+        R16Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_R16Unorm,
+        R16Snorm => wg::WGPUTextureFormat_WGPUTextureFormat_R16Snorm,
+        R16Uint => wg::WGPUTextureFormat_WGPUTextureFormat_R16Uint,
+        R16Sint => wg::WGPUTextureFormat_WGPUTextureFormat_R16Sint,
+        R16Float => wg::WGPUTextureFormat_WGPUTextureFormat_R16Float,
+        Rg8Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_RG8Unorm,
+        Rg8Snorm => wg::WGPUTextureFormat_WGPUTextureFormat_RG8Snorm,
+        Rg8Uint => wg::WGPUTextureFormat_WGPUTextureFormat_RG8Uint,
+        Rg8Sint => wg::WGPUTextureFormat_WGPUTextureFormat_RG8Sint,
+        R32Float => wg::WGPUTextureFormat_WGPUTextureFormat_R32Float,
+        R32Uint => wg::WGPUTextureFormat_WGPUTextureFormat_R32Uint,
+        R32Sint => wg::WGPUTextureFormat_WGPUTextureFormat_R32Sint,
+        Rg16Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_RG16Unorm,
+        Rg16Snorm => wg::WGPUTextureFormat_WGPUTextureFormat_RG16Snorm,
+        Rg16Uint => wg::WGPUTextureFormat_WGPUTextureFormat_RG16Uint,
+        Rg16Sint => wg::WGPUTextureFormat_WGPUTextureFormat_RG16Sint,
+        Rg16Float => wg::WGPUTextureFormat_WGPUTextureFormat_RG16Float,
+        Rgba8Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8Unorm,
+        Rgba8UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8UnormSrgb,
+        Rgba8Snorm => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8Snorm,
+        Rgba8Uint => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8Uint,
+        Rgba8Sint => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8Sint,
+        Bgra8Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8Unorm,
+        Bgra8UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8UnormSrgb,
+        Rgb10a2Uint => wg::WGPUTextureFormat_WGPUTextureFormat_RGB10A2Uint,
+        Rgb10a2Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_RGB10A2Unorm,
+        Rg11b10Ufloat => wg::WGPUTextureFormat_WGPUTextureFormat_RG11B10Ufloat,
+        Rgb9e5Ufloat => wg::WGPUTextureFormat_WGPUTextureFormat_RGB9E5Ufloat,
+        Rg32Float => wg::WGPUTextureFormat_WGPUTextureFormat_RG32Float,
+        Rg32Uint => wg::WGPUTextureFormat_WGPUTextureFormat_RG32Uint,
+        Rg32Sint => wg::WGPUTextureFormat_WGPUTextureFormat_RG32Sint,
+        Rgba16Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA16Unorm,
+        Rgba16Snorm => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA16Snorm,
+        Rgba16Uint => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA16Uint,
+        Rgba16Sint => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA16Sint,
+        Rgba16Float => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA16Float,
+        Rgba32Float => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA32Float,
+        Rgba32Uint => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA32Uint,
+        Rgba32Sint => wg::WGPUTextureFormat_WGPUTextureFormat_RGBA32Sint,
+        Stencil8 => wg::WGPUTextureFormat_WGPUTextureFormat_Stencil8,
+        Depth16Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_Depth16Unorm,
+        Depth24Plus => wg::WGPUTextureFormat_WGPUTextureFormat_Depth24Plus,
+        Depth24PlusStencil8 => wg::WGPUTextureFormat_WGPUTextureFormat_Depth24PlusStencil8,
+        Depth32Float => wg::WGPUTextureFormat_WGPUTextureFormat_Depth32Float,
+        Depth32FloatStencil8 => wg::WGPUTextureFormat_WGPUTextureFormat_Depth32FloatStencil8,
+        Bc1RgbaUnorm => wg::WGPUTextureFormat_WGPUTextureFormat_BC1RGBAUnorm,
+        Bc1RgbaUnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_BC1RGBAUnormSrgb,
+        Bc2RgbaUnorm => wg::WGPUTextureFormat_WGPUTextureFormat_BC2RGBAUnorm,
+        Bc2RgbaUnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_BC2RGBAUnormSrgb,
+        Bc3RgbaUnorm => wg::WGPUTextureFormat_WGPUTextureFormat_BC3RGBAUnorm,
+        Bc3RgbaUnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_BC3RGBAUnormSrgb,
+        Bc4RUnorm => wg::WGPUTextureFormat_WGPUTextureFormat_BC4RUnorm,
+        Bc4RSnorm => wg::WGPUTextureFormat_WGPUTextureFormat_BC4RSnorm,
+        Bc5RgUnorm => wg::WGPUTextureFormat_WGPUTextureFormat_BC5RGUnorm,
+        Bc5RgSnorm => wg::WGPUTextureFormat_WGPUTextureFormat_BC5RGSnorm,
+        Bc6hRgbUfloat => wg::WGPUTextureFormat_WGPUTextureFormat_BC6HRGBUfloat,
+        Bc6hRgbFloat => wg::WGPUTextureFormat_WGPUTextureFormat_BC6HRGBFloat,
+        Bc7RgbaUnorm => wg::WGPUTextureFormat_WGPUTextureFormat_BC7RGBAUnorm,
+        Bc7RgbaUnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_BC7RGBAUnormSrgb,
+        Etc2Rgb8Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ETC2RGB8Unorm,
+        Etc2Rgb8UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ETC2RGB8UnormSrgb,
+        Etc2Rgb8a1Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ETC2RGB8A1Unorm,
+        Etc2Rgb8a1UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ETC2RGB8A1UnormSrgb,
+        Etc2Rgba8Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ETC2RGBA8Unorm,
+        Etc2Rgba8UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ETC2RGBA8UnormSrgb,
+        EacR11Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_EACR11Unorm,
+        EacR11Snorm => wg::WGPUTextureFormat_WGPUTextureFormat_EACR11Snorm,
+        EacRg11Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_EACRG11Unorm,
+        EacRg11Snorm => wg::WGPUTextureFormat_WGPUTextureFormat_EACRG11Snorm,
+        Astc4x4Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC4x4Unorm,
+        Astc4x4UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC4x4UnormSrgb,
+        Astc5x4Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC5x4Unorm,
+        Astc5x4UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC5x4UnormSrgb,
+        Astc5x5Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC5x5Unorm,
+        Astc5x5UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC5x5UnormSrgb,
+        Astc6x5Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC6x5Unorm,
+        Astc6x5UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC6x5UnormSrgb,
+        Astc6x6Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC6x6Unorm,
+        Astc6x6UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC6x6UnormSrgb,
+        Astc8x5Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC8x5Unorm,
+        Astc8x5UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC8x5UnormSrgb,
+        Astc8x6Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC8x6Unorm,
+        Astc8x6UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC8x6UnormSrgb,
+        Astc8x8Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC8x8Unorm,
+        Astc8x8UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC8x8UnormSrgb,
+        Astc10x5Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC10x5Unorm,
+        Astc10x5UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC10x5UnormSrgb,
+        Astc10x6Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC10x6Unorm,
+        Astc10x6UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC10x6UnormSrgb,
+        Astc10x8Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC10x8Unorm,
+        Astc10x8UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC10x8UnormSrgb,
+        Astc10x10Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC10x10Unorm,
+        Astc10x10UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC10x10UnormSrgb,
+        Astc12x10Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC12x10Unorm,
+        Astc12x10UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC12x10UnormSrgb,
+        Astc12x12Unorm => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC12x12Unorm,
+        Astc12x12UnormSrgb => wg::WGPUTextureFormat_WGPUTextureFormat_ASTC12x12UnormSrgb,
     }
 }
 
@@ -118,23 +315,98 @@ pub(crate) fn texture_usage_to_wgpu(usage: Flags<RenderTextureUsage>) -> wg::WGP
         })
 }
 
-/// The type and component count of one vertex attribute.
+/// The type and component count of one vertex attribute: every format webgpu.h declares.
 #[buckminster_enum(public)]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+// Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
 pub enum RenderVertexFormat {
-    Float32x2 = 0,
-    Float32x3 = 1,
-    Float32x4 = 2,
+    Uint8 = 1,
+    Uint8x2 = 2,
+    Uint8x4 = 3,
+    Sint8 = 4,
+    Sint8x2 = 5,
+    Sint8x4 = 6,
+    Unorm8 = 7,
+    Unorm8x2 = 8,
+    Unorm8x4 = 9,
+    Snorm8 = 10,
+    Snorm8x2 = 11,
+    Snorm8x4 = 12,
+    Uint16 = 13,
+    Uint16x2 = 14,
+    Uint16x4 = 15,
+    Sint16 = 16,
+    Sint16x2 = 17,
+    Sint16x4 = 18,
+    Unorm16 = 19,
+    Unorm16x2 = 20,
+    Unorm16x4 = 21,
+    Snorm16 = 22,
+    Snorm16x2 = 23,
+    Snorm16x4 = 24,
+    Float16 = 25,
+    Float16x2 = 26,
+    Float16x4 = 27,
+    Float32 = 28,
+    Float32x2 = 29,
+    Float32x3 = 30,
+    Float32x4 = 31,
+    Uint32 = 32,
+    Uint32x2 = 33,
+    Uint32x3 = 34,
+    Uint32x4 = 35,
+    Sint32 = 36,
+    Sint32x2 = 37,
+    Sint32x3 = 38,
+    Sint32x4 = 39,
+    Unorm10_10_10_2 = 40,
+    Unorm8x4Bgra = 41,
 }
 
-impl RenderVertexFormat {
-    pub(crate) fn to_wgpu(self) -> wg::WGPUVertexFormat {
-        match self {
-            RenderVertexFormat::Float32x2 => wg::WGPUVertexFormat_WGPUVertexFormat_Float32x2,
-            RenderVertexFormat::Float32x3 => wg::WGPUVertexFormat_WGPUVertexFormat_Float32x3,
-            RenderVertexFormat::Float32x4 => wg::WGPUVertexFormat_WGPUVertexFormat_Float32x4,
-        }
+wgpu_vocabulary! {
+    RenderVertexFormat: wg::WGPUVertexFormat {
+        Uint8 => wg::WGPUVertexFormat_WGPUVertexFormat_Uint8,
+        Uint8x2 => wg::WGPUVertexFormat_WGPUVertexFormat_Uint8x2,
+        Uint8x4 => wg::WGPUVertexFormat_WGPUVertexFormat_Uint8x4,
+        Sint8 => wg::WGPUVertexFormat_WGPUVertexFormat_Sint8,
+        Sint8x2 => wg::WGPUVertexFormat_WGPUVertexFormat_Sint8x2,
+        Sint8x4 => wg::WGPUVertexFormat_WGPUVertexFormat_Sint8x4,
+        Unorm8 => wg::WGPUVertexFormat_WGPUVertexFormat_Unorm8,
+        Unorm8x2 => wg::WGPUVertexFormat_WGPUVertexFormat_Unorm8x2,
+        Unorm8x4 => wg::WGPUVertexFormat_WGPUVertexFormat_Unorm8x4,
+        Snorm8 => wg::WGPUVertexFormat_WGPUVertexFormat_Snorm8,
+        Snorm8x2 => wg::WGPUVertexFormat_WGPUVertexFormat_Snorm8x2,
+        Snorm8x4 => wg::WGPUVertexFormat_WGPUVertexFormat_Snorm8x4,
+        Uint16 => wg::WGPUVertexFormat_WGPUVertexFormat_Uint16,
+        Uint16x2 => wg::WGPUVertexFormat_WGPUVertexFormat_Uint16x2,
+        Uint16x4 => wg::WGPUVertexFormat_WGPUVertexFormat_Uint16x4,
+        Sint16 => wg::WGPUVertexFormat_WGPUVertexFormat_Sint16,
+        Sint16x2 => wg::WGPUVertexFormat_WGPUVertexFormat_Sint16x2,
+        Sint16x4 => wg::WGPUVertexFormat_WGPUVertexFormat_Sint16x4,
+        Unorm16 => wg::WGPUVertexFormat_WGPUVertexFormat_Unorm16,
+        Unorm16x2 => wg::WGPUVertexFormat_WGPUVertexFormat_Unorm16x2,
+        Unorm16x4 => wg::WGPUVertexFormat_WGPUVertexFormat_Unorm16x4,
+        Snorm16 => wg::WGPUVertexFormat_WGPUVertexFormat_Snorm16,
+        Snorm16x2 => wg::WGPUVertexFormat_WGPUVertexFormat_Snorm16x2,
+        Snorm16x4 => wg::WGPUVertexFormat_WGPUVertexFormat_Snorm16x4,
+        Float16 => wg::WGPUVertexFormat_WGPUVertexFormat_Float16,
+        Float16x2 => wg::WGPUVertexFormat_WGPUVertexFormat_Float16x2,
+        Float16x4 => wg::WGPUVertexFormat_WGPUVertexFormat_Float16x4,
+        Float32 => wg::WGPUVertexFormat_WGPUVertexFormat_Float32,
+        Float32x2 => wg::WGPUVertexFormat_WGPUVertexFormat_Float32x2,
+        Float32x3 => wg::WGPUVertexFormat_WGPUVertexFormat_Float32x3,
+        Float32x4 => wg::WGPUVertexFormat_WGPUVertexFormat_Float32x4,
+        Uint32 => wg::WGPUVertexFormat_WGPUVertexFormat_Uint32,
+        Uint32x2 => wg::WGPUVertexFormat_WGPUVertexFormat_Uint32x2,
+        Uint32x3 => wg::WGPUVertexFormat_WGPUVertexFormat_Uint32x3,
+        Uint32x4 => wg::WGPUVertexFormat_WGPUVertexFormat_Uint32x4,
+        Sint32 => wg::WGPUVertexFormat_WGPUVertexFormat_Sint32,
+        Sint32x2 => wg::WGPUVertexFormat_WGPUVertexFormat_Sint32x2,
+        Sint32x3 => wg::WGPUVertexFormat_WGPUVertexFormat_Sint32x3,
+        Sint32x4 => wg::WGPUVertexFormat_WGPUVertexFormat_Sint32x4,
+        Unorm10_10_10_2 => wg::WGPUVertexFormat_WGPUVertexFormat_Unorm10_10_10_2,
+        Unorm8x4Bgra => wg::WGPUVertexFormat_WGPUVertexFormat_Unorm8x4BGRA,
     }
 }
 
@@ -373,20 +645,9 @@ pub(crate) fn string_view(text: &str) -> wg::WGPUStringView {
 mod tests {
     use super::*;
 
-    // Each ALL list must hold every variant: the exhaustive match below fails to compile when a variant is added, pointing here, and the counts pin the lists to it.
+    // Each flag set's ALL list must hold every flag: the exhaustive matches below fail to compile when a flag is added, pointing here, and the values pin the lists to them.
     #[buckminster_test_support::test]
     fn every_vocabulary_list_holds_every_variant() {
-        let formats = RenderTextureFormat::ALL.map(|format| match format {
-            RenderTextureFormat::Rgba8Unorm
-            | RenderTextureFormat::Rgba8UnormSrgb
-            | RenderTextureFormat::Bgra8Unorm
-            | RenderTextureFormat::Bgra8UnormSrgb => format as u32,
-        });
-        assert_eq!(
-            formats,
-            [0, 1, 2, 3],
-            "RenderTextureFormat::ALL lists every format once, in order"
-        );
         let buffers = RenderBufferUsage::ALL.map(|usage| match usage {
             RenderBufferUsage::CopySrc | RenderBufferUsage::CopyDst | RenderBufferUsage::Vertex => {
                 usage as u32
@@ -407,10 +668,17 @@ mod tests {
             [1, 2, 4],
             "RenderTextureUsage::ALL lists every flag once, in order"
         );
+        // The macro builds each enum, its ALL list and its mapping from one list; this pins the round trip, which a duplicated webgpu.h constant would break.
         for format in RenderTextureFormat::ALL {
             assert_eq!(
                 RenderTextureFormat::from_wgpu(format.to_wgpu()),
-                Some(format)
+                Some(*format)
+            );
+        }
+        for format in RenderVertexFormat::ALL {
+            assert_eq!(
+                RenderVertexFormat::from_wgpu(format.to_wgpu()),
+                Some(*format)
             );
         }
     }
