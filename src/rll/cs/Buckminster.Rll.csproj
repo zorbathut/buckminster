@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
-        <!-- Tests reach the internals; the desktop host implements the internal IPlatformRenderSurfaces seam, whose signature names the internal RidSurface. -->
+        <!-- Tests reach the internals; the desktop host implements the internal IPlatformRenderSurfaces seam, whose signature names the internal RidSurface, and runs the internal ModuleWindowDefault. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
         <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />

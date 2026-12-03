@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using Buckminster.Host.Desktop;
 using Buckminster.Host.Desktop.Ffi;
@@ -39,32 +38,8 @@ public static class HostDesktop
             Console.Error.WriteLine($"host probe returned {probe}, expected 41 -- the multi-crate FFI pipeline is broken");
             return 1;
         }
-        List<IModule> modules = new List<IModule>();
-        HostDesktopPlatform? platform = null;
-        if (!headless)
-        {
-            platform = CreatePlatform();
-            modules.AddRange(platform.Modules);
-        }
-        if (usergame != null)
-        {
-            modules.AddRange(usergame.Modules(new UsergameContext(projectName, modules.ToArray())));
-        }
-        else if (platform != null)
-        {
-            modules.Add(new ModuleWindowDefault(platform.ModuleWindow, projectName));
-        }
-        // Info, not Trace: the Rust log crate is process-global, so winit's internal Debug/Trace records flow through this pipeline too.
-        //
-        // Stderr at Warn is load-bearing beyond the console: the desktop smokes (tools/lib/desktopsmoke.py, and tools/lib/windowsmoke.py for the windowed run) fail on any stderr, which is how they catch Warn and Error records.
-        Engine.Initialize(new EngineConfig { LogLevelMax = LogLevelFilter.Info, LogBufferCapacity = 1024, LogStderrLevelMax = LogLevelFilter.Warn, LogStacktraceLevelMax = LogLevelFilter.Error }, record =>
-        {
-            Console.WriteLine(record.Format());
-            if (record.Trace != null)
-            {
-                Console.WriteLine(record.Trace);
-            }
-        }, modules);
+        HostDesktopPlatform? platform = headless ? null : CreatePlatform();
+        HostBootstrap.Initialize(projectName, usergame, platform?.Modules ?? [], platform == null ? null : () => new ModuleWindowDefault(platform.ModuleWindow, projectName));
         // MainLoop never blocks and the platform pump is non-blocking, so an unslept loop is a 100%-CPU spin; the sleep is a placeholder until render pacing/vsync exists. A headless usergame runs unslept, so the headless smoke's 100 ticks take ~1.7s; a headless run with no usergame never exits, so it sleeps rather than spin until killed.
         bool unslept = headless && usergame != null;
         while (!Engine.ExitQueued)
