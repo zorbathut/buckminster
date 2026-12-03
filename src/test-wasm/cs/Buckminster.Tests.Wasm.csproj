@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+    <!-- The wasm test host: the engine's C# test suite compiled into one browser-wasm app (WasmHost.props), published once and run by two entry points from the publish output's wwwroot, which (unlike the build output) is a complete, servable bundle: main.mjs under Node (the wasm-desktop target, the matrix's cs-wasm-node cell) and index.html in Chrome (the cs-wasm-browser cell). Shaped like the .NET 11 wasmbrowser template: the WebAssembly SDK implies browser-wasm + Exe, and the placeholder/fingerprint bits wire index.html to the built assets. -->
+    <Import Project="../../WasmHost.props" />
+
+    <PropertyGroup>
+        <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+        <!-- Link the native runtime with the Rust staticlib at build too, not only at publish (the WebAssembly SDK's default): it keeps the emcc link inside ./tool.bat build, where the Windows CI job and the build's m2n check see it. -->
+        <WasmBuildNative>true</WasmBuildNative>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- main.js only: main.mjs is Node's entry and is run by name. -->
+        <StaticWebAssetFingerprintPattern Include="JS" Pattern="*.js" Expression="#[.{fingerprint}]!" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+    </ItemGroup>
+
+</Project>

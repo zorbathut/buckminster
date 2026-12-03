@@ -397,7 +397,7 @@ public class EngineScopeTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new EngineScope(config: EngineScope.ConfigTest with { LogLevelMax = LogLevelFilter.Off }));
     }
 
-    // The props wiring is the forgettable half: the action only runs where the assembly carries it, on native and on the wasm hosts alike.
+    // The props wiring is the forgettable half: the action only runs where the assembly carries it, on native and in the wasm test host alike.
     [Test]
     public void AfterEachTest_AppliedToThisAssembly()
     {

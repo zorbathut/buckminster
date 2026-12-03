@@ -15,7 +15,7 @@
         <PackageReference Include="NUnit3TestAdapter" Version="6.2.0" />
         <!-- test-support for EngineScope and the attribute below; other references are declared per test project. -->
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support/cs/Buckminster.Tests.Support.csproj" />
-        <!-- Every test assembly runs an empty engine cycle after each test, so a record stranded outside any engine fails the test that stranded it. The wasm hosts carry the same item (src/WasmHost.props). -->
+        <!-- Every test assembly runs an empty engine cycle after each test, so a record stranded outside any engine fails the test that stranded it. The wasm test host carries the same item (src/WasmHost.props). -->
         <AssemblyAttribute Include="Buckminster.Tests.EngineScopeAfterEachTestAttribute" />
     </ItemGroup>
 </Project>

@@ -10,10 +10,9 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <!-- Raw FFI stays internal; tests reach it through these. The wasm hosts are listed because the test sources are compiled into those host assemblies. -->
+        <!-- Raw FFI stays internal; tests reach it through these. The wasm test host is listed because the test sources are compiled into its assembly. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Core" />
-        <InternalsVisibleTo Include="Buckminster.Host.Web" />
-        <InternalsVisibleTo Include="Buckminster.Host.WasmNode" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <!-- Generated FFI plumbing calls core's internal FfiCall/FfiCode. -->
         <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
         <!-- Generated plumbing calls FfiCall/FfiCode and takes the internal RidDemesne; tests read Demesne.Handle. -->

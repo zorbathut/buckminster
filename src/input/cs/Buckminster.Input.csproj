@@ -1,12 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
-        <!-- Tests reach the internal Native.* plumbing; the wasm hosts glob-compile the test sources under their own identities; windowing's and the desktop host's generated code may name Input mirrors (their ffigen _ASSEMBLY_REFS edges, which carry this grant). -->
+        <!-- Tests reach the internal Native.* plumbing; the wasm test host glob-compiles the test sources under its own identity; windowing's and the desktop host's generated code may name Input mirrors (their ffigen _ASSEMBLY_REFS edges, which carry this grant). -->
         <InternalsVisibleTo Include="Buckminster.Tests.Input" />
         <InternalsVisibleTo Include="Buckminster.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
-        <InternalsVisibleTo Include="Buckminster.Host.Web" />
-        <InternalsVisibleTo Include="Buckminster.Host.WasmNode" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
     </ItemGroup>
 

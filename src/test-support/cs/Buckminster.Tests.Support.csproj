@@ -14,12 +14,11 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- The typed ModuleEventSourceFake.Push names core's internal IEventPayload, so it is internal too; these are its callers. The wasm hosts are listed because the test sources are compiled into those host assemblies. -->
+        <!-- The typed ModuleEventSourceFake.Push names core's internal IEventPayload, so it is internal too; these are its callers. The wasm test host is listed because the test sources are compiled into its assembly. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Core" />
         <InternalsVisibleTo Include="Buckminster.Tests.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Support.Windowing" />
-        <InternalsVisibleTo Include="Buckminster.Host.Web" />
-        <InternalsVisibleTo Include="Buckminster.Host.WasmNode" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
     </ItemGroup>
 
 </Project>

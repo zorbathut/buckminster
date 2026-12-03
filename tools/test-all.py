@@ -89,6 +89,8 @@ def _run_windowed_smoke(dotnet: str, dll: str) -> bool:
 # Publishes a wasm host and returns its servable wwwroot, or None after printing why not. The cells run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server); publishing relinks the native runtime, the matrix's long pole, so its for-publish m2n pairs are checked and healed here (see tools/lib/wasmnative.py). Output goes to a tool-owned dir, so no path names the target framework.
 def _publish_wasm_host(dotnet: str, host_dir: str, csproj: str) -> str | None:
     out = os.path.join(util.repo_root(), "src", "target", "wasm-publish", os.path.basename(os.path.dirname(host_dir)))
+    # A fresh dir: publish adds files without removing a previous publish's, and fingerprinted names don't overwrite, so stale assets (two dotnet.<hash>.js) would accumulate.
+    shutil.rmtree(out, ignore_errors=True)
     publish_command = [dotnet, "publish", os.path.join(host_dir, csproj), "-c", "Debug", "-o", out]
     if not _run_section(publish_command, cwd=util.repo_root()):
         return None
@@ -188,13 +190,15 @@ def run(args: list[str]) -> None:
     _banner("cs-desktop-windowed")
     results.append(("cs-desktop-windowed", demo_dll is not None and _run_windowed_smoke(tc.dotnet, demo_dll)))
 
+    # One publish serves both wasm cells: the test host's two entry scripts (Node's main.mjs, the browser's index.html) share a bundle.
+    _banner("cs-wasm-publish")
+    wasm_bundle = _publish_wasm_host(tc.dotnet, os.path.join(src, "test-wasm", "cs"), "Buckminster.Tests.Wasm.csproj")
+
     _banner("cs-wasm-node")
-    node_bundle = _publish_wasm_host(tc.dotnet, os.path.join(src, "host-wasmnode", "cs"), "Buckminster.Host.WasmNode.csproj")
-    results.append(("cs-wasm-node", node_bundle is not None and _run_section(["node", "main.mjs"], cwd=node_bundle, timeout=600)))
+    results.append(("cs-wasm-node", wasm_bundle is not None and _run_section(["node", "main.mjs"], cwd=wasm_bundle, timeout=600)))
 
     _banner("cs-wasm-browser")
-    web_bundle = _publish_wasm_host(tc.dotnet, os.path.join(src, "host-web", "cs"), "Buckminster.Host.Web.csproj")
-    results.append(("cs-wasm-browser", web_bundle is not None and _run_browser_page(chrome, web_bundle, "index.html", "host-web test page")))
+    results.append(("cs-wasm-browser", wasm_bundle is not None and _run_browser_page(chrome, wasm_bundle, "index.html", "wasm test page")))
 
     # Gates as matrix rows: the matrix can't be green while CI's check or api steps would fail. Last, so the behavior cells report first.
     tools = os.path.join(util.repo_root(), "tools")

@@ -1,4 +1,4 @@
-"""`./tool.bat serve` -- build, then serve the browser host's dev server until Ctrl+C (dotnet run prints the URL to open)."""
+"""`./tool.bat serve` -- build, then serve the wasm test page's dev server until Ctrl+C (dotnet run prints the URL to open)."""
 
 import os
 import sys
@@ -17,7 +17,7 @@ def run(args: list[str]) -> None:
     util.run(["scons"], cwd=util.repo_root(), env=env)
     # check=False + KeyboardInterrupt: Ctrl+C is the normal way to stop a dev server, not a build failure to report.
     try:
-        util.run([tc.dotnet, "run"], check=False, cwd=os.path.join(util.repo_root(), "src", "host-web", "cs"))
+        util.run([tc.dotnet, "run"], check=False, cwd=os.path.join(util.repo_root(), "src", "test-wasm", "cs"))
     except KeyboardInterrupt:
         pass
 

@@ -81,7 +81,7 @@ def _build_rust_wasm() -> int:
     return 0
 
 
-_WASM_HOST_DIRS = [os.path.join("src", "host-wasmnode", "cs"), os.path.join("src", "host-web", "cs")]
+_WASM_HOST_DIRS = [os.path.join("src", "test-wasm", "cs")]
 
 
 # The m2n staleness check, self-healing (module doc in wasmnative.py). for-build pairs only: `dotnet build` cannot refresh a for-publish binary, so those would false-alarm; test-all's publish step owns them.
@@ -90,8 +90,8 @@ def _check_and_heal_m2n() -> int:
     for attempt in range(2):
         pairs = [pair for host in hosts for pair in wasmnative.find_checkable_pairs(host, "build")]
         if not pairs:
-            # Zero pairs means the paths drifted (TFM bump, config change), not that all is fine; silent-green is exactly the rot this check exists to prevent. host-wasmnode has a for-build pair after every build.
-            print("Error: the m2n staleness check found no checkable for-build pairs under either wasm host; the obj layout has drifted and the check needs updating (tools/lib/wasmnative.py)")
+            # Zero pairs means the paths drifted (TFM bump, config change), not that all is fine; silent-green is exactly the rot this check exists to prevent. the test host links at build (WasmBuildNative), so it has a for-build pair after every build.
+            print("Error: the m2n staleness check found no checkable for-build pairs under the wasm hosts; the obj layout has drifted and the check needs updating (tools/lib/wasmnative.py)")
             return 1
         stale = [(pair, problems) for pair in pairs if (problems := wasmnative.find_problems(pair))]
         if not stale:
