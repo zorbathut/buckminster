@@ -8,6 +8,7 @@ from lib import ffigen
 from lib import projectgen
 from lib import sconsfacade
 from lib import shadergen
+from lib import toolchains
 from lib import util
 from lib import wasmnative
 from lib import webgpubindings
@@ -45,11 +46,28 @@ def _build_rust() -> int:
     code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "build", "-p", "buckminster-host-desktop"])
     if code != 0:
         return code
+    _stage_wgpu_native()
     # Link the webgpu-sys and rll test binaries without running them: linking against wgpu-native's import library is exactly what the build-only Windows CI job exists to catch.
     code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-webgpu-sys"])
     if code != 0:
         return code
     return _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-rll"])
+
+
+# Copies the provisioned wgpu-native shared library beside the cdylib in target/debug, where Buckminster.Core.csproj picks the pair up. Here rather than in webgpu-sys's build script, which can't name target/: cargo gives build scripts only OUT_DIR, and under a configured build.build-dir that lives outside the target dir entirely.
+def _stage_wgpu_native() -> None:
+    lib_dir = os.path.join(toolchains.ensure_wgpu_native(), "lib")
+    file = util.platformswitch(linux="libwgpu_native.so", windows="wgpu_native.dll", mac="libwgpu_native.dylib")
+    source = os.path.join(lib_dir, file)
+    dest = os.path.join(util.repo_root(), "src", "target", "debug", file)
+    with open(source, "rb") as handle:
+        source_bytes = handle.read()
+    # A no-op rerun must not rewrite a library a running process has loaded (a sharing violation on windows), nor churn downstream timestamps.
+    if os.path.exists(dest):
+        with open(dest, "rb") as handle:
+            if handle.read() == source_bytes:
+                return
+    shutil.copy2(source, dest)
 
 
 def _build_rust_wasm() -> int:

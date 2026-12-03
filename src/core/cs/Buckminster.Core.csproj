@@ -4,7 +4,7 @@
         <!-- The desktop executor cdylib (buckminster-host-desktop, lib name "buckminster"); DllImport("buckminster") resolves both libbuckminster.so and buckminster.dll. macOS waits for the mac target. -->
         <BuckminsterNativeLibrary>../../target/debug/libbuckminster.so</BuckminsterNativeLibrary>
         <BuckminsterNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">../../target/debug/buckminster.dll</BuckminsterNativeLibrary>
-        <!-- The desktop WebGPU provider, dynamically linked because its static archive collides with any Rust consumer. Staged by webgpu-sys's build script; the cdylib's $ORIGIN rpath finds it beside libbuckminster.so. -->
+        <!-- The desktop WebGPU provider, dynamically linked because its static archive collides with any Rust consumer. Staged by the tool's build-rust step; the cdylib's $ORIGIN rpath finds it beside libbuckminster.so. -->
         <BuckminsterWgpuNativeLibrary>../../target/debug/libwgpu_native.so</BuckminsterWgpuNativeLibrary>
         <BuckminsterWgpuNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">../../target/debug/wgpu_native.dll</BuckminsterWgpuNativeLibrary>
     </PropertyGroup>
@@ -33,8 +33,8 @@
 
     <!-- Instructive failure when cargo hasn't run, instead of MSBuild's cryptic copy error. Skipped for design-time builds so IDE load on a clean checkout doesn't half-fail. -->
     <Target Name="BuckminsterCheckNativeLibrary" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
-        <Error Condition="!Exists('$(BuckminsterNativeLibrary)')" Text="Native library not found at $(BuckminsterNativeLibrary) -- run './tool.bat build' (or 'cargo build' with cwd src/) before building the .NET solution." />
-        <Error Condition="!Exists('$(BuckminsterWgpuNativeLibrary)')" Text="wgpu-native library not found at $(BuckminsterWgpuNativeLibrary) -- run './tool.bat build' (webgpu-sys's build script stages it there from the provisioned artifact) before building the .NET solution." />
+        <Error Condition="!Exists('$(BuckminsterNativeLibrary)')" Text="Native library not found at $(BuckminsterNativeLibrary) -- run './tool.bat build' before building the .NET solution." />
+        <Error Condition="!Exists('$(BuckminsterWgpuNativeLibrary)')" Text="wgpu-native library not found at $(BuckminsterWgpuNativeLibrary) -- run './tool.bat build' (its build-rust step stages it there from the provisioned artifact) before building the .NET solution." />
     </Target>
 
 </Project>

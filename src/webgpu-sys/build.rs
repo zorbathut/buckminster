@@ -1,7 +1,7 @@
 //! Links the provisioned wgpu-native shared library, the desktop WebGPU provider. Dynamic because the static archive bundles its own Rust std, which collides with any Rust consumer's (rust_eh_personality).
 
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 fn main() {
     // On emscripten the provider is emdawnwebgpu, linked into the .NET wasm publish (M7); there is nothing to resolve or link here.
@@ -42,42 +42,12 @@ fn main() {
     println!("cargo:libdir={}", lib_dir.display());
     if target_os == "windows" {
         println!("cargo:rustc-link-lib=dylib=wgpu_native.dll");
-        // No rpath on windows: loaders need the dll dir on PATH (the tool's test commands arrange this) or the dll beside them (the staging copy below).
+        // No rpath on windows: loaders need the dll dir on PATH (the tool's test commands arrange this) or the dll beside them (build-rust stages it into target/debug, tools/lib/buildtargets.py).
     } else {
         println!("cargo:rustc-link-lib=dylib=wgpu_native");
         // For this crate's test binaries under bare cargo. Build-script link args apply only to this package's targets, so the dev-machine path can't leak into a consumer's shipped artifacts.
         println!("cargo:rustc-link-arg=-Wl,-rpath,{}", lib_dir.display());
     }
-    stage_shared_library(&lib_dir, &target_os);
-}
-
-// Copies the shared library into the profile dir, one stable location for bare cargo runs, the csproj copy, and shipping. Cargo has no profile-dir accessor; the three-level walk-up from OUT_DIR (target/<profile>/build/<crate>-<hash>/out) is a de-facto-stable assumption.
-fn stage_shared_library(lib_dir: &Path, target_os: &str) {
-    let file = match target_os {
-        "windows" => "wgpu_native.dll",
-        "macos" => "libwgpu_native.dylib",
-        _ => "libwgpu_native.so",
-    };
-    let source = lib_dir.join(file);
-    println!("cargo:rerun-if-changed={}", source.display());
-    let out_dir =
-        PathBuf::from(env::var_os("OUT_DIR").expect("cargo always sets OUT_DIR for build scripts"));
-    let profile_dir = out_dir
-        .ancestors()
-        .nth(3)
-        .expect("OUT_DIR always sits three levels below the profile dir")
-        .to_path_buf();
-    let dest = profile_dir.join(file);
-    let source_bytes = std::fs::read(&source)
-        .unwrap_or_else(|error| panic!("cannot read {}: {error}", source.display()));
-    // A no-op rerun must not rewrite a library a running process has loaded (a sharing violation on windows), nor churn downstream timestamps.
-    if let Ok(dest_bytes) = std::fs::read(&dest)
-        && dest_bytes == source_bytes
-    {
-        return;
-    }
-    std::fs::write(&dest, source_bytes)
-        .unwrap_or_else(|error| panic!("cannot stage {}: {error}", dest.display()));
 }
 
 // cfg!(target_os) in a build script reflects the build machine, which is right for locating its cache.

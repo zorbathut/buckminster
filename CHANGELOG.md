@@ -28,6 +28,10 @@ All notable changes to this project will be documented in this file.
 - `RenderSurface.Clear` is removed; frames render through `GetCurrentTexture`, a render pass and `Present`.
 - `RenderSurface.Configure` takes a `RenderSurfaceConfiguration`, and `RenderContext.CreateSurface` no longer configures the surface.
 
+### Fixed
+
+- wgpu-native library missing from the build output, failing the .NET build, when cargo's `build.build-dir` is configured.
+
 ## [0.0.0-dev] - 2026-12-01
 
 ### Added
