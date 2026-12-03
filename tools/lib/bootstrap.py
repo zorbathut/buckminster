@@ -16,6 +16,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import shutil
 import subprocess
 
+from lib import provision
 from lib import util
 
 
@@ -57,6 +58,12 @@ def execute(token: str | None, args: list[str]) -> None:
             print(f"Unknown command: {token}")
         print_usage()
         sys.exit(1)
+
+    # What the bootstrap and its tools download for themselves (pip and poetry packages, pyright's npm package) caches in the install root like any other install: the local .tools/ unless the user opted into user-wide, where each tool's own default cache is the user-wide place. A cache dir the user set explicitly wins.
+    if not provision.user_wide_selected():
+        cache = os.path.join(provision.local_root(os.getcwd()), "cache")
+        for variable, name in (("PIP_CACHE_DIR", "pip"), ("POETRY_CACHE_DIR", "poetry"), ("PYRIGHT_PYTHON_CACHE_DIR", "pyright")):
+            os.environ.setdefault(variable, os.path.join(cache, name))
 
     venv_path = os.path.abspath(os.path.join("tools", "lib", ".venv"))
     venv_python = util.platformswitch(

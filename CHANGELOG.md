@@ -20,9 +20,12 @@ All notable changes to this project will be documented in this file.
 - `#[buckminster_descriptor]`, nested in-only parameter structs that cross the FFI as one arena and bind as classes with defaults.
 - `EngineValidationException`, for a call the graphics provider rejected.
 - Call scopes (`scope = ...`) on object bindings and placed exports, which may reject a call after it ran.
+- `./tool.bat provision local|user-wide`, choosing where missing toolchains install.
 
 ### Breaking
 
+- Missing toolchains install into the checkout's `.tools/` rather than user-wide; existing user-wide installs are still found and used.
+- `global.json` lists `.tools/dotnet` ahead of the system SDK (`sdk.paths`), so a bare `dotnet` and IDEs use a tool-installed SDK when there is one (needs a .NET 10 or newer `dotnet` host).
 - The desktop host is a library rather than an executable; the demo game moved to `demo/usergame`.
 - `Demesne::render` is replaced by `Demesne::state`.
 - `RenderSurface.Clear` is removed; frames render through `GetCurrentTexture`, a render pass and `Present`.

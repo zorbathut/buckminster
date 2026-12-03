@@ -7,7 +7,7 @@ from lib import util
 
 
 def run(args: list[str]) -> None:
-    tc = toolchains.ensure_toolchains()
+    tc = toolchains.ensure_toolchains(toolchains.BUILD)
     env = toolchains.tool_env(tc)
     util.run(["scons"] + args, cwd=util.repo_root(), env=env)
 

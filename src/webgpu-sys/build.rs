@@ -17,25 +17,44 @@ fn main() {
         .expect("wgpu-native-version must exist next to Cargo.toml (it is the wgpu-native pin)")
         .trim()
         .to_string();
-    let artifact_dir = match env::var_os("BUCKMINSTER_WGPU_NATIVE") {
-        Some(dir) => PathBuf::from(dir),
-        None => default_cache_dir(&tag),
-    };
-
-    let lib_dir = artifact_dir.join("lib");
     // On MSVC the dir holds both wgpu_native.lib (the unusable static) and wgpu_native.dll.lib (the import library); naming the lib "wgpu_native.dll" below selects the latter.
     let lib_file = match target_os.as_str() {
         "windows" => "wgpu_native.dll.lib",
         "macos" => "libwgpu_native.dylib",
         _ => "libwgpu_native.so",
     };
-    if !lib_dir.join(lib_file).exists() {
+    // The tool's probe order (tools/lib/toolchains.py, provision.py): the override, then the checkout's .tools/ (in a worktree, a link to the main checkout's), then the user cache. The first holding the library wins.
+    let candidates: Vec<PathBuf> = match env::var_os("BUCKMINSTER_WGPU_NATIVE") {
+        Some(dir) => vec![PathBuf::from(dir)],
+        None => vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("..")
+                .join(LOCAL_DIRNAME)
+                .join(ARTIFACT_NAME)
+                .join(&tag),
+            user_cache_dir().join(ARTIFACT_NAME).join(&tag),
+        ],
+    };
+    let Some(artifact_dir) = candidates
+        .iter()
+        .find(|dir| dir.join("lib").join(lib_file).exists())
+    else {
+        let tried: Vec<String> = candidates
+            .iter()
+            .map(|dir| dir.display().to_string())
+            .collect();
         panic!(
-            "wgpu-native not found at {} -- run ./tool.bat build (it fetches wgpu-native {} user-local), or set BUCKMINSTER_WGPU_NATIVE to an extracted release archive from https://github.com/gfx-rs/wgpu-native/releases",
-            lib_dir.display(),
-            tag
+            "wgpu-native {tag} not found in {} -- run ./tool.bat build (it provisions wgpu-native), or set BUCKMINSTER_WGPU_NATIVE to an extracted release archive from https://github.com/gfx-rs/wgpu-native/releases",
+            tried.join(" or ")
         );
-    }
+    };
+    let lib_dir = artifact_dir.join("lib");
+    // Only the chosen library is watched: watching the absent candidates would rerun this script on every build. A later install into a higher-priority root goes unnoticed until the chosen one changes, which only matters when switching roots.
+    println!(
+        "cargo:rerun-if-changed={}",
+        lib_dir.join(lib_file).display()
+    );
 
     println!("cargo:rustc-link-search=native={}", lib_dir.display());
     // Read as DEP_WGPU_NATIVE_LIBDIR by dependents' build scripts (rll, host-desktop, ffi-dump) for their rpaths. Cargo doesn't propagate DEP_ metadata transitively, so each lists webgpu-sys directly.
@@ -50,9 +69,13 @@ fn main() {
     }
 }
 
+// Must match tools/lib/provision.py's LOCAL_DIRNAME and the artifact name in tools/lib/toolchains.py (provision_test pins all three).
+const LOCAL_DIRNAME: &str = ".tools";
+const ARTIFACT_NAME: &str = "wgpu-native";
+
 // cfg!(target_os) in a build script reflects the build machine, which is right for locating its cache.
-fn default_cache_dir(tag: &str) -> PathBuf {
-    // Counterpart: tools/lib/toolchains.py::_cache_root computes the same path, so bare cargo works after any one tool run. The two must not drift.
+fn user_cache_dir() -> PathBuf {
+    // Counterpart: tools/lib/provision.py::user_cache_root computes the same path; provision_test pins the two together.
     let root = if cfg!(target_os = "windows") {
         env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
@@ -64,7 +87,7 @@ fn default_cache_dir(tag: &str) -> PathBuf {
             .map(PathBuf::from)
             .unwrap_or_else(|| home().join(".cache"))
     };
-    root.join("buckminster").join("wgpu-native").join(tag)
+    root.join("buckminster")
 }
 
 fn home() -> PathBuf {

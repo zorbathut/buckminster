@@ -13,7 +13,7 @@ def run(args: list[str]) -> None:
     if args and not check:
         print(f"api takes no arguments except --check (got: {' '.join(args)})")
         sys.exit(1)
-    tc = toolchains.ensure_toolchains()
+    tc = toolchains.ensure_toolchains(toolchains.BUILD)
     root = util.repo_root()
     src = os.path.join(root, "src")
     env = toolchains.tool_env(tc)

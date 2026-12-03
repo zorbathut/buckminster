@@ -11,7 +11,7 @@ def run(args: list[str]) -> None:
     if args:
         print(f"serve takes no arguments (got: {' '.join(args)})")
         sys.exit(1)
-    tc = toolchains.ensure_toolchains()
+    tc = toolchains.ensure_toolchains(toolchains.BUILD)
     env = toolchains.tool_env(tc)
     # Build first so serving from a clean tree just works; dotnet run's own incremental build then has nothing to do.
     util.run(["scons"], cwd=util.repo_root(), env=env)

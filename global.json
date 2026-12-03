@@ -1,7 +1,8 @@
 {
     "sdk": {
         "version": "10.0.100",
-        "rollForward": "latestPatch"
+        "rollForward": "latestPatch",
+        "paths": [".tools/dotnet", "$host$"]
     },
     "test": {
         "runner": "Microsoft.Testing.Platform"

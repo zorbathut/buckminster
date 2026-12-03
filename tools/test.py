@@ -13,7 +13,7 @@ def run(args: list[str]) -> None:
         # cargo test and dotnet test share no argument vocabulary, so a blind pass-through to both can only break one of them.
         print(f"test takes no arguments (got: {' '.join(args)})")
         sys.exit(1)
-    tc = toolchains.ensure_toolchains()
+    tc = toolchains.ensure_toolchains(toolchains.TEST)
     env = toolchains.tool_env(tc)
     util.run(["scons"], cwd=util.repo_root(), env=env)
     # cwd src/ for workspace and rust-toolchain.toml discovery. Each non-default member tests in its own explicit -p invocation (reasons in src/Cargo.toml).

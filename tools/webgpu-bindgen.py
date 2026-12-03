@@ -14,7 +14,7 @@ def run(args: list[str]) -> None:
     if bindgen is None:
         print(webgpubindings.missing_bindgen_message())
         sys.exit(1)
-    cargo = toolchains.ensure_cargo()
+    cargo = toolchains.ensure_toolchains(frozenset({toolchains.Need.RUST})).cargo
     sys.exit(webgpubindings.regenerate(bindgen, cargo))
 
 

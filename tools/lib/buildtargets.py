@@ -56,7 +56,7 @@ def _build_rust() -> int:
 
 # Copies the provisioned wgpu-native shared library beside the cdylib in target/debug, where Buckminster.Core.csproj picks the pair up. Here rather than in webgpu-sys's build script, which can't name target/: cargo gives build scripts only OUT_DIR, and under a configured build.build-dir that lives outside the target dir entirely.
 def _stage_wgpu_native() -> None:
-    lib_dir = os.path.join(toolchains.ensure_wgpu_native(), "lib")
+    lib_dir = os.path.join(toolchains.find_wgpu_native(), "lib")
     file = util.platformswitch(linux="libwgpu_native.so", windows="wgpu_native.dll", mac="libwgpu_native.dylib")
     source = os.path.join(lib_dir, file)
     dest = os.path.join(util.repo_root(), "src", "target", "debug", file)

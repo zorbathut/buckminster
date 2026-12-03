@@ -72,7 +72,7 @@ I cannot emphasize "this is a marathon, not a sprint" enough.
 
 Currently probably requires Linux. Come pester me on Discord if you want to run this on something that isn't Linux.
 
-You need git, Python 3.10 or newer, and your platform's C++ build tools. Node 24 is needed for the wasm targets and Chrome or Chromium for the browser test cells. Everything else is provisioned for you into user-local directories on first use: the pinned Rust toolchain, the .NET SDK and its wasm workload, and the wgpu-native prebuilt. Anything that cannot be installed automatically is reported with exact install instructions. (Please report any errors!)
+You need git, Python 3.10 or newer, and your platform's C++ build tools. Node 24 is needed for the wasm targets and Chrome or Chromium for the browser test cells. The tool uses what you already have (your rustup, a suitable .NET SDK) and installs whatever is missing into this checkout's `.tools/` directory: the pinned Rust toolchain, the .NET SDK and its wasm workload, and the wgpu-native and DXC prebuilts. `./tool.bat provision user-wide` installs into your user directories instead, shared by every checkout. Anything that cannot be installed automatically is reported with exact install instructions. (Please report any errors!)
 
 There is one entry point, `tool.bat`, which runs under both sh and cmd:
 
@@ -83,6 +83,7 @@ There is one entry point, `tool.bat`, which runs under both sh and cmd:
 ./tool.bat check       # rustfmt, clippy, pyright; never modifies anything
 ./tool.bat api         # regenerate the public API dump in docs/api
 ./tool.bat serve       # build, then serve the browser host locally
+./tool.bat provision   # where missing toolchains install: local (.tools/, the default) or user-wide
 ```
 
 The demo game lives outside the engine's source as a Buckminster project. This runs it in a window until Escape or the close button; with `--headless` it runs 100 ticks without a window and exits, which is what the test matrix uses as its smoke test.

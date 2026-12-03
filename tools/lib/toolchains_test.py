@@ -1,0 +1,155 @@
+"""Unit tests for the toolchain resolution rules: per-command needs, the download tables, and the probe order for rustup and .NET (against fake executables)."""
+
+# pyright: reportPrivateUsage=false
+
+import io
+import os
+import stat
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from lib import provision
+from lib import toolchains
+
+_PLATFORMS = {("linux", "x86_64"), ("linux", "aarch64"), ("windows", "AMD64"), ("darwin", "x86_64"), ("darwin", "arm64")}
+
+
+class Needs(unittest.TestCase):
+    def test_commands_resolve_what_their_subcommands_need(self) -> None:
+        # test's tail runs check and api (a build); test-all runs the build and a static-check row; neither may leave resolution, or a prompt, to a subprocess after its own work.
+        self.assertTrue(toolchains.BUILD | toolchains.CHECK <= toolchains.TEST)
+        self.assertTrue(toolchains.TEST <= toolchains.TEST_ALL)
+
+    def test_reading_an_undeclared_toolchain_raises(self) -> None:
+        tc = toolchains.Toolchains({toolchains.Need.RUST: "cargo"})
+        self.assertEqual(tc.cargo, "cargo")
+        with self.assertRaises(RuntimeError):
+            _ = tc.dotnet
+
+
+class DownloadTables(unittest.TestCase):
+    def test_wgpu_native_urls_carry_the_pin(self) -> None:
+        artifact = toolchains.wgpu_native_artifact()
+        self.assertEqual(set(artifact.assets), _PLATFORMS)
+        for asset in artifact.assets.values():
+            self.assertIn(f"/download/{artifact.version}/", asset.url)
+
+    def test_the_sdk_installs_from_global_jsons_feature_band(self) -> None:
+        self.assertEqual(toolchains.dotnet_channel('{"sdk": {"version": "10.0.100", "rollForward": "latestPatch"}}'), "10.0.1xx")
+        self.assertEqual(toolchains.dotnet_channel('{"sdk": {"version": "11.0.203", "rollForward": "latestPatch"}}'), "11.0.2xx")
+        with self.assertRaises(provision.Abort):
+            toolchains.dotnet_channel('{"sdk": {"version": "10.0.100", "rollForward": "latestFeature"}}')
+
+
+def _fake_executable(path: str, script: str) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("#!/bin/sh\n" + script)
+    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "the fakes are shell scripts")
+class Probes(unittest.TestCase):
+    """Resolution order against fake executables on a PATH and HOME of the test's own."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = temp.name
+        self.bin = os.path.join(self.root, "bin")
+        os.makedirs(self.bin)
+        self.home = os.path.join(self.root, "home")
+        os.makedirs(self.home)
+        self.repo = os.path.join(self.root, "repo")
+        os.makedirs(self.repo)
+        # Only the fakes: their shebang names /bin/sh absolutely, and a system dir on PATH could hold a real rustup, node or dotnet.
+        environment = {"PATH": self.bin, "HOME": self.home, "XDG_CACHE_HOME": os.path.join(self.home, ".cache")}
+        for variable in ("CARGO_HOME", "RUSTUP_HOME", "DOTNET_ROOT"):
+            environment[variable] = ""
+        patcher = mock.patch.dict(os.environ, environment)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for variable in ("CARGO_HOME", "RUSTUP_HOME", "DOTNET_ROOT"):
+            del os.environ[variable]
+        quiet = mock.patch("sys.stdout", new_callable=io.StringIO)
+        quiet.start()
+        self.addCleanup(quiet.stop)
+        self.session = provision.Session(self.repo, interactive=False, ask=lambda prompt: "")
+
+    def test_an_existing_rustup_is_used_and_nothing_is_installed(self) -> None:
+        _fake_executable(os.path.join(self.bin, "rustup"), "")
+        _fake_executable(os.path.join(self.bin, "cargo"), "")
+        with mock.patch.object(toolchains, "_install_rustup", side_effect=AssertionError("installed")):
+            self.assertEqual(toolchains._ensure_cargo(self.session), os.path.join(self.bin, "cargo"))
+        self.assertNotIn("RUSTUP_HOME", os.environ)
+
+    def test_a_local_rustup_runs_with_rustup_home_only(self) -> None:
+        rustup_home, cargo_home = toolchains._local_rust_homes(self.repo)
+        _fake_executable(os.path.join(cargo_home, "bin", "rustup"), "")
+        _fake_executable(os.path.join(cargo_home, "bin", "cargo"), "")
+        self.assertEqual(toolchains._ensure_cargo(self.session), os.path.join(cargo_home, "bin", "cargo"))
+        self.assertEqual(os.environ["RUSTUP_HOME"], rustup_home)
+        self.assertNotIn("CARGO_HOME", os.environ)
+        # cargo runs rustc by name: the proxies must be on PATH.
+        self.assertEqual(os.environ["PATH"].split(os.pathsep)[0], os.path.join(cargo_home, "bin"))
+
+    def test_no_rustup_installs_one_locally(self) -> None:
+        rustup_home, cargo_home = toolchains._local_rust_homes(self.repo)
+
+        def install(homes: dict[str, str]) -> None:
+            self.assertEqual(homes, {"RUSTUP_HOME": rustup_home, "CARGO_HOME": cargo_home})
+            _fake_executable(os.path.join(cargo_home, "bin", "rustup"), "")
+            _fake_executable(os.path.join(cargo_home, "bin", "cargo"), "")
+
+        with mock.patch.object(toolchains, "_install_rustup", side_effect=install):
+            self.assertEqual(toolchains._ensure_cargo(self.session), os.path.join(cargo_home, "bin", "cargo"))
+
+    def _fake_dotnet(self, directory: str, workload: bool) -> str:
+        """A dotnet that satisfies global.json; `workload install` records the workload beside it, so a later `workload list` reports it."""
+        path = os.path.join(directory, "dotnet")
+        marker = os.path.join(directory, "has-wasm-tools")
+        if workload:
+            os.makedirs(directory, exist_ok=True)
+            open(marker, "w").close()
+        _fake_executable(path, f'case "$1 $2" in "--version "*) echo 10.0.112;; "workload list") [ -e "{marker}" ] && echo "wasm-tools  10.0.105  SDK 10.0.100"; true;; "workload install") : > "{marker}";; esac\n')
+        return path
+
+    def test_a_user_dotnet_with_the_workload_is_used_and_linked_where_sdk_paths_looks(self) -> None:
+        user = self._fake_dotnet(os.path.join(self.home, ".dotnet"), workload=True)
+        with mock.patch.object(toolchains, "_install_dotnet", side_effect=AssertionError("installed")):
+            self.assertEqual(toolchains._ensure_dotnet(self.session), user)
+        link = os.path.join(provision.local_root(self.repo), "dotnet")
+        self.assertEqual(os.path.realpath(link), os.path.realpath(os.path.dirname(user)))
+        self.assertEqual(os.environ["DOTNET_ROOT"], os.path.realpath(os.path.dirname(user)))
+
+    def test_a_fresh_sdk_gets_its_workload_under_the_same_lock(self) -> None:
+        # The install takes the local root's lock, and the workload install inside it takes it again; this hung before the lock was re-entrant.
+        local_dir = os.path.join(provision.local_root(self.repo), "dotnet")
+
+        def install(target: str) -> None:
+            self._fake_dotnet(target, workload=False)
+
+        with mock.patch.object(toolchains, "_install_dotnet", side_effect=install):
+            chosen = toolchains._ensure_dotnet(self.session)
+        self.assertEqual(chosen, os.path.join(local_dir, "dotnet"))
+        self.assertTrue(toolchains._has_wasm_workload(chosen))
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root writes through 0o555")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    def test_a_root_owned_sdk_without_the_workload_is_passed_over_for_a_local_one(self) -> None:
+        system = os.path.join(self.root, "system")
+        self._fake_dotnet(system, workload=False)
+        os.symlink(os.path.join(system, "dotnet"), os.path.join(self.bin, "dotnet"))
+        os.chmod(system, 0o555)
+        self.addCleanup(os.chmod, system, 0o755)
+        local_dir = os.path.join(provision.local_root(self.repo), "dotnet")
+        def install(target: str) -> None:
+            self._fake_dotnet(target, workload=True)
+
+        with mock.patch.object(toolchains, "_install_dotnet", side_effect=install):
+            self.assertEqual(toolchains._ensure_dotnet(self.session), os.path.join(local_dir, "dotnet"))
+
+
+if __name__ == "__main__":
+    unittest.main()

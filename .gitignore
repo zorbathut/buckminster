@@ -18,6 +18,9 @@
 # Tools venv (rebuilt by tools/lib/bootstrap.py)
 /tools/lib/.venv
 
+# Provisioned toolchains and caches (tools/lib/provision.py); in a worktree, a link to the main checkout's
+/.tools
+
 # Python bytecode caches
 __pycache__/
 *.pyc
