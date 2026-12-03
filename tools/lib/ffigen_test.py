@@ -292,6 +292,23 @@ class ObjectClassFences(unittest.TestCase):
         with self.assertRaisesRegex(ffigen.GenError, "cannot take the internal class Gadget"):
             ffigen._emit_object_class(binding, exports, classes, ffigen._Mirrors(structs={}, enums={}, descriptors={}), [])
 
+    def test_a_consumed_argument_retires_unless_refused_before_removal(self) -> None:
+        binding, exports = _object_method((ffigen.Param(name="part", ty=_object_rid("Gadget"), consumes=True),))
+        classes = {("buckminster-core", "Gadget"): ffigen._ObjectClass(name="Gadget", public=True, namespace="Buckminster")}
+        text = ffigen._emit_object_class(binding, exports, classes, ffigen._Mirrors(structs={}, enums={}, descriptors={}), [])
+        retire = 'part.Retire("consumed by Poke");'
+        self.assertEqual(text.count(retire), 2, text)
+        self.assertIn("catch (Exception __error) when (__error is not InvalidOperationException || __error is EngineValidationException)", text)
+        # The catch rethrows after retiring.
+        self.assertEqual(text.count("catch"), 1, text)
+        self.assertLess(text.index("catch ("), text.index("throw;"))
+
+    def test_a_call_that_consumes_nothing_has_no_catch(self) -> None:
+        binding, exports = _object_method((ffigen.Param(name="part", ty=_object_rid("Gadget")),))
+        classes = {("buckminster-core", "Gadget"): ffigen._ObjectClass(name="Gadget", public=True, namespace="Buckminster")}
+        text = ffigen._emit_object_class(binding, exports, classes, ffigen._Mirrors(structs={}, enums={}, descriptors={}), [])
+        self.assertNotIn("catch", text)
+
     def test_a_mandatory_parameter_after_a_defaulted_one_is_a_gen_error(self) -> None:
         defaulted = ffigen.Param(name="times", ty=_i32(), default=ffigen.Default(kind="integer", value="2"))
         binding, exports = _object_method((defaulted, ffigen.Param(name="amount", ty=_i32())))

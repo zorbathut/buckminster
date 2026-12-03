@@ -273,7 +273,7 @@ impl<E: BuckminsterFlags + meta::BuckminsterMirror> meta::BuckminsterMirror for 
     const NAME: &'static str = <E as meta::BuckminsterMirror>::NAME;
 }
 
-/// Error codes returned by every fallible buckminster_* export. Each failure code attributes the fault: Panic and Poisoned are the engine's own (internal), External is a dependency's, InvalidArgument is the FFI caller's, and CallbackError carries whatever the callback threw. Attribution says whose bug to report and is never branched on to recover domain behavior. Future codes append.
+/// Error codes returned by every fallible buckminster_* export. Each failure code attributes the fault: Panic and Poisoned are the engine's own (internal), External is a dependency's, InvalidArgument is the FFI caller's, Validation is the caller's too, and CallbackError carries whatever the callback threw. Attribution says whose bug to report and is never branched on to recover domain behavior; the one branch is bookkeeping, not recovery: a consuming call refuses with InvalidArgument before removing anything, so a binding retires the wrappers a call consumed on any other outcome. Future codes append.
 #[buckminster_enum]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -284,6 +284,8 @@ pub enum FfiCode {
     InvalidArgument = 3,
     Poisoned = 4,
     External = 5,
+    /// A provider rejected the operation after its handles validated, so any consumed inputs were taken: the caller's bug.
+    Validation = 6,
 }
 
 /// The FFI-problem channel, surfaced to C# as exceptions because each is a bug somewhere: the caller's (stale handles, wrong-thread calls, protocol violations, unconfigured subsystems: InvalidArgument), a dependency's (a driver, provider or OS breaking its contract during the call: External), or the engine's own, which is a panic rather than a returned code. A dead object is the aftermath of an engine bug (Poisoned). Domain failures, and dependency outcomes a correct program must plan for (no GPU adapter), are not FfiErrors: return them as ordinary data.

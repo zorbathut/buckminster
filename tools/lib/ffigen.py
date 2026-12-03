@@ -1375,18 +1375,39 @@ def _value_return(export: Export, where: str, public: bool, mirrors: _Mirrors) -
     raise GenError(f"{where}: class members returning '{ret.kind}' have no consumer yet")
 
 
+def _call_retiring(result: tuple[str, str] | None, call: str, after: list[str]) -> list[str]:
+    """The native call plus its retirements, indented for a member body; `result` is the (type, local) the call's value lands in. A call that consumed nothing is one line; one that did retires unless it failed with a plain InvalidOperationException (FfiCode.InvalidArgument), the one failure a consuming call reports before removing anything. Any other failure, EngineValidationException included, came after its inputs were taken."""
+    if not after:
+        assign = "" if result is None else f"{result[0]} {result[1]} = "
+        return [f"        {assign}{call};"]
+    lines: list[str] = []
+    invoke = f"{call};"
+    if result is not None:
+        lines.append(f"        {result[0]} {result[1]};")
+        invoke = f"{result[1]} = {call};"
+    lines.append("        try")
+    lines.append("        {")
+    lines.append(f"            {invoke}")
+    lines.append("        }")
+    lines.append("        catch (Exception __error) when (__error is not InvalidOperationException || __error is EngineValidationException)")
+    lines.append("        {")
+    for statement in after:
+        lines.append(f"            {statement}")
+    lines.append("            throw;")
+    lines.append("        }")
+    for statement in after:
+        lines.append(f"        {statement}")
+    return lines
+
+
 def _member_body(signature: str, lowered: _Member, call: str, return_type: str) -> list[str]:
     lines = [f"    {signature}", "    {"]
     for statement in lowered.before:
         lines.append(f"        {statement}")
     if return_type == "void":
-        lines.append(f"        {call};")
-        for statement in lowered.after:
-            lines.append(f"        {statement}")
+        lines.extend(_call_retiring(None, call, lowered.after))
     else:
-        lines.append(f"        {return_type} __result = {call};")
-        for statement in lowered.after:
-            lines.append(f"        {statement}")
+        lines.extend(_call_retiring((return_type, "__result"), call, lowered.after))
         lines.append("        return __result;")
     lines.append("    }")
     return lines
@@ -1422,9 +1443,7 @@ def _placed_create_member(placed: _PlacedCreate, receiver: str, owner: tuple[str
     lines.append("    {")
     for statement in lowered.before:
         lines.append(f"        {statement}")
-    lines.append(f"        {handle} __handle = {call};")
-    for statement in lowered.after:
-        lines.append(f"        {statement}")
+    lines.extend(_call_retiring((handle, "__handle"), call, lowered.after))
     if placement.optional:
         lines.append("        if (__handle.Raw == 0)")
         lines.append("        {")

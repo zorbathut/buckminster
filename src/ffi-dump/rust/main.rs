@@ -438,7 +438,7 @@ mod tests {
             .iter()
             .find(|entry| entry["name"] == "FfiCode")
             .expect("FfiCode present");
-        assert_eq!(ffi_code["variants"].as_array().expect("variants").len(), 6);
+        assert_eq!(ffi_code["variants"].as_array().expect("variants").len(), 7);
         assert_eq!(ffi_code["repr"], "i32");
         let key_code = enums
             .iter()

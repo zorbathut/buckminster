@@ -23,6 +23,8 @@ internal static class FfiCall
         {
             case FfiCode.InvalidArgument:
                 throw new InvalidOperationException(message, stashed);
+            case FfiCode.Validation:
+                throw new EngineValidationException(message, stashed);
             case FfiCode.External:
                 throw new EngineExternalException(message, stashed);
             case FfiCode.Panic:

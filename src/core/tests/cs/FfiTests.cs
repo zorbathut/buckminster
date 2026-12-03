@@ -75,6 +75,7 @@ public class FfiTests
             (FfiCode.Poisoned, typeof(EngineInternalException)),
             (FfiCode.External, typeof(EngineExternalException)),
             (FfiCode.InvalidArgument, typeof(InvalidOperationException)),
+            (FfiCode.Validation, typeof(EngineValidationException)),
         };
         foreach ((FfiCode code, Type expected) in cases)
         {

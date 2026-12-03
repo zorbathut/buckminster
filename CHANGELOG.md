@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 - `buckminster_roots!`, binding classes whose identity is the demesne, with creates and exports placed on them.
 - `Demesne::state`, typed per-module state on a demesne.
 - `#[buckminster_descriptor]`, nested in-only parameter structs that cross the FFI as one arena and bind as classes with defaults.
+- `EngineValidationException`, for a call the graphics provider rejected.
 
 ### Breaking
 
