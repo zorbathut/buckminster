@@ -21,12 +21,13 @@ class Need(enum.Enum):
     DOTNET = "dotnet"
     WGPU_NATIVE = "wgpu-native"
     DXC = "dxc"
+    NODE = "node"
 
 
 # What each command resolves before it starts, so a command never provisions what it doesn't use. A command's set covers the commands it runs as subprocesses, or their resolution would land after its own work.
 BUILD = frozenset({Need.RUST, Need.DOTNET, Need.WGPU_NATIVE, Need.DXC})
-# clippy runs webgpu-sys's build script, which links wgpu-native.
-CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE})
+# pyright runs on Node; clippy runs webgpu-sys's build script, which links wgpu-native.
+CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE})
 # test's tail runs check and api.
 TEST = BUILD | CHECK
 # Its static-check row runs check.
@@ -61,9 +62,13 @@ class Toolchains:
     def dxc(self) -> str:
         return self._get(Need.DXC)
 
+    @property
+    def node(self) -> str:
+        return self._get(Need.NODE)
+
 
 def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
-    """Resolve `needs` before the command does any work. Also adjusts this process's environment (RUSTUP_HOME and PATH for a provisioned Rust, PATH and DOTNET_ROOT for a non-system .NET), which every child inherits: the tool process is one run, and its environment is that run's."""
+    """Resolve `needs` before the command does any work. Also adjusts this process's environment (RUSTUP_HOME and PATH for a provisioned Rust, PATH and DOTNET_ROOT for a non-system .NET, PATH for a provisioned Node), which every child inherits: the tool process is one run, and its environment is that run's."""
     repo = util.repo_root()
     session = provision.Session.from_environment(repo)
     try:
@@ -79,8 +84,8 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.WGPU_NATIVE] = _ensure_wgpu_native(session)
         if Need.DXC in needs:
             resolved[Need.DXC] = _ensure_dxc(session)
-        # The wasm cells' engine: audited, not provisioned.
-        ensure_node()
+        if Need.NODE in needs:
+            resolved[Need.NODE] = _ensure_node(session)
     except provision.Abort as error:
         print("--------")
         print(f"Error: {error}")
@@ -557,26 +562,60 @@ def _ensure_dxc(session: provision.Session) -> str:
     return os.path.join(provision.resolve_artifact(session, _DXC), provision.artifact_asset(_DXC).probe)
 
 
-# --- Node (audit-only; PATH node is the wasm-desktop target's engine and the wasm test runner) ---
+# --- Node (the wasm-desktop target's engine and the wasm test runner) ---
 
 
-# The Node major the wasm targets are verified against (docs/wasm-toolchain.md's matched set). Warn-only tripwire: newer V8s change wasm-EH flavor support, the "fails on Node, works in browser" glossary class.
-_NODE_PIN = 24
+# The matched set (docs/wasm-toolchain.md) pins the Node major: V8's wasm-EH flavor support moves by major, so any v24 on PATH is used. The exact version is only what gets installed when none is.
+_NODE_MAJOR = 24
+_NODE_VERSION = "24.22.3"
 
 
-def ensure_node() -> None:
-    node = shutil.which("node")
-    if node is None:
-        print("--------")
-        print("Error: node not found on PATH (it hosts the wasm-desktop target and runs the wasm test suites).")
-        print("Install Node 24 from https://nodejs.org/ or your package manager (Arch: sudo pacman -S nodejs-lts-krypton; Ubuntu/Debian: sudo apt install nodejs).")
-        sys.exit(1)
+def _node_asset(platform_name: str, extension: str, executable: str) -> provision.Asset:
+    stem = f"node-v{_NODE_VERSION}-{platform_name}"
+    return provision.Asset(url=f"https://nodejs.org/dist/v{_NODE_VERSION}/{stem}.{extension}", probe=os.path.join(stem, executable))
+
+
+def _node_sha256(asset: provision.Asset) -> str:
+    listing_url = f"https://nodejs.org/dist/v{_NODE_VERSION}/SHASUMS256.txt"
+    with urllib.request.urlopen(listing_url, timeout=60) as response:
+        listing = response.read().decode("utf-8")
+    name = os.path.basename(asset.url)
+    for line in listing.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1] == name:
+            return parts[0]
+    raise provision.Abort(f"{listing_url} lists no checksum for {name}; refusing to install it unverified")
+
+
+NODE = provision.Artifact(
+    name="node",
+    version=_NODE_VERSION,
+    assets={
+        ("linux", "x86_64"): _node_asset("linux-x64", "tar.xz", os.path.join("bin", "node")),
+        ("linux", "aarch64"): _node_asset("linux-arm64", "tar.xz", os.path.join("bin", "node")),
+        ("windows", "AMD64"): _node_asset("win-x64", "zip", "node.exe"),
+        ("darwin", "x86_64"): _node_asset("darwin-x64", "tar.gz", os.path.join("bin", "node")),
+        ("darwin", "arm64"): _node_asset("darwin-arm64", "tar.gz", os.path.join("bin", "node")),
+    },
+    unsupported=f"Install Node {_NODE_MAJOR} from https://nodejs.org/ and re-run.",
+    sha256=_node_sha256,
+)
+
+
+def _node_version(node: str) -> str:
     try:
         result = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=30)
-        version = result.stdout.strip()
     except (subprocess.TimeoutExpired, OSError):
-        version = ""
-    if not version.startswith(f"v{_NODE_PIN}."):
-        print(f"Warning: node is {version or 'unknown'}, verified pin is v{_NODE_PIN}.x; wasm-EH flavor support differs across V8 versions (docs/wasm-toolchain.md) -- run the re-verification checklist if wasm tests misbehave.")
+        return ""
+    return result.stdout.strip()
 
 
+def _ensure_node(session: provision.Session) -> str:
+    on_path = shutil.which("node")
+    if on_path is not None and _node_version(on_path).startswith(f"v{_NODE_MAJOR}."):
+        return on_path
+    if on_path is not None:
+        print(f"The node on PATH ({on_path}) is {_node_version(on_path) or 'of unknown version'}, not the matched set's v{_NODE_MAJOR}.x; using a provisioned Node {_NODE_VERSION} for this run.")
+    node = os.path.join(provision.resolve_artifact(session, NODE), provision.artifact_asset(NODE).probe)
+    _prepend_path(os.path.dirname(node))
+    return node

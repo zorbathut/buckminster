@@ -1,4 +1,4 @@
-"""Unit tests for the toolchain resolution rules: per-command needs, the download tables, and the probe order for rustup and .NET (against fake executables)."""
+"""Unit tests for the toolchain resolution rules: per-command needs, the download tables, and the probe order for Node, rustup and .NET (against fake executables)."""
 
 # pyright: reportPrivateUsage=false
 
@@ -17,6 +17,9 @@ _PLATFORMS = {("linux", "x86_64"), ("linux", "aarch64"), ("windows", "AMD64"), (
 
 
 class Needs(unittest.TestCase):
+    def test_a_build_never_pulls_in_what_only_the_test_cells_use(self) -> None:
+        self.assertFalse(toolchains.BUILD & {toolchains.Need.NODE})
+
     def test_commands_resolve_what_their_subcommands_need(self) -> None:
         # test's tail runs check and api (a build); test-all runs the build and a static-check row; neither may leave resolution, or a prompt, to a subprocess after its own work.
         self.assertTrue(toolchains.BUILD | toolchains.CHECK <= toolchains.TEST)
@@ -30,6 +33,12 @@ class Needs(unittest.TestCase):
 
 
 class DownloadTables(unittest.TestCase):
+    def test_downloads_cover_every_supported_platform(self) -> None:
+        for artifact in (toolchains.NODE,):
+            self.assertEqual(set(artifact.assets), _PLATFORMS, artifact.name)
+            for asset in artifact.assets.values():
+                self.assertIn(artifact.version, asset.url)
+
     def test_wgpu_native_urls_carry_the_pin(self) -> None:
         artifact = toolchains.wgpu_native_artifact()
         self.assertEqual(set(artifact.assets), _PLATFORMS)
@@ -77,6 +86,19 @@ class Probes(unittest.TestCase):
         quiet.start()
         self.addCleanup(quiet.stop)
         self.session = provision.Session(self.repo, interactive=False, ask=lambda prompt: "")
+
+    def test_a_v24_node_on_path_is_used(self) -> None:
+        _fake_executable(os.path.join(self.bin, "node"), "echo v24.1.0\n")
+        with mock.patch.object(provision, "resolve_artifact", side_effect=AssertionError("installed")):
+            self.assertEqual(toolchains._ensure_node(self.session), os.path.join(self.bin, "node"))
+
+    def test_another_node_major_gets_the_provisioned_one_ahead_on_path(self) -> None:
+        _fake_executable(os.path.join(self.bin, "node"), "echo v22.1.0\n")
+        installed = os.path.join(self.root, "installed")
+        with mock.patch.object(provision, "resolve_artifact", return_value=installed):
+            node = toolchains._ensure_node(self.session)
+        self.assertEqual(node, os.path.join(installed, provision.artifact_asset(toolchains.NODE).probe))
+        self.assertEqual(os.environ["PATH"].split(os.pathsep)[0], os.path.dirname(node))
 
     def test_an_existing_rustup_is_used_and_nothing_is_installed(self) -> None:
         _fake_executable(os.path.join(self.bin, "rustup"), "")
