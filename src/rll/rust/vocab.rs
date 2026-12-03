@@ -1,4 +1,4 @@
-//! The RLL's public vocabulary: WebGPU's enums, flag sets and descriptors with `GPU` renamed `Render`, with the texture and vertex formats complete and the rest carrying only the values the RLL honors, plus their mapping onto webgpu.h. Descriptors are in-only parameter trees (ffi/desc.rs); a descriptor's lifetime is the borrow of one call.
+//! The RLL's public vocabulary: WebGPU's enums, flag sets and descriptors with `GPU` renamed `Render`, with the texture and vertex formats and topologies complete and the rest carrying only the values the RLL honors, plus their mapping onto webgpu.h. Descriptors are in-only parameter trees (ffi/desc.rs); a descriptor's lifetime is the borrow of one call.
 
 use std::marker::PhantomData;
 
@@ -23,7 +23,7 @@ macro_rules! wgpu_vocabulary {
             }
 
             /// None for a provider value outside the vocabulary.
-            // Not every vocabulary reads provider values back (vertex formats never do outside the tests).
+            // Not every vocabulary reads provider values back (vertex formats and topologies never do outside the tests).
             #[allow(dead_code)]
             pub(crate) fn from_wgpu(value: $wgpu) -> Option<$name> {
                 $name::ALL.iter().copied().find(|candidate| candidate.to_wgpu() == value)
@@ -428,25 +428,26 @@ impl RenderVertexStepMode {
     }
 }
 
-/// How vertices assemble into primitives.
+/// How vertices assemble into primitives: every topology webgpu.h declares.
 #[buckminster_enum(public)]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+// Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
 pub enum RenderPrimitiveTopology {
-    TriangleList = 0,
-    TriangleStrip = 1,
+    PointList = 1,
+    LineList = 2,
+    LineStrip = 3,
+    TriangleList = 4,
+    TriangleStrip = 5,
 }
 
-impl RenderPrimitiveTopology {
-    pub(crate) fn to_wgpu(self) -> wg::WGPUPrimitiveTopology {
-        match self {
-            RenderPrimitiveTopology::TriangleList => {
-                wg::WGPUPrimitiveTopology_WGPUPrimitiveTopology_TriangleList
-            }
-            RenderPrimitiveTopology::TriangleStrip => {
-                wg::WGPUPrimitiveTopology_WGPUPrimitiveTopology_TriangleStrip
-            }
-        }
+wgpu_vocabulary! {
+    RenderPrimitiveTopology: wg::WGPUPrimitiveTopology {
+        PointList => wg::WGPUPrimitiveTopology_WGPUPrimitiveTopology_PointList,
+        LineList => wg::WGPUPrimitiveTopology_WGPUPrimitiveTopology_LineList,
+        LineStrip => wg::WGPUPrimitiveTopology_WGPUPrimitiveTopology_LineStrip,
+        TriangleList => wg::WGPUPrimitiveTopology_WGPUPrimitiveTopology_TriangleList,
+        TriangleStrip => wg::WGPUPrimitiveTopology_WGPUPrimitiveTopology_TriangleStrip,
     }
 }
 
@@ -673,6 +674,12 @@ mod tests {
             assert_eq!(
                 RenderTextureFormat::from_wgpu(format.to_wgpu()),
                 Some(*format)
+            );
+        }
+        for topology in RenderPrimitiveTopology::ALL {
+            assert_eq!(
+                RenderPrimitiveTopology::from_wgpu(topology.to_wgpu()),
+                Some(*topology)
             );
         }
         for format in RenderVertexFormat::ALL {

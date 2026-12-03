@@ -87,7 +87,7 @@ impl SurfaceEntry {
 
 ### `crate::vocab`
 
-> The RLL's public vocabulary: WebGPU's enums, flag sets and descriptors with `GPU` renamed `Render`, with the texture and vertex formats complete and the rest carrying only the values the RLL honors, plus their mapping onto webgpu.h. Descriptors are in-only parameter trees (ffi/desc.rs); a descriptor's lifetime is the borrow of one call.
+> The RLL's public vocabulary: WebGPU's enums, flag sets and descriptors with `GPU` renamed `Render`, with the texture and vertex formats and topologies complete and the rest carrying only the values the RLL honors, plus their mapping onto webgpu.h. Descriptors are in-only parameter trees (ffi/desc.rs); a descriptor's lifetime is the borrow of one call.
 
 ```rust
 /// A texture's texel format: every format webgpu.h declares. Some need a device feature the RLL doesn't request yet (the compressed families, Depth32FloatStencil8, the 16-bit norm formats), so a texture in one fails validation.
@@ -279,14 +279,19 @@ pub enum RenderVertexStepMode {
     Instance = 1,
 }
 
-/// How vertices assemble into primitives.
+/// How vertices assemble into primitives: every topology webgpu.h declares.
 #[buckminster_enum(public)]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RenderPrimitiveTopology {
-    TriangleList = 0,
-    TriangleStrip = 1,
+    PointList = 1,
+    LineList = 2,
+    LineStrip = 3,
+    TriangleList = 4,
+    TriangleStrip = 5,
 }
+
+wgpu_vocabulary! { /* generated items elided */ }
 
 /// What a render pass does with an attachment's contents as it begins.
 #[buckminster_enum(public)]
@@ -652,11 +657,14 @@ public sealed class RenderPrimitiveState
     public RenderPrimitiveTopology Topology { get; set; }
 }
 
-/// How vertices assemble into primitives.
+/// How vertices assemble into primitives: every topology webgpu.h declares.
 public enum RenderPrimitiveTopology : uint
 {
-    TriangleList = 0,
-    TriangleStrip = 1,
+    PointList = 1,
+    LineList = 2,
+    LineStrip = 3,
+    TriangleList = 4,
+    TriangleStrip = 5,
 }
 
 /// The device's queue: submits finished command buffers and writes buffer data.
