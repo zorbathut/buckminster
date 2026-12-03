@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - Initial shader support.
 - Improved object binding: value-returning methods, getters, internal methods, consumed parameters, `Option` and `&[Rid]` parameters, and parameter defaults.
 - Initial render API: `RenderContext.Device`, and buffers, textures, shader modules, pipelines, command and pass encoders and the queue.
+- `./tool.bat serve <project-dir> [port]` builds and serves a project's web page.
 
 - `IUsergame`, a project's code entry.
 - `HostDesktop`, the desktop bootstrap a project's executable runs.
@@ -25,7 +26,7 @@ All notable changes to this project will be documented in this file.
 - Node 24 provisioned when the one on `PATH` isn't Node 24.
 - Browser tests run on a pinned Chrome for Testing that the tool installs.
 - `TestTurn.Next`, for tests that wait on work completing across event-loop turns, and `[RequiresGpu]`, for fixtures that need a WebGPU device.
-- `./tool.bat test-all` runs the render tests, golden tests included, in the browser.
+- `./tool.bat test-all` runs the render tests, golden tests included, in the browser, and checks the demo's web page on screen.
 
 ### Breaking
 

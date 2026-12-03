@@ -1,14 +1,15 @@
 # The wasm toolchain: pins, coupling, and re-verification
 
-The Rust crates reach the two wasm run targets via `buckminster-wasm-root` (the wasm executor root), built as a `wasm32-unknown-emscripten` staticlib and linked into the .NET wasm build (`NativeFileReference`, `src/WasmHost.props`). That link couples **four** independently-versioned components; this document records the matched set, why each coupling exists, and the checklist for bumping anything. The governing rule, from PLAN.md: **verification means linking and running the skeleton, never comparing version strings.**
+The Rust crates reach the two wasm run targets via `buckminster-wasm-root` (the wasm executor root), built as a `wasm32-unknown-emscripten` staticlib and linked into the .NET wasm build (`NativeFileReference`, `src/WasmLink.props`). That link couples **five** independently-versioned components; this document records the matched set, why each coupling exists, and the checklist for bumping anything. The governing rule, from PLAN.md: **verification means linking and running the skeleton, never comparing version strings.**
 
 ## The matched set (verified together)
 
 | Component | Pinned at | Pinned by | Coupling |
 |---|---|---|---|
 | rustc | 1.96.1 | `src/rust-toolchain.toml` | Ships a *prebuilt* `wasm32-unknown-emscripten` std, built against rustc-CI's own emscripten (`emsdk latest` at its build); emits *legacy* wasm-EH unwinding by default under `panic=unwind` (Rust ≥ 1.93), which the link translates to exnref (fix 4 below) |
-| .NET SDK | 11.0.1xx (`rollForward: latestPatch` — the feature band is itself a matched-set dimension) + wasm-tools workload (workload set 11.0.100.1, emscripten manifest 11.0.100); the browser runtime is Mono, the WebAssembly SDK's default (`UseMonoRuntime`) | `global.json` (an SDK installed by the tool is the newest patch in its feature band); the workload is installed by `tools/lib/toolchains.py` into whichever SDK it resolves | Owns the final emcc link of `dotnet.native.wasm`, with exnref wasm exceptions (`-sWASM_LEGACY_EXCEPTIONS=0`, its own default); `WasmEnableExceptionHandling=true` is pinned in `src/WasmHost.props` |
+| .NET SDK | 11.0.1xx (`rollForward: latestPatch` — the feature band is itself a matched-set dimension) + wasm-tools workload (workload set 11.0.100.1, emscripten manifest 11.0.100); the browser runtime is Mono, the WebAssembly SDK's default (`UseMonoRuntime`) | `global.json` (an SDK installed by the tool is the newest patch in its feature band); the workload is installed by `tools/lib/toolchains.py` into whichever SDK it resolves | Owns the final emcc link of `dotnet.native.wasm`, with exnref wasm exceptions (`-sWASM_LEGACY_EXCEPTIONS=0`, its own default); `WasmEnableExceptionHandling=true` is pinned in `src/WasmLink.props` |
 | Emscripten | 6.0.2 (the workload's bundled pack; `emcc --version` says 6.0.3) | Comes with the workload; drift tripwire in `toolchains.py` (`_EMSCRIPTEN_PIN`) | Its wasm-ld does the link and its wasm-opt runs the exnref translation; .NET pins it for the whole major release, so it gates which emdawnwebgpu (M7's web WebGPU provider, Emscripten 4+) can pair with us |
+| emdawnwebgpu | `v20261119.211954`, compiled by the workload's Emscripten 6.0.2; sha256 pinned from GitHub's digest | `_EMDAWNWEBGPU_TAG` in `tools/lib/toolchains.py`; precompiled and staged by `build-emdawnwebgpu` (`tools/lib/emdawnwebgpu.py`) | The web WebGPU provider: its `webgpu.cpp` compiles with the workload's em++ and its four JS libraries join the final link (`src/WasmLink.props`). Its `webgpu.h` must agree with wgpu-native's, which the bindings are generated from, on every shared enum, struct, define and flag; the build checks that on every package change and fails on a disagreement, and also holds it to the canvas source webgpu-sys hand-declares |
 | Node | v24 (any v24 on PATH, else the pinned `_NODE_VERSION` provisioned into `.tools/`) | `_NODE_MAJOR`/`_NODE_VERSION` in `tools/lib/toolchains.py`; CI uses whatever the tool resolves | The wasm-desktop host engine and the cargo wasm test runner. Its V8 has exnref, which the shipped module needs since the .NET 11 link (v20 lacked it); it also tolerates modules mixing legacy and exnref instructions, which browsers refuse, so a Node-green, browser-red wasm cell points at EH flavor first. Bumped from v20 (EOL 2026-04) at the first CI run; full matrix re-verified |
 
 **What's in use: probe rung A** — prebuilt std, `panic=unwind`, default wasm-EH, .NET defaults, plus one `EmccExtraLDFlags` entry: the exnref translation (fix 4). `catch_unwind` panic containment **works on wasm**, on both hosts; the FFI rails hold everywhere. Rungs B (`-Cpanic=abort`) and C (nightly `-Zbuild-std` against the workload emsdk) were prepared but never needed. The link produced no duplicate-symbol or setjmp/longjmp failures.
@@ -24,16 +25,23 @@ These are the drift symptoms this specific matched set produced; treat them as t
 
 ## Deployment shape: static files, no server component
 
-The browser host has no server side. `WasmAppHost` (what `./tool.bat serve` / `dotnet run` launch) is a dev-time convenience; the deployable artifact is `dotnet publish -c Release` → `bin/Release/net11.0/publish/wwwroot/` — plain static files (`index.html`, `main.<fingerprint>.js`, `_framework/` with dotnet.js + the wasm + the assemblies), verified served by a bare `python3 -m http.server` with the page running correctly in Chrome. ~12 MB uncompressed; the publish also emits precompressed `.br`/`.gz` siblings for every asset, which a dumb server ignores (it just serves the uncompressed files — fine) and a content-negotiating static host uses for real-world sizes. Single-threaded wasm needs no COOP/COEP headers; the only server requirement worth knowing is a correct `application/wasm` MIME type, which any non-ancient server (including Python's) has. A proper `publish`/`deploy` tool command is deliberately deferred until deployment is a real workflow.
+A web executable has no server side. `WasmAppHost` (what `dotnet run` launches on a WebAssembly-SDK project) is a dev-time convenience; the deployable artifact is `dotnet publish -c Release` → `publish/wwwroot/` — plain static files (`index.html`, `main.<fingerprint>.js`, `_framework/` with dotnet.js + the wasm + the assemblies), verified served by a bare `python3 -m http.server` with the page running correctly in Chrome. ~12 MB uncompressed; the publish also emits precompressed `.br`/`.gz` siblings for every asset, which a dumb server ignores (it just serves the uncompressed files — fine) and a content-negotiating static host uses for real-world sizes. Single-threaded wasm needs no COOP/COEP headers; the only server requirement worth knowing is a correct `application/wasm` MIME type, which any non-ancient server (including Python's) has. `./tool.bat serve <project-dir>` publishes a project's web executable (Debug) and serves it locally the same way; a Release `deploy` command is deferred until deployment is a real workflow.
 
 The shipped module uses exnref exceptions only, so it needs an engine that has them: Chrome 137+, Firefox 131+, Safari 18.4+, and Node 24's V8.
 
-## emdawnwebgpu: what the M7 spike established
+## emdawnwebgpu: how the web provider links and behaves
 
-The spike (2026-12-03, before the .NET 11 move landed) linked Dawn's emdawnwebgpu into this matched set; M7 builds on it:
-- **Which release.** emdawnwebgpu ships daily as `emdawnwebgpu_pkg-v<date>.zip` on Dawn's GitHub releases; the 2026-12-02 package built on Emscripten 6.0.2, and its `webgpu.h` matched the vendored wgpu-native v29 header on every enum value, flag, shared struct and define (Dawn lacks the desktop surface sources and adds `WGPUEmscriptenSurfaceSourceCanvasHTMLSelector`).
+M7 shipped what its spike (2026-12-03) established:
+- **Which release.** emdawnwebgpu ships daily as `emdawnwebgpu_pkg-v<date>.zip` on Dawn's GitHub releases; the spike's 2026-12-02 package and the pinned 2026-11-19 one both compile with the workload's Emscripten 6.0.2, and their `webgpu.h` matched the vendored wgpu-native v29 header on every enum value, flag, shared struct and define (Dawn lacks the desktop surface sources and adds `WGPUEmscriptenSurfaceSourceCanvasHTMLSelector`).
 - **How it links.** Its port mechanism wants a writable emscripten cache, and the workload's is frozen; instead its `webgpu.cpp` precompiles to a `.a` with the pack's `em++` (`-std=c++20 -fno-exceptions`), linked as a `NativeFileReference`, and its four JS libraries (`library_webgpu_enum_tables.js`, `library_webgpu_generated_struct_info.js`, `library_webgpu_generated_sig_info.js`, `library_webgpu.js`, in that order) go to the final link as `--js-library` flags. It coexists with dotnet.js.
-- **What ran.** With the RLL in the wasm archive, headless Chrome's SwiftShader adapter reached a Ready device a few event-loop turns after create; on Node, with no `navigator.gpu`, init fails cleanly with one logged error. Only two RLL call sites needed `#[cfg(not(target_os = "emscripten"))]` (wgpu-native's `wgpuDevicePoll` and its Occluded status).
+- **What runs.** The RLL and the web host's Rust half are in the wasm archive. Chrome's SwiftShader adapter (`--use-webgpu-adapter=swiftshader`, `tools/lib/wasmbrowser.py`) reaches a Ready device a few event-loop turns after create; on Node, with no `navigator.gpu`, init fails cleanly, which is why Node excludes `[RequiresGpu]` tests.
+- **Where it differs from wgpu-native**, each handled at its one site in the RLL:
+  - error-scope pops resolve on a later turn, so web reports validation errors at the next pump (`DeviceScope`, rll/rust/render.rs);
+  - `wgpuSurfacePresent` aborts ("use requestAnimationFrame"), so `Present` only ends the frame;
+  - surface capabilities leave `usages` unset, so the RLL's usage pre-check passes everything to the browser;
+  - canvases offer only linear formats, so the RLL adds their sRGB views (rll/rust/surface.rs, `srgb_sibling`);
+  - there is no Occluded status, and no `wgpuDevicePoll` (readback completes through ProcessEvents on both providers).
+- **The device is lost when its owner is released**: releasing the last device reference destroys the JS `GPUDevice`, and the loss arrives on a later turn; the RLL logs a loss during its own teardown at Debug.
 
 ## Where the workload emsdk lives
 
@@ -47,13 +55,20 @@ The tool's .NET resolution (`toolchains._ensure_dotnet`) wants an SDK that satis
 
 The host projects were hand-written against the shapes `dotnet new wasmbrowser` generates from `Microsoft.NET.Runtime.WebAssembly.Templates.net11` (the `.net11` suffix matters; the un-suffixed package is stuck at 8.0.x). `wasmconsole`, which the Node host was first shaped on, is gone in .NET 11 (the PLAN.md risk came true), along with the plain-SDK bundle it built: the Node host is now a WebAssembly-SDK app like the browser host, and Node runs its *publish* output's `wwwroot/main.mjs` (the build output resolves assets through the dev server and isn't runnable). WASI is dead — `wasiconsole` generates a non-functional app; the Node-hosted `browser-wasm` build *is* the console story.
 
+## Browser hosting: what the browser cells need
+
+- **Headed, for canvases.** Headless Chrome loses the WebGPU device (reason `destroyed`) the moment a canvas frame is acquired, and its screenshots leave canvases blank. The C# browser cell and the page smoke run a headed Chrome on an Xvfb of their own; the Rust browser cell, which has no canvas, stays headless.
+- **Not `--ozone-platform=x11`.** It reads like a no-op on an X display, but with it the GPU process loses the device on canvas acquisition just as headless does.
+- **Exceptions from JS through Rust abort.** A JS exception thrown by anything a Rust frame called (a WebGPU call emdawnwebgpu doesn't catch, or a page script wrapping one) is a foreign exception at an `extern "C"` boundary: the run aborts with `panic in a function that cannot unwind` and no Rust panic message before it. That signature means a JS exception, not a Rust panic.
+
 ## Re-verification checklist (run on ANY bump of any component)
 
 1. `./tool.bat build` — the Node host's emcc link is part of the default build (`WasmBuildNative`; the browser host links only at publish); a set mismatch should fail here, at walking-skeleton size.
-2. `./tool.bat test-all` — the full matrix, all six cells green; the wasm cells include panic containment (which pins the EH mode agreement) and the callback round trip on every target.
+2. `./tool.bat test-all` — the full matrix, every row green; the wasm cells include panic containment (which pins the EH mode agreement) and the callback round trip on every target.
 3. If anything fails, diagnose against the glossary below, and record any new failure class here.
 4. On a rustc bump specifically: re-check the Node host separately from the browser (EH-flavor problems show in one engine and not the other), and check whether the exnref translation (fix 4) is still needed — once Rust's std emits exnref it is dead weight; any *other* `EmccExtraLDFlags` workaround that accretes masks exactly the class of error a bump can introduce.
-5. On a .NET bump: the Emscripten it brings must still build the pinned emdawnwebgpu (M7), and through the header lockstep that constrains wgpu-native and naga.
+5. On a .NET bump: the Emscripten it brings must still build the pinned emdawnwebgpu (`./tool.bat build` compiles it), and through the header lockstep that constrains wgpu-native and naga.
+6. On an emdawnwebgpu bump: the build's header check must pass, and `./tool.bat test-all`'s browser cell and page smoke must stay green; re-check each behavior difference listed above, since each is a workaround a Dawn change could make wrong.
 
 ## Failure-class glossary
 

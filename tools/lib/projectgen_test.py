@@ -197,6 +197,24 @@ class Plan(unittest.TestCase):
             self.assertNotIn("Test.Game.csproj", layout.files[os.path.join("desktop", "Desktop.csproj")])
             self.assertIsNone(layout.library)
 
+    # The web executable mirrors the desktop one: same assembly name and library, the web host in place of the desktop one, the shared wasm link, and a page whose title is the project's name, escaped. It stays out of the solution, so a desktop build never needs the wasm link's inputs.
+    def test_the_web_executable_mirrors_the_desktop_one(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = self._project(directory, '<entry usergame="Test.Game.Entry"/>', library=True, name="Test &lt;Game&gt;")
+            layout = projectgen.plan(project, _engine(directory))
+            web = layout.files[os.path.join("web", "Web.csproj")]
+            self.assertIn('Sdk="Microsoft.NET.Sdk.WebAssembly"', web)
+            self.assertIn("<AssemblyName>TestGame</AssemblyName>", web)
+            self.assertIn("src/WasmLink.props", web)
+            self.assertIn("Buckminster.Host.Web.csproj", web)
+            self.assertIn("Test.Game.csproj", web)
+            self.assertNotIn("Host.Desktop", web)
+            self.assertIn('HostWeb.Start("Test <Game>", new global::Test.Game.Entry())', layout.files[os.path.join("web", "Program.g.cs")])
+            self.assertIn("<title>Test &lt;Game&gt;</title>", layout.files[os.path.join("web", "wwwroot", "index.html")])
+            self.assertIn("runMain", layout.files[os.path.join("web", "wwwroot", "main.js")])
+            self.assertNotIn("web/", layout.files["Project.slnx"])
+            self.assertEqual(layout.web_project, os.path.join(project, projectgen.GENERATED_DIR, "web", "Web.csproj"))
+
     def test_the_name_is_a_safe_cs_literal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             layout = projectgen.plan(self._project(directory, "", library=False, name='Say &quot;hi&quot; \\o/'), _engine(directory))

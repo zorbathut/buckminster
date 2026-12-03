@@ -1,4 +1,4 @@
-"""`./tool.bat test-all` -- the full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser), plus the static gates as their own rows, with a per-row summary. Every section runs even after a failure; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
+"""`./tool.bat test-all` -- the full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser), the demo project's desktop and web smokes, plus the static gates as their own rows, with a per-row summary. Every section runs even after a failure; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
 
 import os
 import shutil
@@ -12,6 +12,7 @@ from lib import toolchains
 from lib import util
 from lib import wasmbrowser
 from lib import wasmnative
+from lib import websmoke
 from lib import windowsmoke
 
 
@@ -97,6 +98,28 @@ def _publish_wasm(dotnet: str, csproj: str, out: str) -> str | None:
     except wasmnative.PublishError as error:
         print(f"FAIL: {error}")
         return None
+
+
+# The web page smoke: the demo project's web executable, published and loaded in a headed browser (driver and verdict: websmoke). The build's build-projects step already generated its glue.
+def _run_web_page_smoke(dotnet: str, chrome: str) -> bool:
+    try:
+        layout = projectgen.plan(os.path.join(util.repo_root(), "demo", "usergame"), util.repo_root())
+    except projectgen.ProjectError as error:
+        print(f"FAIL: {error}")
+        return False
+    page = _publish_wasm(dotnet, layout.web_project, projectgen.web_publish_dir(layout))
+    if page is None:
+        return False
+    try:
+        outcome = websmoke.run(chrome, page, os.path.join(projectgen.web_publish_dir(layout), "smoke-failures"))
+    except (RuntimeError, OSError) as error:
+        print(f"FAIL: {error}")
+        return False
+    print("--- page console ---")
+    print("\n".join(outcome.console))
+    for reason in outcome.reasons:
+        print(f"FAIL: {reason}")
+    return not outcome.reasons
 
 
 # The engine's projects that have tests, as the solutions dotnet test takes; the build already generated their glue.
@@ -194,6 +217,9 @@ def run(args: list[str]) -> None:
         except (RuntimeError, OSError) as error:
             print(f"FAIL: {error}")
     results.append(("cs-wasm-browser", ok))
+
+    _banner("cs-web-page")
+    results.append(("cs-web-page", _run_web_page_smoke(tc.dotnet, chrome)))
 
     # Gates as matrix rows: the matrix can't be green while CI's check or api steps would fail. Last, so the behavior cells report first.
     tools = os.path.join(util.repo_root(), "tools")

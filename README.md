@@ -79,10 +79,9 @@ There is one entry point, `tool.bat`, which runs under both sh and cmd:
 ```
 ./tool.bat build       # build everything: Rust, generated bindings, C#
 ./tool.bat test        # the native test suites, then the static checks
-./tool.bat test-all    # the full matrix: Rust and C# tests on all three targets (rendering tests are native only)
+./tool.bat test-all    # the full matrix: Rust and C# tests on all three targets, plus the demo's desktop and web smokes
 ./tool.bat check       # rustfmt, clippy, pyright; never modifies anything
 ./tool.bat api         # regenerate the public API dump in docs/api
-./tool.bat serve       # build, then serve the browser host locally
 ./tool.bat provision   # where missing toolchains install: local (.tools/, the default) or user-wide
 ```
 
@@ -90,6 +89,12 @@ The demo game lives outside the engine's source as a Buckminster project. This r
 
 ```
 ./tool.bat run demo/usergame [--headless]
+```
+
+The same game runs in the browser: this builds its web executable and serves the page at http://127.0.0.1:8000/ until Ctrl+C (WebGPU needs Chrome or Edge 137 or later).
+
+```
+./tool.bat serve demo/usergame [port]
 ```
 
 Run cargo directly only from inside `src/`, where the pinned toolchain file lives.
@@ -122,7 +127,8 @@ Source is organized by module, not by language. A module that spans both languag
 | `src/rll`, `src/webgpu-sys` | The low-level rendering layer and the raw WebGPU bindings beneath it |
 | `src/general` | General-purpose managed code, such as the seeded PRNG (likely slated for removal) |
 | `src/wasm-root` | The Rust link root for the two wasm targets |
-| `src/host-desktop`, `src/host-web`, `src/host-wasmnode` | The three hosts |
+| `src/host-desktop`, `src/host-web` | The desktop and web hosts, which a project's generated executables call |
+| `src/test-wasm` | The wasm test host: the C# suite under Node and in the browser |
 | `demo/usergame`, `demo/empty` | Two Buckminster projects built outside the engine's source: the demo game (`./tool.bat run demo/usergame`), and a project with no code at all |
 | `src/test-support`, `src/test-support-windowing`, `src/api-dump` | Shared test infrastructure, the windowing test harness, and the extractor behind the `docs/api` dump |
 | `tools` | The build tooling behind `tool.bat`, all Python |
