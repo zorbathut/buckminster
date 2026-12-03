@@ -589,7 +589,12 @@ fn impl_attach_ident(
 }
 
 fn impl_self_ident(found_in: &str, impl_item: &syn::ItemImpl) -> Result<String, String> {
-    let syn::Type::Path(type_path) = impl_item.self_ty.as_ref() else {
+    // A reference self type (`impl Trait for &'a str`) is named by its referent, so a trait impl on a borrowed foreign type attaches to its local trait like any foreign-type impl.
+    let mut self_ty = impl_item.self_ty.as_ref();
+    while let syn::Type::Reference(reference) = self_ty {
+        self_ty = reference.elem.as_ref();
+    }
+    let syn::Type::Path(type_path) = self_ty else {
         return Err(format!(
             "impl block in {found_in} has a non-path self type; only local nominal types are supported"
         ));

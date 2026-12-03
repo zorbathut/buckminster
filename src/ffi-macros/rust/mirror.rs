@@ -153,12 +153,35 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         quote!(::core::option::Option::None)
     };
 
+    // A Copy mirror is a descriptor leaf: its repr(C) bytes inline, validated on decode. Non-Copy mirrors get no impl, so using one in a descriptor fails on the DescField bound, whose message names derive(Copy).
+    let derives_copy = item.attrs.iter().any(|attr| {
+        attr.path().is_ident("derive")
+            && attr
+                .parse_args_with(
+                    syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+                )
+                .is_ok_and(|paths| paths.iter().any(|path| path.is_ident("Copy")))
+    });
+    let desc_field = if derives_copy {
+        quote! {
+            unsafe impl<'a> ::buckminster_core::ffi::desc::DescField<'a> for #name {
+                type Wire = ::buckminster_core::ffi::desc::MirrorBytes<#name>;
+                fn decode(wire: ::buckminster_core::ffi::desc::MirrorBytes<#name>, _arena: &'a [u8]) -> ::core::result::Result<#name, ::std::string::String> {
+                    ::buckminster_core::ffi::desc::decode_mirror::<#name>(wire)
+                }
+            }
+        }
+    } else {
+        quote!()
+    };
     let docs = shared::docs_tokens(&shared::doc_lines(&item.attrs));
     let public = args.public;
     Ok(quote! {
         #item
 
         impl ::buckminster_core::ffi::BuckminsterMirrored for #name {}
+
+        #desc_field
 
         #layout
 
@@ -322,6 +345,13 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
                 }
             }
 
+            // A descriptor field: the repr on the wire, validated on decode.
+            unsafe impl<'a> ::buckminster_core::ffi::desc::DescField<'a> for #name {
+                type Wire = #repr_ty;
+                fn decode(wire: #repr_ty, _arena: &'a [u8]) -> ::core::result::Result<#name, ::std::string::String> {
+                    ::buckminster_core::ffi::desc::decode_enum::<#name>(wire)
+                }
+            }
         }
     };
     Ok(quote! {

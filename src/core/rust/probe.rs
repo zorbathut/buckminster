@@ -1,7 +1,9 @@
 //! Permanent test-only #[buckminster_object] probes: two object kinds and two roots that exercise every object-binding and placement arm on every target, wasm included, where the RLL (the production consumer) doesn't run yet. TestObject is a resource (it ends by Destroy, or by its own consume); TestPart is a transient (it ends only by being consumed, by itself or by a TestObject). TestRoot hands out both and a child root, TestRootChild, which carries a placed export. Their state lives in a demesne state slot, attached on first use. Their C# classes are internal, so they appear in no public API.
 
 use crate::demesne::{Demesne, with_demesne};
-use crate::ffi::{FfiCode, FfiError, buckminster_export, buckminster_object};
+use crate::ffi::{
+    FfiCode, FfiError, buckminster_descriptor, buckminster_export, buckminster_object,
+};
 use crate::handle;
 use crate::logging::LogLevel;
 use crate::rid::{Rid, RidAllocator};
@@ -344,4 +346,147 @@ fn test_arity(a: f32, b: f32, c: f32, d: f32, e: u32, f: f32, g: f32, h: f64) ->
         + f64::from(f) * 6.0
         + f64::from(g) * 7.0
         + h * 8.0
+}
+
+/// Permanent test-only descriptor: one entry of TestDescriptor's list, and its optional extra.
+#[buckminster_descriptor]
+#[derive(Clone, Copy)]
+pub struct TestDescItem<'a> {
+    pub label: &'a str,
+    #[buckminster(default = 1)]
+    pub weight: u32,
+}
+
+/// Permanent test-only descriptor whose every field has a default, so bindings default the whole nested value; its lifetime rides a PhantomData, which stays off the wire.
+#[buckminster_descriptor]
+#[derive(Clone, Copy)]
+pub struct TestDescFlat<'a> {
+    #[buckminster(default = Info)]
+    pub level: LogLevel,
+    #[buckminster(default = 2.5)]
+    pub ratio: f32,
+    pub lifetime: std::marker::PhantomData<&'a ()>,
+}
+
+/// Permanent test-only descriptor exercising every field kind: scalars, a bool, a flag set, an object handle, a string, a nested descriptor, a mirrored leaf, lists of descriptors and of leaves, and optionals of a scalar and of a descriptor.
+#[buckminster_descriptor]
+#[derive(Clone, Copy)]
+pub struct TestDescriptor<'a> {
+    pub count: u32,
+    pub flag: bool,
+    pub bits: crate::ffi::Flags<crate::TestBits>,
+    pub object: Rid<handle::TestObject>,
+    pub name: &'a str,
+    pub flat: TestDescFlat<'a>,
+    pub leaf: crate::TestInner,
+    pub items: crate::ffi::desc::DescList<'a, TestDescItem<'a>>,
+    pub leaves: crate::ffi::desc::DescList<'a, crate::TestInner>,
+    pub limit: Option<u32>,
+    pub extra: Option<TestDescItem<'a>>,
+    pub weights: crate::ffi::desc::DescList<'a, u32>,
+    pub slots: crate::ffi::desc::DescList<'a, Option<TestDescItem<'a>>>,
+}
+
+fn render_item(item: TestDescItem<'_>) -> String {
+    format!("{}x{}", item.label, item.weight)
+}
+
+/// Permanent test-only export: renders what Rust decoded from a TestDescriptor as text into `out` and returns the text's full length (writing only what fits), so tests compare every field exactly.
+#[buckminster_export]
+fn test_descriptor_echo(descriptor: TestDescriptor<'_>, out: &mut [u8]) -> usize {
+    let items: Vec<String> = descriptor.items.iter().map(render_item).collect();
+    let leaves: Vec<String> = descriptor
+        .leaves
+        .iter()
+        .map(|leaf| format!("{:?}/{}", leaf.level, leaf.value))
+        .collect();
+    let weights: Vec<String> = descriptor
+        .weights
+        .iter()
+        .map(|weight| weight.to_string())
+        .collect();
+    let slots: Vec<String> = descriptor
+        .slots
+        .iter()
+        .map(|slot| slot.map_or("none".to_string(), render_item))
+        .collect();
+    let text = format!(
+        "count={} flag={} bits={} object={} name={} flat={:?}/{} leaf={:?}/{}/{} items=[{}] leaves=[{}] limit={:?} extra={} weights=[{}] slots=[{}]",
+        descriptor.count,
+        descriptor.flag,
+        descriptor.bits.bits(),
+        descriptor.object.raw(),
+        descriptor.name,
+        descriptor.flat.level,
+        descriptor.flat.ratio,
+        descriptor.leaf.level,
+        descriptor.leaf.value,
+        descriptor.leaf.flag,
+        items.join(","),
+        leaves.join(","),
+        descriptor.limit,
+        descriptor.extra.map_or("none".to_string(), render_item),
+        weights.join(","),
+        slots.join(","),
+    );
+    let written = text.len().min(out.len());
+    out[..written].copy_from_slice(&text.as_bytes()[..written]);
+    text.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ffi::desc::DescList;
+
+    // The Rust tier builds descriptors over borrowed slices and calls the idiomatic fn directly, never touching an arena.
+    #[buckminster_test_support::test]
+    fn rust_tier_descriptors_build_over_slices() {
+        let items = [TestDescItem {
+            label: "a",
+            weight: 2,
+        }];
+        let weights = [4, 5];
+        let slots = [
+            None,
+            Some(TestDescItem {
+                label: "s",
+                weight: 1,
+            }),
+        ];
+        let descriptor = TestDescriptor {
+            count: 1,
+            flag: false,
+            bits: crate::ffi::Flags::from_bits(0).expect("the empty set is valid"),
+            object: Rid::NULL,
+            name: "rust",
+            flat: TestDescFlat {
+                level: LogLevel::Info,
+                ratio: 1.0,
+                lifetime: std::marker::PhantomData,
+            },
+            leaf: crate::TestInner {
+                level: LogLevel::Warn,
+                value: 3,
+                bits: crate::ffi::Flags::from_bits(0).expect("the empty set is valid"),
+                flag: false,
+                demesne: Rid::NULL,
+            },
+            items: DescList::slice(&items),
+            leaves: DescList::empty(),
+            limit: None,
+            extra: None,
+            weights: DescList::slice(&weights),
+            slots: DescList::slice(&slots),
+        };
+        let mut out = [0u8; 512];
+        let length = test_descriptor_echo(descriptor, &mut out);
+        let text = std::str::from_utf8(&out[..length]).expect("the echo is UTF-8");
+        assert!(
+            text.ends_with(
+                "items=[ax2] leaves=[] limit=None extra=none weights=[4,5] slots=[none,sx1]"
+            ),
+            "{text}"
+        );
+    }
 }

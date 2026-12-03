@@ -1,9 +1,10 @@
-"""The C# emitter half of FFI binding generation: consumes the buckminster-ffi-dump JSON (whose raw_params the Rust macros author, never re-derived here) and emits the raw [LibraryImport] layer, idiomatic wrappers, mirrored types, object and root classes, and layout tests. Output is never checked in, and files in the owned Generated/ directories that this module did not emit are deleted.
+"""The C# emitter half of FFI binding generation: consumes the buckminster-ffi-dump JSON (whose raw_params the Rust macros author, never re-derived here) and emits the raw [LibraryImport] layer, idiomatic wrappers, mirrored types, object and root classes, descriptor classes with their arena encoders, and layout tests. Output is never checked in, and files in the owned Generated/ directories that this module did not emit are deleted.
 
-Anything outside the narrow type vocabulary is a loud GenError, never a new marshalling layer. In-vocabulary shapes with no consumer yet also error, so no emitter line ships unexercised."""
+Anything outside the narrow type vocabulary is a loud GenError; the descriptor arena is the one marshalling layer beyond flat parameters (ARCHITECTURE.md, FFI). In-vocabulary shapes with no consumer yet also error."""
 
 import json
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from lib import dumpjson
@@ -145,6 +146,25 @@ class Export:
 
 
 @dataclass(frozen=True)
+class DescField:
+    name: str
+    ty: TypeRef
+    docs: tuple[str, ...]
+    default: Default | None
+
+
+@dataclass(frozen=True)
+class Descriptor:
+    """A #[buckminster_descriptor]: an in-only field tree crossing as one arena. Emitted as a class plus an internal {Name}Wire node with its encoder."""
+
+    name: str
+    crate: str
+    docs: tuple[str, ...]
+    public: bool
+    fields: tuple[DescField, ...]
+
+
+@dataclass(frozen=True)
 class Root:
     """A buckminster_roots! root: a class whose identity is the demesne, with child roots as members."""
 
@@ -257,6 +277,10 @@ def _parse_type(data: dict[str, object], where: str) -> TypeRef:
     if kind == "option":
         # The inner type rides in elem, like a slice's element.
         return TypeRef(kind=kind, elem=_parse_type(_expect_obj(data, "inner", where), where))
+    if kind == "list":
+        return TypeRef(kind=kind, elem=_parse_type(_expect_obj(data, "elem", where), where))
+    if kind == "descriptor":
+        return TypeRef(kind=kind, mirror_name=_expect_str(data, "name", where))
     if kind == "ref_in_out":
         # The inner type is unneeded until this shape has a consumer; the kind suffices to reject it.
         return TypeRef(kind=kind)
@@ -323,7 +347,7 @@ def _require_core(crate: str, where: str, what: str) -> None:
         raise GenError(f"{where}: {what} definitions outside {_CORE_CRATE} have no consumer yet; the cross-assembly trait-definition design lands with its first consumer")
 
 
-def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum], list[Trait], list[ObjectBinding], list[Root]]:
+def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum], list[Trait], list[ObjectBinding], list[Root], list[Descriptor]]:
     with open(dump_path, encoding="utf-8") as handle:
         parsed: object = json.load(handle)
     if not isinstance(parsed, dict):
@@ -433,7 +457,20 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
         root_docs = tuple(line[1:] if line.startswith(" ") else line for line in _expect_str_list(data, "docs", name))
         roots.append(Root(crate=crate, name=name, docs=root_docs, public=_expect_bool(data, "public", name), children=children))
 
-    return exports, structs, enums, traits, objects, roots
+    descriptors: list[Descriptor] = []
+    for data in _expect_list(root, "descriptors", "dump"):
+        name = _expect_str(data, "name", "descriptor")
+        crate = _crate_of(data, name)
+        desc_fields: list[DescField] = []
+        for field in _expect_list(data, "fields", name):
+            parsed = _parse_param({"name": field.get("name"), "ty": field.get("ty"), "default": field.get("default"), "consumes": False}, name)
+            desc_fields.append(DescField(name=parsed.name, ty=parsed.ty, docs=_expect_str_list(field, "docs", name), default=parsed.default))
+        descriptors.append(Descriptor(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), fields=tuple(desc_fields)))
+    for descriptor in descriptors:
+        if descriptor.name in mirror_owners:
+            raise GenError(f"name collision: descriptor '{descriptor.name}' ({descriptor.crate}) shares its name with a mirror of {mirror_owners[descriptor.name]}")
+
+    return exports, structs, enums, traits, objects, roots, descriptors
 
 
 _OBJECT_KINDS = ("create", "method", "getter", "consume", "destroy")
@@ -531,6 +568,13 @@ class _Mirrors:
 
     structs: dict[str, Struct]
     enums: dict[str, Enum]
+    descriptors: dict[str, "Descriptor"]
+
+    def descriptor(self, name: str, where: str) -> "Descriptor":
+        found = self.descriptors.get(name)
+        if found is None:
+            raise GenError(f"{where}: '{name}' is not a generated descriptor (drifted dump?)")
+        return found
 
     def struct(self, name: str, where: str) -> Struct:
         if name in self.enums:
@@ -672,6 +716,11 @@ def _import_params(export: Export, mirrors: _Mirrors) -> list[str]:
             length = take(f"{param.name}_len", "scalar", expected_scalar="usize")
             declarations.append(f"{elem_cs}* {ptr.name}")
             declarations.append(f"nuint {length.name}")
+        elif param.ty.kind == "descriptor":
+            ptr = take(f"{param.name}_ptr", "const_ptr_scalar", expected_scalar="u8")
+            length = take(f"{param.name}_len", "scalar", expected_scalar="usize")
+            declarations.append(f"byte* {ptr.name}")
+            declarations.append(f"nuint {length.name}")
         elif param.ty.kind == "option":
             inner = _option_inner(param.ty, export.symbol)
             take(f"{param.name}_present", "scalar", expected_scalar="u8")
@@ -763,6 +812,17 @@ def _wrapper(export: Export, mirrors: _Mirrors) -> list[str]:
             pins.append((f"{elem_cs}* {param.name}_ptr", name))
             arguments.append(f"{param.name}_ptr")
             arguments.append(f"(nuint){name}.Length")
+        elif param.ty.kind == "descriptor":
+            descriptor = mirrors.descriptor(param.ty.mirror_name, export.symbol)
+            params.append(f"{descriptor.name} {name}")
+            arena = f"__{param.name}_arena"
+            # The root first, so it sits at offset 0; encoding appends everything it references after it.
+            prelude.append(f"FfiArena {arena} = new FfiArena();")
+            prelude.append(f"int __{param.name}_root = {arena}.Allocate(Unsafe.SizeOf<{descriptor.name}Wire>());")
+            prelude.append(f"{arena}.Write(__{param.name}_root, {descriptor.name}Wire.Encode({name}, {arena}));")
+            pins.append((f"byte* {param.name}_ptr", f"{arena}.Bytes"))
+            arguments.append(f"{param.name}_ptr")
+            arguments.append(f"(nuint){arena}.Length")
         elif param.ty.kind == "option":
             inner = _option_inner(param.ty, export.symbol)
             if inner.kind == "scalar" and inner.scalar == "bool":
@@ -896,6 +956,8 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
     if "slice_out" in kinds or "slice_in" in kinds:
         lines.append("using System;")
     lines.append("using System.Diagnostics;")
+    if "descriptor" in kinds:
+        lines.append("using System.Runtime.CompilerServices;")
     if "str" in kinds:
         lines.append("using System.Text;")
     # Cross-assembly usings: core's plumbing namespace (FfiCall) for non-core crates, plus the namespaces of any foreign RID handle or other crate's internal mirror a signature names.
@@ -908,6 +970,10 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
                 cross_assembly.add(_CRATES[ty.handle_crate].ffi_namespace)
             if ty.kind == "slice_in" and ty.elem is not None and ty.elem.kind == "rid" and ty.elem.handle_crate != crate:
                 cross_assembly.add(_CRATES[ty.elem.handle_crate].ffi_namespace)
+            if ty.kind == "descriptor":
+                descriptor = mirrors.descriptor(ty.mirror_name, export.symbol)
+                if not descriptor.public and descriptor.crate != crate:
+                    cross_assembly.add(_CRATES[descriptor.crate].ffi_namespace)
             mirror_name = ty.elem.mirror_name if ty.kind in ("slice_in", "slice_out", "option") and ty.elem is not None and ty.elem.kind == "mirror" else (ty.mirror_name if ty.kind == "mirror" else "")
             if mirror_name:
                 namespace = mirrors.using_for(mirror_name, crate, export.symbol)
@@ -1267,6 +1333,13 @@ def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bo
             inner = _option_inner(ty, where)
             cs_type = (_scalar_cs(inner.scalar, where) if inner.kind == "scalar" else mirrors.enum_(inner.mirror_name, where).name) + "?"
             lowered.args.append(name)
+        elif ty.kind == "descriptor":
+            descriptor = mirrors.descriptor(ty.mirror_name, where)
+            if public and not descriptor.public:
+                raise GenError(f"{where}: a public member cannot take the internal descriptor {descriptor.name}")
+            namespaces.add("Buckminster" if descriptor.public else _CRATES[descriptor.crate].ffi_namespace)
+            cs_type = descriptor.name
+            lowered.args.append(name)
         else:
             raise GenError(f"{where}: class members taking '{ty.kind}' parameters have no consumer yet; their emission lands with their first consumer")
         if param.default is not None:
@@ -1580,6 +1653,144 @@ def _placements(objects: list[ObjectBinding], exports: list[Export], exports_by_
     return on_objects, on_roots, exports_on_roots
 
 
+def _desc_defaultable(descriptor: Descriptor, mirrors: _Mirrors) -> bool:
+    """Whether every field of a descriptor has a value without the caller: an authored default, a list (empty), an option (absent), or a nested descriptor that is itself defaultable. Such a nested descriptor defaults to new()."""
+    for field in descriptor.fields:
+        if field.default is not None or field.ty.kind in ("list", "option"):
+            continue
+        if field.ty.kind == "mirror" and field.ty.mirror_name in mirrors.descriptors and _desc_defaultable(mirrors.descriptor(field.ty.mirror_name, descriptor.name), mirrors):
+            continue
+        return False
+    return True
+
+
+@dataclass(frozen=True)
+class _DescType:
+    """How one descriptor field type appears in C#: the class property's type, the wire node's field type, and an encoder producing the wire value from a property-typed expression."""
+
+    prop: str
+    wire: str
+    # encode(value, arena, tag): tag seeds the names of any locals the expression declares, unique per field and nesting depth.
+    encode: Callable[[str, str, str], str]
+
+
+def _desc_type(ty: TypeRef, where: str, public: bool, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors, namespaces: set[str]) -> _DescType:
+    if ty.kind == "scalar":
+        if ty.scalar == "bool":
+            return _DescType(prop="bool", wire="byte", encode=lambda value, arena, tag: f"(byte)({value} ? 1 : 0)")
+        cs = _scalar_cs(ty.scalar, where)
+        return _DescType(prop=cs, wire=cs, encode=lambda value, arena, tag: value)
+    if ty.kind == "rid":
+        target = classes.get((ty.handle_crate, ty.handle_name))
+        if target is None:
+            raise GenError(f"{where}: Rid{ty.handle_name} has no object class to stand for it in the binding")
+        if public and not target.public:
+            raise GenError(f"{where}: a public descriptor cannot hold the internal class {target.name}")
+        namespaces.add(target.namespace)
+        return _DescType(prop=target.name, wire="ulong", encode=lambda value, arena, tag: f"{value}.Handle.Raw")
+    if ty.kind == "str":
+        return _DescType(prop="string", wire="FfiWireSpan", encode=lambda value, arena, tag: f"{arena}.String({value})")
+    if ty.kind == "mirror":
+        if ty.mirror_name in mirrors.descriptors:
+            descriptor = mirrors.descriptor(ty.mirror_name, where)
+            if public and not descriptor.public:
+                raise GenError(f"{where}: a public descriptor cannot hold the internal descriptor {descriptor.name}")
+            namespaces.add("Buckminster" if descriptor.public else _CRATES[descriptor.crate].ffi_namespace)
+            wire_name = f"{descriptor.name}Wire"
+            return _DescType(prop=descriptor.name, wire=wire_name, encode=lambda value, arena, tag: f"{wire_name}.Encode({value}, {arena})")
+        if mirrors.is_enum(ty.mirror_name):
+            enum = mirrors.enum_(ty.mirror_name, where)
+            name, type_public, crate = enum.name, enum.public, enum.crate
+        else:
+            struct = mirrors.struct(ty.mirror_name, where)
+            name, type_public, crate = struct.name, struct.public, struct.crate
+        if public and not type_public:
+            raise GenError(f"{where}: a public descriptor cannot hold the internal type {name}")
+        namespaces.add("Buckminster" if type_public else _CRATES[crate].ffi_namespace)
+        return _DescType(prop=name, wire=name, encode=lambda value, arena, tag: value)
+    if ty.kind == "list":
+        if ty.elem is None:
+            raise GenError(f"{where}: a list is missing its element")
+        if ty.elem.kind == "scalar" and ty.elem.scalar == "bool":
+            raise GenError(f"{where}: bool lists have no consumer yet")
+        elem = _desc_type(ty.elem, f"{where}[]", public, classes, mirrors, namespaces)
+
+        def encode_list(value: str, arena: str, tag: str) -> str:
+            item, item_arena = f"__{tag}_item", f"__{tag}_arena"
+            return f"{arena}.List({value}, static ({elem.prop} {item}, FfiArena {item_arena}) => {elem.encode(item, item_arena, tag + '_item')})"
+        return _DescType(prop=f"IReadOnlyList<{elem.prop}>", wire="FfiWireSpan", encode=encode_list)
+    if ty.kind == "option":
+        if ty.elem is None:
+            raise GenError(f"{where}: an option is missing its inner type")
+        if ty.elem.kind == "option":
+            raise GenError(f"{where}: an option of an option has no binding shape (C# has no T??)")
+        inner = _desc_type(ty.elem, f"{where}?", public, classes, mirrors, namespaces)
+
+        def encode_option(value: str, arena: str, tag: str) -> str:
+            present = f"__{tag}_some"
+            return f"{value} is {{ }} {present} ? {arena}.Node({inner.encode(present, arena, tag + '_some')}) : 0u"
+        return _DescType(prop=f"{inner.prop}?", wire="uint", encode=encode_option)
+    raise GenError(f"{where}: descriptor fields of kind '{ty.kind}' are outside the vocabulary")
+
+
+def _emit_descriptor(descriptor: Descriptor, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors) -> str:
+    """A descriptor's public (or internal) class, its internal wire node, and the encoder from one to the other into an FfiArena."""
+    info = _CRATES[descriptor.crate]
+    visibility = "public" if descriptor.public else "internal"
+    namespace = "Buckminster" if descriptor.public else info.ffi_namespace
+    namespaces: set[str] = {"System.Collections.Generic", "System.Runtime.InteropServices", "Buckminster.Ffi"}
+    props: list[str] = []
+    wire_fields: list[str] = []
+    assignments: list[str] = []
+    for field in descriptor.fields:
+        where = f"{descriptor.name}.{field.name}"
+        member = _pascal(field.name)
+        desc_type = _desc_type(field.ty, where, descriptor.public, classes, mirrors, namespaces)
+        props.extend(_doc_lines(field.docs, "    "))
+        if field.default is not None:
+            props.append(f"    public {desc_type.prop} {member} {{ get; init; }} = {_cs_default(field.default, desc_type.prop, where)};")
+        elif field.ty.kind == "list":
+            props.append(f"    public {desc_type.prop} {member} {{ get; init; }} = [];")
+        elif field.ty.kind == "option":
+            props.append(f"    public {desc_type.prop} {member} {{ get; init; }}")
+        elif field.ty.kind == "mirror" and field.ty.mirror_name in mirrors.descriptors and _desc_defaultable(mirrors.descriptor(field.ty.mirror_name, where), mirrors):
+            props.append(f"    public {desc_type.prop} {member} {{ get; init; }} = new();")
+        else:
+            props.append(f"    public required {desc_type.prop} {member} {{ get; init; }}")
+        wire_fields.append(f"    internal {desc_type.wire} {member};")
+        assignments.append(f"            {member} = {desc_type.encode('value.' + member, 'arena', field.name)},")
+
+    lines = [_HEADER]
+    lines.append("#nullable enable")
+    lines.append("")
+    for used in sorted(namespaces - {namespace}, key=lambda used: (not used.startswith("System"), used)):
+        lines.append(f"using {used};")
+    lines.append("")
+    lines.append(f"namespace {namespace};")
+    lines.append("")
+    lines.extend(_doc_lines(descriptor.docs, ""))
+    lines.append(f"{visibility} sealed class {descriptor.name}")
+    lines.append("{")
+    lines.extend(props)
+    lines.append("}")
+    lines.append("")
+    lines.append(f"/// <summary>The arena node of {descriptor.name}, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).</summary>")
+    lines.append("[StructLayout(LayoutKind.Sequential)]")
+    lines.append(f"internal struct {descriptor.name}Wire")
+    lines.append("{")
+    lines.extend(wire_fields)
+    lines.append("")
+    lines.append(f"    internal static {descriptor.name}Wire Encode({descriptor.name} value, FfiArena arena)")
+    lines.append("    {")
+    lines.append(f"        return new {descriptor.name}Wire")
+    lines.append("        {")
+    lines.extend(assignments)
+    lines.append("        };")
+    lines.append("    }")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
 def _handle_cs_name(ty: TypeRef) -> str:
     """The generated C# handle type for a rid. Category first, which also keeps RidWindow clear of the hand-written Window class."""
     return f"Rid{ty.handle_name}"
@@ -1877,8 +2088,8 @@ def _write_owned_dir(directory: str, files: dict[str, str]) -> None:
 def generate(dump_path: str, repo_root: str) -> int:
     """Emits all generated C# from the dump and returns a process exit code."""
     try:
-        exports, structs, enums, traits, objects, roots = _parse_dump(dump_path)
-        mirrors = _Mirrors(structs={struct.name: struct for struct in structs}, enums={enum.name: enum for enum in enums})
+        exports, structs, enums, traits, objects, roots, descriptors = _parse_dump(dump_path)
+        mirrors = _Mirrors(structs={struct.name: struct for struct in structs}, enums={enum.name: enum for enum in enums}, descriptors={descriptor.name: descriptor for descriptor in descriptors})
         exports_by_key: dict[tuple[str, str], Export] = {(export.crate, export.name): export for export in exports}
         _validate_objects(objects, exports_by_key)
 
@@ -1908,8 +2119,11 @@ def generate(dump_path: str, repo_root: str) -> int:
         for crate, info in _CRATES.items():
             crate_exports = [export for export in exports if export.crate == crate]
             crate_structs = [struct for struct in structs if struct.crate == crate]
+            # Each descriptor's wire node has a Rust layout seam too; for the layout imports and tests it is a struct whose members are its fields (bools are already bytes on the wire).
+            wire_layouts = [Struct(name=f"{descriptor.name}Wire", crate=crate, docs=(), public=False, type_id=None, fields=tuple(Field(name=field.name, ty=TypeRef(kind="scalar", scalar="u8"), docs=()) for field in descriptor.fields)) for descriptor in descriptors if descriptor.crate == crate]
+            layout_structs = crate_structs + wire_layouts
             code_files: dict[str, str] = {}
-            _add_file(code_files, "NativeMethods.g.cs", _emit_native_methods(crate, crate_exports, crate_structs, mirrors))
+            _add_file(code_files, "NativeMethods.g.cs", _emit_native_methods(crate, crate_exports, layout_structs, mirrors))
             _add_file(code_files, "Native.g.cs", _emit_native_wrappers(crate, crate_exports, mirrors))
             for handle in handles.get(crate, []):
                 _add_file(code_files, f"{_handle_cs_name(handle)}.g.cs", _emit_handle(handle, info.ffi_namespace))
@@ -1922,6 +2136,9 @@ def generate(dump_path: str, repo_root: str) -> int:
                     _add_file(code_files, f"{root.name}.g.cs", _emit_root_class(root, roots_by_key, on_roots.get(key, []), exports_on_roots.get(key, []), classes, mirrors))
             for struct in crate_structs:
                 _add_file(code_files, f"{struct.name}.g.cs", _emit_struct(struct, mirrors))
+            for descriptor in descriptors:
+                if descriptor.crate == crate:
+                    _add_file(code_files, f"{descriptor.name}.g.cs", _emit_descriptor(descriptor, classes, mirrors))
             for enum in enums:
                 if enum.crate == crate:
                     _add_file(code_files, f"{enum.name}.g.cs", _emit_enum(enum))
@@ -1932,12 +2149,12 @@ def generate(dump_path: str, repo_root: str) -> int:
             _write_owned_dir(os.path.join(repo_root, *info.out_dir), code_files)
 
             # Core always writes its layout tests, since its staleness guards expect the file. A crate with a tests_dir writes it even with zero structs, which is why a crate keeps its tests_dir after losing its last mirror: the stale test file is deleted instead of failing to compile or failing at EntryPointNotFound.
-            if crate_structs and info.tests_dir is None:
+            if layout_structs and info.tests_dir is None:
                 raise GenError(f"crate '{crate}' defines mirrored structs but has no tests_dir in ffigen's _CRATES table; point it at the module's tests/cs/Generated directory (and make sure that test project exists) before defining mirrors there")
             if info.tests_dir is not None:
                 test_files: dict[str, str] = {}
-                if crate_structs or crate == _CORE_CRATE:
-                    _add_file(test_files, f"{_layout_tests_class(crate)}.g.cs", _emit_layout_tests(crate, crate_structs))
+                if layout_structs or crate == _CORE_CRATE:
+                    _add_file(test_files, f"{_layout_tests_class(crate)}.g.cs", _emit_layout_tests(crate, layout_structs))
                 _write_owned_dir(os.path.join(repo_root, *info.tests_dir), test_files)
         return 0
     except (GenError, dumpjson.SchemaError, owneddir.OwnedDirError) as error:

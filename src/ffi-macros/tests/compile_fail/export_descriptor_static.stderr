@@ -1,0 +1,5 @@
+error: a descriptor parameter is written with `'_`: it borrows the call's arena, which outlives nothing
+ --> tests/compile_fail/export_descriptor_static.rs:8:20
+  |
+8 | fn probe(settings: Settings<'static>) -> Result<(), MyErr> {
+  |                    ^^^^^^^^^^^^^^^^^

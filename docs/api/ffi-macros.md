@@ -27,6 +27,10 @@ pub fn buckminster_enum(attr: TokenStream, item: TokenStream) -> TokenStream;
 #[proc_macro_attribute]
 pub fn buckminster_object(attr: TokenStream, item: TokenStream) -> TokenStream;
 
+/// On a `struct Name<'a>` with named fields: a descriptor, an in-only tree that crosses the FFI as one byte arena. Fields are scalars, `Rid`s, `&'a str`, `DescList<'a, T>`, `Option<T>`, enums, flag sets, Copy mirrored structs and nested descriptors; `#[buckminster(default = ...)]` on a scalar or enum field authors the bindings' default. Generates the `{Name}Wire` node, the validating decode, its layout seam and dump metadata. An export parameter written `name: Name<'_>` crosses as the arena. Args: `public` (binding visibility).
+#[proc_macro_attribute]
+pub fn buckminster_descriptor(attr: TokenStream, item: TokenStream) -> TokenStream;
+
 /// On an FFI-expressible trait (vocabulary-typed methods returning Result<T, FfiError>): generates the #[repr(C)] vtable, borrowed and owning (Proxy, release-on-Drop) Rust implementations, and dump metadata for the C# interface and thunks. Args: `internal` (C# interface visibility; default public).
 #[proc_macro_attribute]
 pub fn buckminster_trait(attr: TokenStream, item: TokenStream) -> TokenStream;

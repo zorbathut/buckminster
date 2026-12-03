@@ -202,6 +202,8 @@ pub enum ParamKind {
     EnumVal(syn::Path),
     /// `Option<T>` for a scalar or enum T: a presence byte, then T's raw form.
     Option(OptionInner),
+    /// A #[buckminster_descriptor], written `Name<'_>` (the lifetime argument is what marks it): one byte arena.
+    Descriptor(Type),
     Str,
     SliceIn(Elem),
     SliceOut(Elem),
@@ -272,6 +274,11 @@ pub fn classify_param(ty: &Type) -> syn::Result<ParamKind> {
     }
     if is_unreadable_rid(ty) {
         return Err(unreadable_rid_error(ty));
+    }
+    if let Type::Path(path) = ty
+        && path.path.segments.last().is_some_and(|segment| matches!(&segment.arguments, syn::PathArguments::AngleBracketed(args) if args.args.iter().any(|arg| matches!(arg, syn::GenericArgument::Lifetime(_)))))
+    {
+        return Ok(ParamKind::Descriptor(ty.clone()));
     }
     match ty {
         // A bare non-scalar path can only be an enum-by-value, since structs pass by reference. Syntax can't tell them apart, so a bare struct (or a bare flags enum, which crosses only as Flags<E>) fails on the BuckminsterRepr bound, whose on_unimplemented message explains the fix.

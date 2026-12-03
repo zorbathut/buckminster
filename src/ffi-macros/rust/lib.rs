@@ -4,6 +4,7 @@
 
 use proc_macro::TokenStream;
 
+mod descriptor;
 mod export;
 mod mirror;
 mod object;
@@ -38,6 +39,14 @@ pub fn buckminster_enum(attr: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn buckminster_object(attr: TokenStream, item: TokenStream) -> TokenStream {
     object::expand(attr.into(), item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// On a `struct Name<'a>` with named fields: a descriptor, an in-only tree that crosses the FFI as one byte arena. Fields are scalars, `Rid`s, `&'a str`, `DescList<'a, T>`, `Option<T>`, enums, flag sets, Copy mirrored structs and nested descriptors; `#[buckminster(default = ...)]` on a scalar or enum field authors the bindings' default. Generates the `{Name}Wire` node, the validating decode, its layout seam and dump metadata. An export parameter written `name: Name<'_>` crosses as the arena. Args: `public` (binding visibility).
+#[proc_macro_attribute]
+pub fn buckminster_descriptor(attr: TokenStream, item: TokenStream) -> TokenStream {
+    descriptor::expand(attr.into(), item.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

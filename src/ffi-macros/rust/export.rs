@@ -250,6 +250,64 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 });
                 meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, default: #param_default, consumes: #param_consumes, ty: ::buckminster_core::ffi::meta::MetaType::Option { inner: &#inner_meta } }));
             }
+            ParamKind::Descriptor(ty) => {
+                // The arena lives only for the call, so the descriptor's borrows must too: `'static` would hand the body strings into a buffer the caller frees on return.
+                let mut lifetimes_ok = true;
+                if let syn::Type::Path(path) = &ty
+                    && let Some(segment) = path.path.segments.last()
+                    && let syn::PathArguments::AngleBracketed(args) = &segment.arguments
+                {
+                    for arg in &args.args {
+                        if let syn::GenericArgument::Lifetime(lifetime) = arg
+                            && lifetime.ident != "_"
+                        {
+                            lifetimes_ok = false;
+                        }
+                    }
+                }
+                if !lifetimes_ok {
+                    return Err(syn::Error::new_spanned(
+                        ty,
+                        "a descriptor parameter is written with `'_`: it borrows the call's arena, which outlives nothing",
+                    ));
+                }
+                let ptr = format_ident!("{}_ptr", name);
+                let len = format_ident!("{}_len", name);
+                let ptr_string = ptr.to_string();
+                let len_string = len.to_string();
+                let message =
+                    format!("{symbol_str}: {name_string}: null arena with nonzero length");
+                let error_prefix = format!("{symbol_str}: {name_string}:");
+                raw_params.push(RawParam {
+                    decl: quote!(#ptr: *const u8),
+                    meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #ptr_string, ty: ::buckminster_core::ffi::meta::MetaRawType::ConstPtrScalar { scalar: ::buckminster_core::ffi::meta::MetaScalar::U8 } }),
+                    is_pointer: true,
+                });
+                raw_params.push(RawParam {
+                    decl: quote!(#len: usize),
+                    meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #len_string, ty: ::buckminster_core::ffi::meta::MetaRawType::Scalar { scalar: ::buckminster_core::ffi::meta::MetaScalar::USize } }),
+                    is_pointer: false,
+                });
+                // The arena is the one caller-chosen pointer; every reference inside it is a bounds-checked offset (core's ffi/desc.rs).
+                preludes.push(quote! {
+                    let #name: &[u8] = if #len == 0 {
+                        &[]
+                    } else if #ptr.is_null() {
+                        return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, #message));
+                    } else {
+                        unsafe { ::std::slice::from_raw_parts(#ptr, #len) }
+                    };
+                    let #name: #ty = ::buckminster_core::ffi::desc::decode_root(#name).map_err(|error| ::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!("{} {}", #error_prefix, error)))?;
+                });
+                let named = crate::descriptor::static_type(ty);
+                assertions.push(quote! {
+                    const _: fn() = || {
+                        fn __is_descriptor<T: ::buckminster_core::ffi::desc::BuckminsterDescriptor<'static>>() {}
+                        __is_descriptor::<#named>();
+                    };
+                });
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, default: #param_default, consumes: #param_consumes, ty: ::buckminster_core::ffi::meta::MetaType::Descriptor { crate_name: <#named as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#named as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }));
+            }
             ParamKind::Str => {
                 let ptr = format_ident!("{}_ptr", name);
                 let len = format_ident!("{}_len", name);

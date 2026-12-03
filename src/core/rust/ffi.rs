@@ -11,8 +11,11 @@ use crate::demesne::Demesne;
 
 // Re-exported so exporting code imports the attribute macros and the rails from one place.
 pub use buckminster_ffi_macros::{
-    buckminster_enum, buckminster_export, buckminster_object, buckminster_struct, buckminster_trait,
+    buckminster_descriptor, buckminster_enum, buckminster_export, buckminster_object,
+    buckminster_struct, buckminster_trait,
 };
+
+pub mod desc;
 
 #[cfg(feature = "ffi-dump")]
 pub use inventory;

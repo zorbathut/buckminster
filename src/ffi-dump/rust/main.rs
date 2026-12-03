@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 use buckminster_core::ffi::meta::{
-    MetaEnum, MetaExport, MetaObject, MetaRoot, MetaStruct, MetaTrait,
+    MetaDescriptor, MetaEnum, MetaExport, MetaObject, MetaRoot, MetaStruct, MetaTrait,
 };
 // An unreferenced dependency is not linked, and its exports would silently vanish from the dump.
 use buckminster_host_desktop as _;
@@ -19,6 +19,7 @@ struct Dump {
     traits: Vec<&'static MetaTrait>,
     objects: Vec<&'static MetaObject>,
     roots: Vec<&'static MetaRoot>,
+    descriptors: Vec<&'static MetaDescriptor>,
 }
 
 /// The full dump, sorted by (crate, name) at every level: inventory order is link-dependent, and the emitter's write-if-changed needs byte-stable output.
@@ -41,6 +42,9 @@ fn dump_json() -> String {
     let mut roots: Vec<&'static MetaRoot> =
         buckminster_core::ffi::inventory::iter::<MetaRoot>().collect();
     roots.sort_by_key(|item| (item.crate_name, item.name));
+    let mut descriptors: Vec<&'static MetaDescriptor> =
+        buckminster_core::ffi::inventory::iter::<MetaDescriptor>().collect();
+    descriptors.sort_by_key(|item| (item.crate_name, item.name));
     validate_event_ids(&structs);
     let dump = Dump {
         exports,
@@ -49,6 +53,7 @@ fn dump_json() -> String {
         traits,
         objects,
         roots,
+        descriptors,
     };
     let mut json =
         serde_json::to_string_pretty(&dump).expect("the meta types serialize infallibly");
@@ -102,7 +107,14 @@ mod tests {
     fn dump_is_deterministic_and_sorted() {
         assert_eq!(dump_json(), dump_json());
         let value = parsed();
-        for section in ["exports", "structs", "enums", "objects", "roots"] {
+        for section in [
+            "exports",
+            "structs",
+            "enums",
+            "objects",
+            "roots",
+            "descriptors",
+        ] {
             let keys: Vec<(String, String)> = value[section]
                 .as_array()
                 .expect("section is an array")

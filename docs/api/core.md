@@ -153,9 +153,11 @@ pub fn test_event_type_id(identity: &str) -> u64;
 
 ```rust
 pub use buckminster_ffi_macros::{
-    buckminster_enum, buckminster_export, buckminster_object, buckminster_struct,
-    buckminster_trait,
+    buckminster_descriptor, buckminster_enum, buckminster_export, buckminster_object,
+    buckminster_struct, buckminster_trait,
 };
+
+pub mod desc;
 
 #[cfg(feature = "ffi-dump")]
 pub use inventory;
@@ -225,6 +227,8 @@ pub trait BuckminsterFlags: Copy {
 /// A set of `E`'s bits, `#[repr(transparent)]` over u32; its C# mirror is the `[Flags]` enum generated from `E`.
 #[repr(transparent)]
 pub struct Flags<E>(/* private fields */);
+
+unsafe impl<'a, E: BuckminsterFlags> DescField<'a> for Flags<E>;
 
 impl<E: BuckminsterFlags> Flags<E> {
     /// The set with no bits.
@@ -320,6 +324,83 @@ pub unsafe fn utf8_arg<'a>(
 pub extern "C" fn buckminster_last_error_message() -> *const c_char;
 ```
 
+### `crate::ffi::desc`
+
+> Descriptor decoding: the runtime half of `#[buckminster_descriptor]`. A descriptor crosses the FFI as one byte arena (ARCHITECTURE.md, FFI): the root node at offset 0, every string and list a `WireSpan` of offsets into the same arena, every optional field an offset (0 = absent, since nothing but the root lives at 0). Nodes are read unaligned and every wire field type accepts any bit pattern, so decoding never chases a caller-chosen pointer and needs no alignment: each offset is bounds-checked, and each value validated, with the field path in the error.
+
+```rust
+/// A string or list on the wire: a byte offset into the arena and a length (bytes for a string, elements for a list).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct WireSpan {
+    pub offset: u32,
+    pub len: u32,
+}
+
+/// One descriptor field kind: its wire form and its validating decode. Every type a descriptor field may hold implements it: scalars, `Rid`s, `&str`, `DescList`, `Option`, and (through their macros) mirrored enums, `Flags` sets, `Copy` mirrored structs and descriptors.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be a descriptor field",
+    note = "descriptor fields are scalars, Rid, &str, DescList, Option, #[buckminster_enum] types, Flags sets, #[buckminster_descriptor] types, and #[buckminster_struct] types that derive Copy"
+)]
+pub unsafe trait DescField<'a>: Sized + Copy {
+    type Wire: Copy;
+
+    /// Decodes and validates one value; Err names what is wrong, and the caller prefixes the field path.
+    fn decode(wire: Self::Wire, arena: &'a [u8]) -> Result<Self, String>;
+}
+
+unsafe impl<'a> DescField<'a> for bool;
+
+unsafe impl<'a> DescField<'a> for &'a str;
+
+/// An optional field: absent at offset 0, otherwise its value's wire node at that offset.
+unsafe impl<'a, T: DescField<'a>> DescField<'a> for Option<T>;
+
+/// Decodes the descriptor whose root node sits at offset 0 of `arena`.
+pub fn decode_root<'a, T: DescField<'a>>(arena: &'a [u8]) -> Result<T, String>;
+
+scalar_fields! { /* generated items elided */ }
+
+/// The DescField impl of a `#[buckminster_enum]` type, which its macro emits.
+pub fn decode_enum<E: BuckminsterRepr>(wire: E::Repr) -> Result<E, String>;
+
+/// A mirrored struct's bytes on the wire, unvalidated. Opaque, with no safe constructor, so the only way to get one is reading it out of an arena: safe code can't hand `decode` uninitialized bytes.
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+pub struct MirrorBytes<T: Copy>(/* private fields */);
+
+/// The DescField impl of a `Copy` `#[buckminster_struct]`, which its macro emits: the wire holds its repr(C) bytes, validated before they become a value.
+pub fn decode_mirror<T: BuckminsterValidate + Copy>(
+    wire: MirrorBytes<T>,
+) -> Result<T, String>;
+
+/// A descriptor's list field. The Rust tier builds one over a borrowed slice; a decoded one is a view over the arena, validated whole when decoded and read element by element after, so neither path allocates.
+#[derive(Clone, Copy)]
+pub struct DescList<'a, T> {
+    /* private fields */
+}
+
+impl<'a, T: DescField<'a>> DescList<'a, T> {
+    /// A list over Rust-tier values.
+    pub fn slice(items: &'a [T]) -> DescList<'a, T>;
+
+    /// The empty list.
+    pub fn empty() -> DescList<'a, T>;
+    pub fn len(&self) -> usize;
+    pub fn is_empty(&self) -> bool;
+    pub fn get(&self, index: usize) -> Option<T>;
+    pub fn iter(&self) -> impl Iterator<Item = T> + '_;
+}
+
+unsafe impl<'a, T: DescField<'a>> DescField<'a> for DescList<'a, T>;
+
+/// Prefixes a field's name onto an error from inside it, so a nested failure reads as its path: `vertex: buffers[2]: attributes[0]: format: invalid ...`.
+pub fn at_field(field: &str, error: String) -> String;
+
+/// The marker a descriptor's macro implements, so export parameters and the dump can tell descriptors from mirrors.
+pub trait BuckminsterDescriptor<'a>: DescField<'a> {}
+```
+
 ### `crate::ffi::meta`
 
 > Dump-only FFI metadata: the binding macros register these via inventory, and buckminster-ffi-dump serializes them for the C# generator. Exists only under the ffi-dump feature, never in shipped artifacts.
@@ -371,8 +452,14 @@ pub enum MetaType {
     /// An extern "C" fn pointer inside a #[buckminster_trait] vtable; C# sees IntPtr (a wasm binding constraint). Never appears in #[buckminster_struct] fields or export signatures.
     FnPtr,
 
-    /// `Option<T>` in, for a scalar or enum T; crosses as a presence byte (0 or 1) followed by T's raw form.
+    /// `Option<T>`: as a parameter, for a scalar or enum T, a presence byte (0 or 1) followed by T's raw form; as a descriptor field, for any field kind, an arena offset (0 = absent).
     Option { inner: &'static MetaType },
+
+    /// A `#[buckminster_descriptor]` parameter, crossing as one byte arena (ptr, len) with its root node at offset 0.
+    Descriptor { crate_name: &'static str, name: &'static str },
+
+    /// A descriptor's list field (`DescList<T>`): an arena span of T's wire nodes.
+    List { elem: &'static MetaType },
 }
 
 /// A parameter's authored default, which every language binding applies as its own default argument. Integers and floats are carried as their Rust literal text, since JSON doubles would corrupt a u64 above 2^53.
@@ -459,6 +546,27 @@ pub struct MetaStruct {
     #[serde(serialize_with = "serialize_type_id")]
     pub type_id: Option<u64>,
     pub fields: &'static [MetaField],
+}
+
+/// One descriptor field. Named types (enums, flag sets, mirrored structs, nested descriptors) appear as Mirror, resolved by the emitter against all three sections. The wire node's layout derives from the field order and kinds, by the rules in ffi/desc.rs, and its generated layout seam pins that.
+#[derive(Serialize, Debug)]
+pub struct MetaDescField {
+    pub name: &'static str,
+    pub ty: MetaType,
+    pub docs: &'static [&'static str],
+
+    /// From `#[buckminster(default = ...)]` on a scalar or enum field. Lists default to empty and options to absent without one.
+    pub default: Option<MetaDefault>,
+}
+
+/// A `#[buckminster_descriptor]` type: an in-only tree of fields, crossing the FFI as one arena. Bindings emit it as a class (required members, authored defaults) plus an internal wire node and encoder.
+#[derive(Serialize, Debug)]
+pub struct MetaDescriptor {
+    pub crate_name: &'static str,
+    pub name: &'static str,
+    pub docs: &'static [&'static str],
+    pub public: bool,
+    pub fields: &'static [MetaDescField],
 }
 
 #[derive(Serialize, Debug)]
@@ -677,6 +785,8 @@ pub fn drain_at_exit() -> Result<(), FfiError>;
 pub struct Rid<M> {
     /* private fields */
 }
+
+unsafe impl<'a, M> DescField<'a> for Rid<M>;
 
 impl<M> Clone for Rid<M>;
 

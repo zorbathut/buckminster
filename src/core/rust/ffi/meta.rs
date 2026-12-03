@@ -57,9 +57,18 @@ pub enum MetaType {
     },
     /// An extern "C" fn pointer inside a #[buckminster_trait] vtable; C# sees IntPtr (a wasm binding constraint). Never appears in #[buckminster_struct] fields or export signatures.
     FnPtr,
-    /// `Option<T>` in, for a scalar or enum T; crosses as a presence byte (0 or 1) followed by T's raw form.
+    /// `Option<T>`: as a parameter, for a scalar or enum T, a presence byte (0 or 1) followed by T's raw form; as a descriptor field, for any field kind, an arena offset (0 = absent).
     Option {
         inner: &'static MetaType,
+    },
+    /// A `#[buckminster_descriptor]` parameter, crossing as one byte arena (ptr, len) with its root node at offset 0.
+    Descriptor {
+        crate_name: &'static str,
+        name: &'static str,
+    },
+    /// A descriptor's list field (`DescList<T>`): an arena span of T's wire nodes.
+    List {
+        elem: &'static MetaType,
     },
 }
 
@@ -174,6 +183,26 @@ fn serialize_type_id<S: serde::Serializer>(
         Some(id) => serializer.serialize_some(&format!("{id:#018x}")),
         None => serializer.serialize_none(),
     }
+}
+
+/// One descriptor field. Named types (enums, flag sets, mirrored structs, nested descriptors) appear as Mirror, resolved by the emitter against all three sections. The wire node's layout derives from the field order and kinds, by the rules in ffi/desc.rs, and its generated layout seam pins that.
+#[derive(Serialize, Debug)]
+pub struct MetaDescField {
+    pub name: &'static str,
+    pub ty: MetaType,
+    pub docs: &'static [&'static str],
+    /// From `#[buckminster(default = ...)]` on a scalar or enum field. Lists default to empty and options to absent without one.
+    pub default: Option<MetaDefault>,
+}
+
+/// A `#[buckminster_descriptor]` type: an in-only tree of fields, crossing the FFI as one arena. Bindings emit it as a class (required members, authored defaults) plus an internal wire node and encoder.
+#[derive(Serialize, Debug)]
+pub struct MetaDescriptor {
+    pub crate_name: &'static str,
+    pub name: &'static str,
+    pub docs: &'static [&'static str],
+    pub public: bool,
+    pub fields: &'static [MetaDescField],
 }
 
 #[derive(Serialize, Debug)]
@@ -309,3 +338,4 @@ inventory::collect!(MetaEnum);
 inventory::collect!(MetaTrait);
 inventory::collect!(MetaObject);
 inventory::collect!(MetaRoot);
+inventory::collect!(MetaDescriptor);
