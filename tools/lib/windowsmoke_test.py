@@ -32,6 +32,14 @@ def _solid(width: int, height: int, color: tuple[int, int, int]) -> windowsmoke.
     return windowsmoke.Image(width, height, bytes(color) * (width * height))
 
 
+def _framed(width: int, height: int, clear: tuple[int, int, int]) -> windowsmoke.Image:
+    """The clear color with a black center pixel standing in for the triangle."""
+    rgb = bytearray(bytes(clear) * (width * height))
+    center = ((height // 2) * width + width // 2) * 3
+    rgb[center:center + 3] = bytes(3)
+    return windowsmoke.Image(width, height, bytes(rgb))
+
+
 class Judge(unittest.TestCase):
     def test_a_clean_run_passes_whatever_its_tick_count(self) -> None:
         for ticks in ("1", "190", "4000"):
@@ -121,21 +129,26 @@ class Shot(unittest.TestCase):
         # Measured from a lavapipe screenshot of the demo.
         self.assertEqual(windowsmoke.clear_color_srgb(), (0x89, 0xC4, 0xA0))
 
-    def test_a_window_filled_with_the_clear_color_passes_within_tolerance(self) -> None:
+    def test_the_clear_color_around_a_drawn_center_passes_within_tolerance(self) -> None:
         red, green, blue = windowsmoke.clear_color_srgb()
-        self.assertEqual(windowsmoke.shot_reasons(_solid(4, 3, (red + windowsmoke.COLOR_TOLERANCE, green, blue)), (4, 3)), [])
+        self.assertEqual(windowsmoke.shot_reasons(_framed(40, 30, (red + windowsmoke.COLOR_TOLERANCE, green, blue)), (40, 30)), [])
 
     def test_a_slate_or_black_window_fails(self) -> None:
-        self.assertEqual(len(windowsmoke.shot_reasons(_solid(4, 3, _SLATE), (4, 3))), 1)
-        self.assertEqual(len(windowsmoke.shot_reasons(_solid(4, 3, (0, 0, 0)), (4, 3))), 1)
+        self.assertGreaterEqual(len(windowsmoke.shot_reasons(_solid(40, 30, _SLATE), (40, 30))), 1)
+        self.assertGreaterEqual(len(windowsmoke.shot_reasons(_solid(40, 30, (0, 0, 0)), (40, 30))), 1)
+
+    def test_a_clear_window_without_the_triangle_fails(self) -> None:
+        reasons = windowsmoke.shot_reasons(_solid(40, 30, windowsmoke.clear_color_srgb()), (40, 30))
+        self.assertEqual(len(reasons), 1)
+        self.assertIn("center", reasons[0])
 
     def test_a_black_region_beyond_the_old_size_fails(self) -> None:
-        clear = windowsmoke.clear_color_srgb()
-        rows = [bytes(clear) * 640 + bytes(3) * 160 for _ in range(450)]
+        image = _framed(800, 450, windowsmoke.clear_color_srgb())
+        rows = [image.rgb[y * 2400:y * 2400 + 1920] + bytes(3) * 160 for y in range(450)]
         self.assertEqual(len(windowsmoke.shot_reasons(windowsmoke.Image(800, 450, b"".join(rows)), (800, 450))), 1)
 
     def test_a_wrong_size_fails(self) -> None:
-        self.assertEqual(len(windowsmoke.shot_reasons(_solid(640, 360, windowsmoke.clear_color_srgb()), (800, 450))), 1)
+        self.assertEqual(len(windowsmoke.shot_reasons(_framed(640, 360, windowsmoke.clear_color_srgb()), (800, 450))), 1)
 
 
 class LavapipeIcd(unittest.TestCase):

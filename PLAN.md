@@ -172,7 +172,7 @@ The renderer's foundation, proven without a window first. Items 1–3 don't touc
 
 1. Shader build step under `tools/`: HLSL in, DXC → SPIR-V, Naga → WGSL out, wired into the build so shaders rebuild when sources change. Errors surface with file/line.
 2. RLL additions: pipeline create, vertex buffer create/upload, draw.
-3. The triangle: golden test headless, visible on desktop, visible on web. (No bind groups yet — reflection waits until M9, when uniforms exist for it to reflect. M8 is the milestone most likely to eat unplanned time on DXC/Naga corner cases; it carries nothing it doesn't need.)
+3. The triangle: golden test headless, visible on desktop, visible on web. (No bind groups yet — reflection waits until M9, when uniforms exist for it to reflect. M8 is the milestone most likely to eat unplanned time on DXC/Naga corner cases; it carries nothing it doesn't need.) **(Desktop half landed** (owner calls, 2026-12-02): the RLL's public tier is generated and parallels WebGPU — `RenderContext.Device` once Ready, creates from descriptors, a per-call pass encoder, `GetCurrentTexture`/`Present` — with creates failing loudly rather than fail-soft, and WebGPU validation errors thrown from the call that caused them through error scopes. The triangle golden runs headless and the usergame demo draws the triangle on desktop. Web waits for M7.**)**
 
 **Done when:** one HLSL source produces the same triangle on desktop and web; golden test green.
 

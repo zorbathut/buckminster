@@ -1,8 +1,9 @@
 using System;
+using System.Runtime.InteropServices;
 
 namespace Buckminster.Usergame.Demo;
 
-// The windowed demo's render half: clears ModuleDemoWindowed's window to a fixed color every frame. Owns the windowed composition's demesne and publishes Demesne.Current.
+// The windowed demo's render half: draws a triangle over a fixed clear color in ModuleDemoWindowed's window every frame. Owns the windowed composition's demesne and publishes Demesne.Current.
 internal sealed class ModuleDemoSurface : IModule, IModuleRender
 {
     // tools/lib/windowsmoke.py's CLEAR_COLOR_LINEAR repeats this color, and the windowed smoke fails when the two disagree.
@@ -10,10 +11,21 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
     private const double ClearGreen = 0.55;
     private const double ClearBlue = 0.35;
 
+    // Position (x, y) then color (r, g, b) per vertex, counter-clockwise. windowsmoke.py's TRIANGLE_EXTENT repeats the 0.8 extent: outside it the window is clear color.
+    private static readonly float[] Vertices =
+    {
+        0.0f, 0.8f, 1.0f, 0.0f, 0.0f,
+        -0.8f, -0.8f, 0.0f, 1.0f, 0.0f,
+        0.8f, -0.8f, 0.0f, 0.0f, 1.0f,
+    };
+
     private readonly ModuleDemoWindowed windowed;
     private Demesne? demesne;
     private RenderContext? context;
     private RenderSurface? surface;
+    private RenderBuffer? vertexBuffer;
+    private RenderShaderModule? shader;
+    private RenderPipeline? pipeline;
     // A null from CreateSurface (already logged) must not retry per frame.
     private bool surfaceAttempted;
 
@@ -58,7 +70,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
 
     public void Render()
     {
-        if (surface == null || context == null)
+        if (surface == null || context == null || pipeline == null || vertexBuffer == null)
         {
             return;
         }
@@ -75,6 +87,9 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         {
             ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = new RenderColor { R = ClearRed, G = ClearGreen, B = ClearBlue, A = 1.0 } }],
         });
+        pass.SetPipeline(pipeline);
+        pass.SetVertexBuffer(0, vertexBuffer);
+        pass.Draw(3);
         pass.End();
         device.Queue.Submit([encoder.Finish()]);
         surface.Present();
@@ -90,6 +105,12 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
     {
         surface?.Destroy();
         surface = null;
+        pipeline?.Destroy();
+        pipeline = null;
+        shader?.Destroy();
+        shader = null;
+        vertexBuffer?.Destroy();
+        vertexBuffer = null;
         Demesne.Current = null;
         demesne?.Dispose();
         demesne = null;
@@ -104,7 +125,36 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
             return;
         }
         surface = context!.CreateSurface(window);
+        if (surface == null)
+        {
+            return;
+        }
         Configure(window);
+        RenderDevice device = context.Device;
+        vertexBuffer = device.CreateBuffer(new RenderBufferDescriptor { Size = (ulong)(Vertices.Length * sizeof(float)), Usage = RenderBufferUsage.Vertex | RenderBufferUsage.CopyDst });
+        device.Queue.WriteBuffer(vertexBuffer, 0, MemoryMarshal.AsBytes<float>(Vertices));
+        shader = device.CreateShaderModule(new RenderShaderModuleDescriptor { Code = ShaderTriangle.Wgsl });
+        pipeline = device.CreateRenderPipeline(new RenderPipelineDescriptor
+        {
+            Vertex = new RenderVertexState
+            {
+                Module = shader,
+                EntryPoint = ShaderTriangle.VsMain,
+                Buffers =
+                [
+                    new RenderVertexBufferLayout
+                    {
+                        ArrayStride = 5 * sizeof(float),
+                        Attributes =
+                        [
+                            new RenderVertexAttribute { Format = RenderVertexFormat.Float32x2, Offset = 0, ShaderLocation = 0 },
+                            new RenderVertexAttribute { Format = RenderVertexFormat.Float32x3, Offset = 2 * sizeof(float), ShaderLocation = 1 },
+                        ],
+                    },
+                ],
+            },
+            Fragment = new RenderFragmentState { Module = shader, EntryPoint = ShaderTriangle.FsMain, Targets = [new RenderColorTargetState { Format = surface.PreferredFormat }] },
+        });
     }
 
     private void Configure(Window window)

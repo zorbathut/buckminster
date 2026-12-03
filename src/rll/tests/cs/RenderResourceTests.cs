@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using Buckminster;
 using Buckminster.Rll.Ffi;
 using NUnit.Framework;
@@ -64,6 +65,59 @@ public class RenderResourceTests
         texture.Destroy();
         // 0.5 (127.5) legitimately rounds either way per driver; 0 and 1 convert exactly.
         Golden.Check("clear-color", pixels, 6, 4, tolerance: 1);
+    }
+
+    [Test]
+    public void TriangleMatchesTheCommittedGolden()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderDevice device = PumpToReady(demesne).Device;
+        // Position (x, y) then color (r, g, b) per vertex, counter-clockwise.
+        float[] vertices =
+        {
+            0.0f, 0.8f, 1.0f, 0.0f, 0.0f,
+            -0.8f, -0.8f, 0.0f, 1.0f, 0.0f,
+            0.8f, -0.8f, 0.0f, 0.0f, 1.0f,
+        };
+        RenderBuffer buffer = device.CreateBuffer(new RenderBufferDescriptor { Size = (ulong)(vertices.Length * sizeof(float)), Usage = RenderBufferUsage.Vertex | RenderBufferUsage.CopyDst });
+        device.Queue.WriteBuffer(buffer, 0, MemoryMarshal.AsBytes<float>(vertices));
+        RenderShaderModule module = device.CreateShaderModule(new RenderShaderModuleDescriptor { Code = ShaderTriangle.Wgsl });
+        RenderPipeline pipeline = device.CreateRenderPipeline(new RenderPipelineDescriptor
+        {
+            Vertex = new RenderVertexState
+            {
+                Module = module,
+                EntryPoint = ShaderTriangle.VsMain,
+                Buffers =
+                [
+                    new RenderVertexBufferLayout
+                    {
+                        ArrayStride = 5 * sizeof(float),
+                        Attributes =
+                        [
+                            new RenderVertexAttribute { Format = RenderVertexFormat.Float32x2, Offset = 0, ShaderLocation = 0 },
+                            new RenderVertexAttribute { Format = RenderVertexFormat.Float32x3, Offset = 2 * sizeof(float), ShaderLocation = 1 },
+                        ],
+                    },
+                ],
+            },
+            Fragment = new RenderFragmentState { Module = module, EntryPoint = ShaderTriangle.FsMain, Targets = [new RenderColorTargetState { Format = RenderTextureFormat.Rgba8Unorm }] },
+        });
+        RenderTexture texture = Target(device, 32, 32);
+        Render(device, texture, new RenderColor { A = 1.0 }, pass =>
+        {
+            pass.SetPipeline(pipeline);
+            pass.SetVertexBuffer(0, buffer);
+            pass.Draw(3);
+        });
+        byte[] pixels = ReadBack(demesne, texture);
+        texture.Destroy();
+        pipeline.Destroy();
+        module.Destroy();
+        buffer.Destroy();
+        // Interpolated colors may differ by a rounding step or two between rasterizers; coverage itself is fixed by the spec's rules.
+        Golden.Check("triangle", pixels, 32, 32, tolerance: 2);
     }
 
     [Test]

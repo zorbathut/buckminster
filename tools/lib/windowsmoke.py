@@ -18,6 +18,9 @@ from typing import IO
 # The demo's clear color, linear: ModuleDemoSurface.cs's ClearRed/ClearGreen/ClearBlue. The first-frame shot pins the two together, since a mismatch fails the smoke.
 CLEAR_COLOR_LINEAR = (0.25, 0.55, 0.35)
 
+# The demo triangle's half-extent in normalized device coordinates: ModuleDemoSurface.cs's Vertices. Outside the box it spans, the window is clear color; its center is the triangle.
+TRIANGLE_EXTENT = 0.8
+
 # Per channel, in 8-bit sRGB: room for a rasterizer's rounding, far short of host-desktop's slate fallback or black.
 COLOR_TOLERANCE = 3
 
@@ -174,18 +177,31 @@ def color_matches(actual: tuple[int, int, int], expected: tuple[int, int, int]) 
 
 
 def shot_reasons(image: Image, size: tuple[int, int]) -> list[str]:
-    """Why a screenshot is not the demo's clear color filling a window of `size`, or an empty list. The whole window is checked, so after a resize the area beyond the old size proves the surface was reconfigured."""
+    """Why a screenshot is not the demo's frame filling a window of `size`, or an empty list: clear color everywhere outside the triangle's box, and the triangle (anything but the clear color) at the center. The whole margin is checked, so after a resize the area beyond the old size proves the surface was reconfigured."""
     if (image.width, image.height) != size:
         return [f"the window shows {image.width}x{image.height}, expected {size[0]}x{size[1]}"]
     expected = clear_color_srgb()
+    # The box in pixels, widened a pixel each way for edge coverage.
+    margin_x = (1 - TRIANGLE_EXTENT) / 2 * image.width - 1
+    margin_y = (1 - TRIANGLE_EXTENT) / 2 * image.height - 1
+    reasons: list[str] = []
     stride = image.width * 3
     for y in range(image.height):
         row = image.rgb[y * stride:(y + 1) * stride]
+        inside_y = margin_y <= y < image.height - margin_y
         for x in range(image.width):
+            if inside_y and margin_x <= x < image.width - margin_x:
+                continue
             actual = (row[x * 3], row[x * 3 + 1], row[x * 3 + 2])
             if not color_matches(actual, expected):
-                return [f"pixel ({x}, {y}) of the {size[0]}x{size[1]} window is #{actual[0]:02X}{actual[1]:02X}{actual[2]:02X}, expected the demo's clear color #{expected[0]:02X}{expected[1]:02X}{expected[2]:02X} (a dark slate is host-desktop's softbuffer fallback: no frame was rendered)"]
-    return []
+                reasons.append(f"pixel ({x}, {y}) of the {size[0]}x{size[1]} window is #{actual[0]:02X}{actual[1]:02X}{actual[2]:02X}, expected the demo's clear color #{expected[0]:02X}{expected[1]:02X}{expected[2]:02X} (a dark slate is host-desktop's softbuffer fallback: no frame was rendered)")
+                break
+        if reasons:
+            break
+    center = image.pixel(image.width // 2, image.height // 2)
+    if color_matches(center, expected):
+        reasons.append(f"the center of the {size[0]}x{size[1]} window is the clear color #{center[0]:02X}{center[1]:02X}{center[2]:02X}, where the demo's triangle should be")
+    return reasons
 
 
 def find_lavapipe_icd(directories: list[str]) -> str | None:
