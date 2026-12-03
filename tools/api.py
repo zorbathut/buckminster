@@ -16,10 +16,7 @@ def run(args: list[str]) -> None:
     tc = toolchains.ensure_toolchains()
     root = util.repo_root()
     src = os.path.join(root, "src")
-    env = dict(os.environ)
-    env["BUCKMINSTER_CARGO"] = tc.cargo
-    env["BUCKMINSTER_DOTNET"] = tc.dotnet
-    env["BUCKMINSTER_DXC"] = tc.dxc
+    env = toolchains.tool_env(tc)
     # The dumped C# assemblies need the native library and Generated/ bindings. A cold run can auto-heal stale webgpu bindings, which is no gate hazard: CI's check step hard-errors on that staleness first.
     util.run(["scons", "build-rust", "build-codegen"], cwd=root, env=env)
     # Absolute because the cargo run has cwd=src and the dotnet run has cwd=root.

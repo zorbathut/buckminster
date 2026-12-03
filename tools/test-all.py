@@ -110,10 +110,7 @@ def run(args: list[str]) -> None:
         sys.exit(1)
     tc = toolchains.ensure_toolchains()
     src = os.path.join(util.repo_root(), "src")
-    env = dict(os.environ)
-    env["BUCKMINSTER_CARGO"] = tc.cargo
-    env["BUCKMINSTER_DOTNET"] = tc.dotnet
-    env["BUCKMINSTER_DXC"] = tc.dxc
+    env = toolchains.tool_env(tc)
     util.run(["scons"], cwd=util.repo_root(), env=env)
     emsdk = toolchains.emsdk_env(tc.dotnet)
     chrome = wasmbrowser.find_chrome()

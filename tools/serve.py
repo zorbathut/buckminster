@@ -12,10 +12,7 @@ def run(args: list[str]) -> None:
         print(f"serve takes no arguments (got: {' '.join(args)})")
         sys.exit(1)
     tc = toolchains.ensure_toolchains()
-    env = dict(os.environ)
-    env["BUCKMINSTER_CARGO"] = tc.cargo
-    env["BUCKMINSTER_DOTNET"] = tc.dotnet
-    env["BUCKMINSTER_DXC"] = tc.dxc
+    env = toolchains.tool_env(tc)
     # Build first so serving from a clean tree just works; dotnet run's own incremental build then has nothing to do.
     util.run(["scons"], cwd=util.repo_root(), env=env)
     # check=False + KeyboardInterrupt: Ctrl+C is the normal way to stop a dev server, not a build failure to report.

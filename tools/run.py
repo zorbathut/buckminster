@@ -19,10 +19,7 @@ def run(args: list[str]) -> None:
         raise RuntimeError("BUCKMINSTER_INVOCATION_DIR is not set -- run this via ./tool.bat run, which records the directory it was invoked from")
     project_dir = os.path.abspath(os.path.join(invocation_dir, args[0]))
     tc = toolchains.ensure_toolchains()
-    env = dict(os.environ)
-    env["BUCKMINSTER_CARGO"] = tc.cargo
-    env["BUCKMINSTER_DOTNET"] = tc.dotnet
-    env["BUCKMINSTER_DXC"] = tc.dxc
+    env = toolchains.tool_env(tc)
     # The engine's native half and generated bindings first, through scons's ordering; the project's own dotnet build then builds the engine assemblies it references, and nothing a desktop run doesn't use (the wasm hosts).
     util.run(["scons", "build-rust", "build-codegen"], cwd=util.repo_root(), env=env)
     try:

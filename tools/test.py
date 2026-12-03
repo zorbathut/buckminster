@@ -14,10 +14,7 @@ def run(args: list[str]) -> None:
         print(f"test takes no arguments (got: {' '.join(args)})")
         sys.exit(1)
     tc = toolchains.ensure_toolchains()
-    env = dict(os.environ)
-    env["BUCKMINSTER_CARGO"] = tc.cargo
-    env["BUCKMINSTER_DOTNET"] = tc.dotnet
-    env["BUCKMINSTER_DXC"] = tc.dxc
+    env = toolchains.tool_env(tc)
     util.run(["scons"], cwd=util.repo_root(), env=env)
     # cwd src/ for workspace and rust-toolchain.toml discovery. Each non-default member tests in its own explicit -p invocation (reasons in src/Cargo.toml).
     util.run([tc.cargo, "test"], cwd=os.path.join(util.repo_root(), "src"))

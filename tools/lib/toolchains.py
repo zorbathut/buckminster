@@ -36,6 +36,15 @@ def ensure_toolchains() -> Toolchains:
     return Toolchains(cargo=cargo, dotnet=dotnet, wgpu_native=wgpu_native, dxc=dxc)
 
 
+def tool_env(tc: Toolchains) -> dict[str, str]:
+    """The environment a tool entry point hands to scons: this process's plus the resolved tool paths the build reads."""
+    env = dict(os.environ)
+    env["BUCKMINSTER_CARGO"] = tc.cargo
+    env["BUCKMINSTER_DOTNET"] = tc.dotnet
+    env["BUCKMINSTER_DXC"] = tc.dxc
+    return env
+
+
 def _exe(name: str) -> str:
     return name + util.platformswitch(linux="", windows=".exe", mac="")
 
