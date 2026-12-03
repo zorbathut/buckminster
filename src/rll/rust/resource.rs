@@ -605,7 +605,7 @@ unsafe extern "C" fn buffer_map_done(
     }
 }
 
-// Native-only like the rest of the crate (readback stays native regardless); needs a WebGPU adapter (CI installs mesa-vulkan-drivers).
+// Native-only like the rest of the crate (readback stays native regardless); needs a WebGPU adapter (GPU-less CI runs on lavapipe, which test-all's windowed-smoke prerequisites install).
 #[cfg(test)]
 #[cfg(not(target_os = "emscripten"))]
 mod tests {

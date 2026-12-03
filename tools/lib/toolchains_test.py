@@ -1,4 +1,4 @@
-"""Unit tests for the toolchain resolution rules: per-command needs, the download tables, and the probe order for Node, rustup and .NET (against fake executables)."""
+"""Unit tests for the toolchain resolution rules: per-command needs, the download tables, Chrome's dependency lists, and the probe order for Node, rustup and .NET (against fake executables)."""
 
 # pyright: reportPrivateUsage=false
 
@@ -17,25 +17,25 @@ _PLATFORMS = {("linux", "x86_64"), ("linux", "aarch64"), ("windows", "AMD64"), (
 
 
 class Needs(unittest.TestCase):
-    def test_a_build_never_pulls_in_what_only_the_test_cells_use(self) -> None:
-        self.assertFalse(toolchains.BUILD & {toolchains.Need.NODE, toolchains.Need.CHROME})
+    def test_a_build_never_pulls_in_the_browser_or_the_smoke(self) -> None:
+        self.assertFalse(toolchains.BUILD & {toolchains.Need.CHROME, toolchains.Need.WINDOWED_SMOKE, toolchains.Need.NODE})
 
     def test_commands_resolve_what_their_subcommands_need(self) -> None:
         # test's tail runs check and api (a build); test-all runs the build and a static-check row; neither may leave resolution, or a prompt, to a subprocess after its own work.
         self.assertTrue(toolchains.BUILD | toolchains.CHECK <= toolchains.TEST)
         self.assertTrue(toolchains.TEST <= toolchains.TEST_ALL)
-        self.assertTrue({toolchains.Need.CHROME} <= toolchains.TEST_ALL)
+        self.assertTrue({toolchains.Need.CHROME, toolchains.Need.WINDOWED_SMOKE} <= toolchains.TEST_ALL)
 
     def test_reading_an_undeclared_toolchain_raises(self) -> None:
         tc = toolchains.Toolchains({toolchains.Need.RUST: "cargo"})
         self.assertEqual(tc.cargo, "cargo")
         with self.assertRaises(RuntimeError):
-            _ = tc.dotnet
+            _ = tc.chrome
 
 
 class DownloadTables(unittest.TestCase):
-    def test_downloads_cover_every_supported_platform(self) -> None:
-        for artifact in (toolchains.NODE, toolchains.CHROME,):
+    def test_node_and_chrome_cover_every_supported_platform(self) -> None:
+        for artifact in (toolchains.NODE, toolchains.CHROME):
             self.assertEqual(set(artifact.assets), _PLATFORMS, artifact.name)
             for asset in artifact.assets.values():
                 self.assertIn(artifact.version, asset.url)
@@ -51,6 +51,16 @@ class DownloadTables(unittest.TestCase):
         self.assertEqual(toolchains.dotnet_channel('{"sdk": {"version": "11.0.203", "rollForward": "latestPatch"}}'), "11.0.2xx")
         with self.assertRaises(provision.Abort):
             toolchains.dotnet_channel('{"sdk": {"version": "10.0.100", "rollForward": "latestFeature"}}')
+
+
+class ChromeDependencies(unittest.TestCase):
+    def test_deb_deps_become_first_alternative_package_names(self) -> None:
+        deps = "ca-certificates\nlibasound2 (>= 1.0.17)\nlibcurl3-gnutls | libcurl3-nss | libcurl4\nlibgtk-3-0 (>= 3.9.10) | libgtk-4-1\n\n"
+        self.assertEqual(toolchains.chrome_deb_packages(deps), ("ca-certificates", "libasound2", "libcurl3-gnutls", "libgtk-3-0"))
+
+    def test_rpm_deps_become_first_alternative_capabilities(self) -> None:
+        deps = "(libcurl.so()(64bit) or libcurl-gnutls.so.4()(64bit))\nca-certificates\nlibX11.so.6()(64bit)\n"
+        self.assertEqual(toolchains.chrome_rpm_capabilities(deps), ("libcurl.so()(64bit)", "ca-certificates", "libX11.so.6()(64bit)"))
 
 
 def _fake_executable(path: str, script: str) -> None:
@@ -86,7 +96,7 @@ class Probes(unittest.TestCase):
         quiet = mock.patch("sys.stdout", new_callable=io.StringIO)
         quiet.start()
         self.addCleanup(quiet.stop)
-        self.session = provision.Session(self.repo, interactive=False, ask=lambda prompt: "")
+        self.session = provision.Session(self.repo, interactive=False, assume_yes=False, ask=lambda prompt: "", run=lambda command: 1)
 
     def test_a_v24_node_on_path_is_used(self) -> None:
         _fake_executable(os.path.join(self.bin, "node"), "echo v24.1.0\n")

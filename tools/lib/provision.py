@@ -1,4 +1,4 @@
-"""Provisioning machinery: where installs go, how a run asks where to install, and the downloaded-artifact installer. The rule (PLAN.md "Install-requirement policy"): probe for what is already present and use it; install only what is missing, into the main checkout's `.tools/` unless the user opted into user-wide installs. toolchains.py holds the concrete toolchains built on this."""
+"""Provisioning machinery: where installs go, how a run asks before installing, the downloaded-artifact installer, and the system-prerequisite prompt. The rule (PLAN.md "Install-requirement policy"): probe for what is already present and use it; install only what is missing, into the main checkout's `.tools/` unless the user opted into user-wide installs; anything that needs admin rights is offered as an exact command behind an install/abort/install-all prompt, never run unasked. toolchains.py holds the concrete toolchains built on this."""
 
 import contextlib
 import dataclasses
@@ -23,6 +23,8 @@ from lib import util
 LOCAL_DIRNAME = ".tools"
 # Present only when the user chose user-wide installs; its absence is the local default.
 _USER_WIDE_MARKER = "provision-user-wide"
+# Non-interactive install-all, for CI: a run without a terminal otherwise fails with instructions rather than installing unasked.
+YES_ENV = "BUCKMINSTER_PROVISION_YES"
 
 
 def user_cache_root() -> str:
@@ -100,31 +102,43 @@ def platform_key() -> tuple[str, str]:
     return (util.platformswitch(linux="linux", windows="windows", mac="darwin"), platform.machine())
 
 
+def _run_echoed(command: list[str]) -> int:
+    print("Executing: " + " ".join(command))
+    return subprocess.run(command).returncode
+
+
 class Abort(Exception):
     """Provisioning cannot continue; the message says what to do. Entry points print it and exit nonzero."""
 
 
 class Session:
-    """One tool run's provisioning state: the install-root answer, asked at most once per run. `ask` is injectable so tests drive the prompt without a terminal."""
+    """One tool run's provisioning state: the install-root answer and the install-all latch, asked at most once per run. `ask` and `run` are injectable so tests drive the prompts without a terminal or a package manager."""
 
-    def __init__(self, repo: str, interactive: bool, ask: Callable[[str], str] = input) -> None:
+    def __init__(self, repo: str, interactive: bool, assume_yes: bool, ask: Callable[[str], str] = input, run: Callable[[list[str]], int] = _run_echoed) -> None:
         self.repo = repo
         self.interactive = interactive
+        self.assume_yes = assume_yes
         self._ask = ask
+        self._run = run
         self._user_wide: bool | None = None
+        self._install_all = False
         # Install roots this session holds the lock of, with nesting depth: an install inside an install (the wasm workload right after its SDK) must not wait on its own lock.
         self._held: dict[str, int] = {}
 
     @staticmethod
     def from_environment(repo: str) -> "Session":
-        return Session(repo, interactive=sys.stdin.isatty() and sys.stdout.isatty())
+        interactive = sys.stdin.isatty() and sys.stdout.isatty()
+        yes = os.environ.get(YES_ENV, "")
+        if yes not in ("", "1"):
+            raise Abort(f"{YES_ENV}={yes!r} isn't understood; set it to 1 (install system prerequisites without asking) or leave it unset")
+        return Session(repo, interactive=interactive, assume_yes=yes == "1")
 
     def installs_user_wide(self) -> bool:
         """Where a new install goes. The stored opt-in decides; without one, an interactive run asks once and remembers only a user-wide answer; a non-interactive run installs locally."""
         if self._user_wide is None:
             if user_wide_selected():
                 self._user_wide = True
-            elif self.interactive:
+            elif self.interactive and not self.assume_yes:
                 self._user_wide = self._ask_install_root()
             else:
                 self._user_wide = False
@@ -140,6 +154,28 @@ class Session:
                 set_user_wide(True)
                 return True
             print("Answer l or u.")
+
+    def confirm_system_install(self, what: str, command: list[str]) -> bool:
+        """Whether to run `command`, which installs `what` system-wide: install-all and the YES env answer without asking, a terminal asks install/abort/install-all, and anything else declines (the caller then fails with the command as instructions)."""
+        if self.assume_yes or self._install_all:
+            return True
+        if not self.interactive:
+            return False
+        print(f"{what} is missing and has to be installed system-wide:")
+        print("    " + " ".join(command))
+        while True:
+            answer = self._ask("[i]nstall / [a]bort / install a[l]l: ").strip()
+            if answer in ("i", "I"):
+                return True
+            if answer in ("a", "A"):
+                raise Abort(f"aborted; {what} is still missing (install it with: {' '.join(command)})")
+            if answer in ("l", "L"):
+                self._install_all = True
+                return True
+            print("Answer i, a or l.")
+
+    def run(self, command: list[str]) -> int:
+        return self._run(command)
 
     @contextlib.contextmanager
     def lock(self, root: str) -> Generator[None]:
@@ -301,3 +337,71 @@ def extract(archive: str, into: str) -> None:
             raise Abort(f"unpacking {os.path.basename(archive)} safely needs Python 3.10.12+, 3.11.4+ or 3.12+ (tarfile's data filter); this is {sys.version.split()[0]}")
         with tarfile.open(archive) as bundle:
             bundle.extractall(into, filter="data")
+
+
+# --- System prerequisites: what only a package manager with admin rights can install ---
+
+
+@dataclasses.dataclass(frozen=True)
+class Prerequisite:
+    name: str
+    # Why the engine needs it, for the prompt and the failure text.
+    purpose: str
+    present: Callable[[], bool]
+    # Package names per package manager; a manager missing from the table falls back to instructions.
+    packages: dict[str, tuple[str, ...]] = dataclasses.field(default_factory=lambda: {})
+    # A whole install command, for prerequisites no package list expresses (MSVC through winget or the Visual Studio installer). None when the manager has no way.
+    command: Callable[[str | None], list[str] | None] | None = None
+    # Shown when nothing can install it automatically.
+    manual: str = ""
+
+
+def package_manager() -> str | None:
+    if util.platformswitch(linux=False, windows=True, mac=False):
+        return "winget" if shutil.which("winget") is not None else None
+    for manager in ("pacman", "apt-get", "dnf"):
+        if shutil.which(manager) is not None:
+            return manager
+    return None
+
+
+def _privileged(command: list[str]) -> list[str]:
+    if hasattr(os, "geteuid") and os.geteuid() == 0:  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+        return command
+    return ["sudo"] + command
+
+
+def install_command(prerequisite: Prerequisite, manager: str | None) -> list[str] | None:
+    if prerequisite.command is not None:
+        return prerequisite.command(manager)
+    if manager is None:
+        return None
+    packages = list(prerequisite.packages.get(manager, ()))
+    if not packages:
+        return None
+    if manager == "pacman":
+        return _privileged(["pacman", "-S", "--needed", "--noconfirm"] + packages)
+    if manager == "apt-get":
+        return _privileged(["apt-get", "install", "-y"] + packages)
+    if manager == "dnf":
+        return _privileged(["dnf", "install", "-y"] + packages)
+    return None
+
+
+def require(session: Session, prerequisites: list[Prerequisite], manager: str | None) -> None:
+    """Every missing prerequisite in one pass, before any work starts: each is offered as its install command through `manager` (package_manager()'s answer) or, without a way to install it, explained; the run fails unless all end up present."""
+    unresolved: list[str] = []
+    for prerequisite in prerequisites:
+        if prerequisite.present():
+            continue
+        command = install_command(prerequisite, manager)
+        if command is None:
+            unresolved.append(f"{prerequisite.name} ({prerequisite.purpose}): {prerequisite.manual or 'install it with your package manager'}")
+            continue
+        if not session.confirm_system_install(f"{prerequisite.name} ({prerequisite.purpose})", command):
+            unresolved.append(f"{prerequisite.name} ({prerequisite.purpose}): install it with `{' '.join(command)}` (or re-run in a terminal to be asked, or set {YES_ENV}=1 to install without asking)")
+            continue
+        if session.run(command) != 0 or not prerequisite.present():
+            unresolved.append(f"{prerequisite.name} ({prerequisite.purpose}): `{' '.join(command)}` did not make it available; install it by hand")
+    if unresolved:
+        raise Abort("missing system prerequisites:\n  " + "\n  ".join(unresolved))

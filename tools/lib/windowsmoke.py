@@ -15,6 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import IO
 
+from lib import provision
+
 # The demo's clear color, linear: ModuleDemoSurface.cs's ClearRed/ClearGreen/ClearBlue. The first-frame shot pins the two together, since a mismatch fails the smoke.
 CLEAR_COLOR_LINEAR = (0.25, 0.55, 0.35)
 
@@ -214,15 +216,17 @@ def find_lavapipe_icd(directories: list[str]) -> str | None:
     return None
 
 
-def missing_requirements() -> list[str]:
-    """What the smoke needs and this machine lacks, each with how to install it."""
-    missing: list[str] = []
-    for tool, apt, arch in [("Xvfb", "xvfb", "xorg-server-xvfb"), ("xdotool", "xdotool", "xdotool"), ("import", "imagemagick", "imagemagick")]:
-        if shutil.which(tool) is None:
-            missing.append(f"'{tool}' is not on PATH -- install it (apt: {apt}, pacman: {arch})")
-    if find_lavapipe_icd(_ICD_DIRS) is None:
-        missing.append(f"no lavapipe Vulkan ICD (lvp_icd*.json) in {', '.join(_ICD_DIRS)} -- install mesa's software Vulkan driver (apt: mesa-vulkan-drivers, pacman: vulkan-swrast)")
-    return missing
+def _on_path(tool: str) -> Callable[[], bool]:
+    return lambda: shutil.which(tool) is not None
+
+
+# What the smoke needs from the system, which test-all offers to install before it starts (tools/lib/provision.py) and run() re-checks.
+PREREQUISITES = [
+    provision.Prerequisite(name="Xvfb", purpose="the windowed smoke's display", present=_on_path("Xvfb"), packages={"pacman": ("xorg-server-xvfb",), "apt-get": ("xvfb",), "dnf": ("xorg-x11-server-Xvfb",)}),
+    provision.Prerequisite(name="xdotool", purpose="the windowed smoke's input driver", present=_on_path("xdotool"), packages={"pacman": ("xdotool",), "apt-get": ("xdotool",), "dnf": ("xdotool",)}),
+    provision.Prerequisite(name="ImageMagick's import", purpose="the windowed smoke's screenshots", present=_on_path("import"), packages={"pacman": ("imagemagick",), "apt-get": ("imagemagick",), "dnf": ("ImageMagick",)}),
+    provision.Prerequisite(name="lavapipe (mesa's software Vulkan driver)", purpose="the windowed smoke's GPU-less renderer", present=lambda: find_lavapipe_icd(_ICD_DIRS) is not None, packages={"pacman": ("vulkan-swrast",), "apt-get": ("mesa-vulkan-drivers",), "dnf": ("mesa-vulkan-drivers",)}),
+]
 
 
 class _OutputCollector:
@@ -356,7 +360,7 @@ class Outcome:
 
 def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
     """Runs the windowed demo through STEPS and judges it. Each step's action waits for the previous step's lines, so the table drives the host in lockstep with no fixed delays. Raises RuntimeError when Xvfb fails to start."""
-    missing = missing_requirements()
+    missing = [f"{prerequisite.name} is missing ({prerequisite.purpose}); ./tool.bat test-all offers to install it" for prerequisite in PREREQUISITES if not prerequisite.present()]
     if missing:
         return Outcome("", "", missing)
     icd = find_lavapipe_icd(_ICD_DIRS)

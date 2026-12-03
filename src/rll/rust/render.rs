@@ -809,7 +809,7 @@ fn advance(core: &mut RenderCore, demesne_raw: u64) {
     }
 }
 
-// Needs a WebGPU adapter (real driver or lavapipe; CI installs mesa-vulkan-drivers).
+// Needs a WebGPU adapter (real driver or lavapipe; GPU-less CI runs on lavapipe, which test-all's windowed-smoke prerequisites install).
 #[cfg(test)]
 #[cfg(not(target_os = "emscripten"))]
 mod tests {

@@ -2,27 +2,23 @@
 #
 # Discipline notes:
 # - Do NOT add raw cargo steps here: rustup resolves rust-toolchain.toml from the invocation cwd, so a root-cwd cargo call silently ignores the pin. Cargo runs only inside the tools (cwd=src/).
-# - global.json pins the SDK to the verified 10.0.1xx band, which the runner image preinstalls; the workload's emscripten pack must match docs/wasm-toolchain.md's matched set.
-# - The workload install is a known .NET 10 footgun (manifest skew, dotnet/sdk#52090); `dotnet workload restore` is the occasional nudge. If sudo proves flaky: drop the system SDK from PATH so the bootstrap provisions a user-local ~/.dotnet, where the workload installs without sudo.
+# - No hand-written install steps: the tool provisions everything itself (tools/lib/provision.py), and BUCKMINSTER_PROVISION_YES makes its system-package prompts answer "install all", so CI runs exactly the provisioning users get. On Linux the runner's root-owned system .NET lacks the wasm workload, so the tool installs a local SDK into .tools/dotnet; on Windows the runner is admin, so the workload installs into the system SDK instead. Nothing is cached between runs, so each run downloads what it installs.
 name: ci
 on:
   push:
   pull_request:
+
+env:
+  BUCKMINSTER_PROVISION_YES: "1"
 
 jobs:
   test-all:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      # Node 24 is the matched-set pin (docs/wasm-toolchain.md); pinned explicitly because the runner default changes under us.
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-      - name: Install the wasm-tools workload
-        run: sudo dotnet workload install wasm-tools
-      # lavapipe (mesa's software Vulkan) gives the GPU-less runner a WebGPU adapter; the render and M6 golden tests are lavapipe-friendly by decree (PLAN.md M6 done-when). Xvfb, xdotool and ImageMagick's import run the windowed desktop smoke (tools/lib/windowsmoke.py).
-      - name: Install the software Vulkan driver and the windowed smoke's X tools
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers xvfb xdotool imagemagick
+      # The package index only: the tool's apt-get installs (lavapipe, the windowed smoke's X tools, Chrome's libraries) need a current one, and refreshing it is no install.
+      - name: Refresh the apt package index
+        run: sudo apt-get update
       - name: Static gates (pyright strict, rustfmt, clippy)
         run: ./tool.bat check
       - name: Full test matrix
@@ -48,11 +44,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-      - name: Install the wasm-tools workload
-        run: dotnet workload install wasm-tools
       - name: Build (native + wasm + solution)
         shell: cmd
         run: .\tool.bat build

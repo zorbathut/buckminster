@@ -487,7 +487,7 @@ impl SurfaceEntry {
     fn destroy(self) {}
 }
 
-// The ready-demesne tests need a WebGPU adapter (CI installs mesa-vulkan-drivers). Real surfaces need a live window, so this covers only the headless-reachable paths.
+// The ready-demesne tests need a WebGPU adapter (GPU-less CI runs on lavapipe, which test-all's windowed-smoke prerequisites install). Real surfaces need a live window, so this covers only the headless-reachable paths.
 #[cfg(test)]
 #[cfg(not(target_os = "emscripten"))]
 mod tests {

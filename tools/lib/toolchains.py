@@ -1,4 +1,4 @@
-"""The toolchains each tool command needs, resolved up front by the rule in provision.py: probe for what's present and use it (existing roots included), and install what's missing into the main checkout's .tools/ (or user-wide, by opt-in). Policy: PLAN.md "Install-requirement policy"."""
+"""The toolchains each tool command needs, resolved up front by the rule in provision.py: probe for what's present and use it (existing roots included), install what's missing into the main checkout's .tools/ (or user-wide, by opt-in), and offer anything needing admin rights as an install/abort/install-all prompt. Policy: PLAN.md "Install-requirement policy"."""
 
 import enum
 import json
@@ -23,16 +23,17 @@ class Need(enum.Enum):
     DXC = "dxc"
     NODE = "node"
     CHROME = "chrome"
+    WINDOWED_SMOKE = "windowed-smoke"
 
 
-# What each command resolves before it starts, so a command never provisions what it doesn't use: no Chrome for a build. A command's set covers the commands it runs as subprocesses, or their resolution would land after its own work.
+# What each command resolves before it starts, so a command never provisions (or prompts for) what it doesn't use: no Chrome or Xvfb for a build. A command's set covers the commands it runs as subprocesses, or their resolution (and any prompt) would land after its own work.
 BUILD = frozenset({Need.RUST, Need.DOTNET, Need.WGPU_NATIVE, Need.DXC})
 # pyright runs on Node; clippy runs webgpu-sys's build script, which links wgpu-native.
 CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE})
 # test's tail runs check and api.
 TEST = BUILD | CHECK
-# Linux-only, like its browser driver (POSIX pipes); its static-check row runs check.
-TEST_ALL = TEST | {Need.CHROME}
+# Linux-only, like its browser driver and windowed smoke (POSIX pipes and X11); its static-check row runs check.
+TEST_ALL = TEST | {Need.CHROME, Need.WINDOWED_SMOKE}
 
 
 class Toolchains:
@@ -73,16 +74,17 @@ class Toolchains:
 
 
 def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
-    """Resolve `needs` before the command does any work. Also adjusts this process's environment (RUSTUP_HOME and PATH for a provisioned Rust, PATH and DOTNET_ROOT for a non-system .NET, PATH for a provisioned Node), which every child inherits: the tool process is one run, and its environment is that run's."""
+    """Resolve `needs`: downloads first (they need no admin rights), then every missing system prerequisite in one prompt pass, before the command does any work. Also adjusts this process's environment (RUSTUP_HOME for a local Rust, PATH and DOTNET_ROOT for a non-system .NET, PATH for a provisioned Node), which every child inherits: the tool process is one run, and its environment is that run's."""
     repo = util.repo_root()
     session = provision.Session.from_environment(repo)
     try:
         provision.ensure_worktree_link(repo)
         resolved: dict[Need, str] = {}
+        prerequisites: list[provision.Prerequisite] = []
         if Need.RUST in needs:
             resolved[Need.RUST] = _ensure_cargo(session)
             # Rust links through the platform C toolchain.
-            ensure_cc()
+            prerequisites.append(_COMPILER)
         if Need.DOTNET in needs:
             resolved[Need.DOTNET] = _ensure_dotnet(session)
         if Need.WGPU_NATIVE in needs:
@@ -92,7 +94,16 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
         if Need.NODE in needs:
             resolved[Need.NODE] = _ensure_node(session)
         if Need.CHROME in needs:
-            resolved[Need.CHROME] = _ensure_chrome(session)
+            chrome = _ensure_chrome(session)
+            resolved[Need.CHROME] = chrome
+            if sys.platform.startswith("linux"):
+                prerequisites.append(_chrome_libraries(chrome))
+        if Need.WINDOWED_SMOKE in needs and sys.platform.startswith("linux"):
+            # Imported here: windowsmoke owns the smoke's prerequisites, and nothing else needs its module loaded.
+            from lib import windowsmoke
+            prerequisites.extend(windowsmoke.PREREQUISITES)
+        if prerequisites:
+            provision.require(session, prerequisites, provision.package_manager())
     except provision.Abort as error:
         print("--------")
         print(f"Error: {error}")
@@ -122,48 +133,70 @@ def _read_text(path: str) -> str:
         return handle.read()
 
 
-# --- C compiler / linker (audit-and-instruct; Rust needs a platform linker) ---
+# --- The C/C++ compiler: Rust's linker on every platform ---
 
 
-def ensure_cc() -> None:
-    if util.platformswitch(linux=False, windows=True, mac=False):
-        _ensure_msvc()
-        return
-    for compiler in ["gcc", "clang", "cc"]:
-        if shutil.which(compiler) is not None:
-            return
-    print("--------")
-    print("Error: C/C++ compiler not found (Rust needs it as a linker).")
-    print("Please install a compiler:")
-    print("  Ubuntu/Debian: sudo apt install build-essential")
-    print("  Arch: sudo pacman -S base-devel")
-    print("  macOS: xcode-select --install")
-    sys.exit(1)
+def _gcc_family_present() -> bool:
+    return any(shutil.which(compiler) is not None for compiler in ("gcc", "clang", "cc"))
 
 
-def _ensure_msvc() -> None:
-    vswhere = os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe")
-    if os.path.exists(vswhere):
-        try:
-            result = subprocess.run(
-                [vswhere, "-products", "*", "-version", "[17.0,)", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath", "-format", "json"],
-                capture_output=True, text=True, timeout=10)
-            if result.returncode == 0:
-                for install in json.loads(result.stdout):
-                    if os.path.exists(os.path.join(install.get("installationPath", ""), "VC", "Auxiliary", "Build", "vcvars64.bat")):
-                        return
-        except (subprocess.TimeoutExpired, FileNotFoundError, json.JSONDecodeError):
-            pass
-    print("--------")
-    print("Error: MSVC Build Tools not found (Rust's Windows linker).")
-    print("")
-    print("Install one of the following:")
-    print("  Visual Studio Build Tools (free): https://visualstudio.microsoft.com/downloads/ under 'Tools for Visual Studio'")
-    print("  Visual Studio Community (free): https://visualstudio.microsoft.com/downloads/")
-    print("")
-    print("Under Workloads, select 'Desktop development with C++' (make sure a Windows SDK is checked in Installation Details).")
-    print("If you already have it installed, run the Visual Studio Installer, click Modify, and verify the above.")
-    sys.exit(1)
+_VSWHERE = os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe")
+_MSVC_COMPONENT = "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
+
+
+def _vs_installs(requires: list[str]) -> list[str]:
+    """Installation paths of Visual Studio 2022+ instances having every component in `requires`."""
+    if not os.path.exists(_VSWHERE):
+        return []
+    command = [_VSWHERE, "-products", "*", "-version", "[17.0,)", "-property", "installationPath", "-format", "json"]
+    if requires:
+        command += ["-requires"] + requires
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    except (subprocess.TimeoutExpired, OSError) as error:
+        raise provision.Abort(f"vswhere failed ({error}); cannot tell whether MSVC is installed")
+    if result.returncode != 0:
+        raise provision.Abort(f"vswhere failed with exit code {result.returncode}: {result.stderr.strip()}")
+    return [install.get("installationPath", "") for install in json.loads(result.stdout or "[]")]
+
+
+def _msvc_present() -> bool:
+    return any(os.path.exists(os.path.join(path, "VC", "Auxiliary", "Build", "vcvars64.bat")) for path in _vs_installs([_MSVC_COMPONENT]))
+
+
+def _msvc_command(manager: str | None) -> list[str] | None:
+    # Visual Studio without the C++ component: its own installer adds it (winget would report it already installed). Both raise their own UAC prompt.
+    existing = _vs_installs([])
+    if existing:
+        installer = os.path.join(os.path.dirname(_VSWHERE), "vs_installer.exe")
+        return [installer, "modify", "--installPath", existing[0], "--add", _MSVC_COMPONENT, "--add", "Microsoft.VisualStudio.Component.Windows11SDK.22621", "--passive", "--norestart"]
+    if manager == "winget":
+        return ["winget", "install", "--id", "Microsoft.VisualStudio.2022.BuildTools", "--exact", "--accept-package-agreements", "--accept-source-agreements", "--override", f"--passive --wait --add {_MSVC_COMPONENT} --add Microsoft.VisualStudio.Component.Windows11SDK.22621"]
+    return None
+
+
+_COMPILER = util.platformswitch(
+    linux=provision.Prerequisite(
+        name="a C/C++ compiler",
+        purpose="Rust's linker",
+        present=_gcc_family_present,
+        packages={"pacman": ("base-devel",), "apt-get": ("build-essential",), "dnf": ("gcc", "gcc-c++", "make")},
+        manual="install gcc or clang with your package manager",
+    ),
+    windows=provision.Prerequisite(
+        name="MSVC Build Tools",
+        purpose="Rust's Windows linker",
+        present=_msvc_present,
+        command=_msvc_command,
+        manual="install Visual Studio Build Tools (https://visualstudio.microsoft.com/downloads/, under 'Tools for Visual Studio') with 'Desktop development with C++' and a Windows SDK",
+    ),
+    mac=provision.Prerequisite(
+        name="the Xcode command line tools",
+        purpose="Rust's linker",
+        present=_gcc_family_present,
+        manual="run `xcode-select --install`",
+    ),
+)
 
 
 # --- Rust: an existing rustup installs the rust-toolchain.toml pin; with none, rustup itself is provisioned ---
@@ -660,3 +693,53 @@ def _ensure_chrome(session: provision.Session) -> str:
         print(f"Warning: {CHROME_OVERRIDE}={override} bypasses the pinned Chrome for Testing {_CHROME_VERSION}; browser test results (web goldens especially) may differ from the pinned browser's.")
         return override
     return os.path.join(provision.resolve_artifact(session, CHROME), provision.artifact_asset(CHROME).probe)
+
+
+# Chrome for Testing's runtime libraries on pacman systems, which its download doesn't list (it ships deb.deps and rpm.deps): deb.deps, translated.
+_CHROME_PACMAN = ("alsa-lib", "at-spi2-core", "ca-certificates", "cairo", "curl", "dbus", "expat", "glib2", "gtk3", "libcups", "libx11", "libxcb", "libxcomposite", "libxdamage", "libxext", "libxfixes", "libxkbcommon", "libxrandr", "mesa", "nspr", "nss", "pango", "systemd-libs", "ttf-liberation", "vulkan-icd-loader", "wget", "xdg-utils")
+
+
+def _missing_libraries(chrome: str) -> list[str]:
+    try:
+        result = subprocess.run(["ldd", chrome], capture_output=True, text=True, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as error:
+        raise provision.Abort(f"`ldd {chrome}` failed ({error}); cannot tell whether Chrome's libraries are installed")
+    if result.returncode != 0:
+        raise provision.Abort(f"`ldd {chrome}` exited {result.returncode} ({result.stderr.strip()}); cannot tell whether Chrome's libraries are installed")
+    return [line.split()[0] for line in result.stdout.splitlines() if "not found" in line]
+
+
+def chrome_deb_packages(deb_deps: str) -> tuple[str, ...]:
+    """deb.deps lines are `name (>= version)` with `a | b` alternatives; apt takes the first alternative's bare name."""
+    return tuple(line.split("|")[0].split("(")[0].strip() for line in deb_deps.splitlines() if line.strip())
+
+
+def chrome_rpm_capabilities(rpm_deps: str) -> tuple[str, ...]:
+    """rpm.deps lines are rpm capabilities, `(a or b)` for alternatives; dnf installs by capability, taking the first alternative."""
+    capabilities: list[str] = []
+    for line in rpm_deps.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("("):
+            line = line[1:].split(" or ")[0].strip()
+        capabilities.append(line)
+    return tuple(capabilities)
+
+
+def _chrome_libraries(chrome: str) -> provision.Prerequisite:
+    directory = os.path.dirname(chrome)
+    packages: dict[str, tuple[str, ...]] = {"pacman": _CHROME_PACMAN}
+    deb = os.path.join(directory, "deb.deps")
+    if os.path.exists(deb):
+        packages["apt-get"] = chrome_deb_packages(_read_text(deb))
+    rpm = os.path.join(directory, "rpm.deps")
+    if os.path.exists(rpm):
+        packages["dnf"] = chrome_rpm_capabilities(_read_text(rpm))
+    return provision.Prerequisite(
+        name="Chrome's system libraries",
+        purpose="the browser test cells' pinned Chrome",
+        present=lambda: not _missing_libraries(chrome),
+        packages=packages,
+        manual=f"install the libraries `ldd {chrome}` reports as not found",
+    )

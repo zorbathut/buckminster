@@ -1,4 +1,4 @@
-"""Unit tests for the provisioning machinery: the install root and its worktree link, the user-wide opt-in and its question, and the artifact installer."""
+"""Unit tests for the provisioning machinery: the install root and its worktree link, the user-wide opt-in, the prompts, the artifact installer, and the system-prerequisite pass."""
 
 import io
 import os
@@ -17,10 +17,16 @@ from lib import toolchains
 from lib import util
 
 
-def _session(repo: str, interactive: bool = False, answers: list[str] | None = None) -> provision.Session:
+def _session(repo: str, interactive: bool = False, assume_yes: bool = False, answers: list[str] | None = None, runs: list[list[str]] | None = None, run_code: int = 0) -> provision.Session:
     pending = list(answers or [])
     asked: Callable[[str], str] = lambda prompt: pending.pop(0)
-    return provision.Session(repo, interactive=interactive, ask=asked)
+
+    def run(command: list[str]) -> int:
+        if runs is not None:
+            runs.append(command)
+        return run_code
+
+    return provision.Session(repo, interactive=interactive, assume_yes=assume_yes, ask=asked, run=run)
 
 
 class _TempCache(unittest.TestCase):
@@ -93,6 +99,15 @@ class Locking(_TempCache):
             pass
 
 
+class YesEnvironment(_TempCache):
+    def test_only_1_means_yes_and_anything_else_is_refused(self) -> None:
+        with mock.patch.dict(os.environ, {provision.YES_ENV: "1"}):
+            self.assertTrue(provision.Session.from_environment(self.repo).assume_yes)
+        with mock.patch.dict(os.environ, {provision.YES_ENV: "true"}):
+            with self.assertRaises(provision.Abort):
+                provision.Session.from_environment(self.repo)
+
+
 class UserWideOptIn(_TempCache):
     def test_the_marker_exists_only_for_user_wide(self) -> None:
         self.assertFalse(provision.user_wide_selected())
@@ -119,7 +134,92 @@ class UserWideOptIn(_TempCache):
 
     def test_without_a_terminal_installs_go_local_unasked(self) -> None:
         self.assertFalse(_session(self.repo, interactive=False, answers=[]).installs_user_wide())
+        self.assertFalse(_session(self.repo, interactive=True, assume_yes=True, answers=[]).installs_user_wide())
         self.assertFalse(provision.user_wide_selected())
+
+
+def _missing(name: str, packages: dict[str, tuple[str, ...]], installed: list[bool]) -> provision.Prerequisite:
+    """A prerequisite that is absent until its install command runs (`installed[0]` flips)."""
+    return provision.Prerequisite(name=name, purpose="testing", present=lambda: installed[0], packages=packages, manual=f"[manual {name}]")
+
+
+class _InstallingRunner:
+    """A fake package manager: running a prerequisite's install command makes that prerequisite present."""
+
+    def __init__(self) -> None:
+        self.commands: list[list[str]] = []
+        self._installed: set[str] = set()
+
+    def prerequisite(self, name: str) -> provision.Prerequisite:
+        return provision.Prerequisite(name=name, purpose="testing", present=lambda: name in self._installed, packages={"pacman": (name,)})
+
+    def run(self, command: list[str]) -> int:
+        self.commands.append(command)
+        self._installed.add(command[-1])
+        return 0
+
+
+class SystemPrerequisites(_TempCache):
+    def test_install_commands_come_from_the_package_table(self) -> None:
+        prerequisite = _missing("x", {"pacman": ("a", "b"), "apt-get": ("c",), "dnf": ("d",)}, [False])
+        with mock.patch("os.geteuid", return_value=1000, create=True):
+            self.assertEqual(provision.install_command(prerequisite, "pacman"), ["sudo", "pacman", "-S", "--needed", "--noconfirm", "a", "b"])
+            self.assertEqual(provision.install_command(prerequisite, "apt-get"), ["sudo", "apt-get", "install", "-y", "c"])
+            self.assertEqual(provision.install_command(prerequisite, "dnf"), ["sudo", "dnf", "install", "-y", "d"])
+        with mock.patch("os.geteuid", return_value=0, create=True):
+            self.assertEqual(provision.install_command(prerequisite, "apt-get"), ["apt-get", "install", "-y", "c"])
+        self.assertIsNone(provision.install_command(prerequisite, "zypper"))
+        self.assertIsNone(provision.install_command(prerequisite, None))
+
+    def test_install_all_latches_for_the_run(self) -> None:
+        runner = _InstallingRunner()
+        answers = ["l"]
+        session = provision.Session(self.repo, interactive=True, assume_yes=False, ask=lambda prompt: answers.pop(0), run=runner.run)
+        provision.require(session, [runner.prerequisite("one"), runner.prerequisite("two")], "pacman")
+        # One answer covered both installs.
+        self.assertEqual(answers, [])
+        self.assertEqual(len(runner.commands), 2)
+
+    def test_abort_stops_the_run(self) -> None:
+        session = _session(self.repo, interactive=True, answers=["a"])
+        with self.assertRaises(provision.Abort):
+            provision.require(session, [_missing("one", {"pacman": ("one",)}, [False])], "pacman")
+
+    def test_without_a_terminal_it_fails_with_the_command_as_instructions(self) -> None:
+        runs: list[list[str]] = []
+        session = _session(self.repo, interactive=False, runs=runs)
+        with self.assertRaises(provision.Abort) as caught:
+            provision.require(session, [_missing("one", {"apt-get": ("pkg-one",)}, [False])], "apt-get")
+        self.assertIn("apt-get install -y pkg-one", str(caught.exception))
+        self.assertEqual(runs, [])
+
+    def test_the_yes_env_installs_without_asking(self) -> None:
+        runner = _InstallingRunner()
+
+        def ask(prompt: str) -> str:
+            raise AssertionError(f"asked {prompt!r} despite assume_yes")
+
+        session = provision.Session(self.repo, interactive=False, assume_yes=True, ask=ask, run=runner.run)
+        provision.require(session, [runner.prerequisite("one")], "pacman")
+        self.assertEqual(len(runner.commands), 1)
+
+    def test_an_install_that_leaves_it_missing_fails(self) -> None:
+        session = _session(self.repo, assume_yes=True)
+        with self.assertRaises(provision.Abort):
+            provision.require(session, [_missing("one", {"dnf": ("pkg",)}, [False])], "dnf")
+
+    def test_no_way_to_install_fails_with_the_manual_text_and_never_guesses(self) -> None:
+        runs: list[list[str]] = []
+        session = _session(self.repo, assume_yes=True, runs=runs)
+        with self.assertRaises(provision.Abort) as caught:
+            provision.require(session, [_missing("one", {"pacman": ("pkg",)}, [False])], "zypper")
+        self.assertIn("[manual one]", str(caught.exception))
+        self.assertEqual(runs, [])
+
+    def test_present_prerequisites_are_left_alone(self) -> None:
+        runs: list[list[str]] = []
+        provision.require(_session(self.repo, runs=runs), [_missing("one", {"pacman": ("pkg",)}, [True])], "pacman")
+        self.assertEqual(runs, [])
 
 
 def _zip_with_executable(path: str, probe: str) -> None:

@@ -72,7 +72,7 @@ I cannot emphasize "this is a marathon, not a sprint" enough.
 
 Currently probably requires Linux. Come pester me on Discord if you want to run this on something that isn't Linux.
 
-You need git, Python 3.10 or newer, and your platform's C++ build tools. The tool uses what you already have (your rustup, a suitable .NET SDK, Node 24) and installs whatever is missing into this checkout's `.tools/` directory: the pinned Rust toolchain, the .NET SDK and its wasm workload, Node, the wgpu-native and DXC prebuilts, and the pinned Chrome the browser tests run on. `./tool.bat provision user-wide` installs into your user directories instead, shared by every checkout. Anything that cannot be installed automatically is reported with exact install instructions. (Please report any errors!)
+You need git and Python 3.10 or newer. The tool uses what you already have (your rustup, a suitable .NET SDK, Node 24) and installs whatever is missing into this checkout's `.tools/` directory: the pinned Rust toolchain, the .NET SDK and its wasm workload, Node, the wgpu-native and DXC prebuilts, and the pinned Chrome the browser tests run on. `./tool.bat provision user-wide` installs into your user directories instead, shared by every checkout. Anything that needs admin rights to install (a C++ compiler, the test display tools) is offered as the exact command, which runs only if you say so. (Please report any errors!)
 
 There is one entry point, `tool.bat`, which runs under both sh and cmd:
 
