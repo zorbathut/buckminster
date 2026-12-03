@@ -27,6 +27,8 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- The engine and its projects now target .NET 11.
+- Web builds use exnref wasm exceptions, which need Chrome 137+, Firefox 131+, Safari 18.4+, or Node 24.
 - Missing toolchains install into the checkout's `.tools/` rather than user-wide; existing user-wide installs are still found and used.
 - `global.json` lists `.tools/dotnet` ahead of the system SDK (`sdk.paths`), so a bare `dotnet` and IDEs use a tool-installed SDK when there is one (needs a .NET 10 or newer `dotnet` host).
 - The desktop host is a library rather than an executable; the demo game moved to `demo/usergame`.

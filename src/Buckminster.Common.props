@@ -1,7 +1,7 @@
 <Project>
     <!-- What every project building against the engine shares, the engine's own projects (via Directory.Build.props) and a Buckminster project's generated glue alike: one framework, and one NUnit version for every test cell, since a skew would undermine the same-suite-everywhere premise. -->
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <BuckminsterNUnitVersion>4.6.1</BuckminsterNUnitVersion>
     </PropertyGroup>
 </Project>

@@ -1,11 +1,11 @@
 <Project>
     <PropertyGroup>
-        <!-- The Rust staticlib is panic=unwind, which emits wasm-EH by default since Rust 1.93; the link only works while .NET agrees (docs/wasm-toolchain.md). Pinned because global.json's rollForward lets the SDK band drift. -->
+        <!-- The Rust staticlib is panic=unwind, which emits wasm exception handling by default since Rust 1.93, so the .NET link must use wasm-EH too (its flavor differs; the flag below reconciles it). Pinned because global.json's rollForward lets the SDK band drift. -->
         <WasmEnableExceptionHandling>true</WasmEnableExceptionHandling>
-        <!-- rustc 1.96's LLVM stamps target_features that the 3.1.56 pack's older wasm-opt rejects. The symbol-map pass is the only wasm-opt in a Debug build and defaults ON, so disable it everywhere; expect the same skew from any future wasm-opt pass (docs/wasm-toolchain.md). -->
-        <WasmEmitSymbolMap>false</WasmEmitSymbolMap>
-        <!-- Same skew, publish flavor: any optimizing link (-O2 at Release, -Oz at any publish) runs wasm-opt. -O1 skips wasm-opt entirely; unconditional because Debug publish hits it too. Accepted until the LLVM/binaryen gap closes. -->
-        <EmccLinkOptimizationFlag>-O1</EmccLinkOptimizationFlag>
+        <!-- The runtime the m2n checker (tools/lib/wasmnative.py) and the pinvoke rules of docs/wasm-toolchain.md are about. Mono is the WebAssembly SDK's default today; pinned because CoreCLR-on-wasm is coming and a band bump could flip the default. -->
+        <UseMonoRuntime>true</UseMonoRuntime>
+        <!-- .NET links with the new (exnref) wasm exceptions, while Rust's prebuilt std and our crates emit the legacy ones; browsers refuse a module mixing the two ("module uses a mix of legacy and new exception handling instructions"; Node tolerates it). Binaryen's pass rewrites the legacy instructions in the final module. It runs inside the link's wasm-opt invocation, so no setting may skip wasm-opt (docs/wasm-toolchain.md). Appended, not assigned: more link flags will join it (M7's WebGPU provider). -->
+        <EmccExtraLDFlags>$(EmccExtraLDFlags) -sBINARYEN_EXTRA_PASSES=--translate-to-exnref</EmccExtraLDFlags>
         <!-- Trimming could drop reflection-reached fixtures (see TrimmerRootAssembly below), and nunit.framework's trim warnings break the build. Revisit when a shipped web game cares about bundle size. -->
         <PublishTrimmed>false</PublishTrimmed>
         <!-- buckminster.a, not cargo's libbuckminster_wasm_root.a: DllImport("buckminster") only resolves to statically-linked code when it matches a linked file's name, lib prefix included; an unmatched name silently becomes a wasm import that fails at runtime. build-rust-wasm copies the archive to this name. -->
@@ -14,7 +14,7 @@
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
     <ItemGroup>
-        <!-- The per-module test sources, compiled into each wasm host as linked files: ProjectReferences to the MTP exes would drag test-platform assemblies into an AppBundle they can't run in. Imported-file wildcards expand relative to the declaring file, hence the MSBuildThisFileDirectory anchor. The glob is the wasm half of the test-project autodetect (src/Directory.Build.props) and matches exactly one module level. The General/Tests.Support/Tests.Support.Windowing references below exist for these linked sources; Tests.Support also supplies RunnerWasm for the hosts' Program.cs. -->
+        <!-- The per-module test sources, compiled into each wasm host as linked files: ProjectReferences to the MTP exes would drag test-platform assemblies into a wasm bundle they can't run in. Imported-file wildcards expand relative to the declaring file, hence the MSBuildThisFileDirectory anchor. The glob is the wasm half of the test-project autodetect (src/Directory.Build.props) and matches exactly one module level. The General/Tests.Support/Tests.Support.Windowing references below exist for these linked sources; Tests.Support also supplies RunnerWasm for the hosts' Program.cs. -->
         <!-- rll's tests are excluded until M7 links the RLL into the wasm archive: they reference Buckminster.Rll (which the wasm hosts don't) and call render exports absent from the wasm build. The exclusion dies once M7 links the RLL into wasm-root. api-dump's tests are excluded permanently: the dump tooling never runs on wasm. -->
         <Compile Include="$(MSBuildThisFileDirectory)*/tests/cs/**/*.cs" Exclude="$(MSBuildThisFileDirectory)*/tests/cs/obj/**;$(MSBuildThisFileDirectory)*/tests/cs/bin/**;$(MSBuildThisFileDirectory)rll/tests/cs/**;$(MSBuildThisFileDirectory)api-dump/tests/cs/**" Link="Tests/%(Filename)%(Extension)" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)general/cs/Buckminster.General.csproj" />

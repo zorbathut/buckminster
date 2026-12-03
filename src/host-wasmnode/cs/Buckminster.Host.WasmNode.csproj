@@ -1,12 +1,11 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
 
-    <!-- The wasm-desktop target: the web host's browser-wasm build, hosted by Node (see runtimeconfig.template.json). Shaped like the wasmconsole template: plain Microsoft.NET.Sdk + WasmMainJSPath, not the browser-app Microsoft.NET.Sdk.WebAssembly. -->
+    <!-- The wasm-desktop target: the browser-wasm build, hosted by Node. .NET 11 dropped the wasmconsole template and the plain-SDK bundle it built on, so this is the browser-app SDK too; test-all publishes it and runs wwwroot/main.mjs from the publish output, which (unlike the build output) is a complete, servable bundle. -->
     <Import Project="../../WasmHost.props" />
 
     <PropertyGroup>
-        <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
-        <OutputType>Exe</OutputType>
-        <WasmMainJSPath>main.mjs</WasmMainJSPath>
+        <!-- Link the native runtime with the Rust staticlib at build too, not only at publish (the WebAssembly SDK's default): it keeps the emcc link inside ./tool.bat build, where the Windows CI job and the build's m2n check see it. One host is enough; host-web still links only at publish. -->
+        <WasmBuildNative>true</WasmBuildNative>
     </PropertyGroup>
 
     <ItemGroup>

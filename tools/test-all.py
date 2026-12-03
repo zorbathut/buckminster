@@ -86,6 +86,31 @@ def _run_windowed_smoke(dotnet: str, dll: str) -> bool:
     return not outcome.reasons
 
 
+# Publishes a wasm host and returns its servable wwwroot, or None after printing why not. The cells run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server); publishing relinks the native runtime, the matrix's long pole, so its for-publish m2n pairs are checked and healed here (see tools/lib/wasmnative.py). Output goes to a tool-owned dir, so no path names the target framework.
+def _publish_wasm_host(dotnet: str, host_dir: str, csproj: str) -> str | None:
+    out = os.path.join(util.repo_root(), "src", "target", "wasm-publish", os.path.basename(os.path.dirname(host_dir)))
+    publish_command = [dotnet, "publish", os.path.join(host_dir, csproj), "-c", "Debug", "-o", out]
+    if not _run_section(publish_command, cwd=util.repo_root()):
+        return None
+    pairs = wasmnative.find_checkable_pairs(host_dir, "publish")
+    if not pairs:
+        # Same floor as the build-side check: zero pairs after a successful publish means the obj layout drifted, never green.
+        print("FAIL: the m2n staleness check found no checkable for-publish pairs after a successful publish; the obj layout has drifted (tools/lib/wasmnative.py)")
+        return None
+    stale_pairs = [(pair, problems) for pair in pairs if (problems := wasmnative.find_problems(pair))]
+    if stale_pairs:
+        for pair, problems in stale_pairs:
+            print(f"m2n staleness detected -- {wasmnative.describe_stale(pair, problems)}")
+        wasmnative.delete_wasm_obj_dirs([host_dir])
+        if not _run_section(publish_command, cwd=util.repo_root()):
+            return None
+        pairs = wasmnative.find_checkable_pairs(host_dir, "publish")
+        if not pairs or any(wasmnative.find_problems(pair) for pair in pairs):
+            print("FAIL: m2n staleness survived a forced full re-publish; this is a real bug, not incremental staleness")
+            return None
+    return os.path.join(out, "wwwroot")
+
+
 # The engine's projects that have tests, as the solutions dotnet test takes; the build already generated their glue.
 def _project_test_solutions() -> list[str]:
     layouts = [projectgen.plan(project_dir, util.repo_root()) for project_dir in projectgen.discover(util.repo_root())]
@@ -164,33 +189,12 @@ def run(args: list[str]) -> None:
     results.append(("cs-desktop-windowed", demo_dll is not None and _run_windowed_smoke(tc.dotnet, demo_dll)))
 
     _banner("cs-wasm-node")
-    bundle = os.path.join(src, "host-wasmnode", "cs", "bin", "Debug", "net10.0", "browser-wasm", "AppBundle")
-    results.append(("cs-wasm-node", _run_section(["node", "main.mjs"], cwd=bundle, timeout=600)))
+    node_bundle = _publish_wasm_host(tc.dotnet, os.path.join(src, "host-wasmnode", "cs"), "Buckminster.Host.WasmNode.csproj")
+    results.append(("cs-wasm-node", node_bundle is not None and _run_section(["node", "main.mjs"], cwd=node_bundle, timeout=600)))
 
     _banner("cs-wasm-browser")
-    # Publish produces the static-servable files (untrimmed per WasmHost.props); its emcc relink is the matrix's long pole. It owns the for-publish m2n pairs, so their check-and-heal lives here; host-web only relinks at publish, so this is its only m2n coverage (see tools/lib/wasmnative.py).
-    host_web = os.path.join(src, "host-web", "cs")
-    publish_command = [tc.dotnet, "publish", os.path.join(host_web, "Buckminster.Host.Web.csproj"), "-c", "Debug"]
-    published = _run_section(publish_command, cwd=util.repo_root())
-    if published:
-        pairs = wasmnative.find_checkable_pairs(host_web, "publish")
-        if not pairs:
-            # Same floor as the build-side check: zero pairs after a successful publish means the obj layout drifted, never green.
-            print("FAIL: the m2n staleness check found no checkable for-publish pairs after a successful publish; the obj layout has drifted (tools/lib/wasmnative.py)")
-            published = False
-        stale_pairs = [(pair, problems) for pair in pairs if (problems := wasmnative.find_problems(pair))]
-        if published and stale_pairs:
-            for pair, problems in stale_pairs:
-                print(f"m2n staleness detected -- {wasmnative.describe_stale(pair, problems)}")
-            wasmnative.delete_wasm_obj_dirs([host_web])
-            published = _run_section(publish_command, cwd=util.repo_root())
-            if published:
-                pairs = wasmnative.find_checkable_pairs(host_web, "publish")
-                if not pairs or any(wasmnative.find_problems(pair) for pair in pairs):
-                    print("FAIL: m2n staleness survived a forced full re-publish; this is a real bug, not incremental staleness")
-                    published = False
-    wwwroot = os.path.join(src, "host-web", "cs", "bin", "Debug", "net10.0", "publish", "wwwroot")
-    results.append(("cs-wasm-browser", published and _run_browser_page(chrome, wwwroot, "index.html", "host-web test page")))
+    web_bundle = _publish_wasm_host(tc.dotnet, os.path.join(src, "host-web", "cs"), "Buckminster.Host.Web.csproj")
+    results.append(("cs-wasm-browser", web_bundle is not None and _run_browser_page(chrome, web_bundle, "index.html", "host-web test page")))
 
     # Gates as matrix rows: the matrix can't be green while CI's check or api steps would fail. Last, so the behavior cells report first.
     tools = os.path.join(util.repo_root(), "tools")

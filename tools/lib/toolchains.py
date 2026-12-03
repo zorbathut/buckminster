@@ -277,8 +277,8 @@ def _install_rustup(homes: dict[str, str]) -> None:
 
 
 # The emscripten the repo is verified against (docs/wasm-toolchain.md's matched set). A drift tripwire only; real verification is always link-and-run.
-_EMSCRIPTEN_PIN = "3.1.56"
-# The deepest path the wasm workload unpacks below an SDK root (an emscripten cache header), for the Windows MAX_PATH check.
+_EMSCRIPTEN_PIN = "6.0.2"
+# The deepest path the wasm workload unpacks below an SDK root (175 characters in the 6.0.2 packs on linux-x64, a node module inside the emscripten pack), plus headroom, for the Windows MAX_PATH check.
 _DOTNET_DEEPEST_RELATIVE = 190
 
 
