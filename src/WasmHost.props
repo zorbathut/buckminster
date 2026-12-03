@@ -1,22 +1,14 @@
 <Project>
+    <!-- The wasm test host's build (src/test-wasm): the link every wasm executable shares, plus the engine's test sources and what they need. -->
+    <Import Project="$(MSBuildThisFileDirectory)WasmLink.props" />
     <PropertyGroup>
-        <!-- The Rust staticlib is panic=unwind, which emits wasm exception handling by default since Rust 1.93, so the .NET link must use wasm-EH too (its flavor differs; the flag below reconciles it). Pinned because global.json's rollForward lets the SDK band drift. -->
-        <WasmEnableExceptionHandling>true</WasmEnableExceptionHandling>
-        <!-- The runtime the m2n checker (tools/lib/wasmnative.py) and the pinvoke rules of docs/wasm-toolchain.md are about. Mono is the WebAssembly SDK's default today; pinned because CoreCLR-on-wasm is coming and a band bump could flip the default. -->
-        <UseMonoRuntime>true</UseMonoRuntime>
-        <!-- .NET links with the new (exnref) wasm exceptions, while Rust's prebuilt std and our crates emit the legacy ones; browsers refuse a module mixing the two ("module uses a mix of legacy and new exception handling instructions"; Node tolerates it). Binaryen's pass rewrites the legacy instructions in the final module. It runs inside the link's wasm-opt invocation, so no setting may skip wasm-opt (docs/wasm-toolchain.md). Appended, not assigned: more link flags will join it (M7's WebGPU provider). -->
-        <EmccExtraLDFlags>$(EmccExtraLDFlags) -sBINARYEN_EXTRA_PASSES=--translate-to-exnref</EmccExtraLDFlags>
-        <!-- Trimming could drop reflection-reached fixtures (see TrimmerRootAssembly below), and nunit.framework's trim warnings break the build. Revisit when a shipped web game cares about bundle size. -->
+        <!-- Trimming could drop reflection-reached fixtures (see TrimmerRootAssembly below), and nunit.framework's trim warnings break the build. -->
         <PublishTrimmed>false</PublishTrimmed>
-        <!-- buckminster.a, not cargo's libbuckminster_wasm_root.a: DllImport("buckminster") only resolves to statically-linked code when it matches a linked file's name, lib prefix included; an unmatched name silently becomes a wasm import that fails at runtime. build-rust-wasm copies the archive to this name. -->
-        <BuckminsterWasmStaticLib>$(MSBuildThisFileDirectory)target/wasm32-unknown-emscripten/debug/buckminster.a</BuckminsterWasmStaticLib>
-        <!-- Unsafe for the linked test sources (fn-pointer code) and the test host's [JSExport] generator, which emits unsafe code (SYSLIB1075). -->
-        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
     <ItemGroup>
-        <!-- The per-module test sources, compiled into each wasm host as linked files: ProjectReferences to the MTP exes would drag test-platform assemblies into a wasm bundle they can't run in. Imported-file wildcards expand relative to the declaring file, hence the MSBuildThisFileDirectory anchor. The glob is the wasm half of the test-project autodetect (src/Directory.Build.props) and matches exactly one module level. The General/Tests.Support/Tests.Support.Windowing references below exist for these linked sources; Tests.Support also supplies RunnerWasm for the hosts' Program.cs. -->
-        <!-- rll's tests are excluded until M7 links the RLL into the wasm archive: they reference Buckminster.Rll (which the wasm hosts don't) and call render exports absent from the wasm build. The exclusion dies once M7 links the RLL into wasm-root. api-dump's tests are excluded permanently: the dump tooling never runs on wasm. -->
-        <Compile Include="$(MSBuildThisFileDirectory)*/tests/cs/**/*.cs" Exclude="$(MSBuildThisFileDirectory)*/tests/cs/obj/**;$(MSBuildThisFileDirectory)*/tests/cs/bin/**;$(MSBuildThisFileDirectory)rll/tests/cs/**;$(MSBuildThisFileDirectory)api-dump/tests/cs/**" Link="Tests/%(Filename)%(Extension)" />
+        <!-- The per-module test sources, compiled into the test host as linked files: ProjectReferences to the MTP exes would drag test-platform assemblies into a wasm bundle they can't run in. Imported-file wildcards expand relative to the declaring file, hence the MSBuildThisFileDirectory anchor. The glob is the wasm half of the test-project autodetect (src/Directory.Build.props) and matches exactly one module level. The General/Tests.Support/Tests.Support.Windowing references below exist for these linked sources; Tests.Support also supplies RunnerWasm for the host's Program.cs. -->
+        <!-- api-dump's tests are excluded: the dump tooling never runs on wasm. The glob also takes src/test-wasm/tests/cs, the browser-only tests, which have no native project because no csproj sits there. -->
+        <Compile Include="$(MSBuildThisFileDirectory)*/tests/cs/**/*.cs" Exclude="$(MSBuildThisFileDirectory)*/tests/cs/obj/**;$(MSBuildThisFileDirectory)*/tests/cs/bin/**;$(MSBuildThisFileDirectory)api-dump/tests/cs/**" Link="Tests/%(Filename)%(Extension)" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)general/cs/Buckminster.General.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support/cs/Buckminster.Tests.Support.csproj" />
         <!-- The wasm half of the after-each-test engine cycle the test-project autodetect applies (src/Directory.Build.props). -->
@@ -24,20 +16,21 @@
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)input/cs/Buckminster.Input.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)windowing/cs/Buckminster.Windowing.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)rll/cs/Buckminster.Rll.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)host-web/cs/Buckminster.Host.Web.csproj" />
         <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
     </ItemGroup>
+    <PropertyGroup>
+        <BuckminsterGoldensGlob>$(MSBuildThisFileDirectory)*/tests/goldens/*.png</BuckminsterGoldensGlob>
+    </PropertyGroup>
+    <Import Project="$(MSBuildThisFileDirectory)Goldens.props" />
     <ItemGroup>
-        <!-- NativeFileReference does not propagate through ProjectReference (dotnet/runtime #114724), so every wasm host must carry its own. -->
-        <NativeFileReference Include="$(BuckminsterWasmStaticLib)" />
         <!-- The in-host test suite (RunnerWasm) reaches fixtures only via reflection; trimming one away would silently shrink the suite. -->
         <TrimmerRootAssembly Include="$(AssemblyName)" />
     </ItemGroup>
-    <Target Name="BuckminsterCheckWasmStaticLib" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
-        <Error Condition="!Exists('$(BuckminsterWasmStaticLib)')" Text="Wasm native library not found at $(BuckminsterWasmStaticLib) -- run './tool.bat build' (or 'cargo rustc -p buckminster-wasm-root --target wasm32-unknown-emscripten --crate-type staticlib' with cwd src/) before building the wasm hosts." />
-    </Target>
     <!-- Without this guard the test-source glob would just compile without the generated layout fixtures and silently shrink the wasm suite. -->
     <Target Name="BuckminsterCheckGeneratedTestsWasm" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
-        <Error Condition="!Exists('$(MSBuildThisFileDirectory)core/tests/cs/Generated/LayoutTests.g.cs')" Text="Generated test sources not found under core/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm hosts." />
-        <Error Condition="!Exists('$(MSBuildThisFileDirectory)windowing/tests/cs/Generated/LayoutTestsBuckminsterWindowing.g.cs')" Text="Generated test sources not found under windowing/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm hosts." />
+        <Error Condition="!Exists('$(MSBuildThisFileDirectory)core/tests/cs/Generated/LayoutTests.g.cs')" Text="Generated test sources not found under core/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm test host." />
+        <Error Condition="!Exists('$(MSBuildThisFileDirectory)windowing/tests/cs/Generated/LayoutTestsBuckminsterWindowing.g.cs')" Text="Generated test sources not found under windowing/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm test host." />
     </Target>
 </Project>

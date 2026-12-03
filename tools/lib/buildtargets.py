@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 
+from lib import emdawnwebgpu
 from lib import ffigen
 from lib import projectgen
 from lib import sconsfacade
@@ -78,6 +79,21 @@ def _build_rust_wasm() -> int:
     # Copy to the DllImport-matching name; the lib prefix is not stripped in that match (docs/wasm-toolchain.md). The rename also hides the root-crate difference: on wasm the archive is built from wasm-root (core, input and windowing; the wasm hosts have no Rust half), on desktop the cdylib from host-desktop, and C# sees one library name either way.
     out_dir = os.path.join(util.repo_root(), "src", "target", "wasm32-unknown-emscripten", "debug")
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
+    return 0
+
+
+# The web WebGPU provider, staged where src/WasmLink.props links it (module doc in emdawnwebgpu.py). Fast when nothing changed: the stamp decides.
+def _build_emdawnwebgpu() -> int:
+    try:
+        emdawnwebgpu.stage(
+            _tool_env("BUCKMINSTER_EMDAWNWEBGPU"),
+            os.path.join(util.repo_root(), "src", "webgpu-sys", "vendor", "webgpu.h"),
+            os.path.join(util.repo_root(), "src", "target", "emdawnwebgpu"),
+            toolchains.emsdk_env(_tool_env("BUCKMINSTER_DOTNET")),
+        )
+    except emdawnwebgpu.StageError as error:
+        print(f"Error: {error}")
+        return 1
     return 0
 
 
@@ -156,6 +172,7 @@ def define() -> None:
     webgpu_bindings = sconsfacade.phony("check-webgpu-bindings", _check_webgpu_bindings)
     rust = sconsfacade.phony("build-rust", _build_rust)
     rust_wasm = sconsfacade.phony("build-rust-wasm", _build_rust_wasm)
+    web_provider = sconsfacade.phony("build-emdawnwebgpu", _build_emdawnwebgpu)
     codegen = sconsfacade.phony("build-codegen", _build_codegen)
     shaders = sconsfacade.phony("build-shaders", _build_shaders)
     dotnet = sconsfacade.phony("build-dotnet", _build_dotnet)
@@ -165,10 +182,11 @@ def define() -> None:
     sconsfacade.depends(codegen, rust)
     sconsfacade.depends(dotnet, rust)
     sconsfacade.depends(dotnet, rust_wasm)
+    sconsfacade.depends(dotnet, web_provider)
     sconsfacade.depends(dotnet, codegen)
     # The shader classes are C# the dotnet build compiles. After rust only to keep the naga tool's cargo run off build-rust's target-dir lock, as codegen does.
     sconsfacade.depends(shaders, rust)
     sconsfacade.depends(dotnet, shaders)
     # Projects build against the engine's built assemblies and native library; their own dotnet build re-evaluates the engine projects, which are then up to date.
     sconsfacade.depends(projects, dotnet)
-    sconsfacade.default(sconsfacade.group("build", [webgpu_bindings, rust, rust_wasm, codegen, shaders, dotnet, projects]))
+    sconsfacade.default(sconsfacade.group("build", [webgpu_bindings, rust, rust_wasm, web_provider, codegen, shaders, dotnet, projects]))

@@ -5,6 +5,8 @@
     <PropertyGroup>
         <!-- The sibling Cargo.toml is the Rust test-support crate, not an FFI pair, so opt out of the Rust-half autodetect (src/Directory.Build.props). -->
         <BuckminsterHasRustHalf>false</BuckminsterHasRustHalf>
+        <!-- TestTurn's [JSImport]: the interop generator refuses to run without unsafe. -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
 
     <ItemGroup>

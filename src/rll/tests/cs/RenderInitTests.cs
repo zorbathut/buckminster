@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Threading.Tasks;
 using Buckminster;
 using NUnit.Framework;
 using RllNative = Buckminster.Rll.Ffi.Native;
@@ -6,15 +8,16 @@ namespace Buckminster.Tests;
 
 // The raw layer under RenderContext, through the generated bindings; Demesne.Handle is the IVT-scoped bridge.
 [TestFixture]
+[RequiresGpu]
 public class RenderInitTests
 {
     [Test]
-    public void InitReachesReadyWithinBoundedPumps()
+    public async Task InitReachesReadyAcrossTurns()
     {
         using EngineScope scope = new EngineScope();
         using Demesne demesne = new Demesne();
         RllNative.RenderInitStart(demesne.Handle);
-        int pumps = 0;
+        Stopwatch clock = Stopwatch.StartNew();
         while (true)
         {
             RenderInitStatus status = RllNative.RenderPump(demesne.Handle);
@@ -23,8 +26,8 @@ public class RenderInitTests
             {
                 break;
             }
-            pumps += 1;
-            Assert.That(pumps, Is.LessThan(1000), "render init never became ready");
+            Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(30), "render init never became ready");
+            await TestTurn.Next();
         }
     }
 

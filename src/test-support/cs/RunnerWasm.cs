@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading.Tasks;
 using NUnit.Framework.Api;
 using NUnit.Framework.Interfaces;
 using NUnit.Framework.Internal;
@@ -12,13 +14,21 @@ namespace Buckminster.Tests;
 
 // The in-host test runner for the wasm targets: the real NUnit engine (NUnitTestAssemblyRunner, inside nunit.framework) in-process, so the wasm cells get `dotnet test` semantics. RunOnMainThread (synchronous work items) and SynchronousEvents (inline listener events; the EventPump thread's Thread.Start throws on wasm) make it single-thread-safe.
 //
-// Known hazards, all loud: a genuinely async test (one that yields to the JS event loop) deadlocks under RunOnMainThread and is killed by the harness timeouts (tools/test-all.py for node, the CDP driver for the browser); [RequiresThread]/apartment tests throw PlatformNotSupportedException. Ceiling: the browser main thread is blocked for the whole run and the CDP driver's per-command timeout is 30s (wasmbrowser.py _ChromePipe.command), so a suite over ~30s of wasm execution fails the web cell; the escalation is per-fixture JSExport calls chained via setTimeout.
+// Async tests (`async Task`, the tests that wait for work completing on a later event-loop turn: WebGPU init, buffer maps, error-scope pops) can't run inside NUnit there: its async adapter blocks the only thread until the task completes, and the task can only complete once control returns to the event loop. So NUnit runs the synchronous tests, and AsyncTestExecutor below runs the async ones itself, awaiting each; it models only AsyncTestSubset, which the run checks first.
+//
+// Known hazards, all loud: [RequiresThread]/apartment tests throw PlatformNotSupportedException. Ceiling: NUnit's synchronous part blocks the browser main thread in one go and the CDP driver's per-command timeout is 30s (wasmbrowser.py _ChromePipe.command), so a synchronous suite over ~30s of wasm execution fails the web cell; the async part yields between tests.
 public static class RunnerWasm
 {
     // Trimming would silently shrink the suite, so callers must root the test assembly (WasmHost.props sets TrimmerRootAssembly) and acknowledge with a suppression.
+    // includeGpu false leaves out [RequiresGpu] fixtures, for a host with no WebGPU (Node), and reports how many.
     [RequiresUnreferencedCode("NUnit discovery reflects over the whole test assembly; the caller must root it against trimming (TrimmerRootAssembly)")]
-    public static (int Failures, string Report) Run(Assembly assembly)
+    public static async Task<(int Failures, string Report)> Run(Assembly assembly, bool includeGpu)
     {
+        List<string> violations = AsyncTestSubset.Violations(assembly);
+        if (violations.Count != 0)
+        {
+            throw new InvalidOperationException($"async tests outside the subset the wasm runner models (AsyncTestSubset):\n  {string.Join("\n  ", violations)}");
+        }
         NUnitTestAssemblyRunner runner = new NUnitTestAssemblyRunner(new DefaultTestAssemblyBuilder());
         Dictionary<string, object> settings = new Dictionary<string, object>
         {
@@ -33,23 +43,35 @@ public static class RunnerWasm
             object? reason = loaded.Properties.Get(PropertyNames.SkipReason);
             throw new InvalidOperationException($"NUnit test discovery failed for {assembly.GetName().Name} ({loaded.RunState}): {reason ?? "(no reason recorded)"}");
         }
-        int expected = runner.CountTestCases(TestFilter.Empty);
-        if (expected == 0)
+        int discovered = runner.CountTestCases(TestFilter.Empty);
+        if (discovered == 0)
         {
             // Zero tests means the sources didn't reach this assembly (broken source links, glob drift); success would be a silent shrink.
             throw new InvalidOperationException($"NUnit found no tests in {assembly.GetName().Name} -- the test sources didn't make it into this assembly.");
         }
+        List<ITest> leaves = new List<ITest>();
+        CollectLeaves(loaded, leaves);
+        List<ITest> excluded = includeGpu ? new List<ITest>() : leaves.Where(RequiresGpu).ToList();
+        List<ITest> asyncTests = leaves.Where(test => test.Method != null && AsyncTestSubset.IsAsyncTest(test.Method.MethodInfo) && !excluded.Contains(test)).OrderBy(test => test.FullName, StringComparer.Ordinal).ToList();
+        TestFilter syncFilter = new LeafSetFilter(leaves.Except(asyncTests).Except(excluded).ToHashSet());
+        int expectedSync = runner.CountTestCases(syncFilter);
         // NUnit redirects Console into per-test capture during the run; grab the real writer so progress streams past it. A wasm trap (the suite deliberately pokes panic/FFI machinery) kills everything with no C# catch, leaving the streamed START line as the only attribution of which test died. Node only: the browser driver reads just the DOM.
         TextWriter realOut = Console.Out;
         Listener listener = new Listener(realOut);
-        ITestResult result = runner.Run(listener, TestFilter.Empty);
+        ITestResult result = runner.Run(listener, syncFilter);
+        AsyncTestExecutor.Totals asyncTotals = await AsyncTestExecutor.Run(assembly, asyncTests, listener);
         StringBuilder report = listener.Report;
-        int failures = result.FailCount;
-        if (result.TotalCount != expected)
+        int failures = result.FailCount + asyncTotals.Failed;
+        if (result.TotalCount != expectedSync)
         {
             // TotalCount sums all five result buckets, so a shortfall means cases were silently dropped.
             failures += 1;
-            report.AppendLine($"CROSS-CHECK FAILED: executed {result.TotalCount} cases but discovery counted {expected} -- some tests were silently dropped.");
+            report.AppendLine($"CROSS-CHECK FAILED: NUnit executed {result.TotalCount} cases but discovery counted {expectedSync} -- some tests were silently dropped.");
+        }
+        if (result.TotalCount + asyncTotals.Total + excluded.Count != discovered)
+        {
+            failures += 1;
+            report.AppendLine($"CROSS-CHECK FAILED: {result.TotalCount} synchronous, {asyncTotals.Total} async and {excluded.Count} excluded cases don't add up to the {discovered} discovered -- some tests were silently dropped.");
         }
         if (failures == 0 && result.ResultState.Status == TestStatus.Failed)
         {
@@ -57,12 +79,63 @@ public static class RunnerWasm
             failures += 1;
             report.AppendLine($"SUITE-LEVEL FAILURE: {result.Message}");
         }
-        report.AppendLine($"total: {result.TotalCount}, passed: {result.PassCount}, failed: {result.FailCount}, skipped: {result.SkipCount}, inconclusive: {result.InconclusiveCount}, warnings: {result.WarningCount}");
+        if (excluded.Count != 0)
+        {
+            report.AppendLine($"EXCLUDED {excluded.Count} [RequiresGpu] cases: this host has no WebGPU");
+        }
+        report.AppendLine($"total: {result.TotalCount + asyncTotals.Total}, passed: {result.PassCount + asyncTotals.Passed}, failed: {result.FailCount + asyncTotals.Failed}, skipped: {result.SkipCount + asyncTotals.Skipped}, inconclusive: {result.InconclusiveCount + asyncTotals.Inconclusive}, warnings: {result.WarningCount + asyncTotals.Warnings}, async: {asyncTotals.Total}");
         return (failures, report.ToString());
     }
 
+    private static void CollectLeaves(ITest test, List<ITest> leaves)
+    {
+        if (!test.IsSuite)
+        {
+            leaves.Add(test);
+            return;
+        }
+        foreach (ITest child in test.Tests)
+        {
+            CollectLeaves(child, leaves);
+        }
+    }
+
+    // Categories set on a fixture apply to its tests, so walk up.
+    private static bool RequiresGpu(ITest test)
+    {
+        for (ITest? node = test; node != null; node = node.Parent)
+        {
+            if (node.Properties[PropertyNames.Category].Contains(RequiresGpuAttribute.Category))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Exactly the given leaves, and the suites above them.
+    private sealed class LeafSetFilter : TestFilter
+    {
+        private readonly HashSet<ITest> leaves;
+
+        public LeafSetFilter(HashSet<ITest> leaves)
+        {
+            this.leaves = leaves;
+        }
+
+        public override bool Match(ITest test)
+        {
+            return !test.IsSuite && leaves.Contains(test);
+        }
+
+        public override TNode AddToXml(TNode parentNode, bool recursive)
+        {
+            return parentNode.AddElement("buckminster-leaf-set");
+        }
+    }
+
     // Skips and inconclusives get named lines, not just counts, so an [Ignore]d test stays visible.
-    private class Listener : ITestListener
+    internal class Listener : ITestListener
     {
         public readonly StringBuilder Report = new StringBuilder();
         private readonly TextWriter realOut;

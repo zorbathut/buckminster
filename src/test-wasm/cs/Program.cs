@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices.JavaScript;
+using System.Threading.Tasks;
 using Buckminster.Tests;
 
 namespace Buckminster.Tests.Wasm;
@@ -18,10 +19,10 @@ internal partial class ExportsTest
 {
     [JSExport]
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "WasmHost.props publishes untrimmed (PublishTrimmed=false) and roots this assembly besides; no fixture can be trimmed away")]
-    internal static string RunTests()
+    internal static async Task<string> RunTests(bool includeGpu)
     {
         // The final line is the sentinel both entry scripts and tools/lib/wasmbrowser.py read.
-        (int failures, string report) = RunnerWasm.Run(typeof(ExportsTest).Assembly);
+        (int failures, string report) = await RunnerWasm.Run(typeof(ExportsTest).Assembly, includeGpu);
         return report + "\nBUCKMINSTER-TEST-EXIT:" + (failures > 0 ? "1" : "0");
     }
 }

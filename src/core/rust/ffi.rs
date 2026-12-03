@@ -338,6 +338,26 @@ pub(crate) fn current_call_token() -> u64 {
     CALL_TOKEN.get()
 }
 
+/// Runs `f` with this thread's records unattributed to the export it runs inside, so the drain splices no managed stack into them. For records that report something an earlier call caused (a provider's deferred error report, delivered by a later pump): the stack of the call that happens to deliver it would point at the wrong code, and a wrong managed stack is worse than none.
+pub fn unattributed<R>(f: impl FnOnce() -> R) -> R {
+    let previous = CALL_TOKEN.replace(0);
+    let restore = CallTokenRestore { previous };
+    let result = f();
+    drop(restore);
+    result
+}
+
+// A panic inside `unattributed` must not leave the thread's token zeroed for the rest of the export.
+struct CallTokenRestore {
+    previous: u64,
+}
+
+impl Drop for CallTokenRestore {
+    fn drop(&mut self) {
+        CALL_TOKEN.set(self.previous);
+    }
+}
+
 /// Runs an export body with the standard rails: panic containment, the exit-drain (see logging::drain_at_exit), error-to-code mapping and last-error storage. Success clears the stored error, so a null `buckminster_last_error_message` always means the last call on this thread succeeded.
 ///
 /// LAST_ERROR is stored last, after the drain: the C# sink's nested `buckminster_*` calls would otherwise clear the body's error.
@@ -519,6 +539,21 @@ mod tests {
         let code = guard(|| Err(FfiError::new(FfiCode::InvalidArgument, "bad input")));
         assert_eq!(code, FfiCode::InvalidArgument as i32);
         assert_eq!(stored_error().as_deref(), Some("bad input"));
+    }
+
+    // A deferred report delivered inside a guard must carry no call token, or the drain splices the delivering call's managed stack into it; the token comes back afterwards, panic or not.
+    #[buckminster_test_support::test]
+    fn unattributed_clears_the_call_token_and_restores_it() {
+        guard(|| {
+            let token = current_call_token();
+            assert_ne!(token, 0, "a guard sets a token");
+            unattributed(|| assert_eq!(current_call_token(), 0));
+            assert_eq!(current_call_token(), token);
+            let unwound = std::panic::catch_unwind(|| unattributed(|| panic!("inside")));
+            assert!(unwound.is_err());
+            assert_eq!(current_call_token(), token, "restored after a panic too");
+            Ok(())
+        });
     }
 
     #[buckminster_test_support::test]

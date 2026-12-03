@@ -12,6 +12,7 @@ import glob
 import os
 import re
 import shutil
+import subprocess
 
 _TABLE_FILE = "wasm_m2n_invoke.g.h"
 _DRIVER_FILE = "driver.o"
@@ -77,3 +78,37 @@ def delete_wasm_obj_dirs(host_dirs: list[str]) -> None:
 def describe_stale(pair_dir: str, problems: list[str]) -> str:
     # Each problem string carries its own diagnosis (skipped stage vs layout drift); the shared suffix is only the pointer.
     return f"{pair_dir}: {'; '.join(problems)} (docs/wasm-toolchain.md glossary)"
+
+
+class PublishError(Exception):
+    pass
+
+
+def publish(dotnet: str, csproj: str, out: str, cwd: str) -> str:
+    """Publishes a wasm executable into `out` and returns its servable wwwroot. Wasm cells and pages run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server). Publishing relinks the native runtime, so its for-publish m2n pairs are checked and healed here, as the build heals its for-build ones. Raises PublishError, after dotnet has printed its errors, when the publish fails or staleness survives a forced relink."""
+    host_dir = os.path.dirname(csproj)
+    # A fresh dir: publish adds files without removing a previous publish's, and fingerprinted names don't overwrite, so stale assets (two dotnet.<hash>.js) would accumulate.
+    shutil.rmtree(out, ignore_errors=True)
+    command = [dotnet, "publish", csproj, "-c", "Debug", "-o", out]
+
+    def run() -> None:
+        print("Executing: " + " ".join(command))
+        if subprocess.run(command, cwd=cwd).returncode != 0:
+            raise PublishError(f"publishing {csproj} failed (its errors are above)")
+
+    run()
+    pairs = find_checkable_pairs(host_dir, "publish")
+    if not pairs:
+        # Same floor as the build-side check: zero pairs after a successful publish means the obj layout drifted, never green.
+        raise PublishError("the m2n staleness check found no checkable for-publish pairs after a successful publish; the obj layout has drifted (tools/lib/wasmnative.py)")
+    stale_pairs = [(pair, problems) for pair in pairs if (problems := find_problems(pair))]
+    if stale_pairs:
+        for pair, problems in stale_pairs:
+            print(f"m2n staleness detected -- {describe_stale(pair, problems)}")
+        delete_wasm_obj_dirs([host_dir])
+        shutil.rmtree(out, ignore_errors=True)
+        run()
+        pairs = find_checkable_pairs(host_dir, "publish")
+        if not pairs or any(find_problems(pair) for pair in pairs):
+            raise PublishError("m2n staleness survived a forced full re-publish; this is a real bug, not incremental staleness")
+    return os.path.join(out, "wwwroot")

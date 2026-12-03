@@ -68,6 +68,7 @@ internal static class Program
         ("Buckminster.Rll", typeof(Buckminster.RenderContext)),
         ("Buckminster.Windowing", typeof(Buckminster.Window)),
         ("Buckminster.Host.Desktop", typeof(Buckminster.HostDesktop)),
+        ("Buckminster.Host.Web", typeof(Buckminster.HostWeb)),
         ("Buckminster.Tests.Support", typeof(Buckminster.Tests.EngineScope)),
         ("Buckminster.Tests.Support.Windowing", typeof(Buckminster.Tests.WindowingHarness)),
     };

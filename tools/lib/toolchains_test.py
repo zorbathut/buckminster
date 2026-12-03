@@ -23,6 +23,9 @@ class Needs(unittest.TestCase):
     def test_commands_resolve_what_their_subcommands_need(self) -> None:
         # test's tail runs check and api (a build); test-all runs the build and a static-check row; neither may leave resolution, or a prompt, to a subprocess after its own work.
         self.assertTrue(toolchains.BUILD | toolchains.CHECK <= toolchains.TEST)
+        # A desktop run never links wasm, so it never provisions the web provider.
+        self.assertNotIn(toolchains.Need.EMDAWNWEBGPU, toolchains.RUN_DESKTOP)
+        self.assertTrue(toolchains.RUN_DESKTOP < toolchains.BUILD)
         self.assertTrue(toolchains.TEST <= toolchains.TEST_ALL)
         self.assertTrue({toolchains.Need.CHROME, toolchains.Need.WINDOWED_SMOKE} <= toolchains.TEST_ALL)
 
@@ -34,8 +37,8 @@ class Needs(unittest.TestCase):
 
 
 class DownloadTables(unittest.TestCase):
-    def test_node_and_chrome_cover_every_supported_platform(self) -> None:
-        for artifact in (toolchains.NODE, toolchains.CHROME):
+    def test_node_chrome_and_emdawnwebgpu_cover_every_supported_platform(self) -> None:
+        for artifact in (toolchains.NODE, toolchains.CHROME, toolchains.EMDAWNWEBGPU):
             self.assertEqual(set(artifact.assets), _PLATFORMS, artifact.name)
             for asset in artifact.assets.values():
                 self.assertIn(artifact.version, asset.url)

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The web host as a library: a project's generated web executable references it and calls HostWeb.Start. A plain library like Host.Desktop; the WebAssembly SDK and the native link belong to the executable (src/WasmLink.props). -->
+
+    <ItemGroup>
+        <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <ProjectReference Include="../../rll/cs/Buckminster.Rll.csproj" />
+        <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- The wasm test host's browser-only canvas tests drive the platform module directly. -->
+        <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- The page side of the host, imported by HostWeb.Start itself, so a page needs nothing but a call to Start. -->
+        <EmbeddedResource Include="host.js" LogicalName="buckminster-host.js" />
+    </ItemGroup>
+
+</Project>

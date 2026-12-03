@@ -15,6 +15,7 @@
         <ProjectReference Include="../../rll/cs/Buckminster.Rll.csproj" />
         <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
         <ProjectReference Include="../../host-desktop/cs/Buckminster.Host.Desktop.csproj" />
+        <ProjectReference Include="../../host-web/cs/Buckminster.Host.Web.csproj" />
         <ProjectReference Include="../../test-support/cs/Buckminster.Tests.Support.csproj" />
         <ProjectReference Include="../../test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
     </ItemGroup>

@@ -14,6 +14,7 @@ path = "rust/main.rs"
 buckminster-core = { path = "../core", features = ["ffi-dump"] }
 # Renamed because the host crate's lib name is "buckminster" (the executor artifact); main.rs needs a readable extern name to keep it linked.
 buckminster_host_desktop = { path = "../host-desktop", package = "buckminster-host-desktop", features = ["ffi-dump"] }
+buckminster-host-web = { path = "../host-web", features = ["ffi-dump"] }
 buckminster-input = { path = "../input", features = ["ffi-dump"] }
 buckminster-rll = { path = "../rll", features = ["ffi-dump"] }
 buckminster-windowing = { path = "../windowing", features = ["ffi-dump"] }

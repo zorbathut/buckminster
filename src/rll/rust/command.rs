@@ -78,7 +78,7 @@ impl Drop for RenderPassEncoderEntry {
 }
 
 /// Records one render pass's draws; End it before its encoder's Finish.
-#[buckminster_object(prefix = render_pass_encoder, marker = crate::handle::RenderPassEncoder, access = crate::render::render_pass_encoder_children, scope = crate::render::DeviceScope, cs_class)]
+#[buckminster_object(prefix = render_pass_encoder, marker = crate::handle::RenderPassEncoder, access = crate::render::render_pass_encoder_children, scope = crate::render::PassScope, cs_class)]
 impl RenderPassEncoderEntry {
     /// Begins a render pass.
     #[object(create(on = encoder, name = begin_render_pass))]

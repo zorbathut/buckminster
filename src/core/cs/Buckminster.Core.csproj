@@ -13,8 +13,9 @@
         <!-- Raw FFI stays internal; tests reach it through these. The wasm test host is listed because the test sources are compiled into its assembly. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Core" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
-        <!-- Generated FFI plumbing calls core's internal FfiCall/FfiCode; the host boots through the internal HostBootstrap. -->
+        <!-- Generated FFI plumbing calls core's internal FfiCall/FfiCode; the hosts boot through the internal HostBootstrap. -->
         <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
+        <InternalsVisibleTo Include="Buckminster.Host.Web" />
         <!-- Generated plumbing calls FfiCall/FfiCode and takes the internal RidDemesne; tests read Demesne.Handle. -->
         <InternalsVisibleTo Include="Buckminster.Rll" />
         <!-- Generated plumbing calls FfiCall/FfiCode; ModuleWindow and the shared test fakes wire into the internal ModuleEvents/IPlatformEventSource. -->

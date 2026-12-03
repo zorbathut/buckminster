@@ -24,6 +24,8 @@ All notable changes to this project will be documented in this file.
 - Automatic installation for missing system packages.
 - Node 24 provisioned when the one on `PATH` isn't Node 24.
 - Browser tests run on a pinned Chrome for Testing that the tool installs.
+- `TestTurn.Next`, for tests that wait on work completing across event-loop turns, and `[RequiresGpu]`, for fixtures that need a WebGPU device.
+- `./tool.bat test-all` runs the render tests, golden tests included, in the browser.
 
 ### Breaking
 

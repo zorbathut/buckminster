@@ -1,72 +1,154 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// Golden-image comparison: readback pixels against a committed PNG, per-channel abs-diff tolerance, every pixel must pass. References live in <module>/tests/goldens/, resolved from the caller's compile-time path so bless mode can write into the source tree; failures dump the actual image and a diff mask beside the test binary. BUCKMINSTER_UPDATE_GOLDENS (any value but empty or "0", which plausibly means off) rewrites the reference and still fails the test. Native-only, since readback is.
+// Golden-image comparison: readback pixels against a committed PNG, per-channel abs-diff tolerance, every pixel must pass. References live in <module>/tests/goldens/ and are embedded into the test assembly under their repo-relative path (src/Goldens.props), so the same bytes are read natively and in the wasm test host, which has no source tree. Failures dump the actual image and a diff mask: as files beside the test binary natively, and as BUCKMINSTER-GOLDEN-FAILURE lines in the report in the browser, which the CDP driver decodes into the cell's dump dir (tools/lib/wasmbrowser.py). BUCKMINSTER_UPDATE_GOLDENS (any value but empty or "0", which plausibly means off) rewrites the reference in the source tree and still fails the test; native only, and the rewritten reference is embedded on the next build.
 internal static class Golden
 {
     internal const string UpdateEnvVar = "BUCKMINSTER_UPDATE_GOLDENS";
+    internal const string FailureLinePrefix = "BUCKMINSTER-GOLDEN-FAILURE";
 
     internal static void Check(string name, byte[] rgba, int width, int height, int tolerance, [CallerFilePath] string callerFilePath = "")
     {
+        // Compile-time paths are repo-relative ("./src/...", the build-wide PathMap), which is also how the references are named in the assembly.
         string callerDir = Path.GetDirectoryName(callerFilePath) ?? throw new InvalidOperationException($"caller file path '{callerFilePath}' has no directory to resolve the goldens dir from");
-        // Compile-time paths are repo-relative (the build-wide PathMap); Path.Combine passes an absolute callerDir through, so a build without the map still works.
-        string goldensDir = Path.GetFullPath(Path.Combine(RepoRoot(), callerDir, "..", "goldens"));
-        string dumpDir = Path.Combine(AppContext.BaseDirectory, "golden-failures");
+        string goldensRelative = Path.Combine(callerDir, "..", "goldens");
         string? update = Environment.GetEnvironmentVariable(UpdateEnvVar);
-        string? failure = string.IsNullOrEmpty(update) || update == "0"
-            ? CheckCore(goldensDir, dumpDir, name, rgba, width, height, tolerance)
-            : Bless(goldensDir, name, rgba, width, height);
+        string? failure;
+        if (!string.IsNullOrEmpty(update) && update != "0")
+        {
+            failure = Bless(Path.GetFullPath(Path.Combine(RepoRoot(), goldensRelative)), name, rgba, width, height);
+        }
+        else
+        {
+            string resource = ResourceName(goldensRelative, name);
+            failure = Compare(ReadEmbedded(resource), $"embedded resource {resource}", OperatingSystem.IsBrowser() ? new ReportDump() : FileDump.Cleaned(Path.Combine(AppContext.BaseDirectory, "golden-failures"), name), name, rgba, width, height, tolerance);
+        }
         if (failure != null)
         {
             Assert.Fail(failure);
         }
     }
 
-    // Always returns a failure message: a bless run is deliberately red, so the variable lingering in a shell or CI can never self-bless a run green.
+    // "./src/rll/tests/cs/../goldens" + "triangle" -> "src/rll/tests/goldens/triangle.png", the LogicalName src/Goldens.props gives the file.
+    internal static string ResourceName(string goldensRelative, string name)
+    {
+        List<string> parts = new List<string>();
+        foreach (string part in goldensRelative.Replace('\\', '/').Split('/'))
+        {
+            if (part == "..")
+            {
+                parts.RemoveAt(parts.Count - 1);
+            }
+            else if (part != "." && part != "")
+            {
+                parts.Add(part);
+            }
+        }
+        parts.Add(name + ".png");
+        return string.Join("/", parts);
+    }
+
+    private static byte[]? ReadEmbedded(string resource)
+    {
+        using Stream? stream = typeof(Golden).Assembly.GetManifestResourceStream(resource);
+        if (stream == null)
+        {
+            return null;
+        }
+        using MemoryStream copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
+    }
+
+    // The file-based comparison GoldenInfraTests drive: a reference file in goldensDir, dumps into dumpDir.
+    internal static string? CheckCore(string goldensDir, string dumpDir, string name, byte[] rgba, int width, int height, int tolerance)
+    {
+        string referencePath = Path.Combine(goldensDir, name + ".png");
+        return Compare(File.Exists(referencePath) ? File.ReadAllBytes(referencePath) : null, referencePath, FileDump.Cleaned(dumpDir, name), name, rgba, width, height, tolerance);
+    }
+
+    // Always returns a failure message: a bless run is deliberately red, so the variable lingering in a shell or CI can never self-bless a run green. The new reference is embedded by the next build, which is why verifying it means rebuilding.
     internal static string Bless(string goldensDir, string name, byte[] rgba, int width, int height)
     {
         string referencePath = Path.Combine(goldensDir, name + ".png");
         Directory.CreateDirectory(goldensDir);
         File.WriteAllBytes(referencePath, Png.Encode(rgba, width, height));
-        return $"golden '{name}': reference written to {referencePath} -- rerun without {UpdateEnvVar} to verify against it";
+        return $"golden '{name}': reference written to {referencePath} -- rebuild and rerun without {UpdateEnvVar} to verify against it";
     }
 
-    internal static string? CheckCore(string goldensDir, string dumpDir, string name, byte[] rgba, int width, int height, int tolerance)
+    // Where failure dumps go; Write returns where a reader finds the dump, for the failure message.
+    internal abstract class GoldenDump
     {
-        string referencePath = Path.Combine(goldensDir, name + ".png");
-        string actualPath = Path.Combine(dumpDir, name + ".actual.png");
-        string diffPath = Path.Combine(dumpDir, name + ".diff.png");
-        // A since-fixed failure must not leave misleading dumps behind.
-        if (Directory.Exists(dumpDir))
+        public abstract string Write(string fileName, byte[] rgba, int width, int height);
+    }
+
+    internal sealed class FileDump : GoldenDump
+    {
+        private readonly string dir;
+
+        private FileDump(string dir)
         {
-            File.Delete(actualPath);
-            File.Delete(diffPath);
+            this.dir = dir;
         }
-        if (!File.Exists(referencePath))
+
+        // A since-fixed failure must not leave misleading dumps behind.
+        public static FileDump Cleaned(string dir, string name)
         {
-            Dump(actualPath, rgba, width, height);
-            return $"golden '{name}': no reference at {referencePath}; inspect the dumped actual at {actualPath}, then run with {UpdateEnvVar}=1 to create the reference";
+            if (Directory.Exists(dir))
+            {
+                File.Delete(Path.Combine(dir, name + ".actual.png"));
+                File.Delete(Path.Combine(dir, name + ".diff.png"));
+            }
+            return new FileDump(dir);
+        }
+
+        public override string Write(string fileName, byte[] rgba, int width, int height)
+        {
+            string path = Path.Combine(dir, fileName);
+            Directory.CreateDirectory(dir);
+            File.WriteAllBytes(path, Png.Encode(rgba, width, height));
+            return path;
+        }
+    }
+
+    // A wasm host has no file a test runner can collect, so the PNG rides in the report as one line the driver decodes.
+    internal sealed class ReportDump : GoldenDump
+    {
+        public override string Write(string fileName, byte[] rgba, int width, int height)
+        {
+            return $"the report line below, which the driver saves as {fileName}\n{FailureLinePrefix} {fileName} {Convert.ToBase64String(Png.Encode(rgba, width, height))}\n";
+        }
+    }
+
+    internal static string? Compare(byte[]? referencePng, string referenceLabel, GoldenDump dump, string name, byte[] rgba, int width, int height, int tolerance)
+    {
+        string actualName = name + ".actual.png";
+        if (referencePng == null)
+        {
+            string actualAt = dump.Write(actualName, rgba, width, height);
+            return $"golden '{name}': no reference at {referenceLabel}; inspect the dumped actual at {actualAt}, then run natively with {UpdateEnvVar}=1 to create the reference";
         }
         byte[] referenceRgba;
         int referenceWidth;
         int referenceHeight;
         try
         {
-            (referenceRgba, referenceWidth, referenceHeight) = Png.Decode(File.ReadAllBytes(referencePath));
+            (referenceRgba, referenceWidth, referenceHeight) = Png.Decode(referencePng);
         }
         catch (InvalidDataException error)
         {
-            Dump(actualPath, rgba, width, height);
-            return $"golden '{name}': reference at {referencePath} is unreadable ({error.Message}); actual dumped to {actualPath} -- regenerate the reference with {UpdateEnvVar}=1";
+            string actualAt = dump.Write(actualName, rgba, width, height);
+            return $"golden '{name}': reference at {referenceLabel} is unreadable ({error.Message}); actual dumped to {actualAt} -- regenerate the reference with {UpdateEnvVar}=1";
         }
         if (referenceWidth != width || referenceHeight != height)
         {
-            Dump(actualPath, rgba, width, height);
-            return $"golden '{name}': reference at {referencePath} is {referenceWidth}x{referenceHeight} but the actual is {width}x{height}; actual dumped to {actualPath} -- if the size change is intended, re-bless with {UpdateEnvVar}=1";
+            string actualAt = dump.Write(actualName, rgba, width, height);
+            return $"golden '{name}': reference at {referenceLabel} is {referenceWidth}x{referenceHeight} but the actual is {width}x{height}; actual dumped to {actualAt} -- if the size change is intended, re-bless with {UpdateEnvVar}=1";
         }
         int failingCount = 0;
         int worstDiff = 0;
@@ -100,13 +182,13 @@ internal static class Golden
         {
             return null;
         }
-        Dump(actualPath, rgba, width, height);
-        Dump(diffPath, mask, width, height);
+        string actualPath = dump.Write(actualName, rgba, width, height);
+        string diffPath = dump.Write(name + ".diff.png", mask, width, height);
         int x = worstPixel % width;
         int y = worstPixel / width;
         string expected = $"({referenceRgba[worstPixel * 4]}, {referenceRgba[worstPixel * 4 + 1]}, {referenceRgba[worstPixel * 4 + 2]}, {referenceRgba[worstPixel * 4 + 3]})";
         string actual = $"({rgba[worstPixel * 4]}, {rgba[worstPixel * 4 + 1]}, {rgba[worstPixel * 4 + 2]}, {rgba[worstPixel * 4 + 3]})";
-        return $"golden '{name}': {failingCount} of {width * height} pixels exceed tolerance {tolerance}; worst at ({x}, {y}): expected rgba {expected}, got {actual}; reference {referencePath}, actual {actualPath}, diff mask {diffPath}";
+        return $"golden '{name}': {failingCount} of {width * height} pixels exceed tolerance {tolerance}; worst at ({x}, {y}): expected rgba {expected}, got {actual}; reference {referenceLabel}, actual {actualPath}, diff mask {diffPath}";
     }
 
     internal static string RepoRoot()
@@ -117,11 +199,5 @@ internal static class Golden
             dir = dir.Parent;
         }
         return dir?.FullName ?? throw new InvalidOperationException($"could not locate the repo root (Buckminster.slnx) above {AppContext.BaseDirectory}; golden references resolve relative to it");
-    }
-
-    private static void Dump(string path, byte[] rgba, int width, int height)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllBytes(path, Png.Encode(rgba, width, height));
     }
 }

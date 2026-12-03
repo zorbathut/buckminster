@@ -27,6 +27,7 @@ def run(args: list[str]) -> None:
     webgpu_env["PATH"] = os.pathsep.join([os.path.join(tc.wgpu_native, "lib"), webgpu_env.get("PATH", "")])
     util.run([tc.cargo, "test", "-p", "buckminster-webgpu-sys"], cwd=os.path.join(util.repo_root(), "src"), env=webgpu_env)
     util.run([tc.cargo, "test", "-p", "buckminster-rll"], cwd=os.path.join(util.repo_root(), "src"), env=webgpu_env)
+    util.run([tc.cargo, "test", "-p", "buckminster-host-web"], cwd=os.path.join(util.repo_root(), "src"), env=webgpu_env)
     # MTP mode (opted into via global.json "test.runner"; .NET 10 removed the per-project alternative) takes --solution, not a bare path. --no-build: scons just built this configuration, and rebuilding would re-run the wasm hosts' emcc link.
     util.run([tc.dotnet, "test", "--solution", "Buckminster.slnx", "--no-build"], cwd=util.repo_root())
     # The engine's projects (demo/*) carry their own tests, in their own generated solutions; the build generated and built them.

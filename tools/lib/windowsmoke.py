@@ -1,5 +1,6 @@
 """The windowed desktop smoke: the real desktop host on an owned Xvfb display with lavapipe, driven by xdotool through the step table below, judged from the demo's log lines and from screenshots. Linux/X11 only; the pure parts (line matcher, PPM parser, color check, ICD glob, judge) are pinned by windowsmoke_test.py."""
 
+import contextlib
 import fnmatch
 import glob
 import os
@@ -11,7 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from typing import IO
 
@@ -292,6 +293,17 @@ def _start_xvfb(log: IO[bytes]) -> tuple[subprocess.Popen[bytes], str]:
 def _read_log(log: IO[bytes]) -> str:
     log.seek(0)
     return log.read().decode(errors="replace").strip()
+
+
+@contextlib.contextmanager
+def xvfb(log_path: str) -> Generator[str, None, None]:
+    """An Xvfb of its own for the block, yielding its DISPLAY; its output goes to log_path. For other drivers that need a display (the headed browser cells)."""
+    with open(log_path, "wb") as log:
+        process, display = _start_xvfb(log)
+        try:
+            yield display
+        finally:
+            _stop(process)
 
 
 def _stop(process: subprocess.Popen[bytes] | subprocess.Popen[str]) -> None:

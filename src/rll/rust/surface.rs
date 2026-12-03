@@ -21,10 +21,11 @@ use crate::vocab::{
 trait SurfaceWindow: HasWindowHandle + HasDisplayHandle + Send {}
 impl<T: HasWindowHandle + HasDisplayHandle + Send> SurfaceWindow for T {}
 
-/// A host window for [`render_surface_create`], owned for the render surface's lifetime. Its handles are read and translated once, at construction, onto webgpu.h's WGPUSurfaceSource* chain structs. The window drops after the render surface releases, or with the source if creation fails.
+/// A host window for [`render_surface_create`]: a native window, owned for the render surface's lifetime, or on web a page canvas. Its handles are read and translated once, at construction, onto webgpu.h's WGPUSurfaceSource* chain structs. A native window drops after the render surface releases, or with the source if creation fails.
 pub struct SurfaceSource {
     kind: SurfaceSourceKind,
-    window: Box<dyn SurfaceWindow>,
+    // None for a canvas, which the page owns and a selector names: nothing to keep alive.
+    window: Option<Box<dyn SurfaceWindow>>,
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -41,6 +42,10 @@ enum SurfaceSourceKind {
         hinstance: *mut c_void,
         hwnd: *mut c_void,
     },
+    #[cfg(target_os = "emscripten")]
+    Canvas {
+        selector: String,
+    },
 }
 
 impl SurfaceSource {
@@ -53,7 +58,21 @@ impl SurfaceSource {
         // Handles are read from the boxed window, at the address it keeps until it drops.
         let window: Box<dyn SurfaceWindow> = Box::new(window);
         let kind = surface_source_kind(&*window)?;
-        Some(SurfaceSource { kind, window })
+        Some(SurfaceSource {
+            kind,
+            window: Some(window),
+        })
+    }
+
+    /// The page canvas a CSS selector names (e.g. "#buckminster-window-1"), for the web host. Not raw-window-handle's WebCanvas, which identifies canvases the wasm-bindgen way and carries no selector, the one thing the web provider takes.
+    #[cfg(target_os = "emscripten")]
+    pub fn canvas(selector: &str) -> SurfaceSource {
+        SurfaceSource {
+            kind: SurfaceSourceKind::Canvas {
+                selector: selector.to_string(),
+            },
+            window: None,
+        }
     }
 }
 
@@ -129,8 +148,8 @@ pub(crate) struct SurfaceEntry {
     config: SurfaceConfig,
     // Between GetCurrentTexture and Present: wgpu refuses a second acquire, and a present with nothing acquired.
     acquired: bool,
-    // Owned so the handles stay valid for the surface's lifetime; never read again after construction.
-    _window: Box<dyn SurfaceWindow>,
+    // Owned so the handles stay valid for the surface's lifetime; never read again after construction. None for a canvas.
+    _window: Option<Box<dyn SurfaceWindow>>,
 }
 // Raw wgpu handle; same justification as RenderCore.
 unsafe impl Send for SurfaceEntry {}
@@ -144,6 +163,34 @@ impl Drop for SurfaceEntry {
     }
 }
 
+// A browser canvas presents only linear formats (rgba8unorm, bgra8unorm), while desktop surfaces offer sRGB ones, so the same game would render darker on web. The RLL closes that gap rather than every game: on web each canvas format's sRGB sibling is offered too, ahead of it (so it is what PreferredFormat reports), and a canvas configured with one is configured with the linear base format plus the sibling as its view format, with frames reporting and viewing as the sibling. The bytes are identical either way; only the encoding on write differs.
+#[cfg(target_os = "emscripten")]
+fn srgb_sibling(format: wg::WGPUTextureFormat) -> Option<wg::WGPUTextureFormat> {
+    match format {
+        wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8Unorm => {
+            Some(wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8UnormSrgb)
+        }
+        wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8Unorm => {
+            Some(wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8UnormSrgb)
+        }
+        _ => None,
+    }
+}
+
+// The canvas format a configured one presents through: its linear base when it is an offered sRGB sibling, else itself.
+#[cfg(target_os = "emscripten")]
+fn canvas_base(format: wg::WGPUTextureFormat) -> wg::WGPUTextureFormat {
+    match format {
+        wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8UnormSrgb => {
+            wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8Unorm
+        }
+        wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8UnormSrgb => {
+            wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8Unorm
+        }
+        other => other,
+    }
+}
+
 unsafe fn configure_raw(
     surface: wg::WGPUSurface,
     device: wg::WGPUDevice,
@@ -152,6 +199,15 @@ unsafe fn configure_raw(
     width: u32,
     height: u32,
 ) {
+    #[cfg(target_os = "emscripten")]
+    let (format, view_formats): (wg::WGPUTextureFormat, &[wg::WGPUTextureFormat]) =
+        if canvas_base(format) == format {
+            (format, &[])
+        } else {
+            (canvas_base(format), std::slice::from_ref(&format))
+        };
+    #[cfg(not(target_os = "emscripten"))]
+    let view_formats: &[wg::WGPUTextureFormat] = &[];
     let configuration = wg::WGPUSurfaceConfiguration {
         nextInChain: ptr::null_mut(),
         device,
@@ -159,8 +215,8 @@ unsafe fn configure_raw(
         usage,
         width,
         height,
-        viewFormatCount: 0,
-        viewFormats: ptr::null(),
+        viewFormatCount: view_formats.len(),
+        viewFormats: view_formats.as_ptr(),
         // The spec-guaranteed defaults (Fifo vsync).
         alphaMode: wg::WGPUCompositeAlphaMode_WGPUCompositeAlphaMode_Auto,
         presentMode: wg::WGPUPresentMode_WGPUPresentMode_Undefined,
@@ -185,8 +241,17 @@ impl SurfaceEntry {
             } else {
                 Vec::new()
             };
+            // emdawnwebgpu leaves usages unset (zero): a canvas takes any usage a texture of its format could have, and the browser validates the configuration itself, which the call's deferred error report carries. All bits, so the pre-check below passes everything through to it.
+            #[cfg(target_os = "emscripten")]
+            let usages: wg::WGPUTextureUsage = !0;
+            #[cfg(not(target_os = "emscripten"))]
             let usages = capabilities.usages;
             wg::wgpuSurfaceCapabilitiesFreeMembers(capabilities);
+            #[cfg(target_os = "emscripten")]
+            let formats: Vec<wg::WGPUTextureFormat> = formats
+                .into_iter()
+                .flat_map(|format| srgb_sibling(format).into_iter().chain([format]))
+                .collect();
             if formats.is_empty() {
                 return Err(FfiError::new(
                     FfiCode::External,
@@ -269,7 +334,8 @@ impl SurfaceEntry {
                     log::debug!("{CALL}: surface {:#x} acquire timed out; skipping the frame", surface.raw());
                     return Ok(None);
                 }
-                // vendor: wgpu-native reports occlusion (window minimized/covered) through an extension status value in the standard field; the surface stays valid and the frame just skips.
+                // vendor: wgpu-native reports occlusion (window minimized/covered) through an extension status value in the standard field; the surface stays valid and the frame just skips. The web provider has no such value (a hidden page just stops getting animation frames).
+                #[cfg(not(target_os = "emscripten"))]
                 buckminster_webgpu_sys::wgpu_native::WGPUNativeSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_Occluded => {
                     release_texture();
                     log::debug!("{CALL}: surface {:#x} is occluded; skipping the frame", surface.raw());
@@ -345,6 +411,25 @@ impl SurfaceEntry {
                         },
                         hinstance,
                         hwnd,
+                    };
+                    let descriptor = wg::WGPUSurfaceDescriptor {
+                        nextInChain: &raw mut chained.chain,
+                        label: descriptor_label,
+                    };
+                    wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
+                }
+                #[cfg(target_os = "emscripten")]
+                SurfaceSourceKind::Canvas { selector } => {
+                    use buckminster_webgpu_sys::emscripten as em;
+                    let mut chained = em::WGPUEmscriptenSurfaceSourceCanvasHTMLSelector {
+                        chain: wg::WGPUChainedStruct {
+                            next: ptr::null_mut(),
+                            sType: em::WGPUSType_EmscriptenSurfaceSourceCanvasHTMLSelector,
+                        },
+                        selector: wg::WGPUStringView {
+                            data: selector.as_ptr().cast(),
+                            length: selector.len(),
+                        },
                     };
                     let descriptor = wg::WGPUSurfaceDescriptor {
                         nextInChain: &raw mut chained.chain,
@@ -455,7 +540,7 @@ impl SurfaceEntry {
         Ok(())
     }
 
-    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again. Fails when no frame is out.
+    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again. Fails when no frame is out. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.
     #[expect(unused_variables)]
     fn present(&mut self, surface: Rid<handle::Surface>, ctx: DeviceCtx) -> Result<(), FfiError> {
         const CALL: &str = "render_surface_present";
@@ -469,17 +554,25 @@ impl SurfaceEntry {
             ));
         }
         self.acquired = false;
-        let status = unsafe { wg::wgpuSurfacePresent(self.surface) };
-        if status != wg::WGPUStatus_WGPUStatus_Success {
-            return Err(FfiError::new(
-                FfiCode::External,
-                format!(
-                    "{CALL}: present failed with status {status} on surface {:#x}",
-                    surface.raw()
-                ),
-            ));
+        // The browser presents a canvas's frame itself when the animation-frame task that rendered it returns; emdawnwebgpu aborts on an explicit present. So on web, Present only ends the frame.
+        #[cfg(target_os = "emscripten")]
+        {
+            Ok(())
         }
-        Ok(())
+        #[cfg(not(target_os = "emscripten"))]
+        {
+            let status = unsafe { wg::wgpuSurfacePresent(self.surface) };
+            if status != wg::WGPUStatus_WGPUStatus_Success {
+                return Err(FfiError::new(
+                    FfiCode::External,
+                    format!(
+                        "{CALL}: present failed with status {status} on surface {:#x}",
+                        surface.raw()
+                    ),
+                ));
+            }
+            Ok(())
+        }
     }
 
     /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.
@@ -616,7 +709,14 @@ mod tests {
         let SurfaceSourceKind::Wayland { surface, .. } = source.kind else {
             panic!("a Wayland window must translate to the Wayland kind");
         };
-        let boxed = ptr::from_ref(&*source.window).cast::<c_void>().cast_mut();
+        let boxed = ptr::from_ref(
+            &**source
+                .window
+                .as_ref()
+                .expect("a window source owns its window"),
+        )
+        .cast::<c_void>()
+        .cast_mut();
         assert_eq!(surface, boxed);
     }
 
@@ -795,7 +895,7 @@ mod tests {
                     surface: ptr::null_mut(),
                     config: SurfaceConfig::NeverConfigured,
                     acquired: false,
-                    _window: Box::new(window),
+                    _window: Some(Box::new(window)),
                 }))
             }),
             "dummy entry insert failed",

@@ -153,6 +153,7 @@ version = "0.0.0-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-host-desktop",
+ "buckminster-host-web",
  "buckminster-input",
  "buckminster-rll",
  "buckminster-test-support",
@@ -186,6 +187,17 @@ dependencies = [
  "log",
  "softbuffer",
  "winit",
+]
+
+[[package]]
+name = "buckminster-host-web"
+version = "0.0.0-dev"
+dependencies = [
+ "buckminster-core",
+ "buckminster-rll",
+ "buckminster-test-support",
+ "buckminster-windowing",
+ "log",
 ]
 
 [[package]]
@@ -238,7 +250,9 @@ name = "buckminster-wasm-root"
 version = "0.0.0-dev"
 dependencies = [
  "buckminster-core",
+ "buckminster-host-web",
  "buckminster-input",
+ "buckminster-rll",
  "buckminster-windowing",
 ]
 

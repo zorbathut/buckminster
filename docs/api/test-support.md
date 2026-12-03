@@ -11,6 +11,15 @@ InternalsVisibleTo: `Buckminster.Tests.Core`, `Buckminster.Tests.Support.Windowi
 ### namespace `Buckminster.Tests`
 
 ```csharp
+/// The NUnit subset an async test may use. On wasm, NUnit's own async adapter blocks the only thread, so RunnerWasm runs async tests through an executor of its own, which models exactly this subset: a parameterless async Task [Test] method in a fixture with a parameterless constructor and no one-time hooks, constructed afresh for each test (so fixture state can't carry between tests, which NUnit's one shared instance would allow), with [SetUp]/[TearDown], ITestActions, and fixture- or method-level skips around it. Anything else is refused at load on wasm and natively by the meta-test every test assembly compiles in (src/test-support/meta), so a test can't pass on one target and be silently mis-run on the other.
+public static class AsyncTestSubset
+{
+    public static bool IsAsyncTest(MethodInfo method);
+
+    /// Every way the assembly's async tests leave the subset, one line each, sorted; empty when they all fit.
+    public static List<string> Violations(Assembly assembly);
+}
+
 public sealed class EngineScope : IDisposable
 {
     public static readonly EngineConfig ConfigTest;
@@ -41,9 +50,22 @@ public sealed class ModuleEventSourceFake : IModule
     public void Tick(double dt);
 }
 
+/// Marks a fixture whose tests need a WebGPU device. The Node wasm host has no WebGPU, so its runner excludes this category and reports how many it left out; the browser and native runs include it.
+public sealed class RequiresGpuAttribute : CategoryAttribute
+{
+    public const string Category = "RequiresGpu";
+    public RequiresGpuAttribute();
+}
+
 public static class RunnerWasm
 {
     [RequiresUnreferencedCode("NUnit discovery reflects over the whole test assembly; the caller must root it against trimming (TrimmerRootAssembly)")]
-    public static (int Failures, string Report) Run(Assembly assembly);
+    public static Task<(int, string)> Run(Assembly assembly, bool includeGpu);
+}
+
+/// How a test waits for work that completes on a later event-loop turn (WebGPU init, buffer maps, error-scope pops): await TestTurn.Next() between pumps. In the browser and on Node it yields to the JS event loop, which is the only way those completions arrive; natively it is a plain yield. A test that awaits this is an async test, which the wasm runner runs itself (see AsyncTestSubset).
+public static class TestTurn
+{
+    public static Task Next();
 }
 ```

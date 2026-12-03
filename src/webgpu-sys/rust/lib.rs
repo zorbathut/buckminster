@@ -10,6 +10,11 @@ pub mod webgpu;
 #[cfg(not(target_os = "emscripten"))]
 pub mod wgpu_native;
 
+// Likewise the web provider's own surface source, which only exists there.
+#[cfg(target_os = "emscripten")]
+#[allow(non_upper_case_globals, non_snake_case)]
+pub mod emscripten;
+
 #[cfg(test)]
 mod tests {
     use super::webgpu::*;

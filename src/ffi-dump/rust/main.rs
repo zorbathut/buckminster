@@ -7,6 +7,7 @@ use buckminster_core::ffi::meta::{
 };
 // An unreferenced dependency is not linked, and its exports would silently vanish from the dump.
 use buckminster_host_desktop as _;
+use buckminster_host_web as _;
 use buckminster_input as _;
 use buckminster_rll as _;
 use buckminster_windowing as _;
@@ -326,7 +327,13 @@ mod tests {
                 method("width", "getter", "render_texture_width"),
                 method("height", "getter", "render_texture_height"),
                 method("format", "getter", "render_texture_format"),
-                method("read_rgba8", "method", "render_texture_read_rgba8"),
+                method("readback_start", "method", "render_texture_readback_start"),
+                method(
+                    "readback_status",
+                    "method",
+                    "render_texture_readback_status"
+                ),
+                method("readback_take", "method", "render_texture_readback_take"),
                 method("destroy", "destroy", "render_texture_destroy"),
             ]
         );
@@ -344,7 +351,7 @@ mod tests {
             "buckminster_render_surface_destroy",
             "buckminster_render_texture_create",
             "buckminster_render_texture_destroy",
-            "buckminster_render_texture_read_rgba8",
+            "buckminster_render_texture_readback_take",
             "buckminster_render_command_encoder_create",
             "buckminster_render_pass_encoder_draw",
             "buckminster_render_queue_submit",

@@ -204,6 +204,10 @@ public class GoldenInfraTests
     [Test]
     public void CheckRoutesTheEnvVarToBlessAndFailsTheTest()
     {
+        if (OperatingSystem.IsBrowser())
+        {
+            Assert.Ignore("bless writes the source tree, which a wasm host doesn't have");
+        }
         // With the variable set, Check must write the reference and fail; with "0" it must compare. The bless leg writes into the real src/rll/tests/goldens/, so the name is GUID-unique and removed in finally.
         string name = "routing-pin-" + Guid.NewGuid().ToString("N");
         string referencePath = Path.GetFullPath(Path.Combine(Golden.RepoRoot(), Path.GetDirectoryName(ThisFilePath())!, "..", "goldens", name + ".png"));
@@ -227,6 +231,16 @@ public class GoldenInfraTests
             File.Delete(referencePath);
             File.Delete(dumpedActualPath);
         }
+    }
+
+    // The two halves of the embedding agree: the name Golden derives from a test file's compile-time path is the LogicalName src/Goldens.props gave the file.
+    [Test]
+    public void ResourceNameFindsTheEmbeddedReferences()
+    {
+        string goldensRelative = Path.Combine(Path.GetDirectoryName(ThisFilePath())!, "..", "goldens");
+        string[] embedded = typeof(Golden).Assembly.GetManifestResourceNames();
+        Assert.That(embedded, Does.Contain(Golden.ResourceName(goldensRelative, "triangle")));
+        Assert.That(embedded, Does.Contain(Golden.ResourceName(goldensRelative, "clear-color")));
     }
 
     private static string ThisFilePath([CallerFilePath] string path = "")

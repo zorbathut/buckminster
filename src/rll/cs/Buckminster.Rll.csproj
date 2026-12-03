@@ -1,9 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
-        <!-- Tests reach the internals; the desktop host implements the internal IPlatformRenderSurfaces seam, whose signature names the internal RidSurface, and runs the internal ModuleWindowDefault. -->
+        <!-- Tests reach the internals (the wasm test host compiles them under its own identity); the hosts implement the internal IPlatformRenderSurfaces seam, whose signature names the internal RidSurface, and run the internal ModuleWindowDefault. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
         <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
+        <InternalsVisibleTo Include="Buckminster.Host.Web" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
         <!-- Surfaces are made for windows: CreateSurface takes a Window and reaches its platform. -->
         <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />

@@ -1,0 +1,6 @@
+<Project>
+    <!-- Golden-test references (<module>/tests/goldens/*.png) embedded into the test assembly that checks them, named by their repo-relative path with forward slashes, the name Golden.ResourceName derives from a test file's compile-time path. Embedded rather than read from the source tree because the wasm test host has none. The importer sets BuckminsterGoldensGlob to the references it compiles tests for: a native test project its own module's, the wasm test host every module's. -->
+    <ItemGroup>
+        <EmbeddedResource Include="$(BuckminsterGoldensGlob)" LogicalName="$([MSBuild]::MakeRelative('$(BuckminsterSourceRoot)', '%(FullPath)').Replace('\', '/'))" WithCulture="false" />
+    </ItemGroup>
+</Project>

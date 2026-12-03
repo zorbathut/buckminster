@@ -31,7 +31,7 @@ buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
 > The window surface path: create a WGPUSurface from a host's window, configure it, and hand out each frame's texture to render into and present. Surface creation is the RLL's one platform-specific seam: the host hands over its window as anything implementing raw-window-handle's traits, in a `SurfaceSource` through a plain Rust API, and the RLL maps its handles onto webgpu.h privately, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch the surface offers no capabilities, and configuring it fails External.
 
 ```rust
-/// A host window for [`render_surface_create`], owned for the render surface's lifetime. Its handles are read and translated once, at construction, onto webgpu.h's WGPUSurfaceSource* chain structs. The window drops after the render surface releases, or with the source if creation fails.
+/// A host window for [`render_surface_create`]: a native window, owned for the render surface's lifetime, or on web a page canvas. Its handles are read and translated once, at construction, onto webgpu.h's WGPUSurfaceSource* chain structs. A native window drops after the render surface releases, or with the source if creation fails.
 pub struct SurfaceSource {
     /* private fields */
 }
@@ -41,6 +41,10 @@ impl SurfaceSource {
     pub fn window(
         window: impl HasWindowHandle + HasDisplayHandle + Send + 'static,
     ) -> Option<SurfaceSource>;
+
+    /// The page canvas a CSS selector names (e.g. "#buckminster-window-1"), for the web host. Not raw-window-handle's WebCanvas, which identifies canvases the wasm-bindgen way and carries no selector, the one thing the web provider takes.
+    #[cfg(target_os = "emscripten")]
+    pub fn canvas(selector: &str) -> SurfaceSource;
 }
 
 /// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture. Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
@@ -72,7 +76,7 @@ impl SurfaceEntry {
         configuration: RenderSurfaceConfiguration<'_>,
     ) -> Result<(), FfiError>;
 
-    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again. Fails when no frame is out.
+    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again. Fails when no frame is out. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.
     fn present(
         &mut self,
         surface: Rid<handle::Surface>,
@@ -457,7 +461,7 @@ pub struct RenderSurfaceConfiguration<'a> {
 
 ## C# -- assembly `Buckminster.Rll`
 
-InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Tests.Rll`
+InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.Web`, `Buckminster.Tests.Rll`, `Buckminster.Tests.Wasm`
 
 ### namespace `Buckminster`
 
@@ -716,7 +720,7 @@ public sealed class RenderSurface
     /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, or mid-resize): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after. Fails when the surface was never configured or already has a frame out.
     public RenderTexture? GetCurrentTexture();
 
-    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again. Fails when no frame is out.
+    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again. Fails when no frame is out. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.
     public void Present();
 }
 
@@ -743,7 +747,7 @@ public sealed class RenderTexture
     /// The width in pixels.
     public uint Width { get; }
 
-    /// Creates a view of the whole texture in its own format.
+    /// Creates a view of the whole texture in its format.
     public RenderTextureView CreateView();
 
     /// Destroys the texture, releasing it now rather than at demesne teardown. A surface frame is destroyed after Present.

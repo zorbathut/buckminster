@@ -29,18 +29,23 @@ def _run_section(command: list[str], cwd: str, env: dict[str, str] | None = None
         return False
 
 
-def _run_browser_page(chrome: str, serve_dir: str, page: str, label: str) -> bool:
+def _run_browser_page(chrome: str, serve_dir: str, page: str, label: str, dump_dir: str, display: str | None = None) -> bool:
     try:
-        code, text = wasmbrowser.run_page(chrome, serve_dir, page)
+        run = wasmbrowser.run_page(chrome, serve_dir, page, display)
     except (RuntimeError, OSError) as error:
         # TimeoutError is an OSError; either way the section fails and the summary still prints.
         print(f"FAIL: {label}: {error}")
         return False
-    print(text)
-    if code is None:
+    print(run.text)
+    if run.console:
+        print("--- page console ---")
+        print("\n".join(run.console))
+    for path in wasmbrowser.save_golden_failures(run.text, dump_dir):
+        print(f"golden failure dump: {path}")
+    if run.code is None:
         print(f"FAIL: {label}: the page never produced the BUCKMINSTER-TEST-EXIT sentinel (see captured output above)")
         return False
-    return code == 0
+    return run.code == 0
 
 
 # The desktop demo smoke: the demo project's built executable runs its headless composition to 100 ticks and exits clean (verdict: desktopsmoke.judge). Runs the dll scons built (dotnet run would rebuild outside scons's rust-before-dotnet ordering).
@@ -86,31 +91,12 @@ def _run_windowed_smoke(dotnet: str, dll: str) -> bool:
     return not outcome.reasons
 
 
-# Publishes a wasm host and returns its servable wwwroot, or None after printing why not. The cells run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server); publishing relinks the native runtime, the matrix's long pole, so its for-publish m2n pairs are checked and healed here (see tools/lib/wasmnative.py). Output goes to a tool-owned dir, so no path names the target framework.
-def _publish_wasm_host(dotnet: str, host_dir: str, csproj: str) -> str | None:
-    out = os.path.join(util.repo_root(), "src", "target", "wasm-publish", os.path.basename(os.path.dirname(host_dir)))
-    # A fresh dir: publish adds files without removing a previous publish's, and fingerprinted names don't overwrite, so stale assets (two dotnet.<hash>.js) would accumulate.
-    shutil.rmtree(out, ignore_errors=True)
-    publish_command = [dotnet, "publish", os.path.join(host_dir, csproj), "-c", "Debug", "-o", out]
-    if not _run_section(publish_command, cwd=util.repo_root()):
+def _publish_wasm(dotnet: str, csproj: str, out: str) -> str | None:
+    try:
+        return wasmnative.publish(dotnet, csproj, out, util.repo_root())
+    except wasmnative.PublishError as error:
+        print(f"FAIL: {error}")
         return None
-    pairs = wasmnative.find_checkable_pairs(host_dir, "publish")
-    if not pairs:
-        # Same floor as the build-side check: zero pairs after a successful publish means the obj layout drifted, never green.
-        print("FAIL: the m2n staleness check found no checkable for-publish pairs after a successful publish; the obj layout has drifted (tools/lib/wasmnative.py)")
-        return None
-    stale_pairs = [(pair, problems) for pair in pairs if (problems := wasmnative.find_problems(pair))]
-    if stale_pairs:
-        for pair, problems in stale_pairs:
-            print(f"m2n staleness detected -- {wasmnative.describe_stale(pair, problems)}")
-        wasmnative.delete_wasm_obj_dirs([host_dir])
-        if not _run_section(publish_command, cwd=util.repo_root()):
-            return None
-        pairs = wasmnative.find_checkable_pairs(host_dir, "publish")
-        if not pairs or any(wasmnative.find_problems(pair) for pair in pairs):
-            print("FAIL: m2n staleness survived a forced full re-publish; this is a real bug, not incremental staleness")
-            return None
-    return os.path.join(out, "wwwroot")
 
 
 # The engine's projects that have tests, as the solutions dotnet test takes; the build already generated their glue.
@@ -153,6 +139,7 @@ def run(args: list[str]) -> None:
     webgpu_env["PATH"] = os.pathsep.join([os.path.join(tc.wgpu_native, "lib"), webgpu_env.get("PATH", "")])
     rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-webgpu-sys"], cwd=src, env=webgpu_env) and rust_native_ok
     rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-rll"], cwd=src, env=webgpu_env) and rust_native_ok
+    rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-web"], cwd=src, env=webgpu_env) and rust_native_ok
     results.append(("rust-native", rust_native_ok))
 
     _banner("rust-wasm-node")
@@ -170,7 +157,7 @@ def run(args: list[str]) -> None:
             ok = False
         for binary in binaries:
             staging = wasmbrowser.stage_rust_test(binary)
-            ok = _run_browser_page(chrome, staging, "index.html", os.path.basename(binary)) and ok
+            ok = _run_browser_page(chrome, staging, "index.html", os.path.basename(binary), os.path.join(staging, "golden-failures")) and ok
     except (RuntimeError, OSError) as error:
         print(f"FAIL: {error}")
         ok = False
@@ -192,13 +179,21 @@ def run(args: list[str]) -> None:
 
     # One publish serves both wasm cells: the test host's two entry scripts (Node's main.mjs, the browser's index.html) share a bundle.
     _banner("cs-wasm-publish")
-    wasm_bundle = _publish_wasm_host(tc.dotnet, os.path.join(src, "test-wasm", "cs"), "Buckminster.Tests.Wasm.csproj")
+    wasm_bundle = _publish_wasm(tc.dotnet, os.path.join(src, "test-wasm", "cs", "Buckminster.Tests.Wasm.csproj"), os.path.join(src, "target", "wasm-publish", "test-wasm"))
 
     _banner("cs-wasm-node")
     results.append(("cs-wasm-node", wasm_bundle is not None and _run_section(["node", "main.mjs"], cwd=wasm_bundle, timeout=600)))
 
     _banner("cs-wasm-browser")
-    results.append(("cs-wasm-browser", wasm_bundle is not None and _run_browser_page(chrome, wasm_bundle, "index.html", "wasm test page")))
+    # Headed, on an Xvfb of its own: the suite's canvas tests need a headed browser (lib/wasmbrowser.py _ChromePipe).
+    ok = False
+    if wasm_bundle is not None:
+        try:
+            with windowsmoke.xvfb(os.path.join(os.path.dirname(wasm_bundle), "xvfb.log")) as display:
+                ok = _run_browser_page(chrome, wasm_bundle, "index.html", "wasm test page", os.path.join(os.path.dirname(wasm_bundle), "golden-failures"), display)
+        except (RuntimeError, OSError) as error:
+            print(f"FAIL: {error}")
+    results.append(("cs-wasm-browser", ok))
 
     # Gates as matrix rows: the matrix can't be green while CI's check or api steps would fail. Last, so the behavior cells report first.
     tools = os.path.join(util.repo_root(), "tools")

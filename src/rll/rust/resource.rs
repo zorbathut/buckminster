@@ -9,7 +9,7 @@ use std::panic::catch_unwind;
 use std::ptr;
 use std::sync::{Arc, Mutex};
 
-use buckminster_core::ffi::{FfiCode, FfiError, buckminster_object};
+use buckminster_core::ffi::{FfiCode, FfiError, buckminster_enum, buckminster_object};
 use buckminster_core::rid::Rid;
 use buckminster_webgpu_sys::webgpu as wg;
 
@@ -79,6 +79,7 @@ pub(crate) struct TextureEntry {
     width: u32,
     height: u32,
     format: RenderTextureFormat,
+    readback: Option<Readback>,
     #[cfg(test)]
     pub(crate) drop_probe: Option<std::sync::mpsc::Sender<()>>,
 }
@@ -108,6 +109,7 @@ impl TextureEntry {
             width,
             height,
             format,
+            readback: None,
             #[cfg(test)]
             drop_probe: None,
         }
@@ -193,18 +195,15 @@ impl TextureEntry {
         self.format
     }
 
-    /// Reads an RGBA8 texture (made with CopySrc usage) back as tightly-packed bytes, blocking until the GPU completes. Native-only, since the browser cannot block on a buffer map: for goldens and tooling, never sim input, and WebGPU has no counterpart (it maps buffers instead).
+    /// Starts reading an RGBA8 texture (made with CopySrc usage) back: copies it into a mappable buffer and requests the map. RenderPump completes it; poll ReadbackStatus, then ReadbackTake. One readback per texture at a time. For goldens and tooling, never sim input; WebGPU has no counterpart (it maps buffers instead).
     #[object(internal)]
     #[expect(unused_variables)]
-    fn read_rgba8(
+    fn readback_start(
         &mut self,
         texture: Rid<handle::Texture>,
         ctx: TextureCtx<'_>,
-        pixels: &mut [u8],
     ) -> Result<(), FfiError> {
         let gpu = ctx.device.live();
-        let instance = ctx.device.instance;
-        let (raw_texture, width, height) = (self.texture, self.width, self.height);
         // The copy moves raw texels, so any other format would come back as wrong bytes rather than an error.
         if !matches!(
             self.format,
@@ -213,30 +212,90 @@ impl TextureEntry {
             return Err(FfiError::new(
                 FfiCode::InvalidArgument,
                 format!(
-                    "render_texture_read_rgba8: the texture is {:?}; readback takes Rgba8Unorm or Rgba8UnormSrgb",
+                    "render_texture_readback_start: the texture is {:?}; readback takes Rgba8Unorm or Rgba8UnormSrgb",
                     self.format
                 ),
             ));
         }
-        let expected = width as usize * height as usize * 4;
+        if self.readback.is_some() {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                "render_texture_readback_start: a readback is already in flight on this texture; take it first",
+            ));
+        }
+        self.readback = Some(Readback::start(
+            gpu.device,
+            gpu.queue,
+            self.texture,
+            self.width,
+            self.height,
+        ));
+        Ok(())
+    }
+
+    /// Where this texture's readback stands. Fails when none was started.
+    #[object(internal)]
+    #[expect(unused_variables)]
+    fn readback_status(
+        &mut self,
+        texture: Rid<handle::Texture>,
+        ctx: TextureCtx<'_>,
+    ) -> Result<RenderReadbackStatus, FfiError> {
+        match &self.readback {
+            Some(readback) => Ok(readback.status()),
+            None => Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                "render_texture_readback_status: no readback was started on this texture",
+            )),
+        }
+    }
+
+    /// Takes a Ready readback's pixels, tightly packed, and ends the readback. Fails unless it is Ready; a Failed one is ended too, with the provider's reason.
+    #[object(internal)]
+    #[expect(unused_variables)]
+    fn readback_take(
+        &mut self,
+        texture: Rid<handle::Texture>,
+        ctx: TextureCtx<'_>,
+        pixels: &mut [u8],
+    ) -> Result<(), FfiError> {
+        let Some(readback) = &self.readback else {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                "render_texture_readback_take: no readback was started on this texture",
+            ));
+        };
+        let expected = self.width as usize * self.height as usize * 4;
         if pixels.len() != expected {
             return Err(FfiError::new(
                 FfiCode::InvalidArgument,
                 format!(
-                    "render_texture_read_rgba8: buffer holds {} bytes but the {width}x{height} texture needs exactly {expected}",
-                    pixels.len()
+                    "render_texture_readback_take: buffer holds {} bytes but the {}x{} texture needs exactly {expected}",
+                    pixels.len(),
+                    self.width,
+                    self.height
                 ),
             ));
         }
-        read_rgba8(
-            gpu.device,
-            gpu.queue,
-            instance,
-            raw_texture,
-            width,
-            height,
-            pixels,
-        )
+        match readback.status() {
+            RenderReadbackStatus::Pending => Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                "render_texture_readback_take: the readback is still pending; pump until ReadbackStatus reports Ready",
+            )),
+            RenderReadbackStatus::Failed => {
+                let message = readback.failure();
+                self.readback = None;
+                Err(FfiError::new(
+                    FfiCode::External,
+                    format!("render_texture_readback_take: the buffer map failed: {message}"),
+                ))
+            }
+            RenderReadbackStatus::Ready => {
+                let result = readback.copy_out(self.width, self.height, pixels);
+                self.readback = None;
+                result
+            }
+        }
     }
 
     /// Destroys the texture, releasing it now rather than at demesne teardown. A surface frame is destroyed after Present.
@@ -260,7 +319,7 @@ impl Drop for TextureViewEntry {
 /// A view of a texture, which render passes draw into.
 #[buckminster_object(prefix = render_texture_view, marker = crate::handle::TextureView, access = crate::render::texture_view_children, scope = crate::render::DeviceScope, cs_class)]
 impl TextureViewEntry {
-    /// Creates a view of the whole texture in its own format.
+    /// Creates a view of the whole texture in its format.
     #[object(create(on = texture, name = create_view))]
     fn create(
         ctx: TextureViewCtx<'_>,
@@ -272,7 +331,20 @@ impl TextureViewEntry {
             "render_texture_view_create",
             "texture",
         )?;
-        let view = unsafe { wg::wgpuTextureCreateView(found.texture, ptr::null()) };
+        // The texture's format as the RLL reports it, which for a web canvas frame configured with an sRGB format is the sRGB view of a linear canvas (surface.rs, srgb_sibling); everywhere else it is the texture's own.
+        let descriptor = wg::WGPUTextureViewDescriptor {
+            nextInChain: ptr::null_mut(),
+            label: no_label(),
+            format: found.format.to_wgpu(),
+            dimension: wg::WGPUTextureViewDimension_WGPUTextureViewDimension_Undefined,
+            baseMipLevel: 0,
+            mipLevelCount: wg::WGPU_MIP_LEVEL_COUNT_UNDEFINED,
+            baseArrayLayer: 0,
+            arrayLayerCount: wg::WGPU_ARRAY_LAYER_COUNT_UNDEFINED,
+            aspect: wg::WGPUTextureAspect_WGPUTextureAspect_All,
+            usage: wg::WGPUTextureUsage_None,
+        };
+        let view = unsafe { wg::wgpuTextureCreateView(found.texture, &descriptor) };
         Ok(TextureViewEntry { view })
     }
 
@@ -451,132 +523,148 @@ impl RenderPipelineEntry {
     fn destroy(self) {}
 }
 
-// The blocking readback behind TextureEntry::read_rgba8: copy into a mappable staging buffer, map it, and repack its 256-aligned rows tightly.
-fn read_rgba8(
-    device: wg::WGPUDevice,
-    queue: wg::WGPUQueue,
-    instance: wg::WGPUInstance,
-    raw_texture: wg::WGPUTexture,
-    width: u32,
-    height: u32,
-    pixels: &mut [u8],
-) -> Result<(), FfiError> {
-    let bytes_per_row = (width * 4).div_ceil(256) * 256;
-    let buffer_size = bytes_per_row as u64 * height as u64;
-    let buffer_descriptor = wg::WGPUBufferDescriptor {
-        nextInChain: ptr::null_mut(),
-        label: no_label(),
-        usage: wg::WGPUBufferUsage_CopyDst | wg::WGPUBufferUsage_MapRead,
-        size: buffer_size,
-        mappedAtCreation: 0,
-    };
-    let buffer = unsafe { wg::wgpuDeviceCreateBuffer(device, &buffer_descriptor) };
-    let source = wg::WGPUTexelCopyTextureInfo {
-        texture: raw_texture,
-        mipLevel: 0,
-        origin: wg::WGPUOrigin3D { x: 0, y: 0, z: 0 },
-        aspect: wg::WGPUTextureAspect_WGPUTextureAspect_All,
-    };
-    let destination = wg::WGPUTexelCopyBufferInfo {
-        layout: wg::WGPUTexelCopyBufferLayout {
-            offset: 0,
-            bytesPerRow: bytes_per_row,
-            rowsPerImage: height,
-        },
-        buffer,
-    };
-    let extent = wg::WGPUExtent3D {
-        width,
-        height,
-        depthOrArrayLayers: 1,
-    };
-    unsafe {
-        let encoder = wg::wgpuDeviceCreateCommandEncoder(device, ptr::null());
-        wg::wgpuCommandEncoderCopyTextureToBuffer(encoder, &source, &destination, &extent);
-        let commands = wg::wgpuCommandEncoderFinish(encoder, ptr::null());
-        wg::wgpuQueueSubmit(queue, 1, &commands);
-        wg::wgpuCommandBufferRelease(commands);
-        wg::wgpuCommandEncoderRelease(encoder);
+/// Where a texture readback stands.
+#[buckminster_enum]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderReadbackStatus {
+    /// The map is in flight: keep pumping.
+    Pending = 0,
+    /// The pixels are ready to take.
+    Ready = 1,
+    /// The map failed; taking reports why.
+    Failed = 2,
+}
+
+// A texture's readback in flight: the copy is submitted and the staging buffer's map requested; ProcessEvents (RenderPump) delivers the map into `slot`. Nothing waits on the GPU, which is what lets the browser run it.
+struct Readback {
+    buffer: wg::WGPUBuffer,
+    bytes_per_row: u32,
+    slot: Arc<Mutex<MapDone>>,
+}
+
+impl Drop for Readback {
+    fn drop(&mut self) {
+        // Releasing a mapped or still-mapping buffer is fine: release implies unmap, and a pending map completes as aborted into the slot the callback still holds.
+        unsafe { wg::wgpuBufferRelease(self.buffer) };
+    }
+}
+
+impl Readback {
+    // Copy into a mappable staging buffer with 256-aligned rows, submit, and request the map.
+    fn start(
+        device: wg::WGPUDevice,
+        queue: wg::WGPUQueue,
+        raw_texture: wg::WGPUTexture,
+        width: u32,
+        height: u32,
+    ) -> Readback {
+        let bytes_per_row = (width * 4).div_ceil(256) * 256;
+        let buffer_size = bytes_per_row as u64 * height as u64;
+        let buffer_descriptor = wg::WGPUBufferDescriptor {
+            nextInChain: ptr::null_mut(),
+            label: no_label(),
+            usage: wg::WGPUBufferUsage_CopyDst | wg::WGPUBufferUsage_MapRead,
+            size: buffer_size,
+            mappedAtCreation: 0,
+        };
+        let buffer = unsafe { wg::wgpuDeviceCreateBuffer(device, &buffer_descriptor) };
+        let source = wg::WGPUTexelCopyTextureInfo {
+            texture: raw_texture,
+            mipLevel: 0,
+            origin: wg::WGPUOrigin3D { x: 0, y: 0, z: 0 },
+            aspect: wg::WGPUTextureAspect_WGPUTextureAspect_All,
+        };
+        let destination = wg::WGPUTexelCopyBufferInfo {
+            layout: wg::WGPUTexelCopyBufferLayout {
+                offset: 0,
+                bytesPerRow: bytes_per_row,
+                rowsPerImage: height,
+            },
+            buffer,
+        };
+        let extent = wg::WGPUExtent3D {
+            width,
+            height,
+            depthOrArrayLayers: 1,
+        };
+        unsafe {
+            let encoder = wg::wgpuDeviceCreateCommandEncoder(device, ptr::null());
+            wg::wgpuCommandEncoderCopyTextureToBuffer(encoder, &source, &destination, &extent);
+            let commands = wg::wgpuCommandEncoderFinish(encoder, ptr::null());
+            wg::wgpuQueueSubmit(queue, 1, &commands);
+            wg::wgpuCommandBufferRelease(commands);
+            wg::wgpuCommandEncoderRelease(encoder);
+        }
+        let slot: Arc<Mutex<MapDone>> = Arc::new(Mutex::new(MapDone::default()));
+        let callback_info = wg::WGPUBufferMapCallbackInfo {
+            nextInChain: ptr::null_mut(),
+            mode: wg::WGPUCallbackMode_WGPUCallbackMode_AllowProcessEvents,
+            callback: Some(buffer_map_done),
+            userdata1: Arc::into_raw(Arc::clone(&slot)).cast_mut().cast::<c_void>(),
+            userdata2: ptr::null_mut(),
+        };
+        let _future = unsafe {
+            wg::wgpuBufferMapAsync(
+                buffer,
+                wg::WGPUMapMode_Read,
+                0,
+                buffer_size as usize,
+                callback_info,
+            )
+        };
+        Readback {
+            buffer,
+            bytes_per_row,
+            slot,
+        }
     }
 
-    let slot: Arc<Mutex<MapDone>> = Arc::new(Mutex::new(MapDone::default()));
-    let callback_info = wg::WGPUBufferMapCallbackInfo {
-        nextInChain: ptr::null_mut(),
-        mode: wg::WGPUCallbackMode_WGPUCallbackMode_AllowProcessEvents,
-        callback: Some(buffer_map_done),
-        userdata1: Arc::into_raw(Arc::clone(&slot)).cast_mut().cast::<c_void>(),
-        userdata2: ptr::null_mut(),
-    };
-    let _future = unsafe {
-        wg::wgpuBufferMapAsync(
-            buffer,
-            wg::WGPUMapMode_Read,
-            0,
-            buffer_size as usize,
-            callback_info,
-        )
-    };
-    // DevicePoll(wait) blocks until queue progress and ProcessEvents delivers the callback; the bound turns a lost completion into an error instead of a spin.
-    let mut waits = 0;
-    let (status, message) = loop {
-        // vendor: wgpuDevicePoll is wgpu-native-only; blocking readback is the sanctioned native-only feature, and the browser path never reaches this export.
-        unsafe { buckminster_webgpu_sys::wgpu_native::wgpuDevicePoll(device, 1, ptr::null()) };
-        unsafe { wg::wgpuInstanceProcessEvents(instance) };
-        if let Some(result) = slot
-            .lock()
-            .expect("readback map slot poisoned: a panic escaped the map callback")
-            .result
-            .take()
-        {
-            break result;
+    fn status(&self) -> RenderReadbackStatus {
+        match &self.slot.lock().expect(MAP_SLOT_POISON).result {
+            None => RenderReadbackStatus::Pending,
+            Some((status, _)) if *status == wg::WGPUMapAsyncStatus_WGPUMapAsyncStatus_Success => {
+                RenderReadbackStatus::Ready
+            }
+            Some(_) => RenderReadbackStatus::Failed,
         }
-        waits += 1;
-        if waits > 10_000 {
-            unsafe { wg::wgpuBufferRelease(buffer) };
+    }
+
+    // Error or Aborted on the engine's own request usually follows a rejected copy (a texture without CopySrc usage), which the start call's error scope reported as Validation.
+    fn failure(&self) -> String {
+        match &self.slot.lock().expect(MAP_SLOT_POISON).result {
+            Some((status, message)) => format!("status {status}: {message}"),
+            None => String::from("(still pending)"),
+        }
+    }
+
+    // Repacks the 256-aligned rows tightly.
+    fn copy_out(&self, width: u32, height: u32, pixels: &mut [u8]) -> Result<(), FfiError> {
+        let size = self.bytes_per_row as usize * height as usize;
+        // Not wgpuBufferReadMappedRange (the header's wasm-preferred accessor): wgpu-native v29 panics todo!() on it inside a C frame, an instant abort. Revisit when the pin moves.
+        let mapped = unsafe { wg::wgpuBufferGetConstMappedRange(self.buffer, 0, size) };
+        if mapped.is_null() {
             return Err(FfiError::new(
                 FfiCode::External,
-                "render_texture_read_rgba8: the buffer map never completed",
+                "render_texture_readback_take: the mapped range came back null despite a successful map",
             ));
         }
-    };
-    if status != wg::WGPUMapAsyncStatus_WGPUMapAsyncStatus_Success {
-        unsafe { wg::wgpuBufferRelease(buffer) };
-        // Error or Aborted on the engine's own request usually follows a rejected copy (a texture without CopySrc usage, or of another format); the call's error scope reports that as Validation, which outranks this External.
-        return Err(FfiError::new(
-            FfiCode::External,
-            format!(
-                "render_texture_read_rgba8: the buffer map failed with status {status}: {message}"
-            ),
-        ));
-    }
-    // Not wgpuBufferReadMappedRange (the header's wasm-preferred accessor): wgpu-native v29 panics todo!() on it inside a C frame, an instant abort. Revisit when the pin moves.
-    let mapped = unsafe { wg::wgpuBufferGetConstMappedRange(buffer, 0, buffer_size as usize) };
-    if mapped.is_null() {
-        unsafe {
-            wg::wgpuBufferUnmap(buffer);
-            wg::wgpuBufferRelease(buffer);
+        let row_bytes = width as usize * 4;
+        for row in 0..height as usize {
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    mapped.cast::<u8>().add(row * self.bytes_per_row as usize),
+                    pixels[row * row_bytes..].as_mut_ptr(),
+                    row_bytes,
+                );
+            }
         }
-        return Err(FfiError::new(
-            FfiCode::External,
-            "render_texture_read_rgba8: the mapped range came back null despite a successful map",
-        ));
+        unsafe { wg::wgpuBufferUnmap(self.buffer) };
+        Ok(())
     }
-    let row_bytes = width as usize * 4;
-    for row in 0..height as usize {
-        unsafe {
-            std::ptr::copy_nonoverlapping(
-                mapped.cast::<u8>().add(row * bytes_per_row as usize),
-                pixels[row * row_bytes..].as_mut_ptr(),
-                row_bytes,
-            );
-        }
-    }
-    unsafe {
-        wg::wgpuBufferUnmap(buffer);
-        wg::wgpuBufferRelease(buffer);
-    }
-    Ok(())
 }
+
+const MAP_SLOT_POISON: &str = "readback map slot poisoned: a panic escaped the map callback";
 
 // No raw handles, so Send derives.
 #[derive(Default)]
@@ -594,9 +682,7 @@ unsafe extern "C" fn buffer_map_done(
     let outcome = catch_unwind(|| {
         let slot = unsafe { Arc::from_raw(userdata1.cast::<Mutex<MapDone>>()) };
         let message = crate::render::string_view_owned(message);
-        slot.lock()
-            .expect("readback map slot poisoned: a panic escaped the map callback")
-            .result = Some((status, message));
+        slot.lock().expect(MAP_SLOT_POISON).result = Some((status, message));
     });
     if outcome.is_err() {
         eprintln!(
@@ -605,7 +691,7 @@ unsafe extern "C" fn buffer_map_done(
     }
 }
 
-// Native-only like the rest of the crate (readback stays native regardless); needs a WebGPU adapter (GPU-less CI runs on lavapipe, which test-all's windowed-smoke prerequisites install).
+// Native-only like the rest of the crate's Rust tests; needs a WebGPU adapter (GPU-less CI runs on lavapipe, which test-all's windowed-smoke prerequisites install).
 #[cfg(test)]
 #[cfg(not(target_os = "emscripten"))]
 mod tests {
@@ -672,6 +758,41 @@ mod tests {
         )
     }
 
+    // Readback completes through the pump, as it must in the browser; the bound turns a lost completion into a failure instead of a spin.
+    fn pump_until_settled(demesne: Rid<core_handle::Demesne>, texture: Rid<handle::Texture>) {
+        let started = std::time::Instant::now();
+        while ok(
+            render_texture_readback_status(demesne, texture),
+            "status failed",
+        ) == RenderReadbackStatus::Pending
+        {
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(30),
+                "the readback never completed"
+            );
+            ok(crate::render::render_pump(demesne), "pump failed");
+        }
+    }
+
+    fn read_back(
+        demesne: Rid<core_handle::Demesne>,
+        texture: Rid<handle::Texture>,
+        width: usize,
+        height: usize,
+    ) -> Vec<u8> {
+        ok(
+            render_texture_readback_start(demesne, texture),
+            "readback start failed",
+        );
+        pump_until_settled(demesne, texture);
+        let mut pixels = vec![0u8; width * height * 4];
+        ok(
+            render_texture_readback_take(demesne, texture, &mut pixels),
+            "readback take failed",
+        );
+        pixels
+    }
+
     fn color(r: f64, g: f64, b: f64, a: f64) -> RenderColor<'static> {
         RenderColor {
             r,
@@ -718,11 +839,7 @@ mod tests {
         );
         ok(render_queue_submit(demesne, &[commands]), "submit failed");
         // 7 wide so bytesPerRow (28) differs from the 256-aligned stride, exercising the repack.
-        let mut pixels = vec![0u8; 7 * 5 * 4];
-        ok(
-            render_texture_read_rgba8(demesne, texture, &mut pixels),
-            "readback failed",
-        );
+        let pixels = read_back(demesne, texture, 7, 5);
         for (index, pixel) in pixels.chunks_exact(4).enumerate() {
             // Unorm rounding is implementation latitude; allow one step.
             assert!(
@@ -897,8 +1014,7 @@ mod tests {
             ),
             "texture create failed",
         );
-        let mut pixels = vec![0u8; 4 * 4 * 4];
-        let error = render_texture_read_rgba8(demesne, texture, &mut pixels)
+        let error = render_texture_readback_start(demesne, texture)
             .expect_err("a BGRA texture must be refused");
         assert_eq!(error.code, FfiCode::InvalidArgument);
         ok(demesne_destroy(demesne), "demesne destroy failed");
@@ -908,10 +1024,51 @@ mod tests {
     fn wrong_size_readback_buffer_is_invalid_argument() {
         let demesne = ready_demesne();
         let texture = ok(target(demesne, 4, 4), "texture create failed");
+        ok(
+            render_texture_readback_start(demesne, texture),
+            "start failed",
+        );
+        pump_until_settled(demesne, texture);
         let mut pixels = vec![0u8; 4 * 4 * 4 - 1];
-        let error = render_texture_read_rgba8(demesne, texture, &mut pixels)
+        let error = render_texture_readback_take(demesne, texture, &mut pixels)
             .expect_err("a wrong-size buffer must be rejected");
         assert_eq!(error.code, FfiCode::InvalidArgument);
+        ok(demesne_destroy(demesne), "demesne destroy failed");
+    }
+
+    // Two-phase: take refuses until the map completes, and consumes the readback when it does.
+    #[buckminster_test_support::test]
+    fn readback_take_refuses_while_pending_and_consumes_when_ready() {
+        let demesne = ready_demesne();
+        let texture = ok(target(demesne, 4, 4), "texture create failed");
+        let error =
+            render_texture_readback_status(demesne, texture).expect_err("no readback was started");
+        assert_eq!(error.code, FfiCode::InvalidArgument);
+        ok(
+            render_texture_readback_start(demesne, texture),
+            "start failed",
+        );
+        let mut pixels = vec![0u8; 4 * 4 * 4];
+        // No pump yet, so the map can't have been delivered.
+        assert_eq!(
+            ok(
+                render_texture_readback_status(demesne, texture),
+                "status failed"
+            ),
+            RenderReadbackStatus::Pending
+        );
+        let error = render_texture_readback_take(demesne, texture, &mut pixels)
+            .expect_err("a pending readback can't be taken");
+        assert_eq!(error.code, FfiCode::InvalidArgument);
+        let again = render_texture_readback_start(demesne, texture)
+            .expect_err("one readback per texture at a time");
+        assert_eq!(again.code, FfiCode::InvalidArgument);
+        pump_until_settled(demesne, texture);
+        ok(
+            render_texture_readback_take(demesne, texture, &mut pixels),
+            "take failed",
+        );
+        render_texture_readback_status(demesne, texture).expect_err("take ended the readback");
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 

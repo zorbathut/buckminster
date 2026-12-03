@@ -21,13 +21,16 @@ class Need(enum.Enum):
     DOTNET = "dotnet"
     WGPU_NATIVE = "wgpu-native"
     DXC = "dxc"
+    EMDAWNWEBGPU = "emdawnwebgpu"
     NODE = "node"
     CHROME = "chrome"
     WINDOWED_SMOKE = "windowed-smoke"
 
 
 # What each command resolves before it starts, so a command never provisions (or prompts for) what it doesn't use: no Chrome or Xvfb for a build. A command's set covers the commands it runs as subprocesses, or their resolution (and any prompt) would land after its own work.
-BUILD = frozenset({Need.RUST, Need.DOTNET, Need.WGPU_NATIVE, Need.DXC})
+BUILD = frozenset({Need.RUST, Need.DOTNET, Need.WGPU_NATIVE, Need.DXC, Need.EMDAWNWEBGPU})
+# A desktop run builds the native half and the project, never the wasm link.
+RUN_DESKTOP = BUILD - {Need.EMDAWNWEBGPU}
 # pyright runs on Node; clippy runs webgpu-sys's build script, which links wgpu-native.
 CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE})
 # test's tail runs check and api.
@@ -41,6 +44,9 @@ class Toolchains:
 
     def __init__(self, resolved: dict[Need, str]) -> None:
         self._resolved = resolved
+
+    def has(self, need: Need) -> bool:
+        return need in self._resolved
 
     def _get(self, need: Need) -> str:
         value = self._resolved.get(need)
@@ -63,6 +69,10 @@ class Toolchains:
     @property
     def dxc(self) -> str:
         return self._get(Need.DXC)
+
+    @property
+    def emdawnwebgpu(self) -> str:
+        return self._get(Need.EMDAWNWEBGPU)
 
     @property
     def node(self) -> str:
@@ -91,6 +101,8 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.WGPU_NATIVE] = _ensure_wgpu_native(session)
         if Need.DXC in needs:
             resolved[Need.DXC] = _ensure_dxc(session)
+        if Need.EMDAWNWEBGPU in needs:
+            resolved[Need.EMDAWNWEBGPU] = _ensure_emdawnwebgpu(session)
         if Need.NODE in needs:
             resolved[Need.NODE] = _ensure_node(session)
         if Need.CHROME in needs:
@@ -117,6 +129,9 @@ def tool_env(tc: Toolchains) -> dict[str, str]:
     env["BUCKMINSTER_CARGO"] = tc.cargo
     env["BUCKMINSTER_DOTNET"] = tc.dotnet
     env["BUCKMINSTER_DXC"] = tc.dxc
+    # Only builds that link wasm resolve it; a build step that reads it unset fails naming the variable (buildtargets._tool_env).
+    if tc.has(Need.EMDAWNWEBGPU):
+        env["BUCKMINSTER_EMDAWNWEBGPU"] = tc.emdawnwebgpu
     return env
 
 
@@ -600,6 +615,27 @@ def _ensure_dxc(session: provision.Session) -> str:
             raise provision.Abort(f"BUCKMINSTER_DXC={override} is not a file; point it at a dxc executable.")
         return override
     return os.path.join(provision.resolve_artifact(session, _DXC), provision.artifact_asset(_DXC).probe)
+
+
+# --- emdawnwebgpu (the web WebGPU provider) ---
+
+
+# Dawn's WebGPU-on-the-browser implementation for Emscripten: webgpu.cpp plus four JS libraries, which the build precompiles and links into every wasm executable (tools/lib/emdawnwebgpu.py, src/WasmLink.props). Platform-independent source, so every platform takes the same zip. Coupled to the matched set (docs/wasm-toolchain.md): its release names the Emscripten it builds with, and its webgpu.h must agree with wgpu-native's on every shared item, which the build checks. Bumping: pick a release at least two weeks old from https://github.com/google/dawn/releases, update the tag and the digest GitHub lists for the zip, and rerun test-all.
+_EMDAWNWEBGPU_TAG = "v20261119.211954"
+_EMDAWNWEBGPU_SHA256 = "03e346b11e173fceba561b496b862dddbc1d114fb38985f9440eb4c7ea9a25e4"
+_EMDAWNWEBGPU_ASSET = provision.Asset(url=f"https://github.com/google/dawn/releases/download/{_EMDAWNWEBGPU_TAG}/emdawnwebgpu_pkg-{_EMDAWNWEBGPU_TAG}.zip", probe=os.path.join("emdawnwebgpu_pkg", "webgpu", "src", "webgpu.cpp"))
+EMDAWNWEBGPU = provision.Artifact(
+    name="emdawnwebgpu",
+    version=_EMDAWNWEBGPU_TAG,
+    assets={key: _EMDAWNWEBGPU_ASSET for key in (("linux", "x86_64"), ("linux", "aarch64"), ("windows", "AMD64"), ("darwin", "x86_64"), ("darwin", "arm64"))},
+    unsupported="emdawnwebgpu is platform-independent source; this platform's key is missing from the table.",
+    sha256=lambda asset: _EMDAWNWEBGPU_SHA256,
+)
+
+
+def _ensure_emdawnwebgpu(session: provision.Session) -> str:
+    """The unpacked package's root (emdawnwebgpu_pkg), which holds webgpu/ and webgpu_cpp/."""
+    return os.path.join(provision.resolve_artifact(session, EMDAWNWEBGPU), "emdawnwebgpu_pkg")
 
 
 # --- Node (the wasm-desktop target's engine and the wasm test runner) ---

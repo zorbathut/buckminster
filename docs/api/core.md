@@ -302,6 +302,9 @@ impl FfiError {
     pub fn new(code: FfiCode, message: impl Into<String>) -> FfiError;
 }
 
+/// Runs `f` with this thread's records unattributed to the export it runs inside, so the drain splices no managed stack into them. For records that report something an earlier call caused (a provider's deferred error report, delivered by a later pump): the stack of the call that happens to deliver it would point at the wrong code, and a wrong managed stack is worse than none.
+pub fn unattributed<R>(f: impl FnOnce() -> R) -> R;
+
 /// Runs an export body with the standard rails: panic containment, the exit-drain (see logging::drain_at_exit), error-to-code mapping and last-error storage. Success clears the stored error, so a null `buckminster_last_error_message` always means the last call on this thread succeeded.
 pub fn guard(body: impl FnOnce() -> Result<(), FfiError>) -> i32;
 
@@ -883,7 +886,7 @@ macro_rules! buckminster_handle_markers { /* body elided */ }
 
 ## C# -- assembly `Buckminster.Core`
 
-InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Input`, `Buckminster.Rll`, `Buckminster.Tests.Core`, `Buckminster.Tests.Input`, `Buckminster.Tests.Rll`, `Buckminster.Tests.Support`, `Buckminster.Tests.Support.Windowing`, `Buckminster.Tests.Wasm`, `Buckminster.Tests.Windowing`, `Buckminster.Windowing`
+InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.Web`, `Buckminster.Input`, `Buckminster.Rll`, `Buckminster.Tests.Core`, `Buckminster.Tests.Input`, `Buckminster.Tests.Rll`, `Buckminster.Tests.Support`, `Buckminster.Tests.Support.Windowing`, `Buckminster.Tests.Wasm`, `Buckminster.Tests.Windowing`, `Buckminster.Windowing`
 
 ### namespace `Buckminster`
 
@@ -936,7 +939,7 @@ public sealed class EngineInternalException : Exception
 {
 }
 
-/// A provider (the graphics API's validation layer) rejected an operation the caller issued: the caller's bug, like the InvalidOperationException a stale handle raises. The call's handles were valid, so any object it consumed is gone, and its wrapper is retired.
+/// A provider (the graphics API's validation layer) rejected an operation the caller issued: the caller's bug, like the InvalidOperationException a stale handle raises. The call's handles were valid, so any object it consumed is gone, and its wrapper is retired. Desktop only: on web the provider answers on a later turn, so the call succeeds (a create returns an invalid object) and the next RenderContext.Pump logs the error instead; never rely on catching this.
 public sealed class EngineValidationException : InvalidOperationException
 {
 }

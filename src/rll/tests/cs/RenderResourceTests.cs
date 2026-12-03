@@ -1,40 +1,19 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Buckminster;
-using Buckminster.Rll.Ffi;
 using NUnit.Framework;
-using RllNative = Buckminster.Rll.Ffi.Native;
 
 namespace Buckminster.Tests;
 
 // The public render tier end to end, headless: resources from descriptors, a pass recorded and submitted, and the result read back against committed goldens.
 [TestFixture]
+[RequiresGpu]
 public class RenderResourceTests
 {
-    private static RenderContext PumpToReady(Demesne demesne)
-    {
-        RenderContext context = new RenderContext(demesne);
-        int pumps = 0;
-        while (context.Status != RenderInitStatus.Ready)
-        {
-            context.Pump();
-            Assert.That(context.Status, Is.Not.EqualTo(RenderInitStatus.Failed), "render init failed while preparing a test demesne");
-            pumps += 1;
-            Assert.That(pumps, Is.LessThan(1000), "render init never became ready");
-        }
-        return context;
-    }
-
     private static RenderTexture Target(RenderDevice device, uint width, uint height)
     {
         return device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, Format = RenderTextureFormat.Rgba8Unorm, Usage = RenderTextureUsage.RenderAttachment | RenderTextureUsage.CopySrc });
-    }
-
-    private static byte[] ReadBack(Demesne demesne, RenderTexture texture)
-    {
-        byte[] pixels = new byte[texture.Width * texture.Height * 4];
-        RllNative.RenderTextureReadRgba8(demesne.Handle, texture.Handle, pixels);
-        return pixels;
     }
 
     // Records one pass into the target, clearing it, with `draw` recording into the pass, and submits it.
@@ -53,26 +32,29 @@ public class RenderResourceTests
     }
 
     [Test]
-    public void ClearMatchesTheCommittedGolden()
+    public async Task ClearMatchesTheCommittedGolden()
     {
         using EngineScope scope = new EngineScope();
         using Demesne demesne = new Demesne();
-        RenderDevice device = PumpToReady(demesne).Device;
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
         // 6 wide keeps bytesPerRow off the 256-aligned stride, covering the readback repack.
         RenderTexture texture = Target(device, 6, 4);
         Render(device, texture, new RenderColor { R = 0.0, G = 1.0, B = 0.5, A = 1.0 }, pass => { });
-        byte[] pixels = ReadBack(demesne, texture);
+        byte[] pixels = await RenderTest.ReadRgba8(context, demesne, texture);
         texture.Destroy();
+        await RenderTest.Settle(context, demesne);
         // 0.5 (127.5) legitimately rounds either way per driver; 0 and 1 convert exactly.
         Golden.Check("clear-color", pixels, 6, 4, tolerance: 1);
     }
 
     [Test]
-    public void TriangleMatchesTheCommittedGolden()
+    public async Task TriangleMatchesTheCommittedGolden()
     {
         using EngineScope scope = new EngineScope();
         using Demesne demesne = new Demesne();
-        RenderDevice device = PumpToReady(demesne).Device;
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
         // Position (x, y) then color (r, g, b) per vertex, counter-clockwise.
         float[] vertices =
         {
@@ -111,11 +93,12 @@ public class RenderResourceTests
             pass.SetVertexBuffer(0, buffer);
             pass.Draw(3);
         });
-        byte[] pixels = ReadBack(demesne, texture);
+        byte[] pixels = await RenderTest.ReadRgba8(context, demesne, texture);
         texture.Destroy();
         pipeline.Destroy();
         module.Destroy();
         buffer.Destroy();
+        await RenderTest.Settle(context, demesne);
         // Interpolated colors may differ by a rounding step or two between rasterizers; coverage itself is fixed by the spec's rules.
         Golden.Check("triangle", pixels, 32, 32, tolerance: 2);
     }
@@ -129,25 +112,31 @@ public class RenderResourceTests
         Assert.Throws<InvalidOperationException>(() => _ = context.Device);
     }
 
-    // The provider's validation error surfaces from the call that caused it, and the device keeps working.
+    // The provider's validation error is reported naming the call that caused it (thrown from it natively, logged at a later pump on web), and the device keeps working.
     [Test]
-    public void ProviderValidation_ThrowsFromTheOffendingCall()
+    public async Task ProviderValidation_ReportsTheOffendingCall()
     {
         using EngineScope scope = new EngineScope();
         using Demesne demesne = new Demesne();
-        RenderDevice device = PumpToReady(demesne).Device;
-        EngineValidationException error = Assert.Throws<EngineValidationException>(() => Target(device, 0, 4))!;
-        Assert.That(error.Message, Is.Not.Empty);
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
+        await RenderTest.ExpectRejected(scope, context, demesne, "render_texture_create", () => Target(device, 0, 4).Destroy());
         Target(device, 4, 4).Destroy();
+        await RenderTest.Settle(context, demesne);
     }
 
     // A consuming call the provider rejects has still consumed its input: finishing an encoder with a pass open fails, and the encoder is gone.
     [Test]
-    public void Finish_RejectedByTheProvider_StillRetiresTheEncoder()
+    public async Task Finish_RejectedByTheProvider_StillRetiresTheEncoder()
     {
-        using EngineScope scope = new EngineScope();
+        bool passEndRejected = false;
+        using EngineScope scope = new EngineScope(observe: record =>
+        {
+            passEndRejected = passEndRejected || record.Message.StartsWith("uncaptured WebGPU error", StringComparison.Ordinal);
+        });
         using Demesne demesne = new Demesne();
-        RenderDevice device = PumpToReady(demesne).Device;
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
         RenderTexture texture = Target(device, 4, 4);
         RenderTextureView view = texture.CreateView();
         RenderCommandEncoder encoder = device.CreateCommandEncoder();
@@ -155,24 +144,45 @@ public class RenderResourceTests
         {
             ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store }],
         });
-        Assert.Throws<EngineValidationException>(() => encoder.Finish());
+        RenderCommandBuffer? finished = null;
+        await RenderTest.ExpectRejected(scope, context, demesne, "render_command_buffer_finish", () => finished = encoder.Finish());
+        if (finished != null)
+        {
+            // Web only, where the rejected Finish still hands back a (invalid) command buffer: submitting is the one way to retire it, and the provider rejects that too.
+            await RenderTest.ExpectRejected(scope, context, demesne, "render_queue_submit", () => device.Queue.Submit([finished]));
+        }
         Assert.That(Assert.Throws<InvalidOperationException>(() => encoder.Finish())!.Message, Does.Contain("consumed by Finish"));
-        // The pass outlived its encoder; ending it now is the provider's error too, and ends it either way.
-        Assert.Throws<EngineValidationException>(() => pass.End());
+        // The pass outlived its encoder; ending it now is the provider's error too, and ends it either way. On web pass recording is unscoped (PassScope), so the report is an uncaptured error, which Dawn delivers on some later turn.
+        if (OperatingSystem.IsBrowser())
+        {
+            scope.Expect(LogLevel.Error, record => record.Message.StartsWith("uncaptured WebGPU error", StringComparison.Ordinal));
+            pass.End();
+        }
+        else
+        {
+            Assert.Throws<EngineValidationException>(() => pass.End());
+        }
         view.Destroy();
         texture.Destroy();
+        await RenderTest.Settle(context, demesne);
+        if (OperatingSystem.IsBrowser())
+        {
+            await RenderTest.PumpUntil(context, () => passEndRejected, "the rejected End's uncaptured error never arrived");
+        }
     }
 
     [Test]
-    public void FinishAndSubmit_RetireWhatTheyConsume()
+    public async Task FinishAndSubmit_RetireWhatTheyConsume()
     {
         using EngineScope scope = new EngineScope();
         using Demesne demesne = new Demesne();
-        RenderDevice device = PumpToReady(demesne).Device;
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
         RenderCommandEncoder encoder = device.CreateCommandEncoder();
         RenderCommandBuffer commands = encoder.Finish();
         Assert.That(Assert.Throws<InvalidOperationException>(() => encoder.Finish())!.Message, Does.Contain("consumed by Finish"));
         device.Queue.Submit([commands]);
         Assert.That(Assert.Throws<InvalidOperationException>(() => device.Queue.Submit([commands]))!.Message, Does.Contain("consumed by Submit"));
+        await RenderTest.Settle(context, demesne);
     }
 }

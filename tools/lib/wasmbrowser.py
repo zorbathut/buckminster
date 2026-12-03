@@ -6,6 +6,9 @@ import sys
 
 if sys.platform != "win32":
     import fcntl
+import base64
+import contextlib
+import dataclasses
 import functools
 import http.server
 import json
@@ -16,6 +19,8 @@ import shutil
 import subprocess
 import threading
 import time
+from collections.abc import Generator
+from typing import cast
 
 from lib import util
 
@@ -26,10 +31,24 @@ class _HandlerQuiet(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-class _ChromePipe:
-    """Minimal CDP client over --remote-debugging-pipe: chrome reads commands on its fd 3 and writes responses on its fd 4, each a \\0-terminated JSON blob. Just enough protocol for navigate + evaluate."""
+# WebGPU on Chrome's software Vulkan (SwiftShader), the adapter the web goldens are pinned against: no GPU or driver needed, and the same rasterizer everywhere. Lavapipe can't be swapped in (Chrome doesn't adopt an external Vulkan ICD for WebGPU), so the browser cells and the windowed smoke run different software rasterizers, which the goldens' tolerance absorbs.
+WEBGPU_FLAGS = ("--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader")
 
-    def __init__(self, chrome: str) -> None:
+
+# CDP payloads are untyped JSON; these narrow a field to the shape the driver reads, or to empty when it isn't one.
+def _as_dict(value: object) -> dict[str, object]:
+    return cast(dict[str, object], value) if isinstance(value, dict) else {}
+
+
+def _as_list(value: object) -> list[object]:
+    return cast(list[object], value) if isinstance(value, list) else []
+
+
+class _ChromePipe:
+    """Minimal CDP client over --remote-debugging-pipe: chrome reads commands on its fd 3 and writes responses on its fd 4, each a \\0-terminated JSON blob. Just enough protocol for navigate + evaluate, plus the console events that arrive between responses."""
+
+    def __init__(self, chrome: str, headed: tuple[str, str] | None = None) -> None:
+        """Headless by default. With headed = (display, profile_dir), a headed browser on that X display with a fresh profile in profile_dir. Canvases need it: headless Chrome destroys the WebGPU device when a canvas frame is acquired, and its screenshots leave canvases blank."""
         if sys.platform == "win32":
             raise RuntimeError("the browser test driver is POSIX-only for now (CDP over inherited fds)")
         command_read, self._command_write = os.pipe()
@@ -48,10 +67,20 @@ class _ChromePipe:
                 saved.append((target, None))
             os.dup2(source, target)
             os.close(source)
+        env = dict(os.environ)
+        if headed is None:
+            mode = ["--headless=new"]
+        else:
+            # Not --ozone-platform=x11, though it reads like a no-op on an X display: with it, Chrome's GPU process loses the WebGPU device ("destroyed") the moment a canvas frame is acquired, as headless does.
+            display, profile_dir = headed
+            mode = [f"--user-data-dir={profile_dir}", "--no-first-run", "--no-default-browser-check", "--window-position=0,0", "--window-size=1024,768"]
+            env["DISPLAY"] = display
+            env.pop("WAYLAND_DISPLAY", None)
         try:
             self._process = subprocess.Popen(
-                [chrome, "--headless=new", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-pipe", "about:blank"],
+                [chrome, *mode, *WEBGPU_FLAGS, "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-pipe", "about:blank"],
                 pass_fds=(3, 4),
+                env=env,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         finally:
             for target, original in saved:
@@ -62,6 +91,8 @@ class _ChromePipe:
                     os.close(original)
         self._buffer = b""
         self._next_id = 1
+        # Console calls and uncaught exceptions from sessions with the Runtime domain enabled, as "<level>: <text>" lines in arrival order.
+        self.console: list[str] = []
 
     @staticmethod
     def _hoist(fd: int) -> int:
@@ -90,7 +121,21 @@ class _ChromePipe:
                 result = message.get("result")
                 assert isinstance(result, dict)
                 return result  # pyright: ignore[reportUnknownVariableType]
-            # Events and other sessions' traffic are irrelevant to this driver; skip.
+            self._note_event(message)
+
+    def _note_event(self, message: dict[str, object]) -> None:
+        params = _as_dict(message.get("params"))
+        if message.get("method") == "Runtime.consoleAPICalled":
+            parts = [str(arg.get("value", arg.get("description", ""))) for arg in map(_as_dict, _as_list(params.get("args")))]
+            self.console.append(f"{params.get('type')}: {' '.join(parts)}")
+        elif message.get("method") == "Runtime.exceptionThrown":
+            details = _as_dict(params.get("exceptionDetails"))
+            description = _as_dict(details.get("exception")).get("description")
+            # The frames say where an uncaught exception or wasm trap happened, which the description alone (a trap's is just "RuntimeError: unreachable") doesn't.
+            frames = [_as_dict(frame) for frame in _as_list(_as_dict(details.get("stackTrace")).get("callFrames"))]
+            where = "".join(f"\n    at {frame.get('functionName') or '(anonymous)'} ({frame.get('url')}:{frame.get('lineNumber')}:{frame.get('columnNumber')})" for frame in frames)
+            self.console.append(f"exception: {description or details.get('text')}{where}")
+        # Other events and other sessions' traffic are irrelevant to this driver.
 
     def _read_message(self, deadline: float) -> dict[str, object]:
         while b"\0" not in self._buffer:
@@ -120,38 +165,101 @@ class _ChromePipe:
             self._process.kill()
 
 
-def run_page(chrome: str, serve_dir: str, page: str, timeout: float = 120) -> tuple[int | None, str]:
-    """Serve `serve_dir` and load `page` in headless Chrome, then poll until the sentinel appears or `timeout` real seconds pass. Returns (sentinel exit code or None, captured <pre id="out"> text); treat None as failure."""
-    client = _ChromePipe(chrome)
+@dataclasses.dataclass
+class PageRun:
+    # The sentinel's exit code; None (a failure) when it never appeared.
+    code: int | None
+    # The <pre id="out"> text as last read.
+    text: str
+    # The page's console, as _ChromePipe.console collects it.
+    console: list[str]
+
+
+class Page:
+    """A page served from a directory and loaded in Chrome, live for the `open_page` block: evaluate expressions in it, screenshot it, and read its console as it arrives."""
+
+    def __init__(self, client: _ChromePipe, session: str) -> None:
+        self._client = client
+        self._session = session
+
+    @property
+    def console(self) -> list[str]:
+        return self._client.console
+
+    def evaluate(self, expression: str) -> object:
+        """The expression's value, by value (JSON-shaped), or None when it has none."""
+        result = self._client.command("Runtime.evaluate", {"expression": expression, "returnByValue": True}, session=self._session)
+        return _as_dict(result.get("result")).get("value")
+
+    def screenshot_png(self, x: float, y: float, width: float, height: float) -> bytes:
+        """A PNG of the given CSS-pixel rectangle at one image pixel per CSS pixel. Headed browsers only see WebGPU canvases."""
+        result = self._client.command("Page.captureScreenshot", {"format": "png", "clip": {"x": x, "y": y, "width": width, "height": height, "scale": 1}}, session=self._session)
+        data = result.get("data")
+        if not isinstance(data, str):
+            raise RuntimeError("CDP Page.captureScreenshot returned no image data")
+        return base64.b64decode(data)
+
+
+@contextlib.contextmanager
+def open_page(chrome: str, serve_dir: str, page: str, display: str | None = None) -> Generator[Page, None, None]:
+    """Serve `serve_dir` over local HTTP and load `page` in Chrome for the block. Headless unless `display` names an X display for a headed browser (see _ChromePipe), whose throwaway profile lives under src/target."""
+    profile_dir = None if display is None else os.path.join(util.repo_root(), "src", "target", "browser-profiles", f"{os.getpid()}-{time.monotonic_ns()}")
+    client = _ChromePipe(chrome, None if display is None or profile_dir is None else (display, profile_dir))
     handler = functools.partial(_HandlerQuiet, directory=serve_dir)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    text = ""
-    code: int | None = None
     try:
-        target = client.command("Target.createTarget", {"url": f"http://127.0.0.1:{port}/{page}"})
+        # Blank first, so the console is being listened to before the page's first line runs.
+        target = client.command("Target.createTarget", {"url": "about:blank"})
         attach = client.command("Target.attachToTarget", {"targetId": target["targetId"], "flatten": True})
         session = attach["sessionId"]
         assert isinstance(session, str)
+        client.command("Runtime.enable", session=session)
+        client.command("Page.navigate", {"url": f"http://127.0.0.1:{server.server_address[1]}/{page}"}, session=session)
+        yield Page(client, session)
+    finally:
+        client.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=10)
+        if profile_dir is not None:
+            shutil.rmtree(profile_dir, ignore_errors=True)
+
+
+def run_page(chrome: str, serve_dir: str, page: str, display: str | None = None, timeout: float = 300) -> PageRun:
+    """Load a page of the DOM-sentinel protocol (module doc) and poll until the sentinel appears or `timeout` real seconds pass."""
+    text = ""
+    code: int | None = None
+    with open_page(chrome, serve_dir, page, display) as loaded:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            result = client.command("Runtime.evaluate", {"expression": "(document.getElementById('out') || {}).textContent || ''", "returnByValue": True}, session=session)
-            value = result.get("result")
-            raw = value.get("value") if isinstance(value, dict) else None  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+            raw = loaded.evaluate("(document.getElementById('out') || {}).textContent || ''")
             text = raw if isinstance(raw, str) else ""
             sentinel = re.search(r"BUCKMINSTER-TEST-EXIT:(-?\d+)\s*$", text.strip())
             if sentinel is not None:
                 code = int(sentinel.group(1))
                 break
             time.sleep(0.25)
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=10)
-    return (code, text)
+        console = list(loaded.console)
+    return PageRun(code=code, text=text, console=console)
+
+
+# Indentation allowed: NUnit indents a message it composes from several failures.
+GOLDEN_FAILURE = re.compile(r"^\s*BUCKMINSTER-GOLDEN-FAILURE (\S+) ([A-Za-z0-9+/=]+)$", re.M)
+
+
+def save_golden_failures(text: str, dump_dir: str) -> list[str]:
+    """Decode the golden-failure dumps a wasm test run carries in its report (a wasm host has no files a runner can collect; see the C# Golden.ReportDump) into dump_dir, returning the paths written."""
+    written: list[str] = []
+    for match in GOLDEN_FAILURE.finditer(text):
+        name = os.path.basename(match.group(1))
+        os.makedirs(dump_dir, exist_ok=True)
+        path = os.path.join(dump_dir, name)
+        with open(path, "wb") as handle:
+            handle.write(base64.b64decode(match.group(2)))
+        written.append(path)
+    return written
 
 
 # The Rust harness page: classic (non-MODULARIZE) emscripten output reads the global Module for its stdio and exit hooks. libtest's "test result:" line lands in the pre either way, the breadcrumb if the sentinel never arrives.
