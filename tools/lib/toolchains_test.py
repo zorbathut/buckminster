@@ -18,12 +18,13 @@ _PLATFORMS = {("linux", "x86_64"), ("linux", "aarch64"), ("windows", "AMD64"), (
 
 class Needs(unittest.TestCase):
     def test_a_build_never_pulls_in_what_only_the_test_cells_use(self) -> None:
-        self.assertFalse(toolchains.BUILD & {toolchains.Need.NODE})
+        self.assertFalse(toolchains.BUILD & {toolchains.Need.NODE, toolchains.Need.CHROME})
 
     def test_commands_resolve_what_their_subcommands_need(self) -> None:
         # test's tail runs check and api (a build); test-all runs the build and a static-check row; neither may leave resolution, or a prompt, to a subprocess after its own work.
         self.assertTrue(toolchains.BUILD | toolchains.CHECK <= toolchains.TEST)
         self.assertTrue(toolchains.TEST <= toolchains.TEST_ALL)
+        self.assertTrue({toolchains.Need.CHROME} <= toolchains.TEST_ALL)
 
     def test_reading_an_undeclared_toolchain_raises(self) -> None:
         tc = toolchains.Toolchains({toolchains.Need.RUST: "cargo"})
@@ -34,7 +35,7 @@ class Needs(unittest.TestCase):
 
 class DownloadTables(unittest.TestCase):
     def test_downloads_cover_every_supported_platform(self) -> None:
-        for artifact in (toolchains.NODE,):
+        for artifact in (toolchains.NODE, toolchains.CHROME,):
             self.assertEqual(set(artifact.assets), _PLATFORMS, artifact.name)
             for asset in artifact.assets.values():
                 self.assertIn(artifact.version, asset.url)

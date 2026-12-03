@@ -29,10 +29,7 @@ def _run_section(command: list[str], cwd: str, env: dict[str, str] | None = None
         return False
 
 
-def _run_browser_page(chrome: str | None, serve_dir: str, page: str, label: str) -> bool:
-    if chrome is None:
-        print(f"FAIL: {wasmbrowser.chrome_missing_message()}")
-        return False
+def _run_browser_page(chrome: str, serve_dir: str, page: str, label: str) -> bool:
     try:
         code, text = wasmbrowser.run_page(chrome, serve_dir, page)
     except (RuntimeError, OSError) as error:
@@ -113,7 +110,7 @@ def run(args: list[str]) -> None:
     env = toolchains.tool_env(tc)
     util.run(["scons"], cwd=util.repo_root(), env=env)
     emsdk = toolchains.emsdk_env(tc.dotnet)
-    chrome = wasmbrowser.find_chrome()
+    chrome = tc.chrome
 
     results: list[tuple[str, bool]] = []
 

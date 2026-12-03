@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file.
 - Call scopes (`scope = ...`) on object bindings and placed exports, which may reject a call after it ran.
 - `./tool.bat provision local|user-wide`, choosing where missing toolchains install.
 - Node 24 provisioned when the one on `PATH` isn't Node 24.
+- Browser tests run on a pinned Chrome for Testing that the tool installs.
 
 ### Breaking
 

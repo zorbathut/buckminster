@@ -22,16 +22,17 @@ class Need(enum.Enum):
     WGPU_NATIVE = "wgpu-native"
     DXC = "dxc"
     NODE = "node"
+    CHROME = "chrome"
 
 
-# What each command resolves before it starts, so a command never provisions what it doesn't use. A command's set covers the commands it runs as subprocesses, or their resolution would land after its own work.
+# What each command resolves before it starts, so a command never provisions what it doesn't use: no Chrome for a build. A command's set covers the commands it runs as subprocesses, or their resolution would land after its own work.
 BUILD = frozenset({Need.RUST, Need.DOTNET, Need.WGPU_NATIVE, Need.DXC})
 # pyright runs on Node; clippy runs webgpu-sys's build script, which links wgpu-native.
 CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE})
 # test's tail runs check and api.
 TEST = BUILD | CHECK
-# Its static-check row runs check.
-TEST_ALL = TEST
+# Linux-only, like its browser driver (POSIX pipes); its static-check row runs check.
+TEST_ALL = TEST | {Need.CHROME}
 
 
 class Toolchains:
@@ -66,6 +67,10 @@ class Toolchains:
     def node(self) -> str:
         return self._get(Need.NODE)
 
+    @property
+    def chrome(self) -> str:
+        return self._get(Need.CHROME)
+
 
 def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
     """Resolve `needs` before the command does any work. Also adjusts this process's environment (RUSTUP_HOME and PATH for a provisioned Rust, PATH and DOTNET_ROOT for a non-system .NET, PATH for a provisioned Node), which every child inherits: the tool process is one run, and its environment is that run's."""
@@ -86,6 +91,8 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.DXC] = _ensure_dxc(session)
         if Need.NODE in needs:
             resolved[Need.NODE] = _ensure_node(session)
+        if Need.CHROME in needs:
+            resolved[Need.CHROME] = _ensure_chrome(session)
     except provision.Abort as error:
         print("--------")
         print(f"Error: {error}")
@@ -619,3 +626,37 @@ def _ensure_node(session: provision.Session) -> str:
     node = os.path.join(provision.resolve_artifact(session, NODE), provision.artifact_asset(NODE).probe)
     _prepend_path(os.path.dirname(node))
     return node
+
+
+# --- Chrome for Testing (the browser test cells' pinned browser) ---
+
+
+# Always ours, never a system Chrome: Chrome's version decides the WebGPU implementation (Dawn) and its software rasterizer under the web golden tests. Bumping: pick a Stable version at least two weeks old from https://googlechromelabs.github.io/chrome-for-testing/ and rerun test-all.
+_CHROME_VERSION = "157.0.8103.78"
+CHROME_OVERRIDE = "BUCKMINSTER_CHROME"
+
+
+def _chrome_asset(platform_name: str, executable: str) -> provision.Asset:
+    return provision.Asset(url=f"https://storage.googleapis.com/chrome-for-testing-public/{_CHROME_VERSION}/{platform_name}/chrome-{platform_name}.zip", probe=os.path.join(f"chrome-{platform_name}", executable))
+
+
+CHROME = provision.Artifact(
+    name="chrome-for-testing",
+    version=_CHROME_VERSION,
+    assets={
+        ("linux", "x86_64"): _chrome_asset("linux64", "chrome"),
+        ("linux", "aarch64"): _chrome_asset("linux-arm64", "chrome"),
+        ("windows", "AMD64"): _chrome_asset("win64", "chrome.exe"),
+        ("darwin", "x86_64"): _chrome_asset("mac-x64", os.path.join("Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing")),
+        ("darwin", "arm64"): _chrome_asset("mac-arm64", os.path.join("Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing")),
+    },
+    unsupported=f"Chrome for Testing has no build for this platform; point {CHROME_OVERRIDE} at a Chrome {_CHROME_VERSION.split('.')[0]} binary (unpinned, so web golden results may differ).",
+)
+
+
+def _ensure_chrome(session: provision.Session) -> str:
+    override = os.environ.get(CHROME_OVERRIDE)
+    if override is not None:
+        print(f"Warning: {CHROME_OVERRIDE}={override} bypasses the pinned Chrome for Testing {_CHROME_VERSION}; browser test results (web goldens especially) may differ from the pinned browser's.")
+        return override
+    return os.path.join(provision.resolve_artifact(session, CHROME), provision.artifact_asset(CHROME).probe)

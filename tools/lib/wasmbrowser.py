@@ -26,21 +26,6 @@ class _HandlerQuiet(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-def find_chrome() -> str | None:
-    override = os.environ.get("BUCKMINSTER_CHROME")
-    if override is not None:
-        return override
-    for name in ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"]:
-        found = shutil.which(name)
-        if found is not None:
-            return found
-    return None
-
-
-def chrome_missing_message() -> str:
-    return "no Chrome/Chromium found -- install google-chrome-stable or chromium, or point BUCKMINSTER_CHROME at a browser binary"
-
-
 class _ChromePipe:
     """Minimal CDP client over --remote-debugging-pipe: chrome reads commands on its fd 3 and writes responses on its fd 4, each a \\0-terminated JSON blob. Just enough protocol for navigate + evaluate."""
 
