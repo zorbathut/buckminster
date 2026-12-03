@@ -33,7 +33,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         Demesne.Current = demesne;
         context = new RenderContext(demesne);
         Window window = windowed.Window ?? throw new InvalidOperationException("ModuleDemoWindowed initialized without a window");
-        window.Resized += w => surface?.Configure(w.Width, w.Height);
+        window.Resized += Configure;
         // Cooperative close destroys the window from inside its own handlers; releasing the surface here keeps teardown surface-then-window.
         window.Destroyed += w =>
         {
@@ -58,7 +58,28 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
 
     public void Render()
     {
-        surface?.Clear(ClearRed, ClearGreen, ClearBlue, 1.0);
+        if (surface == null || context == null)
+        {
+            return;
+        }
+        RenderTexture? frame = surface.GetCurrentTexture();
+        if (frame == null)
+        {
+            // No frame to render (minimized, occluded, mid-resize).
+            return;
+        }
+        RenderDevice device = context.Device;
+        RenderTextureView view = frame.CreateView();
+        RenderCommandEncoder encoder = device.CreateCommandEncoder();
+        RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
+        {
+            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = new RenderColor { R = ClearRed, G = ClearGreen, B = ClearBlue, A = 1.0 } }],
+        });
+        pass.End();
+        device.Queue.Submit([encoder.Finish()]);
+        surface.Present();
+        view.Destroy();
+        frame.Destroy();
     }
 
     public void Tick(double dt)
@@ -83,5 +104,11 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
             return;
         }
         surface = context!.CreateSurface(window);
+        Configure(window);
+    }
+
+    private void Configure(Window window)
+    {
+        surface?.Configure(new RenderSurfaceConfiguration { Format = surface.PreferredFormat, Usage = RenderTextureUsage.RenderAttachment, Width = window.Width, Height = window.Height });
     }
 }

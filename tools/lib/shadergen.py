@@ -181,7 +181,7 @@ def emit_class(namespace: str, name: str, source_display: str, compiled: Compile
         f"/// <summary>The shader compiled from {source_display}: its WGSL module and its entry-point names.</summary>",
         f"internal static class {name}",
         "{",
-        "    /// <summary>The WGSL module, as RenderContext.CreateShaderModule takes it.</summary>",
+        "    /// <summary>The WGSL module, for a RenderShaderModuleDescriptor's Code.</summary>",
         f"    public const string Wgsl = {_csharp_verbatim(compiled.wgsl)};",
     ]
     for member in sorted(members):

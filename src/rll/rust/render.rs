@@ -7,8 +7,8 @@ use std::panic::catch_unwind;
 use std::ptr;
 use std::sync::{Arc, Mutex};
 
-use buckminster_core::demesne::with_demesne;
-use buckminster_core::ffi::{FfiError, buckminster_enum, buckminster_export};
+use buckminster_core::demesne::{Demesne, with_demesne};
+use buckminster_core::ffi::{CallScope, FfiCode, FfiError, buckminster_enum, buckminster_export};
 use buckminster_core::handle;
 use buckminster_core::rid::{Rid, RidAllocator};
 use buckminster_webgpu_sys::webgpu as wg;
@@ -29,11 +29,30 @@ pub enum RenderInitStatus {
     Failed = 2,
 }
 
-// Field order is teardown order: child entries release their GPU objects (and surfaces their windows) before `core` releases the device chain.
+buckminster_core::buckminster_roots!(
+    /// A demesne's WebGPU device, handed out by RenderContext once initialization is Ready: it creates every render resource, and its Queue submits work.
+    public RenderDevice(queue: RenderQueue),
+    /// The device's queue: submits finished command buffers and writes buffer data.
+    public RenderQueue,
+);
+
+type Registry<M, E> = RidAllocator<M, E>;
+
+// Field order is teardown order: transients before what they record into, every child before `core` releases the device chain, and surfaces (which hold their windows) after the textures their frames came from. webgpu.h objects are refcounted, so the order is tidiness rather than safety, except surface-before-window, which SurfaceEntry's Drop owns.
 pub(crate) struct RenderState {
-    pub(crate) encoders: RidAllocator<crate::handle::Encoder, crate::resource::EncoderEntry>,
-    pub(crate) textures: RidAllocator<crate::handle::Texture, crate::resource::TextureEntry>,
-    pub(crate) surfaces: RidAllocator<crate::handle::Surface, crate::surface::SurfaceEntry>,
+    pub(crate) passes:
+        Registry<crate::handle::RenderPassEncoder, crate::command::RenderPassEncoderEntry>,
+    pub(crate) command_buffers:
+        Registry<crate::handle::CommandBuffer, crate::command::CommandBufferEntry>,
+    pub(crate) encoders:
+        Registry<crate::handle::CommandEncoder, crate::command::CommandEncoderEntry>,
+    pub(crate) pipelines:
+        Registry<crate::handle::RenderPipeline, crate::resource::RenderPipelineEntry>,
+    pub(crate) modules: Registry<crate::handle::ShaderModule, crate::resource::ShaderModuleEntry>,
+    pub(crate) views: Registry<crate::handle::TextureView, crate::resource::TextureViewEntry>,
+    pub(crate) textures: Registry<crate::handle::Texture, crate::resource::TextureEntry>,
+    pub(crate) buffers: Registry<crate::handle::Buffer, crate::resource::BufferEntry>,
+    pub(crate) surfaces: Registry<crate::handle::Surface, crate::surface::SurfaceEntry>,
     core: RenderCore,
 }
 
@@ -52,8 +71,14 @@ impl RenderState {
         instance: wg::WGPUInstance,
     ) -> RenderState {
         RenderState {
-            encoders: RidAllocator::new("rll::encoders"),
+            passes: RidAllocator::new("rll::render_pass_encoders"),
+            command_buffers: RidAllocator::new("rll::command_buffers"),
+            encoders: RidAllocator::new("rll::command_encoders"),
+            pipelines: RidAllocator::new("rll::render_pipelines"),
+            modules: RidAllocator::new("rll::shader_modules"),
+            views: RidAllocator::new("rll::texture_views"),
             textures: RidAllocator::new("rll::textures"),
+            buffers: RidAllocator::new("rll::buffers"),
             surfaces: RidAllocator::new("rll::surfaces"),
             core: RenderCore {
                 stage,
@@ -63,15 +88,27 @@ impl RenderState {
         }
     }
 
-    // Present exactly when init reached Ready. The adapter is for surface capability queries.
-    pub(crate) fn ready(&self) -> Option<(wg::WGPUAdapter, wg::WGPUDevice, wg::WGPUQueue)> {
+    // Present exactly when init reached Ready.
+    fn ready(&self) -> Option<Gpu> {
         match self.core.stage {
             Stage::Ready {
                 adapter,
                 device,
                 queue,
-            } => Some((adapter, device, queue)),
+            } => Some(Gpu {
+                adapter,
+                device,
+                queue,
+            }),
             _ => None,
+        }
+    }
+
+    fn device_ctx(&self, demesne: Rid<handle::Demesne>) -> DeviceCtx {
+        DeviceCtx {
+            demesne,
+            gpu: self.ready(),
+            instance: self.core.instance,
         }
     }
 }
@@ -83,78 +120,373 @@ pub(crate) fn state_mut(
     demesne.state_mut::<RenderState>()
 }
 
-// Per-call contexts for child method bodies: copies, never borrows, except EncoderCtx's textures, a split borrow that lets an encoder body resolve a texture while its wrapper holds the encoder registry mutably.
-pub(crate) struct SurfaceCtx {
+/// A ready device's handles. The adapter is for surface capability queries.
+#[derive(Clone, Copy)]
+pub(crate) struct Gpu {
+    pub(crate) adapter: wg::WGPUAdapter,
+    pub(crate) device: wg::WGPUDevice,
+    pub(crate) queue: wg::WGPUQueue,
+}
+
+/// The per-call device context every RLL body gets, alone or inside a ctx that also split-borrows sibling registries.
+#[derive(Clone, Copy)]
+pub(crate) struct DeviceCtx {
     pub(crate) demesne: Rid<handle::Demesne>,
-    pub(crate) ready: Option<(wg::WGPUAdapter, wg::WGPUDevice, wg::WGPUQueue)>,
+    gpu: Option<Gpu>,
     pub(crate) instance: wg::WGPUInstance,
 }
 
-pub(crate) struct TextureCtx {
-    pub(crate) demesne: Rid<handle::Demesne>,
-    pub(crate) ready: Option<(wg::WGPUAdapter, wg::WGPUDevice, wg::WGPUQueue)>,
-    pub(crate) instance: wg::WGPUInstance,
+impl DeviceCtx {
+    /// The ready device, for a create: RenderContext hands the device out only once Ready, so a missing one is a raw-FFI caller's bug.
+    pub(crate) fn ready(&self, call: &str) -> Result<Gpu, FfiError> {
+        self.gpu.ok_or_else(|| {
+            FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{call}: demesne {:#x} has no ready render device",
+                    self.demesne.raw()
+                ),
+            )
+        })
+    }
+
+    /// The device, if init reached Ready.
+    pub(crate) fn gpu(&self) -> Option<Gpu> {
+        self.gpu
+    }
+
+    /// The device of a call on a live child, which implies Ready.
+    pub(crate) fn live(&self) -> Gpu {
+        self.gpu.expect(LIVE_CHILD_IMPLIES_READY)
+    }
 }
 
-pub(crate) struct EncoderCtx<'a> {
-    pub(crate) demesne: Rid<handle::Demesne>,
-    pub(crate) ready: Option<(wg::WGPUAdapter, wg::WGPUDevice, wg::WGPUQueue)>,
-    pub(crate) textures: &'a RidAllocator<crate::handle::Texture, crate::resource::TextureEntry>,
+/// Resolves a handle a body takes as a plain parameter, through a split-borrowed sibling registry.
+pub(crate) fn resolve<'r, M, E>(
+    registry: &'r Registry<M, E>,
+    rid: Rid<M>,
+    call: &str,
+    what: &str,
+) -> Result<&'r E, FfiError> {
+    registry.try_get(rid).map_err(|why| {
+        FfiError::new(
+            FfiCode::InvalidArgument,
+            format!("{call}: invalid {what} handle {:#x}: {why}", rid.raw()),
+        )
+    })
+}
+
+pub(crate) struct TextureCtx<'a> {
+    pub(crate) device: DeviceCtx,
+    pub(crate) surfaces: &'a mut Registry<crate::handle::Surface, crate::surface::SurfaceEntry>,
+}
+
+pub(crate) struct TextureViewCtx<'a> {
+    pub(crate) textures: &'a Registry<crate::handle::Texture, crate::resource::TextureEntry>,
+}
+
+pub(crate) struct PipelineCtx<'a> {
+    pub(crate) device: DeviceCtx,
+    pub(crate) modules:
+        &'a Registry<crate::handle::ShaderModule, crate::resource::ShaderModuleEntry>,
+}
+
+pub(crate) struct PassCtx<'a> {
+    pub(crate) encoders:
+        &'a Registry<crate::handle::CommandEncoder, crate::command::CommandEncoderEntry>,
+    pub(crate) views: &'a Registry<crate::handle::TextureView, crate::resource::TextureViewEntry>,
+    pub(crate) pipelines:
+        &'a Registry<crate::handle::RenderPipeline, crate::resource::RenderPipelineEntry>,
+    pub(crate) buffers: &'a Registry<crate::handle::Buffer, crate::resource::BufferEntry>,
+}
+
+pub(crate) struct QueueCtx<'a> {
+    pub(crate) device: DeviceCtx,
+    pub(crate) buffers: &'a Registry<crate::handle::Buffer, crate::resource::BufferEntry>,
 }
 
 // Child accessors named by the generated wrappers: a child type's registry plus its ctx, or None when render init was never started.
-pub(crate) fn surface_children(
+pub(crate) fn buffer_children(
     demesne: Rid<handle::Demesne>,
-    d: &mut buckminster_core::demesne::Demesne,
+    d: &mut Demesne,
 ) -> Option<(
-    &mut RidAllocator<crate::handle::Surface, crate::surface::SurfaceEntry>,
-    SurfaceCtx,
+    &mut Registry<crate::handle::Buffer, crate::resource::BufferEntry>,
+    DeviceCtx,
 )> {
     let state = state_mut(d)?;
-    let ctx = SurfaceCtx {
-        demesne,
-        ready: state.ready(),
-        instance: state.core.instance,
-    };
-    Some((&mut state.surfaces, ctx))
+    let ctx = state.device_ctx(demesne);
+    Some((&mut state.buffers, ctx))
 }
 
 pub(crate) fn texture_children(
     demesne: Rid<handle::Demesne>,
-    d: &mut buckminster_core::demesne::Demesne,
+    d: &mut Demesne,
 ) -> Option<(
-    &mut RidAllocator<crate::handle::Texture, crate::resource::TextureEntry>,
-    TextureCtx,
+    &mut Registry<crate::handle::Texture, crate::resource::TextureEntry>,
+    TextureCtx<'_>,
 )> {
     let state = state_mut(d)?;
-    let ctx = TextureCtx {
-        demesne,
-        ready: state.ready(),
-        instance: state.core.instance,
-    };
-    Some((&mut state.textures, ctx))
+    let device = state.device_ctx(demesne);
+    let RenderState {
+        textures, surfaces, ..
+    } = state;
+    Some((textures, TextureCtx { device, surfaces }))
 }
 
-pub(crate) fn encoder_children<'a>(
-    demesne: Rid<handle::Demesne>,
-    d: &'a mut buckminster_core::demesne::Demesne,
+pub(crate) fn texture_view_children(
+    _demesne: Rid<handle::Demesne>,
+    d: &mut Demesne,
 ) -> Option<(
-    &'a mut RidAllocator<crate::handle::Encoder, crate::resource::EncoderEntry>,
-    EncoderCtx<'a>,
+    &mut Registry<crate::handle::TextureView, crate::resource::TextureViewEntry>,
+    TextureViewCtx<'_>,
+)> {
+    let RenderState {
+        views, textures, ..
+    } = state_mut(d)?;
+    Some((views, TextureViewCtx { textures }))
+}
+
+pub(crate) fn shader_module_children(
+    demesne: Rid<handle::Demesne>,
+    d: &mut Demesne,
+) -> Option<(
+    &mut Registry<crate::handle::ShaderModule, crate::resource::ShaderModuleEntry>,
+    DeviceCtx,
 )> {
     let state = state_mut(d)?;
-    let ready = state.ready();
+    let ctx = state.device_ctx(demesne);
+    Some((&mut state.modules, ctx))
+}
+
+pub(crate) fn render_pipeline_children(
+    demesne: Rid<handle::Demesne>,
+    d: &mut Demesne,
+) -> Option<(
+    &mut Registry<crate::handle::RenderPipeline, crate::resource::RenderPipelineEntry>,
+    PipelineCtx<'_>,
+)> {
+    let state = state_mut(d)?;
+    let device = state.device_ctx(demesne);
     let RenderState {
-        encoders, textures, ..
+        pipelines, modules, ..
     } = state;
-    Some((
+    Some((pipelines, PipelineCtx { device, modules }))
+}
+
+pub(crate) fn command_encoder_children(
+    demesne: Rid<handle::Demesne>,
+    d: &mut Demesne,
+) -> Option<(
+    &mut Registry<crate::handle::CommandEncoder, crate::command::CommandEncoderEntry>,
+    DeviceCtx,
+)> {
+    let state = state_mut(d)?;
+    let ctx = state.device_ctx(demesne);
+    Some((&mut state.encoders, ctx))
+}
+
+pub(crate) fn command_buffer_children(
+    demesne: Rid<handle::Demesne>,
+    d: &mut Demesne,
+) -> Option<(
+    &mut Registry<crate::handle::CommandBuffer, crate::command::CommandBufferEntry>,
+    DeviceCtx,
+)> {
+    let state = state_mut(d)?;
+    let ctx = state.device_ctx(demesne);
+    Some((&mut state.command_buffers, ctx))
+}
+
+pub(crate) fn render_pass_encoder_children(
+    _demesne: Rid<handle::Demesne>,
+    d: &mut Demesne,
+) -> Option<(
+    &mut Registry<crate::handle::RenderPassEncoder, crate::command::RenderPassEncoderEntry>,
+    PassCtx<'_>,
+)> {
+    let RenderState {
+        passes,
         encoders,
-        EncoderCtx {
-            demesne,
-            ready,
-            textures,
+        views,
+        pipelines,
+        buffers,
+        ..
+    } = state_mut(d)?;
+    Some((
+        passes,
+        PassCtx {
+            encoders,
+            views,
+            pipelines,
+            buffers,
         },
     ))
+}
+
+pub(crate) fn surface_children(
+    demesne: Rid<handle::Demesne>,
+    d: &mut Demesne,
+) -> Option<(
+    &mut Registry<crate::handle::Surface, crate::surface::SurfaceEntry>,
+    DeviceCtx,
+)> {
+    let state = state_mut(d)?;
+    let ctx = state.device_ctx(demesne);
+    Some((&mut state.surfaces, ctx))
+}
+
+pub(crate) fn queue_access(demesne: Rid<handle::Demesne>, d: &mut Demesne) -> Option<QueueCtx<'_>> {
+    let state = state_mut(d)?;
+    let device = state.device_ctx(demesne);
+    Some(QueueCtx {
+        device,
+        buffers: &state.buffers,
+    })
+}
+
+/// The RLL's call scope: WebGPU error scopes around every generated call, so a provider's validation error surfaces as an exception from the call that caused it (FfiCode::Validation), and its out-of-memory errors as External. wgpu-native validates synchronously and delivers the pops on the spot; on web (M7) the pops resolve later, which this does not handle yet. Errors raised outside any call (pumping, teardown, device loss) reach the uncaptured-error callback, which logs them.
+pub(crate) struct DeviceScope;
+
+// Not Internal: wgpu-native v29 panics on that filter inside a C frame (an instant abort), so internal errors stay with the uncaptured-error callback's log. Revisit when the pin moves.
+const SCOPE_FILTERS: [wg::WGPUErrorFilter; 2] = [
+    wg::WGPUErrorFilter_WGPUErrorFilter_Validation,
+    wg::WGPUErrorFilter_WGPUErrorFilter_OutOfMemory,
+];
+
+impl CallScope for DeviceScope {
+    fn run<R>(
+        demesne: Rid<handle::Demesne>,
+        d: &mut Demesne,
+        call: &'static str,
+        body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,
+    ) -> Result<R, FfiError> {
+        let Some((gpu, instance)) = d
+            .state::<RenderState>()
+            .and_then(|state| Some((state.ready()?, state.core.instance)))
+        else {
+            // No device yet: the body reports that itself, and there is nothing to scope.
+            return body(d);
+        };
+        for filter in SCOPE_FILTERS {
+            unsafe { wg::wgpuDevicePushErrorScope(gpu.device, filter) };
+        }
+        let result = body(d);
+        // Innermost first; every scope is popped whatever the body returned.
+        let mut failures: Vec<FfiError> = Vec::new();
+        for _ in SCOPE_FILTERS {
+            match pop_error_scope(gpu.device, instance, call) {
+                Ok(Some((kind, message))) if kind == wg::WGPUErrorType_WGPUErrorType_Validation => {
+                    failures.push(FfiError::new(
+                        FfiCode::Validation,
+                        format!("{call}: {message}"),
+                    ));
+                }
+                Ok(Some((kind, message))) => failures.push(FfiError::new(
+                    FfiCode::External,
+                    format!("{call}: the provider reported an error of type {kind}: {message}"),
+                )),
+                Ok(None) => {}
+                Err(error) => failures.push(error),
+            }
+        }
+        let value = match result {
+            Ok(value) => Some(value),
+            Err(error) => {
+                failures.push(error);
+                None
+            }
+        };
+        // A Validation report outranks the rest, the body's own error included: it names the caller's mistake, which usually caused the others (a rejected copy failing the map that followed it). Every other failure is logged, never dropped.
+        let chosen = failures
+            .iter()
+            .position(|error| error.code == FfiCode::Validation)
+            .unwrap_or(0);
+        if failures.is_empty() {
+            return Ok(value.expect("a body that returned no error returned a value"));
+        }
+        let error = failures.remove(chosen);
+        for other in &failures {
+            log::error!(
+                "{call} on demesne {:#x} failed ({}); it also reported: {}",
+                demesne.raw(),
+                error.message,
+                other.message
+            );
+        }
+        Err(error)
+    }
+}
+
+#[derive(Default)]
+struct PopDone {
+    result: Option<(wg::WGPUPopErrorScopeStatus, wg::WGPUErrorType, String)>,
+}
+
+// One pop: Some((type, message)) when the scope caught an error.
+fn pop_error_scope(
+    device: wg::WGPUDevice,
+    instance: wg::WGPUInstance,
+    call: &str,
+) -> Result<Option<(wg::WGPUErrorType, String)>, FfiError> {
+    let slot: Arc<Mutex<PopDone>> = Arc::new(Mutex::new(PopDone::default()));
+    let callback_info = wg::WGPUPopErrorScopeCallbackInfo {
+        nextInChain: ptr::null_mut(),
+        mode: wg::WGPUCallbackMode_WGPUCallbackMode_AllowSpontaneous,
+        callback: Some(pop_error_scope_done),
+        userdata1: Arc::into_raw(Arc::clone(&slot)).cast_mut().cast::<c_void>(),
+        userdata2: ptr::null_mut(),
+    };
+    let _future = unsafe { wg::wgpuDevicePopErrorScope(device, callback_info) };
+    let take = || {
+        slot.lock()
+            .expect("error-scope slot poisoned: a panic escaped the pop callback")
+            .result
+            .take()
+    };
+    let delivered = match take() {
+        Some(result) => Some(result),
+        None => {
+            unsafe { wg::wgpuInstanceProcessEvents(instance) };
+            take()
+        }
+    };
+    let Some((status, kind, message)) = delivered else {
+        // The callback's +1 on the slot stays with the provider, so a late delivery writes into a live slot.
+        return Err(FfiError::new(
+            FfiCode::External,
+            format!("{call}: the provider never completed an error-scope pop"),
+        ));
+    };
+    if status != wg::WGPUPopErrorScopeStatus_WGPUPopErrorScopeStatus_Success {
+        return Err(FfiError::new(
+            FfiCode::External,
+            format!("{call}: an error-scope pop failed with status {status}: {message}"),
+        ));
+    }
+    if kind == wg::WGPUErrorType_WGPUErrorType_NoError {
+        return Ok(None);
+    }
+    Ok(Some((kind, message)))
+}
+
+// Same exactly-once Arc accounting and no-unwind rule as the init completion callbacks.
+unsafe extern "C" fn pop_error_scope_done(
+    status: wg::WGPUPopErrorScopeStatus,
+    kind: wg::WGPUErrorType,
+    message: wg::WGPUStringView,
+    userdata1: *mut c_void,
+    _userdata2: *mut c_void,
+) {
+    let outcome = catch_unwind(|| {
+        let slot = unsafe { Arc::from_raw(userdata1.cast::<Mutex<PopDone>>()) };
+        let message = string_view_owned(message);
+        slot.lock()
+            .expect("error-scope slot poisoned: a panic escaped the pop callback")
+            .result = Some((status, kind, message));
+    });
+    if outcome.is_err() {
+        eprintln!("[buckminster:render] panic inside the error-scope pop callback");
+    }
 }
 
 // Copy so match arms and Drop can read variants out of borrowed state.

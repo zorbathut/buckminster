@@ -8,12 +8,14 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ### `crate`
 
-> buckminster-rll: the Rendering Low-Level, the engine layer over the raw webgpu.h surface (buckminster-webgpu-sys). It targets the webgpu.h contract both providers implement (wgpu-native on desktop, emdawnwebgpu on web); any use of the vendor module (webgpu_sys::wgpu_native) is greppable lock-in and carries a `// vendor:` justification at its use site.
+> buckminster-rll: the Rendering Low-Level, the engine layer over the raw webgpu.h surface (buckminster-webgpu-sys). Its public tier parallels WebGPU, with `GPU` renamed `Render` and objects in place of handles. It targets the webgpu.h contract both providers implement (wgpu-native on desktop, emdawnwebgpu on web); any use of the vendor module (webgpu_sys::wgpu_native) is greppable lock-in and carries a `// vendor:` justification at its use site.
 
 ```rust
 pub mod handle;
 
 pub mod surface;
+
+pub mod vocab;
 ```
 
 ### `crate::handle`
@@ -26,7 +28,7 @@ buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
 
 ### `crate::surface`
 
-> The window surface path: create a WGPUSurface from a host's window, configure it to the window size, and clear-and-present frames. Surface creation is the RLL's one platform-specific seam: the host hands over its window as anything implementing raw-window-handle's traits, in a `SurfaceSource` through a plain Rust API, and the RLL maps its handles onto webgpu.h privately, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch configuration fails soft with a log record.
+> The window surface path: create a WGPUSurface from a host's window, configure it, and hand out each frame's texture to render into and present. Surface creation is the RLL's one platform-specific seam: the host hands over its window as anything implementing raw-window-handle's traits, in a `SurfaceSource` through a plain Rust API, and the RLL maps its handles onto webgpu.h privately, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch the surface offers no capabilities, and configuring it fails External.
 
 ```rust
 /// A host window for [`render_surface_create`], owned for the render surface's lifetime. Its handles are read and translated once, at construction, onto webgpu.h's WGPUSurfaceSource* chain structs. The window drops after the render surface releases, or with the source if creation fails.
@@ -41,41 +43,271 @@ impl SurfaceSource {
     ) -> Option<SurfaceSource>;
 }
 
-/// A window-backed render target. Created through a per-host seam, hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events: the RLL owns the surface, the window module just reports. The C# Destroy is idempotent; a surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
+/// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture. Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
 #[buckminster_object(
     prefix = render_surface,
     marker = crate::handle::Surface,
     access = crate::render::surface_children,
+    scope = crate::render::DeviceScope,
     cs_class
 )]
 impl SurfaceEntry {
-    /// Creates a WGPUSurface on the demesne's instance for the source's window. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device. The window drops when the surface is released, or immediately on failure.
+    /// Creates a WGPUSurface on the demesne's instance for the source's window. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device: a window whose platform can't present is a domain outcome, not misuse. The window drops when the surface is released, or immediately on failure.
     #[object(create(rust_only))]
-    pub fn create(ctx: SurfaceCtx, source: SurfaceSource) -> Option<SurfaceEntry>;
+    pub fn create(ctx: DeviceCtx, source: SurfaceSource) -> Option<SurfaceEntry>;
 
-    /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure.
+    /// The format this surface presents best in that the RLL supports: the first of the surface's preferred formats in the vocabulary. Fails when the surface supports none of them.
+    #[object(getter)]
+    fn preferred_format(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<RenderTextureFormat, FfiError>;
+
+    /// Configures (or reconfigures, on resize) the surface. A zero size parks it (minimized): GetCurrentTexture returns null until a nonzero configure. Fails for a format or usage the surface doesn't support, or while a frame is out.
     fn configure(
         &mut self,
         surface: Rid<handle::Surface>,
-        ctx: SurfaceCtx,
-        width: u32,
-        height: u32,
-    );
+        ctx: DeviceCtx,
+        configuration: RenderSurfaceConfiguration<'_>,
+    ) -> Result<(), FfiError>;
 
-    /// Renders one frame: acquires the surface's current texture, clears it to the given color, submits, and presents. Skips the frame quietly when the surface is parked (zero-size), occluded, or mid-resize; a never-configured surface is a caller bug, logged as an error.
-    fn clear(
+    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again. Fails when no frame is out.
+    fn present(
         &mut self,
         surface: Rid<handle::Surface>,
-        ctx: SurfaceCtx,
-        r: f64,
-        g: f64,
-        b: f64,
-        a: f64,
-    );
+        ctx: DeviceCtx,
+    ) -> Result<(), FfiError>;
 
     /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.
     #[object(destroy)]
     fn destroy(self);
+}
+```
+
+### `crate::vocab`
+
+> The RLL's public vocabulary: WebGPU's enums, flag sets and descriptors with `GPU` renamed `Render`, carrying only the values the RLL honors, plus their mapping onto webgpu.h. Descriptors are in-only parameter trees (ffi/desc.rs); a descriptor's lifetime is the borrow of one call.
+
+```rust
+/// A texture's texel format.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderTextureFormat {
+    Rgba8Unorm = 0,
+    Rgba8UnormSrgb = 1,
+    Bgra8Unorm = 2,
+    Bgra8UnormSrgb = 3,
+}
+
+/// How a buffer may be used.
+#[buckminster_enum(public, flags)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderBufferUsage {
+    CopySrc = 1,
+    CopyDst = 2,
+    Vertex = 4,
+}
+
+/// How a texture may be used.
+#[buckminster_enum(public, flags)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderTextureUsage {
+    CopySrc = 1,
+    CopyDst = 2,
+    RenderAttachment = 4,
+}
+
+/// The type and component count of one vertex attribute.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderVertexFormat {
+    Float32x2 = 0,
+    Float32x3 = 1,
+    Float32x4 = 2,
+}
+
+/// Whether a vertex buffer advances per vertex or per instance.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderVertexStepMode {
+    Vertex = 0,
+    Instance = 1,
+}
+
+/// How vertices assemble into primitives.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderPrimitiveTopology {
+    TriangleList = 0,
+    TriangleStrip = 1,
+}
+
+/// What a render pass does with an attachment's contents as it begins.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderLoadOp {
+    Load = 0,
+    Clear = 1,
+}
+
+/// What a render pass does with an attachment's contents as it ends.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderStoreOp {
+    Store = 0,
+    Discard = 1,
+}
+
+/// One attribute of a vertex buffer layout.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderVertexAttribute<'a> {
+    pub format: RenderVertexFormat,
+
+    /// The attribute's byte offset within one vertex.
+    pub offset: u64,
+
+    /// The shader input location the attribute feeds.
+    pub shader_location: u32,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A color, each channel linear and unclamped.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderColor<'a> {
+    #[buckminster(default = 0.0)]
+    pub r: f64,
+    #[buckminster(default = 0.0)]
+    pub g: f64,
+    #[buckminster(default = 0.0)]
+    pub b: f64,
+    #[buckminster(default = 0.0)]
+    pub a: f64,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A buffer to create.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBufferDescriptor<'a> {
+    /// The size in bytes.
+    pub size: u64,
+    pub usage: Flags<RenderBufferUsage>,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A two-dimensional texture to create, with one mip level and one sample.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderTextureDescriptor<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub format: RenderTextureFormat,
+    pub usage: Flags<RenderTextureUsage>,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A shader module to create from WGSL source.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderShaderModuleDescriptor<'a> {
+    /// The WGSL source, such as a generated `Shader<Name>.Wgsl` constant.
+    pub code: &'a str,
+}
+
+/// The layout of one vertex buffer a pipeline reads.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderVertexBufferLayout<'a> {
+    /// The byte stride between consecutive elements.
+    pub array_stride: u64,
+    #[buckminster(default = Vertex)]
+    pub step_mode: RenderVertexStepMode,
+    pub attributes: DescList<'a, RenderVertexAttribute<'a>>,
+}
+
+/// A pipeline's vertex stage.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderVertexState<'a> {
+    pub module: Rid<handle::ShaderModule>,
+    pub entry_point: &'a str,
+    pub buffers: DescList<'a, RenderVertexBufferLayout<'a>>,
+}
+
+/// One color target a fragment stage writes.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderColorTargetState<'a> {
+    pub format: RenderTextureFormat,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A pipeline's fragment stage.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderFragmentState<'a> {
+    pub module: Rid<handle::ShaderModule>,
+    pub entry_point: &'a str,
+    pub targets: DescList<'a, RenderColorTargetState<'a>>,
+}
+
+/// How a pipeline assembles primitives.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderPrimitiveState<'a> {
+    #[buckminster(default = TriangleList)]
+    pub topology: RenderPrimitiveTopology,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A render pipeline to create. Its layout is always derived from the shaders (WebGPU's `auto`).
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderPipelineDescriptor<'a> {
+    pub vertex: RenderVertexState<'a>,
+    pub primitive: RenderPrimitiveState<'a>,
+    pub fragment: Option<RenderFragmentState<'a>>,
+}
+
+/// One color attachment of a render pass.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderPassColorAttachment<'a> {
+    pub view: Rid<handle::TextureView>,
+    pub load_op: RenderLoadOp,
+    pub store_op: RenderStoreOp,
+
+    /// The color a Clear load writes.
+    pub clear_value: RenderColor<'a>,
+}
+
+/// A render pass to begin.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderPassDescriptor<'a> {
+    pub color_attachments: DescList<'a, RenderPassColorAttachment<'a>>,
+}
+
+/// How a surface presents: its format (one the surface supports, such as its PreferredFormat), its size in pixels, and how its frames may be used.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderSurfaceConfiguration<'a> {
+    pub format: RenderTextureFormat,
+    pub usage: Flags<RenderTextureUsage>,
+    pub width: u32,
+    pub height: u32,
+    pub lifetime: PhantomData<&'a ()>,
 }
 ```
 
@@ -86,20 +318,119 @@ InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Tests.Rll`
 ### namespace `Buckminster`
 
 ```csharp
-/// A demesne's render initialization: construction starts the async device requests, and Pump, called every frame for the context's lifetime, advances them; Status settles once it leaves Pending. Init never blocks, and failure is queryable through Status, never an exception; the log carries the diagnosis. Owns nothing and needs no Dispose: render state tears down with the demesne.
+/// A block of GPU memory: vertex data, or a copy source or destination.
+public sealed class RenderBuffer
+{
+    /// The size in bytes.
+    public ulong Size { get; }
+
+    /// Destroys the buffer, releasing it now rather than at demesne teardown.
+    public void Destroy();
+}
+
+/// A buffer to create.
+public sealed class RenderBufferDescriptor
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderBufferDescriptor();
+
+    /// The size in bytes.
+    public ulong Size { get; set; }
+    public RenderBufferUsage Usage { get; set; }
+}
+
+/// How a buffer may be used.
+public enum RenderBufferUsage : uint
+{
+    /// The empty set: no bits.
+    None = 0,
+    CopySrc = 1,
+    CopyDst = 2,
+    Vertex = 4,
+}
+
+/// A color, each channel linear and unclamped.
+public sealed class RenderColor
+{
+    public RenderColor();
+    public double A { get; set; }
+    public double B { get; set; }
+    public double G { get; set; }
+    public double R { get; set; }
+}
+
+/// One color target a fragment stage writes.
+public sealed class RenderColorTargetState
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderColorTargetState();
+    public RenderTextureFormat Format { get; set; }
+}
+
+/// Finished GPU work, ready for the queue's Submit, which consumes it.
+public sealed class RenderCommandBuffer
+{
+}
+
+/// Records GPU work into a command buffer: begin render passes on it, then Finish it.
+public sealed class RenderCommandEncoder
+{
+    /// Begins a render pass.
+    public RenderPassEncoder BeginRenderPass(RenderPassDescriptor descriptor);
+
+    /// Finishes recording, ending the encoder; a pass still open on it fails the call.
+    public RenderCommandBuffer Finish();
+}
+
+/// A demesne's render initialization: construction starts the async device requests, and Pump, called every frame for the context's lifetime, advances them; Status settles once it leaves Pending, and once it is Ready, Device hands out the device. Init never blocks, and failure is queryable through Status, never an exception; the log carries the diagnosis. Owns nothing and needs no Dispose: render state tears down with the demesne.
 public sealed class RenderContext
 {
     /// Starts render initialization on the demesne.
     public RenderContext(Demesne demesne);
 
+    /// The demesne's render device, which creates every render resource. Throws before Status is Ready.
+    public RenderDevice Device { get; }
+
     /// Where initialization stands as of the last Pump; Pending before the first.
     public RenderInitStatus Status { get; }
 
-    /// Makes a surface presenting to the window, configured to its current size. Null, with the reason logged, when the window's platform can't present. Throws before Status is Ready. The caller owns the result: Destroy it before the window goes, which the window's Destroyed event is the place for.
+    /// Makes a surface presenting to the window; Configure it before its first frame. Null, with the reason logged, when the window's platform can't present. Throws before Status is Ready. The caller owns the result: Destroy it before the window goes, which the window's Destroyed event is the place for.
     public RenderSurface? CreateSurface(Window window);
 
     /// Advances initialization and updates Status. Call it every frame: it is cheap once Ready or Failed, and future async completions ride the same pump.
     public void Pump();
+}
+
+/// A demesne's WebGPU device, handed out by RenderContext once initialization is Ready: it creates every render resource, and its Queue submits work.
+public sealed class RenderDevice
+{
+    /// The device's queue: submits finished command buffers and writes buffer data.
+    public RenderQueue Queue { get; }
+
+    /// Creates a buffer.
+    public RenderBuffer CreateBuffer(RenderBufferDescriptor descriptor);
+
+    /// Creates a command encoder.
+    public RenderCommandEncoder CreateCommandEncoder();
+
+    /// Creates a render pipeline.
+    public RenderPipeline CreateRenderPipeline(RenderPipelineDescriptor descriptor);
+
+    /// Creates a shader module from WGSL source; a source the provider rejects fails the call with its diagnostics.
+    public RenderShaderModule CreateShaderModule(RenderShaderModuleDescriptor descriptor);
+
+    /// Creates a texture.
+    public RenderTexture CreateTexture(RenderTextureDescriptor descriptor);
+}
+
+/// A pipeline's fragment stage.
+public sealed class RenderFragmentState
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderFragmentState();
+    public string EntryPoint { get; set; }
+    public RenderShaderModule Module { get; set; }
+    public IReadOnlyList<RenderColorTargetState> Targets { get; set; }
 }
 
 /// Where a demesne's render initialization stands, as each pump reports it.
@@ -115,16 +446,248 @@ public enum RenderInitStatus : uint
     Failed = 2,
 }
 
-/// A window-backed render target. Created through a per-host seam, hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events: the RLL owns the surface, the window module just reports. The C# Destroy is idempotent; a surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
+/// What a render pass does with an attachment's contents as it begins.
+public enum RenderLoadOp : uint
+{
+    Load = 0,
+    Clear = 1,
+}
+
+/// One color attachment of a render pass.
+public sealed class RenderPassColorAttachment
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderPassColorAttachment();
+
+    /// The color a Clear load writes.
+    public RenderColor ClearValue { get; set; }
+    public RenderLoadOp LoadOp { get; set; }
+    public RenderStoreOp StoreOp { get; set; }
+    public RenderTextureView View { get; set; }
+}
+
+/// A render pass to begin.
+public sealed class RenderPassDescriptor
+{
+    public RenderPassDescriptor();
+    public IReadOnlyList<RenderPassColorAttachment> ColorAttachments { get; set; }
+}
+
+/// Records one render pass's draws; End it before its encoder's Finish.
+public sealed class RenderPassEncoder
+{
+    /// Draws primitives from the bound vertex buffers.
+    public void Draw(uint vertexCount, uint instanceCount = 1, uint firstVertex = 0, uint firstInstance = 0);
+
+    /// Ends the pass.
+    public void End();
+
+    /// Sets the pipeline later draws use.
+    public void SetPipeline(RenderPipeline pipeline);
+
+    /// Binds a range of a buffer as vertex buffer `slot`: from `offset` to the end, or `size` bytes.
+    public void SetVertexBuffer(uint slot, RenderBuffer buffer, ulong offset = 0, ulong? size = null);
+}
+
+/// The fixed-function and shader state of a draw.
+public sealed class RenderPipeline
+{
+    /// Destroys the pipeline, releasing it now rather than at demesne teardown.
+    public void Destroy();
+}
+
+/// A render pipeline to create. Its layout is always derived from the shaders (WebGPU's `auto`).
+public sealed class RenderPipelineDescriptor
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderPipelineDescriptor();
+    public RenderFragmentState? Fragment { get; set; }
+    public RenderPrimitiveState Primitive { get; set; }
+    public RenderVertexState Vertex { get; set; }
+}
+
+/// How a pipeline assembles primitives.
+public sealed class RenderPrimitiveState
+{
+    public RenderPrimitiveState();
+    public RenderPrimitiveTopology Topology { get; set; }
+}
+
+/// How vertices assemble into primitives.
+public enum RenderPrimitiveTopology : uint
+{
+    TriangleList = 0,
+    TriangleStrip = 1,
+}
+
+/// The device's queue: submits finished command buffers and writes buffer data.
+public sealed class RenderQueue
+{
+    /// Submits command buffers for execution, in order, consuming them.
+    public void Submit(ReadOnlySpan<RenderCommandBuffer> commandBuffers);
+
+    /// Writes `data` into the buffer at byte `offset`, ahead of any work submitted after it.
+    public void WriteBuffer(RenderBuffer buffer, ulong offset, ReadOnlySpan<byte> data);
+}
+
+/// Compiled shader code that pipelines take their stages from.
+public sealed class RenderShaderModule
+{
+    /// Destroys the module, releasing it now rather than at demesne teardown; pipelines made from it keep working.
+    public void Destroy();
+}
+
+/// A shader module to create from WGSL source.
+public sealed class RenderShaderModuleDescriptor
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderShaderModuleDescriptor();
+
+    /// The WGSL source, such as a generated `Shader<Name>.Wgsl` constant.
+    public string Code { get; set; }
+}
+
+/// What a render pass does with an attachment's contents as it ends.
+public enum RenderStoreOp : uint
+{
+    Store = 0,
+    Discard = 1,
+}
+
+/// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture. Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
 public sealed class RenderSurface
 {
-    /// Renders one frame: acquires the surface's current texture, clears it to the given color, submits, and presents. Skips the frame quietly when the surface is parked (zero-size), occluded, or mid-resize; a never-configured surface is a caller bug, logged as an error.
-    public void Clear(double r, double g, double b, double a);
+    /// The format this surface presents best in that the RLL supports: the first of the surface's preferred formats in the vocabulary. Fails when the surface supports none of them.
+    public RenderTextureFormat PreferredFormat { get; }
 
-    /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure.
-    public void Configure(uint width, uint height);
+    /// Configures (or reconfigures, on resize) the surface. A zero size parks it (minimized): GetCurrentTexture returns null until a nonzero configure. Fails for a format or usage the surface doesn't support, or while a frame is out.
+    public void Configure(RenderSurfaceConfiguration configuration);
 
     /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.
     public void Destroy();
+
+    /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, or mid-resize): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after. Fails when the surface was never configured or already has a frame out.
+    public RenderTexture? GetCurrentTexture();
+
+    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again. Fails when no frame is out.
+    public void Present();
+}
+
+/// How a surface presents: its format (one the surface supports, such as its PreferredFormat), its size in pixels, and how its frames may be used.
+public sealed class RenderSurfaceConfiguration
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderSurfaceConfiguration();
+    public RenderTextureFormat Format { get; set; }
+    public uint Height { get; set; }
+    public RenderTextureUsage Usage { get; set; }
+    public uint Width { get; set; }
+}
+
+/// A two-dimensional texture: a render target, or a surface's current frame.
+public sealed class RenderTexture
+{
+    /// The texel format.
+    public RenderTextureFormat Format { get; }
+
+    /// The height in pixels.
+    public uint Height { get; }
+
+    /// The width in pixels.
+    public uint Width { get; }
+
+    /// Creates a view of the whole texture in its own format.
+    public RenderTextureView CreateView();
+
+    /// Destroys the texture, releasing it now rather than at demesne teardown. A surface frame is destroyed after Present.
+    public void Destroy();
+}
+
+/// A two-dimensional texture to create, with one mip level and one sample.
+public sealed class RenderTextureDescriptor
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderTextureDescriptor();
+    public RenderTextureFormat Format { get; set; }
+    public uint Height { get; set; }
+    public RenderTextureUsage Usage { get; set; }
+    public uint Width { get; set; }
+}
+
+/// A texture's texel format.
+public enum RenderTextureFormat : uint
+{
+    Rgba8Unorm = 0,
+    Rgba8UnormSrgb = 1,
+    Bgra8Unorm = 2,
+    Bgra8UnormSrgb = 3,
+}
+
+/// How a texture may be used.
+public enum RenderTextureUsage : uint
+{
+    /// The empty set: no bits.
+    None = 0,
+    CopySrc = 1,
+    CopyDst = 2,
+    RenderAttachment = 4,
+}
+
+/// A view of a texture, which render passes draw into.
+public sealed class RenderTextureView
+{
+    /// Destroys the view, releasing it now rather than at demesne teardown.
+    public void Destroy();
+}
+
+/// One attribute of a vertex buffer layout.
+public sealed class RenderVertexAttribute
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderVertexAttribute();
+    public RenderVertexFormat Format { get; set; }
+
+    /// The attribute's byte offset within one vertex.
+    public ulong Offset { get; set; }
+
+    /// The shader input location the attribute feeds.
+    public uint ShaderLocation { get; set; }
+}
+
+/// The layout of one vertex buffer a pipeline reads.
+public sealed class RenderVertexBufferLayout
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderVertexBufferLayout();
+
+    /// The byte stride between consecutive elements.
+    public ulong ArrayStride { get; set; }
+    public IReadOnlyList<RenderVertexAttribute> Attributes { get; set; }
+    public RenderVertexStepMode StepMode { get; set; }
+}
+
+/// The type and component count of one vertex attribute.
+public enum RenderVertexFormat : uint
+{
+    Float32x2 = 0,
+    Float32x3 = 1,
+    Float32x4 = 2,
+}
+
+/// A pipeline's vertex stage.
+public sealed class RenderVertexState
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderVertexState();
+    public IReadOnlyList<RenderVertexBufferLayout> Buffers { get; set; }
+    public string EntryPoint { get; set; }
+    public RenderShaderModule Module { get; set; }
+}
+
+/// Whether a vertex buffer advances per vertex or per instance.
+public enum RenderVertexStepMode : uint
+{
+    Vertex = 0,
+    Instance = 1,
 }
 ```

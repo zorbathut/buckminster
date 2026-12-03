@@ -34,7 +34,7 @@ internal sealed class ModuleWindowDefault : IModule, IModuleRender
         Demesne.Current = demesne;
         context = new RenderContext(demesne);
         window = moduleWindow.CreateWindow(title, Width, Height);
-        window.Resized += w => surface?.Configure(w.Width, w.Height);
+        window.Resized += w => Configure(w);
         window.CloseRequested += w =>
         {
             w.Destroy();
@@ -59,12 +59,39 @@ internal sealed class ModuleWindowDefault : IModule, IModuleRender
         {
             surfaceAttempted = true;
             surface = context.CreateSurface(window);
+            Configure(window);
         }
     }
 
     public void Render()
     {
-        surface?.Clear(0.0, 0.0, 0.0, 1.0);
+        if (surface == null || context == null)
+        {
+            return;
+        }
+        RenderTexture? frame = surface.GetCurrentTexture();
+        if (frame == null)
+        {
+            // No frame to render (minimized, occluded, mid-resize).
+            return;
+        }
+        RenderDevice device = context.Device;
+        RenderTextureView view = frame.CreateView();
+        RenderCommandEncoder encoder = device.CreateCommandEncoder();
+        RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
+        {
+            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = new RenderColor { A = 1.0 } }],
+        });
+        pass.End();
+        device.Queue.Submit([encoder.Finish()]);
+        surface.Present();
+        view.Destroy();
+        frame.Destroy();
+    }
+
+    private void Configure(Window window)
+    {
+        surface?.Configure(new RenderSurfaceConfiguration { Format = surface.PreferredFormat, Usage = RenderTextureUsage.RenderAttachment, Width = window.Width, Height = window.Height });
     }
 
     public void Tick(double dt)

@@ -1,17 +1,21 @@
-//! The window surface path: create a WGPUSurface from a host's window, configure it to the window size, and clear-and-present frames. Surface creation is the RLL's one platform-specific seam: the host hands over its window as anything implementing raw-window-handle's traits, in a `SurfaceSource` through a plain Rust API, and the RLL maps its handles onto webgpu.h privately, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch configuration fails soft with a log record.
+//! The window surface path: create a WGPUSurface from a host's window, configure it, and hand out each frame's texture to render into and present. Surface creation is the RLL's one platform-specific seam: the host hands over its window as anything implementing raw-window-handle's traits, in a `SurfaceSource` through a plain Rust API, and the RLL maps its handles onto webgpu.h privately, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch the surface offers no capabilities, and configuring it fails External.
 //!
-//! Same storage, wrapper and Drop discipline as resource.rs. The frame path is a single export (acquire, clear, submit, present), since a frame API with acquire/present handles and no draw operations would be speculative.
+//! Same storage, wrapper and Drop discipline as resource.rs. The frame protocol is webgpu.h's: GetCurrentTexture, render, Present, then release (Destroy) the frame texture.
 
 use std::ffi::c_void;
 use std::ptr;
 
-use buckminster_core::ffi::buckminster_object;
+use buckminster_core::ffi::{FfiCode, FfiError, buckminster_object};
 use buckminster_core::rid::Rid;
 use buckminster_webgpu_sys::webgpu as wg;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 
 use crate::handle;
-use crate::render::{LIVE_CHILD_IMPLIES_READY, SurfaceCtx};
+use crate::render::{DeviceCtx, Gpu};
+use crate::resource::TextureEntry;
+use crate::vocab::{
+    RenderSurfaceConfiguration, RenderTextureFormat, no_label, texture_usage_to_wgpu,
+};
 
 // One object-safe name for the window bound, so a single boxed window answers both handle traits.
 trait SurfaceWindow: HasWindowHandle + HasDisplayHandle + Send {}
@@ -107,14 +111,14 @@ fn surface_source_kind(window: &dyn SurfaceWindow) -> Option<SurfaceSourceKind> 
     }
 }
 
-// NeverConfigured is misuse (loud every frame), ZeroSized parks silently (minimized), and Failed parks at debug level: its configure already logged the error, and repeating it per frame would crash-loop a throw-on-Error sink. A later resize retries the configure.
+// Where a surface's configuration stands: never configured (acquiring is a caller bug), parked at zero size (minimized: frames skip quietly), or configured.
 #[derive(Clone, Copy)]
 enum SurfaceConfig {
     NeverConfigured,
     ZeroSized,
-    Failed,
     Configured {
         format: wg::WGPUTextureFormat,
+        usage: wg::WGPUTextureUsage,
         width: u32,
         height: u32,
     },
@@ -123,6 +127,8 @@ enum SurfaceConfig {
 pub(crate) struct SurfaceEntry {
     surface: wg::WGPUSurface,
     config: SurfaceConfig,
+    // Between GetCurrentTexture and Present: wgpu refuses a second acquire, and a present with nothing acquired.
+    acquired: bool,
     // Owned so the handles stay valid for the surface's lifetime; never read again after construction.
     _window: Box<dyn SurfaceWindow>,
 }
@@ -142,6 +148,7 @@ unsafe fn configure_raw(
     surface: wg::WGPUSurface,
     device: wg::WGPUDevice,
     format: wg::WGPUTextureFormat,
+    usage: wg::WGPUTextureUsage,
     width: u32,
     height: u32,
 ) {
@@ -149,7 +156,7 @@ unsafe fn configure_raw(
         nextInChain: ptr::null_mut(),
         device,
         format,
-        usage: wg::WGPUTextureUsage_RenderAttachment,
+        usage,
         width,
         height,
         viewFormatCount: 0,
@@ -161,24 +168,141 @@ unsafe fn configure_raw(
     unsafe { wg::wgpuSurfaceConfigure(surface, &configuration) };
 }
 
-/// A window-backed render target. Created through a per-host seam, hence the internal constructor; everything after creation is host-agnostic. Configure follows the window's resize events: the RLL owns the surface, the window module just reports. The C# Destroy is idempotent; a surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
-#[buckminster_object(prefix = render_surface, marker = crate::handle::Surface, access = crate::render::surface_children, cs_class)]
 impl SurfaceEntry {
-    /// Creates a WGPUSurface on the demesne's instance for the source's window. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device. The window drops when the surface is released, or immediately on failure.
+    // The surface's formats in its preference order and the usages it supports, or why it has none: capabilities.formats is provider-allocated, and freeMembers runs on every path.
+    fn capabilities(
+        &self,
+        adapter: wg::WGPUAdapter,
+        call: &str,
+    ) -> Result<(Vec<wg::WGPUTextureFormat>, wg::WGPUTextureUsage), FfiError> {
+        unsafe {
+            let mut capabilities = std::mem::zeroed::<wg::WGPUSurfaceCapabilities>();
+            let status = wg::wgpuSurfaceGetCapabilities(self.surface, adapter, &mut capabilities);
+            let formats = if status == wg::WGPUStatus_WGPUStatus_Success
+                && !capabilities.formats.is_null()
+            {
+                std::slice::from_raw_parts(capabilities.formats, capabilities.formatCount).to_vec()
+            } else {
+                Vec::new()
+            };
+            let usages = capabilities.usages;
+            wg::wgpuSurfaceCapabilitiesFreeMembers(capabilities);
+            if formats.is_empty() {
+                return Err(FfiError::new(
+                    FfiCode::External,
+                    format!(
+                        "{call}: the surface reports no capabilities (status {status}); the adapter may not be able to present to it"
+                    ),
+                ));
+            }
+            Ok((formats, usages))
+        }
+    }
+
+    /// Acquires this frame's texture as a new TextureEntry, or None to skip the frame. One self-heal reconfigure on Outdated; a post-retry failure skips quietly, since the stored size may be stale until the resize event arrives.
+    pub(crate) fn acquire(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        gpu: Gpu,
+    ) -> Result<Option<TextureEntry>, FfiError> {
+        const CALL: &str = "render_surface_get_current_texture";
+        if self.acquired {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{CALL}: surface {:#x} already has a frame out; Present it first",
+                    surface.raw()
+                ),
+            ));
+        }
+        let (format, usage, width, height) = match self.config {
+            SurfaceConfig::NeverConfigured => {
+                return Err(FfiError::new(
+                    FfiCode::InvalidArgument,
+                    format!("{CALL}: surface {:#x} was never configured", surface.raw()),
+                ));
+            }
+            // Minimized is normal: no frame.
+            SurfaceConfig::ZeroSized => return Ok(None),
+            SurfaceConfig::Configured {
+                format,
+                usage,
+                width,
+                height,
+            } => (format, usage, width, height),
+        };
+        let vocabulary_format = RenderTextureFormat::from_wgpu(format)
+            .expect("Configure accepts only vocabulary formats");
+        // The texture is ReturnedWithOwnership on every status, so each skip releases it.
+        for attempt in 0..2 {
+            let mut surface_texture = unsafe { std::mem::zeroed::<wg::WGPUSurfaceTexture>() };
+            unsafe { wg::wgpuSurfaceGetCurrentTexture(self.surface, &mut surface_texture) };
+            let status = surface_texture.status;
+            let release_texture = || {
+                if !surface_texture.texture.is_null() {
+                    unsafe { wg::wgpuTextureRelease(surface_texture.texture) };
+                }
+            };
+            #[allow(non_upper_case_globals)]
+            match status {
+                wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
+                | wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal => {
+                    self.acquired = true;
+                    return Ok(Some(TextureEntry::new(
+                        surface_texture.texture,
+                        width,
+                        height,
+                        vocabulary_format,
+                    )));
+                }
+                wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_Outdated => {
+                    release_texture();
+                    if attempt == 0 {
+                        unsafe { configure_raw(self.surface, gpu.device, format, usage, width, height) };
+                        continue;
+                    }
+                    log::debug!("{CALL}: surface {:#x} still outdated after reconfigure; skipping the frame", surface.raw());
+                    return Ok(None);
+                }
+                wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_Timeout => {
+                    release_texture();
+                    log::debug!("{CALL}: surface {:#x} acquire timed out; skipping the frame", surface.raw());
+                    return Ok(None);
+                }
+                // vendor: wgpu-native reports occlusion (window minimized/covered) through an extension status value in the standard field; the surface stays valid and the frame just skips.
+                buckminster_webgpu_sys::wgpu_native::WGPUNativeSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_Occluded => {
+                    release_texture();
+                    log::debug!("{CALL}: surface {:#x} is occluded; skipping the frame", surface.raw());
+                    return Ok(None);
+                }
+                _ => {
+                    release_texture();
+                    return Err(FfiError::new(
+                        FfiCode::External,
+                        format!("{CALL}: surface {:#x} acquire failed with status {status}", surface.raw()),
+                    ));
+                }
+            }
+        }
+        unreachable!("the acquire loop returns on every path within two attempts");
+    }
+}
+
+/// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture. Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
+#[buckminster_object(prefix = render_surface, marker = crate::handle::Surface, access = crate::render::surface_children, scope = crate::render::DeviceScope, cs_class)]
+impl SurfaceEntry {
+    /// Creates a WGPUSurface on the demesne's instance for the source's window. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device: a window whose platform can't present is a domain outcome, not misuse. The window drops when the surface is released, or immediately on failure.
     #[object(create(rust_only))]
-    pub fn create(ctx: SurfaceCtx, source: SurfaceSource) -> Option<SurfaceEntry> {
+    pub fn create(ctx: DeviceCtx, source: SurfaceSource) -> Option<SurfaceEntry> {
         let SurfaceSource { kind, window } = source;
-        let Some((_adapter, _device, _queue)) = ctx.ready else {
+        if ctx.ready("render_surface_create").is_err() {
             log::error!(
                 "render_surface_create: demesne {:#x} has no ready render device; returning the null handle",
                 ctx.demesne.raw()
             );
             return None;
-        };
-        let descriptor_label = wg::WGPUStringView {
-            data: ptr::null(),
-            length: wg::WGPU_STRLEN as usize,
-        };
+        }
+        let descriptor_label = no_label();
         // SAFETY: `kind` was read from `window`, which the entry owns and drops only after releasing the surface; raw-window-handle's contract is that an object's handles last as long as it does (the reading wgpu's safe create_surface relies on). An X window id is outside that promise: a stale one is an X protocol error, not memory unsafety.
         // Each chain struct is a local that lives through the create call, which copies what it needs.
         let surface = unsafe {
@@ -240,187 +364,122 @@ impl SurfaceEntry {
         Some(SurfaceEntry {
             surface,
             config: SurfaceConfig::NeverConfigured,
+            acquired: false,
             _window: window,
         })
     }
 
-    /// Configures (or reconfigures, on resize) the surface to the given pixel size in its preferred format. A zero size parks the surface (minimized): frames skip until a nonzero reconfigure.
-    #[expect(unused_variables)]
+    /// The format this surface presents best in that the RLL supports: the first of the surface's preferred formats in the vocabulary. Fails when the surface supports none of them.
+    #[object(getter)]
+    fn preferred_format(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<RenderTextureFormat, FfiError> {
+        const CALL: &str = "render_surface_preferred_format";
+        let (formats, _) = self.capabilities(ctx.live().adapter, CALL)?;
+        formats
+            .iter()
+            .find_map(|format| RenderTextureFormat::from_wgpu(*format))
+            .ok_or_else(|| {
+                FfiError::new(
+                    FfiCode::External,
+                    format!("{CALL}: surface {:#x} supports none of the RLL's texture formats (it offers {formats:?})", surface.raw()),
+                )
+            })
+    }
+
+    /// Configures (or reconfigures, on resize) the surface. A zero size parks it (minimized): GetCurrentTexture returns null until a nonzero configure. Fails for a format or usage the surface doesn't support, or while a frame is out.
     fn configure(
         &mut self,
         surface: Rid<handle::Surface>,
-        ctx: SurfaceCtx,
-        width: u32,
-        height: u32,
-    ) {
-        let (adapter, device, _queue) = ctx.ready.expect(LIVE_CHILD_IMPLIES_READY);
-        if width == 0 || height == 0 {
+        ctx: DeviceCtx,
+        configuration: RenderSurfaceConfiguration<'_>,
+    ) -> Result<(), FfiError> {
+        const CALL: &str = "render_surface_configure";
+        let gpu = ctx.live();
+        if self.acquired {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{CALL}: surface {:#x} has a frame out; Present it first",
+                    surface.raw()
+                ),
+            ));
+        }
+        if configuration.width == 0 || configuration.height == 0 {
             unsafe { wg::wgpuSurfaceUnconfigure(self.surface) };
             self.config = SurfaceConfig::ZeroSized;
-            return;
+            return Ok(());
         }
-        // capabilities.formats is preference-ordered, and a format the surface doesn't list is a validation error. freeMembers must run on every path: the arrays are provider allocations.
-        let format = unsafe {
-            let mut capabilities = std::mem::zeroed::<wg::WGPUSurfaceCapabilities>();
-            let status = wg::wgpuSurfaceGetCapabilities(self.surface, adapter, &mut capabilities);
-            if status != wg::WGPUStatus_WGPUStatus_Success || capabilities.formatCount == 0 {
-                wg::wgpuSurfaceCapabilitiesFreeMembers(capabilities);
-                log::error!(
-                    "render_surface_configure: surface capabilities unavailable on demesne {:#x} (status {status}, {} formats); the adapter may not be able to present to this surface",
-                    ctx.demesne.raw(),
-                    capabilities.formatCount
-                );
-                // Not NeverConfigured: the frame path must not repeat this record per frame (see SurfaceConfig).
-                self.config = SurfaceConfig::Failed;
-                return;
-            }
-            let format = *capabilities.formats;
-            wg::wgpuSurfaceCapabilitiesFreeMembers(capabilities);
-            format
+        // Checked here rather than left to the provider: a configure it rejected would leave this entry describing a configuration the surface doesn't have.
+        let format = configuration.format.to_wgpu();
+        let (formats, usages) = self.capabilities(gpu.adapter, CALL)?;
+        if !formats.contains(&format) {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{CALL}: surface {:#x} cannot present {:?} (it offers {formats:?}); configure it with its PreferredFormat",
+                    surface.raw(),
+                    configuration.format
+                ),
+            ));
+        }
+        let usage = texture_usage_to_wgpu(configuration.usage);
+        if usage & !usages != 0 {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{CALL}: surface {:#x} doesn't support usage bits {:#x} (it supports {usages:#x})",
+                    surface.raw(),
+                    usage & !usages
+                ),
+            ));
+        }
+        unsafe {
+            configure_raw(
+                self.surface,
+                gpu.device,
+                format,
+                usage,
+                configuration.width,
+                configuration.height,
+            )
         };
-        unsafe { configure_raw(self.surface, device, format, width, height) };
         self.config = SurfaceConfig::Configured {
             format,
-            width,
-            height,
+            usage,
+            width: configuration.width,
+            height: configuration.height,
         };
+        Ok(())
     }
 
-    /// Renders one frame: acquires the surface's current texture, clears it to the given color, submits, and presents. Skips the frame quietly when the surface is parked (zero-size), occluded, or mid-resize; a never-configured surface is a caller bug, logged as an error.
-    fn clear(
-        &mut self,
-        surface: Rid<handle::Surface>,
-        ctx: SurfaceCtx,
-        r: f64,
-        g: f64,
-        b: f64,
-        a: f64,
-    ) {
-        let (_adapter, device, queue) = ctx.ready.expect(LIVE_CHILD_IMPLIES_READY);
-        let SurfaceConfig::Configured {
-            format,
-            width,
-            height,
-        } = self.config
-        else {
-            match self.config {
-                SurfaceConfig::NeverConfigured => {
-                    log::error!(
-                        "render_surface_clear: surface {:#x} was never configured; skipping the frame",
-                        surface.raw()
-                    );
-                }
-                SurfaceConfig::Failed => {
-                    log::debug!(
-                        "render_surface_clear: surface {:#x} has no usable configuration (the configure-time record has the why); skipping the frame",
-                        surface.raw()
-                    );
-                }
-                // Minimized is normal; stay silent.
-                SurfaceConfig::ZeroSized | SurfaceConfig::Configured { .. } => {}
-            }
-            return;
-        };
-        // One self-heal reconfigure on Outdated. The texture is ReturnedWithOwnership on every status, so each exit path releases it. A post-retry failure skips quietly: the stored size may be stale until the resize event arrives.
-        let texture = 'acquire: {
-            for attempt in 0..2 {
-                let mut surface_texture = unsafe { std::mem::zeroed::<wg::WGPUSurfaceTexture>() };
-                unsafe { wg::wgpuSurfaceGetCurrentTexture(self.surface, &mut surface_texture) };
-                let status = surface_texture.status;
-                let release_texture = || {
-                    if !surface_texture.texture.is_null() {
-                        unsafe { wg::wgpuTextureRelease(surface_texture.texture) };
-                    }
-                };
-                #[allow(non_upper_case_globals)]
-                match status {
-                    wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
-                    | wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal => {
-                        break 'acquire surface_texture.texture;
-                    }
-                    wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_Outdated => {
-                        release_texture();
-                        if attempt == 0 {
-                            unsafe { configure_raw(self.surface, device, format, width, height) };
-                            continue;
-                        }
-                        log::debug!(
-                            "render_surface_clear: surface {:#x} still outdated after reconfigure; skipping the frame",
-                            surface.raw()
-                        );
-                        return;
-                    }
-                    wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_Timeout => {
-                        release_texture();
-                        log::debug!(
-                            "render_surface_clear: surface {:#x} acquire timed out; skipping the frame",
-                            surface.raw()
-                        );
-                        return;
-                    }
-                    // vendor: wgpu-native reports occlusion (window minimized/covered) through an extension status value in the standard field; the surface stays valid and the frame just skips.
-                    buckminster_webgpu_sys::wgpu_native::WGPUNativeSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_Occluded => {
-                        release_texture();
-                        log::debug!(
-                            "render_surface_clear: surface {:#x} is occluded; skipping the frame",
-                            surface.raw()
-                        );
-                        return;
-                    }
-                    _ => {
-                        release_texture();
-                        // Loud per frame: unlike the parked states, a persisting acquire failure is live breakage.
-                        log::error!(
-                            "render_surface_clear: surface {:#x} acquire failed with status {status}; skipping the frame",
-                            surface.raw()
-                        );
-                        return;
-                    }
-                }
-            }
-            unreachable!("the acquire loop returns or breaks on every path within two attempts");
-        };
-        let attachment_view = unsafe { wg::wgpuTextureCreateView(texture, ptr::null()) };
-        let attachment = wg::WGPURenderPassColorAttachment {
-            nextInChain: ptr::null_mut(),
-            view: attachment_view,
-            depthSlice: wg::WGPU_DEPTH_SLICE_UNDEFINED,
-            resolveTarget: ptr::null_mut(),
-            loadOp: wg::WGPULoadOp_WGPULoadOp_Clear,
-            storeOp: wg::WGPUStoreOp_WGPUStoreOp_Store,
-            clearValue: wg::WGPUColor { r, g, b, a },
-        };
-        let descriptor = wg::WGPURenderPassDescriptor {
-            nextInChain: ptr::null_mut(),
-            label: wg::WGPUStringView {
-                data: ptr::null(),
-                length: wg::WGPU_STRLEN as usize,
-            },
-            colorAttachmentCount: 1,
-            colorAttachments: &attachment,
-            depthStencilAttachment: ptr::null(),
-            occlusionQuerySet: ptr::null_mut(),
-            timestampWrites: ptr::null(),
-        };
-        unsafe {
-            let encoder = wg::wgpuDeviceCreateCommandEncoder(device, ptr::null());
-            let pass = wg::wgpuCommandEncoderBeginRenderPass(encoder, &descriptor);
-            wg::wgpuRenderPassEncoderEnd(pass);
-            wg::wgpuRenderPassEncoderRelease(pass);
-            let commands = wg::wgpuCommandEncoderFinish(encoder, ptr::null());
-            wg::wgpuQueueSubmit(queue, 1, &commands);
-            wg::wgpuCommandBufferRelease(commands);
-            wg::wgpuCommandEncoderRelease(encoder);
-            let present_status = wg::wgpuSurfacePresent(self.surface);
-            if present_status != wg::WGPUStatus_WGPUStatus_Success {
-                log::error!(
-                    "render_surface_clear: present failed with status {present_status} on surface {:#x}",
+    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again. Fails when no frame is out.
+    #[expect(unused_variables)]
+    fn present(&mut self, surface: Rid<handle::Surface>, ctx: DeviceCtx) -> Result<(), FfiError> {
+        const CALL: &str = "render_surface_present";
+        if !self.acquired {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{CALL}: surface {:#x} has no frame out; GetCurrentTexture first",
                     surface.raw()
-                );
-            }
-            wg::wgpuTextureViewRelease(attachment_view);
-            wg::wgpuTextureRelease(texture);
+                ),
+            ));
         }
+        self.acquired = false;
+        let status = unsafe { wg::wgpuSurfacePresent(self.surface) };
+        if status != wg::WGPUStatus_WGPUStatus_Success {
+            return Err(FfiError::new(
+                FfiCode::External,
+                format!(
+                    "{CALL}: present failed with status {status} on surface {:#x}",
+                    surface.raw()
+                ),
+            ));
+        }
+        Ok(())
     }
 
     /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.
@@ -448,6 +507,18 @@ mod tests {
     use crate::render::{RenderInitStatus, render_init_start, render_pump};
 
     use super::*;
+
+    fn configuration(width: u32, height: u32) -> RenderSurfaceConfiguration<'static> {
+        RenderSurfaceConfiguration {
+            format: RenderTextureFormat::Bgra8Unorm,
+            usage: buckminster_core::ffi::Flags::from(
+                crate::vocab::RenderTextureUsage::RenderAttachment,
+            ),
+            width,
+            height,
+            lifetime: std::marker::PhantomData,
+        }
+    }
 
     fn ok<T>(result: Result<T, FfiError>, what: &str) -> T {
         match result {
@@ -700,13 +771,13 @@ mod tests {
 
     // A demesne whose render init never started has no child registries, so these are caller-bug errors, per the convention.
     #[buckminster_test_support::test]
-    fn configure_and_clear_before_init_are_loud() {
+    fn configure_and_present_before_init_are_loud() {
         let demesne = ok(demesne_create(), "demesne create failed");
-        let error = render_surface_configure(demesne, Rid::NULL, 64, 64)
+        let error = render_surface_configure(demesne, Rid::NULL, configuration(64, 64))
             .expect_err("configure without render state must be a lifecycle error");
         assert_eq!(error.code, FfiCode::InvalidArgument);
-        let error = render_surface_clear(demesne, Rid::NULL, 0.0, 0.0, 0.0, 1.0)
-            .expect_err("clear without render state must be a lifecycle error");
+        let error = render_surface_present(demesne, Rid::NULL)
+            .expect_err("present without render state must be a lifecycle error");
         assert_eq!(error.code, FfiCode::InvalidArgument);
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
@@ -723,6 +794,7 @@ mod tests {
                 Ok(registry.insert(SurfaceEntry {
                     surface: ptr::null_mut(),
                     config: SurfaceConfig::NeverConfigured,
+                    acquired: false,
                     _window: Box::new(window),
                 }))
             }),
@@ -749,11 +821,11 @@ mod tests {
         let demesne = ready_demesne();
         let surface = insert_dummy_entry(demesne, fake_xlib_window(None));
         remove_dummy_entry(demesne, surface);
-        let error = render_surface_configure(demesne, surface, 4, 4)
+        let error = render_surface_configure(demesne, surface, configuration(4, 4))
             .expect_err("a removed handle must be stale");
         assert_eq!(error.code, FfiCode::InvalidArgument);
-        let error = render_surface_clear(demesne, surface, 0.0, 0.0, 0.0, 1.0)
-            .expect_err("a removed handle must be stale");
+        let error =
+            render_surface_present(demesne, surface).expect_err("a removed handle must be stale");
         assert_eq!(error.code, FfiCode::InvalidArgument);
         let error =
             render_surface_destroy(demesne, surface).expect_err("a removed handle must be stale");
@@ -767,11 +839,11 @@ mod tests {
         let owner = ready_demesne();
         let other = ready_demesne();
         let surface = insert_dummy_entry(owner, fake_xlib_window(None));
-        let error = render_surface_configure(other, surface, 4, 4)
+        let error = render_surface_configure(other, surface, configuration(4, 4))
             .expect_err("a foreign handle must be rejected");
         assert_eq!(error.code, FfiCode::InvalidArgument);
-        let error = render_surface_clear(other, surface, 0.0, 0.0, 0.0, 1.0)
-            .expect_err("a foreign handle must be rejected");
+        let error =
+            render_surface_present(other, surface).expect_err("a foreign handle must be rejected");
         assert_eq!(error.code, FfiCode::InvalidArgument);
         let error =
             render_surface_destroy(other, surface).expect_err("a foreign handle must be rejected");
@@ -786,10 +858,10 @@ mod tests {
     #[buckminster_test_support::test]
     fn null_handles_on_a_ready_demesne_are_loud() {
         let demesne = ready_demesne();
-        let error = render_surface_configure(demesne, Rid::NULL, 64, 64)
+        let error = render_surface_configure(demesne, Rid::NULL, configuration(64, 64))
             .expect_err("the null handle must be rejected");
         assert_eq!(error.code, FfiCode::InvalidArgument);
-        let error = render_surface_clear(demesne, Rid::NULL, 0.0, 0.0, 0.0, 1.0)
+        let error = render_surface_present(demesne, Rid::NULL)
             .expect_err("the null handle must be rejected");
         assert_eq!(error.code, FfiCode::InvalidArgument);
         let error = render_surface_destroy(demesne, Rid::NULL)

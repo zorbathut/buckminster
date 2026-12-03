@@ -301,78 +301,53 @@ mod tests {
                     })
                     .collect()
             };
-        // Surface's rust_only create has no export, so it is absent. Surface is the one object with a C# class; textures/encoders stay Native.*-only until M8 reshapes them.
+        let method = |name: &str, kind: &str, export: &str| -> (String, String, String) {
+            (name.into(), kind.into(), export.into())
+        };
+        // Surface's rust_only create has no export, so it is absent.
         assert_eq!(
             methods_of("Surface", serde_json::Value::from("RenderSurface")),
             vec![
-                (
-                    "configure".into(),
-                    "method".into(),
-                    "render_surface_configure".into()
+                method(
+                    "preferred_format",
+                    "getter",
+                    "render_surface_preferred_format"
                 ),
-                (
-                    "clear".into(),
-                    "method".into(),
-                    "render_surface_clear".into()
-                ),
-                (
-                    "destroy".into(),
-                    "destroy".into(),
-                    "render_surface_destroy".into()
-                ),
+                method("configure", "method", "render_surface_configure"),
+                method("present", "method", "render_surface_present"),
+                method("destroy", "destroy", "render_surface_destroy"),
             ]
         );
         assert_eq!(
-            methods_of("Texture", serde_json::Value::Null),
+            methods_of("Texture", serde_json::Value::from("RenderTexture")),
             vec![
-                (
-                    "create".into(),
-                    "create".into(),
-                    "render_texture_create".into()
-                ),
-                (
-                    "read_rgba8".into(),
-                    "method".into(),
-                    "render_texture_read_rgba8".into()
-                ),
-                (
-                    "destroy".into(),
-                    "destroy".into(),
-                    "render_texture_destroy".into()
-                ),
+                method("create", "create", "render_texture_create"),
+                method("current", "create", "render_texture_current"),
+                method("width", "getter", "render_texture_width"),
+                method("height", "getter", "render_texture_height"),
+                method("format", "getter", "render_texture_format"),
+                method("read_rgba8", "method", "render_texture_read_rgba8"),
+                method("destroy", "destroy", "render_texture_destroy"),
             ]
         );
         assert_eq!(
-            methods_of("Encoder", serde_json::Value::Null),
-            vec![
-                (
-                    "create".into(),
-                    "create".into(),
-                    "render_encoder_create".into()
-                ),
-                (
-                    "clear_pass".into(),
-                    "method".into(),
-                    "render_encoder_clear_pass".into()
-                ),
-                (
-                    "submit".into(),
-                    "consume".into(),
-                    "render_encoder_submit".into()
-                ),
-            ]
+            methods_of(
+                "CommandBuffer",
+                serde_json::Value::from("RenderCommandBuffer")
+            ),
+            vec![method("finish", "create", "render_command_buffer_finish")]
         );
         let symbols = names_of(&value, "exports", "symbol");
         for expected in [
             "buckminster_render_surface_configure",
-            "buckminster_render_surface_clear",
+            "buckminster_render_surface_present",
             "buckminster_render_surface_destroy",
             "buckminster_render_texture_create",
             "buckminster_render_texture_destroy",
             "buckminster_render_texture_read_rgba8",
-            "buckminster_render_encoder_create",
-            "buckminster_render_encoder_clear_pass",
-            "buckminster_render_encoder_submit",
+            "buckminster_render_command_encoder_create",
+            "buckminster_render_pass_encoder_draw",
+            "buckminster_render_queue_submit",
         ] {
             assert!(
                 symbols.iter().any(|symbol| symbol == expected),

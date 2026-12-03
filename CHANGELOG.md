@@ -8,10 +8,12 @@ All notable changes to this project will be documented in this file.
 - Standalone game projects.
 - Initial shader support.
 - Improved object binding: value-returning methods, getters, internal methods, consumed parameters, `Option` and `&[Rid]` parameters, and parameter defaults.
-  
+- Initial render API: `RenderContext.Device`, and buffers, textures, shader modules, pipelines, command and pass encoders and the queue.
+
 - `IUsergame`, a project's code entry.
 - `HostDesktop`, the desktop bootstrap a project's executable runs.
 - `RenderContext.CreateSurface`, a render surface for a window.
+- `RenderSurface.GetCurrentTexture` and `Present`, a surface's frame protocol.
 - `EngineScope.IterateWithElapsed`, deterministic frame stepping for tests.
 - `buckminster_roots!`, binding classes whose identity is the demesne, with creates and exports placed on them.
 - `Demesne::state`, typed per-module state on a demesne.
@@ -23,6 +25,8 @@ All notable changes to this project will be documented in this file.
 
 - The desktop host is a library rather than an executable; the demo game moved to `demo/usergame`.
 - `Demesne::render` is replaced by `Demesne::state`.
+- `RenderSurface.Clear` is removed; frames render through `GetCurrentTexture`, a render pass and `Present`.
+- `RenderSurface.Configure` takes a `RenderSurfaceConfiguration`, and `RenderContext.CreateSurface` no longer configures the surface.
 
 ## [0.0.0-dev] - 2026-12-01
 

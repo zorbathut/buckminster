@@ -13,7 +13,6 @@ CREATE_SINK_RAW_ALLOWED: frozenset[tuple[str, str]] = frozenset({
     ("src/core/tests/cs/LogPipelineTests.cs", "InitializeFailureCleansUpTheSinkRegistration"),
     ("src/core/tests/cs/LogPipelineTests.cs", "TailRedeliversAheadOfFreshRecords"),
     ("src/core/tests/cs/LogPipelineTests.cs", "ThrowingSinkSurfacesAtTheCausalCallAndTheTailRedelivers"),
-    ("src/rll/tests/cs/RenderResourceTests.cs", "TextureCreate_EngineLess_FailsSoftAndBuffersItsRecord"),
 })
 
 # Files allowed a bare #[test]: the trybuild drivers (they spawn cargo and log nothing), test-support's own guard tests, which open guards by hand, and the attribute macro, whose expansion is the one sanctioned emission.

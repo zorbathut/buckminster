@@ -37,7 +37,7 @@ _CRATES = {
     _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Ffi", tests_dir=("src", "core", "tests", "cs", "Generated")),
     "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Host.Desktop.Ffi", tests_dir=None),
     "buckminster-input": _CrateInfo(out_dir=("src", "input", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Input.Ffi", tests_dir=("src", "input", "tests", "cs", "Generated")),
-    "buckminster-rll": _CrateInfo(out_dir=("src", "rll", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Rll.Ffi", tests_dir=None),
+    "buckminster-rll": _CrateInfo(out_dir=("src", "rll", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Rll.Ffi", tests_dir=("src", "rll", "tests", "cs", "Generated")),
     "buckminster-windowing": _CrateInfo(out_dir=("src", "windowing", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Windowing.Ffi", tests_dir=("src", "windowing", "tests", "cs", "Generated")),
 }
 

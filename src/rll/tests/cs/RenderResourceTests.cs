@@ -1,32 +1,54 @@
 using System;
-using System.Collections.Generic;
 using Buckminster;
-using Buckminster.Ffi;
 using Buckminster.Rll.Ffi;
 using NUnit.Framework;
 using RllNative = Buckminster.Rll.Ffi.Native;
 
 namespace Buckminster.Tests;
 
-// The v0 resource surface through the generated bindings, plus the null-handle convention's C#-visible shape.
+// The public render tier end to end, headless: resources from descriptors, a pass recorded and submitted, and the result read back against committed goldens.
 [TestFixture]
 public class RenderResourceTests
 {
-    private static RidDemesne PumpToReady(Demesne demesne)
+    private static RenderContext PumpToReady(Demesne demesne)
     {
-        RllNative.RenderInitStart(demesne.Handle);
+        RenderContext context = new RenderContext(demesne);
         int pumps = 0;
-        while (true)
+        while (context.Status != RenderInitStatus.Ready)
         {
-            RenderInitStatus status = RllNative.RenderPump(demesne.Handle);
-            Assert.That(status, Is.Not.EqualTo(RenderInitStatus.Failed), "render init failed while preparing a test demesne");
-            if (status == RenderInitStatus.Ready)
-            {
-                return demesne.Handle;
-            }
+            context.Pump();
+            Assert.That(context.Status, Is.Not.EqualTo(RenderInitStatus.Failed), "render init failed while preparing a test demesne");
             pumps += 1;
             Assert.That(pumps, Is.LessThan(1000), "render init never became ready");
         }
+        return context;
+    }
+
+    private static RenderTexture Target(RenderDevice device, uint width, uint height)
+    {
+        return device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, Format = RenderTextureFormat.Rgba8Unorm, Usage = RenderTextureUsage.RenderAttachment | RenderTextureUsage.CopySrc });
+    }
+
+    private static byte[] ReadBack(Demesne demesne, RenderTexture texture)
+    {
+        byte[] pixels = new byte[texture.Width * texture.Height * 4];
+        RllNative.RenderTextureReadRgba8(demesne.Handle, texture.Handle, pixels);
+        return pixels;
+    }
+
+    // Records one pass into the target, clearing it, with `draw` recording into the pass, and submits it.
+    private static void Render(RenderDevice device, RenderTexture target, RenderColor clear, Action<RenderPassEncoder> draw)
+    {
+        RenderTextureView view = target.CreateView();
+        RenderCommandEncoder encoder = device.CreateCommandEncoder();
+        RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
+        {
+            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = clear }],
+        });
+        draw(pass);
+        pass.End();
+        device.Queue.Submit([encoder.Finish()]);
+        view.Destroy();
     }
 
     [Test]
@@ -34,45 +56,69 @@ public class RenderResourceTests
     {
         using EngineScope scope = new EngineScope();
         using Demesne demesne = new Demesne();
-        RidDemesne handle = PumpToReady(demesne);
+        RenderDevice device = PumpToReady(demesne).Device;
         // 6 wide keeps bytesPerRow off the 256-aligned stride, covering the readback repack.
-        RidTexture texture = RllNative.RenderTextureCreate(handle, 6, 4);
-        Assert.That(texture.Raw, Is.Not.Zero);
-        RidEncoder encoder = RllNative.RenderEncoderCreate(handle);
-        Assert.That(encoder.Raw, Is.Not.Zero);
-        RllNative.RenderEncoderClearPass(handle, encoder, texture, 0.0, 1.0, 0.5, 1.0);
-        RllNative.RenderEncoderSubmit(handle, encoder);
-        byte[] pixels = new byte[6 * 4 * 4];
-        RllNative.RenderTextureReadRgba8(handle, texture, pixels);
-        // Teardown release is a backstop that prints a leak report, not the contract.
-        RllNative.RenderTextureDestroy(handle, texture);
+        RenderTexture texture = Target(device, 6, 4);
+        Render(device, texture, new RenderColor { R = 0.0, G = 1.0, B = 0.5, A = 1.0 }, pass => { });
+        byte[] pixels = ReadBack(demesne, texture);
+        texture.Destroy();
         // 0.5 (127.5) legitimately rounds either way per driver; 0 and 1 convert exactly.
         Golden.Check("clear-color", pixels, 6, 4, tolerance: 1);
     }
 
     [Test]
-    public void TextureCreateWithoutDeviceFailsSoftThenTheCascadeIsLoud()
+    public void Device_BeforeReady_Throws()
     {
         using EngineScope scope = new EngineScope();
-        scope.Expect(LogLevel.Error, record => record.Category == "buckminster_rll::resource");
         using Demesne demesne = new Demesne();
-        // No render init: create returns the null handle, and feeding it onward throws.
-        RidTexture texture = RllNative.RenderTextureCreate(demesne.Handle, 4, 4);
-        Assert.That(texture.Raw, Is.Zero);
-        Assert.Throws<InvalidOperationException>(() => RllNative.RenderTextureDestroy(demesne.Handle, texture));
+        RenderContext context = new RenderContext(demesne);
+        Assert.Throws<InvalidOperationException>(() => _ = context.Device);
     }
 
-    // The one deliberately engine-less RLL test: engine-less consumers are a supported mode (resource.rs's error convention), and resource calls must fail soft without an engine exactly as under one. A process that has run an engine keeps the Rust logger installed, so the record buffers instead of vanishing; the leading cycle makes that true whatever ran before, and a raw sink drains it, since a checked scope rejects residue.
+    // The provider's validation error surfaces from the call that caused it, and the device keeps working.
     [Test]
-    public void TextureCreate_EngineLess_FailsSoftAndBuffersItsRecord()
+    public void ProviderValidation_ThrowsFromTheOffendingCall()
     {
-        new EngineScope().Dispose();
-        using (Demesne demesne = new Demesne())
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderDevice device = PumpToReady(demesne).Device;
+        EngineValidationException error = Assert.Throws<EngineValidationException>(() => Target(device, 0, 4))!;
+        Assert.That(error.Message, Is.Not.Empty);
+        Target(device, 4, 4).Destroy();
+    }
+
+    // A consuming call the provider rejects has still consumed its input: finishing an encoder with a pass open fails, and the encoder is gone.
+    [Test]
+    public void Finish_RejectedByTheProvider_StillRetiresTheEncoder()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderDevice device = PumpToReady(demesne).Device;
+        RenderTexture texture = Target(device, 4, 4);
+        RenderTextureView view = texture.CreateView();
+        RenderCommandEncoder encoder = device.CreateCommandEncoder();
+        RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
         {
-            Assert.That(RllNative.RenderTextureCreate(demesne.Handle, 4, 4).Raw, Is.Zero);
-        }
-        List<LogRecord> drained = new List<LogRecord>();
-        EngineScope.CreateSinkRaw(drained.Add).Dispose();
-        Assert.That(drained.ConvertAll(record => (record.Level, record.Category)), Is.EqualTo(new[] { (LogLevel.Error, "buckminster_rll::resource") }));
+            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store }],
+        });
+        Assert.Throws<EngineValidationException>(() => encoder.Finish());
+        Assert.That(Assert.Throws<InvalidOperationException>(() => encoder.Finish())!.Message, Does.Contain("consumed by Finish"));
+        // The pass outlived its encoder; ending it now is the provider's error too, and ends it either way.
+        Assert.Throws<EngineValidationException>(() => pass.End());
+        view.Destroy();
+        texture.Destroy();
+    }
+
+    [Test]
+    public void FinishAndSubmit_RetireWhatTheyConsume()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderDevice device = PumpToReady(demesne).Device;
+        RenderCommandEncoder encoder = device.CreateCommandEncoder();
+        RenderCommandBuffer commands = encoder.Finish();
+        Assert.That(Assert.Throws<InvalidOperationException>(() => encoder.Finish())!.Message, Does.Contain("consumed by Finish"));
+        device.Queue.Submit([commands]);
+        Assert.That(Assert.Throws<InvalidOperationException>(() => device.Queue.Submit([commands]))!.Message, Does.Contain("consumed by Submit"));
     }
 }

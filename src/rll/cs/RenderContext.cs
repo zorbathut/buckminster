@@ -4,10 +4,11 @@ using Native = Buckminster.Rll.Ffi.Native;
 
 namespace Buckminster;
 
-/// <summary>A demesne's render initialization: construction starts the async device requests, and Pump, called every frame for the context's lifetime, advances them; Status settles once it leaves Pending. Init never blocks, and failure is queryable through Status, never an exception; the log carries the diagnosis. Owns nothing and needs no Dispose: render state tears down with the demesne.</summary>
+/// <summary>A demesne's render initialization: construction starts the async device requests, and Pump, called every frame for the context's lifetime, advances them; Status settles once it leaves Pending, and once it is Ready, Device hands out the device. Init never blocks, and failure is queryable through Status, never an exception; the log carries the diagnosis. Owns nothing and needs no Dispose: render state tears down with the demesne.</summary>
 public sealed class RenderContext
 {
     private readonly Demesne demesne;
+    private RenderDevice? device;
 
     /// <summary>Where initialization stands as of the last Pump; Pending before the first.</summary>
     public RenderInitStatus Status { get; private set; } = RenderInitStatus.Pending;
@@ -19,7 +20,21 @@ public sealed class RenderContext
         Native.RenderInitStart(demesne.Handle);
     }
 
-    /// <summary>Makes a surface presenting to the window, configured to its current size. Null, with the reason logged, when the window's platform can't present. Throws before Status is Ready. The caller owns the result: Destroy it before the window goes, which the window's Destroyed event is the place for.</summary>
+    /// <summary>The demesne's render device, which creates every render resource. Throws before Status is Ready.</summary>
+    public RenderDevice Device
+    {
+        get
+        {
+            if (Status != RenderInitStatus.Ready)
+            {
+                throw new InvalidOperationException($"Device needs a Ready render context (status is {Status}); use it once Pump reports Ready");
+            }
+            device ??= new RenderDevice(demesne.Handle);
+            return device;
+        }
+    }
+
+    /// <summary>Makes a surface presenting to the window; Configure it before its first frame. Null, with the reason logged, when the window's platform can't present. Throws before Status is Ready. The caller owns the result: Destroy it before the window goes, which the window's Destroyed event is the place for.</summary>
     public RenderSurface? CreateSurface(Window window)
     {
         if (Status != RenderInitStatus.Ready)
@@ -41,9 +56,7 @@ public sealed class RenderContext
             // The provider logged the reason.
             return null;
         }
-        RenderSurface surface = new RenderSurface(demesne.Handle, rid);
-        surface.Configure(window.Width, window.Height);
-        return surface;
+        return new RenderSurface(demesne.Handle, rid);
     }
 
     /// <summary>Advances initialization and updates Status. Call it every frame: it is cheap once Ready or Failed, and future async completions ride the same pump.</summary>
