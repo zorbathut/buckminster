@@ -1,0 +1,5 @@
+error: #[object(getter)] methods take no arguments beyond the handle and ctx
+  --> tests/compile_fail/object_getter_with_arguments.rs:13:5
+   |
+13 |     fn size(&mut self, widget: Rid<handle::Widget>, ctx: WidgetCtx, scale: u32) -> u32 {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

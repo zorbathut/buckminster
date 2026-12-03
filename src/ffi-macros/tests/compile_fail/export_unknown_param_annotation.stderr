@@ -1,0 +1,5 @@
+error: unsupported parameter annotation: expected `default = <literal or enum variant>` or `consumes`
+ --> tests/compile_fail/export_unknown_param_annotation.rs:6:24
+  |
+6 | fn probe(#[buckminster(optional)] count: u32) -> Result<(), MyErr> {
+  |                        ^^^^^^^^

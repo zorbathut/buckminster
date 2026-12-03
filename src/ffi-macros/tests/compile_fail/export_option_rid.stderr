@@ -1,0 +1,5 @@
+error: Option<Rid> is outside the FFI vocabulary: the null handle already means absent
+  --> tests/compile_fail/export_option_rid.rs:10:18
+   |
+10 | fn probe(handle: Option<Rid<Marker>>) -> Result<(), MyErr> {
+   |                  ^^^^^^^^^^^^^^^^^^^

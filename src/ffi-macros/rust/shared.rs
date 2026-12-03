@@ -92,11 +92,12 @@ impl Scalar {
     }
 }
 
-/// A slice element or &mut inner: scalar or mirrored struct.
+/// A slice element or &mut inner: scalar or mirrored struct, or (in `&[T]` only) a Rid handle, which crosses as its u64 since Rid is repr(transparent).
 #[derive(Clone)]
 pub enum Elem {
     Scalar(Scalar),
     Mirror(syn::Path),
+    Rid(syn::Path),
 }
 
 /// The marker path out of a `Rid<Marker>` handle type, recognized by token. An unrelated type named Rid fails the build, because the emitted glue names `::buckminster_core::rid::Rid` explicitly.
@@ -143,11 +144,11 @@ impl Elem {
         if let Some(scalar) = Scalar::from_type(ty) {
             return Ok(Elem::Scalar(scalar));
         }
-        if rid_marker(ty).is_some() || is_unreadable_rid(ty) {
-            return Err(syn::Error::new_spanned(
-                ty,
-                "Rid slices and references are outside the FFI vocabulary; pass Rid by value (or use u64 for bulk handle spans)",
-            ));
+        if let Some(marker) = rid_marker(ty) {
+            return Ok(Elem::Rid(marker));
+        }
+        if is_unreadable_rid(ty) {
+            return Err(unreadable_rid_error(ty));
         }
         if let Type::Path(path) = ty {
             return Ok(Elem::Mirror(path.path.clone()));
@@ -165,6 +166,7 @@ impl Elem {
             ),
             Elem::Scalar(scalar) => scalar.raw_tokens(),
             Elem::Mirror(path) => quote!(#path),
+            Elem::Rid(marker) => quote!(::buckminster_core::rid::Rid<#marker>),
         }
     }
 
@@ -178,12 +180,16 @@ impl Elem {
                 crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE,
                 name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME,
             }),
+            Elem::Rid(marker) => quote!(::buckminster_core::ffi::meta::MetaType::Rid {
+                crate_name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::CRATE,
+                name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME,
+            }),
         }
     }
 
     pub fn mirror_path(&self) -> Option<&syn::Path> {
         match self {
-            Elem::Scalar(_) => None,
+            Elem::Scalar(_) | Elem::Rid(_) => None,
             Elem::Mirror(path) => Some(path),
         }
     }
@@ -194,6 +200,8 @@ pub enum ParamKind {
     Scalar(Scalar),
     Rid(syn::Path),
     EnumVal(syn::Path),
+    /// `Option<T>` for a scalar or enum T: a presence byte, then T's raw form.
+    Option(OptionInner),
     Str,
     SliceIn(Elem),
     SliceOut(Elem),
@@ -212,7 +220,49 @@ pub fn rid_field_marker(ty: &Type) -> syn::Result<Option<syn::Path>> {
     Ok(None)
 }
 
+/// What an `Option<T>` parameter wraps.
+pub enum OptionInner {
+    Scalar(Scalar),
+    EnumVal(syn::Path),
+}
+
+/// The `T` of a type spelled `Option<T>`, recognized by token like Rid.
+fn option_inner(ty: &Type) -> Option<&Type> {
+    let Type::Path(path) = ty else {
+        return None;
+    };
+    let segment = path.path.segments.last()?;
+    if segment.ident != "Option" {
+        return None;
+    }
+    let syn::PathArguments::AngleBracketed(args) = &segment.arguments else {
+        return None;
+    };
+    match (args.args.len(), args.args.first()?) {
+        (1, syn::GenericArgument::Type(inner)) => Some(inner),
+        _ => None,
+    }
+}
+
 pub fn classify_param(ty: &Type) -> syn::Result<ParamKind> {
+    if let Some(inner) = option_inner(ty) {
+        if let Some(scalar) = Scalar::from_type(inner) {
+            return Ok(ParamKind::Option(OptionInner::Scalar(scalar)));
+        }
+        if rid_marker(inner).is_some() || is_unreadable_rid(inner) {
+            return Err(syn::Error::new_spanned(
+                ty,
+                "Option<Rid> is outside the FFI vocabulary: the null handle already means absent",
+            ));
+        }
+        if let Type::Path(path) = inner {
+            return Ok(ParamKind::Option(OptionInner::EnumVal(path.path.clone())));
+        }
+        return Err(syn::Error::new_spanned(
+            ty,
+            "Option parameters wrap a scalar or an enum",
+        ));
+    }
     if let Some(scalar) = Scalar::from_type(ty) {
         // Bool slices and &mut bool are rejected below; a bare bool param is fine (crosses as u8).
         return Ok(ParamKind::Scalar(scalar));
@@ -238,6 +288,12 @@ pub fn classify_param(ty: &Type) -> syn::Result<ParamKind> {
                         ));
                     }
                     if mutable {
+                        if let Elem::Rid(_) = elem {
+                            return Err(syn::Error::new_spanned(
+                                ty,
+                                "&mut [Rid] is outside the FFI vocabulary: handles go in by value or as &[Rid], and come back as return values",
+                            ));
+                        }
                         Ok(ParamKind::SliceOut(elem))
                     } else {
                         Ok(ParamKind::SliceIn(elem))
@@ -380,6 +436,8 @@ pub struct MacroArgs {
     pub event: bool,
     pub flags: bool,
     pub ret_names: Option<Vec<Ident>>,
+    // Set by #[buckminster_object] on the wrappers it routes through the export expansion: the export is an object member, so its parameter annotations have a reader.
+    pub member: bool,
 }
 
 pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs> {
@@ -389,6 +447,7 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
         event: false,
         flags: false,
         ret_names: None,
+        member: false,
     };
     if attr.is_empty() {
         return Ok(args);
@@ -409,6 +468,9 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
             Meta::Path(path) if allowed.contains(&"flags") && path.is_ident("flags") => {
                 args.flags = true;
             }
+            Meta::Path(path) if allowed.contains(&"member") && path.is_ident("member") => {
+                args.member = true;
+            }
             Meta::List(list)
                 if allowed.contains(&"ret_names") && list.path.is_ident("ret_names") =>
             {
@@ -417,8 +479,10 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
                 args.ret_names = Some(names.into_iter().collect());
             }
             _ => {
+                // `member` is the object macro's internal marker, not an author-facing argument.
                 let expected = allowed
                     .iter()
+                    .filter(|name| **name != "member")
                     .map(|name| match *name {
                         "ret_names" => "`ret_names(...)`".to_string(),
                         other => format!("`{other}`"),
@@ -540,4 +604,92 @@ pub fn mirror_assertion(path: &syn::Path) -> TokenStream {
 /// `&["line", "line"]` metadata tokens for doc lines.
 pub fn docs_tokens(lines: &[String]) -> TokenStream {
     quote!(&[#(#lines),*])
+}
+
+/// A parameter's `#[buckminster(...)]` annotations: an authored default, and whether a successful call consumes the objects passed.
+pub struct ParamAttrs {
+    pub default: Option<Expr>,
+    pub consumes: bool,
+}
+
+/// Removes and parses the `#[buckminster(...)]` attributes on one parameter. Rust rejects unknown attributes on parameters, so every macro that sees a parameter strips them before re-emitting it.
+pub fn take_param_attrs(attrs: &mut Vec<Attribute>) -> syn::Result<ParamAttrs> {
+    let mut parsed = ParamAttrs {
+        default: None,
+        consumes: false,
+    };
+    let mut kept = Vec::new();
+    for attr in attrs.drain(..) {
+        if !attr.path().is_ident("buckminster") {
+            kept.push(attr);
+            continue;
+        }
+        let metas: Punctuated<Meta, Token![,]> =
+            attr.parse_args_with(Punctuated::parse_terminated)?;
+        for meta in metas {
+            match &meta {
+                Meta::Path(path) if path.is_ident("consumes") => parsed.consumes = true,
+                Meta::NameValue(pair) if pair.path.is_ident("default") => {
+                    parsed.default = Some(pair.value.clone());
+                }
+                _ => {
+                    return Err(syn::Error::new_spanned(
+                        meta,
+                        "unsupported parameter annotation: expected `default = <literal or enum variant>` or `consumes`",
+                    ));
+                }
+            }
+        }
+    }
+    *attrs = kept;
+    Ok(parsed)
+}
+
+/// The `MetaDefault` expression for an authored default, plus a const item that type-checks it against the parameter's type (so `default = 1.5` on a u32 fails the build, and a variant must exist).
+pub fn default_tokens(value: &Expr, ty: &Type) -> syn::Result<(TokenStream, TokenStream)> {
+    let (literal, negative) = match value {
+        Expr::Lit(lit) => (Some(&lit.lit), false),
+        Expr::Unary(unary) if matches!(unary.op, UnOp::Neg(_)) => match &*unary.expr {
+            Expr::Lit(lit) => (Some(&lit.lit), true),
+            _ => (None, false),
+        },
+        _ => (None, false),
+    };
+    let sign = if negative { "-" } else { "" };
+    if let Some(literal) = literal {
+        let meta = match literal {
+            Lit::Int(int) => {
+                let text = format!("{sign}{}", int.base10_digits());
+                quote!(::buckminster_core::ffi::meta::MetaDefault::Integer { value: #text })
+            }
+            Lit::Float(float) => {
+                let text = format!("{sign}{}", float.base10_digits());
+                quote!(::buckminster_core::ffi::meta::MetaDefault::Float { value: #text })
+            }
+            Lit::Bool(flag) if !negative => {
+                let flag = flag.value;
+                quote!(::buckminster_core::ffi::meta::MetaDefault::Bool { value: #flag })
+            }
+            _ => {
+                return Err(syn::Error::new_spanned(
+                    value,
+                    "a default is an integer, float or bool literal, or an enum variant name",
+                ));
+            }
+        };
+        return Ok((meta, quote!(const _: #ty = #value;)));
+    }
+    if let Expr::Path(path) = value
+        && let Some(variant) = path.path.get_ident()
+    {
+        let name = variant.to_string();
+        return Ok((
+            quote!(::buckminster_core::ffi::meta::MetaDefault::Variant { name: #name }),
+            quote!(const _: #ty = <#ty>::#variant;),
+        ));
+    }
+    Err(syn::Error::new_spanned(
+        value,
+        "a default is an integer, float or bool literal, or an enum variant name",
+    ))
 }

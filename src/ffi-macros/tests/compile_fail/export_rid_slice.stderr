@@ -1,5 +1,0 @@
-error: Rid slices and references are outside the FFI vocabulary; pass Rid by value (or use u64 for bulk handle spans)
-  --> tests/compile_fail/export_rid_slice.rs:10:21
-   |
-10 | fn probe(handles: &[Rid<Marker>]) -> Result<(), MyErr> {
-   |                     ^^^^^^^^^^^

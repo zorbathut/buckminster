@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 
 - Standalone game projects.
 - Initial shader support.
+- Improved object binding: value-returning methods, getters, internal methods, consumed parameters, `Option` and `&[Rid]` parameters, and parameter defaults.
   
 - `IUsergame`, a project's code entry.
 - `HostDesktop`, the desktop bootstrap a project's executable runs.

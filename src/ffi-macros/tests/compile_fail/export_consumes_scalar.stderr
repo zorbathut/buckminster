@@ -1,0 +1,5 @@
+error: `consumes` goes on a Rid or &[Rid] parameter: it says a successful call removes the objects passed
+ --> tests/compile_fail/export_consumes_scalar.rs:6:42
+  |
+6 | fn probe(#[buckminster(consumes)] count: u32) -> Result<(), MyErr> {
+  |                                          ^^^

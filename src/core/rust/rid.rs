@@ -185,6 +185,8 @@ pub enum RidError {
         allocator: u32,
     },
     Stale,
+    /// One call named the same RID twice where each must be a distinct object (an all-or-none removal).
+    Repeated,
 }
 
 impl std::fmt::Display for RidError {
@@ -203,6 +205,7 @@ impl std::fmt::Display for RidError {
                 ),
             },
             RidError::Stale => write!(f, "stale RID (already freed, or never allocated here)"),
+            RidError::Repeated => write!(f, "the same RID appears twice in one call"),
         }
     }
 }
@@ -312,6 +315,26 @@ impl<M, P> RidAllocator<M, P> {
         Ok(value)
     }
 
+    /// Removes every handle in `rids` or none of them: each is resolved first, and a stale, foreign or repeated handle fails the whole call with nothing removed, reporting its position. The contract behind a binding's `consumes` parameters, whose wrappers retire only after success.
+    pub fn remove_all(&mut self, rids: &[Rid<M>]) -> Result<Vec<P>, (usize, RidError)> {
+        for (position, rid) in rids.iter().enumerate() {
+            self.resolve(*rid).map_err(|why| (position, why))?;
+            if rids[..position]
+                .iter()
+                .any(|earlier| earlier.raw() == rid.raw())
+            {
+                return Err((position, RidError::Repeated));
+            }
+        }
+        Ok(rids
+            .iter()
+            .map(|rid| {
+                self.remove(*rid)
+                    .expect("every handle resolved above and none repeats")
+            })
+            .collect())
+    }
+
     pub fn len(&self) -> usize {
         self.live
     }
@@ -418,6 +441,27 @@ mod tests {
         assert_eq!(allocator.len(), 1);
         assert_eq!(rid.index(), 0);
         assert_eq!(rid.generation(), 1);
+    }
+
+    #[buckminster_test_support::test]
+    fn remove_all_removes_everything_or_nothing() {
+        let mut allocator: RidAllocator<MarkerA, u32> =
+            RidAllocator::new("test::remove_all_removes_everything_or_nothing");
+        let a = allocator.insert(1);
+        let b = allocator.insert(2);
+        let c = allocator.insert(3);
+        allocator.remove(b).expect("b is live");
+        let (position, why) = allocator
+            .remove_all(&[a, b, c])
+            .expect_err("a stale handle in the middle must fail the whole call");
+        assert_eq!((position, why), (1, RidError::Stale));
+        let (position, why) = allocator
+            .remove_all(&[a, c, a])
+            .expect_err("a repeated handle must fail the whole call");
+        assert_eq!((position, why), (2, RidError::Repeated));
+        assert_eq!(allocator.len(), 2, "failed calls must remove nothing");
+        assert_eq!(allocator.remove_all(&[c, a]), Ok(vec![3, 1]));
+        assert!(allocator.is_empty());
     }
 
     // Pins the field widths and offsets. The literal raw value is the load-bearing assertion: encode and the getters would agree with themselves under any layout.

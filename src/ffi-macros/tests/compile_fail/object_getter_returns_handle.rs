@@ -9,8 +9,9 @@ mod handle {
 
 #[buckminster_object(prefix = render_widget, marker = crate::handle::Widget, access = crate::render::widget_children)]
 impl WidgetEntry {
-    fn size(&mut self, widget: Rid<handle::Widget>, ctx: WidgetCtx) -> u32 {
-        0
+    #[object(getter)]
+    fn sibling(&mut self, widget: Rid<handle::Widget>, ctx: WidgetCtx) -> Rid<handle::Widget> {
+        widget
     }
 }
 

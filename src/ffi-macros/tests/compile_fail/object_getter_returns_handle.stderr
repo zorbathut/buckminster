@@ -1,0 +1,5 @@
+error: #[object(getter)] returns a scalar or enum value, not an object handle
+  --> tests/compile_fail/object_getter_returns_handle.rs:13:75
+   |
+13 |     fn sibling(&mut self, widget: Rid<handle::Widget>, ctx: WidgetCtx) -> Rid<handle::Widget> {
+   |                                                                           ^^^^^^^^^^^^^^^^^^^

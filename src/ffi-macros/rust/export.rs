@@ -14,8 +14,15 @@ struct RawParam {
 }
 
 pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    let args = shared::parse_args(attr, &["public", "ret_names"])?;
-    let func: ItemFn = syn::parse2(item)?;
+    let args = shared::parse_args(attr, &["public", "ret_names", "member"])?;
+    let mut func: ItemFn = syn::parse2(item)?;
+    // Parameter annotations first, stripped from the fn that is re-emitted (Rust rejects unknown attributes on parameters).
+    let mut param_attrs: Vec<shared::ParamAttrs> = Vec::new();
+    for input in &mut func.sig.inputs {
+        if let FnArg::Typed(typed) = input {
+            param_attrs.push(shared::take_param_attrs(&mut typed.attrs)?);
+        }
+    }
 
     let sig = &func.sig;
     if !sig.generics.params.is_empty() || sig.generics.where_clause.is_some() {
@@ -82,7 +89,16 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     let mut meta_params: Vec<TokenStream> = Vec::new();
     let mut assertions: Vec<TokenStream> = Vec::new();
 
-    for input in &sig.inputs {
+    for (input, attrs) in
+        sig.inputs.iter().zip(
+            param_attrs
+                .iter()
+                .chain(std::iter::repeat(&shared::ParamAttrs {
+                    default: None,
+                    consumes: false,
+                })),
+        )
+    {
         let FnArg::Typed(typed) = input else {
             return Err(syn::Error::new_spanned(
                 input,
@@ -99,6 +115,34 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         let name_string = name.to_string();
         let kind = shared::classify_param(&typed.ty)?;
         call_args.push(name.clone());
+        let param_default = match &attrs.default {
+            None => quote!(::core::option::Option::None),
+            Some(value) => {
+                if !matches!(kind, ParamKind::Scalar(_) | ParamKind::EnumVal(_)) {
+                    return Err(syn::Error::new_spanned(
+                        value,
+                        "defaults go on scalar and enum parameters only (an Option parameter is already absent when omitted)",
+                    ));
+                }
+                let (meta, check) = shared::default_tokens(value, &typed.ty)?;
+                assertions.push(check);
+                quote!(::core::option::Option::Some(#meta))
+            }
+        };
+        if attrs.consumes && !matches!(kind, ParamKind::Rid(_) | ParamKind::SliceIn(Elem::Rid(_))) {
+            return Err(syn::Error::new_spanned(
+                &typed.ty,
+                "`consumes` goes on a Rid or &[Rid] parameter: it says a successful call removes the objects passed",
+            ));
+        }
+        let param_consumes = attrs.consumes;
+        // Annotations describe a binding member, an object method (which marks its wrapper `member`); a free export has none, so nothing reads them.
+        if (attrs.default.is_some() || attrs.consumes) && !args.member {
+            return Err(syn::Error::new_spanned(
+                &typed.ty,
+                "#[buckminster(...)] parameter annotations describe a binding member, and a free export has none",
+            ));
+        }
 
         match &kind {
             ParamKind::Scalar(scalar) => {
@@ -113,7 +157,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 if *scalar == Scalar::Bool {
                     preludes.push(quote!(let #name = #name != 0;));
                 }
-                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Scalar { scalar: #sem_scalar } }));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, default: #param_default, consumes: #param_consumes, ty: ::buckminster_core::ffi::meta::MetaType::Scalar { scalar: #sem_scalar } }));
             }
             ParamKind::Rid(marker) => {
                 raw_params.push(RawParam {
@@ -125,7 +169,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 preludes.push(
                     quote!(let #name = ::buckminster_core::rid::Rid::<#marker>::from_raw(#name);),
                 );
-                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Rid { crate_name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::CRATE, name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME } }));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, default: #param_default, consumes: #param_consumes, ty: ::buckminster_core::ffi::meta::MetaType::Rid { crate_name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::CRATE, name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME } }));
             }
             ParamKind::EnumVal(path) => {
                 // The type authors the rejection message; the glue says where the value arrived.
@@ -144,7 +188,67 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     };
                 });
                 assertions.push(shared::mirror_assertion(path));
-                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, default: #param_default, consumes: #param_consumes, ty: ::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }));
+            }
+            ParamKind::Option(inner) => {
+                let present = format_ident!("{}_present", name);
+                let present_string = present.to_string();
+                let message_prefix = format!("{symbol_str}: {name_string}:");
+                raw_params.push(RawParam {
+                    decl: quote!(#present: u8),
+                    meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #present_string, ty: ::buckminster_core::ffi::meta::MetaRawType::Scalar { scalar: ::buckminster_core::ffi::meta::MetaScalar::U8 } }),
+                    is_pointer: false,
+                });
+                let (raw_decl, raw_meta, convert, inner_meta) = match inner {
+                    shared::OptionInner::Scalar(scalar) => {
+                        let raw_ty = scalar.raw_tokens();
+                        let raw_scalar = scalar.raw_meta_tokens();
+                        let sem_scalar = scalar.meta_tokens();
+                        let convert = if *scalar == Scalar::Bool {
+                            quote!(#name != 0)
+                        } else {
+                            quote!(#name)
+                        };
+                        (
+                            quote!(#name: #raw_ty),
+                            quote!(::buckminster_core::ffi::meta::MetaRawType::Scalar { scalar: #raw_scalar }),
+                            convert,
+                            quote!(::buckminster_core::ffi::meta::MetaType::Scalar { scalar: #sem_scalar }),
+                        )
+                    }
+                    shared::OptionInner::EnumVal(path) => {
+                        assertions.push(shared::mirror_assertion(path));
+                        (
+                            quote!(#name: <#path as ::buckminster_core::ffi::BuckminsterRepr>::Repr),
+                            quote!(::buckminster_core::ffi::meta::MetaRawType::EnumRepr { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME }),
+                            quote! {
+                                match <#path as ::buckminster_core::ffi::BuckminsterRepr>::buckminster_from_raw(#name) {
+                                    Ok(value) => value,
+                                    Err(error) => {
+                                        return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!("{} {}", #message_prefix, error)));
+                                    }
+                                }
+                            },
+                            quote!(::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME }),
+                        )
+                    }
+                };
+                raw_params.push(RawParam {
+                    decl: raw_decl,
+                    meta: quote!(::buckminster_core::ffi::meta::MetaRawParam { name: #name_string, ty: #raw_meta }),
+                    is_pointer: false,
+                });
+                // The absent arm never reads the value: a binding may pass anything there (C# passes default(T)).
+                preludes.push(quote! {
+                    let #name = match #present {
+                        0 => ::core::option::Option::None,
+                        1 => ::core::option::Option::Some(#convert),
+                        other => {
+                            return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!("{} invalid presence byte {}", #message_prefix, other)));
+                        }
+                    };
+                });
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, default: #param_default, consumes: #param_consumes, ty: ::buckminster_core::ffi::meta::MetaType::Option { inner: &#inner_meta } }));
             }
             ParamKind::Str => {
                 let ptr = format_ident!("{}_ptr", name);
@@ -165,7 +269,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 preludes.push(quote! {
                     let #name = unsafe { ::buckminster_core::ffi::utf8_arg(#ptr, #len, #context) }?;
                 });
-                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Str }));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, default: #param_default, consumes: #param_consumes, ty: ::buckminster_core::ffi::meta::MetaType::Str }));
             }
             ParamKind::SliceIn(elem) | ParamKind::SliceOut(elem) => {
                 let out = matches!(kind, ParamKind::SliceOut(_));
@@ -196,11 +300,24 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     (true, Elem::Mirror(path)) => {
                         quote!(::buckminster_core::ffi::meta::MetaRawType::MutPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME })
                     }
+                    (false, Elem::Rid(_)) => {
+                        quote!(::buckminster_core::ffi::meta::MetaRawType::ConstPtrScalar {
+                            scalar: ::buckminster_core::ffi::meta::MetaScalar::U64
+                        })
+                    }
+                    (true, Elem::Rid(_)) => {
+                        unreachable!("&mut [Rid] is rejected at classification")
+                    }
+                };
+                // A Rid element crosses as its u64 (Rid is repr(transparent)), and the slice forms over the cast pointer.
+                let raw_elem_ty = match elem {
+                    Elem::Rid(_) => quote!(u64),
+                    _ => elem_ty.clone(),
                 };
                 let ptr_decl = if out {
-                    quote!(#ptr: *mut #elem_ty)
+                    quote!(#ptr: *mut #raw_elem_ty)
                 } else {
-                    quote!(#ptr: *const #elem_ty)
+                    quote!(#ptr: *const #raw_elem_ty)
                 };
                 raw_params.push(RawParam {
                     decl: ptr_decl,
@@ -243,7 +360,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                             return Err(::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, #message));
                         } else {
                             #validate
-                            unsafe { ::std::slice::from_raw_parts(#ptr, #count) }
+                            unsafe { ::std::slice::from_raw_parts(#ptr.cast::<#elem_ty>(), #count) }
                         };
                     });
                 }
@@ -256,7 +373,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     quote!(::buckminster_core::ffi::meta::MetaType::SliceIn { elem: &#elem_meta })
                 };
                 meta_params.push(
-                    quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: #meta_ty }),
+                    quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, default: #param_default, consumes: #param_consumes, ty: #meta_ty }),
                 );
             }
             ParamKind::MirrorRef(path) => {
@@ -276,7 +393,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     let #name = unsafe { &*#name };
                 });
                 assertions.push(shared::mirror_assertion(path));
-                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, default: #param_default, consumes: #param_consumes, ty: ::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }));
             }
             ParamKind::RefInOut(elem) => {
                 let elem_ty = elem.rust_tokens();
@@ -290,6 +407,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     Elem::Mirror(path) => {
                         quote!(::buckminster_core::ffi::meta::MetaRawType::MutPtrMirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME })
                     }
+                    Elem::Rid(_) => unreachable!("&mut Rid is rejected at classification"),
                 };
                 raw_params.push(RawParam {
                     decl: quote!(#name: *mut #elem_ty),
@@ -316,7 +434,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 if let Some(path) = elem.mirror_path() {
                     assertions.push(shared::mirror_assertion(path));
                 }
-                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, ty: ::buckminster_core::ffi::meta::MetaType::RefInOut { inner: &#elem_meta } }));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #name_string, default: #param_default, consumes: #param_consumes, ty: ::buckminster_core::ffi::meta::MetaType::RefInOut { inner: &#elem_meta } }));
             }
         }
     }

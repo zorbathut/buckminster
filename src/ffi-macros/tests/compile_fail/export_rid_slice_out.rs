@@ -7,7 +7,7 @@ struct Marker;
 struct MyErr;
 
 #[buckminster_export]
-fn probe(handles: &[Rid<Marker>]) -> Result<(), MyErr> {
+fn probe(handles: &mut [Rid<Marker>]) -> Result<(), MyErr> {
     let _ = handles;
     Ok(())
 }

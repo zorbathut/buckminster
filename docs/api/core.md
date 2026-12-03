@@ -360,6 +360,21 @@ pub enum MetaType {
 
     /// An extern "C" fn pointer inside a #[buckminster_trait] vtable; C# sees IntPtr (a wasm binding constraint). Never appears in #[buckminster_struct] fields or export signatures.
     FnPtr,
+
+    /// `Option<T>` in, for a scalar or enum T; crosses as a presence byte (0 or 1) followed by T's raw form.
+    Option { inner: &'static MetaType },
+}
+
+/// A parameter's authored default, which every language binding applies as its own default argument. Integers and floats are carried as their Rust literal text, since JSON doubles would corrupt a u64 above 2^53.
+#[derive(Serialize, Clone, Copy, Debug)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum MetaDefault {
+    Integer { value: &'static str },
+    Float { value: &'static str },
+    Bool { value: bool },
+
+    /// A variant of the parameter's enum type, by name.
+    Variant { name: &'static str },
 }
 
 /// A raw (extern "C" layer) parameter type: what the generated extern declares and what the C# [LibraryImport] declares.
@@ -380,6 +395,12 @@ pub enum MetaRawType {
 pub struct MetaParam {
     pub name: &'static str,
     pub ty: MetaType,
+
+    /// From `#[buckminster(default = ...)]`; None means the parameter is mandatory (an Option parameter is implicitly absent when omitted, which needs no default).
+    pub default: Option<MetaDefault>,
+
+    /// From `#[buckminster(consumes)]` on a Rid or Rid-slice parameter: a successful call removes the objects passed, so every binding retires its wrappers for them afterwards (and only after success).
+    pub consumes: bool,
 }
 
 /// One value produced by an export: none = unit, one = return value, several = named tuple (names from #[buckminster_export(ret_names(...))]).
@@ -474,6 +495,9 @@ pub struct MetaTrait {
 pub enum MetaObjectKind {
     Create,
     Method,
+
+    /// A no-argument method returning a scalar or enum value, which bindings may surface as a property.
+    Getter,
     Consume,
     Destroy,
 }
@@ -485,6 +509,9 @@ pub struct MetaObjectMethod {
 
     /// Joins MetaExport.name within the same crate. `rust_only` creates have no export and are omitted from the list entirely.
     pub export: &'static str,
+
+    /// From `#[object(internal)]`: the method stays in the binding's plumbing layer and is never a member of the object's class.
+    pub internal: bool,
 }
 
 /// A #[buckminster_object] impl: the join table between an object's methods and their exports (ordinary MetaExports), plus the class-shape facts the C# emitter needs.
@@ -498,6 +525,9 @@ pub struct MetaObject {
 
     /// Some = emit a C# class of this name over the exports; None = the object stays Native.*-only.
     pub cs_class: Option<&'static str>,
+
+    /// False for `cs_class(internal)`: the class exists for plumbing or probes and appears in no public API.
+    pub cs_public: bool,
     pub parent_crate: &'static str,
     pub parent_name: &'static str,
 
@@ -627,6 +657,9 @@ pub enum RidError {
     /// Carries the raw allocator id, not the name: `get`/`get_mut` discard the error, so resolving here would take the registry lock on every failed lookup for nothing. `Display` resolves it.
     WrongAllocator { allocator: u32 },
     Stale,
+
+    /// One call named the same RID twice where each must be a distinct object (an all-or-none removal).
+    Repeated,
 }
 
 impl std::fmt::Display for RidError;
@@ -647,6 +680,9 @@ impl<M, P> RidAllocator<M, P> {
     pub fn try_get(&self, rid: Rid<M>) -> Result<&P, RidError>;
     pub fn try_get_mut(&mut self, rid: Rid<M>) -> Result<&mut P, RidError>;
     pub fn remove(&mut self, rid: Rid<M>) -> Result<P, RidError>;
+
+    /// Removes every handle in `rids` or none of them: each is resolved first, and a stale, foreign or repeated handle fails the whole call with nothing removed, reporting its position. The contract behind a binding's `consumes` parameters, whose wrappers retire only after success.
+    pub fn remove_all(&mut self, rids: &[Rid<M>]) -> Result<Vec<P>, (usize, RidError)>;
     pub fn len(&self) -> usize;
     pub fn is_empty(&self) -> bool;
     pub fn leaks(&self) -> Vec<Rid<M>>;

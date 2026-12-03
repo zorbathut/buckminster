@@ -1,0 +1,5 @@
+error: defaults go on scalar and enum parameters only (an Option parameter is already absent when omitted)
+ --> tests/compile_fail/export_default_on_str.rs:6:34
+  |
+6 | fn probe(#[buckminster(default = 1)] name: &str) -> Result<(), MyErr> {
+  |                                  ^

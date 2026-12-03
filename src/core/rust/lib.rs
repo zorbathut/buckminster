@@ -9,6 +9,7 @@ pub mod ffi;
 mod globals;
 pub mod handle;
 pub mod logging;
+mod probe;
 pub mod rid;
 
 use ffi::{

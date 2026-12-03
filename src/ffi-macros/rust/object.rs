@@ -14,6 +14,8 @@ struct ObjectArgs {
     marker: syn::Path,
     access: syn::Path,
     cs_class: bool,
+    // False for cs_class(internal): a plumbing or probe class kept out of the public API.
+    cs_public: bool,
 }
 
 fn parse_object_args(attr: TokenStream) -> syn::Result<ObjectArgs> {
@@ -21,6 +23,7 @@ fn parse_object_args(attr: TokenStream) -> syn::Result<ObjectArgs> {
     let mut marker: Option<syn::Path> = None;
     let mut access: Option<syn::Path> = None;
     let mut cs_class = false;
+    let mut cs_public = true;
     let metas: Punctuated<Meta, Token![,]> =
         syn::parse::Parser::parse2(Punctuated::parse_terminated, attr)?;
     for meta in metas {
@@ -30,10 +33,24 @@ fn parse_object_args(attr: TokenStream) -> syn::Result<ObjectArgs> {
             cs_class = true;
             continue;
         }
+        if let Meta::List(list) = &meta
+            && list.path.is_ident("cs_class")
+        {
+            let inner: Ident = list.parse_args()?;
+            if inner != "internal" {
+                return Err(syn::Error::new_spanned(
+                    inner,
+                    "unsupported cs_class option: expected `internal`",
+                ));
+            }
+            cs_class = true;
+            cs_public = false;
+            continue;
+        }
         let Meta::NameValue(pair) = &meta else {
             return Err(syn::Error::new_spanned(
                 meta,
-                "unsupported argument: expected `prefix = <ident>`, `marker = <path>`, `access = <path>`, or the `cs_class` flag",
+                "unsupported argument: expected `prefix = <ident>`, `marker = <path>`, `access = <path>`, or the `cs_class` / `cs_class(internal)` flag",
             ));
         };
         let syn::Expr::Path(value) = &pair.value else {
@@ -66,12 +83,15 @@ fn parse_object_args(attr: TokenStream) -> syn::Result<ObjectArgs> {
         marker: marker.ok_or_else(|| missing("marker"))?,
         access: access.ok_or_else(|| missing("access"))?,
         cs_class,
+        cs_public,
     })
 }
 
 enum Kind {
     Create { rust_only: bool },
-    Method,
+    // `internal`: kept off the binding's object class (Native-only).
+    Method { internal: bool },
+    Getter,
     Consume,
     Destroy,
 }
@@ -94,6 +114,8 @@ fn classify_kind(method: &ImplItemFn) -> syn::Result<(Kind, Option<usize>)> {
             Meta::Path(path) if path.is_ident("create") => Kind::Create { rust_only: false },
             Meta::Path(path) if path.is_ident("consume") => Kind::Consume,
             Meta::Path(path) if path.is_ident("destroy") => Kind::Destroy,
+            Meta::Path(path) if path.is_ident("getter") => Kind::Getter,
+            Meta::Path(path) if path.is_ident("internal") => Kind::Method { internal: true },
             Meta::List(list) if list.path.is_ident("create") => {
                 let inner: Ident = list.parse_args()?;
                 if inner != "rust_only" {
@@ -107,7 +129,7 @@ fn classify_kind(method: &ImplItemFn) -> syn::Result<(Kind, Option<usize>)> {
             _ => {
                 return Err(syn::Error::new_spanned(
                     meta,
-                    "unsupported #[object(...)] kind: expected `create`, `create(rust_only)`, `consume`, or `destroy`",
+                    "unsupported #[object(...)] kind: expected `create`, `create(rust_only)`, `getter`, `internal`, `consume`, or `destroy`",
                 ));
             }
         };
@@ -129,23 +151,29 @@ fn classify_kind(method: &ImplItemFn) -> syn::Result<(Kind, Option<usize>)> {
                     "object methods take &mut self (self-by-value is #[object(consume)] or #[object(destroy)])",
                 ));
             }
-            Ok((Kind::Method, None))
+            Ok((Kind::Method { internal: false }, None))
         }
     }
 }
 
-/// One parameter after the receiver: its ident and declared type, as written.
+/// One parameter after the receiver: its ident, declared type, and its `#[buckminster(...)]` annotations, which move from the impl method (Rust rejects unknown parameter attributes) onto the synthesized export, whose expansion reads them.
 struct MethodParam {
     ident: Ident,
     ty: Type,
+    attrs: Vec<Attribute>,
 }
 
-fn typed_params(method: &ImplItemFn) -> syn::Result<Vec<MethodParam>> {
+fn typed_params(method: &mut ImplItemFn) -> syn::Result<Vec<MethodParam>> {
     let mut params = Vec::new();
-    for input in &method.sig.inputs {
+    for input in &mut method.sig.inputs {
         let FnArg::Typed(typed) = input else {
             continue;
         };
+        let (annotations, kept): (Vec<Attribute>, Vec<Attribute>) = typed
+            .attrs
+            .drain(..)
+            .partition(|attr| attr.path().is_ident("buckminster"));
+        typed.attrs = kept;
         let Pat::Ident(pat) = &*typed.pat else {
             return Err(syn::Error::new_spanned(
                 &typed.pat,
@@ -155,21 +183,60 @@ fn typed_params(method: &ImplItemFn) -> syn::Result<Vec<MethodParam>> {
         params.push(MethodParam {
             ident: pat.ident.clone(),
             ty: (*typed.ty).clone(),
+            attrs: annotations,
         });
     }
     Ok(params)
 }
 
-/// Method returns are unit-only for now, plain or `Result<(), FfiError>`; a value-returning method has no consumer yet.
-fn unit_return(method: &ImplItemFn) -> syn::Result<bool> {
-    let returns = shared::classify_returns(&method.sig.output)?;
-    if !returns.items.is_empty() {
+/// A method's return side: whether the body has the FfiError channel, and the single value it produces (as a type), if any. A tuple return has no consumer yet.
+fn method_return(method: &ImplItemFn) -> syn::Result<(bool, Option<(Type, shared::RetItem)>)> {
+    let mut returns = shared::classify_returns(&method.sig.output)?;
+    if returns.items.len() > 1 {
         return Err(syn::Error::new_spanned(
             &method.sig.output,
-            "object methods returning values have no consumer yet; return () or Result<(), FfiError>",
+            "object methods return at most one value; a tuple return has no consumer yet",
         ));
     }
-    Ok(returns.fallible)
+    let Some(item) = returns.items.pop() else {
+        return Ok((returns.fallible, None));
+    };
+    let syn::ReturnType::Type(_, ty) = &method.sig.output else {
+        unreachable!("a value-producing return has a type");
+    };
+    let payload = if returns.fallible {
+        // classify_returns accepted Result<T, FfiError>, so the first generic argument is T.
+        let Type::Path(path) = &**ty else {
+            unreachable!("a fallible return is a Result path");
+        };
+        let segment = path
+            .path
+            .segments
+            .last()
+            .expect("a path has a last segment");
+        let syn::PathArguments::AngleBracketed(args) = &segment.arguments else {
+            unreachable!("Result carries its arguments");
+        };
+        match args.args.first() {
+            Some(syn::GenericArgument::Type(payload)) => payload.clone(),
+            _ => unreachable!("Result's first argument is its payload type"),
+        }
+    } else {
+        (**ty).clone()
+    };
+    Ok((returns.fallible, Some((payload, item))))
+}
+
+/// Unit-only returns, for the kinds that produce nothing (destroy).
+fn unit_return(method: &ImplItemFn) -> syn::Result<bool> {
+    let (fallible, value) = method_return(method)?;
+    if value.is_some() {
+        return Err(syn::Error::new_spanned(
+            &method.sig.output,
+            "this kind of object method returns () or Result<(), FfiError>",
+        ));
+    }
+    Ok(fallible)
 }
 
 /// The doc attributes of a method, to copy onto its synthesized free fn.
@@ -294,6 +361,12 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                     ));
                 };
                 check_extra_names(extra)?;
+                if let Some(param) = params.iter().find(|param| !param.attrs.is_empty()) {
+                    return Err(syn::Error::new_spanned(
+                        &param.attrs[0],
+                        "a create has no binding member, so nothing would read its #[buckminster(...)] annotations",
+                    ));
+                }
                 let extra_decls: Vec<TokenStream> = extra
                     .iter()
                     .map(|param| {
@@ -325,26 +398,40 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 if rust_only {
                     outputs.push(item_tokens);
                 } else {
-                    let export_attr = quote!(ret_names(#handle_ident));
+                    let export_attr = quote!(ret_names(#handle_ident), member);
                     outputs.push(crate::export::expand(export_attr, item_tokens)?);
-                    meta_methods.push(meta_method(&method_name, "Create", &free_name));
+                    meta_methods.push(meta_method(&method_name, "Create", &free_name, false));
                 }
             }
-            Kind::Method | Kind::Consume => {
+            Kind::Method { .. } | Kind::Getter | Kind::Consume => {
                 let consume = matches!(kind, Kind::Consume);
-                if consume {
-                    let receiver_ok = method
-                        .sig
-                        .receiver()
-                        .is_some_and(|receiver| receiver.reference.is_none());
-                    if !receiver_ok {
-                        return Err(syn::Error::new_spanned(
-                            &method.sig,
-                            "#[object(consume)] takes self by value (the entry is removed and dropped)",
-                        ));
+                let getter = matches!(kind, Kind::Getter);
+                let internal = matches!(kind, Kind::Method { internal: true });
+                let receiver_ok = method.sig.receiver().is_some_and(|receiver| {
+                    if consume {
+                        receiver.reference.is_none()
+                    } else {
+                        receiver.reference.is_some() && receiver.mutability.is_some()
                     }
+                });
+                if !receiver_ok {
+                    return Err(syn::Error::new_spanned(
+                        &method.sig,
+                        if consume {
+                            "#[object(consume)] takes self by value (the entry is removed and dropped)"
+                        } else {
+                            "object methods take &mut self (self-by-value is #[object(consume)] or #[object(destroy)])"
+                        },
+                    ));
                 }
-                let fallible = unit_return(method)?;
+                let (fallible, value) = method_return(method)?;
+                if consume && fallible {
+                    // The entry leaves the registry before the body runs (it takes self by value), so a body that fails would leave the native object gone while every binding still holds a live wrapper.
+                    return Err(syn::Error::new_spanned(
+                        &method.sig.output,
+                        "#[object(consume)] bodies cannot fail: the entry is removed before the body runs, so validate what a consume needs elsewhere",
+                    ));
+                }
                 if params.len() < 2 {
                     return Err(syn::Error::new_spanned(
                         &method.sig,
@@ -361,14 +448,58 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         ),
                     ));
                 }
+                if let Some(param) = params[..2].iter().find(|param| !param.attrs.is_empty()) {
+                    return Err(syn::Error::new_spanned(
+                        &param.attrs[0],
+                        "the handle and ctx parameters take no #[buckminster(...)] annotations: the binding supplies them (a consume already ends the object itself)",
+                    ));
+                }
                 let extra = &params[2..];
                 check_extra_names(extra)?;
+                if consume && let Some(param) = extra.iter().find(|param| !param.attrs.is_empty()) {
+                    return Err(syn::Error::new_spanned(
+                        &param.attrs[0],
+                        "an #[object(consume)] takes no annotated parameters: it cannot fail, so it cannot hold up an all-or-none removal of its arguments",
+                    ));
+                }
+                if internal && let Some(param) = extra.iter().find(|param| !param.attrs.is_empty())
+                {
+                    return Err(syn::Error::new_spanned(
+                        &param.attrs[0],
+                        "an #[object(internal)] method has no binding member, so nothing would read its #[buckminster(...)] annotations",
+                    ));
+                }
+                if getter {
+                    // A getter becomes a property in bindings: no arguments, and a plain value, never an object (a property handing out a fresh wrapper per read would make `a.X != a.X`).
+                    if !extra.is_empty() {
+                        return Err(syn::Error::new_spanned(
+                            &method.sig,
+                            "#[object(getter)] methods take no arguments beyond the handle and ctx",
+                        ));
+                    }
+                    match &value {
+                        Some((_, shared::RetItem::Scalar(_) | shared::RetItem::Mirror(_))) => {}
+                        Some((ty, shared::RetItem::Rid(_))) => {
+                            return Err(syn::Error::new_spanned(
+                                ty,
+                                "#[object(getter)] returns a scalar or enum value, not an object handle",
+                            ));
+                        }
+                        None => {
+                            return Err(syn::Error::new_spanned(
+                                &method.sig,
+                                "#[object(getter)] methods return a value",
+                            ));
+                        }
+                    }
+                }
                 let extra_decls: Vec<TokenStream> = extra
                     .iter()
                     .map(|param| {
                         let ident = &param.ident;
                         let ty = &param.ty;
-                        quote!(#ident: #ty)
+                        let attrs = &param.attrs;
+                        quote!(#(#attrs)* #ident: #ty)
                     })
                     .collect();
                 let extra_args: Vec<&Ident> = extra.iter().map(|param| &param.ident).collect();
@@ -381,15 +512,12 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         let __entry = __registry.try_get_mut(#handle_ident).map_err(|why| ::buckminster_core::ffi::FfiError::new(::buckminster_core::ffi::FfiCode::InvalidArgument, format!(#invalid_handle, #handle_ident.raw())))?;
                     }
                 };
-                let dispatch = if fallible {
-                    quote! {
-                        __entry.#method_ident(#handle_ident, __ctx #(, #extra_args)*)
-                    }
-                } else {
-                    quote! {
-                        __entry.#method_ident(#handle_ident, __ctx #(, #extra_args)*);
-                        Ok(())
-                    }
+                let call = quote!(__entry.#method_ident(#handle_ident, __ctx #(, #extra_args)*));
+                let (payload, dispatch) = match (&value, fallible) {
+                    (None, true) => (quote!(()), call),
+                    (None, false) => (quote!(()), quote!(#call; Ok(()))),
+                    (Some((ty, _)), true) => (quote!(#ty), call),
+                    (Some((ty, _)), false) => (quote!(#ty), quote!(Ok(#call))),
                 };
                 let item_tokens = quote! {
                     #(#docs)*
@@ -397,7 +525,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         demesne: ::buckminster_core::rid::Rid<::buckminster_core::handle::Demesne>,
                         #handle_ident: ::buckminster_core::rid::Rid<#marker>,
                         #(#extra_decls),*
-                    ) -> ::core::result::Result<(), ::buckminster_core::ffi::FfiError> {
+                    ) -> ::core::result::Result<#payload, ::buckminster_core::ffi::FfiError> {
                         ::buckminster_core::demesne::with_demesne(demesne, |__d| {
                             ::buckminster_core::ffi::object_access_check(__d, #free_name)?;
                             let ::core::option::Option::Some((__registry, __ctx)) = #access(demesne, __d) else {
@@ -408,12 +536,21 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         })
                     }
                 };
-                outputs.push(crate::export::expand(TokenStream::new(), item_tokens)?);
-                meta_methods.push(meta_method(
-                    &method_name,
-                    if consume { "Consume" } else { "Method" },
-                    &free_name,
-                ));
+                // A value's out-param is named for the method (`out_value` for `fn value`), which reads naturally in every binding.
+                let export_attr = if value.is_some() {
+                    quote!(ret_names(#method_ident), member)
+                } else {
+                    quote!(member)
+                };
+                outputs.push(crate::export::expand(export_attr, item_tokens)?);
+                let role = if consume {
+                    "Consume"
+                } else if getter {
+                    "Getter"
+                } else {
+                    "Method"
+                };
+                meta_methods.push(meta_method(&method_name, role, &free_name, internal));
             }
             Kind::Destroy => {
                 let receiver_ok = method
@@ -449,8 +586,8 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                         })
                     }
                 };
-                outputs.push(crate::export::expand(TokenStream::new(), item_tokens)?);
-                meta_methods.push(meta_method(&method_name, "Destroy", &free_name));
+                outputs.push(crate::export::expand(quote!(member), item_tokens)?);
+                meta_methods.push(meta_method(&method_name, "Destroy", &free_name, false));
             }
         }
     }
@@ -462,6 +599,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     } else {
         quote!(::core::option::Option::None)
     };
+    let cs_public = args.cs_public;
     let metadata = quote! {
         #[cfg(feature = "ffi-dump")]
         ::buckminster_core::ffi::inventory::submit! {
@@ -470,6 +608,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME,
                 docs: #object_docs,
                 cs_class: #cs_class,
+                cs_public: #cs_public,
                 parent_crate: <::buckminster_core::handle::Demesne as ::buckminster_core::ffi::meta::BuckminsterHandle>::CRATE,
                 parent_name: <::buckminster_core::handle::Demesne as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME,
                 methods: &[#(#meta_methods),*],
@@ -486,9 +625,9 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     })
 }
 
-fn meta_method(name: &str, kind: &str, export: &str) -> TokenStream {
+fn meta_method(name: &str, kind: &str, export: &str, internal: bool) -> TokenStream {
     let kind = format_ident!("{}", kind);
-    quote!(::buckminster_core::ffi::meta::MetaObjectMethod { name: #name, kind: ::buckminster_core::ffi::meta::MetaObjectKind::#kind, export: #export })
+    quote!(::buckminster_core::ffi::meta::MetaObjectMethod { name: #name, kind: ::buckminster_core::ffi::meta::MetaObjectKind::#kind, export: #export, internal: #internal })
 }
 
 #[cfg(test)]
@@ -759,8 +898,8 @@ mod tests {
     }
 
     #[buckminster_test_support::test]
-    fn value_returning_methods_are_rejected() {
-        let error = expand_err(
+    fn value_returning_methods_return_through_an_out_param_named_for_the_method() {
+        let expansion = expand_string(
             attr(),
             quote! {
                 impl WidgetEntry {
@@ -771,8 +910,12 @@ mod tests {
             },
         );
         assert!(
-            error.contains("no consumer yet"),
-            "value returns are fenced: {error}"
+            expansion.contains("Result < u32 , :: buckminster_core :: ffi :: FfiError >"),
+            "the wrapper returns the method's value: {expansion}"
+        );
+        assert!(
+            expansion.contains("out_size"),
+            "the out-param is named for the method: {expansion}"
         );
     }
 

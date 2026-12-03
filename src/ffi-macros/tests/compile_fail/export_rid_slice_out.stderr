@@ -1,0 +1,5 @@
+error: &mut [Rid] is outside the FFI vocabulary: handles go in by value or as &[Rid], and come back as return values
+  --> tests/compile_fail/export_rid_slice_out.rs:10:19
+   |
+10 | fn probe(handles: &mut [Rid<Marker>]) -> Result<(), MyErr> {
+   |                   ^^^^^^^^^^^^^^^^^^

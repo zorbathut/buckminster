@@ -1,0 +1,5 @@
+error: #[buckminster(...)] parameter annotations describe a binding member, and a free export has none
+ --> tests/compile_fail/export_annotation_unplaced.rs:6:45
+  |
+6 | fn probe(#[buckminster(default = 1)] count: u32) -> Result<(), MyErr> {
+  |                                             ^^^

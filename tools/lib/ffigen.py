@@ -1,4 +1,4 @@
-"""The C# emitter half of FFI binding generation: consumes the buckminster-ffi-dump JSON (whose raw_params the Rust macros author, never re-derived here) and emits the raw [LibraryImport] layer, idiomatic wrappers, mirrored types, and layout tests. Output is never checked in, and files in the owned Generated/ directories that this module did not emit are deleted.
+"""The C# emitter half of FFI binding generation: consumes the buckminster-ffi-dump JSON (whose raw_params the Rust macros author, never re-derived here) and emits the raw [LibraryImport] layer, idiomatic wrappers, mirrored types, object classes, and layout tests. Output is never checked in, and files in the owned Generated/ directories that this module did not emit are deleted.
 
 Anything outside the narrow type vocabulary is a loud GenError, never a new marshalling layer. In-vocabulary shapes with no consumer yet also error, so no emitter line ships unexercised."""
 
@@ -99,9 +99,20 @@ class RawParam:
 
 
 @dataclass(frozen=True)
+class Default:
+    """An authored default from #[buckminster(default = ...)]: kind is integer, float, bool or variant; value is the literal text, the bool's "true"/"false", or the variant name."""
+
+    kind: str
+    value: str
+
+
+@dataclass(frozen=True)
 class Param:
     name: str
     ty: TypeRef
+    default: Default | None = None
+    # A successful call removes the objects passed (a Rid or Rid-slice parameter); bindings retire their wrappers afterwards.
+    consumes: bool = False
 
 
 @dataclass(frozen=True)
@@ -165,6 +176,8 @@ class ObjectMethod:
     name: str
     kind: str
     export: str
+    # Kept off the object's class: Native-only plumbing.
+    internal: bool
 
 
 @dataclass(frozen=True)
@@ -175,6 +188,8 @@ class ObjectBinding:
     name: str
     docs: tuple[str, ...]
     cs_class: str | None
+    # False for cs_class(internal): the class lands in the crate's plumbing namespace, outside the public API.
+    cs_public: bool
     parent_crate: str
     parent_name: str
     methods: tuple[ObjectMethod, ...]
@@ -215,10 +230,33 @@ def _parse_type(data: dict[str, object], where: str) -> TypeRef:
         return TypeRef(kind=kind, mirror_name=_expect_str(data, "name", where))
     if kind in ("slice_in", "slice_out"):
         return TypeRef(kind=kind, elem=_parse_type(_expect_obj(data, "elem", where), where))
+    if kind == "option":
+        # The inner type rides in elem, like a slice's element.
+        return TypeRef(kind=kind, elem=_parse_type(_expect_obj(data, "inner", where), where))
     if kind == "ref_in_out":
         # The inner type is unneeded until this shape has a consumer; the kind suffices to reject it.
         return TypeRef(kind=kind)
     raise GenError(f"{where}: unknown semantic type kind '{kind}'")
+
+
+def _parse_param(data: dict[str, object], where: str) -> Param:
+    name = _expect_str(data, "name", where)
+    default: Default | None = None
+    raw_default = data.get("default")
+    if raw_default is not None:
+        if not isinstance(raw_default, dict):
+            raise GenError(f"{where}.{name}: default must be an object or null, got {raw_default!r}")
+        default_data: dict[str, object] = {str(k): v for k, v in raw_default.items()}  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+        kind = _expect_str(default_data, "kind", where)
+        if kind in ("integer", "float"):
+            default = Default(kind=kind, value=_expect_str(default_data, "value", where))
+        elif kind == "bool":
+            default = Default(kind=kind, value="true" if _expect_bool(default_data, "value", where) else "false")
+        elif kind == "variant":
+            default = Default(kind=kind, value=_expect_str(default_data, "name", where))
+        else:
+            raise GenError(f"{where}.{name}: unknown default kind '{kind}'")
+    return Param(name=name, ty=_parse_type(_expect_obj(data, "ty", where), where), default=default, consumes=_expect_bool(data, "consumes", where))
 
 
 def _parse_raw_type(data: dict[str, object], where: str) -> tuple[str, str, str]:
@@ -256,7 +294,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
         crate = _crate_of(data, symbol)
         params: list[Param] = []
         for param in _expect_list(data, "params", symbol):
-            params.append(Param(name=_expect_str(param, "name", symbol), ty=_parse_type(_expect_obj(param, "ty", symbol), symbol)))
+            params.append(_parse_param(param, symbol))
         returns: list[Ret] = []
         for ret in _expect_list(data, "returns", symbol):
             returns.append(Ret(name=_expect_str(ret, "name", symbol), ty=_parse_type(_expect_obj(ret, "ty", symbol), symbol)))
@@ -310,7 +348,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
             method_name = f"{name}.{_expect_str(entry, 'name', name)}"
             method_params: list[Param] = []
             for param in _expect_list(entry, "params", method_name):
-                method_params.append(Param(name=_expect_str(param, "name", method_name), ty=_parse_type(_expect_obj(param, "ty", method_name), method_name)))
+                method_params.append(_parse_param(param, method_name))
             method_returns: list[Ret] = []
             for ret in _expect_list(entry, "returns", method_name):
                 method_returns.append(Ret(name=_expect_str(ret, "name", method_name), ty=_parse_type(_expect_obj(ret, "ty", method_name), method_name)))
@@ -329,7 +367,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
         if cs_class is not None and not isinstance(cs_class, str):
             raise GenError(f"{name}: cs_class must be a string or null, got {cs_class!r}")
         object_methods = tuple(
-            ObjectMethod(name=_expect_str(entry, "name", name), kind=_expect_str(entry, "kind", name), export=_expect_str(entry, "export", name))
+            ObjectMethod(name=_expect_str(entry, "name", name), kind=_expect_str(entry, "kind", name), export=_expect_str(entry, "export", name), internal=_expect_bool(entry, "internal", name))
             for entry in _expect_list(data, "methods", name)
         )
         objects.append(ObjectBinding(
@@ -337,6 +375,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
             name=name,
             docs=_expect_str_list(data, "docs", name),
             cs_class=cs_class,
+            cs_public=_expect_bool(data, "cs_public", name),
             parent_crate=_expect_str(data, "parent_crate", name),
             parent_name=_expect_str(data, "parent_name", name),
             methods=object_methods,
@@ -345,7 +384,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
     return exports, structs, enums, traits, objects
 
 
-_OBJECT_KINDS = ("create", "method", "consume", "destroy")
+_OBJECT_KINDS = ("create", "method", "getter", "consume", "destroy")
 
 
 def _validate_objects(objects: list[ObjectBinding], exports_by_key: dict[tuple[str, str], Export]) -> None:
@@ -358,12 +397,9 @@ def _validate_objects(objects: list[ObjectBinding], exports_by_key: dict[tuple[s
         if sum(1 for method in binding.methods if method.kind == "destroy") > 1:
             raise GenError(f"{where}: more than one destroy method")
         if binding.cs_class is not None:
-            # The class is trampolines plus Destroy: creation stays a per-host seam (the internal constructor), and consume would need a consumed-state story.
-            if not any(method.kind == "destroy" for method in binding.methods):
-                raise GenError(f"{where}: cs_class requires a destroy method (it becomes the emitted class's idempotent Destroy)")
-            for method in binding.methods:
-                if method.kind in ("create", "consume"):
-                    raise GenError(f"{where}.{method.name}: {method.kind} methods inside a cs_class emission have no consumer yet")
+            # A resource ends by Destroy, a transient by consuming; a class with neither could never be released.
+            if not any(method.kind in ("destroy", "consume") for method in binding.methods):
+                raise GenError(f"{where}: cs_class requires a destroy or a consume method; otherwise its objects could never be released")
         for method in binding.methods:
             method_where = f"{where}.{method.name}"
             if method.kind not in _OBJECT_KINDS:
@@ -384,8 +420,15 @@ def _validate_objects(objects: list[ObjectBinding], exports_by_key: dict[tuple[s
                     raise GenError(f"{method_where}: export '{method.export}' must take the object's own handle (Rid of {binding.name}) second")
                 if params[1].ty.handle_crate != binding.crate:
                     raise GenError(f"{method_where}: the object's marker is owned by {params[1].ty.handle_crate} but the impl lives in {binding.crate}; foreign-marker objects have no consumer yet")
-                if export.returns:
-                    raise GenError(f"{method_where}: object methods returning values have no consumer yet")
+                if len(export.returns) > 1:
+                    raise GenError(f"{method_where}: object methods return at most one value")
+                if export.returns and method.kind == "destroy":
+                    raise GenError(f"{method_where}: a destroy returns nothing")
+                if export.returns and export.returns[0].ty.kind == "rid":
+                    # A method handing out an object would need a wrapper-identity rule (one wrapper per handle, or never an existing handle); placed creates are the way objects come out.
+                    raise GenError(f"{method_where}: object methods returning handles have no consumer yet; an object comes out of a create")
+                if method.kind == "getter" and (len(params) != 2 or len(export.returns) != 1):
+                    raise GenError(f"{method_where}: a getter takes no arguments beyond the parent and own handles and returns one value")
                 if method.kind == "destroy" and len(params) != 2:
                     # The emitted Destroy calls Native.X(demesne, handle); a wider export would emit non-compiling C#.
                     raise GenError(f"{method_where}: a destroy export takes exactly the parent and own handles")
@@ -398,7 +441,21 @@ def _pascal(snake: str) -> str:
 # Every C# parameter or local derived from a user-authored Rust name goes through _camel, whose result never contains "_". Every one the emitter invents beside it is either a raw parameter name verbatim (out_value, name_ptr; the macros keep those distinct) or "__"-prefixed, so a user name can never collide with an invented one. Class fields are reached through `this.` instead.
 def _camel(snake: str) -> str:
     name = _pascal(snake)
-    return name[0].lower() + name[1:]
+    name = name[0].lower() + name[1:]
+    # A Rust name can be a C# keyword (an `object` parameter); the verbatim prefix keeps it a legal identifier with the same name.
+    return "@" + name if name in _CS_KEYWORDS else name
+
+
+# C#'s reserved keywords: a camelCased Rust identifier matching one is emitted @-prefixed. Contextual keywords are legal identifiers and stay out.
+_CS_KEYWORDS = frozenset({
+    "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const", "continue",
+    "decimal", "default", "delegate", "do", "double", "else", "enum", "event", "explicit", "extern", "false", "finally",
+    "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
+    "long", "namespace", "new", "null", "object", "operator", "out", "override", "params", "private", "protected",
+    "public", "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc", "static", "string",
+    "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort",
+    "using", "virtual", "void", "volatile", "while",
+})
 
 
 def _xml_escape(text: str) -> str:
@@ -551,6 +608,29 @@ def _import_params(export: Export, mirrors: _Mirrors) -> list[str]:
             capacity = take(f"{param.name}_cap", "scalar", expected_scalar="usize")
             declarations.append(f"{elem_cs}* {ptr.name}")
             declarations.append(f"nuint {capacity.name}")
+        elif param.ty.kind == "slice_in" and param.ty.elem is not None and param.ty.elem.kind == "rid":
+            ptr = take(f"{param.name}_ptr", "const_ptr_scalar", expected_scalar="u64")
+            length = take(f"{param.name}_len", "scalar", expected_scalar="usize")
+            declarations.append(f"ulong* {ptr.name}")
+            declarations.append(f"nuint {length.name}")
+        elif param.ty.kind == "slice_in":
+            elem = param.ty.elem
+            elem_cs = _elem_cs(elem, mirrors, export.symbol)
+            ptr = take(f"{param.name}_ptr", "const_ptr_scalar", expected_scalar=elem.scalar if elem else "")
+            length = take(f"{param.name}_len", "scalar", expected_scalar="usize")
+            declarations.append(f"{elem_cs}* {ptr.name}")
+            declarations.append(f"nuint {length.name}")
+        elif param.ty.kind == "option":
+            inner = _option_inner(param.ty, export.symbol)
+            take(f"{param.name}_present", "scalar", expected_scalar="u8")
+            if inner.kind == "scalar":
+                head = take(param.name, "scalar", expected_scalar=_expected_raw_scalar(inner.scalar))
+                declarations.append(f"byte {param.name}_present")
+                declarations.append(f"{_raw_scalar_cs(head.scalar, export.symbol)} {_camel(param.name)}")
+            else:
+                take(param.name, "enum_repr", expected_mirror=inner.mirror_name)
+                declarations.append(f"byte {param.name}_present")
+                declarations.append(f"{mirrors.enum_(inner.mirror_name, export.symbol).name} {_camel(param.name)}")
         else:
             raise GenError(f"{export.symbol}: parameter shape '{param.ty.kind}' has no converted consumer yet; its emission lands with its first consumer")
 
@@ -574,6 +654,13 @@ def _import_params(export: Export, mirrors: _Mirrors) -> list[str]:
     if raw:
         raise GenError(f"{export.symbol}: raw signature has {len(raw)} unconsumed params starting at '{raw[0].name}' (macro/emitter derivation drift)")
     return declarations
+
+
+def _option_inner(ty: TypeRef, where: str) -> TypeRef:
+    """An Option parameter's inner type: a scalar or an enum, which the macro guarantees."""
+    if ty.elem is None or ty.elem.kind not in ("scalar", "mirror"):
+        raise GenError(f"{where}: an Option wraps a scalar or an enum (drifted dump?)")
+    return ty.elem
 
 
 def _wrapper(export: Export, mirrors: _Mirrors) -> list[str]:
@@ -611,6 +698,30 @@ def _wrapper(export: Export, mirrors: _Mirrors) -> list[str]:
             pins.append((f"{elem_cs}* {param.name}_ptr", name))
             arguments.append(f"{param.name}_ptr")
             arguments.append(f"(nuint){name}.Length")
+        elif param.ty.kind == "slice_in" and param.ty.elem is not None and param.ty.elem.kind == "rid":
+            # A handle is a record struct over one ulong, so a span of them pins as ulongs.
+            handle = _handle_cs_name(param.ty.elem)
+            params.append(f"ReadOnlySpan<{handle}> {name}")
+            pins.append((f"{handle}* __{param.name}_handles", name))
+            arguments.append(f"(ulong*)__{param.name}_handles")
+            arguments.append(f"(nuint){name}.Length")
+        elif param.ty.kind == "slice_in":
+            elem_cs = _elem_cs(param.ty.elem, mirrors, export.symbol)
+            params.append(f"ReadOnlySpan<{elem_cs}> {name}")
+            pins.append((f"{elem_cs}* {param.name}_ptr", name))
+            arguments.append(f"{param.name}_ptr")
+            arguments.append(f"(nuint){name}.Length")
+        elif param.ty.kind == "option":
+            inner = _option_inner(param.ty, export.symbol)
+            if inner.kind == "scalar" and inner.scalar == "bool":
+                params.append(f"bool? {name}")
+                arguments.append(f"(byte)({name}.HasValue ? 1 : 0)")
+                arguments.append(f"(byte)({name} == true ? 1 : 0)")
+            else:
+                cs_type = _scalar_cs(inner.scalar, export.symbol) if inner.kind == "scalar" else mirrors.enum_(inner.mirror_name, export.symbol).name
+                params.append(f"{cs_type}? {name}")
+                arguments.append(f"(byte)({name}.HasValue ? 1 : 0)")
+                arguments.append(f"{name}.GetValueOrDefault()")
         else:
             raise GenError(f"{export.symbol}: parameter shape '{param.ty.kind}' has no converted consumer yet; its emission lands with its first consumer")
 
@@ -730,7 +841,7 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
     lines = [_HEADER]
     # Usings only when a wrapper needs them.
     kinds = {param.ty.kind for export in exports for param in export.params}
-    if "slice_out" in kinds:
+    if "slice_out" in kinds or "slice_in" in kinds:
         lines.append("using System;")
     lines.append("using System.Diagnostics;")
     if "str" in kinds:
@@ -743,7 +854,9 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
         for ty in [param.ty for param in export.params] + [ret.ty for ret in export.returns]:
             if ty.kind == "rid" and ty.handle_crate != crate:
                 cross_assembly.add(_CRATES[ty.handle_crate].ffi_namespace)
-            mirror_name = ty.elem.mirror_name if ty.kind in ("slice_in", "slice_out") and ty.elem is not None and ty.elem.kind == "mirror" else (ty.mirror_name if ty.kind == "mirror" else "")
+            if ty.kind == "slice_in" and ty.elem is not None and ty.elem.kind == "rid" and ty.elem.handle_crate != crate:
+                cross_assembly.add(_CRATES[ty.elem.handle_crate].ffi_namespace)
+            mirror_name = ty.elem.mirror_name if ty.kind in ("slice_in", "slice_out", "option") and ty.elem is not None and ty.elem.kind == "mirror" else (ty.mirror_name if ty.kind == "mirror" else "")
             if mirror_name:
                 namespace = mirrors.using_for(mirror_name, crate, export.symbol)
                 if namespace is not None:
@@ -997,79 +1110,274 @@ def _emit_enum(enum: Enum) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, str], Export]) -> str:
-    """The public C# class over one #[buckminster_object(cs_class)]: handle fields, the internal per-host-seam constructor, one trampoline per method, and the idempotent Destroy latch. Pure delegation; API design beyond that stays hand-written."""
+@dataclass(frozen=True)
+class _ObjectClass:
+    """Where a handle's object class lives, for parameters that pass an object."""
+
+    name: str
+    public: bool
+    namespace: str
+
+
+def _object_classes(objects: list[ObjectBinding]) -> dict[tuple[str, str], _ObjectClass]:
+    """(marker crate, marker name) -> its generated class, for every object with cs_class."""
+    classes: dict[tuple[str, str], _ObjectClass] = {}
+    for binding in objects:
+        if binding.cs_class is not None:
+            namespace = "Buckminster" if binding.cs_public else _CRATES[binding.crate].ffi_namespace
+            classes[(binding.crate, binding.name)] = _ObjectClass(name=binding.cs_class, public=binding.cs_public, namespace=namespace)
+    return classes
+
+
+def _cs_default(default: Default, cs_type: str, where: str) -> str:
+    """An authored default as a C# default-argument expression of the parameter's type."""
+    if default.kind == "integer":
+        return default.value
+    if default.kind == "float":
+        return default.value + ("f" if cs_type == "float" else "")
+    if default.kind == "bool":
+        return default.value
+    if default.kind == "variant":
+        return f"{cs_type}.{default.value}"
+    raise GenError(f"{where}: unknown default kind '{default.kind}'")
+
+
+@dataclass
+class _Member:
+    """One class member's lowering: its C# parameter list, the Native call's arguments, statements before the call, and retirements after it succeeds. Namespaces collects the usings its types need."""
+
+    decls: list[str]
+    args: list[str]
+    before: list[str]
+    after: list[str]
+
+
+def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bool, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors, namespaces: set[str]) -> _Member:
+    """Lowers a member's parameters into the C# declarations, the Native call's arguments, and the statements around the call."""
+    lowered = _Member(decls=[], args=[], before=[], after=[])
+    seen_default = False
+    for param in params:
+        name = _camel(param.name)
+        ty = param.ty
+        if ty.kind == "rid":
+            target = classes.get((ty.handle_crate, ty.handle_name))
+            if target is None:
+                raise GenError(f"{where}: parameter '{param.name}' passes a Rid{ty.handle_name}, which has no object class to stand for it in the binding")
+            if public and not target.public:
+                raise GenError(f"{where}: a public member cannot take the internal class {target.name}")
+            namespaces.add(target.namespace)
+            cs_type = target.name
+            # Handle throws when the argument is retired, before anything crosses.
+            lowered.args.append(f"{name}.Handle")
+            if param.consumes:
+                lowered.after.append(f"{name}.Retire(\"consumed by {member}\");")
+        elif ty.kind == "slice_in" and ty.elem is not None and ty.elem.kind == "rid":
+            target = classes.get((ty.elem.handle_crate, ty.elem.handle_name))
+            if target is None:
+                raise GenError(f"{where}: parameter '{param.name}' passes Rid{ty.elem.handle_name}s, which have no object class to stand for them in the binding")
+            if public and not target.public:
+                raise GenError(f"{where}: a public member cannot take the internal class {target.name}")
+            namespaces.add(target.namespace)
+            cs_type = f"ReadOnlySpan<{target.name}>"
+            handle = _handle_cs_name(ty.elem)
+            lowered.before.append(f"{handle}[] __{param.name} = new {handle}[{name}.Length];")
+            lowered.before.append(f"for (int __i = 0; __i < {name}.Length; __i++)")
+            lowered.before.append("{")
+            lowered.before.append(f"    __{param.name}[__i] = {name}[__i].Handle;")
+            lowered.before.append("}")
+            lowered.args.append(f"__{param.name}")
+            if param.consumes:
+                lowered.after.append(f"foreach ({target.name} __consumed in {name})")
+                lowered.after.append("{")
+                lowered.after.append(f"    __consumed.Retire(\"consumed by {member}\");")
+                lowered.after.append("}")
+        elif ty.kind == "scalar":
+            cs_type = _scalar_cs(ty.scalar, where)
+            lowered.args.append(name)
+        elif ty.kind == "mirror" and mirrors.is_enum(ty.mirror_name):
+            enum = mirrors.enum_(ty.mirror_name, where)
+            if public and not enum.public:
+                raise GenError(f"{where}: a public member cannot take the internal enum {enum.name}")
+            cs_type = enum.name
+            lowered.args.append(name)
+        elif ty.kind == "str":
+            cs_type = "string"
+            lowered.args.append(name)
+        elif ty.kind == "slice_in":
+            cs_type = f"ReadOnlySpan<{_elem_cs(ty.elem, mirrors, where)}>"
+            lowered.args.append(name)
+        elif ty.kind == "option":
+            inner = _option_inner(ty, where)
+            cs_type = (_scalar_cs(inner.scalar, where) if inner.kind == "scalar" else mirrors.enum_(inner.mirror_name, where).name) + "?"
+            lowered.args.append(name)
+        else:
+            raise GenError(f"{where}: class members taking '{ty.kind}' parameters have no consumer yet; their emission lands with their first consumer")
+        if param.default is not None:
+            seen_default = True
+            lowered.decls.append(f"{cs_type} {name} = {_cs_default(param.default, cs_type, where)}")
+        elif ty.kind == "option" and all(later.ty.kind == "option" or later.default is not None for later in params[params.index(param) + 1:]):
+            # A trailing Option is absent when omitted; an earlier one is a plain nullable parameter, so Rust never reorders for C#'s sake.
+            lowered.decls.append(f"{cs_type} {name} = null")
+        else:
+            if seen_default and ty.kind != "option":
+                raise GenError(f"{where}: mandatory parameter '{param.name}' follows a defaulted one; C# default arguments must trail, so reorder the Rust parameters")
+            lowered.decls.append(f"{cs_type} {name}")
+    return lowered
+
+
+def _value_return(export: Export, where: str, public: bool, mirrors: _Mirrors) -> str:
+    """The C# type of a member's single value return, or void."""
+    if not export.returns:
+        return "void"
+    ret = export.returns[0].ty
+    if ret.kind == "scalar":
+        return "int" if ret.scalar == "usize" else _scalar_cs(ret.scalar, where)
+    if ret.kind == "mirror":
+        if mirrors.is_enum(ret.mirror_name):
+            found_enum = mirrors.enum_(ret.mirror_name, where)
+            name, type_public = found_enum.name, found_enum.public
+        else:
+            found_struct = mirrors.struct(ret.mirror_name, where)
+            name, type_public = found_struct.name, found_struct.public
+        if public and not type_public:
+            raise GenError(f"{where}: a public member cannot return the internal type {name}")
+        return name
+    raise GenError(f"{where}: class members returning '{ret.kind}' have no consumer yet")
+
+
+def _member_body(signature: str, lowered: _Member, call: str, return_type: str) -> list[str]:
+    lines = [f"    {signature}", "    {"]
+    for statement in lowered.before:
+        lines.append(f"        {statement}")
+    if return_type == "void":
+        lines.append(f"        {call};")
+        for statement in lowered.after:
+            lines.append(f"        {statement}")
+    else:
+        lines.append(f"        {return_type} __result = {call};")
+        for statement in lowered.after:
+            lines.append(f"        {statement}")
+        lines.append("        return __result;")
+    lines.append("    }")
+    return lines
+
+
+def _claim_member(taken: dict[str, str], member: str, source: str, where: str) -> None:
+    """Refuses a C# member name the class already has: another member, or the generated plumbing (Handle, Retire)."""
+    if member in taken:
+        raise GenError(f"{where}: member {member} (from {source}) collides with {taken[member]}; rename one")
+    taken[member] = source
+
+
+def _class_header(info_namespace: str, namespace: str, namespaces: set[str]) -> list[str]:
+    lines = [_HEADER]
+    # A .g.cs file is auto-generated to the compiler, which leaves it outside the project's nullable context unless it opts in.
+    lines.append("#nullable enable")
+    lines.append("")
+    lines.append("using System;")
+    for used in sorted(namespaces - {namespace}):
+        lines.append(f"using {used};")
+    # Always aliased, even with one Ffi namespace: with both core's and the owning crate's Ffi namespace in scope, a bare `Native` is ambiguous.
+    lines.append(f"using Native = {info_namespace}.Native;")
+    lines.append("")
+    lines.append(f"namespace {namespace};")
+    lines.append("")
+    return lines
+
+
+def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, str], Export], classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors) -> str:
+    """The C# class over one #[buckminster_object(cs_class)]: handle fields, the internal constructor, one trampoline per method, and the retirement latch that Destroy, a consume, or being consumed as an argument sets. Pure delegation: every member is one Native call."""
     if binding.cs_class is None:
         raise GenError(f"object {binding.name}: _emit_object_class called without cs_class")
     cs_class = binding.cs_class
     info = _CRATES[binding.crate]
     parent_handle = f"Rid{binding.parent_name}"
     own_handle = f"Rid{binding.name}"
-    # "RenderSurface" -> "render surface", for the ThrowIfDestroyed message.
+    visibility = "public" if binding.cs_public else "internal"
+    namespace = "Buckminster" if binding.cs_public else info.ffi_namespace
+    # "RenderSurface" -> "render surface", for the retirement messages.
     spaced = _snake(cs_class).replace("_", " ")
 
-    lines = [_HEADER]
-    lines.append("using System;")
     namespaces = {_CRATES[binding.parent_crate].ffi_namespace, info.ffi_namespace}
-    for namespace in sorted(namespaces):
-        lines.append(f"using {namespace};")
-    # Always aliased, even with one Ffi namespace: with both core's and the owning crate's Ffi namespace in scope, a bare `Native` is ambiguous.
-    lines.append(f"using Native = {info.ffi_namespace}.Native;")
-    lines.append("")
-    lines.append("namespace Buckminster;")
-    lines.append("")
+    members: list[str] = []
+    taken = {"Handle": "the generated handle accessor", "Retire": "the generated retirement latch", cs_class: "the class itself"}
+    for method in binding.methods:
+        if method.kind == "create" or method.internal:
+            continue
+        _claim_member(taken, "Destroy" if method.kind == "destroy" else _pascal(method.name), f"method {method.name}", f"object {binding.name}")
+        export = exports_by_key[(binding.crate, method.export)]
+        where = f"object {binding.name}.{method.name}"
+        wrapper = f"Native.{_pascal(export.name)}"
+        members.append("")
+        members.extend(_doc_lines(export.docs, "    "))
+        if method.kind == "destroy":
+            members.append("    public void Destroy()")
+            members.append("    {")
+            members.append("        // Idempotent, and a no-op once the object was consumed: either way the native object is already gone.")
+            members.append("        if (retired != null)")
+            members.append("        {")
+            members.append("            return;")
+            members.append("        }")
+            members.append("        // Latched first, so a failed destroy is not retried against a handle whose fate is unknown.")
+            members.append("        retired = \"destroyed\";")
+            members.append(f"        {wrapper}(this.demesne, this.handle);")
+            members.append("        handle = default;")
+            members.append("    }")
+            continue
+        member = _pascal(method.name)
+        lowered = _lower_params(export.params[2:], member, where, binding.cs_public, classes, mirrors, namespaces)
+        return_type = _value_return(export, where, binding.cs_public, mirrors)
+        # Qualified, since a method parameter may share a field's name.
+        call = f"{wrapper}({', '.join(['this.demesne', 'this.Handle', *lowered.args])})"
+        if method.kind == "consume":
+            lowered.after.append(f"retired = \"ended by {member}\";")
+            lowered.after.append("handle = default;")
+        if method.kind == "getter":
+            members.append(f"    public {return_type} {member}")
+            members.append("    {")
+            members.append("        get")
+            members.append("        {")
+            members.append(f"            return {call};")
+            members.append("        }")
+            members.append("    }")
+            continue
+        members.extend(_member_body(f"public {return_type} {member}({', '.join(lowered.decls)})", lowered, call, return_type))
+
+    lines = _class_header(info.ffi_namespace, namespace, namespaces)
     lines.extend(_doc_lines(binding.docs, ""))
-    lines.append(f"public sealed class {cs_class}")
+    lines.append(f"{visibility} sealed class {cs_class}")
     lines.append("{")
     lines.append(f"    private readonly {parent_handle} demesne;")
     lines.append(f"    private {own_handle} handle;")
-    lines.append("    private bool destroyed;")
+    lines.append("    // Null while the object is live; otherwise why it no longer is (destroyed, consumed by a call, or ended by its own consume), for the exception a later use throws.")
+    lines.append("    private string? retired;")
     lines.append("")
     lines.append(f"    internal {cs_class}({parent_handle} demesne, {own_handle} handle)")
     lines.append("    {")
     lines.append("        this.demesne = demesne;")
     lines.append("        this.handle = handle;")
     lines.append("    }")
-    for method in binding.methods:
-        export = exports_by_key[(binding.crate, method.export)]
-        lines.append("")
-        lines.extend(_doc_lines(export.docs, "    "))
-        wrapper_name = _pascal(export.name)
-        if method.kind == "destroy":
-            lines.append("    public void Destroy()")
-            lines.append("    {")
-            lines.append("        if (destroyed)")
-            lines.append("        {")
-            lines.append("            return;")
-            lines.append("        }")
-            lines.append("        destroyed = true;")
-            lines.append(f"        Native.{wrapper_name}(demesne, handle);")
-            lines.append("        handle = default;")
-            lines.append("    }")
-            continue
-        # Skip the leading (parent, own-handle) pair, which the class fields supply and the validator pinned.
-        decls: list[str] = []
-        args: list[str] = []
-        for param in export.params[2:]:
-            if param.ty.kind != "scalar":
-                raise GenError(f"object {binding.name}.{method.name}: cs_class trampolines for '{param.ty.kind}' params have no consumer yet; their emission lands with their first consumer")
-            name = _camel(param.name)
-            decls.append(f"{_scalar_cs(param.ty.scalar, method.export)} {name}")
-            args.append(name)
-        lines.append(f"    public void {_pascal(method.name)}({', '.join(decls)})")
-        lines.append("    {")
-        lines.append("        ThrowIfDestroyed();")
-        # Qualified, since a method parameter may share a field's name.
-        lines.append(f"        Native.{wrapper_name}({', '.join(['this.demesne', 'this.handle', *args])});")
-        lines.append("    }")
     lines.append("")
-    lines.append("    private void ThrowIfDestroyed()")
+    lines.append("    /// <summary>The handle, for passing this object across the FFI; throws once the object is retired.</summary>")
+    lines.append(f"    internal {own_handle} Handle")
     lines.append("    {")
-    lines.append("        if (destroyed)")
+    lines.append("        get")
     lines.append("        {")
-    lines.append(f"            throw new InvalidOperationException(\"the {spaced} is destroyed\");")
+    lines.append("            if (retired != null)")
+    lines.append("            {")
+    lines.append(f"                throw new InvalidOperationException($\"the {spaced} is {{retired}}\");")
+    lines.append("            }")
+    lines.append("            return handle;")
     lines.append("        }")
     lines.append("    }")
+    lines.append("")
+    lines.append("    /// <summary>Marks the object gone after a call consumed it natively; the wrapper never touches the handle again.</summary>")
+    lines.append("    internal void Retire(string why)")
+    lines.append("    {")
+    lines.append("        retired = why;")
+    lines.append("        handle = default;")
+    lines.append("    }")
+    lines.extend(members)
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -1093,6 +1401,8 @@ def _collect_handles(exports: list[Export], structs: list[Struct]) -> dict[str, 
 
     for export in exports:
         for ty in [param.ty for param in export.params] + [ret.ty for ret in export.returns]:
+            if ty.kind == "slice_in" and ty.elem is not None and ty.elem.kind == "rid":
+                ty = ty.elem
             if ty.kind != "rid":
                 continue
             if export.public:
@@ -1394,6 +1704,7 @@ def generate(dump_path: str, repo_root: str) -> int:
 
         # Every mapped crate gets its raw and wrapper files even with zero exports, so the BuckminsterCheckGeneratedFfi guard (src/Directory.Build.targets) has a stable file to check. Mirrors emit into their owning crate's dir; traits stay core-fenced.
         handles = _collect_handles(exports, structs)
+        classes = _object_classes(objects)
         for crate, info in _CRATES.items():
             crate_exports = [export for export in exports if export.crate == crate]
             crate_structs = [struct for struct in structs if struct.crate == crate]
@@ -1404,7 +1715,7 @@ def generate(dump_path: str, repo_root: str) -> int:
                 _add_file(code_files, f"{_handle_cs_name(handle)}.g.cs", _emit_handle(handle, info.ffi_namespace))
             for binding in objects:
                 if binding.crate == crate and binding.cs_class is not None:
-                    _add_file(code_files, f"{binding.cs_class}.g.cs", _emit_object_class(binding, exports_by_key))
+                    _add_file(code_files, f"{binding.cs_class}.g.cs", _emit_object_class(binding, exports_by_key, classes, mirrors))
             for struct in crate_structs:
                 _add_file(code_files, f"{struct.name}.g.cs", _emit_struct(struct, mirrors))
             for enum in enums:

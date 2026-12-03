@@ -321,6 +321,7 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
                     <#name as ::buckminster_core::ffi::BuckminsterRepr>::buckminster_from_raw(raw).map(drop)
                 }
             }
+
         }
     };
     Ok(quote! {
