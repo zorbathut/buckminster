@@ -80,6 +80,8 @@ pub(crate) struct TextureEntry {
     height: u32,
     format: RenderTextureFormat,
     readback: Option<Readback>,
+    // Some for a surface's frame: the surface reads whether its frame is still alive through this token's weak half.
+    _frame_token: Option<Arc<()>>,
     #[cfg(test)]
     pub(crate) drop_probe: Option<std::sync::mpsc::Sender<()>>,
 }
@@ -104,12 +106,34 @@ impl TextureEntry {
         height: u32,
         format: RenderTextureFormat,
     ) -> TextureEntry {
+        TextureEntry::with_frame_token(texture, width, height, format, None)
+    }
+
+    /// A surface's frame texture, holding the token its surface watches.
+    pub(crate) fn new_frame(
+        texture: wg::WGPUTexture,
+        width: u32,
+        height: u32,
+        format: RenderTextureFormat,
+        token: Arc<()>,
+    ) -> TextureEntry {
+        TextureEntry::with_frame_token(texture, width, height, format, Some(token))
+    }
+
+    fn with_frame_token(
+        texture: wg::WGPUTexture,
+        width: u32,
+        height: u32,
+        format: RenderTextureFormat,
+        frame_token: Option<Arc<()>>,
+    ) -> TextureEntry {
         TextureEntry {
             texture,
             width,
             height,
             format,
             readback: None,
+            _frame_token: frame_token,
             #[cfg(test)]
             drop_probe: None,
         }
@@ -151,7 +175,7 @@ impl TextureEntry {
         ))
     }
 
-    /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, or mid-resize): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after. Fails when the surface was never configured or already has a frame out.
+    /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, or mid-resize): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after. Fails when the surface was never configured or already has a frame out. Destroying the texture before Present abandons the frame, an error the next call reports and recovers from.
     #[object(create(on = surface, name = get_current_texture, optional))]
     fn current(
         ctx: TextureCtx<'_>,
@@ -298,7 +322,7 @@ impl TextureEntry {
         }
     }
 
-    /// Destroys the texture, releasing it now rather than at demesne teardown. A surface frame is destroyed after Present.
+    /// Destroys the texture, releasing it now rather than at demesne teardown. A surface frame is destroyed after Present; destroyed before, it abandons the frame, which is an error.
     #[object(destroy)]
     fn destroy(self) {}
 }

@@ -4,6 +4,7 @@
 
 use std::ffi::c_void;
 use std::ptr;
+use std::sync::{Arc, Weak};
 
 use buckminster_core::ffi::{FfiCode, FfiError, buckminster_object};
 use buckminster_core::rid::Rid;
@@ -130,6 +131,15 @@ fn surface_source_kind(window: &dyn SurfaceWindow) -> Option<SurfaceSourceKind> 
     }
 }
 
+// The surface's last frame. A frame is out between GetCurrentTexture and Present (wgpu refuses a second acquire, and a present with nothing acquired). Its texture's liveness is read through the token the frame's TextureEntry holds, never set by a destroy hook, so however the texture went, the next call sees it.
+enum Frame {
+    None,
+    Out(Weak<()>),
+    Presented(Weak<()>),
+    // Destroyed unpresented, already reported. Natively its swapchain image never comes back (wgpu-native's release discards without returning it; two abandons exhaust lavapipe's swapchain), so the next acquire recreates the swapchain first.
+    Abandoned,
+}
+
 // Where a surface's configuration stands: never configured (acquiring is a caller bug), parked at zero size (minimized: frames skip quietly), or configured.
 #[derive(Clone, Copy)]
 enum SurfaceConfig {
@@ -148,8 +158,9 @@ enum SurfaceConfig {
 pub(crate) struct SurfaceEntry {
     surface: wg::WGPUSurface,
     config: SurfaceConfig,
-    // Between GetCurrentTexture and Present: wgpu refuses a second acquire, and a present with nothing acquired.
-    acquired: bool,
+    frame: Frame,
+    // A presented frame's texture still alive at the next acquire is reported once per surface: it leaks every frame, so once is the signal and more is noise.
+    frame_leak_reported: bool,
     // Owned so the handles stay valid for the surface's lifetime; never read again after construction. None for a canvas.
     _window: Option<Box<dyn SurfaceWindow>>,
 }
@@ -294,6 +305,44 @@ impl SurfaceEntry {
         }
     }
 
+    // Brings the frame record up to date before an acquire or a configure, and refuses while a frame is out. A frame destroyed unpresented is an error the RLL only recovers from, reported here (or by the Present that found it) and left Abandoned until the swapchain is recreated; a presented frame whose texture is still alive is a per-frame leak, reported once. Returns whether the surface has an abandoned frame to recover from.
+    fn frame_settle(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        call: &str,
+    ) -> Result<bool, FfiError> {
+        match &self.frame {
+            Frame::None => Ok(false),
+            Frame::Abandoned => Ok(true),
+            Frame::Out(token) if token.strong_count() > 0 => Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{call}: surface {:#x} has a frame out; Present it first",
+                    surface.raw()
+                ),
+            )),
+            Frame::Out(_) => {
+                log::error!(
+                    "{call}: surface {:#x}'s last frame was destroyed without Present; a frame must be presented once acquired. Recovering by recreating the swapchain",
+                    surface.raw()
+                );
+                self.frame = Frame::Abandoned;
+                Ok(true)
+            }
+            Frame::Presented(token) => {
+                if token.strong_count() > 0 && !self.frame_leak_reported {
+                    self.frame_leak_reported = true;
+                    log::error!(
+                        "{call}: surface {:#x}'s last frame texture is still alive after Present; destroy each frame's texture once presented, or every frame leaks one until demesne teardown (reported once per surface)",
+                        surface.raw()
+                    );
+                }
+                self.frame = Frame::None;
+                Ok(false)
+            }
+        }
+    }
+
     /// Acquires this frame's texture as a new TextureEntry, or None to skip the frame. One self-heal reconfigure on Outdated; a post-retry failure skips quietly, since the stored size may be stale until the resize event arrives.
     pub(crate) fn acquire(
         &mut self,
@@ -301,15 +350,7 @@ impl SurfaceEntry {
         gpu: Gpu,
     ) -> Result<Option<TextureEntry>, FfiError> {
         const CALL: &str = "render_surface_get_current_texture";
-        if self.acquired {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "{CALL}: surface {:#x} already has a frame out; Present it first",
-                    surface.raw()
-                ),
-            ));
-        }
+        let abandoned = self.frame_settle(surface, CALL)?;
         let (format, base, usage, width, height) = match self.config {
             SurfaceConfig::NeverConfigured => {
                 return Err(FfiError::new(
@@ -329,6 +370,22 @@ impl SurfaceEntry {
         };
         let vocabulary_format = RenderTextureFormat::from_wgpu(format)
             .expect("Configure accepts only vocabulary formats");
+        if abandoned {
+            // A canvas hands out a fresh texture each turn whatever happened to the last, so only a native swapchain needs recreating.
+            #[cfg(not(target_os = "emscripten"))]
+            unsafe {
+                configure_raw(
+                    self.surface,
+                    gpu.device,
+                    base,
+                    stored_view_format(format, base),
+                    usage,
+                    width,
+                    height,
+                )
+            };
+            self.frame = Frame::None;
+        }
         // The texture is ReturnedWithOwnership on every status, so each skip releases it.
         for attempt in 0..2 {
             let mut surface_texture = unsafe { std::mem::zeroed::<wg::WGPUSurfaceTexture>() };
@@ -343,12 +400,14 @@ impl SurfaceEntry {
             match status {
                 wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
                 | wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal => {
-                    self.acquired = true;
-                    return Ok(Some(TextureEntry::new(
+                    let token = Arc::new(());
+                    self.frame = Frame::Out(Arc::downgrade(&token));
+                    return Ok(Some(TextureEntry::new_frame(
                         surface_texture.texture,
                         width,
                         height,
                         vocabulary_format,
+                        token,
                     )));
                 }
                 wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_Outdated => {
@@ -480,7 +539,8 @@ impl SurfaceEntry {
         Some(SurfaceEntry {
             surface,
             config: SurfaceConfig::NeverConfigured,
-            acquired: false,
+            frame: Frame::None,
+            frame_leak_reported: false,
             _window: window,
         })
     }
@@ -511,18 +571,12 @@ impl SurfaceEntry {
     ) -> Result<(), FfiError> {
         const CALL: &str = "render_surface_configure";
         let gpu = ctx.live();
-        if self.acquired {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "{CALL}: surface {:#x} has a frame out; Present it first",
-                    surface.raw()
-                ),
-            ));
-        }
+        // Recreating or dropping the swapchain below recovers an abandoned frame, so the record clears only once one of them ran: a configure refused first still owes the recovery.
+        self.frame_settle(surface, CALL)?;
         if configuration.width == 0 || configuration.height == 0 {
             unsafe { wg::wgpuSurfaceUnconfigure(self.surface) };
             self.config = SurfaceConfig::ZeroSized;
+            self.frame = Frame::None;
             return Ok(());
         }
         // Checked here rather than left to the provider: a configure it rejected would leave this entry describing a configuration the surface doesn't have.
@@ -568,23 +622,38 @@ impl SurfaceEntry {
             width: configuration.width,
             height: configuration.height,
         };
+        self.frame = Frame::None;
         Ok(())
     }
 
-    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again. Fails when no frame is out. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.
+    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again, and one left alive is reported at the next acquire. Fails when no frame is out, or when its texture was destroyed first. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.
     #[expect(unused_variables)]
     fn present(&mut self, surface: Rid<handle::Surface>, ctx: DeviceCtx) -> Result<(), FfiError> {
         const CALL: &str = "render_surface_present";
-        if !self.acquired {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "{CALL}: surface {:#x} has no frame out; GetCurrentTexture first",
-                    surface.raw()
-                ),
-            ));
-        }
-        self.acquired = false;
+        let token = match &self.frame {
+            Frame::Out(token) if token.strong_count() > 0 => token.clone(),
+            Frame::Out(_) => {
+                // This failure is the abandoned frame's report; the next acquire recovers without reporting it again.
+                self.frame = Frame::Abandoned;
+                return Err(FfiError::new(
+                    FfiCode::InvalidArgument,
+                    format!(
+                        "{CALL}: surface {:#x}'s frame was destroyed before Present; destroy a frame's texture only after presenting it",
+                        surface.raw()
+                    ),
+                ));
+            }
+            _ => {
+                return Err(FfiError::new(
+                    FfiCode::InvalidArgument,
+                    format!(
+                        "{CALL}: surface {:#x} has no frame out; GetCurrentTexture first",
+                        surface.raw()
+                    ),
+                ));
+            }
+        };
+        self.frame = Frame::Presented(token);
         // The browser presents a canvas's frame itself when the animation-frame task that rendered it returns; emdawnwebgpu aborts on an explicit present. So on web, Present only ends the frame.
         #[cfg(target_os = "emscripten")]
         {
@@ -608,7 +677,16 @@ impl SurfaceEntry {
 
     /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.
     #[object(destroy)]
-    fn destroy(self) {}
+    fn destroy(self) {
+        // The one call after an abandon that no later acquire or configure would report.
+        if let Frame::Out(token) = &self.frame
+            && token.strong_count() == 0
+        {
+            log::error!(
+                "render_surface_destroy: the surface's last frame was destroyed without Present; a frame must be presented once acquired"
+            );
+        }
+    }
 }
 
 // The ready-demesne tests need a WebGPU adapter (GPU-less CI runs on lavapipe, which test-all's windowed-smoke prerequisites install). Real surfaces need a live window, so this covers only the headless-reachable paths.
@@ -975,6 +1053,99 @@ mod tests {
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
+    fn bare_entry(frame: Frame) -> SurfaceEntry {
+        SurfaceEntry {
+            surface: ptr::null_mut(),
+            config: SurfaceConfig::NeverConfigured,
+            frame,
+            frame_leak_reported: false,
+            _window: None,
+        }
+    }
+
+    #[buckminster_test_support::test]
+    fn a_frame_out_refuses_acquire_and_configure_until_presented() {
+        let token = Arc::new(());
+        let mut entry = bare_entry(Frame::Out(Arc::downgrade(&token)));
+        let error = entry
+            .frame_settle(Rid::NULL, "probe")
+            .expect_err("a live frame is out");
+        assert_eq!(error.code, FfiCode::InvalidArgument);
+        assert!(matches!(entry.frame, Frame::Out(_)));
+    }
+
+    #[buckminster_test_support::test]
+    fn a_frame_destroyed_unpresented_is_abandoned_until_the_swapchain_is_recreated() {
+        let token = Arc::new(());
+        let mut entry = bare_entry(Frame::Out(Arc::downgrade(&token)));
+        drop(token);
+        log.expect(log::Level::Error, |record| {
+            record.message.contains("destroyed without Present")
+        });
+        assert!(ok(entry.frame_settle(Rid::NULL, "probe"), "settle failed"));
+        assert!(matches!(entry.frame, Frame::Abandoned));
+        // Still owed a recovery: settling again (a zero-size park, say) doesn't forget it.
+        assert!(ok(entry.frame_settle(Rid::NULL, "probe"), "settle failed"));
+    }
+
+    #[buckminster_test_support::test]
+    fn a_presented_frame_still_alive_is_reported_once_and_a_destroyed_one_not_at_all() {
+        let token = Arc::new(());
+        let mut entry = bare_entry(Frame::Presented(Arc::downgrade(&token)));
+        log.expect(log::Level::Error, |record| {
+            record.message.contains("still alive after Present")
+        });
+        assert!(!ok(entry.frame_settle(Rid::NULL, "probe"), "settle failed"));
+        assert!(entry.frame_leak_reported);
+        assert!(matches!(entry.frame, Frame::None));
+
+        let destroyed = Arc::new(());
+        let mut clean = bare_entry(Frame::Presented(Arc::downgrade(&destroyed)));
+        drop(destroyed);
+        assert!(!ok(clean.frame_settle(Rid::NULL, "probe"), "settle failed"));
+        assert!(!clean.frame_leak_reported);
+    }
+
+    #[buckminster_test_support::test]
+    fn present_after_the_frame_was_destroyed_fails_and_the_next_acquire_recovers_quietly() {
+        let demesne = ready_demesne();
+        let surface = insert_dummy_entry(demesne, fake_xlib_window(None));
+        let token = Arc::new(());
+        let weak = Arc::downgrade(&token);
+        drop(token);
+        ok(
+            with_demesne(demesne, |d| {
+                let (registry, _ctx) = crate::render::surface_children(demesne, d)
+                    .expect("a ready demesne has render state");
+                registry
+                    .try_get_mut(surface)
+                    .expect("the dummy entry is live")
+                    .frame = Frame::Out(weak);
+                Ok(())
+            }),
+            "frame setup failed",
+        );
+        let error = render_surface_present(demesne, surface).expect_err("the frame is gone");
+        assert_eq!(error.code, FfiCode::InvalidArgument);
+        ok(
+            with_demesne(demesne, |d| {
+                let (registry, _ctx) = crate::render::surface_children(demesne, d)
+                    .expect("a ready demesne has render state");
+                assert!(matches!(
+                    registry
+                        .try_get_mut(surface)
+                        .expect("the dummy entry is live")
+                        .frame,
+                    Frame::Abandoned
+                ));
+                Ok(())
+            }),
+            "frame check failed",
+        );
+        remove_dummy_entry(demesne, surface);
+        ok(demesne_destroy(demesne), "demesne destroy failed");
+    }
+
     // A null-surface dummy entry reaches the stale and foreign arms without a live window; those paths error before touching entry.surface.
     fn insert_dummy_entry(
         demesne: Rid<core_handle::Demesne>,
@@ -987,7 +1158,8 @@ mod tests {
                 Ok(registry.insert(SurfaceEntry {
                     surface: ptr::null_mut(),
                     config: SurfaceConfig::NeverConfigured,
-                    acquired: false,
+                    frame: Frame::None,
+                    frame_leak_reported: false,
                     _window: Some(Box::new(window)),
                 }))
             }),

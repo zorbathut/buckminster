@@ -30,6 +30,7 @@ All notable changes to this project will be documented in this file.
 - `RenderQueue.WriteBuffer` takes a span of any unmanaged type, and `#[buckminster(bytes_of)]` marks a `&[u8]` parameter that bindings accept as any plain data.
 - `Destroy` on command encoders, pass encoders and command buffers, abandoning them early.
 - `IDisposable` on every generated class with a `Destroy`, the render classes among them.
+- Errors for a surface frame destroyed before `Present` and for a presented frame's texture left alive.
 
 ### Breaking
 
@@ -45,6 +46,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Surface permanently refusing new frames after its frame texture was destroyed before `Present`.
 - wgpu-native library missing from the build output, failing the .NET build, when cargo's `build.build-dir` is configured.
 
 ## [0.0.0-dev] - 2026-12-01

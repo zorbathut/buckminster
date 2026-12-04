@@ -76,7 +76,7 @@ impl SurfaceEntry {
         configuration: RenderSurfaceConfiguration<'_>,
     ) -> Result<(), FfiError>;
 
-    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again. Fails when no frame is out. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.
+    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again, and one left alive is reported at the next acquire. Fails when no frame is out, or when its texture was destroyed first. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.
     fn present(
         &mut self,
         surface: Rid<handle::Surface>,
@@ -746,10 +746,10 @@ public sealed class RenderSurface : IDisposable
     /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
     public void Dispose();
 
-    /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, or mid-resize): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after. Fails when the surface was never configured or already has a frame out.
+    /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, or mid-resize): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after. Fails when the surface was never configured or already has a frame out. Destroying the texture before Present abandons the frame, an error the next call reports and recovers from.
     public RenderTexture? GetCurrentTexture();
 
-    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again. Fails when no frame is out. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.
+    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again, and one left alive is reported at the next acquire. Fails when no frame is out, or when its texture was destroyed first. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.
     public void Present();
 }
 
@@ -779,7 +779,7 @@ public sealed class RenderTexture : IDisposable
     /// Creates a view of the whole texture in its format.
     public RenderTextureView CreateView();
 
-    /// Destroys the texture, releasing it now rather than at demesne teardown. A surface frame is destroyed after Present.
+    /// Destroys the texture, releasing it now rather than at demesne teardown. A surface frame is destroyed after Present; destroyed before, it abandons the frame, which is an error.
     public void Destroy();
 
     /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
