@@ -1,4 +1,4 @@
-//! RLL resources: buffers, textures and their views, shader modules and render pipelines, each created on the device from a descriptor and ended by Destroy, plus the native-only blocking texture readback goldens use.
+//! RLL resources: buffers, textures and their views, shader modules and render pipelines (bind groups, their layouts and samplers are binding.rs's), each created on the device from a descriptor and ended by Destroy, plus the native-only blocking texture readback goldens use.
 //!
 //! Storage is nested-in-parent: each demesne's RenderState (render.rs) owns one RidAllocator per child type, so a foreign demesne's handle fails the allocator-id check, and an undestroyed child is released with its demesne and reported by the allocator's leak report. Every export body runs under the demesne mutex (with_demesne), which serializes all access to that demesne's children. #[buckminster_object] generates the wrappers and exports around the entry methods.
 //!
@@ -38,7 +38,7 @@ impl Drop for BufferEntry {
     }
 }
 
-/// A block of GPU memory: vertex data, or a copy source or destination.
+/// A block of GPU memory: vertices, indices, uniforms, or a copy source or destination.
 #[buckminster_object(prefix = render_buffer, marker = crate::handle::Buffer, access = crate::render::buffer_children, scope = crate::render::DeviceScope, cs_class)]
 impl BufferEntry {
     /// Creates a buffer.
@@ -140,7 +140,7 @@ impl TextureEntry {
     }
 }
 
-/// A two-dimensional texture: a render target, or a surface's current frame.
+/// A two-dimensional texture: a render target, a shader's sampled image, or a surface's current frame.
 #[buckminster_object(prefix = render_texture, marker = crate::handle::Texture, access = crate::render::texture_children, scope = crate::render::DeviceScope, cs_class)]
 impl TextureEntry {
     /// Creates a texture.
@@ -494,6 +494,11 @@ impl RenderPipelineEntry {
                 Some((module, fragment.entry_point, targets))
             }
         };
+        let layout = match descriptor.layout {
+            Some(rid) => resolve(ctx.pipeline_layouts, rid, CALL, "pipeline layout")?.layout,
+            // Null is WebGPU's `auto`: the layout is derived from the shaders.
+            None => ptr::null_mut(),
+        };
         let fragment = fragment_parts
             .as_ref()
             .map(|(module, entry_point, targets)| wg::WGPUFragmentState {
@@ -508,8 +513,7 @@ impl RenderPipelineEntry {
         let raw = wg::WGPURenderPipelineDescriptor {
             nextInChain: ptr::null_mut(),
             label: no_label(),
-            // Null is WebGPU's `auto`: the layout is derived from the shaders.
-            layout: ptr::null_mut(),
+            layout,
             vertex: wg::WGPUVertexState {
                 nextInChain: ptr::null_mut(),
                 module: vertex_module,

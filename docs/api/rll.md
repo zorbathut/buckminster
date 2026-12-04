@@ -212,6 +212,8 @@ pub enum RenderBufferUsage {
     CopySrc = 1,
     CopyDst = 2,
     Vertex = 4,
+    Index = 8,
+    Uniform = 16,
 }
 
 /// How a texture may be used.
@@ -222,7 +224,86 @@ pub enum RenderTextureUsage {
     CopySrc = 1,
     CopyDst = 2,
     RenderAttachment = 4,
+    TextureBinding = 8,
 }
+
+/// Which shader stages a binding is visible to.
+#[buckminster_enum(public, flags)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderShaderStage {
+    Vertex = 1,
+    Fragment = 2,
+}
+
+/// The element type of an index buffer.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderIndexFormat {
+    Uint16 = 1,
+    Uint32 = 2,
+}
+
+wgpu_vocabulary! { /* generated items elided */ }
+
+/// How a bind group layout entry binds a buffer. Only uniform buffers so far.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderBufferBindingType {
+    Uniform = 2,
+}
+
+wgpu_vocabulary! { /* generated items elided */ }
+
+/// How a bind group layout entry binds a sampler. Comparison samplers wait for the sampler's compare function.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderSamplerBindingType {
+    Filtering = 2,
+    NonFiltering = 3,
+}
+
+wgpu_vocabulary! { /* generated items elided */ }
+
+/// What a sampled texture binding's texels read as.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderTextureSampleType {
+    Float = 2,
+    UnfilterableFloat = 3,
+    Depth = 4,
+    Sint = 5,
+    Uint = 6,
+}
+
+wgpu_vocabulary! { /* generated items elided */ }
+
+/// What a sampler does with coordinates outside the texture.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderAddressMode {
+    ClampToEdge = 1,
+    Repeat = 2,
+    MirrorRepeat = 3,
+}
+
+wgpu_vocabulary! { /* generated items elided */ }
+
+/// How a sampler filters between texels.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderFilterMode {
+    Nearest = 1,
+    Linear = 2,
+}
+
+wgpu_vocabulary! { /* generated items elided */ }
 
 /// The type and component count of one vertex attribute: every format webgpu.h declares.
 #[buckminster_enum(public)]
@@ -419,10 +500,11 @@ pub struct RenderPrimitiveState<'a> {
     pub lifetime: PhantomData<&'a ()>,
 }
 
-/// A render pipeline to create. Its layout is always derived from the shaders (WebGPU's `auto`).
+/// A render pipeline to create. A null layout is WebGPU's `auto`: the layout is derived from the shaders. The RLL doesn't hand out an auto layout's bind group layouts yet (WebGPU's getBindGroupLayout), so a pipeline whose shaders bind anything needs an explicit layout.
 #[buckminster_descriptor(public)]
 #[derive(Clone, Copy)]
 pub struct RenderPipelineDescriptor<'a> {
+    pub layout: Option<Rid<handle::PipelineLayout>>,
     pub vertex: RenderVertexState<'a>,
     pub primitive: RenderPrimitiveState<'a>,
     pub fragment: Option<RenderFragmentState<'a>>,
@@ -447,6 +529,157 @@ pub struct RenderPassDescriptor<'a> {
     pub color_attachments: DescList<'a, RenderPassColorAttachment<'a>>,
 }
 
+/// How a bind group layout entry binds a buffer.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBufferBindingLayout<'a> {
+    #[buckminster(default = Uniform)]
+    pub r#type: RenderBufferBindingType,
+
+    /// Whether SetBindGroup supplies this binding's offset, so one bind group serves many offsets.
+    #[buckminster(default = false)]
+    pub has_dynamic_offset: bool,
+
+    /// The smallest buffer range a bind group may bind here, 0 for any.
+    #[buckminster(default = 0)]
+    pub min_binding_size: u64,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// How a bind group layout entry binds a sampler.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderSamplerBindingLayout<'a> {
+    #[buckminster(default = Filtering)]
+    pub r#type: RenderSamplerBindingType,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// How a bind group layout entry binds a sampled two-dimensional texture.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderTextureBindingLayout<'a> {
+    #[buckminster(default = Float)]
+    pub sample_type: RenderTextureSampleType,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// One binding of a bind group layout: set exactly one of buffer, sampler and texture.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBindGroupLayoutEntry<'a> {
+    pub binding: u32,
+    pub visibility: Flags<RenderShaderStage>,
+    pub buffer: Option<RenderBufferBindingLayout<'a>>,
+    pub sampler: Option<RenderSamplerBindingLayout<'a>>,
+    pub texture: Option<RenderTextureBindingLayout<'a>>,
+}
+
+/// A bind group layout to create.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBindGroupLayoutDescriptor<'a> {
+    pub entries: DescList<'a, RenderBindGroupLayoutEntry<'a>>,
+}
+
+/// A pipeline layout to create: the bind group layouts of groups 0, 1, and so on.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderPipelineLayoutDescriptor<'a> {
+    pub bind_group_layouts: DescList<'a, Rid<handle::BindGroupLayout>>,
+}
+
+/// One resource of a bind group: set exactly one of buffer, sampler and texture view, matching the layout entry with the same binding.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBindGroupEntry<'a> {
+    pub binding: u32,
+    pub buffer: Option<Rid<handle::Buffer>>,
+
+    /// The buffer range's byte offset.
+    #[buckminster(default = 0)]
+    pub offset: u64,
+
+    /// The buffer range's size in bytes, or the rest of the buffer.
+    pub size: Option<u64>,
+    pub sampler: Option<Rid<handle::Sampler>>,
+    pub texture_view: Option<Rid<handle::TextureView>>,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A bind group to create: resources for each binding of its layout.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBindGroupDescriptor<'a> {
+    pub layout: Rid<handle::BindGroupLayout>,
+    pub entries: DescList<'a, RenderBindGroupEntry<'a>>,
+}
+
+/// A point in a texture, in texels.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderOrigin3D<'a> {
+    #[buckminster(default = 0)]
+    pub x: u32,
+    #[buckminster(default = 0)]
+    pub y: u32,
+    #[buckminster(default = 0)]
+    pub z: u32,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A size in texels.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderExtent3D<'a> {
+    pub width: u32,
+    #[buckminster(default = 1)]
+    pub height: u32,
+    #[buckminster(default = 1)]
+    pub depth_or_array_layers: u32,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A place in a texture to copy texels to or from: a mip level, and the origin of the region within it.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderTexelCopyTextureInfo<'a> {
+    pub texture: Rid<handle::Texture>,
+    #[buckminster(default = 0)]
+    pub mip_level: u32,
+    pub origin: RenderOrigin3D<'a>,
+}
+
+/// How texels are laid out in linear memory: where they start, and the byte stride between rows and between images.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderTexelCopyBufferLayout<'a> {
+    #[buckminster(default = 0)]
+    pub offset: u64,
+
+    /// Required when the copy has more than one row.
+    pub bytes_per_row: Option<u32>,
+
+    /// Required when the copy has more than one image.
+    pub rows_per_image: Option<u32>,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A sampler to create. Mipmaps, comparison and anisotropy are not supported yet.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderSamplerDescriptor<'a> {
+    #[buckminster(default = ClampToEdge)]
+    pub address_mode_u: RenderAddressMode,
+    #[buckminster(default = ClampToEdge)]
+    pub address_mode_v: RenderAddressMode,
+    #[buckminster(default = Nearest)]
+    pub mag_filter: RenderFilterMode,
+    #[buckminster(default = Nearest)]
+    pub min_filter: RenderFilterMode,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
 /// How a surface presents: its format (one the surface supports, such as its PreferredFormat), its size in pixels, and how its frames may be used.
 #[buckminster_descriptor(public)]
 #[derive(Clone, Copy)]
@@ -466,7 +699,80 @@ InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.Web`, `Buckmin
 ### namespace `Buckminster`
 
 ```csharp
-/// A block of GPU memory: vertex data, or a copy source or destination.
+/// What a sampler does with coordinates outside the texture.
+public enum RenderAddressMode : uint
+{
+    ClampToEdge = 1,
+    Repeat = 2,
+    MirrorRepeat = 3,
+}
+
+/// The resources a pass binds at one group index with SetBindGroup.
+public sealed class RenderBindGroup : IDisposable
+{
+    /// Destroys the bind group, releasing it now rather than at demesne teardown; passes that already set it keep it.
+    public void Destroy();
+
+    /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
+    public void Dispose();
+}
+
+/// A bind group to create: resources for each binding of its layout.
+public sealed class RenderBindGroupDescriptor
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderBindGroupDescriptor();
+    public IReadOnlyList<RenderBindGroupEntry> Entries { get; set; }
+    public RenderBindGroupLayout Layout { get; set; }
+}
+
+/// One resource of a bind group: set exactly one of buffer, sampler and texture view, matching the layout entry with the same binding.
+public sealed class RenderBindGroupEntry
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderBindGroupEntry();
+    public uint Binding { get; set; }
+    public RenderBuffer? Buffer { get; set; }
+
+    /// The buffer range's byte offset.
+    public ulong Offset { get; set; }
+    public RenderSampler? Sampler { get; set; }
+
+    /// The buffer range's size in bytes, or the rest of the buffer.
+    public ulong? Size { get; set; }
+    public RenderTextureView? TextureView { get; set; }
+}
+
+/// The shape of one bind group: which bindings it has, what each binds, and which stages see it.
+public sealed class RenderBindGroupLayout : IDisposable
+{
+    /// Destroys the layout, releasing it now rather than at demesne teardown; pipeline layouts and bind groups made from it keep working.
+    public void Destroy();
+
+    /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
+    public void Dispose();
+}
+
+/// A bind group layout to create.
+public sealed class RenderBindGroupLayoutDescriptor
+{
+    public RenderBindGroupLayoutDescriptor();
+    public IReadOnlyList<RenderBindGroupLayoutEntry> Entries { get; set; }
+}
+
+/// One binding of a bind group layout: set exactly one of buffer, sampler and texture.
+public sealed class RenderBindGroupLayoutEntry
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderBindGroupLayoutEntry();
+    public uint Binding { get; set; }
+    public RenderBufferBindingLayout? Buffer { get; set; }
+    public RenderSamplerBindingLayout? Sampler { get; set; }
+    public RenderTextureBindingLayout? Texture { get; set; }
+    public RenderShaderStage Visibility { get; set; }
+}
+
+/// A block of GPU memory: vertices, indices, uniforms, or a copy source or destination.
 public sealed class RenderBuffer : IDisposable
 {
     /// The size in bytes.
@@ -477,6 +783,25 @@ public sealed class RenderBuffer : IDisposable
 
     /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
     public void Dispose();
+}
+
+/// How a bind group layout entry binds a buffer.
+public sealed class RenderBufferBindingLayout
+{
+    public RenderBufferBindingLayout();
+
+    /// Whether SetBindGroup supplies this binding's offset, so one bind group serves many offsets.
+    public bool HasDynamicOffset { get; set; }
+
+    /// The smallest buffer range a bind group may bind here, 0 for any.
+    public ulong MinBindingSize { get; set; }
+    public RenderBufferBindingType Type { get; set; }
+}
+
+/// How a bind group layout entry binds a buffer. Only uniform buffers so far.
+public enum RenderBufferBindingType : uint
+{
+    Uniform = 2,
 }
 
 /// A buffer to create.
@@ -498,6 +823,8 @@ public enum RenderBufferUsage : uint
     CopySrc = 1,
     CopyDst = 2,
     Vertex = 4,
+    Index = 8,
+    Uniform = 16,
 }
 
 /// A color, each channel linear and unclamped.
@@ -566,8 +893,14 @@ public sealed class RenderContext
 /// A demesne's WebGPU device, handed out by RenderContext once initialization is Ready: it creates every render resource, and its Queue submits work.
 public sealed class RenderDevice
 {
-    /// The device's queue: submits finished command buffers and writes buffer data.
+    /// The device's queue: submits finished command buffers and writes buffer and texture data.
     public RenderQueue Queue { get; }
+
+    /// Creates a bind group.
+    public RenderBindGroup CreateBindGroup(RenderBindGroupDescriptor descriptor);
+
+    /// Creates a bind group layout.
+    public RenderBindGroupLayout CreateBindGroupLayout(RenderBindGroupLayoutDescriptor descriptor);
 
     /// Creates a buffer.
     public RenderBuffer CreateBuffer(RenderBufferDescriptor descriptor);
@@ -575,14 +908,37 @@ public sealed class RenderDevice
     /// Creates a command encoder.
     public RenderCommandEncoder CreateCommandEncoder();
 
+    /// Creates a pipeline layout.
+    public RenderPipelineLayout CreatePipelineLayout(RenderPipelineLayoutDescriptor descriptor);
+
     /// Creates a render pipeline.
     public RenderPipeline CreateRenderPipeline(RenderPipelineDescriptor descriptor);
+
+    /// Creates a sampler.
+    public RenderSampler CreateSampler(RenderSamplerDescriptor descriptor);
 
     /// Creates a shader module from WGSL source; a source the provider rejects fails the call with its diagnostics.
     public RenderShaderModule CreateShaderModule(RenderShaderModuleDescriptor descriptor);
 
     /// Creates a texture.
     public RenderTexture CreateTexture(RenderTextureDescriptor descriptor);
+}
+
+/// A size in texels.
+public sealed class RenderExtent3D
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderExtent3D();
+    public uint DepthOrArrayLayers { get; set; }
+    public uint Height { get; set; }
+    public uint Width { get; set; }
+}
+
+/// How a sampler filters between texels.
+public enum RenderFilterMode : uint
+{
+    Nearest = 1,
+    Linear = 2,
 }
 
 /// A pipeline's fragment stage.
@@ -614,6 +970,13 @@ public sealed class RenderFrame : IDisposable
     public void Present();
 }
 
+/// The element type of an index buffer.
+public enum RenderIndexFormat : uint
+{
+    Uint16 = 1,
+    Uint32 = 2,
+}
+
 /// Where a demesne's render initialization stands, as each pump reports it.
 public enum RenderInitStatus : uint
 {
@@ -632,6 +995,15 @@ public enum RenderLoadOp : uint
 {
     Load = 0,
     Clear = 1,
+}
+
+/// A point in a texture, in texels.
+public sealed class RenderOrigin3D
+{
+    public RenderOrigin3D();
+    public uint X { get; set; }
+    public uint Y { get; set; }
+    public uint Z { get; set; }
 }
 
 /// One color attachment of a render pass.
@@ -666,8 +1038,17 @@ public sealed class RenderPassEncoder : IDisposable
     /// Draws primitives from the bound vertex buffers.
     public void Draw(uint vertexCount, uint instanceCount = 1, uint firstVertex = 0, uint firstInstance = 0);
 
+    /// Draws indexed primitives: `index_count` indices from the bound index buffer, each offset by `base_vertex`, select the vertices.
+    public void DrawIndexed(uint indexCount, uint instanceCount = 1, uint firstIndex = 0, int baseVertex = 0, uint firstInstance = 0);
+
     /// Ends the pass.
     public void End();
+
+    /// Binds a bind group at group `index` for later draws. `dynamic_offsets` holds one byte offset per dynamic-offset binding of its layout, in binding order.
+    public void SetBindGroup(uint index, RenderBindGroup group, ReadOnlySpan<uint> dynamicOffsets = default);
+
+    /// Binds a range of a buffer as the index buffer: from `offset` to the end, or `size` bytes.
+    public void SetIndexBuffer(RenderBuffer buffer, RenderIndexFormat format, ulong offset = 0, ulong? size = null);
 
     /// Sets the pipeline later draws use.
     public void SetPipeline(RenderPipeline pipeline);
@@ -686,14 +1067,32 @@ public sealed class RenderPipeline : IDisposable
     public void Dispose();
 }
 
-/// A render pipeline to create. Its layout is always derived from the shaders (WebGPU's `auto`).
+/// A render pipeline to create. A null layout is WebGPU's `auto`: the layout is derived from the shaders. The RLL doesn't hand out an auto layout's bind group layouts yet (WebGPU's getBindGroupLayout), so a pipeline whose shaders bind anything needs an explicit layout.
 public sealed class RenderPipelineDescriptor
 {
     [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
     public RenderPipelineDescriptor();
     public RenderFragmentState? Fragment { get; set; }
+    public RenderPipelineLayout? Layout { get; set; }
     public RenderPrimitiveState Primitive { get; set; }
     public RenderVertexState Vertex { get; set; }
+}
+
+/// The bind group layouts a pipeline takes, one per group index.
+public sealed class RenderPipelineLayout : IDisposable
+{
+    /// Destroys the layout, releasing it now rather than at demesne teardown; pipelines made from it keep working.
+    public void Destroy();
+
+    /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
+    public void Dispose();
+}
+
+/// A pipeline layout to create: the bind group layouts of groups 0, 1, and so on.
+public sealed class RenderPipelineLayoutDescriptor
+{
+    public RenderPipelineLayoutDescriptor();
+    public IReadOnlyList<RenderBindGroupLayout> BindGroupLayouts { get; set; }
 }
 
 /// How a pipeline assembles primitives.
@@ -713,7 +1112,7 @@ public enum RenderPrimitiveTopology : uint
     TriangleStrip = 5,
 }
 
-/// The device's queue: submits finished command buffers and writes buffer data.
+/// The device's queue: submits finished command buffers and writes buffer and texture data.
 public sealed class RenderQueue
 {
     /// Submits command buffers for execution, in order, consuming them.
@@ -721,6 +1120,43 @@ public sealed class RenderQueue
 
     /// Writes `data`, the bytes of any plain data (vertices, indices, uniform structs), into the buffer at byte `offset`, ahead of any work submitted after it. WebGPU requires the offset and the data's byte size to be multiples of 4.
     public void WriteBuffer<T>(RenderBuffer buffer, ulong offset, ReadOnlySpan<T> data) where T : unmanaged;
+
+    /// Writes `data`, laid out as `data_layout` describes, into the `size` region of a texture at `destination`, ahead of any work submitted after it. The texture needs CopyDst usage.
+    public void WriteTexture<T>(RenderTexelCopyTextureInfo destination, ReadOnlySpan<T> data, RenderTexelCopyBufferLayout dataLayout, RenderExtent3D size) where T : unmanaged;
+}
+
+/// How a shader reads a texture: filtering and addressing.
+public sealed class RenderSampler : IDisposable
+{
+    /// Destroys the sampler, releasing it now rather than at demesne teardown; bind groups made with it keep working.
+    public void Destroy();
+
+    /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
+    public void Dispose();
+}
+
+/// How a bind group layout entry binds a sampler.
+public sealed class RenderSamplerBindingLayout
+{
+    public RenderSamplerBindingLayout();
+    public RenderSamplerBindingType Type { get; set; }
+}
+
+/// How a bind group layout entry binds a sampler. Comparison samplers wait for the sampler's compare function.
+public enum RenderSamplerBindingType : uint
+{
+    Filtering = 2,
+    NonFiltering = 3,
+}
+
+/// A sampler to create. Mipmaps, comparison and anisotropy are not supported yet.
+public sealed class RenderSamplerDescriptor
+{
+    public RenderSamplerDescriptor();
+    public RenderAddressMode AddressModeU { get; set; }
+    public RenderAddressMode AddressModeV { get; set; }
+    public RenderFilterMode MagFilter { get; set; }
+    public RenderFilterMode MinFilter { get; set; }
 }
 
 /// Compiled shader code that pipelines take their stages from.
@@ -741,6 +1177,15 @@ public sealed class RenderShaderModuleDescriptor
 
     /// The WGSL source, such as a generated `Shader<Name>.Wgsl` constant.
     public string Code { get; set; }
+}
+
+/// Which shader stages a binding is visible to.
+public enum RenderShaderStage : uint
+{
+    /// The empty set: no bits.
+    None = 0,
+    Vertex = 1,
+    Fragment = 2,
 }
 
 /// What a render pass does with an attachment's contents as it ends.
@@ -783,7 +1228,30 @@ public sealed class RenderSurfaceConfiguration
     public uint Width { get; set; }
 }
 
-/// A two-dimensional texture: a render target, or a surface's current frame.
+/// How texels are laid out in linear memory: where they start, and the byte stride between rows and between images.
+public sealed class RenderTexelCopyBufferLayout
+{
+    public RenderTexelCopyBufferLayout();
+
+    /// Required when the copy has more than one row.
+    public uint? BytesPerRow { get; set; }
+    public ulong Offset { get; set; }
+
+    /// Required when the copy has more than one image.
+    public uint? RowsPerImage { get; set; }
+}
+
+/// A place in a texture to copy texels to or from: a mip level, and the origin of the region within it.
+public sealed class RenderTexelCopyTextureInfo
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderTexelCopyTextureInfo();
+    public uint MipLevel { get; set; }
+    public RenderOrigin3D Origin { get; set; }
+    public RenderTexture Texture { get; set; }
+}
+
+/// A two-dimensional texture: a render target, a shader's sampled image, or a surface's current frame.
 public sealed class RenderTexture : IDisposable
 {
     /// The texel format.
@@ -803,6 +1271,13 @@ public sealed class RenderTexture : IDisposable
 
     /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
     public void Dispose();
+}
+
+/// How a bind group layout entry binds a sampled two-dimensional texture.
+public sealed class RenderTextureBindingLayout
+{
+    public RenderTextureBindingLayout();
+    public RenderTextureSampleType SampleType { get; set; }
 }
 
 /// A two-dimensional texture to create, with one mip level and one sample.
@@ -922,6 +1397,16 @@ public enum RenderTextureFormat : uint
     Astc12x12UnormSrgb = 101,
 }
 
+/// What a sampled texture binding's texels read as.
+public enum RenderTextureSampleType : uint
+{
+    Float = 2,
+    UnfilterableFloat = 3,
+    Depth = 4,
+    Sint = 5,
+    Uint = 6,
+}
+
 /// How a texture may be used.
 public enum RenderTextureUsage : uint
 {
@@ -930,6 +1415,7 @@ public enum RenderTextureUsage : uint
     CopySrc = 1,
     CopyDst = 2,
     RenderAttachment = 4,
+    TextureBinding = 8,
 }
 
 /// A view of a texture, which render passes draw into.

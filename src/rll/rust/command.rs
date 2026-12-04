@@ -1,4 +1,4 @@
-//! Recording and submitting GPU work, WebGPU's way: a command encoder records render passes, finishing it yields a command buffer, and the queue submits command buffers. Encoders, passes and command buffers are transients, ended by consuming (Finish, End, Submit) or abandoned early by Destroy, webgpu.h's release; one left alive leaks until demesne teardown, with a leak report.
+//! Recording and submitting GPU work, WebGPU's way, plus the queue's uploads: a command encoder records render passes, finishing it yields a command buffer, and the queue submits command buffers. Encoders, passes and command buffers are transients, ended by consuming (Finish, End, Submit) or abandoned early by Destroy, webgpu.h's release; one left alive leaks until demesne teardown, with a leak report.
 
 use std::ptr;
 
@@ -9,7 +9,10 @@ use buckminster_webgpu_sys::webgpu as wg;
 use crate::handle;
 use crate::render::{DeviceCtx, PassCtx, QueueCtx, resolve};
 use crate::render::{RenderDevice, RenderQueue};
-use crate::vocab::{RenderPassDescriptor, no_label};
+use crate::vocab::{
+    RenderExtent3D, RenderIndexFormat, RenderPassDescriptor, RenderTexelCopyBufferLayout,
+    RenderTexelCopyTextureInfo, no_label,
+};
 
 pub(crate) struct CommandEncoderEntry {
     encoder: wg::WGPUCommandEncoder,
@@ -182,6 +185,66 @@ impl RenderPassEncoderEntry {
         Ok(())
     }
 
+    /// Binds a range of a buffer as the index buffer: from `offset` to the end, or `size` bytes.
+    #[expect(unused_variables)]
+    pub(crate) fn set_index_buffer(
+        &mut self,
+        pass: Rid<handle::RenderPassEncoder>,
+        ctx: PassCtx<'_>,
+        buffer: Rid<handle::Buffer>,
+        format: RenderIndexFormat,
+        #[buckminster(default = 0)] offset: u64,
+        size: Option<u64>,
+    ) -> Result<(), FfiError> {
+        let raw = resolve(
+            ctx.buffers,
+            buffer,
+            "render_pass_encoder_set_index_buffer",
+            "buffer",
+        )?
+        .buffer;
+        unsafe {
+            wg::wgpuRenderPassEncoderSetIndexBuffer(
+                self.pass,
+                raw,
+                format.to_wgpu(),
+                offset,
+                // webgpu.h's WGPU_WHOLE_SIZE (UINT64_MAX), a macro bindgen leaves out.
+                size.unwrap_or(u64::MAX),
+            )
+        };
+        Ok(())
+    }
+
+    /// Binds a bind group at group `index` for later draws. `dynamic_offsets` holds one byte offset per dynamic-offset binding of its layout, in binding order.
+    #[expect(unused_variables)]
+    pub(crate) fn set_bind_group(
+        &mut self,
+        pass: Rid<handle::RenderPassEncoder>,
+        ctx: PassCtx<'_>,
+        index: u32,
+        group: Rid<handle::BindGroup>,
+        #[buckminster(default = [])] dynamic_offsets: &[u32],
+    ) -> Result<(), FfiError> {
+        let raw = resolve(
+            ctx.bind_groups,
+            group,
+            "render_pass_encoder_set_bind_group",
+            "bind group",
+        )?
+        .group;
+        unsafe {
+            wg::wgpuRenderPassEncoderSetBindGroup(
+                self.pass,
+                index,
+                raw,
+                dynamic_offsets.len(),
+                dynamic_offsets.as_ptr(),
+            )
+        };
+        Ok(())
+    }
+
     /// Draws primitives from the bound vertex buffers.
     #[expect(unused_variables)]
     pub(crate) fn draw(
@@ -199,6 +262,30 @@ impl RenderPassEncoderEntry {
                 vertex_count,
                 instance_count,
                 first_vertex,
+                first_instance,
+            )
+        };
+    }
+
+    /// Draws indexed primitives: `index_count` indices from the bound index buffer, each offset by `base_vertex`, select the vertices.
+    #[expect(unused_variables, clippy::too_many_arguments)]
+    pub(crate) fn draw_indexed(
+        &mut self,
+        pass: Rid<handle::RenderPassEncoder>,
+        ctx: PassCtx<'_>,
+        index_count: u32,
+        #[buckminster(default = 1)] instance_count: u32,
+        #[buckminster(default = 0)] first_index: u32,
+        #[buckminster(default = 0)] base_vertex: i32,
+        #[buckminster(default = 0)] first_instance: u32,
+    ) {
+        unsafe {
+            wg::wgpuRenderPassEncoderDrawIndexed(
+                self.pass,
+                index_count,
+                instance_count,
+                first_index,
+                base_vertex,
                 first_instance,
             )
         };
@@ -246,5 +333,58 @@ pub(crate) fn render_queue_write_buffer(
     let raw = resolve(ctx.buffers, buffer, "render_queue_write_buffer", "buffer")?.buffer;
     let gpu = ctx.device.live();
     unsafe { wg::wgpuQueueWriteBuffer(gpu.queue, raw, offset, data.as_ptr().cast(), data.len()) };
+    Ok(())
+}
+
+/// Writes `data`, laid out as `data_layout` describes, into the `size` region of a texture at `destination`, ahead of any work submitted after it. The texture needs CopyDst usage.
+#[buckminster_export(on = RenderQueue, name = write_texture, access = crate::render::queue_access, scope = crate::render::DeviceScope)]
+pub(crate) fn render_queue_write_texture(
+    ctx: QueueCtx<'_>,
+    destination: RenderTexelCopyTextureInfo<'_>,
+    #[buckminster(bytes_of)] data: &[u8],
+    data_layout: RenderTexelCopyBufferLayout<'_>,
+    size: RenderExtent3D<'_>,
+) -> Result<(), FfiError> {
+    // Resolved first: a live texture implies Ready.
+    let raw = resolve(
+        ctx.textures,
+        destination.texture,
+        "render_queue_write_texture",
+        "texture",
+    )?
+    .texture;
+    let gpu = ctx.device.live();
+    let origin = destination.origin;
+    let raw_destination = wg::WGPUTexelCopyTextureInfo {
+        texture: raw,
+        mipLevel: destination.mip_level,
+        origin: wg::WGPUOrigin3D {
+            x: origin.x,
+            y: origin.y,
+            z: origin.z,
+        },
+        aspect: wg::WGPUTextureAspect_WGPUTextureAspect_All,
+    };
+    let raw_layout = wg::WGPUTexelCopyBufferLayout {
+        offset: data_layout.offset,
+        // webgpu.h's WGPU_COPY_STRIDE_UNDEFINED (UINT32_MAX), a macro bindgen leaves out.
+        bytesPerRow: data_layout.bytes_per_row.unwrap_or(u32::MAX),
+        rowsPerImage: data_layout.rows_per_image.unwrap_or(u32::MAX),
+    };
+    let raw_size = wg::WGPUExtent3D {
+        width: size.width,
+        height: size.height,
+        depthOrArrayLayers: size.depth_or_array_layers,
+    };
+    unsafe {
+        wg::wgpuQueueWriteTexture(
+            gpu.queue,
+            &raw_destination,
+            data.as_ptr().cast(),
+            data.len(),
+            &raw_layout,
+            &raw_size,
+        )
+    };
     Ok(())
 }

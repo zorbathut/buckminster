@@ -255,13 +255,17 @@ pub enum RenderBufferUsage {
     CopySrc = 1,
     CopyDst = 2,
     Vertex = 4,
+    Index = 8,
+    Uniform = 16,
 }
 
 impl RenderBufferUsage {
-    pub(crate) const ALL: [RenderBufferUsage; 3] = [
+    pub(crate) const ALL: [RenderBufferUsage; 5] = [
         RenderBufferUsage::CopySrc,
         RenderBufferUsage::CopyDst,
         RenderBufferUsage::Vertex,
+        RenderBufferUsage::Index,
+        RenderBufferUsage::Uniform,
     ];
 
     fn to_wgpu(self) -> wg::WGPUBufferUsage {
@@ -269,6 +273,8 @@ impl RenderBufferUsage {
             RenderBufferUsage::CopySrc => wg::WGPUBufferUsage_CopySrc,
             RenderBufferUsage::CopyDst => wg::WGPUBufferUsage_CopyDst,
             RenderBufferUsage::Vertex => wg::WGPUBufferUsage_Vertex,
+            RenderBufferUsage::Index => wg::WGPUBufferUsage_Index,
+            RenderBufferUsage::Uniform => wg::WGPUBufferUsage_Uniform,
         }
     }
 }
@@ -288,13 +294,15 @@ pub enum RenderTextureUsage {
     CopySrc = 1,
     CopyDst = 2,
     RenderAttachment = 4,
+    TextureBinding = 8,
 }
 
 impl RenderTextureUsage {
-    pub(crate) const ALL: [RenderTextureUsage; 3] = [
+    pub(crate) const ALL: [RenderTextureUsage; 4] = [
         RenderTextureUsage::CopySrc,
         RenderTextureUsage::CopyDst,
         RenderTextureUsage::RenderAttachment,
+        RenderTextureUsage::TextureBinding,
     ];
 
     fn to_wgpu(self) -> wg::WGPUTextureUsage {
@@ -302,6 +310,7 @@ impl RenderTextureUsage {
             RenderTextureUsage::CopySrc => wg::WGPUTextureUsage_CopySrc,
             RenderTextureUsage::CopyDst => wg::WGPUTextureUsage_CopyDst,
             RenderTextureUsage::RenderAttachment => wg::WGPUTextureUsage_RenderAttachment,
+            RenderTextureUsage::TextureBinding => wg::WGPUTextureUsage_TextureBinding,
         }
     }
 }
@@ -313,6 +322,142 @@ pub(crate) fn texture_usage_to_wgpu(usage: Flags<RenderTextureUsage>) -> wg::WGP
         .fold(wg::WGPUTextureUsage_None, |bits, flag| {
             bits | flag.to_wgpu()
         })
+}
+
+/// Which shader stages a binding is visible to.
+#[buckminster_enum(public, flags)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderShaderStage {
+    Vertex = 1,
+    Fragment = 2,
+}
+
+impl RenderShaderStage {
+    pub(crate) const ALL: [RenderShaderStage; 2] =
+        [RenderShaderStage::Vertex, RenderShaderStage::Fragment];
+
+    fn to_wgpu(self) -> wg::WGPUShaderStage {
+        match self {
+            RenderShaderStage::Vertex => wg::WGPUShaderStage_Vertex,
+            RenderShaderStage::Fragment => wg::WGPUShaderStage_Fragment,
+        }
+    }
+}
+
+pub(crate) fn shader_stage_to_wgpu(stages: Flags<RenderShaderStage>) -> wg::WGPUShaderStage {
+    RenderShaderStage::ALL
+        .into_iter()
+        .filter(|flag| stages.contains(*flag))
+        .fold(wg::WGPUShaderStage_None, |bits, flag| bits | flag.to_wgpu())
+}
+
+/// The element type of an index buffer.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+// Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
+pub enum RenderIndexFormat {
+    Uint16 = 1,
+    Uint32 = 2,
+}
+
+wgpu_vocabulary! {
+    RenderIndexFormat: wg::WGPUIndexFormat {
+        Uint16 => wg::WGPUIndexFormat_WGPUIndexFormat_Uint16,
+        Uint32 => wg::WGPUIndexFormat_WGPUIndexFormat_Uint32,
+    }
+}
+
+/// How a bind group layout entry binds a buffer. Only uniform buffers so far.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+// Discriminants are webgpu.h's own values; 0 and 1 are its BindingNotUsed and Undefined.
+pub enum RenderBufferBindingType {
+    Uniform = 2,
+}
+
+wgpu_vocabulary! {
+    RenderBufferBindingType: wg::WGPUBufferBindingType {
+        Uniform => wg::WGPUBufferBindingType_WGPUBufferBindingType_Uniform,
+    }
+}
+
+/// How a bind group layout entry binds a sampler. Comparison samplers wait for the sampler's compare function.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+// Discriminants are webgpu.h's own values; 0 and 1 are its BindingNotUsed and Undefined.
+pub enum RenderSamplerBindingType {
+    Filtering = 2,
+    NonFiltering = 3,
+}
+
+wgpu_vocabulary! {
+    RenderSamplerBindingType: wg::WGPUSamplerBindingType {
+        Filtering => wg::WGPUSamplerBindingType_WGPUSamplerBindingType_Filtering,
+        NonFiltering => wg::WGPUSamplerBindingType_WGPUSamplerBindingType_NonFiltering,
+    }
+}
+
+/// What a sampled texture binding's texels read as.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+// Discriminants are webgpu.h's own values; 0 and 1 are its BindingNotUsed and Undefined.
+pub enum RenderTextureSampleType {
+    Float = 2,
+    UnfilterableFloat = 3,
+    Depth = 4,
+    Sint = 5,
+    Uint = 6,
+}
+
+wgpu_vocabulary! {
+    RenderTextureSampleType: wg::WGPUTextureSampleType {
+        Float => wg::WGPUTextureSampleType_WGPUTextureSampleType_Float,
+        UnfilterableFloat => wg::WGPUTextureSampleType_WGPUTextureSampleType_UnfilterableFloat,
+        Depth => wg::WGPUTextureSampleType_WGPUTextureSampleType_Depth,
+        Sint => wg::WGPUTextureSampleType_WGPUTextureSampleType_Sint,
+        Uint => wg::WGPUTextureSampleType_WGPUTextureSampleType_Uint,
+    }
+}
+
+/// What a sampler does with coordinates outside the texture.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+// Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
+pub enum RenderAddressMode {
+    ClampToEdge = 1,
+    Repeat = 2,
+    MirrorRepeat = 3,
+}
+
+wgpu_vocabulary! {
+    RenderAddressMode: wg::WGPUAddressMode {
+        ClampToEdge => wg::WGPUAddressMode_WGPUAddressMode_ClampToEdge,
+        Repeat => wg::WGPUAddressMode_WGPUAddressMode_Repeat,
+        MirrorRepeat => wg::WGPUAddressMode_WGPUAddressMode_MirrorRepeat,
+    }
+}
+
+/// How a sampler filters between texels.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+// Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
+pub enum RenderFilterMode {
+    Nearest = 1,
+    Linear = 2,
+}
+
+wgpu_vocabulary! {
+    RenderFilterMode: wg::WGPUFilterMode {
+        Nearest => wg::WGPUFilterMode_WGPUFilterMode_Nearest,
+        Linear => wg::WGPUFilterMode_WGPUFilterMode_Linear,
+    }
 }
 
 /// The type and component count of one vertex attribute: every format webgpu.h declares.
@@ -589,10 +734,11 @@ pub struct RenderPrimitiveState<'a> {
     pub lifetime: PhantomData<&'a ()>,
 }
 
-/// A render pipeline to create. Its layout is always derived from the shaders (WebGPU's `auto`).
+/// A render pipeline to create. A null layout is WebGPU's `auto`: the layout is derived from the shaders. The RLL doesn't hand out an auto layout's bind group layouts yet (WebGPU's getBindGroupLayout), so a pipeline whose shaders bind anything needs an explicit layout.
 #[buckminster_descriptor(public)]
 #[derive(Clone, Copy)]
 pub struct RenderPipelineDescriptor<'a> {
+    pub layout: Option<Rid<handle::PipelineLayout>>,
     pub vertex: RenderVertexState<'a>,
     pub primitive: RenderPrimitiveState<'a>,
     pub fragment: Option<RenderFragmentState<'a>>,
@@ -614,6 +760,151 @@ pub struct RenderPassColorAttachment<'a> {
 #[derive(Clone, Copy)]
 pub struct RenderPassDescriptor<'a> {
     pub color_attachments: DescList<'a, RenderPassColorAttachment<'a>>,
+}
+
+/// How a bind group layout entry binds a buffer.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBufferBindingLayout<'a> {
+    #[buckminster(default = Uniform)]
+    pub r#type: RenderBufferBindingType,
+    /// Whether SetBindGroup supplies this binding's offset, so one bind group serves many offsets.
+    #[buckminster(default = false)]
+    pub has_dynamic_offset: bool,
+    /// The smallest buffer range a bind group may bind here, 0 for any.
+    #[buckminster(default = 0)]
+    pub min_binding_size: u64,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// How a bind group layout entry binds a sampler.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderSamplerBindingLayout<'a> {
+    #[buckminster(default = Filtering)]
+    pub r#type: RenderSamplerBindingType,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// How a bind group layout entry binds a sampled two-dimensional texture.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderTextureBindingLayout<'a> {
+    #[buckminster(default = Float)]
+    pub sample_type: RenderTextureSampleType,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// One binding of a bind group layout: set exactly one of buffer, sampler and texture.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBindGroupLayoutEntry<'a> {
+    pub binding: u32,
+    pub visibility: Flags<RenderShaderStage>,
+    pub buffer: Option<RenderBufferBindingLayout<'a>>,
+    pub sampler: Option<RenderSamplerBindingLayout<'a>>,
+    pub texture: Option<RenderTextureBindingLayout<'a>>,
+}
+
+/// A bind group layout to create.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBindGroupLayoutDescriptor<'a> {
+    pub entries: DescList<'a, RenderBindGroupLayoutEntry<'a>>,
+}
+
+/// A pipeline layout to create: the bind group layouts of groups 0, 1, and so on.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderPipelineLayoutDescriptor<'a> {
+    pub bind_group_layouts: DescList<'a, Rid<handle::BindGroupLayout>>,
+}
+
+/// One resource of a bind group: set exactly one of buffer, sampler and texture view, matching the layout entry with the same binding.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBindGroupEntry<'a> {
+    pub binding: u32,
+    pub buffer: Option<Rid<handle::Buffer>>,
+    /// The buffer range's byte offset.
+    #[buckminster(default = 0)]
+    pub offset: u64,
+    /// The buffer range's size in bytes, or the rest of the buffer.
+    pub size: Option<u64>,
+    pub sampler: Option<Rid<handle::Sampler>>,
+    pub texture_view: Option<Rid<handle::TextureView>>,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A bind group to create: resources for each binding of its layout.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBindGroupDescriptor<'a> {
+    pub layout: Rid<handle::BindGroupLayout>,
+    pub entries: DescList<'a, RenderBindGroupEntry<'a>>,
+}
+
+/// A point in a texture, in texels.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderOrigin3D<'a> {
+    #[buckminster(default = 0)]
+    pub x: u32,
+    #[buckminster(default = 0)]
+    pub y: u32,
+    #[buckminster(default = 0)]
+    pub z: u32,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A size in texels.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderExtent3D<'a> {
+    pub width: u32,
+    #[buckminster(default = 1)]
+    pub height: u32,
+    #[buckminster(default = 1)]
+    pub depth_or_array_layers: u32,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A place in a texture to copy texels to or from: a mip level, and the origin of the region within it.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderTexelCopyTextureInfo<'a> {
+    pub texture: Rid<handle::Texture>,
+    #[buckminster(default = 0)]
+    pub mip_level: u32,
+    pub origin: RenderOrigin3D<'a>,
+}
+
+/// How texels are laid out in linear memory: where they start, and the byte stride between rows and between images.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderTexelCopyBufferLayout<'a> {
+    #[buckminster(default = 0)]
+    pub offset: u64,
+    /// Required when the copy has more than one row.
+    pub bytes_per_row: Option<u32>,
+    /// Required when the copy has more than one image.
+    pub rows_per_image: Option<u32>,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// A sampler to create. Mipmaps, comparison and anisotropy are not supported yet.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderSamplerDescriptor<'a> {
+    #[buckminster(default = ClampToEdge)]
+    pub address_mode_u: RenderAddressMode,
+    #[buckminster(default = ClampToEdge)]
+    pub address_mode_v: RenderAddressMode,
+    #[buckminster(default = Nearest)]
+    pub mag_filter: RenderFilterMode,
+    #[buckminster(default = Nearest)]
+    pub min_filter: RenderFilterMode,
+    pub lifetime: PhantomData<&'a ()>,
 }
 
 /// How a surface presents: its format (one the surface supports, such as its PreferredFormat), its size in pixels, and how its frames may be used.
@@ -650,43 +941,55 @@ mod tests {
     #[buckminster_test_support::test]
     fn every_vocabulary_list_holds_every_variant() {
         let buffers = RenderBufferUsage::ALL.map(|usage| match usage {
-            RenderBufferUsage::CopySrc | RenderBufferUsage::CopyDst | RenderBufferUsage::Vertex => {
-                usage as u32
-            }
+            RenderBufferUsage::CopySrc
+            | RenderBufferUsage::CopyDst
+            | RenderBufferUsage::Vertex
+            | RenderBufferUsage::Index
+            | RenderBufferUsage::Uniform => usage as u32,
         });
         assert_eq!(
             buffers,
-            [1, 2, 4],
+            [1, 2, 4, 8, 16],
             "RenderBufferUsage::ALL lists every flag once, in order"
         );
         let textures = RenderTextureUsage::ALL.map(|usage| match usage {
             RenderTextureUsage::CopySrc
             | RenderTextureUsage::CopyDst
-            | RenderTextureUsage::RenderAttachment => usage as u32,
+            | RenderTextureUsage::RenderAttachment
+            | RenderTextureUsage::TextureBinding => usage as u32,
         });
         assert_eq!(
             textures,
-            [1, 2, 4],
+            [1, 2, 4, 8],
             "RenderTextureUsage::ALL lists every flag once, in order"
         );
-        // The macro builds each enum, its ALL list and its mapping from one list; this pins the round trip, which a duplicated webgpu.h constant would break.
-        for format in RenderTextureFormat::ALL {
-            assert_eq!(
-                RenderTextureFormat::from_wgpu(format.to_wgpu()),
-                Some(*format)
-            );
+        let stages = RenderShaderStage::ALL.map(|stage| match stage {
+            RenderShaderStage::Vertex | RenderShaderStage::Fragment => stage as u32,
+        });
+        assert_eq!(
+            stages,
+            [1, 2],
+            "RenderShaderStage::ALL lists every flag once, in order"
+        );
+        // The macro builds each enum, its ALL list and its mapping from one list; this pins the round trip, which a duplicated webgpu.h constant would break, and the discriminants, which are webgpu.h's own values and cross the FFI as the C# enum's.
+        macro_rules! pinned_to_webgpu {
+            ($($name:ident),*) => {
+                $(for value in $name::ALL {
+                    assert_eq!($name::from_wgpu(value.to_wgpu()), Some(*value));
+                    assert_eq!(*value as u32, value.to_wgpu() as u32, "{value:?}'s discriminant is webgpu.h's value");
+                })*
+            };
         }
-        for topology in RenderPrimitiveTopology::ALL {
-            assert_eq!(
-                RenderPrimitiveTopology::from_wgpu(topology.to_wgpu()),
-                Some(*topology)
-            );
-        }
-        for format in RenderVertexFormat::ALL {
-            assert_eq!(
-                RenderVertexFormat::from_wgpu(format.to_wgpu()),
-                Some(*format)
-            );
-        }
+        pinned_to_webgpu!(
+            RenderTextureFormat,
+            RenderVertexFormat,
+            RenderPrimitiveTopology,
+            RenderIndexFormat,
+            RenderBufferBindingType,
+            RenderSamplerBindingType,
+            RenderTextureSampleType,
+            RenderAddressMode,
+            RenderFilterMode
+        );
     }
 }

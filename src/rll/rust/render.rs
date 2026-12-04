@@ -34,7 +34,7 @@ pub enum RenderInitStatus {
 buckminster_core::buckminster_roots!(
     /// A demesne's WebGPU device, handed out by RenderContext once initialization is Ready: it creates every render resource, and its Queue submits work.
     public RenderDevice(queue: RenderQueue),
-    /// The device's queue: submits finished command buffers and writes buffer data.
+    /// The device's queue: submits finished command buffers and writes buffer and texture data.
     public RenderQueue,
 );
 
@@ -50,6 +50,12 @@ pub(crate) struct RenderState {
         Registry<crate::handle::CommandEncoder, crate::command::CommandEncoderEntry>,
     pub(crate) pipelines:
         Registry<crate::handle::RenderPipeline, crate::resource::RenderPipelineEntry>,
+    pub(crate) bind_groups: Registry<crate::handle::BindGroup, crate::binding::BindGroupEntry>,
+    pub(crate) pipeline_layouts:
+        Registry<crate::handle::PipelineLayout, crate::binding::PipelineLayoutEntry>,
+    pub(crate) bind_group_layouts:
+        Registry<crate::handle::BindGroupLayout, crate::binding::BindGroupLayoutEntry>,
+    pub(crate) samplers: Registry<crate::handle::Sampler, crate::binding::SamplerEntry>,
     pub(crate) modules: Registry<crate::handle::ShaderModule, crate::resource::ShaderModuleEntry>,
     pub(crate) views: Registry<crate::handle::TextureView, crate::resource::TextureViewEntry>,
     pub(crate) textures: Registry<crate::handle::Texture, crate::resource::TextureEntry>,
@@ -206,6 +212,10 @@ impl RenderState {
             command_buffers: RidAllocator::new("rll::command_buffers"),
             encoders: RidAllocator::new("rll::command_encoders"),
             pipelines: RidAllocator::new("rll::render_pipelines"),
+            bind_groups: RidAllocator::new("rll::bind_groups"),
+            pipeline_layouts: RidAllocator::new("rll::pipeline_layouts"),
+            bind_group_layouts: RidAllocator::new("rll::bind_group_layouts"),
+            samplers: RidAllocator::new("rll::samplers"),
             modules: RidAllocator::new("rll::shader_modules"),
             views: RidAllocator::new("rll::texture_views"),
             textures: RidAllocator::new("rll::textures"),
@@ -325,6 +335,23 @@ pub(crate) struct PipelineCtx<'a> {
     pub(crate) device: DeviceCtx,
     pub(crate) modules:
         &'a Registry<crate::handle::ShaderModule, crate::resource::ShaderModuleEntry>,
+    pub(crate) pipeline_layouts:
+        &'a Registry<crate::handle::PipelineLayout, crate::binding::PipelineLayoutEntry>,
+}
+
+pub(crate) struct PipelineLayoutCtx<'a> {
+    pub(crate) device: DeviceCtx,
+    pub(crate) bind_group_layouts:
+        &'a Registry<crate::handle::BindGroupLayout, crate::binding::BindGroupLayoutEntry>,
+}
+
+pub(crate) struct BindGroupCtx<'a> {
+    pub(crate) device: DeviceCtx,
+    pub(crate) bind_group_layouts:
+        &'a Registry<crate::handle::BindGroupLayout, crate::binding::BindGroupLayoutEntry>,
+    pub(crate) buffers: &'a Registry<crate::handle::Buffer, crate::resource::BufferEntry>,
+    pub(crate) samplers: &'a Registry<crate::handle::Sampler, crate::binding::SamplerEntry>,
+    pub(crate) views: &'a Registry<crate::handle::TextureView, crate::resource::TextureViewEntry>,
 }
 
 pub(crate) struct PassCtx<'a> {
@@ -334,11 +361,13 @@ pub(crate) struct PassCtx<'a> {
     pub(crate) pipelines:
         &'a Registry<crate::handle::RenderPipeline, crate::resource::RenderPipelineEntry>,
     pub(crate) buffers: &'a Registry<crate::handle::Buffer, crate::resource::BufferEntry>,
+    pub(crate) bind_groups: &'a Registry<crate::handle::BindGroup, crate::binding::BindGroupEntry>,
 }
 
 pub(crate) struct QueueCtx<'a> {
     pub(crate) device: DeviceCtx,
     pub(crate) buffers: &'a Registry<crate::handle::Buffer, crate::resource::BufferEntry>,
+    pub(crate) textures: &'a Registry<crate::handle::Texture, crate::resource::TextureEntry>,
 }
 
 // Child accessors named by the generated wrappers: a child type's registry plus its ctx, or None when render init was never started.
@@ -404,9 +433,95 @@ pub(crate) fn render_pipeline_children(
     let state = state_mut(d)?;
     let device = state.device_ctx(demesne);
     let RenderState {
-        pipelines, modules, ..
+        pipelines,
+        modules,
+        pipeline_layouts,
+        ..
     } = state;
-    Some((pipelines, PipelineCtx { device, modules }))
+    Some((
+        pipelines,
+        PipelineCtx {
+            device,
+            modules,
+            pipeline_layouts,
+        },
+    ))
+}
+
+pub(crate) fn bind_group_layout_children(
+    demesne: Rid<handle::Demesne>,
+    d: &mut Demesne,
+) -> Option<(
+    &mut Registry<crate::handle::BindGroupLayout, crate::binding::BindGroupLayoutEntry>,
+    DeviceCtx,
+)> {
+    let state = state_mut(d)?;
+    let ctx = state.device_ctx(demesne);
+    Some((&mut state.bind_group_layouts, ctx))
+}
+
+pub(crate) fn pipeline_layout_children(
+    demesne: Rid<handle::Demesne>,
+    d: &mut Demesne,
+) -> Option<(
+    &mut Registry<crate::handle::PipelineLayout, crate::binding::PipelineLayoutEntry>,
+    PipelineLayoutCtx<'_>,
+)> {
+    let state = state_mut(d)?;
+    let device = state.device_ctx(demesne);
+    let RenderState {
+        pipeline_layouts,
+        bind_group_layouts,
+        ..
+    } = state;
+    Some((
+        pipeline_layouts,
+        PipelineLayoutCtx {
+            device,
+            bind_group_layouts,
+        },
+    ))
+}
+
+pub(crate) fn bind_group_children(
+    demesne: Rid<handle::Demesne>,
+    d: &mut Demesne,
+) -> Option<(
+    &mut Registry<crate::handle::BindGroup, crate::binding::BindGroupEntry>,
+    BindGroupCtx<'_>,
+)> {
+    let state = state_mut(d)?;
+    let device = state.device_ctx(demesne);
+    let RenderState {
+        bind_groups,
+        bind_group_layouts,
+        buffers,
+        samplers,
+        views,
+        ..
+    } = state;
+    Some((
+        bind_groups,
+        BindGroupCtx {
+            device,
+            bind_group_layouts,
+            buffers,
+            samplers,
+            views,
+        },
+    ))
+}
+
+pub(crate) fn sampler_children(
+    demesne: Rid<handle::Demesne>,
+    d: &mut Demesne,
+) -> Option<(
+    &mut Registry<crate::handle::Sampler, crate::binding::SamplerEntry>,
+    DeviceCtx,
+)> {
+    let state = state_mut(d)?;
+    let ctx = state.device_ctx(demesne);
+    Some((&mut state.samplers, ctx))
 }
 
 pub(crate) fn command_encoder_children(
@@ -446,6 +561,7 @@ pub(crate) fn render_pass_encoder_children(
         views,
         pipelines,
         buffers,
+        bind_groups,
         ..
     } = state_mut(d)?;
     Some((
@@ -455,6 +571,7 @@ pub(crate) fn render_pass_encoder_children(
             views,
             pipelines,
             buffers,
+            bind_groups,
         },
     ))
 }
@@ -477,6 +594,7 @@ pub(crate) fn queue_access(demesne: Rid<handle::Demesne>, d: &mut Demesne) -> Op
     Some(QueueCtx {
         device,
         buffers: &state.buffers,
+        textures: &state.textures,
     })
 }
 

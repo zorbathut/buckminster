@@ -9,5 +9,9 @@ buckminster_core::buckminster_handle_markers!(
     CommandEncoder,
     CommandBuffer,
     RenderPassEncoder,
-    Surface
+    Surface,
+    BindGroupLayout,
+    PipelineLayout,
+    BindGroup,
+    Sampler
 );
