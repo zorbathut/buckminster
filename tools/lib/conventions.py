@@ -112,7 +112,7 @@ def bare_test_violations(files: dict[str, str], allowed: frozenset[str]) -> list
 
 
 def internals_visible_to_violations(files: dict[str, str]) -> list[str]:
-    """Engine assemblies reach each other through public tiers (Buckminster.Ffi, Buckminster.Hosting), never each other's internals: InternalsVisibleTo names only a Buckminster.Tests* assembly. A project's grants to its own tests are its business, so only src/ is checked."""
+    """Engine assemblies reach each other through public binding- and host-facing APIs (Buckminster.Ffi, Buckminster.Hosting), never each other's internals: InternalsVisibleTo names only a Buckminster.Tests* assembly. A project's grants to its own tests are its business, so only src/ is checked."""
     violations: list[str] = []
     for path, text in sorted(files.items()):
         if not path.startswith("src/") or not (path.endswith(_MSBUILD_SUFFIXES) or path.endswith(".cs")):
@@ -122,7 +122,7 @@ def internals_visible_to_violations(files: dict[str, str]) -> list[str]:
             for match in pattern.finditer(code):
                 if not _IVT_GRANTEE.match(match.group(1)):
                     number = code.count("\n", 0, match.start()) + 1
-                    violations.append(f"{path}:{number}: InternalsVisibleTo {match.group(1)}: engine assemblies grant internals only to Buckminster.Tests* assemblies (tests and the test-support harnesses); reach another engine assembly through its public FFI or host tier instead")
+                    violations.append(f"{path}:{number}: InternalsVisibleTo {match.group(1)}: engine assemblies grant internals only to Buckminster.Tests* assemblies (tests and the test-support harnesses); reach another engine assembly through its public FFI or host-facing API instead")
     return violations
 
 

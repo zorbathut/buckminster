@@ -36,10 +36,10 @@ All notable changes to this project will be documented in this file.
 - `Destroy` on command encoders, pass encoders and command buffers, abandoning them early.
 - `IDisposable` on every generated class with a `Destroy`, the render classes among them.
 - Errors for a surface frame destroyed before `Present` and for a presented frame's texture left alive.
-- The FFI tier (`Buckminster.Ffi` and each module's `Buckminster.<Module>.Ffi`): what generated bindings call and carry, public so any module's bindings can use it.
-- The host tier (`Buckminster.Hosting`): `HostBoot`, `IHostPlatform`, the platform interfaces, and `NoCode`, for hosts built outside the engine, which boot-list `ModuleEvents` and `ModuleWindow` without wiring them.
+- The binding-facing API (`Buckminster.Ffi` and each module's `Buckminster.<Module>.Ffi`): what generated bindings call and carry, public so any module's bindings can use it.
+- The host-facing API (`Buckminster.Hosting`): `HostBoot`, `IHostPlatform`, the platform interfaces, and `NoCode`, for hosts built outside the engine, which boot-list `ModuleEvents` and `ModuleWindow` without wiring them.
 - `Engine.Module<T>`, a module's peer lookup, and module dependencies named by interface.
-- Per-tier API doc pages for the FFI and host tiers.
+- API doc pages of their own for the binding-facing and host-facing APIs.
 - Web windows report resizes, focus changes and keys, as desktop windows do. A window's size is the size the page's CSS shows its canvas at (class `buckminster-window`), and a project's web page fills the viewport with it. A new window takes focus, and while it has focus the browser acts on no keys, F5 and Tab included.
 - For Rust platform layers: `KeyCode::from_name`, a key code by its W3C `code` name; `ModifierKeysHeld`, which tracks held modifier keys to give a key event's modifier set once it has applied; and `EventQueue::poll`, a poll export's drain.
 

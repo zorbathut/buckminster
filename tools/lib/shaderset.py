@@ -168,7 +168,7 @@ def parse_shaderset(text: str, path: str, source_display: str, modes: tuple[str,
 
 
 def _check_resource(fail: Callable[[str], Exception], resource: shaderreflect.Resource, where: str) -> None:
-    """The RHL's binding convention, which plain shaders (and the RLL tier) don't follow."""
+    """The RHL's binding convention, which plain shaders (and the RLL) don't follow."""
     if resource.name == "$Globals":
         raise fail(f"{where} declares parameters outside any cbuffer; put them in a cbuffer with a register, register(b0, space0) for material parameters")
     if resource.group not in (_GROUP_MATERIAL, _GROUP_DRAW):

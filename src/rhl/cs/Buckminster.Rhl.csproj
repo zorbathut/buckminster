@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <!-- The Rendering High-Level: shader sets, materials, meshes and caller-ordered passes over the RLL's public tier. Managed only; it does no FFI of its own. -->
+    <!-- The Rendering High-Level: shader sets, materials, meshes and caller-ordered passes over the RLL's public API. Managed only; it does no FFI of its own. -->
 
     <ItemGroup>
         <!-- Tests reach the internals (the wasm test host compiles them under its own identity): mode selection's pure core, and the release queue's state. -->

@@ -1,6 +1,6 @@
 namespace Buckminster.Ffi;
 
-/// <summary>FFI-tier access to a demesne.</summary>
+/// <summary>binding-facing access to a demesne.</summary>
 public static class DemesneFfi
 {
     /// <summary>The demesne's native handle, which exports acting in it take.</summary>

@@ -1,6 +1,6 @@
 namespace Buckminster.Hosting;
 
-/// <summary>Host-tier access to a window.</summary>
+/// <summary>Host-facing access to a window.</summary>
 public static class WindowHosting
 {
     /// <summary>The platform module backing the window, where other modules probe for optional capabilities with `is` (IPlatformRenderSurfaces, for one).</summary>

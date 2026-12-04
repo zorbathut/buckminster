@@ -44,15 +44,16 @@ _SKIPPED_ASSEMBLIES: dict[str, str] = {
     "Buckminster.Tests.Wasm": "the wasm test host: a wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal",
 }
 
-# The API tiers below the game-facing one, each a namespace convention rendered on a page of its own across modules rather than on the module pages: the raw FFI tier is `Buckminster.Ffi` and every module's `Buckminster.<Module>.Ffi`, and the host tier is `Buckminster.Hosting`, wherever it lives.
-_TIER_PAGES: dict[str, str] = {
-    "ffi": "The raw FFI tier: the plumbing generated bindings call and the handles they carry. Public so a module of any origin can have generated bindings; bypass-at-own-risk, and not meant for games.",
-    "hosting": "The host tier: what a host implements and calls to run the engine on a platform. Not meant for games.",
+# The APIs for audiences beside games, each a namespace convention rendered on a page of its own across modules rather than on the module pages: the binding-facing API is `Buckminster.Ffi` and every module's `Buckminster.<Module>.Ffi`, and the host-facing API is `Buckminster.Hosting`, wherever it lives.
+# Page name: (the audience, as the page heading names it; the page's description).
+_AUDIENCE_PAGES: dict[str, tuple[str, str]] = {
+    "ffi": ("binding-facing", "The binding-facing API: the plumbing generated bindings call and the handles they carry. Public so a module of any origin can have generated bindings; bypass-at-own-risk, and not meant for games."),
+    "hosting": ("host-facing", "The host-facing API: what a host implements and calls to run the engine on a platform. Not meant for games."),
 }
 
 
-def _tier_of(namespace: str) -> str | None:
-    """The tier page a namespace renders on, or None for the module pages."""
+def _audience_of(namespace: str) -> str | None:
+    """The audience page a namespace renders on, or None for the module pages."""
     if namespace == "Buckminster.Ffi" or (namespace.startswith("Buckminster.") and namespace.endswith(".Ffi")):
         return "ffi"
     if namespace == "Buckminster.Hosting":
@@ -205,9 +206,9 @@ def _join_members(members: list[str]) -> str:
     return "\n".join(joined)
 
 
-def _render_cs_section(assembly: _CsAssembly, tier: str | None) -> list[str]:
-    """The assembly's namespaces in one tier (None: the game-facing namespaces); empty when it has none there, so a tier page lists only the assemblies contributing to it."""
-    namespaces = [namespace for namespace in assembly.namespaces if _tier_of(namespace.name) == tier]
+def _render_cs_section(assembly: _CsAssembly, audience: str | None) -> list[str]:
+    """The assembly's namespaces for one audience (None: the game-facing namespaces); empty when it has none there, so an audience page lists only the assemblies contributing to it."""
+    namespaces = [namespace for namespace in assembly.namespaces if _audience_of(namespace.name) == audience]
     if not namespaces:
         return []
     lines = [f"## C# -- assembly `{assembly.name}`", ""]
@@ -245,8 +246,8 @@ def _render_module(name: str, info: _ModuleInfo, crates: dict[str, _RustCrate], 
     return _finish(lines)
 
 
-def _render_tier(name: str, description: str, assemblies: dict[str, _CsAssembly]) -> str:
-    lines = [_HEADER, "", f"# {name} -- public API tier", "", description, "", _elision_note(has_rust=False), ""]
+def _render_audience(name: str, facing: str, description: str, assemblies: dict[str, _CsAssembly]) -> str:
+    lines = [_HEADER, "", f"# {name} -- {facing} API", "", description, "", _elision_note(has_rust=False), ""]
     for assembly_name in sorted(assembly for info in _MODULES.values() for assembly in info.assemblies):
         lines.extend(_render_cs_section(assemblies[assembly_name], name))
     return _finish(lines)
@@ -291,10 +292,10 @@ def generate(rust_json_path: str, cs_json_path: str, repo_root: str, check: bool
         assemblies = _parse_cs(cs_json_path)
         _validate_coverage(crates, assemblies, repo_root)
         files = {f"{name}.md": _render_module(name, info, crates, assemblies) for name, info in sorted(_MODULES.items())}
-        for name, description in sorted(_TIER_PAGES.items()):
+        for name, (facing, description) in sorted(_AUDIENCE_PAGES.items()):
             if name in _MODULES:
-                raise ApiError(f"tier page '{name}' collides with a module page")
-            files[f"{name}.md"] = _render_tier(name, description, assemblies)
+                raise ApiError(f"audience page '{name}' collides with a module page")
+            files[f"{name}.md"] = _render_audience(name, facing, description, assemblies)
         files["coverage.md"] = _render_coverage(skipped_crates, _csproj_names(repo_root, "src/*/tests/cs/*.csproj"))
         directory = os.path.join(repo_root, "docs", "api")
         if check:

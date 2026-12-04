@@ -585,9 +585,9 @@ mod tests {
         ok(crate::demesne::demesne_destroy(demesne), "demesne destroy");
     }
 
-    // The Rust tier builds descriptors over borrowed slices and calls the idiomatic fn directly, never touching an arena.
+    // The Rust side builds descriptors over borrowed slices and calls the idiomatic fn directly, never touching an arena.
     #[buckminster_test_support::test]
-    fn rust_tier_descriptors_build_over_slices() {
+    fn rust_side_descriptors_build_over_slices() {
         let items = [TestDescItem {
             label: "a",
             weight: 2,

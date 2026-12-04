@@ -20,16 +20,16 @@ def _assembly(name: str, *namespaces: str) -> apigen._CsAssembly:
     return apigen._CsAssembly(name=name, namespaces=tuple(apigen._CsNamespace(name=namespace, types=(apigen._CsType(declaration=f"public sealed class In{namespace.replace('.', '')}", members=()),)) for namespace in namespaces))
 
 
-class TierPages(unittest.TestCase):
-    def test_namespaces_map_to_their_tiers(self) -> None:
-        self.assertEqual(apigen._tier_of("Buckminster.Ffi"), "ffi")
-        self.assertEqual(apigen._tier_of("Buckminster.Rll.Ffi"), "ffi")
-        self.assertEqual(apigen._tier_of("Buckminster.Hosting"), "hosting")
-        self.assertIsNone(apigen._tier_of("Buckminster"))
-        self.assertIsNone(apigen._tier_of("Buckminster.Render"))
-        self.assertIsNone(apigen._tier_of("Buckminster.FfiLike"))
+class AudiencePages(unittest.TestCase):
+    def test_namespaces_map_to_their_audiences(self) -> None:
+        self.assertEqual(apigen._audience_of("Buckminster.Ffi"), "ffi")
+        self.assertEqual(apigen._audience_of("Buckminster.Rll.Ffi"), "ffi")
+        self.assertEqual(apigen._audience_of("Buckminster.Hosting"), "hosting")
+        self.assertIsNone(apigen._audience_of("Buckminster"))
+        self.assertIsNone(apigen._audience_of("Buckminster.Render"))
+        self.assertIsNone(apigen._audience_of("Buckminster.FfiLike"))
 
-    def test_a_tier_namespace_renders_on_its_tier_page_and_not_the_module_page(self) -> None:
+    def test_an_audience_namespace_renders_on_its_audience_page_and_not_the_module_page(self) -> None:
         assembly = _assembly("Buckminster.Windowing", "Buckminster", "Buckminster.Hosting", "Buckminster.Windowing.Ffi")
         module = "\n".join(apigen._render_cs_section(assembly, None))
         hosting = "\n".join(apigen._render_cs_section(assembly, "hosting"))
@@ -41,5 +41,5 @@ class TierPages(unittest.TestCase):
         self.assertNotIn("InBuckminsterWindowingFfi", hosting)
         self.assertIn("InBuckminsterWindowingFfi", ffi)
 
-    def test_an_assembly_with_nothing_in_a_tier_renders_no_section_there(self) -> None:
+    def test_an_assembly_with_nothing_for_an_audience_renders_no_section_there(self) -> None:
         self.assertEqual(apigen._render_cs_section(_assembly("Buckminster.General", "Buckminster"), "ffi"), [])

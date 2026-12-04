@@ -884,7 +884,7 @@ mod tests {
         }
     }
 
-    // A clear-only pass, end to end through the public tier, checking the actual pixels.
+    // A clear-only pass, end to end through the public API, checking the actual pixels.
     #[buckminster_test_support::test]
     fn clear_pass_submits_and_reads_back_the_color() {
         let demesne = ready_demesne();

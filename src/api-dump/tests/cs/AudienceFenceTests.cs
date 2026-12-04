@@ -7,11 +7,11 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The tier convention (ARCHITECTURE "API tiers"): the FFI tier (Buckminster.Ffi, Buckminster.<Module>.Ffi) and the host tier (Buckminster.Hosting) stay out of game-facing signatures, so a game sees them only by importing them. Swept over every engine assembly the API dump covers.
+// The audience convention (ARCHITECTURE "API audiences"): the binding-facing API (Buckminster.Ffi, Buckminster.<Module>.Ffi) and the host-facing API (Buckminster.Hosting) stay out of game-facing signatures, so a game sees them only by importing them. Swept over every engine assembly the API dump covers.
 [TestFixture]
-public class TierFenceTests
+public class AudienceFenceTests
 {
-    private static bool IsTier(string? ns)
+    private static bool IsBindingOrHostFacing(string? ns)
     {
         return ns == "Buckminster.Ffi" || ns == "Buckminster.Hosting" || (ns != null && ns.StartsWith("Buckminster.", StringComparison.Ordinal) && ns.EndsWith(".Ffi", StringComparison.Ordinal));
     }
@@ -72,7 +72,7 @@ public class TierFenceTests
     }
 
     [Test]
-    public void GameFacingSignatures_NameNoTierType()
+    public void GameFacingSignatures_NameNoBindingOrHostFacingType()
     {
         List<string> leaks = new List<string>();
         foreach ((string assemblyName, Type anchor) in Program.Assemblies)
@@ -81,27 +81,27 @@ public class TierFenceTests
             {
                 continue;
             }
-            foreach (Type type in anchor.Assembly.GetExportedTypes().Where(type => !IsTier(type.Namespace)).OrderBy(type => type.FullName, StringComparer.Ordinal))
+            foreach (Type type in anchor.Assembly.GetExportedTypes().Where(type => !IsBindingOrHostFacing(type.Namespace)).OrderBy(type => type.FullName, StringComparer.Ordinal))
             {
                 foreach ((string member, Type signature) in SignatureTypes(type))
                 {
-                    foreach (Type part in Constituents(signature).Where(part => IsTier(part.Namespace)))
+                    foreach (Type part in Constituents(signature).Where(part => IsBindingOrHostFacing(part.Namespace)))
                     {
                         leaks.Add($"{member} names {part.FullName}");
                     }
                 }
             }
         }
-        Assert.That(leaks, Is.Empty, "a game-facing member names an FFI- or host-tier type; move the member into the tier's namespace (an extension method in a static class there, as WindowHosting and DemesneFfi do)");
+        Assert.That(leaks, Is.Empty, "a game-facing member names a binding- or host-facing type; move the member into that API's namespace (an extension method in a static class there, as WindowHosting and DemesneFfi do)");
     }
 
     [Test]
-    public void TheSweepSeesTierTypes()
+    public void TheSweepSeesBindingAndHostFacingTypes()
     {
-        // Guards the sweep itself: were IsTier or the assembly list wrong, the fence test would pass vacuously.
-        string[] tiers = Program.Assemblies.SelectMany(entry => entry.Anchor.Assembly.GetExportedTypes()).Where(type => IsTier(type.Namespace)).Select(type => type.Name).ToArray();
-        Assert.That(tiers, Does.Contain("IPlatformWindowing"));
-        Assert.That(tiers, Does.Contain("FfiCall"));
-        Assert.That(tiers, Does.Contain("RidWindow"));
+        // Guards the sweep itself: were IsBindingOrHostFacing or the assembly list wrong, the fence test would pass vacuously.
+        string[] found = Program.Assemblies.SelectMany(entry => entry.Anchor.Assembly.GetExportedTypes()).Where(type => IsBindingOrHostFacing(type.Namespace)).Select(type => type.Name).ToArray();
+        Assert.That(found, Does.Contain("IPlatformWindowing"));
+        Assert.That(found, Does.Contain("FfiCall"));
+        Assert.That(found, Does.Contain("RidWindow"));
     }
 }

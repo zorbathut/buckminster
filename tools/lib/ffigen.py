@@ -32,7 +32,7 @@ class _CrateInfo:
     tests_dir: tuple[str, ...] | None
 
 
-# Keyed on CARGO_PKG_NAME. An exporting crate absent here is a loud GenError, never a silent merge into another crate's files. Generated code reaches other assemblies only through their public surface (core's FFI tier, FfiCall and FfiCode, and other crates' FFI-tier mirrors and handles), so onboarding a crate needs no InternalsVisibleTo. Trait definitions are fenced to core (_require_core); mirrors may live in any mapped crate.
+# Keyed on CARGO_PKG_NAME. An exporting crate absent here is a loud GenError, never a silent merge into another crate's files. Generated code reaches other assemblies only through their public surface (core's binding-facing API, FfiCall and FfiCode, and other crates' binding-facing mirrors and handles), so onboarding a crate needs no InternalsVisibleTo. Trait definitions are fenced to core (_require_core); mirrors may live in any mapped crate.
 _CRATES = {
     _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Ffi", tests_dir=("src", "core", "tests", "cs", "Generated")),
     "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Host.Desktop.Ffi", tests_dir=None),
@@ -350,7 +350,7 @@ def _crate_of(data: dict[str, object], where: str) -> str:
 # Trait definitions are fenced to core: the generated thunks call core-internal CallbackTable/CallbackExceptionStash and hardcode its namespace.
 def _require_core(crate: str, where: str, what: str) -> None:
     if crate != _CORE_CRATE:
-        raise GenError(f"{where}: {what} definitions outside {_CORE_CRATE} aren't supported: their thunks call core's CallbackTable and CallbackExceptionStash, which the public FFI tier doesn't include yet; that design lands with the first consumer")
+        raise GenError(f"{where}: {what} definitions outside {_CORE_CRATE} aren't supported: their thunks call core's CallbackTable and CallbackExceptionStash, which the public binding-facing API doesn't include yet; that design lands with the first consumer")
 
 
 def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum], list[Trait], list[ObjectBinding], list[Root], list[Descriptor]]:
@@ -925,7 +925,7 @@ def _emit_native_methods(crate: str, exports: list[Export], structs: list[Struct
     lines = [_HEADER]
     lines.append("using System.Diagnostics;")
     lines.append("using System.Runtime.InteropServices;")
-    # Cross-assembly usings: core's plumbing namespace (FfiCode) for non-core crates, plus the namespace of any other crate's FFI-tier mirror a raw signature names.
+    # Cross-assembly usings: core's plumbing namespace (FfiCode) for non-core crates, plus the namespace of any other crate's binding-facing mirror a raw signature names.
     cross_assembly: set[str] = set()
     if crate != _CORE_CRATE:
         cross_assembly.add("Buckminster.Ffi")
@@ -974,7 +974,7 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
         lines.append("using System.Runtime.CompilerServices;")
     if "str" in kinds:
         lines.append("using System.Text;")
-    # Cross-assembly usings: core's plumbing namespace (FfiCall) for non-core crates, plus the namespaces of any foreign RID handle or other crate's FFI-tier mirror a signature names.
+    # Cross-assembly usings: core's plumbing namespace (FfiCall) for non-core crates, plus the namespaces of any foreign RID handle or other crate's binding-facing mirror a signature names.
     cross_assembly: set[str] = set()
     if crate != _CORE_CRATE:
         cross_assembly.add("Buckminster.Ffi")
@@ -1056,9 +1056,9 @@ def _field_cs_type(field: Field, struct: Struct, mirrors: _Mirrors) -> str:
     if field.ty.kind == "mirror":
         # A mirrored enum, Flags set or nested struct: the dump doesn't say which, the registry does. All are blittable, so the field is simply typed.
         found: Struct | Enum = mirrors.enum_(field.ty.mirror_name, where) if mirrors.is_enum(field.ty.mirror_name) else mirrors.struct(field.ty.mirror_name, where)
-        # The tier fence: a game-facing type never exposes the FFI tier.
+        # The audience fence: a game-facing type never exposes the binding-facing API.
         if struct.public and not found.public:
-            raise GenError(f"{where}: a public struct cannot expose the non-public mirror '{found.name}' as a field -- non-public mirrors are the FFI tier ({_CRATES[found.crate].ffi_namespace}), which game-facing types don't expose; make the field type public or the struct non-public")
+            raise GenError(f"{where}: a public struct cannot expose the non-public mirror '{found.name}' as a field -- non-public mirrors are the binding-facing API ({_CRATES[found.crate].ffi_namespace}), which game-facing types don't expose; make the field type public or the struct non-public")
         # Assembly reachability, per _ASSEMBLY_REFS.
         if found.crate != struct.crate and found.crate not in _ASSEMBLY_REFS[struct.crate]:
             raise GenError(f"{where}: cannot name the mirror '{found.name}', which crate '{found.crate}' owns -- '{struct.crate}' does not reference that assembly (ffigen's _ASSEMBLY_REFS). Wire the reference (csproj ProjectReference + the _ASSEMBLY_REFS edge) before nesting it.")
@@ -1142,7 +1142,7 @@ def _validator_lines(struct: Struct, checked_fields: list[_CheckedField]) -> lis
 
 
 def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
-    # A non-public mirror is the FFI tier: public too, but in the crate's FFI namespace, so any module can name it while games don't see it.
+    # A non-public mirror is the binding-facing API: public too, but in the crate's FFI namespace, so any module can name it while games don't see it.
     namespace = "Buckminster" if struct.public else _CRATES[struct.crate].ffi_namespace
     # Only event payloads validate, since they are decoded from producer-written bytes; plain mirrors from Rust were built from real enum variants.
     checked_fields = _checked_fields_flattened(struct, mirrors, "", struct.crate) if struct.type_id is not None else []
@@ -1214,7 +1214,7 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
 
 
 def _emit_enum(enum: Enum) -> str:
-    # The FFI tier for a non-public enum, as for structs (_emit_struct).
+    # The binding-facing API for a non-public enum, as for structs (_emit_struct).
     namespace = "Buckminster" if enum.public else _CRATES[enum.crate].ffi_namespace
     underlying = _enum_underlying(enum)
     lines = [_HEADER]
@@ -1348,7 +1348,7 @@ def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bo
         elif ty.kind == "mirror" and mirrors.is_enum(ty.mirror_name):
             enum = mirrors.enum_(ty.mirror_name, where)
             if public and not enum.public:
-                raise GenError(f"{where}: a public member cannot take the non-public enum {enum.name}, which is the FFI tier")
+                raise GenError(f"{where}: a public member cannot take the non-public enum {enum.name}, which is the binding-facing API")
             cs_type = enum.name
             lowered.args.append(name)
         elif ty.kind == "str":
@@ -1882,7 +1882,7 @@ def _collect_handles(exports: list[Export], structs: list[Struct]) -> dict[str, 
             if ty.kind != "rid":
                 continue
             if export.public:
-                raise GenError(f"{export.symbol}: a public export cannot expose a RID handle -- generated handles are the FFI tier, which game-facing API doesn't expose. Make the export non-public and wrap it.")
+                raise GenError(f"{export.symbol}: a public export cannot expose a RID handle -- generated handles are the binding-facing API, which game-facing API doesn't expose. Make the export non-public and wrap it.")
             add(ty, export.crate, export.symbol)
     for struct in structs:
         for field in struct.fields:
@@ -1890,13 +1890,13 @@ def _collect_handles(exports: list[Export], structs: list[Struct]) -> dict[str, 
                 continue
             where = f"{struct.name}.{field.name}"
             if struct.public:
-                raise GenError(f"{where}: a public struct cannot expose a RID handle field -- generated handles are the FFI tier, which game-facing types don't expose. Make the struct non-public.")
+                raise GenError(f"{where}: a public struct cannot expose a RID handle field -- generated handles are the binding-facing API, which game-facing types don't expose. Make the struct non-public.")
             add(field.ty, struct.crate, where)
     return {crate: [named[key] for key in sorted(named)] for crate, named in by_crate.items()}
 
 
 def _emit_handle(ty: TypeRef, namespace: str) -> str:
-    """A typed RID handle, public in its crate's FFI namespace: the FFI tier, so any module can carry another's handles. Exports' raw layer takes ulong, so there the handle exists only in the wrapper. As a mirrored-struct field it is in the struct's bytes: a struct holding one ulong has the ulong's sequential layout, which the struct's generated layout test pins."""
+    """A typed RID handle, public in its crate's FFI namespace: the binding-facing API, so any module can carry another's handles. Exports' raw layer takes ulong, so there the handle exists only in the wrapper. As a mirrored-struct field it is in the struct's bytes: a struct holding one ulong has the ulong's sequential layout, which the struct's generated layout test pins."""
     name = _handle_cs_name(ty)
     lines = [_HEADER]
     lines.append(f"namespace {namespace};")

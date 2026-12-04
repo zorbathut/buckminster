@@ -28,7 +28,7 @@ def _items(csproj: str, tag: str) -> set[str]:
 
 class AssemblyRefsMatchTheProjects(unittest.TestCase):
     def test_every_edge_has_its_project_reference(self) -> None:
-        # Each _ASSEMBLY_REFS edge promises the referencing assembly sees the owner's FFI-tier types; a missing reference fails the C# build only once generated code first crosses that edge.
+        # Each _ASSEMBLY_REFS edge promises the referencing assembly sees the owner's binding-facing types; a missing reference fails the C# build only once generated code first crosses that edge.
         for crate, owners in ffigen._ASSEMBLY_REFS.items():
             csproj = _csproj_of(crate)
             references = {os.path.basename(include) for include in _items(csproj, "ProjectReference")}
@@ -111,7 +111,7 @@ class RidFields(unittest.TestCase):
         with self.assertRaises(ffigen.GenError) as caught:
             ffigen._collect_handles([], [_handle_holder("buckminster-windowing", "buckminster-windowing", public=True)])
         self.assertIn("EventHolder.window", str(caught.exception))
-        self.assertIn("FFI tier", str(caught.exception))
+        self.assertIn("binding-facing API", str(caught.exception))
 
     def test_a_handle_is_public_in_its_ffi_namespace(self) -> None:
         emitted = ffigen._emit_handle(ffigen.TypeRef(kind="rid", handle_crate="buckminster-windowing", handle_name="Window"), "Buckminster.Windowing.Ffi")

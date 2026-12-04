@@ -4,7 +4,7 @@ using System.Runtime.ExceptionServices;
 namespace Buckminster.Ffi;
 
 // The one error-surfacing path for FFI results, and the one place codes map to fault kinds (FfiCode's doc has the attribution). The stash is taken on every failure, so a sink exception from a failed call's exit-drain is never left for a later CallbackError to misattribute; if the body's error wins the return code, the sink's exception becomes InnerException.
-/// <summary>The FFI tier's error path: what every generated wrapper calls with an export's return code.</summary>
+/// <summary>The binding-facing API's error path: what every generated wrapper calls with an export's return code.</summary>
 public static class FfiCall
 {
     /// <summary>The exception for malformed data from the engine's own producers, for generated code to throw: an EngineInternalException, whose constructor only the engine calls so fault attribution stays the engine's.</summary>

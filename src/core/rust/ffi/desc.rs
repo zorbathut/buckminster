@@ -141,7 +141,7 @@ unsafe impl<'a, T: DescField<'a>> DescField<'a> for Option<T> {
     }
 }
 
-/// A descriptor's list field. The Rust tier builds one over a borrowed slice; a decoded one is a view over the arena, validated whole when decoded and read element by element after, so neither path allocates.
+/// A descriptor's list field. The Rust side builds one over a borrowed slice; a decoded one is a view over the arena, validated whole when decoded and read element by element after, so neither path allocates.
 #[derive(Clone, Copy)]
 pub struct DescList<'a, T> {
     source: ListSource<'a, T>,
@@ -158,7 +158,7 @@ enum ListSource<'a, T> {
 }
 
 impl<'a, T: DescField<'a>> DescList<'a, T> {
-    /// A list over Rust-tier values.
+    /// A list over Rust-side values.
     pub fn slice(items: &'a [T]) -> DescList<'a, T> {
         DescList {
             source: ListSource::Slice(items),

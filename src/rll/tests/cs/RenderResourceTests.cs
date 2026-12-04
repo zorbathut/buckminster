@@ -5,7 +5,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The public render tier end to end, headless: resources from descriptors, a pass recorded and submitted, and the result read back against committed goldens.
+// The public render API end to end, headless: resources from descriptors, a pass recorded and submitted, and the result read back against committed goldens.
 [TestFixture]
 [RequiresGpu]
 public class RenderResourceTests
