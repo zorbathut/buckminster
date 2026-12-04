@@ -11,10 +11,11 @@ import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 
 from lib import shadergen
+from lib import strictxml
 
 PROJECT_FILE = "project.xml"
 GENERATED_DIR = ".buckminster"
-# project.xml's format version; a file naming another is refused rather than half-read.
+# project.xml's format version.
 PROJECT_FORMAT = "1"
 
 _HOST_DESKTOP_PROJECT = os.path.join("src", "host-desktop", "cs", "Buckminster.Host.Desktop.csproj")
@@ -49,56 +50,31 @@ class Project:
     usergame: str | None
 
 
-def _refuse_unknown_attributes(element: ElementTree.Element, allowed: set[str], source: str) -> None:
-    for attribute in sorted(element.attrib):
-        if attribute not in allowed:
-            raise ProjectError(f"{source}: <{element.tag}> has unknown attribute '{attribute}' (known: {', '.join(sorted(allowed)) or 'none'})")
-
-
-def _refuse_text(element: ElementTree.Element, source: str) -> None:
-    if (element.text or "").strip() or any((child.tail or "").strip() for child in element):
-        raise ProjectError(f"{source}: <{element.tag}> holds text; project files carry data only in elements and attributes")
-
-
-def _required_attribute(element: ElementTree.Element, attribute: str, source: str) -> str:
-    value = element.get(attribute)
-    if value is None or not value.strip():
-        raise ProjectError(f"{source}: <{element.tag}> needs a non-empty '{attribute}' attribute")
-    return value
-
-
 def parse_project(text: str, source: str) -> Project:
-    try:
-        root = ElementTree.fromstring(text)
-    except ElementTree.ParseError as error:
-        raise ProjectError(f"{source}: not well-formed XML: {error}") from error
-    if root.tag != "project":
-        raise ProjectError(f"{source}: the root element must be <project>, not <{root.tag}>")
-    _refuse_unknown_attributes(root, {"format", "name"}, source)
-    _refuse_text(root, source)
-    file_format = _required_attribute(root, "format", source)
-    if file_format != PROJECT_FORMAT:
-        raise ProjectError(f"{source}: format \"{file_format}\" is not one this engine reads (it reads \"{PROJECT_FORMAT}\")")
-    name = _required_attribute(root, "name", source)
+    reader = strictxml.Reader(source, ProjectError)
+    root = reader.parse(text, "project")
+    reader.refuse_unknown_attributes(root, {"format", "name"})
+    reader.refuse_text(root)
+    reader.require_format(root, PROJECT_FORMAT)
+    name = reader.required_attribute(root, "name")
     packages: list[str] = []
     usergame: str | None = None
     entry_seen = False
     for child in root:
-        _refuse_text(child, source)
-        if len(child):
-            raise ProjectError(f"{source}: <{child.tag}> takes no child elements")
+        reader.refuse_text(child)
+        reader.refuse_children(child)
         if child.tag == "package":
-            _refuse_unknown_attributes(child, {"name"}, source)
-            package = _required_attribute(child, "name", source)
+            reader.refuse_unknown_attributes(child, {"name"})
+            package = reader.required_attribute(child, "name")
             if package in packages:
                 raise ProjectError(f"{source}: package '{package}' is listed twice")
             packages.append(package)
         elif child.tag == "entry":
-            _refuse_unknown_attributes(child, {"usergame"}, source)
+            reader.refuse_unknown_attributes(child, {"usergame"})
             if entry_seen:
                 raise ProjectError(f"{source}: more than one <entry>")
             entry_seen = True
-            usergame = _required_attribute(child, "usergame", source)
+            usergame = reader.required_attribute(child, "usergame")
             if not _DOTTED_IDENTIFIER.fullmatch(usergame):
                 raise ProjectError(f"{source}: <entry usergame=\"{usergame}\"> must be a type's full name, like My.Game.Usergame")
         else:
@@ -129,16 +105,12 @@ def load_packages(engine_root: str) -> dict[str, Package]:
     for marker in sorted(glob.glob(os.path.join(engine_root, "src", "*", "package.xml"))):
         module_dir = os.path.dirname(marker)
         name = os.path.basename(module_dir)
-        try:
-            root = ElementTree.parse(marker).getroot()
-        except ElementTree.ParseError as error:
-            raise ProjectError(f"{marker}: not well-formed XML: {error}") from error
-        if root.tag != "package":
-            raise ProjectError(f"{marker}: the root element must be <package>, not <{root.tag}>")
-        _refuse_unknown_attributes(root, set(), marker)
-        _refuse_text(root, marker)
-        if len(root):
-            raise ProjectError(f"{marker}: <package> takes no child elements yet")
+        reader = strictxml.Reader(marker, ProjectError)
+        with open(marker, encoding="utf-8") as handle:
+            root = reader.parse(handle.read(), "package")
+        reader.refuse_unknown_attributes(root, set())
+        reader.refuse_text(root)
+        reader.refuse_children(root)
         csprojs = sorted(glob.glob(os.path.join(module_dir, "cs", "*.csproj")))
         if len(csprojs) != 1:
             raise ProjectError(f"{marker}: a package needs exactly one cs/*.csproj, found {len(csprojs)}")
