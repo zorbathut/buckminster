@@ -4,6 +4,7 @@
 
     <ItemGroup>
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />
         <ProjectReference Include="../../rll/cs/Buckminster.Rll.csproj" />
         <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
     </ItemGroup>

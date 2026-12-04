@@ -9,11 +9,12 @@ license = "MIT"
 path = "rust/lib.rs"
 
 [features]
-# The #[cfg(feature = "ffi-dump")] the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch, forwarded to the crates whose handles its exports name (Window, Surface).
-ffi-dump = ["buckminster-core/ffi-dump", "buckminster-rll/ffi-dump", "buckminster-windowing/ffi-dump"]
+# The #[cfg(feature = "ffi-dump")] the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch, forwarded to the crates whose handles its exports name (Window, Surface) and enums its exports take (KeyModifiers).
+ffi-dump = ["buckminster-core/ffi-dump", "buckminster-input/ffi-dump", "buckminster-rll/ffi-dump", "buckminster-windowing/ffi-dump"]
 
 [dependencies]
 buckminster-core = { path = "../core" }
+buckminster-input = { path = "../input" }
 buckminster-rll = { path = "../rll" }
 buckminster-windowing = { path = "../windowing" }
 log = "0.4"

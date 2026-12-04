@@ -4,6 +4,7 @@ using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
 using Buckminster;
 using Buckminster.Ffi;
+using Buckminster.Windowing.Ffi;
 using Buckminster.Host.Web;
 using NUnit.Framework;
 
@@ -93,6 +94,52 @@ public class WebEventTests
     }
 
     [Test]
+    public async Task Keys_ReachTheWindowWithCodeRepeatAndModifiers_AndTheirDefaultIsBlocked()
+    {
+        await WebPage.Import();
+        using EngineScope scope = Boot(out ModuleWindow moduleWindow);
+        Recorded recorded = new Recorded(moduleWindow, 64, 32);
+        Assert.That(WebPage.Key(recorded.Canvas, "keydown", "ShiftLeft", "Shift", false, true), Is.False, "a key's default action is blocked on a window's canvas");
+        WebPage.Key(recorded.Canvas, "keydown", "KeyA", "A", false, true);
+        WebPage.Key(recorded.Canvas, "keydown", "KeyA", "A", true, true);
+        WebPage.Key(recorded.Canvas, "keyup", "KeyA", "A", false, true);
+        WebPage.Key(recorded.Canvas, "keyup", "ShiftLeft", "Shift", false, false);
+        WebPage.Key(recorded.Canvas, "keydown", "NotAKeyCode", "x", false, false);
+        Engine.PumpEvents();
+        Assert.That(recorded.Events, Is.EqualTo(new[]
+        {
+            "key ShiftLeft down modifiers=Shift",
+            "key KeyA down modifiers=Shift",
+            "key KeyA down repeat modifiers=Shift",
+            "key KeyA up modifiers=Shift",
+            "key ShiftLeft up modifiers=None",
+            "key Unidentified down modifiers=None",
+        }));
+        recorded.Window.Destroy();
+    }
+
+    [Test]
+    public async Task ManyKeys_ArriveInOrderAcrossSeveralPolls()
+    {
+        await WebPage.Import();
+        using EngineScope scope = Boot(out ModuleWindow moduleWindow);
+        Recorded recorded = new Recorded(moduleWindow, 64, 32);
+        List<string> expected = new List<string>();
+        // 60 records outgrow ModuleEvents' poll buffer several times over.
+        for (int i = 0; i < 30; i++)
+        {
+            string code = $"Digit{i % 10}";
+            WebPage.Key(recorded.Canvas, "keydown", code, code[^1..], false, false);
+            WebPage.Key(recorded.Canvas, "keyup", code, code[^1..], false, false);
+            expected.Add($"key {code} down modifiers=None");
+            expected.Add($"key {code} up modifiers=None");
+        }
+        Engine.PumpEvents();
+        Assert.That(recorded.Events, Is.EqualTo(expected));
+        recorded.Window.Destroy();
+    }
+
+    [Test]
     public async Task PageCss_ResizesTheWindow_InDevicePixels()
     {
         await WebPage.Import();
@@ -131,6 +178,28 @@ public class WebEventTests
         recorded.Window.Destroy();
     }
 
+    // A browser reports one Shift's release as Shift gone while the other is held; desktop doesn't, and the hosts agree.
+    [Test]
+    public async Task ReleasingOneOfTwoShifts_KeepsShift()
+    {
+        await WebPage.Import();
+        using EngineScope scope = Boot(out ModuleWindow moduleWindow);
+        Recorded recorded = new Recorded(moduleWindow, 64, 32);
+        WebPage.Key(recorded.Canvas, "keydown", "ShiftLeft", "Shift", false, true);
+        WebPage.Key(recorded.Canvas, "keydown", "ShiftRight", "Shift", false, true);
+        WebPage.Key(recorded.Canvas, "keyup", "ShiftLeft", "Shift", false, false);
+        WebPage.Key(recorded.Canvas, "keyup", "ShiftRight", "Shift", false, false);
+        Engine.PumpEvents();
+        Assert.That(recorded.Events, Is.EqualTo(new[]
+        {
+            "key ShiftLeft down modifiers=Shift",
+            "key ShiftRight down modifiers=Shift",
+            "key ShiftLeft up modifiers=Shift",
+            "key ShiftRight up modifiers=None",
+        }));
+        recorded.Window.Destroy();
+    }
+
     // As a new window does on desktop.
     [Test]
     public async Task CreatedWindow_TakesFocus()
@@ -143,5 +212,82 @@ public class WebEventTests
         Engine.PumpEvents();
         Assert.That(focus, Is.EqualTo(new[] { true }));
         window.Destroy();
+    }
+
+    [Test]
+    public async Task Blur_ReleasesHeldKeys_ThenReportsFocusLost()
+    {
+        await WebPage.Import();
+        using EngineScope scope = Boot(out ModuleWindow moduleWindow);
+        Recorded recorded = new Recorded(moduleWindow, 64, 32);
+        WebPage.Focus(recorded.Canvas);
+        Engine.PumpEvents();
+        recorded.Events.Clear();
+        WebPage.Key(recorded.Canvas, "keydown", "KeyW", "w", false, false);
+        WebPage.Key(recorded.Canvas, "keydown", "ShiftLeft", "Shift", false, true);
+        WebPage.Blur(recorded.Canvas);
+        WebPage.Focus(recorded.Canvas);
+        Engine.PumpEvents();
+        Assert.That(recorded.Events, Is.EqualTo(new[]
+        {
+            "key KeyW down modifiers=None",
+            "key ShiftLeft down modifiers=Shift",
+            "key KeyW up modifiers=None",
+            "key ShiftLeft up modifiers=None",
+            "focus False",
+            "focus True",
+        }));
+        recorded.Window.Destroy();
+    }
+
+    [Test]
+    public async Task EventsForADestroyedWindow_AreDroppedWithADebugLine()
+    {
+        await WebPage.Import();
+        List<string> debug = new List<string>();
+        using EngineScope scope = Boot(out ModuleWindow moduleWindow, record =>
+        {
+            if (record.Level == LogLevel.Debug)
+            {
+                debug.Add(record.Message);
+            }
+        });
+        Recorded recorded = new Recorded(moduleWindow, 64, 32);
+        WebPage.Key(recorded.Canvas, "keydown", "KeyQ", "q", false, false);
+        recorded.Window.Destroy();
+        Engine.PumpEvents();
+        Assert.That(recorded.Events, Is.Empty);
+        // ModuleWindow's drop, the one place an event for a dead window is dropped.
+        Assert.That(debug, Has.Some.Contains($"unknown native window {WindowFfi.NativeRid(recorded.Window).Raw:x}"));
+    }
+
+    // Each platform has its own queue, so a page event never outlives its platform into the next one's engine.
+    [Test]
+    public async Task APlatformsEvents_NeverReachTheNextPlatform()
+    {
+        await WebPage.Import();
+        string first;
+        using (EngineScope scope = Boot(out ModuleWindow moduleWindow))
+        {
+            Recorded recorded = new Recorded(moduleWindow, 64, 32);
+            first = recorded.Canvas;
+            WebPage.Key(first, "keydown", "KeyZ", "z", false, false);
+            // Shut down with the key still queued.
+        }
+        List<string> debug = new List<string>();
+        using (EngineScope scope = Boot(out ModuleWindow moduleWindow, record =>
+        {
+            if (record.Level == LogLevel.Debug)
+            {
+                debug.Add(record.Message);
+            }
+        }))
+        {
+            Recorded recorded = new Recorded(moduleWindow, 64, 32);
+            Engine.PumpEvents();
+            Assert.That(recorded.Events, Is.Empty);
+            Assert.That(debug, Has.None.Contains("unknown native window"), "the first platform's event reached the second platform's pump");
+            recorded.Window.Destroy();
+        }
     }
 }

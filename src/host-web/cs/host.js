@@ -1,4 +1,4 @@
-// The web host's page side (Buckminster.Host.Web), imported by HostWeb.Start as the module "buckminster-host". Windows are canvases appended to the page; frames come from requestAnimationFrame. Page events are pulled, never pushed: listeners append plain records to their platform's queue, and the platform module takes the queue once per pump (ModulePlatformWeb), so no page event re-enters C#. Records are raw: the platform's Rust half makes them wire records.
+// The web host's page side (Buckminster.Host.Web), imported by HostWeb.Start as the module "buckminster-host". Windows are canvases appended to the page; frames come from requestAnimationFrame. Page events are pulled, never pushed: listeners append plain records to their platform's queue, and the platform module takes the queue once per pump (ModulePlatformWeb), so no page event re-enters C#. Records are raw: the platform's Rust half does the translation and keeps the state (held keys, modifiers).
 
 // Element ids are minted here, once per page, because the DOM's id namespace is the page's: platforms created one after another (the wasm test host makes one per test) must never mint the same id. Ids are the host's bookkeeping, not a styling hook: a page styles windows through the buckminster-window class.
 let nextCanvas = 1;
@@ -34,7 +34,7 @@ export function createPlatform() {
     return { queue: [], canvases: new Map() };
 }
 
-// Takes every event queued since the last take, oldest first. Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels), 'focus' (focused).
+// Takes every event queued since the last take, oldest first. Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels), 'focus' (focused), 'key' (code, key, pressed, repeat, shift, control, alt, meta).
 export function takeEvents(platform) {
     const events = platform.queue;
     platform.queue = [];
@@ -54,7 +54,7 @@ export function createCanvas(width, height) {
     const ratio = window.devicePixelRatio || 1;
     canvas.style.setProperty('--buckminster-created-width', `${width / ratio}px`);
     canvas.style.setProperty('--buckminster-created-height', `${height / ratio}px`);
-    // Focusable, so a press focuses it, as a click does a desktop window.
+    // Focusable, so key events reach it and a press focuses it; keys go to the focused canvas, as they go to the focused window on desktop.
     canvas.tabIndex = 0;
     document.body.appendChild(canvas);
     return id;
@@ -76,6 +76,13 @@ export function attachWindow(platform, id, handle) {
         }
     });
     observer.observe(canvas, devicePixelBoxes ? { box: 'device-pixel-content-box' } : {});
+    // Every key's default action is blocked while a canvas has focus (Godot's choice): the game gets arrows, Space and Tab without the page scrolling or moving focus, at the cost of the browser shortcuts a page may block (F5, Ctrl+R).
+    const onKey = (pressed) => (event) => {
+        event.preventDefault();
+        queue({ kind: 'key', code: event.code, key: event.key, pressed, repeat: event.repeat, shift: event.shiftKey, control: event.ctrlKey, alt: event.altKey, meta: event.metaKey });
+    };
+    canvas.addEventListener('keydown', onKey(true));
+    canvas.addEventListener('keyup', onKey(false));
     canvas.addEventListener('focus', () => {
         queue({ kind: 'focus', focused: true });
     });

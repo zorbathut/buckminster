@@ -194,6 +194,7 @@ name = "buckminster-host-web"
 version = "0.0.0-dev"
 dependencies = [
  "buckminster-core",
+ "buckminster-input",
  "buckminster-rll",
  "buckminster-test-support",
  "buckminster-windowing",

@@ -46,7 +46,7 @@ _CRATES = {
 _ASSEMBLY_REFS: dict[str, set[str]] = {
     _CORE_CRATE: set(),
     "buckminster-host-desktop": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
-    "buckminster-host-web": {_CORE_CRATE, "buckminster-rll", "buckminster-windowing"},
+    "buckminster-host-web": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
     "buckminster-input": {_CORE_CRATE},
     "buckminster-rll": {_CORE_CRATE},
     "buckminster-windowing": {_CORE_CRATE, "buckminster-input"},

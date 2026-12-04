@@ -5,10 +5,13 @@ pub mod handle;
 use std::sync::Mutex;
 
 use buckminster_core::event::{EventPayload, EventQueue};
-use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
+use buckminster_core::ffi::{FfiCode, FfiError, Flags, buckminster_export};
 use buckminster_core::rid::{Rid, RidAllocator};
+use buckminster_input::KeyModifiers;
+use buckminster_input::keycode::KeyCode;
+use buckminster_input::modifiers::ModifierKeysHeld;
 use buckminster_windowing::handle::Window;
-use buckminster_windowing::{EventWindowFocusChanged, EventWindowResized};
+use buckminster_windowing::{EventKey, EventWindowFocusChanged, EventWindowResized};
 
 struct WebWindow {
     selector: String,
@@ -109,6 +112,16 @@ static EVENT_QUEUES: Mutex<Option<RidAllocator<handle::WebEvents, WebEvents>>> =
 
 struct WebEvents {
     events: EventQueue,
+    // By DOM `code`, which names even a key KeyCode doesn't. Cleared on every focus change, as desktop's is.
+    modifier_keys_held: ModifierKeysHeld<String>,
+    // Every key down, in press order, with the window it went down in: a canvas losing focus gets no key-up for them, so focus loss releases them, as winit's synthesized releases do on desktop. A window destroyed with keys down leaves its entries until the queue goes, bounded by the keys on a keyboard.
+    keys_held: Vec<KeyHeld>,
+}
+
+struct KeyHeld {
+    window: Rid<Window>,
+    code: String,
+    keycode: KeyCode,
 }
 
 fn with_event_queues<R>(
@@ -151,6 +164,8 @@ fn web_events_create() -> Rid<handle::WebEvents> {
     with_event_queues(|queues| {
         queues.insert(WebEvents {
             events: EventQueue::new(),
+            modifier_keys_held: ModifierKeysHeld::default(),
+            keys_held: Vec::new(),
         })
     })
 }
@@ -195,18 +210,91 @@ fn web_event_resized(
     )
 }
 
-/// Queues a window's focus gain or loss.
+/// Queues a window's focus gain or loss. A loss first releases every key still down in the window, with no modifiers, as X11 reports focus-out releases.
 #[buckminster_export]
 fn web_event_focus_changed(
     queue: Rid<handle::WebEvents>,
     window: Rid<Window>,
     focused: bool,
 ) -> Result<(), FfiError> {
-    push_event(
-        queue,
-        "web event focus changed",
-        &EventWindowFocusChanged { window, focused },
-    )
+    with_event_queue(queue, "web event focus changed", |queue| {
+        if !focused {
+            let (released, kept) = std::mem::take(&mut queue.keys_held)
+                .into_iter()
+                .partition(|held| held.window == window);
+            queue.keys_held = kept;
+            for held in released {
+                queue.events.push(&EventKey {
+                    window,
+                    keycode: held.keycode,
+                    pressed: false,
+                    repeat: false,
+                    modifiers: Flags::empty(),
+                });
+            }
+        }
+        // Releases made while unfocused never arrive.
+        queue.modifier_keys_held.clear();
+        queue
+            .events
+            .push(&EventWindowFocusChanged { window, focused });
+    })
+}
+
+/// Queues a key going down or up in a window. `code` is the DOM event's `code`, a W3C UI Events code, which names the key in KeyCode's vocabulary; one KeyCode doesn't name is Unidentified, as on desktop. `key` is the DOM event's `key`, which says whether the key is a modifier, and `modifiers` the event's own modifier flags, which the queue's held modifier keys correct to the set once the event has applied (buckminster_input::modifiers).
+#[buckminster_export]
+fn web_event_key(
+    queue: Rid<handle::WebEvents>,
+    window: Rid<Window>,
+    code: &str,
+    key: &str,
+    pressed: bool,
+    repeat: bool,
+    modifiers: Flags<KeyModifiers>,
+) -> Result<(), FfiError> {
+    with_event_queue(queue, "web event key", |queue| {
+        let keycode = KeyCode::from_name(code).unwrap_or(KeyCode::Unidentified);
+        let recorded = queue
+            .keys_held
+            .iter()
+            .position(|held| held.window == window && held.code == code);
+        match (recorded, pressed) {
+            (None, true) => queue.keys_held.push(KeyHeld {
+                window,
+                code: code.to_string(),
+                keycode,
+            }),
+            (Some(index), false) => {
+                queue.keys_held.remove(index);
+            }
+            // A repeat, or the release of a key that went down before focus came.
+            _ => {}
+        }
+        let modifiers = queue.modifier_keys_held.modifiers_for_event(
+            modifiers,
+            code.to_string(),
+            modifier_bit(key),
+            pressed,
+        );
+        queue.events.push(&EventKey {
+            window,
+            keycode,
+            pressed,
+            repeat,
+            modifiers,
+        });
+    })
+}
+
+/// The modifier bit a key sets while held, by its DOM `key` value: a remap (Caps Lock as Control) counts, and AltGraph, a level shift, sets none.
+fn modifier_bit(key: &str) -> Option<KeyModifiers> {
+    match key {
+        "Shift" => Some(KeyModifiers::Shift),
+        "Control" => Some(KeyModifiers::Control),
+        "Alt" => Some(KeyModifiers::Alt),
+        "Meta" => Some(KeyModifiers::Meta),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -222,6 +310,66 @@ mod tests {
         web_window_destroy(window).expect_err("a destroyed window's handle is stale");
     }
 
+    fn header(record: &[u8]) -> (u64, usize) {
+        (
+            u64::from_ne_bytes(record[..8].try_into().unwrap()),
+            u32::from_ne_bytes(record[8..12].try_into().unwrap()) as usize,
+        )
+    }
+
+    fn payload<T: EventPayload>(record: &[u8]) -> T {
+        let (type_id, size) = header(record);
+        assert_eq!(type_id, T::TYPE_ID.raw());
+        assert_eq!(size, std::mem::size_of::<T>());
+        unsafe { std::ptr::read_unaligned(record[12..].as_ptr().cast::<T>()) }
+    }
+
+    #[buckminster_test_support::test]
+    fn pushed_events_poll_as_windowing_records_in_order() {
+        let queue = web_events_create();
+        let window = Rid::<Window>::from_raw(7);
+        web_event_resized(queue, window, 640, 360).expect("resized");
+        web_event_focus_changed(queue, window, true).expect("focus");
+        web_event_key(
+            queue,
+            window,
+            "ShiftLeft",
+            "Shift",
+            true,
+            false,
+            Flags::from(KeyModifiers::Shift),
+        )
+        .expect("known key");
+        web_event_key(queue, window, "NotAKey", "x", false, true, Flags::empty())
+            .expect("unknown key");
+        let mut buf = [0u8; 1024];
+        let (written, remaining) = web_events_poll(queue, &mut buf).expect("poll");
+        assert_eq!(remaining, 0);
+        let mut records = Vec::new();
+        let mut at = 0;
+        while at < written as usize {
+            let (_, size) = header(&buf[at..]);
+            records.push(&buf[at..at + 12 + size]);
+            at += 12 + size;
+        }
+        assert_eq!(records.len(), 4);
+        let resized: EventWindowResized = payload(records[0]);
+        assert_eq!(
+            (resized.window, resized.width, resized.height),
+            (window, 640, 360)
+        );
+        let focus: EventWindowFocusChanged = payload(records[1]);
+        assert!(focus.focused);
+        let shift: EventKey = payload(records[2]);
+        assert_eq!(shift.keycode, KeyCode::ShiftLeft);
+        assert!(shift.pressed && !shift.repeat);
+        assert_eq!(shift.modifiers, Flags::from(KeyModifiers::Shift));
+        let unknown: EventKey = payload(records[3]);
+        assert_eq!(unknown.keycode, KeyCode::Unidentified);
+        assert!(!unknown.pressed && unknown.repeat);
+        web_events_destroy(queue).expect("destroy");
+    }
+
     #[buckminster_test_support::test]
     fn queues_are_separate_and_stale_after_destroy() {
         let first = web_events_create();
@@ -234,5 +382,113 @@ mod tests {
             .expect_err("a destroyed queue's handle is stale");
         assert_eq!(error.code, FfiCode::InvalidArgument);
         web_events_destroy(second).expect("destroy");
+    }
+
+    // Browsers report a modifier per modifier, not per key: releasing one of two held Shifts reads as Shift gone.
+    #[buckminster_test_support::test]
+    fn held_modifier_keys_correct_the_browsers_flags_until_focus_changes() {
+        let queue = web_events_create();
+        let window = Rid::<Window>::from_raw(7);
+        let shift = Flags::from(KeyModifiers::Shift);
+        web_event_key(queue, window, "ShiftLeft", "Shift", true, false, shift).expect("key");
+        web_event_key(queue, window, "ShiftRight", "Shift", true, false, shift).expect("key");
+        web_event_key(
+            queue,
+            window,
+            "ShiftLeft",
+            "Shift",
+            false,
+            false,
+            Flags::empty(),
+        )
+        .expect("key");
+        web_event_focus_changed(queue, window, false).expect("focus");
+        web_event_key(queue, window, "KeyA", "a", true, false, Flags::empty()).expect("key");
+        let mut buf = [0u8; 1024];
+        let (written, _) = web_events_poll(queue, &mut buf).expect("poll");
+        let mut keys = Vec::new();
+        let mut at = 0;
+        while at < written as usize {
+            let (type_id, size) = header(&buf[at..]);
+            if type_id == EventKey::TYPE_ID.raw() {
+                keys.push(payload::<EventKey>(&buf[at..at + 12 + size]).modifiers);
+            }
+            at += 12 + size;
+        }
+        // The fourth is focus loss releasing the right Shift.
+        assert_eq!(
+            keys,
+            vec![shift, shift, shift, Flags::empty(), Flags::empty()]
+        );
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    fn keys(queue: Rid<handle::WebEvents>) -> Vec<String> {
+        let mut buf = [0u8; 1024];
+        let (written, _) = web_events_poll(queue, &mut buf).expect("poll");
+        let mut lines = Vec::new();
+        let mut at = 0;
+        while at < written as usize {
+            let (type_id, size) = header(&buf[at..]);
+            let record = &buf[at..at + 12 + size];
+            if type_id == EventKey::TYPE_ID.raw() {
+                let key: EventKey = payload(record);
+                lines.push(format!(
+                    "{} {} {:?} {}",
+                    key.window.raw(),
+                    key.keycode.name(),
+                    key.pressed,
+                    key.modifiers.bits()
+                ));
+            } else {
+                let focus: EventWindowFocusChanged = payload(record);
+                lines.push(format!("{} focus {:?}", focus.window.raw(), focus.focused));
+            }
+            at += 12 + size;
+        }
+        lines
+    }
+
+    #[buckminster_test_support::test]
+    fn focus_loss_releases_the_windows_held_keys_first() {
+        let queue = web_events_create();
+        let (first, second) = (Rid::<Window>::from_raw(1), Rid::<Window>::from_raw(2));
+        let shift = Flags::from(KeyModifiers::Shift);
+        web_event_key(queue, first, "KeyW", "w", true, false, Flags::empty()).expect("key");
+        web_event_key(queue, first, "ShiftLeft", "Shift", true, false, shift).expect("key");
+        web_event_key(queue, first, "KeyW", "W", true, true, shift).expect("repeat");
+        web_event_key(queue, second, "KeyQ", "q", true, false, Flags::empty()).expect("key");
+        web_event_focus_changed(queue, first, false).expect("focus");
+        web_event_focus_changed(queue, second, false).expect("focus");
+        assert_eq!(
+            keys(queue),
+            vec![
+                "1 KeyW true 0",
+                "1 ShiftLeft true 1",
+                "1 KeyW true 1",
+                "2 KeyQ true 0",
+                "1 KeyW false 0",
+                "1 ShiftLeft false 0",
+                "1 focus false",
+                "2 KeyQ false 0",
+                "2 focus false",
+            ]
+        );
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    #[buckminster_test_support::test]
+    fn modifier_keys_set_their_bit_by_dom_key() {
+        for (key, bit) in [
+            ("Shift", Some(KeyModifiers::Shift)),
+            ("Control", Some(KeyModifiers::Control)),
+            ("Alt", Some(KeyModifiers::Alt)),
+            ("Meta", Some(KeyModifiers::Meta)),
+            ("AltGraph", None),
+            ("CapsLock", None),
+            ("a", None),
+        ] {
+            assert_eq!(modifier_bit(key), bit, "{key}");
+        }
     }
 }

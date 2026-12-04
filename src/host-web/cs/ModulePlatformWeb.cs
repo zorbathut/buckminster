@@ -12,7 +12,7 @@ using Native = Buckminster.Host.Web.Ffi.Native;
 
 namespace Buckminster.Host.Web;
 
-// The web platform: windows are page canvases (src/host-web/cs/host.js), registered with this assembly's Rust half (src/host-web/rust/lib.rs) so the RLL can make a surface from a canvas's selector. Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, and the RLL's IPlatformRenderSurfaces capability. Events: each pump takes what the page queued (resizes, focus changes) and pushes it onto this instance's Rust event queue, which Poll drains as event-wire records. A canvas has no close request.
+// The web platform: windows are page canvases (src/host-web/cs/host.js), registered with this assembly's Rust half (src/host-web/rust/lib.rs) so the RLL can make a surface from a canvas's selector. Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, and the RLL's IPlatformRenderSurfaces capability. Events: each pump takes what the page queued (resizes, focus changes, keys) and pushes it onto this instance's Rust event queue, which Poll drains as event-wire records. A canvas has no close request.
 internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces
 {
     internal const string JsModule = "buckminster-host";
@@ -79,9 +79,34 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
             case "focus":
                 Native.WebEventFocusChanged(events, window, record.GetPropertyAsBoolean("focused"));
                 break;
+            case "key":
+                Native.WebEventKey(events, window, record.GetPropertyAsString("code")!, record.GetPropertyAsString("key")!, record.GetPropertyAsBoolean("pressed"), record.GetPropertyAsBoolean("repeat"), Modifiers(record));
+                break;
             default:
                 throw FfiCall.Fault($"host.js queued a page event of unknown kind '{kind}'");
         }
+    }
+
+    private static KeyModifiers Modifiers(JSObject record)
+    {
+        KeyModifiers held = default;
+        if (record.GetPropertyAsBoolean("shift"))
+        {
+            held |= KeyModifiers.Shift;
+        }
+        if (record.GetPropertyAsBoolean("control"))
+        {
+            held |= KeyModifiers.Control;
+        }
+        if (record.GetPropertyAsBoolean("alt"))
+        {
+            held |= KeyModifiers.Alt;
+        }
+        if (record.GetPropertyAsBoolean("meta"))
+        {
+            held |= KeyModifiers.Meta;
+        }
+        return held;
     }
 
     RidWindow IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
