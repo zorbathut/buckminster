@@ -39,6 +39,7 @@ All notable changes to this project will be documented in this file.
 - `Demesne::render` is replaced by `Demesne::state`.
 - `RenderSurface.Clear` is removed; frames render through `GetCurrentTexture`, a render pass and `Present`.
 - `RenderSurface.Configure` takes a `RenderSurfaceConfiguration`, and `RenderContext.CreateSurface` no longer configures the surface.
+- `RenderSurface.PreferredFormat` is now always an sRGB-encoding format.
 
 ### Fixed
 

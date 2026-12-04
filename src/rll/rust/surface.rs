@@ -135,8 +135,10 @@ fn surface_source_kind(window: &dyn SurfaceWindow) -> Option<SurfaceSourceKind> 
 enum SurfaceConfig {
     NeverConfigured,
     ZeroSized,
+    // `format` is what frames report and view as; `base` is what the surface is configured with, which differs only for an sRGB sibling the surface doesn't list (then `format` is its view format).
     Configured {
         format: wg::WGPUTextureFormat,
+        base: wg::WGPUTextureFormat,
         usage: wg::WGPUTextureUsage,
         width: u32,
         height: u32,
@@ -163,8 +165,7 @@ impl Drop for SurfaceEntry {
     }
 }
 
-// A browser canvas presents only linear formats (rgba8unorm, bgra8unorm), while desktop surfaces offer sRGB ones, so the same game would render darker on web. The RLL closes that gap rather than every game: on web each canvas format's sRGB sibling is offered too, ahead of it (so it is what PreferredFormat reports), and a canvas configured with one is configured with the linear base format plus the sibling as its view format, with frames reporting and viewing as the sibling. The bytes are identical either way; only the encoding on write differs.
-#[cfg(target_os = "emscripten")]
+// Color is linear until the one encode to the display (ARCHITECTURE "Color"), so a surface presents through an sRGB-encoding format wherever it can. A browser canvas offers only unorm formats, and a desktop surface may too, so the RLL offers each 8-bit unorm format's sRGB sibling as well, ahead of it unless the surface lists the sibling itself; a surface configured with a sibling it doesn't list is configured with the unorm base plus the sibling as its view format, with frames reporting and viewing as the sibling. The bytes are identical either way; only the encoding on write differs.
 fn srgb_sibling(format: wg::WGPUTextureFormat) -> Option<wg::WGPUTextureFormat> {
     match format {
         wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8Unorm => {
@@ -177,37 +178,71 @@ fn srgb_sibling(format: wg::WGPUTextureFormat) -> Option<wg::WGPUTextureFormat> 
     }
 }
 
-// The canvas format a configured one presents through: its linear base when it is an offered sRGB sibling, else itself.
-#[cfg(target_os = "emscripten")]
-fn canvas_base(format: wg::WGPUTextureFormat) -> wg::WGPUTextureFormat {
+// The unorm format an sRGB-encoding surface format views; None for any other format.
+fn srgb_base(format: wg::WGPUTextureFormat) -> Option<wg::WGPUTextureFormat> {
     match format {
         wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8UnormSrgb => {
-            wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8Unorm
+            Some(wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8Unorm)
         }
         wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8UnormSrgb => {
-            wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8Unorm
+            Some(wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8Unorm)
         }
-        other => other,
+        _ => None,
     }
+}
+
+// The formats a surface can be configured with, in its preference order: its native formats, each unorm one preceded by the sRGB sibling the surface doesn't list itself.
+fn formats_offered(native: &[wg::WGPUTextureFormat]) -> Vec<wg::WGPUTextureFormat> {
+    native
+        .iter()
+        .flat_map(|&format| {
+            srgb_sibling(format)
+                .filter(|sibling| !native.contains(sibling))
+                .into_iter()
+                .chain([format])
+        })
+        .collect()
+}
+
+// The first sRGB-encoding format on offer that the RLL's vocabulary has.
+fn format_preferred(offered: &[wg::WGPUTextureFormat]) -> Option<RenderTextureFormat> {
+    offered
+        .iter()
+        .filter(|format| srgb_base(**format).is_some())
+        .find_map(|format| RenderTextureFormat::from_wgpu(*format))
+}
+
+// What configuring `requested` configures the surface with: the format itself when native, else the unorm base with `requested` as its one view format; None when the surface can't present it.
+fn format_configured(
+    native: &[wg::WGPUTextureFormat],
+    requested: wg::WGPUTextureFormat,
+) -> Option<(wg::WGPUTextureFormat, Option<wg::WGPUTextureFormat>)> {
+    if native.contains(&requested) {
+        return Some((requested, None));
+    }
+    srgb_base(requested)
+        .filter(|base| native.contains(base))
+        .map(|base| (base, Some(requested)))
+}
+
+// The view format a stored configuration was made with: the format itself when the surface was configured with its base (format_configured).
+fn stored_view_format(
+    format: wg::WGPUTextureFormat,
+    base: wg::WGPUTextureFormat,
+) -> Option<wg::WGPUTextureFormat> {
+    (base != format).then_some(format)
 }
 
 unsafe fn configure_raw(
     surface: wg::WGPUSurface,
     device: wg::WGPUDevice,
     format: wg::WGPUTextureFormat,
+    view_format: Option<wg::WGPUTextureFormat>,
     usage: wg::WGPUTextureUsage,
     width: u32,
     height: u32,
 ) {
-    #[cfg(target_os = "emscripten")]
-    let (format, view_formats): (wg::WGPUTextureFormat, &[wg::WGPUTextureFormat]) =
-        if canvas_base(format) == format {
-            (format, &[])
-        } else {
-            (canvas_base(format), std::slice::from_ref(&format))
-        };
-    #[cfg(not(target_os = "emscripten"))]
-    let view_formats: &[wg::WGPUTextureFormat] = &[];
+    let view_formats = view_format.as_slice();
     let configuration = wg::WGPUSurfaceConfiguration {
         nextInChain: ptr::null_mut(),
         device,
@@ -225,7 +260,7 @@ unsafe fn configure_raw(
 }
 
 impl SurfaceEntry {
-    // The surface's formats in its preference order and the usages it supports, or why it has none: capabilities.formats is provider-allocated, and freeMembers runs on every path.
+    // The surface's native formats in its preference order and the usages it supports, or why it has none: capabilities.formats is provider-allocated, and freeMembers runs on every path.
     fn capabilities(
         &self,
         adapter: wg::WGPUAdapter,
@@ -247,11 +282,6 @@ impl SurfaceEntry {
             #[cfg(not(target_os = "emscripten"))]
             let usages = capabilities.usages;
             wg::wgpuSurfaceCapabilitiesFreeMembers(capabilities);
-            #[cfg(target_os = "emscripten")]
-            let formats: Vec<wg::WGPUTextureFormat> = formats
-                .into_iter()
-                .flat_map(|format| srgb_sibling(format).into_iter().chain([format]))
-                .collect();
             if formats.is_empty() {
                 return Err(FfiError::new(
                     FfiCode::External,
@@ -280,7 +310,7 @@ impl SurfaceEntry {
                 ),
             ));
         }
-        let (format, usage, width, height) = match self.config {
+        let (format, base, usage, width, height) = match self.config {
             SurfaceConfig::NeverConfigured => {
                 return Err(FfiError::new(
                     FfiCode::InvalidArgument,
@@ -291,10 +321,11 @@ impl SurfaceEntry {
             SurfaceConfig::ZeroSized => return Ok(None),
             SurfaceConfig::Configured {
                 format,
+                base,
                 usage,
                 width,
                 height,
-            } => (format, usage, width, height),
+            } => (format, base, usage, width, height),
         };
         let vocabulary_format = RenderTextureFormat::from_wgpu(format)
             .expect("Configure accepts only vocabulary formats");
@@ -323,7 +354,7 @@ impl SurfaceEntry {
                 wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_Outdated => {
                     release_texture();
                     if attempt == 0 {
-                        unsafe { configure_raw(self.surface, gpu.device, format, usage, width, height) };
+                        unsafe { configure_raw(self.surface, gpu.device, base, stored_view_format(format, base), usage, width, height) };
                         continue;
                     }
                     log::debug!("{CALL}: surface {:#x} still outdated after reconfigure; skipping the frame", surface.raw());
@@ -454,7 +485,7 @@ impl SurfaceEntry {
         })
     }
 
-    /// The format this surface presents best in that the RLL supports: the first of the surface's preferred formats in the vocabulary. Fails when the surface supports none of them.
+    /// The format to configure this surface with: always an sRGB-encoding one, so shaders write linear color and the GPU encodes it for the display. The first such format the surface prefers, offered through a view format where the surface itself lists only the unorm one. Fails when the surface can present no sRGB-encoding format (one offering only float formats).
     #[object(getter)]
     fn preferred_format(
         &mut self,
@@ -462,16 +493,13 @@ impl SurfaceEntry {
         ctx: DeviceCtx,
     ) -> Result<RenderTextureFormat, FfiError> {
         const CALL: &str = "render_surface_preferred_format";
-        let (formats, _) = self.capabilities(ctx.live().adapter, CALL)?;
-        formats
-            .iter()
-            .find_map(|format| RenderTextureFormat::from_wgpu(*format))
-            .ok_or_else(|| {
-                FfiError::new(
-                    FfiCode::External,
-                    format!("{CALL}: surface {:#x} supports none of the RLL's texture formats (it offers {formats:?})", surface.raw()),
-                )
-            })
+        let (native, _) = self.capabilities(ctx.live().adapter, CALL)?;
+        format_preferred(&formats_offered(&native)).ok_or_else(|| {
+            FfiError::new(
+                FfiCode::External,
+                format!("{CALL}: surface {:#x} can present no sRGB-encoding format the RLL supports (it offers {native:?}), so it has no way to show linear color", surface.raw()),
+            )
+        })
     }
 
     /// Configures (or reconfigures, on resize) the surface. A zero size parks it (minimized): GetCurrentTexture returns null until a nonzero configure. Fails for a format or usage the surface doesn't support, or while a frame is out.
@@ -499,17 +527,18 @@ impl SurfaceEntry {
         }
         // Checked here rather than left to the provider: a configure it rejected would leave this entry describing a configuration the surface doesn't have.
         let format = configuration.format.to_wgpu();
-        let (formats, usages) = self.capabilities(gpu.adapter, CALL)?;
-        if !formats.contains(&format) {
+        let (native, usages) = self.capabilities(gpu.adapter, CALL)?;
+        let Some((base, view_format)) = format_configured(&native, format) else {
             return Err(FfiError::new(
                 FfiCode::InvalidArgument,
                 format!(
-                    "{CALL}: surface {:#x} cannot present {:?} (it offers {formats:?}); configure it with its PreferredFormat",
+                    "{CALL}: surface {:#x} cannot present {:?} (it offers {:?}); configure it with its PreferredFormat",
                     surface.raw(),
-                    configuration.format
+                    configuration.format,
+                    formats_offered(&native)
                 ),
             ));
-        }
+        };
         let usage = texture_usage_to_wgpu(configuration.usage);
         if usage & !usages != 0 {
             return Err(FfiError::new(
@@ -525,7 +554,8 @@ impl SurfaceEntry {
             configure_raw(
                 self.surface,
                 gpu.device,
-                format,
+                base,
+                view_format,
                 usage,
                 configuration.width,
                 configuration.height,
@@ -533,6 +563,7 @@ impl SurfaceEntry {
         };
         self.config = SurfaceConfig::Configured {
             format,
+            base,
             usage,
             width: configuration.width,
             height: configuration.height,
@@ -600,6 +631,68 @@ mod tests {
     use crate::render::{RenderInitStatus, render_init_start, render_pump};
 
     use super::*;
+
+    const RGBA8: wg::WGPUTextureFormat = wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8Unorm;
+    const RGBA8_SRGB: wg::WGPUTextureFormat =
+        wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8UnormSrgb;
+    const BGRA8: wg::WGPUTextureFormat = wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8Unorm;
+    const BGRA8_SRGB: wg::WGPUTextureFormat =
+        wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8UnormSrgb;
+    const RGBA16F: wg::WGPUTextureFormat = wg::WGPUTextureFormat_WGPUTextureFormat_RGBA16Float;
+
+    #[buckminster_test_support::test]
+    fn offered_formats_add_each_unorm_formats_missing_srgb_sibling_ahead_of_it() {
+        // A canvas: unorm only.
+        assert_eq!(
+            formats_offered(&[BGRA8, RGBA8, RGBA16F]),
+            [BGRA8_SRGB, BGRA8, RGBA8_SRGB, RGBA8, RGBA16F]
+        );
+        // A desktop surface listing both keeps its own order and gains no duplicate.
+        assert_eq!(
+            formats_offered(&[BGRA8_SRGB, BGRA8, RGBA16F]),
+            [BGRA8_SRGB, BGRA8, RGBA16F]
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn preferred_format_is_the_first_srgb_encoding_one_even_behind_a_float_or_unorm_one() {
+        assert_eq!(
+            format_preferred(&formats_offered(&[RGBA16F, BGRA8])),
+            Some(RenderTextureFormat::Bgra8UnormSrgb)
+        );
+        // A unorm format's sibling takes its place in the surface's order.
+        assert_eq!(
+            format_preferred(&formats_offered(&[BGRA8, RGBA8_SRGB])),
+            Some(RenderTextureFormat::Bgra8UnormSrgb)
+        );
+        assert_eq!(
+            format_preferred(&formats_offered(&[RGBA16F, RGBA8_SRGB, BGRA8])),
+            Some(RenderTextureFormat::Rgba8UnormSrgb)
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn preferred_format_refuses_a_surface_with_no_srgb_encoding_format() {
+        assert_eq!(format_preferred(&formats_offered(&[RGBA16F])), None);
+    }
+
+    #[buckminster_test_support::test]
+    fn a_sibling_the_surface_lacks_configures_its_base_with_a_view_format() {
+        assert_eq!(
+            format_configured(&[BGRA8], BGRA8_SRGB),
+            Some((BGRA8, Some(BGRA8_SRGB)))
+        );
+        assert_eq!(
+            format_configured(&[BGRA8_SRGB, BGRA8], BGRA8_SRGB),
+            Some((BGRA8_SRGB, None))
+        );
+        assert_eq!(format_configured(&[BGRA8], BGRA8), Some((BGRA8, None)));
+        assert_eq!(format_configured(&[BGRA8], RGBA8_SRGB), None);
+        assert_eq!(
+            format_configured(&[RGBA16F], RGBA16F),
+            Some((RGBA16F, None))
+        );
+    }
 
     fn configuration(width: u32, height: u32) -> RenderSurfaceConfiguration<'static> {
         RenderSurfaceConfiguration {

@@ -60,7 +60,7 @@ impl SurfaceEntry {
     #[object(create(rust_only))]
     pub fn create(ctx: DeviceCtx, source: SurfaceSource) -> Option<SurfaceEntry>;
 
-    /// The format this surface presents best in that the RLL supports: the first of the surface's preferred formats in the vocabulary. Fails when the surface supports none of them.
+    /// The format to configure this surface with: always an sRGB-encoding one, so shaders write linear color and the GPU encodes it for the display. The first such format the surface prefers, offered through a view format where the surface itself lists only the unorm one. Fails when the surface can present no sRGB-encoding format (one offering only float formats).
     #[object(getter)]
     fn preferred_format(
         &mut self,
@@ -708,7 +708,7 @@ public enum RenderStoreOp : uint
 /// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture. Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
 public sealed class RenderSurface
 {
-    /// The format this surface presents best in that the RLL supports: the first of the surface's preferred formats in the vocabulary. Fails when the surface supports none of them.
+    /// The format to configure this surface with: always an sRGB-encoding one, so shaders write linear color and the GPU encodes it for the display. The first such format the surface prefers, offered through a view format where the surface itself lists only the unorm one. Fails when the surface can present no sRGB-encoding format (one offering only float formats).
     public RenderTextureFormat PreferredFormat { get; }
 
     /// Configures (or reconfigures, on resize) the surface. A zero size parks it (minimized): GetCurrentTexture returns null until a nonzero configure. Fails for a format or usage the surface doesn't support, or while a frame is out.

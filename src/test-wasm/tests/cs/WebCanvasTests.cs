@@ -23,7 +23,7 @@ public class WebCanvasTests
         RenderContext context = await RenderTest.ReadyContext(demesne);
         RenderSurface? surface = context.CreateSurface(window);
         Assert.That(surface, Is.Not.Null, "the web platform makes surfaces for its canvases");
-        // Canvases are linear; the RLL presents through their sRGB view so colors match desktop (rll/rust/surface.rs, srgb_sibling).
+        // Canvases offer only unorm formats; the RLL presents through their sRGB view so color stays linear until the display (rll/rust/surface.rs, srgb_sibling).
         Assert.That(surface!.PreferredFormat, Is.AnyOf(RenderTextureFormat.Rgba8UnormSrgb, RenderTextureFormat.Bgra8UnormSrgb));
         surface.Configure(new RenderSurfaceConfiguration { Format = surface.PreferredFormat, Usage = RenderTextureUsage.RenderAttachment, Width = window.Width, Height = window.Height });
         RenderTexture? frame = surface.GetCurrentTexture();

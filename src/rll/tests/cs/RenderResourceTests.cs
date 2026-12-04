@@ -10,9 +10,10 @@ namespace Buckminster.Tests;
 [RequiresGpu]
 public class RenderResourceTests
 {
+    // sRGB-encoding, as a window's surface is: the passes write linear color, and the stored bytes are what a display (and a PNG viewer) expects.
     private static RenderTexture Target(RenderDevice device, uint width, uint height)
     {
-        return device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, Format = RenderTextureFormat.Rgba8Unorm, Usage = RenderTextureUsage.RenderAttachment | RenderTextureUsage.CopySrc });
+        return device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, Format = RenderTextureFormat.Rgba8UnormSrgb, Usage = RenderTextureUsage.RenderAttachment | RenderTextureUsage.CopySrc });
     }
 
     // Records one pass into the target, clearing it, with `draw` recording into the pass, and submits it.
@@ -43,7 +44,7 @@ public class RenderResourceTests
         byte[] pixels = await RenderTest.ReadRgba8(context, demesne, texture);
         texture.Destroy();
         await RenderTest.Settle(context, demesne);
-        // 0.5 (127.5) legitimately rounds either way per driver; 0 and 1 convert exactly.
+        // Linear 0.5 encodes to 187.5 or so, which legitimately rounds either way per driver; 0 and 1 convert exactly.
         Golden.Check("clear-color", pixels, 6, 4, tolerance: 1);
     }
 
@@ -83,7 +84,7 @@ public class RenderResourceTests
                     },
                 ],
             },
-            Fragment = new RenderFragmentState { Module = module, EntryPoint = ShaderTriangle.FsMain, Targets = [new RenderColorTargetState { Format = RenderTextureFormat.Rgba8Unorm }] },
+            Fragment = new RenderFragmentState { Module = module, EntryPoint = ShaderTriangle.FsMain, Targets = [new RenderColorTargetState { Format = RenderTextureFormat.Rgba8UnormSrgb }] },
         });
         RenderTexture texture = Target(device, 32, 32);
         Render(device, texture, new RenderColor { A = 1.0 }, pass =>
