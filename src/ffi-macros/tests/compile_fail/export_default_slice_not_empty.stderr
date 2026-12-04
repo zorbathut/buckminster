@@ -1,0 +1,5 @@
+error: a slice parameter's default is `[]`, the empty slice
+ --> tests/compile_fail/export_default_slice_not_empty.rs:6:34
+  |
+6 | fn probe(#[buckminster(default = [1])] values: &[u32]) -> Result<(), MyErr> {
+  |                                  ^^^

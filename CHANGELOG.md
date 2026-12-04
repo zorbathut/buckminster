@@ -7,7 +7,7 @@ All notable changes to this project will be documented in this file.
 
 - Standalone game projects.
 - Initial shader support.
-- Improved object binding: value-returning methods, getters, internal methods, consumed parameters, `Option` and `&[Rid]` parameters, and parameter defaults.
+- Improved object binding: value-returning methods, getters, internal methods, consumed parameters, `Option` and `&[Rid]` parameters, and parameter defaults, `[]` for slices among them.
 - Initial render API: `RenderContext.Device`, and buffers, textures, shader modules, pipelines, command and pass encoders and the queue.
 - `./tool.bat serve <project-dir> [port]` builds and serves a project's web page.
 

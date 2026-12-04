@@ -499,6 +499,9 @@ pub enum MetaDefault {
 
     /// A variant of the parameter's enum type, by name.
     Variant { name: &'static str },
+
+    /// An empty slice, written `[]`: the one default a slice parameter takes.
+    Empty,
 }
 
 /// A raw (extern "C" layer) parameter type: what the generated extern declares and what the C# [LibraryImport] declares.

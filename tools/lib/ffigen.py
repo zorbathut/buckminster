@@ -103,7 +103,7 @@ class RawParam:
 
 @dataclass(frozen=True)
 class Default:
-    """An authored default from #[buckminster(default = ...)]: kind is integer, float, bool or variant; value is the literal text, the bool's "true"/"false", or the variant name."""
+    """An authored default from #[buckminster(default = ...)]: kind is integer, float, bool, variant or empty (a slice's `[]`); value is the literal text, the bool's "true"/"false", the variant name, or empty."""
 
     kind: str
     value: str
@@ -306,6 +306,8 @@ def _parse_param(data: dict[str, object], where: str) -> Param:
             default = Default(kind=kind, value="true" if _expect_bool(default_data, "value", where) else "false")
         elif kind == "variant":
             default = Default(kind=kind, value=_expect_str(default_data, "name", where))
+        elif kind == "empty":
+            default = Default(kind=kind, value="")
         else:
             raise GenError(f"{where}.{name}: unknown default kind '{kind}'")
     return Param(name=name, ty=_parse_type(_expect_obj(data, "ty", where), where), default=default, consumes=_expect_bool(data, "consumes", where), bytes_of=_expect_bool(data, "bytes_of", where))
@@ -1269,6 +1271,10 @@ def _cs_default(default: Default, cs_type: str, where: str) -> str:
         return default.value
     if default.kind == "variant":
         return f"{cs_type}.{default.value}"
+    if default.kind == "empty":
+        if not cs_type.startswith("ReadOnlySpan<"):
+            raise GenError(f"{where}: an empty default needs a span, not {cs_type}")
+        return "default"
     raise GenError(f"{where}: unknown default kind '{default.kind}'")
 
 

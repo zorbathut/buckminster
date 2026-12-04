@@ -691,7 +691,7 @@ pub fn docs_tokens(lines: &[String]) -> TokenStream {
     quote!(&[#(#lines),*])
 }
 
-/// A parameter's `#[buckminster(...)]` annotations: an authored default, whether a successful call consumes the objects passed, and whether a byte slice is a view of any plain data (`bytes_of`).
+/// A parameter's `#[buckminster(...)]` annotations: an authored default (a literal, an enum variant, or `[]` for a slice), whether a successful call consumes the objects passed, and whether a byte slice is a view of any plain data (`bytes_of`).
 pub struct ParamAttrs {
     pub default: Option<Expr>,
     pub consumes: bool,
@@ -723,7 +723,7 @@ pub fn take_param_attrs(attrs: &mut Vec<Attribute>) -> syn::Result<ParamAttrs> {
                 _ => {
                     return Err(syn::Error::new_spanned(
                         meta,
-                        "unsupported parameter annotation: expected `default = <literal or enum variant>`, `consumes` or `bytes_of`",
+                        "unsupported parameter annotation: expected `default = <literal, enum variant, or [] for a slice>`, `consumes` or `bytes_of`",
                     ));
                 }
             }

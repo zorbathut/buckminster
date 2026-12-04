@@ -121,11 +121,22 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         call_args.push(name.clone());
         let param_default = match &attrs.default {
             None => quote!(::core::option::Option::None),
+            Some(value) if matches!(kind, ParamKind::SliceIn(_)) => {
+                if !matches!(value, syn::Expr::Array(array) if array.elems.is_empty()) {
+                    return Err(syn::Error::new_spanned(
+                        value,
+                        "a slice parameter's default is `[]`, the empty slice",
+                    ));
+                }
+                quote!(::core::option::Option::Some(
+                    ::buckminster_core::ffi::meta::MetaDefault::Empty
+                ))
+            }
             Some(value) => {
                 if !matches!(kind, ParamKind::Scalar(_) | ParamKind::EnumVal(_)) {
                     return Err(syn::Error::new_spanned(
                         value,
-                        "defaults go on scalar and enum parameters only (an Option parameter is already absent when omitted)",
+                        "defaults go on scalar, enum and slice parameters only (an Option parameter is already absent when omitted)",
                     ));
                 }
                 let (meta, check) = shared::default_tokens(value, &typed.ty)?;
@@ -866,6 +877,24 @@ mod tests {
             .find("raw_params :")
             .expect("metadata block present");
         (&expansion[..start], &expansion[start..])
+    }
+
+    // `[]` is a slice parameter's default, recorded as Empty for every binding to apply as its own empty span.
+    #[buckminster_test_support::test]
+    fn empty_slice_default_is_recorded() {
+        let expansion = expand_string(
+            quote!(on = Queue, name = probe),
+            quote! {
+                fn probe(demesne: Rid<Demesne>, #[buckminster(default = [])] values: &[u32]) {
+                    let _ = demesne;
+                    let _ = values;
+                }
+            },
+        );
+        assert!(
+            expansion.contains("MetaDefault :: Empty"),
+            "the empty default is recorded: {expansion}"
+        );
     }
 
     // A parameter named after a Rust keyword is written raw (`r#type`); the dump records the plain name, which is what every emitter spells.

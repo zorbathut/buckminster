@@ -348,6 +348,17 @@ class ObjectClassFences(unittest.TestCase):
         with self.assertRaisesRegex(ffigen.GenError, "must trail"):
             ffigen._emit_object_class(binding, exports, {}, ffigen._Mirrors(structs={}, enums={}, descriptors={}), [])
 
+    def test_an_empty_default_lets_a_span_be_omitted(self) -> None:
+        offsets = ffigen.Param(name="offsets", ty=ffigen.TypeRef(kind="slice_in", elem=_i32()), default=ffigen.Default(kind="empty", value=""))
+        binding, exports = _object_method((offsets,))
+        text = ffigen._emit_object_class(binding, exports, {}, ffigen._Mirrors(structs={}, enums={}, descriptors={}), [])
+        self.assertIn("ReadOnlySpan<int> offsets = default", text)
+
+    def test_an_empty_default_on_a_non_span_is_a_gen_error(self) -> None:
+        binding, exports = _object_method((ffigen.Param(name="count", ty=_i32(), default=ffigen.Default(kind="empty", value="")),))
+        with self.assertRaisesRegex(ffigen.GenError, "needs a span"):
+            ffigen._emit_object_class(binding, exports, {}, ffigen._Mirrors(structs={}, enums={}, descriptors={}), [])
+
     def test_a_class_with_no_way_to_end_is_a_gen_error(self) -> None:
         binding, exports = _object_method(())
         with self.assertRaisesRegex(ffigen.GenError, "destroy or a consume"):
