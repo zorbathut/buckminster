@@ -82,7 +82,6 @@ class _CsNamespace:
 @dataclass(frozen=True)
 class _CsAssembly:
     name: str
-    internals_visible_to: tuple[str, ...]
     namespaces: tuple[_CsNamespace, ...]
 
 
@@ -120,7 +119,7 @@ def _parse_cs(path: str) -> dict[str, _CsAssembly]:
             for type_entry in dumpjson.expect_list(namespace, "types", where):
                 types.append(_CsType(declaration=dumpjson.expect_str(type_entry, "declaration", where), members=dumpjson.expect_str_list(type_entry, "members", where)))
             namespaces.append(_CsNamespace(name=dumpjson.expect_str(namespace, "namespace", where), types=tuple(types)))
-        assemblies[name] = _CsAssembly(name=name, internals_visible_to=dumpjson.expect_str_list(entry, "internals_visible_to", where), namespaces=tuple(namespaces))
+        assemblies[name] = _CsAssembly(name=name, namespaces=tuple(namespaces))
     return assemblies
 
 
@@ -192,9 +191,6 @@ def _join_members(members: list[str]) -> str:
 
 def _render_cs_section(assembly: _CsAssembly) -> list[str]:
     lines = [f"## C# -- assembly `{assembly.name}`", ""]
-    if assembly.internals_visible_to:
-        lines.append("InternalsVisibleTo: " + ", ".join(f"`{name}`" for name in assembly.internals_visible_to))
-        lines.append("")
     for namespace in assembly.namespaces:
         lines.append(f"### namespace `{namespace.name}`")
         lines.append("")

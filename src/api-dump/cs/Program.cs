@@ -32,9 +32,6 @@ internal sealed class DumpAssembly
     [JsonPropertyName("assembly")]
     public string Assembly { get; set; } = "";
 
-    [JsonPropertyName("internals_visible_to")]
-    public List<string> InternalsVisibleTo { get; set; } = new List<string>();
-
     [JsonPropertyName("namespaces")]
     public List<DumpNamespace> Namespaces { get; set; } = new List<DumpNamespace>();
 }
@@ -131,11 +128,6 @@ internal static class Program
         docs.ValidateAgainst(DocIds.AllIds(assembly), name);
 
         DumpAssembly dump = new DumpAssembly { Assembly = name };
-        foreach (System.Runtime.CompilerServices.InternalsVisibleToAttribute ivt in assembly.GetCustomAttributes<System.Runtime.CompilerServices.InternalsVisibleToAttribute>())
-        {
-            dump.InternalsVisibleTo.Add(ivt.AssemblyName);
-        }
-        dump.InternalsVisibleTo.Sort(StringComparer.Ordinal);
 
         foreach (IGrouping<string, Type> group in assembly.GetExportedTypes().GroupBy(type => type.Namespace ?? "").OrderBy(group => group.Key, StringComparer.Ordinal))
         {

@@ -14,8 +14,6 @@ _(no public items)_
 
 ## C# -- assembly `Buckminster.Host.Web`
 
-InternalsVisibleTo: `Buckminster.Tests.Wasm`
-
 ### namespace `Buckminster`
 
 ```csharp
