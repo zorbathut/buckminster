@@ -7,6 +7,14 @@ using NUnit.Framework;
 namespace Buckminster.Tests;
 
 // Internal fixture types are fine: the renderer filters on member visibility, not type visibility.
+internal static class ApiDumpFixtureExtensions
+{
+    public static int Doubled(this ApiDumpFixture fixture)
+    {
+        return fixture.Zebra * 2;
+    }
+}
+
 internal sealed class ApiDumpFixture
 {
     public bool Alpha { get; set; }
@@ -105,6 +113,12 @@ public class SignatureFormatTests
     public void GenericMethodsRenderTheirTypeParameters()
     {
         Assert.That(Members(typeof(ApiDumpFixture)), Does.Contain("public TOut Generic<TIn, TOut>(TIn input);"));
+    }
+
+    [Test]
+    public void ExtensionMethodsRenderTheirReceiver()
+    {
+        Assert.That(Members(typeof(ApiDumpFixtureExtensions)), Does.Contain("public static int Doubled(this ApiDumpFixture fixture);"));
     }
 
     [Test]

@@ -437,7 +437,9 @@ internal static class SignatureFormat
         }
         words.Add(returnDisplay);
         string constraints = method.IsGenericMethodDefinition ? Constraints(method.GetGenericArguments()) : "";
-        words.Add($"{name}({ParameterList(method.GetParameters())}){constraints};");
+        // An extension method shows its receiver as C# declares it.
+        string receiver = method.IsDefined(typeof(System.Runtime.CompilerServices.ExtensionAttribute), false) ? "this " : "";
+        words.Add($"{name}({receiver}{ParameterList(method.GetParameters())}){constraints};");
         return Decorate(string.Join(" ", words), docs.SummaryFor(DocIds.MemberId(method)), method);
     }
 

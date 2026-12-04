@@ -14,3 +14,32 @@ class JoinMembers(unittest.TestCase):
 
     def test_undocumented_members_stay_adjacent(self) -> None:
         self.assertEqual(apigen._join_members(["    A = 0,", "    B = 1,"]), "    A = 0,\n    B = 1,")
+
+
+def _assembly(name: str, *namespaces: str) -> apigen._CsAssembly:
+    return apigen._CsAssembly(name=name, namespaces=tuple(apigen._CsNamespace(name=namespace, types=(apigen._CsType(declaration=f"public sealed class In{namespace.replace('.', '')}", members=()),)) for namespace in namespaces))
+
+
+class TierPages(unittest.TestCase):
+    def test_namespaces_map_to_their_tiers(self) -> None:
+        self.assertEqual(apigen._tier_of("Buckminster.Ffi"), "ffi")
+        self.assertEqual(apigen._tier_of("Buckminster.Rll.Ffi"), "ffi")
+        self.assertEqual(apigen._tier_of("Buckminster.Hosting"), "hosting")
+        self.assertIsNone(apigen._tier_of("Buckminster"))
+        self.assertIsNone(apigen._tier_of("Buckminster.Render"))
+        self.assertIsNone(apigen._tier_of("Buckminster.FfiLike"))
+
+    def test_a_tier_namespace_renders_on_its_tier_page_and_not_the_module_page(self) -> None:
+        assembly = _assembly("Buckminster.Windowing", "Buckminster", "Buckminster.Hosting", "Buckminster.Windowing.Ffi")
+        module = "\n".join(apigen._render_cs_section(assembly, None))
+        hosting = "\n".join(apigen._render_cs_section(assembly, "hosting"))
+        ffi = "\n".join(apigen._render_cs_section(assembly, "ffi"))
+        self.assertIn("InBuckminster\n", module)
+        self.assertNotIn("InBuckminsterHosting", module)
+        self.assertNotIn("InBuckminsterWindowingFfi", module)
+        self.assertIn("InBuckminsterHosting", hosting)
+        self.assertNotIn("InBuckminsterWindowingFfi", hosting)
+        self.assertIn("InBuckminsterWindowingFfi", ffi)
+
+    def test_an_assembly_with_nothing_in_a_tier_renders_no_section_there(self) -> None:
+        self.assertEqual(apigen._render_cs_section(_assembly("Buckminster.General", "Buckminster"), "ffi"), [])
