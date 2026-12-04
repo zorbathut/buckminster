@@ -30,6 +30,7 @@ _MODULES: dict[str, _ModuleInfo] = {
     "input": _ModuleInfo(crate="buckminster-input", assemblies=("Buckminster.Input",)),
     "host-desktop": _ModuleInfo(crate="buckminster-host-desktop", assemblies=("Buckminster.Host.Desktop",)),
     "host-web": _ModuleInfo(crate="buckminster-host-web", assemblies=("Buckminster.Host.Web",)),
+    "rhl": _ModuleInfo(crate=None, assemblies=("Buckminster.Rhl",)),
     "rll": _ModuleInfo(crate="buckminster-rll", assemblies=("Buckminster.Rll",)),
     "test-support": _ModuleInfo(crate=None, assemblies=("Buckminster.Tests.Support",)),
     "test-support-windowing": _ModuleInfo(crate=None, assemblies=("Buckminster.Tests.Support.Windowing",)),

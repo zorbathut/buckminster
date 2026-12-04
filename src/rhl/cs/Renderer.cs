@@ -1,0 +1,160 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+
+namespace Buckminster.Render;
+
+/// <summary>The RHL for one render context: it creates shader sets, materials, meshes, textures and samplers, and begins passes. It owns what those share (pipelines, layouts) and releases what they leave behind: an RHL object disposed, or collected without being disposed, hands its GPU objects to its renderer, which releases them when no pass is open (at BeginPass and Pump). So RHL objects need no Dispose to be released, only to be released promptly. Disposing the renderer releases everything it owns and everything queued, and refuses any later use; RHL objects must not outlive it.</summary>
+public sealed class Renderer : IDisposable
+{
+    // WebGPU's minimum uniform buffer offset alignment, which every adapter supports: per-draw parameters sit at multiples of it in a pass's uniform buffer.
+    internal const uint UniformAlignment = 256;
+
+    private readonly ConcurrentQueue<IDisposable> releases = new ConcurrentQueue<IDisposable>();
+    // By document text: loading a set's document again returns the set already loaded.
+    private readonly Dictionary<string, ShaderSet> shaderSets = new Dictionary<string, ShaderSet>(StringComparer.Ordinal);
+    private bool passOpen;
+    private bool disposed;
+
+    internal RenderDevice Device { get; }
+
+    /// <summary>A renderer for a context whose initialization is Ready.</summary>
+    public Renderer(RenderContext context)
+    {
+        if (context.Status != RenderInitStatus.Ready)
+        {
+            throw new InvalidOperationException($"a renderer needs a Ready render context; this one is {context.Status}");
+        }
+        Device = context.Device;
+    }
+
+    /// <summary>The shader set a document (a ShaderSet class's Document constant) describes, compiled the first time it's asked for and the same set after that. Sets live as long as the renderer.</summary>
+    public ShaderSet LoadShaderSet(string document)
+    {
+        CheckUsable();
+        if (!shaderSets.TryGetValue(document, out ShaderSet? set))
+        {
+            set = new ShaderSet(this, ShaderSetDocument.Parse(document));
+            shaderSets[document] = set;
+        }
+        return set;
+    }
+
+    /// <summary>A texture shaders can sample, holding `texels`: tightly packed rows of the format's texels, width by height.</summary>
+    public Texture CreateTexture<T>(uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels) where T : unmanaged
+    {
+        CheckUsable();
+        return Texture.CreateSampled(this, width, height, format, texels);
+    }
+
+    /// <summary>A depth target for passes to test and write depth against, cleared to the far plane (1) at each pass's start.</summary>
+    public DepthTarget CreateDepthTarget(uint width, uint height)
+    {
+        CheckUsable();
+        return new DepthTarget(this, width, height);
+    }
+
+    /// <summary>A sampler: how shaders filter a texture and address outside it.</summary>
+    public Sampler CreateSampler(RenderFilterMode filter, RenderAddressMode address)
+    {
+        CheckUsable();
+        return new Sampler(this, filter, address);
+    }
+
+    /// <summary>A mesh: vertices laid out by `layout`, whose stride must be T's size, drawn as triangles by 16-bit indices.</summary>
+    public Mesh CreateMesh<T>(ReadOnlySpan<T> vertices, VertexLayout layout, ReadOnlySpan<ushort> indices) where T : unmanaged
+    {
+        CheckUsable();
+        return Mesh.Create(this, vertices, layout, indices, RenderIndexFormat.Uint16);
+    }
+
+    /// <summary>A mesh: vertices laid out by `layout`, whose stride must be T's size, drawn as triangles by 32-bit indices.</summary>
+    public Mesh CreateMesh<T>(ReadOnlySpan<T> vertices, VertexLayout layout, ReadOnlySpan<uint> indices) where T : unmanaged
+    {
+        CheckUsable();
+        return Mesh.Create(this, vertices, layout, indices, RenderIndexFormat.Uint32);
+    }
+
+    /// <summary>Begins a pass drawing into `target`, a view in `format`, recorded into the caller's `encoder` when the pass's End is called: draws are recorded in the order they're made, and the caller then finishes and submits the encoder as it would for any RLL work. `clear` clears the target first (null loads what it holds); `depth` is cleared to 1 and tested against. `modes` picks each draw's shader from its material's set. One pass is open at a time.</summary>
+    public Pass BeginPass(RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, RenderColor? clear, DepthTarget? depth, ModeRequest modes)
+    {
+        CheckUsable();
+        if (passOpen)
+        {
+            throw new InvalidOperationException("a pass is already open on this renderer; end it first");
+        }
+        if (depth != null && depth.Released)
+        {
+            throw new ObjectDisposedException(nameof(DepthTarget), "the pass's depth target was disposed");
+        }
+        DrainReleases();
+        passOpen = true;
+        return new Pass(this, encoder, target, format, clear, depth, modes);
+    }
+
+    /// <summary>Releases the GPU objects of RHL objects disposed or collected since the last release. Call it once a frame, outside any pass, so a frame that opens no pass still releases them.</summary>
+    public void Pump()
+    {
+        CheckUsable();
+        if (passOpen)
+        {
+            throw new InvalidOperationException("Pump runs between passes; end the open pass first");
+        }
+        DrainReleases();
+    }
+
+    /// <summary>Releases the shader sets with their pipelines and layouts, and everything queued for release. RHL objects still alive keep their GPU objects until the demesne tears down, which reports them as leaks.</summary>
+    public void Dispose()
+    {
+        if (disposed)
+        {
+            return;
+        }
+        if (passOpen)
+        {
+            throw new InvalidOperationException("the renderer has a pass open; end or abandon it before disposing the renderer");
+        }
+        disposed = true;
+        foreach (ShaderSet set in shaderSets.Values)
+        {
+            set.Release();
+        }
+        shaderSets.Clear();
+        DrainReleases();
+    }
+
+    // Called from finalizers as well as Dispose, so it only enqueues: GPU objects are released on the thread driving the renderer.
+    internal void QueueRelease(IDisposable gpuObject)
+    {
+        releases.Enqueue(gpuObject);
+    }
+
+    internal void PassEnded()
+    {
+        passOpen = false;
+    }
+
+    internal void CheckUsable()
+    {
+        if (disposed)
+        {
+            throw new ObjectDisposedException(nameof(Renderer));
+        }
+    }
+
+    internal int ReleasesQueued
+    {
+        get
+        {
+            return releases.Count;
+        }
+    }
+
+    private void DrainReleases()
+    {
+        while (releases.TryDequeue(out IDisposable? gpuObject))
+        {
+            gpuObject.Dispose();
+        }
+    }
+}

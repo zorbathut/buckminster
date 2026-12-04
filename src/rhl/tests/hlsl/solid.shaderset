@@ -1,0 +1,7 @@
+<!-- One shader per mode combination the selection tests ask about, each its own color. -->
+<shaderset format="1">
+    <shader vertex="solid.hlsl:vs_main" fragment="solid.hlsl:fs_main" fragment-defines="RED=1 GREEN=0 BLUE=0" blend="none" depth="none"/>
+    <shader modes="lowdetail" vertex="solid.hlsl:vs_main" fragment="solid.hlsl:fs_main" fragment-defines="RED=0 GREEN=1 BLUE=0" blend="none" depth="none"/>
+    <shader modes="shadow" vertex="solid.hlsl:vs_main" fragment="solid.hlsl:fs_main" fragment-defines="RED=0 GREEN=0 BLUE=1" blend="none" depth="none"/>
+    <shader modes="shadow lowdetail" vertex="solid.hlsl:vs_main" fragment="solid.hlsl:fs_main" fragment-defines="RED=1 GREEN=1 BLUE=0" blend="none" depth="none"/>
+</shaderset>

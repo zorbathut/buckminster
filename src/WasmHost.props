@@ -18,6 +18,7 @@
         <ProjectReference Include="$(MSBuildThisFileDirectory)input/cs/Buckminster.Input.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)windowing/cs/Buckminster.Windowing.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)rll/cs/Buckminster.Rll.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)rhl/cs/Buckminster.Rhl.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)host-web/cs/Buckminster.Host.Web.csproj" />
         <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
     </ItemGroup>

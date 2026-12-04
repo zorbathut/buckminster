@@ -1,0 +1,470 @@
+using System;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using Buckminster.Render;
+using NUnit.Framework;
+
+namespace Buckminster.Tests;
+
+// The RHL end to end: shader sets from their documents, materials, meshes, passes with mode selection, and releasing what was disposed or collected. Draws land in an offscreen sRGB target that is read back; colors are 0 or 1 per channel, or a known blend, so they survive the encode.
+[TestFixture]
+[RequiresGpu]
+public class RendererTests
+{
+    private const RenderTextureFormat TargetFormat = RenderTextureFormat.Rgba8UnormSrgb;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct QuadVertex
+    {
+        public Vector2 Position;
+        public Vector2 Uv;
+
+        public QuadVertex(float x, float y)
+        {
+            Position = new Vector2(x, y);
+            Uv = new Vector2(x, y);
+        }
+    }
+
+    // quad.hlsl's Draw cbuffer: the transform written as is (ARCHITECTURE.md "Shaders": column-major, mul(M, v)), then the tint.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct QuadDraw
+    {
+        public Matrix4x4 Transform;
+        public Vector4 Tint;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CubeVertex
+    {
+        public Vector3 Position;
+        public uint Color;
+    }
+
+    private static readonly VertexLayout QuadLayout = new VertexLayout(16, [new VertexElement("POSITION", 0, RenderVertexFormat.Float32x2, 0), new VertexElement("TEXCOORD", 0, RenderVertexFormat.Float32x2, 8)]);
+
+    // A unit square from (0, 0) to (1, 1), its UVs the same, so a transform places and sizes it.
+    private static Mesh UnitQuad(Renderer renderer)
+    {
+        QuadVertex[] vertices = [new QuadVertex(0, 0), new QuadVertex(1, 0), new QuadVertex(0, 1), new QuadVertex(1, 1)];
+        return renderer.CreateMesh<QuadVertex>(vertices, QuadLayout, new ushort[] { 0, 2, 1, 1, 2, 3 });
+    }
+
+    // Places the unit quad at pixel rectangle (x, y, width, height) of a target, y down; edges on pixel boundaries, so coverage is exact on every rasterizer.
+    private static Matrix4x4 PixelRect(float x, float y, float width, float height, uint targetWidth, uint targetHeight)
+    {
+        return Matrix4x4.CreateScale(2f * width / targetWidth, -2f * height / targetHeight, 1f) * Matrix4x4.CreateTranslation(-1f + 2f * x / targetWidth, 1f - 2f * y / targetHeight, 0f);
+    }
+
+    private sealed class Target : IDisposable
+    {
+        public RenderTexture Texture { get; }
+        public RenderTextureView View { get; }
+
+        public Target(RenderDevice device, uint width, uint height)
+        {
+            Texture = device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, Format = TargetFormat, Usage = RenderTextureUsage.RenderAttachment | RenderTextureUsage.CopySrc });
+            View = Texture.CreateView();
+        }
+
+        public void Dispose()
+        {
+            View.Destroy();
+            Texture.Destroy();
+        }
+    }
+
+    // One pass into the target, cleared to opaque black (or loading it, when `clear` is false), submitted.
+    private static void Render(Renderer renderer, RenderDevice device, Target target, DepthTarget? depth, ModeRequest modes, Action<Pass> draw, bool clear = true)
+    {
+        using RenderCommandEncoder encoder = device.CreateCommandEncoder();
+        using (Pass pass = renderer.BeginPass(encoder, target.View, TargetFormat, clear ? new RenderColor { A = 1.0 } : null, depth, modes))
+        {
+            draw(pass);
+            pass.End();
+        }
+        device.Queue.Submit([encoder.Finish()]);
+    }
+
+    private static byte[] Pixel(byte[] pixels, uint width, uint x, uint y)
+    {
+        int at = (int)((y * width + x) * 4);
+        return [pixels[at], pixels[at + 1], pixels[at + 2]];
+    }
+
+    private static Texture White(Renderer renderer)
+    {
+        return renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255 });
+    }
+
+    // A few hundred textured, tinted, alpha-blended quads from two materials in one pass, overlapping, so a golden pins each draw's place, texture, tints and the draw order.
+    [Test]
+    public async Task Quads_Golden()
+    {
+        const uint size = 64;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, size, size);
+            ShaderSet set = renderer.LoadShaderSet(ShaderSetQuad.Document);
+            // A 2x2 checker each: white and gray, white and green. sRGB-encoded texels, as color textures are.
+            using Texture gray = renderer.CreateTexture<byte>(2, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255, 128, 128, 128, 255, 128, 128, 128, 255, 255, 255, 255, 255 });
+            using Texture green = renderer.CreateTexture<byte>(2, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255, 0, 255, 0, 255, 0, 255, 0, 255, 255, 255, 255, 255 });
+            using Sampler nearest = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            using Material grayMaterial = set.CreateMaterial();
+            grayMaterial.SetTexture("image", gray);
+            grayMaterial.SetSampler("imageSampler", nearest);
+            grayMaterial.Set("tint", new Vector4(1f, 1f, 1f, 1f));
+            using Material greenMaterial = set.CreateMaterial();
+            greenMaterial.SetTexture("image", green);
+            greenMaterial.SetSampler("imageSampler", nearest);
+            greenMaterial.Set("tint", new Vector4(1f, 0.5f, 1f, 1f));
+            using Mesh quad = UnitQuad(renderer);
+            Drawable[] drawables = [new Drawable(quad, grayMaterial), new Drawable(quad, greenMaterial)];
+            Vector4[] tints = [new Vector4(1f, 0f, 0f, 0.5f), new Vector4(0f, 0f, 1f, 1f), new Vector4(1f, 1f, 1f, 0.5f), new Vector4(1f, 1f, 0f, 1f)];
+            // A fixed LCG rather than System.Random, whose sequence a runtime update may change.
+            uint state = 12345;
+            uint Next(uint bound)
+            {
+                state = state * 1664525u + 1013904223u;
+                return (state >> 8) % bound;
+            }
+            Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+            {
+                for (int index = 0; index < 300; index++)
+                {
+                    // Even sizes, so each checker texel covers whole pixels.
+                    uint width = 2 * (1 + Next(6));
+                    uint height = 2 * (1 + Next(6));
+                    QuadDraw draw = new QuadDraw { Transform = PixelRect(Next(size - width + 1), Next(size - height + 1), width, height, size, size), Tint = tints[Next((uint)tints.Length)] };
+                    drawables[Next(2)].Draw(pass, draw);
+                }
+            });
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Golden.Check("quads", pixels, (int)size, (int)size, tolerance: 2);
+    }
+
+    // A cube turned toward the camera under a perspective projection, its faces in solid colors, drawn with the depth test, so a golden pins the transform's convention and that near faces hide far ones.
+    [Test]
+    public async Task Cube_Golden()
+    {
+        const uint size = 64;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, size, size);
+            using DepthTarget depth = renderer.CreateDepthTarget(size, size);
+            ShaderSet set = renderer.LoadShaderSet(ShaderSetCube.Document);
+            using Material material = set.CreateMaterial();
+            using Mesh cube = Cube(renderer);
+            Drawable drawable = new Drawable(cube, material);
+            Matrix4x4 model = Matrix4x4.CreateRotationY(0.6f) * Matrix4x4.CreateRotationX(0.45f);
+            Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(0f, 0f, 3f), Vector3.Zero, Vector3.UnitY);
+            Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 3f, 1f, 0.5f, 10f);
+            Render(renderer, context.Device, target, depth, ModeRequest.None, pass =>
+            {
+                drawable.Draw(pass, model * view * projection);
+            });
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Golden.Check("cube", pixels, (int)size, (int)size, tolerance: 2, outliersAllowed: 4);
+    }
+
+    // Six faces of a cube from -0.5 to 0.5, each four vertices of one packed color (RGBA bytes, read as Unorm8x4). Each face is inset from the cube's edges, so no two faces share an edge: on a shared edge both faces cover a pixel at the same depth, and which wins is the rasterizer's rounding, which differs between lavapipe and SwiftShader.
+    private static Mesh Cube(Renderer renderer)
+    {
+        Vector3[] normals = [Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ];
+        uint[] colors = [0xff0000ffu, 0xff00ffffu, 0xff00ff00u, 0xffffff00u, 0xffff0000u, 0xffff00ffu];
+        CubeVertex[] vertices = new CubeVertex[24];
+        ushort[] indices = new ushort[36];
+        for (int face = 0; face < 6; face++)
+        {
+            Vector3 normal = normals[face];
+            Vector3 side = MathF.Abs(normal.Y) > 0.5f ? Vector3.UnitX : Vector3.UnitY;
+            Vector3 up = Vector3.Cross(normal, side);
+            for (int corner = 0; corner < 4; corner++)
+            {
+                float u = (corner & 1) == 0 ? -0.45f : 0.45f;
+                float v = (corner & 2) == 0 ? -0.45f : 0.45f;
+                vertices[face * 4 + corner] = new CubeVertex { Position = normal * 0.5f + side * u + up * v, Color = colors[face] };
+            }
+            ushort first = (ushort)(face * 4);
+            ushort[] quad = [first, (ushort)(first + 1), (ushort)(first + 2), (ushort)(first + 1), (ushort)(first + 3), (ushort)(first + 2)];
+            quad.CopyTo(indices, face * 6);
+        }
+        VertexLayout layout = new VertexLayout(16, [new VertexElement("POSITION", 0, RenderVertexFormat.Float32x3, 0), new VertexElement("COLOR", 0, RenderVertexFormat.Unorm8x4, 12)]);
+        return renderer.CreateMesh<CubeVertex>(vertices, layout, indices);
+    }
+
+    // A draw takes the material as it is: a tint changed between two draws of one pass gives two colors.
+    [Test]
+    public async Task Material_ChangedBetweenDraws_EachDrawKeepsItsValues()
+    {
+        const uint width = 8;
+        const uint height = 4;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, width, height);
+            ShaderSet set = renderer.LoadShaderSet(ShaderSetQuad.Document);
+            using Texture white = White(renderer);
+            using Sampler sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            using Material material = set.CreateMaterial();
+            material.SetTexture("image", white);
+            material.SetSampler("imageSampler", sampler);
+            using Mesh quad = UnitQuad(renderer);
+            Drawable drawable = new Drawable(quad, material);
+            Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+            {
+                material.Set("tint", new Vector4(1f, 0f, 0f, 1f));
+                drawable.Draw(pass, new QuadDraw { Transform = PixelRect(0, 0, 4, 4, width, height), Tint = Vector4.One });
+                material.Set("tint", new Vector4(0f, 0f, 1f, 1f));
+                drawable.Draw(pass, new QuadDraw { Transform = PixelRect(4, 0, 4, 4, width, height), Tint = Vector4.One });
+            });
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Assert.That(Pixel(pixels, width, 1, 1), Is.EqualTo(new byte[] { 255, 0, 0 }));
+        Assert.That(Pixel(pixels, width, 6, 2), Is.EqualTo(new byte[] { 0, 0, 255 }));
+    }
+
+    // The pass's modes pick each draw's shader; a set with no qualifying shader logs one error however often it's drawn, and draws nothing.
+    [Test]
+    public async Task Modes_PickTheShader_AndAnUnservedRequestErrsOnceAndSkips()
+    {
+        const uint size = 4;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] chosen;
+        byte[] skipped;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, size, size);
+            ShaderSet set = renderer.LoadShaderSet(ShaderSetSolid.Document);
+            using Material material = set.CreateMaterial();
+            using Mesh triangle = FullTarget(renderer);
+            Drawable drawable = new Drawable(triangle, material);
+            Render(renderer, context.Device, target, null, new ModeRequest(["shadow"], ["lowdetail"]), pass =>
+            {
+                drawable.Draw(pass);
+            });
+            chosen = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+            // portrait is served by no shader and undeclared in the tree: one error for each, each logged once however often the set is drawn.
+            scope.Expect(LogLevel.Error, record => record.Message.Contains("solid.shaderset", StringComparison.Ordinal) && record.Message.Contains("portrait", StringComparison.Ordinal));
+            scope.Expect(LogLevel.Error, record => record.Message.Contains("solid.shaderset", StringComparison.Ordinal) && record.Message.Contains("portrait", StringComparison.Ordinal));
+            Render(renderer, context.Device, target, null, new ModeRequest(["portrait"], []), pass =>
+            {
+                drawable.Draw(pass);
+                drawable.Draw(pass);
+            });
+            Render(renderer, context.Device, target, null, new ModeRequest(["portrait"], []), pass =>
+            {
+                drawable.Draw(pass);
+            });
+            skipped = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Assert.That(Pixel(chosen, size, 1, 1), Is.EqualTo(new byte[] { 255, 255, 0 }), "shadow with lowdetail served is the yellow shader");
+        Assert.That(Pixel(skipped, size, 1, 1), Is.EqualTo(new byte[] { 0, 0, 0 }), "a skipped draw leaves the clear color");
+    }
+
+    // A mesh lacking an input the shader reads is refused at the draw, naming the input.
+    [Test]
+    public async Task Draw_MeshLackingAShaderInput_IsRefused()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, 4, 4);
+            ShaderSet set = renderer.LoadShaderSet(ShaderSetQuad.Document);
+            using Texture white = White(renderer);
+            using Sampler sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            using Material material = set.CreateMaterial();
+            material.SetTexture("image", white);
+            material.SetSampler("imageSampler", sampler);
+            using Mesh positionsOnly = renderer.CreateMesh<Vector2>(new Vector2[] { Vector2.Zero, Vector2.UnitX, Vector2.UnitY }, new VertexLayout(8, [new VertexElement("POSITION", 0, RenderVertexFormat.Float32x2, 0)]), new ushort[] { 0, 1, 2 });
+            Drawable drawable = new Drawable(positionsOnly, material);
+            InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => Render(renderer, context.Device, target, null, ModeRequest.None, pass => drawable.Draw(pass, new QuadDraw { Transform = Matrix4x4.Identity, Tint = Vector4.One })))!;
+            Assert.That(error.Message, Does.Contain("TEXCOORD0"));
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
+    // An RHL object collected without Dispose hands its GPU objects to the renderer, which releases them at its next Pump, quietly: the demesne's teardown then finds nothing leaked. In the browser, finalizers run on a later event-loop turn rather than in WaitForPendingFinalizers, so the wait spans turns.
+    [Test]
+    public async Task Collected_UndisposedMesh_IsReleasedWithoutALeakReport()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            MakeAndDrop(renderer);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            await RenderTest.PumpUntil(context, () => renderer.ReleasesQueued >= 2, "the collected mesh's finalizer never queued its buffers");
+            Assert.That(renderer.ReleasesQueued, Is.EqualTo(2), "the collected mesh's vertex and index buffers");
+            renderer.Pump();
+            Assert.That(renderer.ReleasesQueued, Is.EqualTo(0));
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
+    // Draws are recorded at End, so a mesh or material disposed after its draw but before End still draws: the release waits for a moment no pass is open.
+    [Test]
+    public async Task Dispose_AfterDrawBeforeEnd_StillDraws()
+    {
+        const uint size = 4;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, size, size);
+            ShaderSet set = renderer.LoadShaderSet(ShaderSetSolid.Document);
+            Material material = set.CreateMaterial();
+            Mesh triangle = FullTarget(renderer);
+            Drawable drawable = new Drawable(triangle, material);
+            Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+            {
+                drawable.Draw(pass);
+                triangle.Dispose();
+                material.Dispose();
+                Assert.Throws<InvalidOperationException>(() => renderer.Pump(), "nothing is released while a pass is open");
+            });
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Assert.That(Pixel(pixels, size, 1, 1), Is.EqualTo(new byte[] { 255, 0, 0 }));
+    }
+
+    // A pass disposed without End is abandoned: nothing it drew is recorded, so an exception mid-pass leaves the target as it was.
+    [Test]
+    public async Task Pass_DisposedWithoutEnd_RecordsNothing()
+    {
+        const uint size = 4;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, size, size);
+            ShaderSet set = renderer.LoadShaderSet(ShaderSetSolid.Document);
+            using Material material = set.CreateMaterial();
+            using Mesh triangle = FullTarget(renderer);
+            Drawable drawable = new Drawable(triangle, material);
+            using (RenderCommandEncoder encoder = context.Device.CreateCommandEncoder())
+            {
+                try
+                {
+                    using Pass pass = renderer.BeginPass(encoder, target.View, TargetFormat, new RenderColor { G = 1.0, A = 1.0 }, null, ModeRequest.None);
+                    drawable.Draw(pass);
+                    throw new InvalidOperationException("mid-pass");
+                }
+                catch (InvalidOperationException error) when (error.Message == "mid-pass")
+                {
+                    // The abandoned pass recorded neither its clear nor its draw; submitting the encoder submits nothing of it.
+                }
+                context.Device.Queue.Submit([encoder.Finish()]);
+            }
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Assert.That(Pixel(pixels, size, 1, 1), Is.EqualTo(new byte[] { 0, 0, 0 }), "a fresh target reads as zero; neither the clear to green nor the red draw happened");
+    }
+
+    // Draws from two sets interleave in one pass, one set with per-draw parameters and one without, each landing where it was drawn.
+    [Test]
+    public async Task Pass_TwoSetsInterleaved_EachDrawLands()
+    {
+        const uint width = 8;
+        const uint height = 4;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, width, height);
+            ShaderSet quads = renderer.LoadShaderSet(ShaderSetQuad.Document);
+            ShaderSet solid = renderer.LoadShaderSet(ShaderSetSolid.Document);
+            Assert.That(renderer.LoadShaderSet(ShaderSetQuad.Document), Is.SameAs(quads), "a document already loaded gives its set");
+            using Texture white = White(renderer);
+            using Sampler sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            using Material blue = quads.CreateMaterial();
+            blue.SetTexture("image", white);
+            blue.SetSampler("imageSampler", sampler);
+            blue.Set("tint", new Vector4(0f, 0f, 1f, 1f));
+            using Material red = solid.CreateMaterial();
+            using Mesh quad = UnitQuad(renderer);
+            using Mesh full = FullTarget(renderer);
+            Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+            {
+                new Drawable(quad, blue).Draw(pass, new QuadDraw { Transform = PixelRect(0, 0, 2, 4, width, height), Tint = Vector4.One });
+                new Drawable(full, red).Draw(pass);
+                new Drawable(quad, blue).Draw(pass, new QuadDraw { Transform = PixelRect(6, 0, 2, 4, width, height), Tint = Vector4.One });
+            });
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Assert.That(Pixel(pixels, width, 0, 1), Is.EqualTo(new byte[] { 255, 0, 0 }), "the full-target draw came after the first quad");
+        Assert.That(Pixel(pixels, width, 4, 1), Is.EqualTo(new byte[] { 255, 0, 0 }));
+        Assert.That(Pixel(pixels, width, 7, 1), Is.EqualTo(new byte[] { 0, 0, 255 }), "the second quad came after it");
+    }
+
+    // Meshes whose layouts are equal but separately built share one pipeline.
+    [Test]
+    public async Task Pipelines_EqualLayouts_ShareOne()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, 4, 4);
+            ShaderSet set = renderer.LoadShaderSet(ShaderSetSolid.Document);
+            using Material material = set.CreateMaterial();
+            using Mesh first = FullTarget(renderer);
+            using Mesh second = FullTarget(renderer);
+            Assert.That(first.Layout, Is.Not.SameAs(second.Layout));
+            Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+            {
+                new Drawable(first, material).Draw(pass);
+                new Drawable(second, material).Draw(pass);
+            });
+            Assert.That(set.PipelineCount, Is.EqualTo(1));
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
+    // A triangle covering the whole target, with a layout built fresh each call.
+    private static Mesh FullTarget(Renderer renderer)
+    {
+        return renderer.CreateMesh<Vector2>(new Vector2[] { new Vector2(-1f, -1f), new Vector2(3f, -1f), new Vector2(-1f, 3f) }, new VertexLayout(8, [new VertexElement("POSITION", 0, RenderVertexFormat.Float32x2, 0)]), new ushort[] { 0, 1, 2 });
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void MakeAndDrop(Renderer renderer)
+    {
+        UnitQuad(renderer);
+    }
+}

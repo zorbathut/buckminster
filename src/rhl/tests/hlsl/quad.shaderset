@@ -1,0 +1,5 @@
+<!-- The quads golden's set, alpha-blended; the untextured variant is what mode-selection tests pick between. -->
+<shaderset format="1">
+    <shader vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"/>
+    <shader modes="untextured" vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" fragment-defines="UNTEXTURED" blend="alpha" depth="none"/>
+</shaderset>

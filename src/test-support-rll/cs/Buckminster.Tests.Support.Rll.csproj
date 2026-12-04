@@ -11,6 +11,7 @@
     <ItemGroup>
         <!-- Internal: readback and ExpectRejected lean on the RLL's internal FFI and its log text, so the harness serves the engine's own test assemblies only. The wasm test host is listed because the test sources are compiled into its assembly. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Rhl" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
     </ItemGroup>
 

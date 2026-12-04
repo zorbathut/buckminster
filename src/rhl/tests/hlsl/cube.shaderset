@@ -1,0 +1,4 @@
+<!-- The cube golden's set: opaque, depth tested and written. -->
+<shaderset format="1">
+    <shader vertex="cube.hlsl:vs_main" fragment="cube.hlsl:fs_main" blend="none" depth="test-write"/>
+</shaderset>

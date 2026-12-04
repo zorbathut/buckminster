@@ -6,7 +6,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ## C# -- assembly `Buckminster.Tests.Support`
 
-InternalsVisibleTo: `Buckminster.Tests.Core`, `Buckminster.Tests.Rll`, `Buckminster.Tests.Support.Windowing`, `Buckminster.Tests.Wasm`, `Buckminster.Tests.Windowing`
+InternalsVisibleTo: `Buckminster.Tests.Core`, `Buckminster.Tests.Rhl`, `Buckminster.Tests.Rll`, `Buckminster.Tests.Support.Windowing`, `Buckminster.Tests.Wasm`, `Buckminster.Tests.Windowing`
 
 ### namespace `Buckminster.Tests`
 

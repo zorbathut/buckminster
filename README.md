@@ -125,6 +125,7 @@ Source is organized by module, not by language. A module that spans both languag
 | `src/ffi-macros`, `src/ffi-dump` | The binding generator's Rust half: attribute macros on ordinary Rust code, and the metadata dump the C# emitter reads |
 | `src/input`, `src/windowing` | Keyboard and window event vocabularies and their C# modules |
 | `src/rll`, `src/webgpu-sys` | The low-level rendering layer and the raw WebGPU bindings beneath it |
+| `src/rhl` | The high-level rendering layer: shader sets, materials, meshes and passes |
 | `src/general` | General-purpose managed code, such as the seeded PRNG (likely slated for removal) |
 | `src/wasm-root` | The Rust link root for the two wasm targets |
 | `src/host-desktop`, `src/host-web` | The desktop and web hosts, which a project's generated executables call |

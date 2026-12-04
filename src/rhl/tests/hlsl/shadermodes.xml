@@ -1,0 +1,6 @@
+<!-- The modes the RHL tests' shader sets serve. -->
+<shadermodes format="1">
+    <mode name="untextured"/>
+    <mode name="lowdetail"/>
+    <mode name="shadow"/>
+</shadermodes>
