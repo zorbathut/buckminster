@@ -78,6 +78,8 @@ buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
 ```csharp
 public sealed class ModuleWindow : IModule
 {
+    /// The window module a host boot-lists beside its platform module; it finds the platform and ModuleEvents at Initialize.
+    public ModuleWindow();
     public Window CreateWindow(string title, uint width, uint height);
 }
 

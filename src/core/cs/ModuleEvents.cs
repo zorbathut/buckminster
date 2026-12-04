@@ -13,31 +13,52 @@ internal sealed class ModuleEvents : IModule
 
     private delegate void Decoder(ReadOnlySpan<byte> payload);
 
-    private readonly IPlatformEventSource? source;
+    // Found at Initialize when resolveSource; otherwise wired by hand.
+    private IPlatformEventSource? source;
+    private readonly bool resolveSource;
     private readonly Dictionary<ulong, Decoder> handlers = new Dictionary<ulong, Decoder>();
 
-    // Sourceless: nothing pumps, but Dispatch still routes (the future trace replay enters there).
-    internal ModuleEvents()
+    // The dispatcher for the boot list's event source, which it finds at Initialize.
+    public ModuleEvents()
     {
+        resolveSource = true;
     }
 
-    internal ModuleEvents(IPlatformEventSource source)
+    // Wired by hand, for the dispatcher's own tests: a null source pumps nothing, but Dispatch still routes (the future trace replay enters there).
+    internal ModuleEvents(IPlatformEventSource? source)
     {
         this.source = source;
     }
 
-    // Validated by type, so forgetting to boot-list the platform module fails loudly.
+    // The boot list's event source, so forgetting to boot-list one fails loudly.
     public Type[] Dependencies
     {
-        get { return source != null ? new[] { source.GetType() } : Type.EmptyTypes; }
+        get
+        {
+            if (resolveSource)
+            {
+                return new[] { typeof(IPlatformEventSource) };
+            }
+            return source != null ? new[] { source.GetType() } : Type.EmptyTypes;
+        }
     }
 
     public void Initialize()
     {
+        if (resolveSource)
+        {
+            source = Engine.Module<IPlatformEventSource>();
+        }
     }
 
+    // Drops every registration: claimants register again at their next Initialize.
     public void Shutdown()
     {
+        handlers.Clear();
+        if (resolveSource)
+        {
+            source = null;
+        }
     }
 
     public void PumpEvents()
@@ -79,7 +100,7 @@ internal sealed class ModuleEvents : IModule
     {
     }
 
-    // Claimants register in their constructors, so registration survives Initialize/Shutdown cycling. Every claimant is engine code, so a double registration is an engine bug like a type-id collision.
+    // Claimants register in their Initialize, which runs after this module's because they depend on it; registrations last until this module shuts down. Every claimant is engine code, so a double registration is an engine bug like a type-id collision.
     internal void Register<T>(HandlerEvent<T> handler) where T : unmanaged, IEventPayload
     {
         ulong typeId = T.BuckminsterTypeId;

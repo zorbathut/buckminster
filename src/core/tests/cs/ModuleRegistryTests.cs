@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The module registry's ordering (init: stable topological with boot-list tiebreak; tick: boot-list) and its loud failures (cycles, missing dependencies, duplicates).
+// The module registry's ordering (init: stable topological with boot-list tiebreak; tick: boot-list), its peer lookup (Engine.Module<T>, and dependencies named by a base type or interface), and its loud failures (cycles, missing or ambiguous dependencies, duplicates).
 [TestFixture]
 public class ModuleRegistryTests
 {
@@ -46,7 +46,7 @@ public class ModuleRegistryTests
         }
     }
 
-    // Distinct concrete types, since the registry keys by concrete type and ModuleRecorder instances can't depend on each other.
+    // Distinct concrete types, since a dependency names a type exactly one module must be, and ModuleRecorder instances can't depend on each other.
     private class ModuleAlpha : ModuleRecorder
     {
         public ModuleAlpha(List<string> journal) : base(journal, "alpha")
@@ -126,6 +126,182 @@ public class ModuleRegistryTests
         public ModuleChain() : base(typeof(ModuleCycleA))
         {
         }
+    }
+
+    private interface IServiceFake
+    {
+    }
+
+    private sealed class ModuleServing : ModuleRecorder, IServiceFake
+    {
+        public ModuleServing(List<string> journal, string name) : base(journal, name)
+        {
+        }
+    }
+
+    private sealed class ModuleNeedingService : ModuleRecorder
+    {
+        public ModuleNeedingService(List<string> journal) : base(journal, "needing", typeof(IServiceFake))
+        {
+        }
+    }
+
+    // Two distinct types serving IServiceFake, for the ambiguity cases.
+    private sealed class ModuleServingToo : IModule, IServiceFake
+    {
+        public Type[] Dependencies
+        {
+            get { return Type.EmptyTypes; }
+        }
+
+        public void Initialize()
+        {
+        }
+
+        public void Shutdown()
+        {
+        }
+
+        public void PumpEvents()
+        {
+        }
+
+        public void Tick(double dt)
+        {
+        }
+    }
+
+    [Test]
+    public void InterfaceDependency_InitializesItsImplementerFirst()
+    {
+        List<string> journal = new List<string>();
+        using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleNeedingService(journal), new ModuleServing(journal, "serving") });
+        Engine.PumpEvents();
+        Assert.That(journal, Is.EqualTo(new[] { "init serving", "init needing" }));
+    }
+
+    [Test]
+    public void InterfaceDependency_ServedByNone_ThrowsNamingModuleAndInterface()
+    {
+        List<string> journal = new List<string>();
+        using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleNeedingService(journal) });
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(Engine.PumpEvents)!;
+        Assert.That(error.Message, Does.Contain("ModuleNeedingService"));
+        Assert.That(error.Message, Does.Contain("IServiceFake"));
+        Assert.That(journal, Is.Empty);
+    }
+
+    [Test]
+    public void InterfaceDependency_ServedByTwo_ThrowsNamingBoth()
+    {
+        List<string> journal = new List<string>();
+        using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleServing(journal, "serving"), new ModuleServingToo(), new ModuleNeedingService(journal) });
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(Engine.PumpEvents)!;
+        Assert.That(error.Message, Does.Contain("ModuleServing "));
+        Assert.That(error.Message, Does.Contain("ModuleServingToo"));
+        Assert.That(journal, Is.Empty);
+    }
+
+    [Test]
+    public void Module_FindsByConcreteTypeAndByInterface()
+    {
+        List<string> journal = new List<string>();
+        ModuleServing serving = new ModuleServing(journal, "serving");
+        ModuleAlpha alpha = new ModuleAlpha(journal);
+        using EngineScope scope = new EngineScope(modules: new IModule[] { alpha, serving });
+        Engine.PumpEvents();
+        Assert.That(Engine.Module<ModuleAlpha>(), Is.SameAs(alpha));
+        Assert.That(Engine.Module<IServiceFake>(), Is.SameAs(serving));
+    }
+
+    [Test]
+    public void Module_NoneOrTwo_Throws()
+    {
+        List<string> journal = new List<string>();
+        using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleServing(journal, "serving"), new ModuleServingToo() });
+        Engine.PumpEvents();
+        Assert.Throws<InvalidOperationException>(() => Engine.Module<ModuleAlpha>());
+        Assert.Throws<InvalidOperationException>(() => Engine.Module<IServiceFake>());
+    }
+
+    private sealed class ModuleLookupProbe : IModule
+    {
+        public Exception? Caught { get; private set; }
+
+        public Type[] Dependencies
+        {
+            get { return Type.EmptyTypes; }
+        }
+
+        public void Initialize()
+        {
+            try
+            {
+                Engine.Module<IServiceFake>();
+            }
+            catch (InvalidOperationException exception)
+            {
+                Caught = exception;
+            }
+        }
+
+        public void Shutdown()
+        {
+        }
+
+        public void PumpEvents()
+        {
+        }
+
+        public void Tick(double dt)
+        {
+        }
+    }
+
+    [Test]
+    public void Module_NotYetInitialized_Throws()
+    {
+        List<string> journal = new List<string>();
+        // Listed first and not depending on the service, so it initializes before it and its lookup is refused.
+        ModuleLookupProbe probe = new ModuleLookupProbe();
+        using EngineScope scope = new EngineScope(modules: new IModule[] { probe, new ModuleServing(journal, "serving") });
+        Assert.Throws<InvalidOperationException>(() => Engine.Module<IServiceFake>());
+        Engine.PumpEvents();
+        Assert.That(probe.Caught, Is.Not.Null);
+        Assert.That(probe.Caught!.Message, Does.Contain("ModuleServing"));
+        Assert.That(Engine.Module<IServiceFake>(), Is.Not.Null);
+    }
+
+    private sealed class ModuleServingItself : IModule, IServiceFake
+    {
+        public Type[] Dependencies
+        {
+            get { return new[] { typeof(IServiceFake) }; }
+        }
+
+        public void Initialize()
+        {
+        }
+
+        public void Shutdown()
+        {
+        }
+
+        public void PumpEvents()
+        {
+        }
+
+        public void Tick(double dt)
+        {
+        }
+    }
+
+    [Test]
+    public void InterfaceDependency_ServedByItself_IsACycle()
+    {
+        using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleServingItself() });
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(Engine.PumpEvents)!;
+        Assert.That(error.Message, Does.Contain("ModuleServingItself -> ModuleServingItself"));
     }
 
     [Test]

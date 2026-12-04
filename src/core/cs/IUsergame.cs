@@ -5,6 +5,6 @@ namespace Buckminster;
 /// <summary>A game's code entry: the type a project's project.xml names as its usergame. The host constructs it with its parameterless constructor and asks it for the game's modules once, before the engine initializes.</summary>
 public interface IUsergame
 {
-    /// <summary>The game's modules, appended to the host's in the boot list. Host-wired modules the game builds on (windowing's ModuleWindow on a windowed run) are found in the context's HostModules; one absent there is a host or mode that doesn't provide it.</summary>
+    /// <summary>The game's modules, appended to the host's in the boot list. The host's modules the game builds on (windowing's ModuleWindow on a windowed run) are in the context's HostModules, so the game can choose its composition by them; one absent there is a host or mode that doesn't provide it.</summary>
     IEnumerable<IModule> Modules(UsergameContext context);
 }

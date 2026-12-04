@@ -39,7 +39,7 @@ public static class HostDesktop
             return 1;
         }
         HostDesktopPlatform? platform = headless ? null : CreatePlatform();
-        HostBootstrap.Initialize(projectName, usergame, platform?.Modules ?? [], platform == null ? null : () => new ModuleWindowDefault(platform.ModuleWindow, projectName));
+        HostBootstrap.Initialize(projectName, usergame, platform?.Modules ?? [], platform == null ? null : () => new ModuleWindowDefault(projectName));
         // MainLoop never blocks and the platform pump is non-blocking, so an unslept loop is a 100%-CPU spin; the sleep is a placeholder until render pacing/vsync exists. A headless usergame runs unslept, so the headless smoke's 100 ticks take ~1.7s; a headless run with no usergame never exits, so it sleeps rather than spin until killed.
         bool unslept = headless && usergame != null;
         while (!Engine.ExitQueued)

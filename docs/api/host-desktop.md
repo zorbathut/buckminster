@@ -27,10 +27,10 @@ public static class HostDesktop
     public static int Run(string projectName, IUsergame? usergame, string[] args);
 }
 
-/// The desktop platform's host-wired modules, constructed and wired together: the winit platform, the event dispatcher it feeds, and the ModuleWindow over both. List Modules first in the boot list; the game's modules reach windowing through ModuleWindow.
+/// The desktop platform's modules: the winit platform, the event dispatcher it feeds, and the ModuleWindow over both, which find each other when the engine boots them. List Modules first in the boot list; the game's modules reach windowing through ModuleWindow.
 public sealed class HostDesktopPlatform
 {
-    /// The window module wired to this platform.
+    /// The window module over this platform.
     public ModuleWindow ModuleWindow { get; }
 
     /// Boot-list order, dependencies first.

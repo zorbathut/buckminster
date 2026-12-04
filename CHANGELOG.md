@@ -35,6 +35,7 @@ All notable changes to this project will be documented in this file.
 - `Destroy` on command encoders, pass encoders and command buffers, abandoning them early.
 - `IDisposable` on every generated class with a `Destroy`, the render classes among them.
 - Errors for a surface frame destroyed before `Present` and for a presented frame's texture left alive.
+- `Engine.Module<T>`, a module's peer lookup, and module dependencies named by interface.
 
 ### Breaking
 

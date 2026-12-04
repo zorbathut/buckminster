@@ -2,20 +2,18 @@ using System.Collections.Generic;
 
 namespace Buckminster;
 
-/// <summary>The desktop platform's host-wired modules, constructed and wired together: the winit platform, the event dispatcher it feeds, and the ModuleWindow over both. List Modules first in the boot list; the game's modules reach windowing through ModuleWindow.</summary>
+/// <summary>The desktop platform's modules: the winit platform, the event dispatcher it feeds, and the ModuleWindow over both, which find each other when the engine boots them. List Modules first in the boot list; the game's modules reach windowing through ModuleWindow.</summary>
 public sealed class HostDesktopPlatform
 {
     /// <summary>Boot-list order, dependencies first.</summary>
     public IReadOnlyList<IModule> Modules { get; }
 
-    /// <summary>The window module wired to this platform.</summary>
+    /// <summary>The window module over this platform.</summary>
     public ModuleWindow ModuleWindow { get; }
 
     internal HostDesktopPlatform()
     {
-        Host.Desktop.ModulePlatformDesktop platform = new Host.Desktop.ModulePlatformDesktop();
-        ModuleEvents events = new ModuleEvents(platform);
-        ModuleWindow = new ModuleWindow(events, platform);
-        Modules = new IModule[] { platform, events, ModuleWindow };
+        ModuleWindow = new ModuleWindow();
+        Modules = new IModule[] { new Host.Desktop.ModulePlatformDesktop(), new ModuleEvents(), ModuleWindow };
     }
 }

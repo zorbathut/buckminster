@@ -8,7 +8,7 @@ public sealed class UsergameDemo : IUsergame
 {
     public IEnumerable<IModule> Modules(UsergameContext context)
     {
-        // A host runs windowed by wiring a ModuleWindow; its absence is the headless run.
+        // A windowed host boot-lists a ModuleWindow; its absence is the headless run.
         ModuleWindow? moduleWindow = context.HostModules.OfType<ModuleWindow>().SingleOrDefault();
         if (moduleWindow == null)
         {

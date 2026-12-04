@@ -14,6 +14,8 @@ public class WebCanvasTests
     // A configured surface on a fresh 64x32 canvas window.
     private static async Task<(RenderContext Context, Window Window, RenderSurface Surface)> CanvasSurface(ModuleWindow moduleWindow, Demesne demesne)
     {
+        // Boots the modules, so ModuleWindow has found its platform.
+        Engine.PumpEvents();
         Window window = moduleWindow.CreateWindow("canvas test", 64, 32);
         RenderContext context = await RenderTest.ReadyContext(demesne);
         RenderSurface? surface = context.CreateSurface(window);
@@ -38,10 +40,8 @@ public class WebCanvasTests
     public async Task CanvasWindow_TakesASurfaceAndRunsTheFrameProtocol()
     {
         await HostWeb.ImportHostScript();
-        ModulePlatformWeb platform = new ModulePlatformWeb();
-        ModuleEvents events = new ModuleEvents(platform);
-        ModuleWindow moduleWindow = new ModuleWindow(events, platform);
-        using EngineScope scope = new EngineScope([platform, events, moduleWindow]);
+        ModuleWindow moduleWindow = new ModuleWindow();
+        using EngineScope scope = new EngineScope([new ModulePlatformWeb(), new ModuleEvents(), moduleWindow]);
         using Demesne demesne = new Demesne();
         (RenderContext context, Window window, RenderSurface surface) = await CanvasSurface(moduleWindow, demesne);
         // Canvases offer only unorm formats; the RLL presents through their sRGB view so color stays linear until the display (rll/rust/surface.rs, srgb_sibling).
@@ -65,10 +65,8 @@ public class WebCanvasTests
     public async Task RenderFrame_PresentsAndReleasesTheFrame()
     {
         await HostWeb.ImportHostScript();
-        ModulePlatformWeb platform = new ModulePlatformWeb();
-        ModuleEvents events = new ModuleEvents(platform);
-        ModuleWindow moduleWindow = new ModuleWindow(events, platform);
-        using EngineScope scope = new EngineScope([platform, events, moduleWindow]);
+        ModuleWindow moduleWindow = new ModuleWindow();
+        using EngineScope scope = new EngineScope([new ModulePlatformWeb(), new ModuleEvents(), moduleWindow]);
         using Demesne demesne = new Demesne();
         (RenderContext context, Window window, RenderSurface surface) = await CanvasSurface(moduleWindow, demesne);
         RenderTexture texture;
@@ -98,10 +96,8 @@ public class WebCanvasTests
     public async Task RenderFrame_DisposedUnpresented_IsReportedAndTheSurfaceRecovers()
     {
         await HostWeb.ImportHostScript();
-        ModulePlatformWeb platform = new ModulePlatformWeb();
-        ModuleEvents events = new ModuleEvents(platform);
-        ModuleWindow moduleWindow = new ModuleWindow(events, platform);
-        using EngineScope scope = new EngineScope([platform, events, moduleWindow]);
+        ModuleWindow moduleWindow = new ModuleWindow();
+        using EngineScope scope = new EngineScope([new ModulePlatformWeb(), new ModuleEvents(), moduleWindow]);
         using Demesne demesne = new Demesne();
         (RenderContext context, Window window, RenderSurface surface) = await CanvasSurface(moduleWindow, demesne);
         Assert.Throws<InvalidOperationException>(() =>
@@ -126,10 +122,8 @@ public class WebCanvasTests
     public async Task Present_AfterTheFrameWasDestroyed_FailsAndTheNextAcquireRecovers()
     {
         await HostWeb.ImportHostScript();
-        ModulePlatformWeb platform = new ModulePlatformWeb();
-        ModuleEvents events = new ModuleEvents(platform);
-        ModuleWindow moduleWindow = new ModuleWindow(events, platform);
-        using EngineScope scope = new EngineScope([platform, events, moduleWindow]);
+        ModuleWindow moduleWindow = new ModuleWindow();
+        using EngineScope scope = new EngineScope([new ModulePlatformWeb(), new ModuleEvents(), moduleWindow]);
         using Demesne demesne = new Demesne();
         (RenderContext context, Window window, RenderSurface surface) = await CanvasSurface(moduleWindow, demesne);
         RenderTexture? frame = surface.GetCurrentTexture();

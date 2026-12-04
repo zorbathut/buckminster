@@ -172,9 +172,28 @@ public class ModuleEventsTests
     public void DuplicateRegistrationThrows()
     {
         // Registration is internal API, so a double registration is as much an engine bug as a type-id collision.
-        ModuleEvents events = new ModuleEvents();
+        ModuleEvents events = new ModuleEvents(null);
         events.Register<EventTestAlpha>((in EventTestAlpha e) => { });
         Assert.Throws<EngineInternalException>(() => events.Register<EventTestAlpha>((in EventTestAlpha e) => { }));
+    }
+
+    [Test]
+    public void Booted_FindsTheBootListsSourceAndDropsRegistrationsAtShutdown()
+    {
+        ModuleEventSourceFake source = new ModuleEventSourceFake();
+        ModuleEvents events = new ModuleEvents();
+        Assert.That(events.Dependencies, Is.EqualTo(new[] { typeof(IPlatformEventSource) }));
+        int received = 0;
+        using (EngineScope scope = new EngineScope([source, events]))
+        {
+            Engine.PumpEvents();
+            events.Register<EventTestAlpha>((in EventTestAlpha e) => received += 1);
+            source.Push(Resized(3));
+            Engine.PumpEvents();
+        }
+        Assert.That(received, Is.EqualTo(1));
+        // Shut down, so the type is free to claim again.
+        Assert.DoesNotThrow(() => events.Register<EventTestAlpha>((in EventTestAlpha e) => { }));
     }
 
     [Test]
@@ -265,7 +284,7 @@ public class ModuleEventsTests
     [Test]
     public void SourcelessPumpIsANoOpButDispatchStillRoutes()
     {
-        ModuleEvents events = new ModuleEvents();
+        ModuleEvents events = new ModuleEvents(null);
         Assert.That(events.Dependencies, Is.Empty);
         Assert.DoesNotThrow(events.PumpEvents);
         // Dispatch works without any source.
@@ -286,17 +305,17 @@ public class ModuleEventsTests
     }
 
     [Test]
-    public void RegistrationSurvivesTwoEngineCycles()
+    public void RegistrationsLastOneEngineCycle()
     {
-        // Cycling Initialize/Shutdown with the same instances is legal and must not double-register or lose handlers.
+        // Cycling Initialize/Shutdown with the same instances is legal: each cycle's claimants register afresh, as they do at Initialize, without colliding with the last cycle's.
         ModuleEventSourceFake source = new ModuleEventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
         int received = 0;
-        events.Register<EventTestAlpha>((in EventTestAlpha e) => received += 1);
         IModule[] modules = { source, events };
         for (int cycle = 0; cycle < 2; cycle++)
         {
             using EngineScope scope = new EngineScope(modules: modules);
+            events.Register<EventTestAlpha>((in EventTestAlpha e) => received += 1);
             source.Push(Resized(1));
             Engine.PumpEvents();
             Engine.PumpEvents();

@@ -44,7 +44,7 @@ public static class Engine
         {
             if (!moduleTypes.Add(module.GetType()))
             {
-                throw new InvalidOperationException($"module type {module.GetType().Name} appears twice in the boot list; dependencies are declared by concrete type, so duplicates would be ambiguous");
+                throw new InvalidOperationException($"module type {module.GetType().Name} appears twice in the boot list; a lookup or dependency by that type would be ambiguous, so the boot refuses it up front");
             }
         }
         Native.GlobalsInit(config);
@@ -229,33 +229,68 @@ public static class Engine
         }
     }
 
+    /// <summary>The boot-listed module that is a T: its concrete type, a base type, or an interface it implements. For modules to find their peers from Initialize onward, so a module naming a peer here names it in its Dependencies too, which initializes the peer first. Throws when no module or more than one is a T, or when that module hasn't initialized yet.</summary>
+    public static T Module<T>() where T : class
+    {
+        ThrowIfNotInitialized();
+        IModule found = Resolve(typeof(T), null);
+        // A module initialized late hands out a peer that isn't ready: refused here rather than misbehaving there.
+        if (!initOrder.Contains(found))
+        {
+            throw new InvalidOperationException($"{found.GetType().Name} hasn't initialized yet; a module that looks it up lists {typeof(T).Name} in its Dependencies, and others look up after the engine is ready");
+        }
+        return (T)found;
+    }
+
+    // The one module assignable to `type`; `dependent` names the module asking, for the messages, or is null for a Module<T> lookup.
+    private static IModule Resolve(Type type, IModule? dependent)
+    {
+        IModule? found = null;
+        foreach (IModule module in modules)
+        {
+            if (!type.IsInstanceOfType(module))
+            {
+                continue;
+            }
+            if (found != null)
+            {
+                string asker = dependent == null ? "" : $" (needed by {dependent.GetType().Name})";
+                throw new InvalidOperationException($"both {found.GetType().Name} and {module.GetType().Name} in the boot list are a {type.Name}{asker}, so which one is meant is ambiguous");
+            }
+            found = module;
+        }
+        if (found == null)
+        {
+            string asker = dependent == null ? "no module" : $"module {dependent.GetType().Name} depends on {type.Name}, but no module";
+            throw new InvalidOperationException($"{asker} in the boot list is a {type.Name}");
+        }
+        return found;
+    }
+
     // Stable topological order: repeatedly take the first listed module whose dependencies are initialized, so order is fully determined by declarations and boot-list order. Completed inits are recorded even if a later one fails, so Shutdown still unwinds them.
     private static void InitializeModules()
     {
-        HashSet<Type> moduleTypes = new HashSet<Type>();
+        // Every dependency resolved to its module before anything initializes, so a missing or ambiguous one fails with nothing to unwind.
+        Dictionary<IModule, IModule[]> peers = new Dictionary<IModule, IModule[]>(ReferenceEqualityComparer.Instance);
         foreach (IModule module in modules)
         {
-            moduleTypes.Add(module.GetType());
-        }
-        foreach (IModule module in modules)
-        {
-            foreach (Type dependency in module.Dependencies)
+            Type[] dependencies = module.Dependencies;
+            IModule[] resolved = new IModule[dependencies.Length];
+            for (int i = 0; i < dependencies.Length; i++)
             {
-                if (!moduleTypes.Contains(dependency))
-                {
-                    throw new InvalidOperationException($"module {module.GetType().Name} depends on {dependency.Name}, which is not in the boot list");
-                }
+                resolved[i] = Resolve(dependencies[i], module);
             }
+            peers[module] = resolved;
         }
         List<IModule> remaining = new List<IModule>(modules);
-        HashSet<Type> initialized = new HashSet<Type>();
+        HashSet<IModule> initialized = new HashSet<IModule>(ReferenceEqualityComparer.Instance);
         while (remaining.Count > 0)
         {
             int nextIndex = -1;
             for (int i = 0; i < remaining.Count; i++)
             {
                 bool satisfied = true;
-                foreach (Type dependency in remaining[i].Dependencies)
+                foreach (IModule dependency in peers[remaining[i]])
                 {
                     if (!initialized.Contains(dependency))
                     {
@@ -271,33 +306,29 @@ public static class Engine
             }
             if (nextIndex < 0)
             {
-                throw new InvalidOperationException($"module dependency cycle: {DescribeCycle(remaining)}");
+                throw new InvalidOperationException($"module dependency cycle: {DescribeCycle(remaining, peers)}");
             }
             IModule next = remaining[nextIndex];
             remaining.RemoveAt(nextIndex);
             next.Initialize();
             initOrder.Add(next);
-            initialized.Add(next.GetType());
+            initialized.Add(next);
         }
     }
 
-    // Walk dependency edges among the stuck modules until a type repeats; every stuck module has a stuck dependency, so the walk can't escape.
-    private static string DescribeCycle(List<IModule> remaining)
+    // Walk dependency edges among the stuck modules until one repeats; every stuck module has a stuck dependency, so the walk can't escape.
+    private static string DescribeCycle(List<IModule> remaining, Dictionary<IModule, IModule[]> peers)
     {
-        Dictionary<Type, IModule> byType = new Dictionary<Type, IModule>();
-        foreach (IModule module in remaining)
-        {
-            byType[module.GetType()] = module;
-        }
-        List<Type> path = new List<Type>();
-        HashSet<Type> visited = new HashSet<Type>();
-        Type current = remaining[0].GetType();
+        HashSet<IModule> stuck = new HashSet<IModule>(remaining, ReferenceEqualityComparer.Instance);
+        List<IModule> path = new List<IModule>();
+        HashSet<IModule> visited = new HashSet<IModule>(ReferenceEqualityComparer.Instance);
+        IModule current = remaining[0];
         while (visited.Add(current))
         {
             path.Add(current);
-            foreach (Type dependency in byType[current].Dependencies)
+            foreach (IModule dependency in peers[current])
             {
-                if (byType.ContainsKey(dependency))
+                if (stuck.Contains(dependency))
                 {
                     current = dependency;
                     break;
@@ -315,7 +346,7 @@ public static class Engine
             {
                 cycle.Append(" -> ");
             }
-            cycle.Append(path[i].Name);
+            cycle.Append(path[i].GetType().Name);
         }
         return cycle.ToString();
     }

@@ -909,6 +909,9 @@ public static class Engine
     public static ulong TickCount { get; }
     public static event Action<LifecycleEvent>? Lifecycle;
     public static void Initialize(EngineConfig config, Action<LogRecord> logSink, IReadOnlyList<IModule> bootModules);
+
+    /// The boot-listed module that is a T: its concrete type, a base type, or an interface it implements. For modules to find their peers from Initialize onward, so a module naming a peer here names it in its Dependencies too, which initializes the peer first. Throws when no module or more than one is a T, or when that module hasn't initialized yet.
+    public static T Module<T>() where T : class;
     public static void NotifyLifecycle(LifecycleEvent lifecycleEvent);
     public static void PumpEvents();
     public static void QueueExit();
@@ -965,7 +968,7 @@ public interface IModuleRender
 /// A game's code entry: the type a project's project.xml names as its usergame. The host constructs it with its parameterless constructor and asks it for the game's modules once, before the engine initializes.
 public interface IUsergame
 {
-    /// The game's modules, appended to the host's in the boot list. Host-wired modules the game builds on (windowing's ModuleWindow on a windowed run) are found in the context's HostModules; one absent there is a host or mode that doesn't provide it.
+    /// The game's modules, appended to the host's in the boot list. The host's modules the game builds on (windowing's ModuleWindow on a windowed run) are in the context's HostModules, so the game can choose its composition by them; one absent there is a host or mode that doesn't provide it.
     IEnumerable<IModule> Modules(UsergameContext context);
 }
 
@@ -1041,7 +1044,7 @@ public sealed class UsergameContext
     /// For hosts and for tests that stand in for one.
     public UsergameContext(string projectName, IReadOnlyList<IModule> hostModules);
 
-    /// The modules the host constructed and wired, in boot-list order; the game's own follow them.
+    /// The modules the host's platform contributes, in boot-list order; the game's own follow them. For choosing the game's modules (a windowed composition when there's a ModuleWindow); once booted, modules find their peers with Engine.Module.
     public IReadOnlyList<IModule> HostModules { get; }
 
     /// The project's name, from its project.xml.

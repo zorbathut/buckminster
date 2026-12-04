@@ -5,7 +5,7 @@ namespace Buckminster;
 // An engine module: initializes in dependency order, pumps and ticks in registration order, shuts down in reverse init order. Composition is compile-time via the boot list (PLAN.md); there is no dynamic loading. The globals are ambient statics, so hooks take no engine parameter.
 public interface IModule
 {
-    // Concrete types of modules this one needs initialized first. Exact-type matching: the registry is keyed by concrete type.
+    // The modules this one needs initialized first, each named by a type exactly one boot-listed module is (its concrete type, a base type, or an interface it implements, as Engine.Module<T> resolves them); none or several is a boot error.
     Type[] Dependencies { get; }
 
     void Initialize();

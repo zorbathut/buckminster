@@ -8,7 +8,6 @@ internal sealed class ModuleWindowDefault : IModule, IModuleRender
     private const uint Width = 1280;
     private const uint Height = 720;
 
-    private readonly ModuleWindow moduleWindow;
     private readonly string title;
     private Window? window;
     private Demesne? demesne;
@@ -17,9 +16,8 @@ internal sealed class ModuleWindowDefault : IModule, IModuleRender
     // A null from CreateSurface (already logged) must not retry per frame.
     private bool surfaceAttempted;
 
-    public ModuleWindowDefault(ModuleWindow moduleWindow, string title)
+    public ModuleWindowDefault(string title)
     {
-        this.moduleWindow = moduleWindow;
         this.title = title;
     }
 
@@ -33,7 +31,7 @@ internal sealed class ModuleWindowDefault : IModule, IModuleRender
         demesne = new Demesne();
         Demesne.Current = demesne;
         context = new RenderContext(demesne);
-        window = moduleWindow.CreateWindow(title, Width, Height);
+        window = Engine.Module<ModuleWindow>().CreateWindow(title, Width, Height);
         window.Resized += w => Configure(w);
         window.CloseRequested += w =>
         {

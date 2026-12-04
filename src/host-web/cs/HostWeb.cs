@@ -13,10 +13,7 @@ public static partial class HostWeb
     public static async Task Start(string projectName, IUsergame? usergame)
     {
         await ImportHostScript();
-        ModulePlatformWeb platform = new ModulePlatformWeb();
-        ModuleEvents events = new ModuleEvents(platform);
-        ModuleWindow moduleWindow = new ModuleWindow(events, platform);
-        HostBootstrap.Initialize(projectName, usergame, [platform, events, moduleWindow], () => new ModuleWindowDefault(moduleWindow, projectName));
+        HostBootstrap.Initialize(projectName, usergame, [new ModulePlatformWeb(), new ModuleEvents(), new ModuleWindow()], () => new ModuleWindowDefault(projectName));
         RequestFrames(Frame);
     }
 

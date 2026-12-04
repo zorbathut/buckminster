@@ -5,14 +5,16 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// ModuleWindow under the shared WindowingHarness, so every event travels the path production takes.
+// ModuleWindow booted by the shared WindowingHarness, so modules find each other and every event travels the path production takes.
 [TestFixture]
 public class ModuleWindowTests
 {
     [Test]
     public void WindowCarriesTitleSizeAndCreationOrderIds()
     {
-        ModuleWindow module = new WindowingHarness().ModuleWindow;
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        ModuleWindow module = harness.ModuleWindow;
         Window first = module.CreateWindow("first", 320, 240);
         Window second = module.CreateWindow("second", 640, 480);
         Assert.That(first.Id, Is.EqualTo(1u));
@@ -27,6 +29,7 @@ public class ModuleWindowTests
     {
         // The most natural consumer line, window.CloseRequested += destroy, must work.
         WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         window.CloseRequested += w => w.Destroy();
         harness.PushCloseRequested(window);
@@ -37,7 +40,9 @@ public class ModuleWindowTests
     [Test]
     public void DestroyIsIdempotentAndTheDestroyedWindowRejectsUse()
     {
-        ModuleWindow module = new WindowingHarness().ModuleWindow;
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        ModuleWindow module = harness.ModuleWindow;
         Window window = module.CreateWindow("w", 320, 240);
         window.Destroy();
         window.Destroy();
@@ -47,19 +52,41 @@ public class ModuleWindowTests
     }
 
     [Test]
-    public void DependenciesAreTheDispatcherAndThePlatformType()
+    public void DependsOnTheDispatcherAndThePlatformInterface()
     {
-        // The dispatcher the handlers registered on, plus the platform provider's concrete type, so the provider boots first.
+        // Interfaces, not the provider's type: the platform is whatever module the host boot-lists, found at Initialize.
+        Assert.That(((IModule)new ModuleWindow()).Dependencies, Is.EqualTo(new[] { typeof(ModuleEvents), typeof(IPlatformWindowing) }));
+    }
+
+    [Test]
+    public void CreateWindow_BeforeBoot_Throws()
+    {
+        Assert.Throws<InvalidOperationException>(() => new ModuleWindow().CreateWindow("w", 320, 240));
+    }
+
+    [Test]
+    public void ReusedAcrossCycles_DeliversEventsInEach()
+    {
+        // The same instances booted twice: the dispatcher drops registrations at Shutdown and ModuleWindow registers again at Initialize, so the second cycle neither double-registers nor goes deaf.
         WindowingHarness harness = new WindowingHarness();
-        Assert.That(((IModule)harness.ModuleWindow).Dependencies, Is.EqualTo(new[] { typeof(ModuleEvents), typeof(ModulePlatformFake) }));
+        for (int cycle = 0; cycle < 2; cycle++)
+        {
+            using EngineScope scope = harness.Boot();
+            Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+            int resized = 0;
+            window.Resized += w => resized += 1;
+            harness.PushResized(window, 800, 600);
+            harness.PumpEvents();
+            Assert.That(resized, Is.EqualTo(1), $"cycle {cycle}");
+        }
     }
 
     [Test]
     public void WireEventsFlowThroughModuleEventsToTheWindow()
     {
         // The live event path minus the pinvoke: scripted source, real ModuleEvents, ModuleWindow's handlers, public Window events. Under an engine because the dropped record below is logged.
-        using EngineScope scope = new EngineScope();
         WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<string> journal = new List<string>();
         // The window's own size has already updated when the event fires.
@@ -87,8 +114,8 @@ public class ModuleWindowTests
     public void WireEventsForADestroyedWindowAreDropped()
     {
         // Records queued when a window dies address an unmapped handle: dropped at resolution, never delivered and never a throw. Under an engine because each drop is logged.
-        using EngineScope scope = new EngineScope();
         WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<string> journal = new List<string>();
         window.Resized += w => journal.Add("resized");
@@ -122,8 +149,8 @@ public class ModuleWindowTests
     public void APumpFromInsideADestroyedHandlerCannotReachTheDyingWindow()
     {
         // Teardown code in Destroyed may pump; the window is already latched dead, so a record still queued for it must be dropped. Under an engine because the drop is logged.
-        using EngineScope scope = new EngineScope();
         WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         bool resized = false;
         window.Resized += w => resized = true;
@@ -139,6 +166,7 @@ public class ModuleWindowTests
     {
         // A raw record rather than the harness's typed push, so a width/height transposition there could not cancel one in the decoder.
         WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         harness.Platform.Source.Push(new EventWindowResized { Window = window.NativeRid, Width = 800, Height = 600 });
         harness.PumpEvents();
@@ -151,6 +179,7 @@ public class ModuleWindowTests
     {
         // Deliberately lopsided records (no real keyboard sends a repeating "up"): with the two fields differing, a decoder that transposed them cannot pass. Raw records, so a transposition in the harness's typed push could not cancel one here.
         WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
         ModuleEventSourceFake source = harness.Platform.Source;
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<string> journal = new List<string>();
@@ -165,6 +194,7 @@ public class ModuleWindowTests
     public void WireKeyEventCarriesItsModifierSetAndRejectsUndeclaredBits()
     {
         WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
         ModuleEventSourceFake source = harness.Platform.Source;
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<KeyModifiers> seen = new List<KeyModifiers>();
@@ -193,6 +223,7 @@ public class ModuleWindowTests
     {
         // The generated validator runs on decode: an undeclared keycode is an exception at the dispatcher, never a garbage KeyCode in a Key handler.
         WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
         ModuleEventSourceFake source = harness.Platform.Source;
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         bool handled = false;
@@ -211,9 +242,8 @@ public class ModuleWindowTests
         Window destroyed;
         Window survivorOne;
         Window survivorTwo;
-        using (EngineScope scope = new EngineScope(modules: harness.Modules))
+        using (EngineScope scope = harness.Boot())
         {
-            Engine.PumpEvents();
             destroyed = module.CreateWindow("already gone", 320, 240);
             survivorOne = module.CreateWindow("one", 320, 240);
             survivorTwo = module.CreateWindow("two", 320, 240);
@@ -229,7 +259,9 @@ public class ModuleWindowTests
     [Test]
     public void DestroyedFiresOnceAfterTheLatchAndBeforeModuleTeardown()
     {
-        ModuleWindow module = new WindowingHarness().ModuleWindow;
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        ModuleWindow module = harness.ModuleWindow;
         Window window = module.CreateWindow("w", 320, 240);
         int fired = 0;
         window.Destroyed += w =>
