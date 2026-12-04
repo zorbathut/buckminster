@@ -273,7 +273,7 @@ fn web_event_key(
         let modifiers = queue.modifier_keys_held.modifiers_for_event(
             modifiers,
             code.to_string(),
-            modifier_bit(key),
+            modifier_bit(code, key),
             pressed,
         );
         queue.events.push(&EventKey {
@@ -286,14 +286,23 @@ fn web_event_key(
     })
 }
 
-/// The modifier bit a key sets while held, by its DOM `key` value: a remap (Caps Lock as Control) counts, and AltGraph, a level shift, sets none.
-fn modifier_bit(key: &str) -> Option<KeyModifiers> {
-    match key {
-        "Shift" => Some(KeyModifiers::Shift),
-        "Control" => Some(KeyModifiers::Control),
-        "Alt" => Some(KeyModifiers::Alt),
-        "Meta" => Some(KeyModifiers::Meta),
-        _ => None,
+/// The modifier bit a key sets while held. Desktop judges it by the key's logical meaning without modifiers applied; the DOM's `key` has them applied (Shift+Alt_L is `Meta` on X11's default keymap), so a modifier key's own physical `code` decides instead, and `key` only for any other key, so a remap (Caps Lock as Control) still counts. AltGraph, a level shift, sets none.
+fn modifier_bit(code: &str, key: &str) -> Option<KeyModifiers> {
+    if key == "AltGraph" {
+        return None;
+    }
+    match code {
+        "ShiftLeft" | "ShiftRight" => Some(KeyModifiers::Shift),
+        "ControlLeft" | "ControlRight" => Some(KeyModifiers::Control),
+        "AltLeft" | "AltRight" => Some(KeyModifiers::Alt),
+        "MetaLeft" | "MetaRight" => Some(KeyModifiers::Meta),
+        _ => match key {
+            "Shift" => Some(KeyModifiers::Shift),
+            "Control" => Some(KeyModifiers::Control),
+            "Alt" => Some(KeyModifiers::Alt),
+            "Meta" => Some(KeyModifiers::Meta),
+            _ => None,
+        },
     }
 }
 
@@ -478,17 +487,21 @@ mod tests {
     }
 
     #[buckminster_test_support::test]
-    fn modifier_keys_set_their_bit_by_dom_key() {
-        for (key, bit) in [
-            ("Shift", Some(KeyModifiers::Shift)),
-            ("Control", Some(KeyModifiers::Control)),
-            ("Alt", Some(KeyModifiers::Alt)),
-            ("Meta", Some(KeyModifiers::Meta)),
-            ("AltGraph", None),
-            ("CapsLock", None),
-            ("a", None),
+    fn modifier_keys_set_their_bit_by_code_and_other_keys_by_dom_key() {
+        for (code, key, bit) in [
+            ("ShiftLeft", "Shift", Some(KeyModifiers::Shift)),
+            ("ControlRight", "Control", Some(KeyModifiers::Control)),
+            ("AltLeft", "Alt", Some(KeyModifiers::Alt)),
+            // X11's default keymap: Alt with Shift held is Meta_L, and the browser says so in `key`.
+            ("AltLeft", "Meta", Some(KeyModifiers::Alt)),
+            ("MetaLeft", "Meta", Some(KeyModifiers::Meta)),
+            ("AltRight", "AltGraph", None),
+            // A remap: Caps Lock acting as Control.
+            ("CapsLock", "Control", Some(KeyModifiers::Control)),
+            ("CapsLock", "CapsLock", None),
+            ("KeyA", "a", None),
         ] {
-            assert_eq!(modifier_bit(key), bit, "{key}");
+            assert_eq!(modifier_bit(code, key), bit, "{code} {key}");
         }
     }
 }
