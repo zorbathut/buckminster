@@ -5,12 +5,13 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// What a draw reads and how it lands: indexed draws, bind groups with dynamic offsets, and uploaded and sampled textures. Each checks exact pixels; colors are 0 or 1 per channel (or a known blend), so they survive the sRGB encode exactly.
+// What a draw reads and how it lands: indexed draws, bind groups with dynamic offsets, uploaded and sampled textures, the depth test and blending. Each checks exact pixels; colors are 0 or 1 per channel (or a known blend), so they survive the sRGB encode exactly.
 [TestFixture]
 [RequiresGpu]
 public class RenderBindingTests
 {
     private const RenderTextureFormat TargetFormat = RenderTextureFormat.Rgba8UnormSrgb;
+    private const RenderTextureFormat DepthFormat = RenderTextureFormat.Depth32Float;
     // WebGPU's minimum uniform dynamic-offset alignment, which every adapter supports.
     private const uint UniformStride = 256;
 
@@ -58,14 +59,15 @@ public class RenderBindingTests
     }
 
     // A tint pipeline over float3 positions, with an explicit layout so the rig's bind group fits it.
-    private static RenderPipeline TintPipeline(Rig rig)
+    private static RenderPipeline TintPipeline(Rig rig, RenderBlendState? blend = null, RenderDepthStencilState? depth = null)
     {
         RenderPipelineLayout layout = rig.Device.CreatePipelineLayout(new RenderPipelineLayoutDescriptor { BindGroupLayouts = [rig.TintLayout] });
         RenderPipeline pipeline = rig.Device.CreateRenderPipeline(new RenderPipelineDescriptor
         {
             Layout = layout,
             Vertex = new RenderVertexState { Module = rig.Module, EntryPoint = ShaderBindings.VsPosition, Buffers = [Positions()] },
-            Fragment = new RenderFragmentState { Module = rig.Module, EntryPoint = ShaderBindings.FsTint, Targets = [new RenderColorTargetState { Format = TargetFormat }] },
+            DepthStencil = depth,
+            Fragment = new RenderFragmentState { Module = rig.Module, EntryPoint = ShaderBindings.FsTint, Targets = [new RenderColorTargetState { Format = TargetFormat, Blend = blend }] },
         });
         layout.Destroy();
         return pipeline;
@@ -84,14 +86,15 @@ public class RenderBindingTests
         return device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, Format = TargetFormat, Usage = RenderTextureUsage.RenderAttachment | RenderTextureUsage.CopySrc });
     }
 
-    // Records one pass clearing the target and submits it.
-    private static void Render(RenderDevice device, RenderTexture target, Action<RenderPassEncoder> draw)
+    // Records one pass clearing the target (and the depth view, when given, to 1) and submits it.
+    private static void Render(RenderDevice device, RenderTexture target, RenderTextureView? depth, Action<RenderPassEncoder> draw)
     {
         using RenderTextureView view = target.CreateView();
         RenderCommandEncoder encoder = device.CreateCommandEncoder();
         RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
         {
             ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = new RenderColor { A = 1.0 } }],
+            DepthStencilAttachment = depth == null ? null : new RenderPassDepthStencilAttachment { View = depth, DepthLoadOp = RenderLoadOp.Clear, DepthStoreOp = RenderStoreOp.Discard },
         });
         draw(pass);
         pass.End();
@@ -126,7 +129,7 @@ public class RenderBindingTests
             using RenderBuffer vertexBuffer = Upload(device, RenderBufferUsage.Vertex, vertices);
             using RenderBuffer indexBuffer = Upload(device, RenderBufferUsage.Index, new ushort[] { 0, 2, 1, 1, 2, 3 });
             using RenderTexture texture = Target(device, 8, 4);
-            Render(device, texture, pass =>
+            Render(device, texture, null, pass =>
             {
                 pass.SetPipeline(pipeline);
                 pass.SetVertexBuffer(0, vertexBuffer);
@@ -222,7 +225,7 @@ public class RenderBindingTests
             using RenderBuffer indexBuffer = Upload(device, RenderBufferUsage.Index, new uint[] { 0, 2, 1, 1, 2, 3 });
             using RenderBindGroup emptyGroup = device.CreateBindGroup(new RenderBindGroupDescriptor { Layout = empty, Entries = [] });
             using RenderTexture texture = Target(device, 6, 4);
-            Render(device, texture, pass =>
+            Render(device, texture, null, pass =>
             {
                 pass.SetPipeline(pipeline);
                 pass.SetVertexBuffer(0, vertexBuffer);
@@ -240,5 +243,85 @@ public class RenderBindingTests
         AssertPixel(pixels, 6, 0, 2, 255, 255, 255);
         AssertPixel(pixels, 6, 2, 2, 0, 0, 0);
         AssertPixel(pixels, 6, 5, 3, 0, 255, 0);
+    }
+
+    // With a Less depth test, a far quad drawn after a near one stays hidden, and a nearer one drawn last shows.
+    [Test]
+    public async Task DepthTest_Less_KeepsTheNearestRegardlessOfOrder()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
+        byte[] pixels;
+        // Everything the test made is destroyed before it settles, so the settle sees every call's report.
+        {
+            using Rig rig = MakeRig(device, [1f, 0f, 0f, 1f], [0f, 1f, 0f, 1f], [0f, 0f, 1f, 1f]);
+            using RenderPipeline pipeline = TintPipeline(rig, depth: new RenderDepthStencilState { Format = DepthFormat, DepthWriteEnabled = true, DepthCompare = RenderCompareFunction.Less });
+            float[] vertices =
+            {
+                // Full quad at depth 0.25 (near), full quad at 0.75 (far), left-half quad at 0.1 (nearest).
+                -1f, 1f, 0.25f, 1f, 1f, 0.25f, -1f, -1f, 0.25f, 1f, -1f, 0.25f,
+                -1f, 1f, 0.75f, 1f, 1f, 0.75f, -1f, -1f, 0.75f, 1f, -1f, 0.75f,
+                -1f, 1f, 0.1f, 0f, 1f, 0.1f, -1f, -1f, 0.1f, 0f, -1f, 0.1f,
+            };
+            using RenderBuffer vertexBuffer = Upload(device, RenderBufferUsage.Vertex, vertices);
+            using RenderBuffer indexBuffer = Upload(device, RenderBufferUsage.Index, new ushort[] { 0, 2, 1, 1, 2, 3 });
+            using RenderTexture depth = device.CreateTexture(new RenderTextureDescriptor { Width = 4, Height = 4, Format = DepthFormat, Usage = RenderTextureUsage.RenderAttachment });
+            using RenderTextureView depthView = depth.CreateView();
+            using RenderTexture texture = Target(device, 4, 4);
+            Render(device, texture, depthView, pass =>
+            {
+                pass.SetPipeline(pipeline);
+                pass.SetVertexBuffer(0, vertexBuffer);
+                pass.SetIndexBuffer(indexBuffer, RenderIndexFormat.Uint16);
+                for (uint quad = 0; quad < 3; quad++)
+                {
+                    pass.SetBindGroup(0, rig.TintGroup, [quad * UniformStride]);
+                    pass.DrawIndexed(6, baseVertex: (int)(quad * 4));
+                }
+            });
+            pixels = await RenderTest.ReadRgba8(context, demesne, texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        AssertPixel(pixels, 4, 0, 1, 0, 0, 255);
+        AssertPixel(pixels, 4, 3, 1, 255, 0, 0);
+    }
+
+    // Source-over alpha blending: half-transparent white over opaque black is linear 0.5, stored sRGB-encoded.
+    [Test]
+    public async Task Blend_SourceOver_MixesByAlpha()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
+        byte[] pixels;
+        // Everything the test made is destroyed before it settles, so the settle sees every call's report.
+        {
+            using Rig rig = MakeRig(device, [1f, 1f, 1f, 0.5f]);
+            RenderBlendState sourceOver = new RenderBlendState
+            {
+                Color = new RenderBlendComponent { SrcFactor = RenderBlendFactor.SrcAlpha, DstFactor = RenderBlendFactor.OneMinusSrcAlpha },
+                Alpha = new RenderBlendComponent { SrcFactor = RenderBlendFactor.One, DstFactor = RenderBlendFactor.OneMinusSrcAlpha },
+            };
+            using RenderPipeline pipeline = TintPipeline(rig, blend: sourceOver);
+            float[] vertices = { -1f, 1f, 0.5f, 1f, 1f, 0.5f, -1f, -1f, 0.5f, 1f, -1f, 0.5f };
+            using RenderBuffer vertexBuffer = Upload(device, RenderBufferUsage.Vertex, vertices);
+            using RenderBuffer indexBuffer = Upload(device, RenderBufferUsage.Index, new ushort[] { 0, 2, 1, 1, 2, 3 });
+            using RenderTexture texture = Target(device, 2, 2);
+            Render(device, texture, null, pass =>
+            {
+                pass.SetPipeline(pipeline);
+                pass.SetVertexBuffer(0, vertexBuffer);
+                pass.SetIndexBuffer(indexBuffer, RenderIndexFormat.Uint16);
+                pass.SetBindGroup(0, rig.TintGroup, [0]);
+                pass.DrawIndexed(6);
+            });
+            pixels = await RenderTest.ReadRgba8(context, demesne, texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        // Linear 0.5 encodes to 187.5 or so, which rounds either way per driver.
+        AssertPixel(pixels, 2, 1, 1, 188, 188, 188, tolerance: 1);
     }
 }

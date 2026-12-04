@@ -460,6 +460,93 @@ wgpu_vocabulary! {
     }
 }
 
+/// A comparison, such as a depth test's.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+// Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
+pub enum RenderCompareFunction {
+    Never = 1,
+    Less = 2,
+    Equal = 3,
+    LessEqual = 4,
+    Greater = 5,
+    NotEqual = 6,
+    GreaterEqual = 7,
+    Always = 8,
+}
+
+wgpu_vocabulary! {
+    RenderCompareFunction: wg::WGPUCompareFunction {
+        Never => wg::WGPUCompareFunction_WGPUCompareFunction_Never,
+        Less => wg::WGPUCompareFunction_WGPUCompareFunction_Less,
+        Equal => wg::WGPUCompareFunction_WGPUCompareFunction_Equal,
+        LessEqual => wg::WGPUCompareFunction_WGPUCompareFunction_LessEqual,
+        Greater => wg::WGPUCompareFunction_WGPUCompareFunction_Greater,
+        NotEqual => wg::WGPUCompareFunction_WGPUCompareFunction_NotEqual,
+        GreaterEqual => wg::WGPUCompareFunction_WGPUCompareFunction_GreaterEqual,
+        Always => wg::WGPUCompareFunction_WGPUCompareFunction_Always,
+    }
+}
+
+/// How a blend combines the weighted source and destination.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+// Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
+pub enum RenderBlendOperation {
+    Add = 1,
+    Subtract = 2,
+    ReverseSubtract = 3,
+    Min = 4,
+    Max = 5,
+}
+
+wgpu_vocabulary! {
+    RenderBlendOperation: wg::WGPUBlendOperation {
+        Add => wg::WGPUBlendOperation_WGPUBlendOperation_Add,
+        Subtract => wg::WGPUBlendOperation_WGPUBlendOperation_Subtract,
+        ReverseSubtract => wg::WGPUBlendOperation_WGPUBlendOperation_ReverseSubtract,
+        Min => wg::WGPUBlendOperation_WGPUBlendOperation_Min,
+        Max => wg::WGPUBlendOperation_WGPUBlendOperation_Max,
+    }
+}
+
+/// A blend weight. The constant factors wait for SetBlendConstant, and the dual-source ones for the feature that enables them.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+// Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
+pub enum RenderBlendFactor {
+    Zero = 1,
+    One = 2,
+    Src = 3,
+    OneMinusSrc = 4,
+    SrcAlpha = 5,
+    OneMinusSrcAlpha = 6,
+    Dst = 7,
+    OneMinusDst = 8,
+    DstAlpha = 9,
+    OneMinusDstAlpha = 10,
+    SrcAlphaSaturated = 11,
+}
+
+wgpu_vocabulary! {
+    RenderBlendFactor: wg::WGPUBlendFactor {
+        Zero => wg::WGPUBlendFactor_WGPUBlendFactor_Zero,
+        One => wg::WGPUBlendFactor_WGPUBlendFactor_One,
+        Src => wg::WGPUBlendFactor_WGPUBlendFactor_Src,
+        OneMinusSrc => wg::WGPUBlendFactor_WGPUBlendFactor_OneMinusSrc,
+        SrcAlpha => wg::WGPUBlendFactor_WGPUBlendFactor_SrcAlpha,
+        OneMinusSrcAlpha => wg::WGPUBlendFactor_WGPUBlendFactor_OneMinusSrcAlpha,
+        Dst => wg::WGPUBlendFactor_WGPUBlendFactor_Dst,
+        OneMinusDst => wg::WGPUBlendFactor_WGPUBlendFactor_OneMinusDst,
+        DstAlpha => wg::WGPUBlendFactor_WGPUBlendFactor_DstAlpha,
+        OneMinusDstAlpha => wg::WGPUBlendFactor_WGPUBlendFactor_OneMinusDstAlpha,
+        SrcAlphaSaturated => wg::WGPUBlendFactor_WGPUBlendFactor_SrcAlphaSaturated,
+    }
+}
+
 /// The type and component count of one vertex attribute: every format webgpu.h declares.
 #[buckminster_enum(public)]
 #[repr(u32)]
@@ -708,12 +795,33 @@ pub struct RenderVertexState<'a> {
     pub buffers: DescList<'a, RenderVertexBufferLayout<'a>>,
 }
 
-/// One color target a fragment stage writes.
+/// One weighted term of a blend: `operation(source * src_factor, destination * dst_factor)`.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBlendComponent<'a> {
+    #[buckminster(default = Add)]
+    pub operation: RenderBlendOperation,
+    #[buckminster(default = One)]
+    pub src_factor: RenderBlendFactor,
+    #[buckminster(default = Zero)]
+    pub dst_factor: RenderBlendFactor,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// How a color target blends what a fragment writes with what it holds: color and alpha separately.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBlendState<'a> {
+    pub color: RenderBlendComponent<'a>,
+    pub alpha: RenderBlendComponent<'a>,
+}
+
+/// One color target a fragment stage writes. Without a blend, writes replace the target's contents. Every channel is written.
 #[buckminster_descriptor(public)]
 #[derive(Clone, Copy)]
 pub struct RenderColorTargetState<'a> {
     pub format: RenderTextureFormat,
-    pub lifetime: PhantomData<&'a ()>,
+    pub blend: Option<RenderBlendState<'a>>,
 }
 
 /// A pipeline's fragment stage.
@@ -734,6 +842,16 @@ pub struct RenderPrimitiveState<'a> {
     pub lifetime: PhantomData<&'a ()>,
 }
 
+/// A pipeline's depth test, against a depth attachment in `format`. Stencil is off.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderDepthStencilState<'a> {
+    pub format: RenderTextureFormat,
+    pub depth_write_enabled: bool,
+    pub depth_compare: RenderCompareFunction,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
 /// A render pipeline to create. A null layout is WebGPU's `auto`: the layout is derived from the shaders. The RLL doesn't hand out an auto layout's bind group layouts yet (WebGPU's getBindGroupLayout), so a pipeline whose shaders bind anything needs an explicit layout.
 #[buckminster_descriptor(public)]
 #[derive(Clone, Copy)]
@@ -741,6 +859,7 @@ pub struct RenderPipelineDescriptor<'a> {
     pub layout: Option<Rid<handle::PipelineLayout>>,
     pub vertex: RenderVertexState<'a>,
     pub primitive: RenderPrimitiveState<'a>,
+    pub depth_stencil: Option<RenderDepthStencilState<'a>>,
     pub fragment: Option<RenderFragmentState<'a>>,
 }
 
@@ -755,11 +874,25 @@ pub struct RenderPassColorAttachment<'a> {
     pub clear_value: RenderColor<'a>,
 }
 
+/// The depth attachment of a render pass. Its format must have no stencil aspect (not Stencil8, Depth24PlusStencil8 or Depth32FloatStencil8), since stencil is not supported yet.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderPassDepthStencilAttachment<'a> {
+    pub view: Rid<handle::TextureView>,
+    pub depth_load_op: RenderLoadOp,
+    pub depth_store_op: RenderStoreOp,
+    /// The depth a Clear load writes. WebGPU has no default; 1.0 is the far plane, what a Less test clears to.
+    #[buckminster(default = 1.0)]
+    pub depth_clear_value: f32,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
 /// A render pass to begin.
 #[buckminster_descriptor(public)]
 #[derive(Clone, Copy)]
 pub struct RenderPassDescriptor<'a> {
     pub color_attachments: DescList<'a, RenderPassColorAttachment<'a>>,
+    pub depth_stencil_attachment: Option<RenderPassDepthStencilAttachment<'a>>,
 }
 
 /// How a bind group layout entry binds a buffer.
@@ -989,7 +1122,10 @@ mod tests {
             RenderSamplerBindingType,
             RenderTextureSampleType,
             RenderAddressMode,
-            RenderFilterMode
+            RenderFilterMode,
+            RenderCompareFunction,
+            RenderBlendOperation,
+            RenderBlendFactor
         );
     }
 }

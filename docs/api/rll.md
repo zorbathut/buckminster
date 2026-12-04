@@ -305,6 +305,57 @@ pub enum RenderFilterMode {
 
 wgpu_vocabulary! { /* generated items elided */ }
 
+/// A comparison, such as a depth test's.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderCompareFunction {
+    Never = 1,
+    Less = 2,
+    Equal = 3,
+    LessEqual = 4,
+    Greater = 5,
+    NotEqual = 6,
+    GreaterEqual = 7,
+    Always = 8,
+}
+
+wgpu_vocabulary! { /* generated items elided */ }
+
+/// How a blend combines the weighted source and destination.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderBlendOperation {
+    Add = 1,
+    Subtract = 2,
+    ReverseSubtract = 3,
+    Min = 4,
+    Max = 5,
+}
+
+wgpu_vocabulary! { /* generated items elided */ }
+
+/// A blend weight. The constant factors wait for SetBlendConstant, and the dual-source ones for the feature that enables them.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderBlendFactor {
+    Zero = 1,
+    One = 2,
+    Src = 3,
+    OneMinusSrc = 4,
+    SrcAlpha = 5,
+    OneMinusSrcAlpha = 6,
+    Dst = 7,
+    OneMinusDst = 8,
+    DstAlpha = 9,
+    OneMinusDstAlpha = 10,
+    SrcAlphaSaturated = 11,
+}
+
+wgpu_vocabulary! { /* generated items elided */ }
+
 /// The type and component count of one vertex attribute: every format webgpu.h declares.
 #[buckminster_enum(public)]
 #[repr(u32)]
@@ -474,12 +525,33 @@ pub struct RenderVertexState<'a> {
     pub buffers: DescList<'a, RenderVertexBufferLayout<'a>>,
 }
 
-/// One color target a fragment stage writes.
+/// One weighted term of a blend: `operation(source * src_factor, destination * dst_factor)`.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBlendComponent<'a> {
+    #[buckminster(default = Add)]
+    pub operation: RenderBlendOperation,
+    #[buckminster(default = One)]
+    pub src_factor: RenderBlendFactor,
+    #[buckminster(default = Zero)]
+    pub dst_factor: RenderBlendFactor,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
+/// How a color target blends what a fragment writes with what it holds: color and alpha separately.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderBlendState<'a> {
+    pub color: RenderBlendComponent<'a>,
+    pub alpha: RenderBlendComponent<'a>,
+}
+
+/// One color target a fragment stage writes. Without a blend, writes replace the target's contents. Every channel is written.
 #[buckminster_descriptor(public)]
 #[derive(Clone, Copy)]
 pub struct RenderColorTargetState<'a> {
     pub format: RenderTextureFormat,
-    pub lifetime: PhantomData<&'a ()>,
+    pub blend: Option<RenderBlendState<'a>>,
 }
 
 /// A pipeline's fragment stage.
@@ -500,6 +572,16 @@ pub struct RenderPrimitiveState<'a> {
     pub lifetime: PhantomData<&'a ()>,
 }
 
+/// A pipeline's depth test, against a depth attachment in `format`. Stencil is off.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderDepthStencilState<'a> {
+    pub format: RenderTextureFormat,
+    pub depth_write_enabled: bool,
+    pub depth_compare: RenderCompareFunction,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
 /// A render pipeline to create. A null layout is WebGPU's `auto`: the layout is derived from the shaders. The RLL doesn't hand out an auto layout's bind group layouts yet (WebGPU's getBindGroupLayout), so a pipeline whose shaders bind anything needs an explicit layout.
 #[buckminster_descriptor(public)]
 #[derive(Clone, Copy)]
@@ -507,6 +589,7 @@ pub struct RenderPipelineDescriptor<'a> {
     pub layout: Option<Rid<handle::PipelineLayout>>,
     pub vertex: RenderVertexState<'a>,
     pub primitive: RenderPrimitiveState<'a>,
+    pub depth_stencil: Option<RenderDepthStencilState<'a>>,
     pub fragment: Option<RenderFragmentState<'a>>,
 }
 
@@ -522,11 +605,26 @@ pub struct RenderPassColorAttachment<'a> {
     pub clear_value: RenderColor<'a>,
 }
 
+/// The depth attachment of a render pass. Its format must have no stencil aspect (not Stencil8, Depth24PlusStencil8 or Depth32FloatStencil8), since stencil is not supported yet.
+#[buckminster_descriptor(public)]
+#[derive(Clone, Copy)]
+pub struct RenderPassDepthStencilAttachment<'a> {
+    pub view: Rid<handle::TextureView>,
+    pub depth_load_op: RenderLoadOp,
+    pub depth_store_op: RenderStoreOp,
+
+    /// The depth a Clear load writes. WebGPU has no default; 1.0 is the far plane, what a Less test clears to.
+    #[buckminster(default = 1.0)]
+    pub depth_clear_value: f32,
+    pub lifetime: PhantomData<&'a ()>,
+}
+
 /// A render pass to begin.
 #[buckminster_descriptor(public)]
 #[derive(Clone, Copy)]
 pub struct RenderPassDescriptor<'a> {
     pub color_attachments: DescList<'a, RenderPassColorAttachment<'a>>,
+    pub depth_stencil_attachment: Option<RenderPassDepthStencilAttachment<'a>>,
 }
 
 /// How a bind group layout entry binds a buffer.
@@ -772,6 +870,49 @@ public sealed class RenderBindGroupLayoutEntry
     public RenderShaderStage Visibility { get; set; }
 }
 
+/// One weighted term of a blend: `operation(source * src_factor, destination * dst_factor)`.
+public sealed class RenderBlendComponent
+{
+    public RenderBlendComponent();
+    public RenderBlendFactor DstFactor { get; set; }
+    public RenderBlendOperation Operation { get; set; }
+    public RenderBlendFactor SrcFactor { get; set; }
+}
+
+/// A blend weight. The constant factors wait for SetBlendConstant, and the dual-source ones for the feature that enables them.
+public enum RenderBlendFactor : uint
+{
+    Zero = 1,
+    One = 2,
+    Src = 3,
+    OneMinusSrc = 4,
+    SrcAlpha = 5,
+    OneMinusSrcAlpha = 6,
+    Dst = 7,
+    OneMinusDst = 8,
+    DstAlpha = 9,
+    OneMinusDstAlpha = 10,
+    SrcAlphaSaturated = 11,
+}
+
+/// How a blend combines the weighted source and destination.
+public enum RenderBlendOperation : uint
+{
+    Add = 1,
+    Subtract = 2,
+    ReverseSubtract = 3,
+    Min = 4,
+    Max = 5,
+}
+
+/// How a color target blends what a fragment writes with what it holds: color and alpha separately.
+public sealed class RenderBlendState
+{
+    public RenderBlendState();
+    public RenderBlendComponent Alpha { get; set; }
+    public RenderBlendComponent Color { get; set; }
+}
+
 /// A block of GPU memory: vertices, indices, uniforms, or a copy source or destination.
 public sealed class RenderBuffer : IDisposable
 {
@@ -837,11 +978,12 @@ public sealed class RenderColor
     public double R { get; set; }
 }
 
-/// One color target a fragment stage writes.
+/// One color target a fragment stage writes. Without a blend, writes replace the target's contents. Every channel is written.
 public sealed class RenderColorTargetState
 {
     [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
     public RenderColorTargetState();
+    public RenderBlendState? Blend { get; set; }
     public RenderTextureFormat Format { get; set; }
 }
 
@@ -871,6 +1013,19 @@ public sealed class RenderCommandEncoder : IDisposable
     public RenderCommandBuffer Finish();
 }
 
+/// A comparison, such as a depth test's.
+public enum RenderCompareFunction : uint
+{
+    Never = 1,
+    Less = 2,
+    Equal = 3,
+    LessEqual = 4,
+    Greater = 5,
+    NotEqual = 6,
+    GreaterEqual = 7,
+    Always = 8,
+}
+
 /// A demesne's render initialization: construction starts the async device requests, and Pump, called every frame for the context's lifetime, advances them; Status settles once it leaves Pending, and once it is Ready, Device hands out the device. Init never blocks, and failure is queryable through Status, never an exception; the log carries the diagnosis. Owns nothing and needs no Dispose: render state tears down with the demesne.
 public sealed class RenderContext
 {
@@ -888,6 +1043,16 @@ public sealed class RenderContext
 
     /// Advances initialization and updates Status. Call it every frame: it is cheap once Ready or Failed, and future async completions ride the same pump.
     public void Pump();
+}
+
+/// A pipeline's depth test, against a depth attachment in `format`. Stencil is off.
+public sealed class RenderDepthStencilState
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderDepthStencilState();
+    public RenderCompareFunction DepthCompare { get; set; }
+    public bool DepthWriteEnabled { get; set; }
+    public RenderTextureFormat Format { get; set; }
 }
 
 /// A demesne's WebGPU device, handed out by RenderContext once initialization is Ready: it creates every render resource, and its Queue submits work.
@@ -1019,11 +1184,25 @@ public sealed class RenderPassColorAttachment
     public RenderTextureView View { get; set; }
 }
 
+/// The depth attachment of a render pass. Its format must have no stencil aspect (not Stencil8, Depth24PlusStencil8 or Depth32FloatStencil8), since stencil is not supported yet.
+public sealed class RenderPassDepthStencilAttachment
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public RenderPassDepthStencilAttachment();
+
+    /// The depth a Clear load writes. WebGPU has no default; 1.0 is the far plane, what a Less test clears to.
+    public float DepthClearValue { get; set; }
+    public RenderLoadOp DepthLoadOp { get; set; }
+    public RenderStoreOp DepthStoreOp { get; set; }
+    public RenderTextureView View { get; set; }
+}
+
 /// A render pass to begin.
 public sealed class RenderPassDescriptor
 {
     public RenderPassDescriptor();
     public IReadOnlyList<RenderPassColorAttachment> ColorAttachments { get; set; }
+    public RenderPassDepthStencilAttachment? DepthStencilAttachment { get; set; }
 }
 
 /// Records one render pass's draws; End it before its encoder's Finish.
@@ -1072,6 +1251,7 @@ public sealed class RenderPipelineDescriptor
 {
     [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
     public RenderPipelineDescriptor();
+    public RenderDepthStencilState? DepthStencil { get; set; }
     public RenderFragmentState? Fragment { get; set; }
     public RenderPipelineLayout? Layout { get; set; }
     public RenderPrimitiveState Primitive { get; set; }

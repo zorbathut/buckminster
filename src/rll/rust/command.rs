@@ -122,12 +122,33 @@ impl RenderPassEncoderEntry {
                 })
             })
             .collect::<Result<Vec<_>, FfiError>>()?;
+        let depth = descriptor
+            .depth_stencil_attachment
+            .map(|attachment| {
+                let view = resolve(ctx.views, attachment.view, CALL, "texture view")?.view;
+                Ok::<_, FfiError>(wg::WGPURenderPassDepthStencilAttachment {
+                    nextInChain: ptr::null_mut(),
+                    view,
+                    depthLoadOp: attachment.depth_load_op.to_wgpu(),
+                    depthStoreOp: attachment.depth_store_op.to_wgpu(),
+                    depthClearValue: attachment.depth_clear_value,
+                    depthReadOnly: 0,
+                    // Undefined, as WebGPU requires of a format without stencil.
+                    stencilLoadOp: wg::WGPULoadOp_WGPULoadOp_Undefined,
+                    stencilStoreOp: wg::WGPUStoreOp_WGPUStoreOp_Undefined,
+                    stencilClearValue: 0,
+                    stencilReadOnly: 0,
+                })
+            })
+            .transpose()?;
         let raw = wg::WGPURenderPassDescriptor {
             nextInChain: ptr::null_mut(),
             label: no_label(),
             colorAttachmentCount: attachments.len(),
             colorAttachments: attachments.as_ptr(),
-            depthStencilAttachment: ptr::null(),
+            depthStencilAttachment: depth.as_ref().map_or(ptr::null(), |depth| {
+                depth as *const wg::WGPURenderPassDepthStencilAttachment
+            }),
             occlusionQuerySet: ptr::null_mut(),
             timestampWrites: ptr::null(),
         };

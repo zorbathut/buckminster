@@ -481,35 +481,74 @@ impl RenderPipelineEntry {
             Some(fragment) => {
                 let module =
                     resolve(ctx.modules, fragment.module, CALL, "fragment shader module")?.module;
-                let targets: Vec<wg::WGPUColorTargetState> = fragment
+                let blends: Vec<Option<wg::WGPUBlendState>> = fragment
                     .targets
                     .iter()
-                    .map(|target| wg::WGPUColorTargetState {
-                        nextInChain: ptr::null_mut(),
-                        format: target.format.to_wgpu(),
-                        blend: ptr::null(),
-                        writeMask: wg::WGPUColorWriteMask_All,
-                    })
+                    .map(|target| target.blend.map(blend_to_wgpu))
                     .collect();
-                Some((module, fragment.entry_point, targets))
+                Some((module, fragment.entry_point, blends))
             }
+        };
+        // Built after the blends have their final home, since each target points into them.
+        let targets: Vec<wg::WGPUColorTargetState> = match (&descriptor.fragment, &fragment_parts) {
+            (Some(fragment), Some((_, _, blends))) => fragment
+                .targets
+                .iter()
+                .zip(blends)
+                .map(|(target, blend)| wg::WGPUColorTargetState {
+                    nextInChain: ptr::null_mut(),
+                    format: target.format.to_wgpu(),
+                    blend: blend
+                        .as_ref()
+                        .map_or(ptr::null(), |blend| blend as *const wg::WGPUBlendState),
+                    writeMask: wg::WGPUColorWriteMask_All,
+                })
+                .collect(),
+            _ => Vec::new(),
         };
         let layout = match descriptor.layout {
             Some(rid) => resolve(ctx.pipeline_layouts, rid, CALL, "pipeline layout")?.layout,
             // Null is WebGPU's `auto`: the layout is derived from the shaders.
             None => ptr::null_mut(),
         };
-        let fragment = fragment_parts
-            .as_ref()
-            .map(|(module, entry_point, targets)| wg::WGPUFragmentState {
+        let depth_stencil = descriptor.depth_stencil.map(|depth| {
+            // Stencil off: always pass, keep, and touch no bits.
+            let stencil_off = wg::WGPUStencilFaceState {
+                compare: wg::WGPUCompareFunction_WGPUCompareFunction_Always,
+                failOp: wg::WGPUStencilOperation_WGPUStencilOperation_Keep,
+                depthFailOp: wg::WGPUStencilOperation_WGPUStencilOperation_Keep,
+                passOp: wg::WGPUStencilOperation_WGPUStencilOperation_Keep,
+            };
+            wg::WGPUDepthStencilState {
                 nextInChain: ptr::null_mut(),
-                module: *module,
-                entryPoint: string_view(entry_point),
-                constantCount: 0,
-                constants: ptr::null(),
-                targetCount: targets.len(),
-                targets: targets.as_ptr(),
-            });
+                format: depth.format.to_wgpu(),
+                depthWriteEnabled: if depth.depth_write_enabled {
+                    wg::WGPUOptionalBool_WGPUOptionalBool_True
+                } else {
+                    wg::WGPUOptionalBool_WGPUOptionalBool_False
+                },
+                depthCompare: depth.depth_compare.to_wgpu(),
+                stencilFront: stencil_off,
+                stencilBack: stencil_off,
+                stencilReadMask: 0,
+                stencilWriteMask: 0,
+                depthBias: 0,
+                depthBiasSlopeScale: 0.0,
+                depthBiasClamp: 0.0,
+            }
+        });
+        let fragment =
+            fragment_parts
+                .as_ref()
+                .map(|(module, entry_point, _)| wg::WGPUFragmentState {
+                    nextInChain: ptr::null_mut(),
+                    module: *module,
+                    entryPoint: string_view(entry_point),
+                    constantCount: 0,
+                    constants: ptr::null(),
+                    targetCount: targets.len(),
+                    targets: targets.as_ptr(),
+                });
         let raw = wg::WGPURenderPipelineDescriptor {
             nextInChain: ptr::null_mut(),
             label: no_label(),
@@ -531,7 +570,9 @@ impl RenderPipelineEntry {
                 cullMode: wg::WGPUCullMode_WGPUCullMode_None,
                 unclippedDepth: 0,
             },
-            depthStencil: ptr::null(),
+            depthStencil: depth_stencil.as_ref().map_or(ptr::null(), |depth| {
+                depth as *const wg::WGPUDepthStencilState
+            }),
             multisample: wg::WGPUMultisampleState {
                 nextInChain: ptr::null_mut(),
                 count: 1,
@@ -549,6 +590,18 @@ impl RenderPipelineEntry {
     /// Destroys the pipeline, releasing it now rather than at demesne teardown.
     #[object(destroy)]
     fn destroy(self) {}
+}
+
+fn blend_to_wgpu(blend: crate::vocab::RenderBlendState<'_>) -> wg::WGPUBlendState {
+    let component = |part: crate::vocab::RenderBlendComponent<'_>| wg::WGPUBlendComponent {
+        operation: part.operation.to_wgpu(),
+        srcFactor: part.src_factor.to_wgpu(),
+        dstFactor: part.dst_factor.to_wgpu(),
+    };
+    wg::WGPUBlendState {
+        color: component(blend.color),
+        alpha: component(blend.alpha),
+    }
 }
 
 /// Where a texture readback stands.
@@ -856,6 +909,7 @@ mod tests {
                 encoder,
                 RenderPassDescriptor {
                     color_attachments: DescList::slice(&attachments),
+                    depth_stencil_attachment: None,
                 },
             ),
             "begin failed",
@@ -938,6 +992,7 @@ mod tests {
                 encoder,
                 RenderPassDescriptor {
                     color_attachments: DescList::slice(&attachments),
+                    depth_stencil_attachment: None,
                 },
             ),
             "begin failed",
