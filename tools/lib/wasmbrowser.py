@@ -93,6 +93,8 @@ class _ChromePipe:
         self._next_id = 1
         # Console calls and uncaught exceptions from sessions with the Runtime domain enabled, as "<level>: <text>" lines in arrival order.
         self.console: list[str] = []
+        # Caught JS exceptions, each with its stack, from sessions traced with trace_exceptions (open_page).
+        self.caught: list[str] = []
 
     @staticmethod
     def _hoist(fd: int) -> int:
@@ -103,12 +105,7 @@ class _ChromePipe:
         return hoisted
 
     def command(self, method: str, params: dict[str, object] | None = None, session: str | None = None, timeout: float = 30) -> dict[str, object]:
-        message_id = self._next_id
-        self._next_id += 1
-        payload: dict[str, object] = {"id": message_id, "method": method, "params": params or {}}
-        if session is not None:
-            payload["sessionId"] = session
-        os.write(self._command_write, json.dumps(payload).encode() + b"\0")
+        message_id = self._send(method, params or {}, session)
         deadline = time.monotonic() + timeout
         while True:
             if time.monotonic() > deadline:
@@ -135,7 +132,22 @@ class _ChromePipe:
             frames = [_as_dict(frame) for frame in _as_list(_as_dict(details.get("stackTrace")).get("callFrames"))]
             where = "".join(f"\n    at {frame.get('functionName') or '(anonymous)'} ({frame.get('url')}:{frame.get('lineNumber')}:{frame.get('columnNumber')})" for frame in frames)
             self.console.append(f"exception: {description or details.get('text')}{where}")
+        elif message.get("method") == "Debugger.paused":
+            described = describe_paused(params)
+            if described is not None:
+                self.caught.append(described)
+            # Resumed without waiting: the reply arrives among later traffic and, matching no pending command, is ignored here.
+            self._send("Debugger.resume", {}, cast(str | None, message.get("sessionId")))
         # Other events and other sessions' traffic are irrelevant to this driver.
+
+    def _send(self, method: str, params: dict[str, object], session: str | None) -> int:
+        message_id = self._next_id
+        self._next_id += 1
+        payload: dict[str, object] = {"id": message_id, "method": method, "params": params}
+        if session is not None:
+            payload["sessionId"] = session
+        os.write(self._command_write, json.dumps(payload).encode() + b"\0")
+        return message_id
 
     def _read_message(self, deadline: float) -> dict[str, object]:
         while b"\0" not in self._buffer:
@@ -173,6 +185,8 @@ class PageRun:
     text: str
     # The page's console, as _ChromePipe.console collects it.
     console: list[str]
+    # The caught JS exceptions, as _ChromePipe.caught collects them; empty unless the run traced them.
+    caught: list[str]
 
 
 class Page:
@@ -185,6 +199,10 @@ class Page:
     @property
     def console(self) -> list[str]:
         return self._client.console
+
+    @property
+    def caught(self) -> list[str]:
+        return self._client.caught
 
     def evaluate(self, expression: str) -> object:
         """The expression's value, by value (JSON-shaped), or None when it has none."""
@@ -200,9 +218,28 @@ class Page:
         return base64.b64decode(data)
 
 
+# What the .NET and Emscripten runtimes throw and catch as ordinary control flow: file-system probes and the exit unwind.
+_ROUTINE_EXCEPTIONS = ("ErrnoError", "ExitStatus")
+
+
+def describe_paused(params: dict[str, object]) -> str | None:
+    """A Debugger.paused event's exception and the frames it was thrown through, or None for a pause that isn't an exception or is routine runtime control flow."""
+    if params.get("reason") not in ("exception", "promiseRejection"):
+        return None
+    data = _as_dict(params.get("data"))
+    description = str(data.get("description") or data.get("value") or "(no description)")
+    if description.startswith(_ROUTINE_EXCEPTIONS):
+        return None
+    frames = [_as_dict(frame) for frame in _as_list(params.get("callFrames"))]
+    where = "".join(f"\n    at {frame.get('functionName') or '(anonymous)'} ({frame.get('url')}:{_as_dict(frame.get('location')).get('lineNumber')})" for frame in frames)
+    return f"caught exception: {description}{where}"
+
+
 @contextlib.contextmanager
-def open_page(chrome: str, serve_dir: str, page: str, display: str | None = None) -> Generator[Page, None, None]:
-    """Serve `serve_dir` over local HTTP and load `page` in Chrome for the block. Headless unless `display` names an X display for a headed browser (see _ChromePipe), whose throwaway profile lives under src/target."""
+def open_page(chrome: str, serve_dir: str, page: str, display: str | None = None, trace_exceptions: bool = False) -> Generator[Page, None, None]:
+    """Serve `serve_dir` over local HTTP and load `page` in Chrome for the block. Headless unless `display` names an X display for a headed browser (see _ChromePipe), whose throwaway profile lives under src/target.
+
+    With trace_exceptions, every JS exception the page throws, caught or not, is collected with its stack (_ChromePipe.caught). It finds the exception behind an abort a catch swallowed: a JS exception crossing a Rust frame aborts the run with only `panic in a function that cannot unwind`. Each exception pauses the page for a protocol round trip, which shifts timing, so a timing-dependent failure can hide under it."""
     profile_dir = None if display is None else os.path.join(util.repo_root(), "src", "target", "browser-profiles", f"{os.getpid()}-{time.monotonic_ns()}")
     client = _ChromePipe(chrome, None if display is None or profile_dir is None else (display, profile_dir))
     handler = functools.partial(_HandlerQuiet, directory=serve_dir)
@@ -216,6 +253,9 @@ def open_page(chrome: str, serve_dir: str, page: str, display: str | None = None
         session = attach["sessionId"]
         assert isinstance(session, str)
         client.command("Runtime.enable", session=session)
+        if trace_exceptions:
+            client.command("Debugger.enable", session=session)
+            client.command("Debugger.setPauseOnExceptions", {"state": "all"}, session=session)
         client.command("Page.navigate", {"url": f"http://127.0.0.1:{server.server_address[1]}/{page}"}, session=session)
         yield Page(client, session)
     finally:
@@ -227,11 +267,11 @@ def open_page(chrome: str, serve_dir: str, page: str, display: str | None = None
             shutil.rmtree(profile_dir, ignore_errors=True)
 
 
-def run_page(chrome: str, serve_dir: str, page: str, display: str | None = None, timeout: float = 300) -> PageRun:
-    """Load a page of the DOM-sentinel protocol (module doc) and poll until the sentinel appears or `timeout` real seconds pass."""
+def run_page(chrome: str, serve_dir: str, page: str, display: str | None = None, timeout: float = 300, trace_exceptions: bool = False) -> PageRun:
+    """Load a page of the DOM-sentinel protocol (module doc) and poll until the sentinel appears or `timeout` real seconds pass. trace_exceptions as open_page."""
     text = ""
     code: int | None = None
-    with open_page(chrome, serve_dir, page, display) as loaded:
+    with open_page(chrome, serve_dir, page, display, trace_exceptions) as loaded:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             raw = loaded.evaluate("(document.getElementById('out') || {}).textContent || ''")
@@ -242,7 +282,8 @@ def run_page(chrome: str, serve_dir: str, page: str, display: str | None = None,
                 break
             time.sleep(0.25)
         console = list(loaded.console)
-    return PageRun(code=code, text=text, console=console)
+        caught = list(loaded.caught)
+    return PageRun(code=code, text=text, console=console, caught=caught)
 
 
 # Indentation allowed: NUnit indents a message it composes from several failures.

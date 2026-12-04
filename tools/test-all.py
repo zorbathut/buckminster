@@ -45,8 +45,25 @@ def _run_browser_page(chrome: str, serve_dir: str, page: str, label: str, dump_d
         print(f"golden failure dump: {path}")
     if run.code is None:
         print(f"FAIL: {label}: the page never produced the BUCKMINSTER-TEST-EXIT sentinel (see captured output above)")
+        _trace_rerun(chrome, serve_dir, page, label, display)
         return False
     return run.code == 0
+
+
+# After an abort or hang, one more run with every JS exception traced, so the failure names the exception behind it (an abort over a swallowed JS exception otherwise says only "panic in a function that cannot unwind"). Diagnostic only: the cell has failed whatever this run does, and tracing shifts timing enough that it may not fail at all.
+def _trace_rerun(chrome: str, serve_dir: str, page: str, label: str, display: str | None) -> None:
+    print(f"--- {label}: rerunning with JS exceptions traced ---")
+    try:
+        run = wasmbrowser.run_page(chrome, serve_dir, page, display, trace_exceptions=True)
+    except (RuntimeError, OSError) as error:
+        print(f"the traced rerun failed to run: {error}")
+        return
+    outcome = "aborted or hung again" if run.code is None else f"exited {run.code} this time"
+    print(f"the traced rerun {outcome}; {len(run.caught)} JS exceptions beyond the runtime's routine ones, the latest last:")
+    print("\n".join(run.caught[-8:]))
+    if run.code is None:
+        print("--- traced rerun's console tail ---")
+        print("\n".join(run.console[-12:]))
 
 
 # The desktop demo smoke: the demo project's built executable runs its headless composition to 100 ticks and exits clean (verdict: desktopsmoke.judge). Runs the dll scons built (dotnet run would rebuild outside scons's rust-before-dotnet ordering).

@@ -1,4 +1,4 @@
-"""Unit tests for the browser driver's report parsing."""
+"""Unit tests for the browser driver's report and event parsing."""
 
 import base64
 import os
@@ -29,6 +29,32 @@ class GoldenFailures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             written = wasmbrowser.save_golden_failures(report, os.path.join(scratch, "dumps"))
             self.assertEqual(written, [os.path.join(scratch, "dumps", "escape.png")])
+
+
+
+class PausedExceptions(unittest.TestCase):
+    # Shaped like Chrome's Debugger.paused for a caught exception: the frames are what makes the report worth having.
+    def test_an_exception_names_itself_and_its_frames(self) -> None:
+        params: dict[str, object] = {
+            "reason": "exception",
+            "data": {"description": "TypeError: Cannot read properties of null (reading 'getContext')"},
+            "callFrames": [
+                {"functionName": "_wgpuInstanceCreateSurface", "url": "http://host/dotnet.native.js", "location": {"lineNumber": 6256}},
+                {"functionName": "", "url": "http://host/dotnet.native.wasm", "location": {"lineNumber": 0}},
+            ],
+        }
+        described = wasmbrowser.describe_paused(params)
+        assert described is not None
+        self.assertIn("TypeError: Cannot read properties of null", described)
+        self.assertIn("_wgpuInstanceCreateSurface (http://host/dotnet.native.js:6256)", described)
+        self.assertIn("(anonymous) (http://host/dotnet.native.wasm:0)", described)
+
+    def test_routine_runtime_control_flow_is_dropped(self) -> None:
+        for description in ("ErrnoError", "ExitStatus"):
+            self.assertIsNone(wasmbrowser.describe_paused({"reason": "exception", "data": {"description": description}, "callFrames": []}))
+
+    def test_a_pause_that_is_not_an_exception_is_dropped(self) -> None:
+        self.assertIsNone(wasmbrowser.describe_paused({"reason": "other", "callFrames": []}))
 
 
 if __name__ == "__main__":
