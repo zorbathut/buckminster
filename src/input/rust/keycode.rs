@@ -27,6 +27,14 @@ macro_rules! keycodes {
                 }
             }
 
+            /// The code named `name`, a W3C UI Events `code` value as spelled there (and by `name()`); None for any other string, Unidentified's own name included: it is what a caller falls back to, not a key it can be told.
+            pub fn from_name(name: &str) -> Option<KeyCode> {
+                match name {
+                    $(stringify!($name) => Some(KeyCode::$name),)*
+                    _ => None,
+                }
+            }
+
             pub fn from_raw(raw: u32) -> Option<KeyCode> {
                 match raw {
                     0 => Some(KeyCode::Unidentified),
@@ -289,6 +297,17 @@ mod tests {
         assert_eq!(found, KeyCode::COUNT);
         assert!(KeyCode::from_raw(KeyCode::COUNT).is_none());
         assert!(KeyCode::from_raw(u32::MAX).is_none());
+    }
+
+    #[buckminster_test_support::test]
+    fn from_name_roundtrips_every_named_code() {
+        for raw in 1..KeyCode::COUNT {
+            let code = KeyCode::from_raw(raw).unwrap();
+            assert_eq!(KeyCode::from_name(code.name()), Some(code));
+        }
+        assert_eq!(KeyCode::from_name("Unidentified"), None);
+        assert_eq!(KeyCode::from_name("keya"), None);
+        assert_eq!(KeyCode::from_name(""), None);
     }
 
     #[buckminster_test_support::test]
