@@ -58,6 +58,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `./tool.bat test-all`'s windowed smoke crashing, rather than offering to install it, on systems without libxkbcommon-x11.
 - Function names missing from wasm stack frames in published Debug web pages.
 - Surface permanently refusing new frames after its frame texture was destroyed before `Present`.
 - wgpu-native library missing from the build output, failing the .NET build, when cargo's `build.build-dir` is configured.

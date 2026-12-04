@@ -1,6 +1,7 @@
 """The windowed desktop smoke: the real desktop host on an owned Xvfb display with lavapipe, driven by xdotool through the step table below, judged from the demo's log lines and from screenshots. Linux/X11 only; the pure parts (line matcher, PPM parser, color check, ICD glob, judge) are pinned by windowsmoke_test.py."""
 
 import contextlib
+import ctypes.util
 import fnmatch
 import glob
 import math
@@ -242,6 +243,8 @@ PREREQUISITES = [
     provision.Prerequisite(name="Xvfb", purpose="the windowed smoke's display", present=_on_path("Xvfb"), packages={"pacman": ("xorg-server-xvfb",), "apt-get": ("xvfb",), "dnf": ("xorg-x11-server-Xvfb",)}),
     provision.Prerequisite(name="xdotool", purpose="the windowed smoke's input driver", present=_on_path("xdotool"), packages={"pacman": ("xdotool",), "apt-get": ("xdotool",), "dnf": ("xdotool",)}),
     provision.Prerequisite(name="ImageMagick's import", purpose="the windowed smoke's screenshots", present=_on_path("import"), packages={"pacman": ("imagemagick",), "apt-get": ("imagemagick",), "dnf": ("ImageMagick",)}),
+    # winit loads it at run time to read the keyboard on X11 (and panics without it), so no link step catches its absence; desktops have it, minimal systems and containers don't.
+    provision.Prerequisite(name="libxkbcommon-x11", purpose="the windowed smoke's keyboard input under X11", present=lambda: ctypes.util.find_library("xkbcommon-x11") is not None, packages={"pacman": ("libxkbcommon-x11",), "apt-get": ("libxkbcommon-x11-0",), "dnf": ("libxkbcommon-x11",)}),
     provision.Prerequisite(name="lavapipe (mesa's software Vulkan driver)", purpose="the windowed smoke's GPU-less renderer", present=lambda: find_lavapipe_icd(_ICD_DIRS) is not None, packages={"pacman": ("vulkan-swrast",), "apt-get": ("mesa-vulkan-drivers",), "dnf": ("mesa-vulkan-drivers",)}),
 ]
 
