@@ -45,7 +45,8 @@ enum SurfaceSourceKind {
     },
     #[cfg(target_os = "emscripten")]
     Canvas {
-        selector: String,
+        // NUL-terminated as well as length-bounded: emdawnwebgpu ignores the string view's length and reads the selector as a C string, so without the NUL its canvas lookup reads past the end into whatever the heap holds, and finds the canvas only when the next byte happens to be zero.
+        selector: std::ffi::CString,
     },
 }
 
@@ -65,15 +66,19 @@ impl SurfaceSource {
         })
     }
 
-    /// The page canvas a CSS selector names (e.g. "#buckminster-window-1"), for the web host. Not raw-window-handle's WebCanvas, which identifies canvases the wasm-bindgen way and carries no selector, the one thing the web provider takes.
+    /// The page canvas a CSS selector names (e.g. "#buckminster-window-1"), for the web host. Not raw-window-handle's WebCanvas, which identifies canvases the wasm-bindgen way and carries no selector, the one thing the web provider takes. Fails on a selector holding a NUL byte, which the provider would cut short.
     #[cfg(target_os = "emscripten")]
-    pub fn canvas(selector: &str) -> SurfaceSource {
-        SurfaceSource {
-            kind: SurfaceSourceKind::Canvas {
-                selector: selector.to_string(),
-            },
+    pub fn canvas(selector: &str) -> Result<SurfaceSource, FfiError> {
+        let selector = std::ffi::CString::new(selector).map_err(|_| {
+            FfiError::new(
+                FfiCode::InvalidArgument,
+                format!("render surface canvas: selector {selector:?} holds a NUL byte"),
+            )
+        })?;
+        Ok(SurfaceSource {
+            kind: SurfaceSourceKind::Canvas { selector },
             window: None,
-        }
+        })
     }
 }
 
@@ -517,8 +522,8 @@ impl SurfaceEntry {
                             sType: em::WGPUSType_EmscriptenSurfaceSourceCanvasHTMLSelector,
                         },
                         selector: wg::WGPUStringView {
-                            data: selector.as_ptr().cast(),
-                            length: selector.len(),
+                            data: selector.as_ptr(),
+                            length: selector.as_bytes().len(),
                         },
                     };
                     let descriptor = wg::WGPUSurfaceDescriptor {

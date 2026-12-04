@@ -60,6 +60,7 @@ The host projects were hand-written against the shapes `dotnet new wasmbrowser` 
 - **Headed, for canvases.** Headless Chrome loses the WebGPU device (reason `destroyed`) the moment a canvas frame is acquired, and its screenshots leave canvases blank. The C# browser cell and the page smoke run a headed Chrome on an Xvfb of their own; the Rust browser cell, which has no canvas, stays headless.
 - **Not `--ozone-platform=x11`.** It reads like a no-op on an X display, but with it the GPU process loses the device on canvas acquisition just as headless does.
 - **Exceptions from JS through Rust abort.** A JS exception thrown by anything a Rust frame called (a WebGPU call emdawnwebgpu doesn't catch, or a page script wrapping one) is a foreign exception at an `extern "C"` boundary: the run aborts with `panic in a function that cannot unwind` and no Rust panic message before it. That signature means a JS exception, not a Rust panic.
+- **emdawnwebgpu reads a canvas selector as a C string.** `wgpuInstanceCreateSurface` takes only the selector's data pointer from its `WGPUStringView` and reads up to a NUL, ignoring the length, so the RLL keeps the selector NUL-terminated (`SurfaceSource::canvas`). Without the NUL the lookup reads past the string and finds no canvas whenever the next heap byte isn't zero: an intermittent page abort that moves with heap layout.
 
 ## Re-verification checklist (run on ANY bump of any component)
 

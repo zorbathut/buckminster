@@ -49,6 +49,7 @@ All notable changes to this project will be documented in this file.
 
 - Surface permanently refusing new frames after its frame texture was destroyed before `Present`.
 - wgpu-native library missing from the build output, failing the .NET build, when cargo's `build.build-dir` is configured.
+- Web canvas surface creation intermittently aborting the page, its canvas selector read past its end.
 
 ## [0.0.0-dev] - 2026-12-01
 

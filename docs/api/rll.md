@@ -42,9 +42,9 @@ impl SurfaceSource {
         window: impl HasWindowHandle + HasDisplayHandle + Send + 'static,
     ) -> Option<SurfaceSource>;
 
-    /// The page canvas a CSS selector names (e.g. "#buckminster-window-1"), for the web host. Not raw-window-handle's WebCanvas, which identifies canvases the wasm-bindgen way and carries no selector, the one thing the web provider takes.
+    /// The page canvas a CSS selector names (e.g. "#buckminster-window-1"), for the web host. Not raw-window-handle's WebCanvas, which identifies canvases the wasm-bindgen way and carries no selector, the one thing the web provider takes. Fails on a selector holding a NUL byte, which the provider would cut short.
     #[cfg(target_os = "emscripten")]
-    pub fn canvas(selector: &str) -> SurfaceSource;
+    pub fn canvas(selector: &str) -> Result<SurfaceSource, FfiError>;
 }
 
 /// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture (RenderFrame does the frame's part). Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.

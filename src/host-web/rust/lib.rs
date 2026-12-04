@@ -84,7 +84,7 @@ fn create_surface(
 ) -> Result<Rid<buckminster_rll::handle::Surface>, FfiError> {
     buckminster_rll::surface::render_surface_create(
         demesne,
-        buckminster_rll::surface::SurfaceSource::canvas(selector),
+        buckminster_rll::surface::SurfaceSource::canvas(selector)?,
     )
 }
 
