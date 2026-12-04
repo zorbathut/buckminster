@@ -11,6 +11,9 @@ from lib import toolchains
 from lib import util
 from lib import wasmnative
 
+# What this command resolves before it starts (toolchains.ensure_toolchains).
+NEEDS = toolchains.BUILD
+
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
     # Never cached: a rebuilt page must not run against a stale cached runtime.
@@ -28,7 +31,7 @@ def run(args: list[str]) -> None:
         raise RuntimeError("BUCKMINSTER_INVOCATION_DIR is not set -- run this via ./tool.bat serve, which records the directory it was invoked from")
     project_dir = os.path.abspath(os.path.join(invocation_dir, args[0]))
     port = int(args[1]) if len(args) == 2 else 8000
-    tc = toolchains.ensure_toolchains(toolchains.BUILD)
+    tc = toolchains.ensure_toolchains(NEEDS)
     env = toolchains.tool_env(tc)
     # The whole engine build: the web executable links the wasm staticlib and the web WebGPU provider, which a desktop run doesn't need.
     util.run(["scons"], cwd=util.repo_root(), env=env)

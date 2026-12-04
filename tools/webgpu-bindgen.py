@@ -5,6 +5,9 @@ import sys
 from lib import toolchains
 from lib import webgpubindings
 
+# What this command resolves before it starts (toolchains.ensure_toolchains).
+NEEDS = frozenset({toolchains.Need.RUST})
+
 
 def run(args: list[str]) -> None:
     if args:
@@ -14,7 +17,7 @@ def run(args: list[str]) -> None:
     if bindgen is None:
         print(webgpubindings.missing_bindgen_message())
         sys.exit(1)
-    cargo = toolchains.ensure_toolchains(frozenset({toolchains.Need.RUST})).cargo
+    cargo = toolchains.ensure_toolchains(NEEDS).cargo
     sys.exit(webgpubindings.regenerate(bindgen, cargo))
 
 

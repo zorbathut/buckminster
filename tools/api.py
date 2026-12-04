@@ -7,13 +7,16 @@ from lib import apigen
 from lib import toolchains
 from lib import util
 
+# What this command resolves before it starts (toolchains.ensure_toolchains).
+NEEDS = toolchains.BUILD
+
 
 def run(args: list[str]) -> None:
     check = args == ["--check"]
     if args and not check:
         print(f"api takes no arguments except --check (got: {' '.join(args)})")
         sys.exit(1)
-    tc = toolchains.ensure_toolchains(toolchains.BUILD)
+    tc = toolchains.ensure_toolchains(NEEDS)
     root = util.repo_root()
     src = os.path.join(root, "src")
     env = toolchains.tool_env(tc)

@@ -7,13 +7,16 @@ from lib import projectgen
 from lib import toolchains
 from lib import util
 
+# What this command resolves before it starts (toolchains.ensure_toolchains).
+NEEDS = toolchains.TEST
+
 
 def run(args: list[str]) -> None:
     if args:
         # cargo test and dotnet test share no argument vocabulary, so a blind pass-through to both can only break one of them.
         print(f"test takes no arguments (got: {' '.join(args)})")
         sys.exit(1)
-    tc = toolchains.ensure_toolchains(toolchains.TEST)
+    tc = toolchains.ensure_toolchains(NEEDS)
     env = toolchains.tool_env(tc)
     util.run(["scons"], cwd=util.repo_root(), env=env)
     # cwd src/ for workspace and rust-toolchain.toml discovery. Each non-default member tests in its own explicit -p invocation (reasons in src/Cargo.toml).

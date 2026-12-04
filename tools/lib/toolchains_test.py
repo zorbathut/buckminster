@@ -29,6 +29,21 @@ class Needs(unittest.TestCase):
         self.assertTrue(toolchains.TEST <= toolchains.TEST_ALL)
         self.assertTrue({toolchains.Need.CHROME, toolchains.Need.WINDOWED_SMOKE} <= toolchains.TEST_ALL)
 
+    def test_every_command_resolves_its_own_needs(self) -> None:
+        # NEEDS is what `provision --resolve` reads for the remote test worker, so it must be what the command itself resolves.
+        tools = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for name in sorted(os.listdir(tools)):
+            if not name.endswith(".py") or name == "provision.py":
+                continue
+            with open(os.path.join(tools, name), encoding="utf-8") as f:
+                source = f.read()
+            needs = toolchains.command_needs(name[:-3])
+            if "ensure_toolchains(" in source:
+                self.assertIsNotNone(needs, f"tools/{name} resolves toolchains but declares no NEEDS")
+                self.assertEqual(source.count("ensure_toolchains("), source.count("ensure_toolchains(NEEDS)"), f"tools/{name} must resolve exactly its NEEDS")
+            else:
+                self.assertIsNone(needs, f"tools/{name} declares NEEDS it never resolves")
+
     def test_reading_an_undeclared_toolchain_raises(self) -> None:
         tc = toolchains.Toolchains({toolchains.Need.RUST: "cargo"})
         self.assertEqual(tc.cargo, "cargo")

@@ -5,9 +5,12 @@ import sys
 from lib import toolchains
 from lib import util
 
+# What this command resolves before it starts (toolchains.ensure_toolchains).
+NEEDS = toolchains.BUILD
+
 
 def run(args: list[str]) -> None:
-    tc = toolchains.ensure_toolchains(toolchains.BUILD)
+    tc = toolchains.ensure_toolchains(NEEDS)
     env = toolchains.tool_env(tc)
     util.run(["scons"] + args, cwd=util.repo_root(), env=env)
 

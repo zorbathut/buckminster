@@ -1,6 +1,7 @@
 """The toolchains each tool command needs, resolved up front by the rule in provision.py: probe for what's present and use it (existing roots included), install what's missing into the main checkout's .tools/ (or user-wide, by opt-in), and offer anything needing admin rights as an install/abort/install-all prompt. Policy: PLAN.md "Install-requirement policy"."""
 
 import enum
+import importlib.util
 import json
 import os
 import platform
@@ -37,6 +38,24 @@ CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE})
 TEST = BUILD | CHECK
 # Linux-only, like its browser driver and windowed smoke (POSIX pipes and X11); its static-check row runs check.
 TEST_ALL = TEST | {Need.CHROME, Need.WINDOWED_SMOKE}
+
+
+def command_needs(command: str) -> frozenset[Need] | None:
+    """What a tool.bat command resolves before it starts: its module's NEEDS, or None for a command that resolves nothing (or isn't one). Loaded from tools/<command>.py, so the command is its one home."""
+    path = os.path.join(util.repo_root(), "tools", f"{command}.py")
+    if not os.path.isfile(path):
+        return None
+    spec = importlib.util.spec_from_file_location(f"buckminster_command_{command.replace('-', '_')}", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"can't load {path} as a module")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    needs: object = getattr(module, "NEEDS", None)
+    if needs is None:
+        return None
+    if not isinstance(needs, frozenset) or not all(isinstance(need, Need) for need in needs):  # pyright: ignore[reportUnknownVariableType]
+        raise RuntimeError(f"{path}: NEEDS must be a frozenset of toolchains.Need")
+    return frozenset(need for need in needs if isinstance(need, Need))  # pyright: ignore[reportUnknownVariableType]
 
 
 class Toolchains:

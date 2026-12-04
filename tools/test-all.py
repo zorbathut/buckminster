@@ -15,6 +15,9 @@ from lib import wasmnative
 from lib import websmoke
 from lib import windowsmoke
 
+# What this command resolves before it starts (toolchains.ensure_toolchains).
+NEEDS = toolchains.TEST_ALL
+
 
 def _banner(name: str) -> None:
     print()
@@ -158,7 +161,7 @@ def run(args: list[str]) -> None:
     if args:
         print(f"test-all takes no arguments (got: {' '.join(args)})")
         sys.exit(1)
-    tc = toolchains.ensure_toolchains(toolchains.TEST_ALL)
+    tc = toolchains.ensure_toolchains(NEEDS)
     src = os.path.join(util.repo_root(), "src")
     env = toolchains.tool_env(tc)
     util.run(["scons"], cwd=util.repo_root(), env=env)

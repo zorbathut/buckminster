@@ -8,13 +8,16 @@ from lib import toolchains
 from lib import util
 from lib import webgpubindings
 
+# What this command resolves before it starts (toolchains.ensure_toolchains).
+NEEDS = toolchains.CHECK
+
 
 def run(args: list[str]) -> None:
     if args:
         print(f"check takes no arguments (got: {' '.join(args)})")
         sys.exit(1)
     # Before any gate: pyright needs Node, and clippy runs webgpu-sys's build script, which needs the wgpu-native artifact, so a fresh machine fails (or is offered installs) here rather than inside a gate.
-    tc = toolchains.ensure_toolchains(toolchains.CHECK)
+    tc = toolchains.ensure_toolchains(NEEDS)
     # The tooling's unit tests: generator fences and table invariants that only a hand-built registry or the tree's own project files reach, and the source conventions over the tree (conventions.py). In-process, so the environment is this script's (tools/ on sys.path, as `from lib import ...` needs); discovery, so a new *_test.py cannot silently not run.
     suite = unittest.TestLoader().discover(start_dir=os.path.join(util.repo_root(), "tools", "lib"), pattern="*_test.py")
     if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():
