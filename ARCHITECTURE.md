@@ -83,7 +83,10 @@ Delivery rules, each pinned by test: records-before-result (a failed or panicked
 
 **Linux backends**: winit selects by environment — Wayland when `WAYLAND_DISPLAY`/`WAYLAND_SOCKET` is set, else X11 via `DISPLAY` (the old `WINIT_UNIX_BACKEND` env var was removed in winit 0.29; forcing X11 on a Wayland session means unsetting the Wayland variables, or the `EventLoopBuilderExtX11::with_x11` builder attribute). Both backends verified live. The `log` crate being process-global means winit's own Debug/Trace diagnostics flow through the unified log pipeline — one pipeline is the design, the level filter is the knob.
 
-**Web windows**: on web a window is a canvas the host appends to the page, its backing store the window's size in device pixels (the unit `Window.Width`/`Height` use on every host) shown at that size divided by `devicePixelRatio` in CSS pixels; the title goes to `document.title`. A canvas offers only unorm formats, which the RLL presents through their sRGB view as it does any such surface (Conventions, "Color"). The web platform reports no events yet (PLAN "Web input/event path").
+**Web windows**: on web a window is a canvas the host appends to the page; the title goes to `document.title`. A canvas offers only unorm formats, which the RLL presents through their sRGB view as it does any such surface (Conventions, "Color"). The web platform reports no events yet (PLAN "Web input/event path").
+- **Size:** a window's size is the size its canvas is displayed at, in device pixels (the unit `Window.Width`/`Height` use on every host), and the page decides it through CSS on the `buckminster-window` class, the one page-facing hook (element ids and the host's custom properties are not hooks).
+  - The host's default, at zero specificity, shows a canvas at its created size: created width and height divided by `devicePixelRatio`, in CSS pixels.
+  - The backing store is the render surface's to set, through `Configure`, never the host's. So a page's CSS must give the canvas a definite size: an `auto`-sized canvas takes its size from the backing store, and a window reconfigured on every resize would then grow without end at ratios above 1.
 
 ## Threading model
 
