@@ -45,9 +45,11 @@ All notable changes to this project will be documented in this file.
 - `RenderSurface.Clear` is removed; frames render through `GetCurrentTexture`, a render pass and `Present`.
 - `RenderSurface.Configure` takes a `RenderSurfaceConfiguration`, and `RenderContext.CreateSurface` no longer configures the surface.
 - `RenderSurface.PreferredFormat` is now always an sRGB-encoding format.
+- Debug web builds link without DWARF debug info, keeping only function names; setting `WasmNativeDebugSymbols` to `true` in a project's `Project.props` keeps it.
 
 ### Fixed
 
+- Function names missing from wasm stack frames in published Debug web pages.
 - Surface permanently refusing new frames after its frame texture was destroyed before `Present`.
 - wgpu-native library missing from the build output, failing the .NET build, when cargo's `build.build-dir` is configured.
 - Generated bindings broken by a raw-identifier name (`r#type`), whose `r#` reached the C#.

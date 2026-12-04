@@ -1,4 +1,4 @@
-"""The m2n staleness checker (docs/wasm-toolchain.md glossary: "same abort, but ... a NEW signature shape").
+"""The m2n staleness checker (docs/wasm-toolchain.md glossary: "same abort, but ... a NEW signature shape"), and the wasm publish that runs it and checks the served module keeps its function names.
 
 The .NET wasm build precompiles one interp-to-native trampoline per pinvoke signature shape ("cookie" strings like ILDI = i32(u64, f64, ptr)) into dotnet.native.wasm, generated via wasm_m2n_invoke.g.h. The SDK's incremental pipeline doesn't track that file, so a new shape can update the table while the shipped binary keeps the old one, and mono aborts at the first call with no error text. find_problems checks TWO invariants:
 
@@ -28,6 +28,53 @@ def find_checkable_pairs(host_dir: str, kind: str) -> list[str]:
         if os.path.isfile(os.path.join(candidate, _TABLE_FILE)) and os.path.isfile(os.path.join(candidate, _BINARY_FILE)):
             pairs.append(candidate)
     return pairs
+
+
+def _read_leb128(data: bytes, offset: int) -> tuple[int, int]:
+    value = shift = 0
+    while True:
+        if offset >= len(data):
+            raise ValueError("truncated LEB128")
+        byte = data[offset]
+        offset += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if not byte & 0x80:
+            return value, offset
+
+
+_WASM_MAGIC = b"\0asm"
+_NAME_SUBSECTION_FUNCTIONS = 1
+
+
+def find_missing_function_names(module: bytes) -> str | None:
+    """Why a wasm module carries no function names (a names section with a non-empty function-names subsection), or None when it does. Without them a browser's wasm stack frames read `$func<N>`."""
+    if module[:4] != _WASM_MAGIC:
+        return "not a wasm module"
+    try:
+        offset = 8  # past the magic and version
+        while offset < len(module):
+            section_id = module[offset]
+            size, body = _read_leb128(module, offset + 1)
+            end = body + size
+            if end > len(module):
+                return "a section runs past the end of the file"
+            if section_id == 0:
+                title_length, title_start = _read_leb128(module, body)
+                cursor = title_start + title_length
+                if module[title_start:cursor] == b"name":
+                    while cursor < end:
+                        subsection_id = module[cursor]
+                        subsection_size, subsection_body = _read_leb128(module, cursor + 1)
+                        if subsection_id == _NAME_SUBSECTION_FUNCTIONS:
+                            count, _ = _read_leb128(module, subsection_body)
+                            return None if count > 0 else "its function-names list is empty"
+                        cursor = subsection_body + subsection_size
+                    return "its names section has no function names"
+            offset = end
+    except ValueError as error:
+        return f"unreadable: {error}"
+    return "it has no names section"
 
 
 def find_stale_cookies(pair_dir: str) -> list[str]:
@@ -85,7 +132,7 @@ class PublishError(Exception):
 
 
 def publish(dotnet: str, csproj: str, out: str, cwd: str) -> str:
-    """Publishes a wasm executable into `out` and returns its servable wwwroot. Wasm cells and pages run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server). Publishing relinks the native runtime, so its for-publish m2n pairs are checked and healed here, as the build heals its for-build ones. Raises PublishError, after dotnet has printed its errors, when the publish fails or staleness survives a forced relink."""
+    """Publishes a wasm executable into `out` and returns its servable wwwroot. Wasm cells and pages run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server). Publishing relinks the native runtime, so its for-publish m2n pairs are checked and healed here, as the build heals its for-build ones. Raises PublishError, after dotnet has printed its errors, when the publish fails or staleness survives a forced relink, or when the served module lacks function names."""
     host_dir = os.path.dirname(csproj)
     # A fresh dir: publish adds files without removing a previous publish's, and fingerprinted names don't overwrite, so stale assets (two dotnet.<hash>.js) would accumulate.
     shutil.rmtree(out, ignore_errors=True)
@@ -111,4 +158,11 @@ def publish(dotnet: str, csproj: str, out: str, cwd: str) -> str:
         pairs = find_checkable_pairs(host_dir, "publish")
         if not pairs or any(find_problems(pair) for pair in pairs):
             raise PublishError("m2n staleness survived a forced full re-publish; this is a real bug, not incremental staleness")
+    # The served copy, which is what a browser's stack frames come from; src/WasmLink.props keeps its names in Debug.
+    served = sorted(glob.glob(os.path.join(out, "wwwroot", "_framework", "dotnet.native*.wasm")))
+    if len(served) != 1:
+        raise PublishError(f"expected one dotnet.native*.wasm in the publish of {csproj}, found {len(served)}; the publish layout has drifted (tools/lib/wasmnative.py)")
+    with open(served[0], "rb") as module_file:
+        if problem := find_missing_function_names(module_file.read()):
+            raise PublishError(f"{served[0]} lacks function names ({problem}), so browser stack frames would read `$func<N>`; a Debug publish keeps them unless the project sets WasmNativeStrip=true or the runtime pack changed (src/WasmLink.props, docs/wasm-toolchain.md)")
     return os.path.join(out, "wwwroot")
