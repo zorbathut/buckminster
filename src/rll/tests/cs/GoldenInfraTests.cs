@@ -154,6 +154,19 @@ public class GoldenInfraTests
     }
 
     [Test]
+    public void CheckCoreAllowsUpToTheGivenOutliers()
+    {
+        using Scratch scratch = new Scratch();
+        byte[] reference = Pattern(4, 4);
+        File.WriteAllBytes(Path.Combine(scratch.GoldensDir, "pat.png"), Png.Encode(reference, 4, 4));
+        byte[] twoOff = (byte[])reference.Clone();
+        twoOff[0] = (byte)(twoOff[0] + 50);
+        twoOff[20] = (byte)(twoOff[20] + 50);
+        Assert.That(Golden.CheckCore(scratch.GoldensDir, scratch.DumpDir, "pat", twoOff, 4, 4, tolerance: 0, outliersAllowed: 2), Is.Null, "as many outliers as allowed must pass");
+        Assert.That(Golden.CheckCore(scratch.GoldensDir, scratch.DumpDir, "pat", twoOff, 4, 4, tolerance: 0, outliersAllowed: 1), Is.Not.Null, "one more than allowed must fail");
+    }
+
+    [Test]
     public void CheckCoreSizeMismatchFailsAndDumpsTheActual()
     {
         using Scratch scratch = new Scratch();

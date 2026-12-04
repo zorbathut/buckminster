@@ -7,14 +7,14 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// Golden-image comparison: readback pixels against a committed PNG, per-channel abs-diff tolerance, every pixel must pass. References live in <module>/tests/goldens/ and are embedded into the test assembly that checks them under their repo-relative path (src/Goldens.props), so the same bytes are read natively and in the wasm test host, which has no source tree. Failures dump the actual image and a diff mask: as files beside the test binary natively, and as BUCKMINSTER-GOLDEN-FAILURE lines in the report in the browser, which the CDP driver decodes into the cell's dump dir (tools/lib/wasmbrowser.py). BUCKMINSTER_UPDATE_GOLDENS (any value but empty or "0", which plausibly means off) rewrites the reference in the source tree and still fails the test; native only, and the rewritten reference is embedded on the next build.
+// Golden-image comparison: readback pixels against a committed PNG, per-channel abs-diff tolerance, every pixel must pass, save at most `outliersAllowed` (0 unless a test says otherwise: a geometry golden's silhouette edges may round to a pixel either way between rasterizers, lavapipe natively and SwiftShader in the browser). References live in <module>/tests/goldens/ and are embedded into the test assembly that checks them under their repo-relative path (src/Goldens.props), so the same bytes are read natively and in the wasm test host, which has no source tree. Failures dump the actual image and a diff mask: as files beside the test binary natively, and as BUCKMINSTER-GOLDEN-FAILURE lines in the report in the browser, which the CDP driver decodes into the cell's dump dir (tools/lib/wasmbrowser.py). BUCKMINSTER_UPDATE_GOLDENS (any value but empty or "0", which plausibly means off) rewrites the reference in the source tree and still fails the test; native only, and the rewritten reference is embedded on the next build.
 // References resolve from Check's [CallerFilePath], so call it from the test file itself: a shared helper that forwarded its own path would resolve and bless into the helper's tree, which nothing embeds.
 internal static class Golden
 {
     internal const string UpdateEnvVar = "BUCKMINSTER_UPDATE_GOLDENS";
     internal const string FailureLinePrefix = "BUCKMINSTER-GOLDEN-FAILURE";
 
-    internal static void Check(string name, byte[] rgba, int width, int height, int tolerance, [CallerFilePath] string callerFilePath = "")
+    internal static void Check(string name, byte[] rgba, int width, int height, int tolerance, int outliersAllowed = 0, [CallerFilePath] string callerFilePath = "")
     {
         // Compile-time paths are repo-relative ("./src/...", the build-wide PathMap), which is also how the references are named in the assembly.
         string callerDir = Path.GetDirectoryName(callerFilePath) ?? throw new InvalidOperationException($"caller file path '{callerFilePath}' has no directory to resolve the goldens dir from");
@@ -28,7 +28,7 @@ internal static class Golden
         else
         {
             string resource = ResourceName(goldensRelative, name);
-            failure = Compare(ReadEmbedded(resource), $"embedded resource {resource}", OperatingSystem.IsBrowser() ? new ReportDump() : FileDump.Cleaned(Path.Combine(AppContext.BaseDirectory, "golden-failures"), name), name, rgba, width, height, tolerance);
+            failure = Compare(ReadEmbedded(resource), $"embedded resource {resource}", OperatingSystem.IsBrowser() ? new ReportDump() : FileDump.Cleaned(Path.Combine(AppContext.BaseDirectory, "golden-failures"), name), name, rgba, width, height, tolerance, outliersAllowed);
         }
         if (failure != null)
         {
@@ -82,10 +82,10 @@ internal static class Golden
     }
 
     // The file-based comparison GoldenInfraTests drive: a reference file in goldensDir, dumps into dumpDir.
-    internal static string? CheckCore(string goldensDir, string dumpDir, string name, byte[] rgba, int width, int height, int tolerance)
+    internal static string? CheckCore(string goldensDir, string dumpDir, string name, byte[] rgba, int width, int height, int tolerance, int outliersAllowed = 0)
     {
         string referencePath = Path.Combine(goldensDir, name + ".png");
-        return Compare(File.Exists(referencePath) ? File.ReadAllBytes(referencePath) : null, referencePath, FileDump.Cleaned(dumpDir, name), name, rgba, width, height, tolerance);
+        return Compare(File.Exists(referencePath) ? File.ReadAllBytes(referencePath) : null, referencePath, FileDump.Cleaned(dumpDir, name), name, rgba, width, height, tolerance, outliersAllowed);
     }
 
     // Always returns a failure message: a bless run is deliberately red, so the variable lingering in a shell or CI can never self-bless a run green. The new reference is embedded by the next build, which is why verifying it means rebuilding.
@@ -141,7 +141,7 @@ internal static class Golden
         }
     }
 
-    internal static string? Compare(byte[]? referencePng, string referenceLabel, GoldenDump dump, string name, byte[] rgba, int width, int height, int tolerance)
+    internal static string? Compare(byte[]? referencePng, string referenceLabel, GoldenDump dump, string name, byte[] rgba, int width, int height, int tolerance, int outliersAllowed)
     {
         string actualName = name + ".actual.png";
         if (referencePng == null)
@@ -194,7 +194,7 @@ internal static class Golden
             mask[pixel * 4 + 2] = level;
             mask[pixel * 4 + 3] = 255;
         }
-        if (failingCount == 0)
+        if (failingCount <= outliersAllowed)
         {
             return null;
         }
@@ -204,7 +204,7 @@ internal static class Golden
         int y = worstPixel / width;
         string expected = $"({referenceRgba[worstPixel * 4]}, {referenceRgba[worstPixel * 4 + 1]}, {referenceRgba[worstPixel * 4 + 2]}, {referenceRgba[worstPixel * 4 + 3]})";
         string actual = $"({rgba[worstPixel * 4]}, {rgba[worstPixel * 4 + 1]}, {rgba[worstPixel * 4 + 2]}, {rgba[worstPixel * 4 + 3]})";
-        return $"golden '{name}': {failingCount} of {width * height} pixels exceed tolerance {tolerance}; worst at ({x}, {y}): expected rgba {expected}, got {actual}; reference {referenceLabel}, actual {actualPath}, diff mask {diffPath}";
+        return $"golden '{name}': {failingCount} of {width * height} pixels exceed tolerance {tolerance} ({outliersAllowed} allowed); worst at ({x}, {y}): expected rgba {expected}, got {actual}; reference {referenceLabel}, actual {actualPath}, diff mask {diffPath}";
     }
 
     internal static string RepoRoot()
