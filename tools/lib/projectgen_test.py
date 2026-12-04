@@ -246,6 +246,19 @@ class Plan(unittest.TestCase):
                 projectgen.plan(project, _engine(directory))
             self.assertIn("collides", str(raised.exception))
 
+    # A shader set's generated class is written against the RHL, so a project with one must list the RHL's package (named rhl here as in the engine, since the rule names it).
+    def test_a_shader_set_needs_the_rhl_package(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            _package(engine, "rhl", ["testcore"])
+            without = self._project(directory, "", library=True)
+            _write(os.path.join(without, "quad.shaderset"), "")
+            with self.assertRaises(projectgen.ProjectError) as raised:
+                projectgen.plan(without, engine)
+            self.assertIn("rhl", str(raised.exception))
+            _write(os.path.join(without, "project.xml"), _project_xml('<package name="rhl"/>'))
+            self.assertIsNotNone(projectgen.plan(without, engine).shaders)
+
     def test_tests_without_a_library_are_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             project = self._project(directory, "", library=False)

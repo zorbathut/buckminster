@@ -1,5 +1,6 @@
 """Unit tests for shadergen: tree discovery, naming and its refusals, the emitted C#, the stamp's invalidation, failure attribution (with DXC and naga faked; the real pipeline is covered end to end by the rll triangle golden test), and the naga lockstep against the wgpu-native pin."""
 
+import json
 import os
 import re
 import tempfile
@@ -220,7 +221,7 @@ class ShaderSetBuildTests(unittest.TestCase):
             fixture.build(fakes)
             self.assertEqual(sorted(fakes.dxc_defines), [("plain.hlsl", ()), ("tri.hlsl", ()), ("tri.hlsl", ("LOW",))])
             out = os.path.join(fixture.project, ".buckminster", "shaders")
-            self.assertEqual(sorted(os.listdir(out)), ["ShaderPlain.g.cs", "ShaderSetTri.g.cs", shadergen.STAMP_FILE])
+            self.assertEqual(sorted(os.listdir(out)), ["ShaderModes.g.cs", "ShaderPlain.g.cs", "ShaderSetTri.g.cs", shadergen.STAMP_FILE])
             with open(os.path.join(out, "ShaderSetTri.g.cs"), encoding="utf-8") as handle:
                 text = handle.read()
             self.assertIn("internal static class ShaderSetTri", text)
@@ -256,6 +257,73 @@ class ShaderSetBuildTests(unittest.TestCase):
             fixture = self._fixture(directory)
             with self.assertRaisesRegex(shadergen.ShaderError, r"tri\.hlsl \(with LOW\): DXC compiled this file"):
                 fixture.build(_Fakes(outcomes={"tri.hlsl|LOW": "unsupported thing"}))
+
+
+_DOCUMENT = json.dumps({
+    "name": "quad.shaderset",
+    "vocabulary": [],
+    "modules": ["wgsl"],
+    "resources": [
+        {"name": "Material", "group": 0, "binding": 0, "kind": "uniform", "size": 32, "visibility": ["fragment"], "members": [
+            {"name": "tint", "offset": 0, "size": 16, "type": "vec4<f32>", "members": []},
+            {"name": "weights", "offset": 16, "size": 16, "type": "vec4<i32>", "members": []},
+        ]},
+        {"name": "image", "group": 0, "binding": 16, "kind": "texture", "sample_type": "float", "view_dimension": "2d", "multisampled": False, "visibility": ["fragment"]},
+        {"name": "Draw", "group": 1, "binding": 0, "kind": "uniform", "size": 80, "visibility": ["vertex"], "members": [
+            {"name": "transform", "offset": 0, "size": 64, "type": "mat4x4<f32>", "members": []},
+            {"name": "drawTint", "offset": 64, "size": 16, "type": "vec4<f32>", "members": []},
+        ]},
+    ],
+    "shaders": [],
+})
+
+
+class SetEmitTests(unittest.TestCase):
+    def test_typed_setters_and_the_draw_struct_follow_the_reflection(self) -> None:
+        text = shadergen.emit_set_class("Test.Game", "ShaderSetQuad", "quad.shaderset", _DOCUMENT)
+        self.assertIn('public void SetTint(global::System.Numerics.Vector4 value)', text)
+        self.assertIn('Untyped.Set("tint", value);', text)
+        self.assertIn('public void SetImage(global::Buckminster.Render.Texture value)', text)
+        self.assertNotIn("SetWeights", text, "a material member type without a C# counterpart gets no typed setter")
+        self.assertIn("weights", text, "the class says which members have no typed setter")
+        self.assertIn("LayoutKind.Explicit, Size = 80", text)
+        self.assertLess(text.index("FieldOffset(0)"), text.index("public global::System.Numerics.Matrix4x4 Transform;"))
+        self.assertLess(text.index("FieldOffset(64)"), text.index("public global::System.Numerics.Vector4 DrawTint;"))
+
+    def test_a_per_draw_member_without_a_csharp_type_is_refused(self) -> None:
+        document = json.loads(_DOCUMENT)
+        document["resources"][2]["members"].append({"name": "flags", "offset": 80, "size": 16, "type": "vec4<u32>", "members": []})
+        with self.assertRaisesRegex(shadergen.ShaderError, "flags"):
+            shadergen.emit_set_class("Test.Game", "ShaderSetQuad", "quad.shaderset", json.dumps(document))
+
+    def test_a_member_named_like_a_generated_or_inherited_member_is_refused(self) -> None:
+        for name in ["untyped", "toString"]:
+            with self.subTest(name=name):
+                document = json.loads(_DOCUMENT)
+                document["resources"][1]["name"] = name
+                with self.assertRaisesRegex(shadergen.ShaderError, name):
+                    shadergen.emit_set_class("Test.Game", "ShaderSetQuad", "quad.shaderset", json.dumps(document))
+
+    def test_members_colliding_on_a_csharp_name_are_refused(self) -> None:
+        document = json.loads(_DOCUMENT)
+        document["resources"][0]["members"].append({"name": "Tint", "offset": 32, "size": 16, "type": "vec4<f32>", "members": []})
+        with self.assertRaisesRegex(shadergen.ShaderError, "Tint"):
+            shadergen.emit_set_class("Test.Game", "ShaderSetQuad", "quad.shaderset", json.dumps(document))
+
+    def test_modes_become_constants(self) -> None:
+        text = shadergen.emit_modes_class("Test.Game", "shadermodes.xml", ("low_detail", "shadow"))
+        self.assertIn('public const string LowDetail = "low_detail";', text)
+        self.assertIn('public const string Shadow = "shadow";', text)
+        with self.assertRaisesRegex(shadergen.ShaderError, "x1"):
+            shadergen.emit_modes_class("Test.Game", "shadermodes.xml", ("x1", "x_1"))
+
+    def test_a_source_named_like_the_modes_class_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _write(os.path.join(directory, "modes.hlsl"), "")
+            _write(os.path.join(directory, "shadermodes.xml"), _MODES)
+            tree = shadergen.project_tree(directory, ".buckminster", "Test.Game")
+            with self.assertRaisesRegex(shadergen.ShaderError, "ShaderModes"):
+                shadergen.class_names(tree, tree.sources)
 
 
 class NagaOutputTests(unittest.TestCase):

@@ -7,6 +7,8 @@ namespace Buckminster.Render;
 // A shader set's document as tools/lib/shaderset.py writes it (ShaderSet<Stem>.Document): the WGSL modules, every resource the set declares with its reflected layout and the stages using it, and each shader's stages, vertex inputs, modes and render state. The build and this reader ship together, so the document has no version; a shape this reader doesn't expect is a bug in one of them, and throws.
 internal sealed class ShaderSetDocument
 {
+    // The document's own text, which identifies the set.
+    public required string Text { get; init; }
     // The set's source path, which names it in the RHL's messages.
     public required string Name { get; init; }
     // The modes the set's tree declares: a request naming another is a mistake.
@@ -82,7 +84,7 @@ internal sealed class ShaderSetDocument
         {
             shaders.Add(ParseShader(shader));
         }
-        return new ShaderSetDocument { Name = root.GetProperty("name").GetString()!, Vocabulary = Strings(root.GetProperty("vocabulary")), Modules = modules, Resources = resources, Shaders = shaders };
+        return new ShaderSetDocument { Text = json, Name = root.GetProperty("name").GetString()!, Vocabulary = Strings(root.GetProperty("vocabulary")), Modules = modules, Resources = resources, Shaders = shaders };
     }
 
     private static List<string> Strings(JsonElement array)

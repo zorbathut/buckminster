@@ -40,8 +40,15 @@ public sealed class Drawable
     /// Draws into `pass`, for a set without per-draw parameters.
     public void Draw(Pass pass);
 
-    /// Draws into `pass` with `parameters` as the set's per-draw cbuffer, whose size T must have.
-    public void Draw<T>(Pass pass, in T parameters) where T : unmanaged;
+    /// Draws into `pass` with `parameters`, the per-draw parameters of the material's set (its generated DrawParameters).
+    public void Draw<T>(Pass pass, in T parameters) where T : unmanaged, IDrawParameters;
+}
+
+/// A shader set's per-draw parameters, as its generated DrawParameters struct lays them out: the struct names the set it belongs to, so a draw with another set's parameters is refused.
+public interface IDrawParameters
+{
+    /// The document of the set the parameters belong to.
+    string ShaderSetDocument { get; }
 }
 
 /// A shader set plus the values its shaders read: the material cbuffer's parameters, and its textures and samplers, all addressed by their HLSL names. A draw takes the material as it is at that moment, so changing it mid-pass affects only later draws. Released by Dispose, or once collected (Renderer).

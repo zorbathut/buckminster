@@ -19,9 +19,14 @@ public sealed class Drawable
         Material = material;
     }
 
-    /// <summary>Draws into `pass` with `parameters` as the set's per-draw cbuffer, whose size T must have.</summary>
-    public void Draw<T>(Pass pass, in T parameters) where T : unmanaged
+    /// <summary>Draws into `pass` with `parameters`, the per-draw parameters of the material's set (its generated DrawParameters).</summary>
+    public void Draw<T>(Pass pass, in T parameters) where T : unmanaged, IDrawParameters
     {
+        // Documents are compile-time constants, so the same set's are the same string.
+        if (T.ShaderSetDocument != Material.ShaderSet.Document.Text)
+        {
+            throw new ArgumentException($"{typeof(T).FullName} are the per-draw parameters of another shader set than the material's, {Material.ShaderSet.Document.Name}", nameof(parameters));
+        }
         pass.Record(this, MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in parameters)));
     }
 

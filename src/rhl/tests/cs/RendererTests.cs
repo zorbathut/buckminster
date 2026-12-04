@@ -28,14 +28,6 @@ public class RendererTests
         }
     }
 
-    // quad.hlsl's Draw cbuffer: the transform written as is (ARCHITECTURE.md "Shaders": column-major, mul(M, v)), then the tint.
-    [StructLayout(LayoutKind.Sequential)]
-    private struct QuadDraw
-    {
-        public Matrix4x4 Transform;
-        public Vector4 Tint;
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     private struct CubeVertex
     {
@@ -111,19 +103,19 @@ public class RendererTests
         {
             using Renderer renderer = new Renderer(context);
             using Target target = new Target(context.Device, size, size);
-            ShaderSet set = renderer.LoadShaderSet(ShaderSetQuad.Document);
             // A 2x2 checker each: white and gray, white and green. sRGB-encoded texels, as color textures are.
             using Texture gray = renderer.CreateTexture<byte>(2, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255, 128, 128, 128, 255, 128, 128, 128, 255, 255, 255, 255, 255 });
             using Texture green = renderer.CreateTexture<byte>(2, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255, 0, 255, 0, 255, 0, 255, 0, 255, 255, 255, 255, 255 });
             using Sampler nearest = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
-            using Material grayMaterial = set.CreateMaterial();
-            grayMaterial.SetTexture("image", gray);
-            grayMaterial.SetSampler("imageSampler", nearest);
-            grayMaterial.Set("tint", new Vector4(1f, 1f, 1f, 1f));
-            using Material greenMaterial = set.CreateMaterial();
-            greenMaterial.SetTexture("image", green);
-            greenMaterial.SetSampler("imageSampler", nearest);
-            greenMaterial.Set("tint", new Vector4(1f, 0.5f, 1f, 1f));
+            // Through the generated typed accessors.
+            using ShaderSetQuad.Material grayMaterial = new ShaderSetQuad.Material(renderer);
+            grayMaterial.SetImage(gray);
+            grayMaterial.SetImageSampler(nearest);
+            grayMaterial.SetTint(new Vector4(1f, 1f, 1f, 1f));
+            using ShaderSetQuad.Material greenMaterial = new ShaderSetQuad.Material(renderer);
+            greenMaterial.SetImage(green);
+            greenMaterial.SetImageSampler(nearest);
+            greenMaterial.SetTint(new Vector4(1f, 0.5f, 1f, 1f));
             using Mesh quad = UnitQuad(renderer);
             Drawable[] drawables = [new Drawable(quad, grayMaterial), new Drawable(quad, greenMaterial)];
             Vector4[] tints = [new Vector4(1f, 0f, 0f, 0.5f), new Vector4(0f, 0f, 1f, 1f), new Vector4(1f, 1f, 1f, 0.5f), new Vector4(1f, 1f, 0f, 1f)];
@@ -141,7 +133,7 @@ public class RendererTests
                     // Even sizes, so each checker texel covers whole pixels.
                     uint width = 2 * (1 + Next(6));
                     uint height = 2 * (1 + Next(6));
-                    QuadDraw draw = new QuadDraw { Transform = PixelRect(Next(size - width + 1), Next(size - height + 1), width, height, size, size), Tint = tints[Next((uint)tints.Length)] };
+                    ShaderSetQuad.DrawParameters draw = new ShaderSetQuad.DrawParameters { Transform = PixelRect(Next(size - width + 1), Next(size - height + 1), width, height, size, size), DrawTint = tints[Next((uint)tints.Length)] };
                     drawables[Next(2)].Draw(pass, draw);
                 }
             });
@@ -173,7 +165,7 @@ public class RendererTests
             Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 3f, 1f, 0.5f, 10f);
             Render(renderer, context.Device, target, depth, ModeRequest.None, pass =>
             {
-                drawable.Draw(pass, model * view * projection);
+                drawable.Draw(pass, new ShaderSetCube.DrawParameters { Transform = model * view * projection });
             });
             pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
         }
@@ -231,9 +223,9 @@ public class RendererTests
             Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
             {
                 material.Set("tint", new Vector4(1f, 0f, 0f, 1f));
-                drawable.Draw(pass, new QuadDraw { Transform = PixelRect(0, 0, 4, 4, width, height), Tint = Vector4.One });
+                drawable.Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(0, 0, 4, 4, width, height), DrawTint = Vector4.One });
                 material.Set("tint", new Vector4(0f, 0f, 1f, 1f));
-                drawable.Draw(pass, new QuadDraw { Transform = PixelRect(4, 0, 4, 4, width, height), Tint = Vector4.One });
+                drawable.Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(4, 0, 4, 4, width, height), DrawTint = Vector4.One });
             });
             pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
         }
@@ -259,7 +251,7 @@ public class RendererTests
             using Material material = set.CreateMaterial();
             using Mesh triangle = FullTarget(renderer);
             Drawable drawable = new Drawable(triangle, material);
-            Render(renderer, context.Device, target, null, new ModeRequest(["shadow"], ["lowdetail"]), pass =>
+            Render(renderer, context.Device, target, null, new ModeRequest([ShaderModes.Shadow], [ShaderModes.Lowdetail]), pass =>
             {
                 drawable.Draw(pass);
             });
@@ -301,7 +293,8 @@ public class RendererTests
             material.SetSampler("imageSampler", sampler);
             using Mesh positionsOnly = renderer.CreateMesh<Vector2>(new Vector2[] { Vector2.Zero, Vector2.UnitX, Vector2.UnitY }, new VertexLayout(8, [new VertexElement("POSITION", 0, RenderVertexFormat.Float32x2, 0)]), new ushort[] { 0, 1, 2 });
             Drawable drawable = new Drawable(positionsOnly, material);
-            InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => Render(renderer, context.Device, target, null, ModeRequest.None, pass => drawable.Draw(pass, new QuadDraw { Transform = Matrix4x4.Identity, Tint = Vector4.One })))!;
+            Assert.Throws<ArgumentException>(() => Render(renderer, context.Device, target, null, ModeRequest.None, pass => drawable.Draw(pass, new ShaderSetCube.DrawParameters { Transform = Matrix4x4.Identity })), "another set's per-draw parameters are refused");
+            InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => Render(renderer, context.Device, target, null, ModeRequest.None, pass => drawable.Draw(pass, new ShaderSetQuad.DrawParameters { Transform = Matrix4x4.Identity, DrawTint = Vector4.One })))!;
             Assert.That(error.Message, Does.Contain("TEXCOORD0"));
         }
         await RenderTest.Settle(context, demesne);
@@ -419,9 +412,9 @@ public class RendererTests
             using Mesh full = FullTarget(renderer);
             Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
             {
-                new Drawable(quad, blue).Draw(pass, new QuadDraw { Transform = PixelRect(0, 0, 2, 4, width, height), Tint = Vector4.One });
+                new Drawable(quad, blue).Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(0, 0, 2, 4, width, height), DrawTint = Vector4.One });
                 new Drawable(full, red).Draw(pass);
-                new Drawable(quad, blue).Draw(pass, new QuadDraw { Transform = PixelRect(6, 0, 2, 4, width, height), Tint = Vector4.One });
+                new Drawable(quad, blue).Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(6, 0, 2, 4, width, height), DrawTint = Vector4.One });
             });
             pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
         }

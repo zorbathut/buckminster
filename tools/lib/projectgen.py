@@ -21,6 +21,7 @@ PROJECT_FORMAT = "1"
 _HOST_DESKTOP_PROJECT = os.path.join("src", "host-desktop", "cs", "Buckminster.Host.Desktop.csproj")
 _HOST_WEB_PROJECT = os.path.join("src", "host-web", "cs", "Buckminster.Host.Web.csproj")
 _TEST_SUPPORT_WINDOWING_PROJECT = os.path.join("src", "test-support-windowing", "cs", "Buckminster.Tests.Support.Windowing.csproj")
+_RHL_PACKAGE = "rhl"
 _DOTTED_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
 
 
@@ -242,6 +243,9 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         raise ProjectError(f"{project_dir}: tests/ holds test projects, but the project has no library csproj for them to test")
     # The library's assembly name is its csproj's stem (projects don't override AssemblyName), and so is its default root namespace, where the shader classes go.
     shaders = shadergen.project_tree(project_dir, GENERATED_DIR, os.path.splitext(os.path.basename(library))[0]) if library is not None else None
+    # A set's generated class is written against the RHL's types.
+    if shaders is not None and shaders.shadersets and _RHL_PACKAGE not in closure:
+        raise ProjectError(f"{source}: {os.path.relpath(shaders.shadersets[0], project_dir)} is a shader set, which needs the '{_RHL_PACKAGE}' package; add <package name=\"{_RHL_PACKAGE}\"/>")
     if library is None:
         stray = shadergen.project_tree(project_dir, GENERATED_DIR, "")
         stray_files = [*stray.sources, *stray.shadersets]
