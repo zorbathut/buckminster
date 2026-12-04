@@ -40,7 +40,7 @@ All notable changes to this project will be documented in this file.
 - The host tier (`Buckminster.Hosting`): `HostBoot`, `IHostPlatform`, the platform interfaces, and `NoCode`, for hosts built outside the engine, which boot-list `ModuleEvents` and `ModuleWindow` without wiring them.
 - `Engine.Module<T>`, a module's peer lookup, and module dependencies named by interface.
 - Per-tier API doc pages for the FFI and host tiers.
-- Web windows are sized by the page's CSS on class `buckminster-window`, defaulting to their created size.
+- Web windows report resizes and focus changes. A window's size is the size the page's CSS shows its canvas at (class `buckminster-window`), and a new window takes focus.
 - For Rust platform layers: `KeyCode::from_name`, a key code by its W3C `code` name; `ModifierKeysHeld`, which tracks held modifier keys to give a key event's modifier set once it has applied; and `EventQueue::poll`, a poll export's drain.
 
 ### Breaking

@@ -8,9 +8,19 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ### `crate`
 
-> buckminster-host-web: the web host's Rust half, linked into the wasm executor (buckminster-wasm-root). A web window is a page canvas: the C# platform module (ModulePlatformWeb) puts the canvas in the page and registers it here under a window handle, and the render surface is made from its CSS selector. It compiles natively too, so the FFI dump sees its exports; only surface creation needs the web provider.
+> buckminster-host-web: the web host's Rust half, linked into the wasm executor (buckminster-wasm-root). A web window is a page canvas: the C# platform module (ModulePlatformWeb) puts the canvas in the page and registers it here under a window handle, and the render surface is made from its CSS selector. Page events come the other way: the platform module takes them from the page each pump and pushes them here, onto its own event queue, where they are translated into the windowing vocabulary and polled as event-wire records, as desktop's are. It compiles natively too, so the FFI dump sees its exports; only surface creation needs the web provider.
 
-_(no public items)_
+```rust
+pub mod handle;
+```
+
+### `crate::handle`
+
+> RID handle markers for this crate. See buckminster_core::handle for why markers are distinct from allocator payloads.
+
+```rust
+buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
+```
 
 ## C# -- assembly `Buckminster.Host.Web`
 

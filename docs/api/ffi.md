@@ -188,6 +188,20 @@ public struct TestInner
 }
 ```
 
+## C# -- assembly `Buckminster.Host.Web`
+
+### namespace `Buckminster.Host.Web.Ffi`
+
+```csharp
+/// An opaque handle to a Rust-side WebEvents. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.
+public readonly struct RidWebEvents : IEquatable<RidWebEvents>
+{
+    /// An opaque handle to a Rust-side WebEvents. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.
+    public RidWebEvents(ulong Raw);
+    public ulong Raw { get; set; }
+}
+```
+
 ## C# -- assembly `Buckminster.Rll`
 
 ### namespace `Buckminster.Rll.Ffi`

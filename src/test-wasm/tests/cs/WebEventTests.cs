@@ -1,0 +1,147 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices.JavaScript;
+using System.Threading.Tasks;
+using Buckminster;
+using Buckminster.Ffi;
+using Buckminster.Host.Web;
+using NUnit.Framework;
+
+namespace Buckminster.Tests;
+
+// What browser-only tests do to the page, as a page script would.
+internal static partial class WebPage
+{
+    private const string Module = "buckminster-web-page-test";
+
+    private const string Script = """
+        export function lastCanvasId() { const all = document.querySelectorAll('canvas.buckminster-window'); return all[all.length - 1].id; }
+        export function key(id, type, code, key, repeat, shift) { return document.getElementById(id).dispatchEvent(new KeyboardEvent(type, { code, key, repeat, shiftKey: shift, bubbles: true, cancelable: true })); }
+        export function focus(id) { document.getElementById(id).focus(); }
+        export function blur(id) { document.getElementById(id).blur(); }
+        export function addStyle(css) { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return style; }
+        export function removeStyle(style) { style.remove(); }
+        export function pixelRatio() { return window.devicePixelRatio || 1; }
+        // A resize observation is delivered in the rendering step after the frame's animation callbacks, so two frames see it through.
+        export function frames() { return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }
+        """;
+
+    // The host's page script and this one.
+    public static async Task Import()
+    {
+        await HostWeb.ImportHostScript();
+        await JSHost.ImportAsync(Module, "data:text/javascript;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Script)));
+    }
+
+    [JSImport("lastCanvasId", Module)]
+    public static partial string LastCanvasId();
+
+    // Dispatches a synthetic key event on a canvas; false when a listener blocked its default action.
+    [JSImport("key", Module)]
+    public static partial bool Key(string id, string type, string code, string key, bool repeat, bool shift);
+
+    [JSImport("focus", Module)]
+    public static partial void Focus(string id);
+
+    [JSImport("blur", Module)]
+    public static partial void Blur(string id);
+
+    [JSImport("addStyle", Module)]
+    public static partial JSObject AddStyle(string css);
+
+    [JSImport("removeStyle", Module)]
+    public static partial void RemoveStyle(JSObject style);
+
+    [JSImport("pixelRatio", Module)]
+    public static partial double PixelRatio();
+
+    [JSImport("frames", Module)]
+    public static partial Task Frames();
+}
+
+// The web platform's page events end to end, browser only (this directory compiles into the wasm test host alone): DOM events on a window's canvas, through the platform's queue and ModuleEvents, to the Window's events. The events are synthetic (dispatchEvent), so what the browser itself reports for real input is the page smoke's to check (tools/lib/websmoke.py).
+[TestFixture]
+[RequiresBrowser]
+public class WebEventTests
+{
+    // A window and its canvas's element id, with every event the window raises recorded in order as text, after the pump that delivers creation's own events (its focus) has run and the record cleared.
+    private sealed class Recorded
+    {
+        public readonly Window Window;
+        public readonly string Canvas;
+        public readonly List<string> Events = new List<string>();
+
+        public Recorded(ModuleWindow moduleWindow, uint width, uint height)
+        {
+            Window = moduleWindow.CreateWindow("event test", width, height);
+            Canvas = WebPage.LastCanvasId();
+            Window.Key += (_, key) => Events.Add($"key {key.Code} {(key.Pressed ? "down" : "up")}{(key.Repeat ? " repeat" : "")} modifiers={key.Modifiers}");
+            Window.FocusChanged += (_, focused) => Events.Add($"focus {focused}");
+            Window.Resized += window => Events.Add($"resized {window.Width}x{window.Height}");
+            Engine.PumpEvents();
+            Events.Clear();
+        }
+    }
+
+    private static EngineScope Boot(out ModuleWindow moduleWindow, Action<LogRecord>? observe = null)
+    {
+        moduleWindow = new ModuleWindow();
+        EngineScope scope = new EngineScope([new ModulePlatformWeb(), new ModuleEvents(), moduleWindow], observe: observe);
+        // Boots the modules, so ModuleWindow has found its platform.
+        Engine.PumpEvents();
+        return scope;
+    }
+
+    [Test]
+    public async Task PageCss_ResizesTheWindow_InDevicePixels()
+    {
+        await WebPage.Import();
+        using EngineScope scope = Boot(out ModuleWindow moduleWindow);
+        Recorded recorded = new Recorded(moduleWindow, 64, 32);
+        JSObject style = WebPage.AddStyle(".buckminster-window { width: 50px; height: 20px; }");
+        try
+        {
+            await WebPage.Frames();
+            Engine.PumpEvents();
+            uint width = (uint)Math.Round(50 * WebPage.PixelRatio());
+            uint height = (uint)Math.Round(20 * WebPage.PixelRatio());
+            Assert.That(recorded.Events, Is.EqualTo(new[] { $"resized {width}x{height}" }));
+            Assert.That((recorded.Window.Width, recorded.Window.Height), Is.EqualTo((width, height)));
+        }
+        finally
+        {
+            WebPage.RemoveStyle(style);
+            style.Dispose();
+        }
+        recorded.Window.Destroy();
+    }
+
+    // The window's size is the canvas's created size until the page restyles it; nothing about the size is reported at creation.
+    [Test]
+    public async Task CreatedWindow_ReportsNoResizeAtItsCreatedSize()
+    {
+        await WebPage.Import();
+        using EngineScope scope = Boot(out ModuleWindow moduleWindow);
+        // A size the default style shows exactly at any whole pixel ratio.
+        uint ratio = (uint)Math.Round(WebPage.PixelRatio());
+        Recorded recorded = new Recorded(moduleWindow, 64 * ratio, 32 * ratio);
+        await WebPage.Frames();
+        Engine.PumpEvents();
+        Assert.That(recorded.Events, Is.Empty);
+        recorded.Window.Destroy();
+    }
+
+    // As a new window does on desktop.
+    [Test]
+    public async Task CreatedWindow_TakesFocus()
+    {
+        await WebPage.Import();
+        using EngineScope scope = Boot(out ModuleWindow moduleWindow);
+        Window window = moduleWindow.CreateWindow("event test", 64, 32);
+        List<bool> focus = new List<bool>();
+        window.FocusChanged += (_, focused) => focus.Add(focused);
+        Engine.PumpEvents();
+        Assert.That(focus, Is.EqualTo(new[] { true }));
+        window.Destroy();
+    }
+}

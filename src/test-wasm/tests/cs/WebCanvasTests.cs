@@ -62,6 +62,26 @@ public class WebCanvasTests
         await RenderTest.Settle(context, demesne);
     }
 
+    // The backing store Configure sets must never feed back into the window's size: the default style gives the canvas a definite CSS size, so a surface configured at any size leaves the displayed size, and so the window, alone. An auto-sized canvas would take the configured size and report it as a resize.
+    [Test]
+    public async Task Configure_AtAnotherSize_BringsNoResize()
+    {
+        await WebPage.Import();
+        ModuleWindow moduleWindow = new ModuleWindow();
+        using EngineScope scope = new EngineScope([new ModulePlatformWeb(), new ModuleEvents(), moduleWindow]);
+        using Demesne demesne = new Demesne();
+        (RenderContext context, Window window, RenderSurface surface) = await CanvasSurface(moduleWindow, demesne);
+        int resizes = 0;
+        window.Resized += _ => resizes += 1;
+        surface.Configure(new RenderSurfaceConfiguration { Format = surface.PreferredFormat, Usage = RenderTextureUsage.RenderAttachment, Width = window.Width * 2, Height = window.Height * 3 });
+        await WebPage.Frames();
+        Engine.PumpEvents();
+        Assert.That(resizes, Is.Zero);
+        surface.Destroy();
+        window.Destroy();
+        await RenderTest.Settle(context, demesne);
+    }
+
     [Test]
     public async Task RenderFrame_PresentsAndReleasesTheFrame()
     {
