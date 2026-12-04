@@ -222,13 +222,13 @@ pub(crate) fn render_queue_submit(
     unsafe { wg::wgpuQueueSubmit(gpu.queue, raw.len(), raw.as_ptr()) };
 }
 
-/// Writes `data` into the buffer at byte `offset`, ahead of any work submitted after it.
+/// Writes `data`, the bytes of any plain data (vertices, indices, uniform structs), into the buffer at byte `offset`, ahead of any work submitted after it. WebGPU requires the offset and the data's byte size to be multiples of 4.
 #[buckminster_export(on = RenderQueue, name = write_buffer, access = crate::render::queue_access, scope = crate::render::DeviceScope)]
 pub(crate) fn render_queue_write_buffer(
     ctx: QueueCtx<'_>,
     buffer: Rid<handle::Buffer>,
     offset: u64,
-    data: &[u8],
+    #[buckminster(bytes_of)] data: &[u8],
 ) -> Result<(), FfiError> {
     // Resolved first: a live buffer implies Ready.
     let raw = resolve(ctx.buffers, buffer, "render_queue_write_buffer", "buffer")?.buffer;

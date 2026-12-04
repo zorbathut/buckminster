@@ -140,6 +140,10 @@ def _i32() -> ffigen.TypeRef:
     return ffigen.TypeRef(kind="scalar", scalar="i32")
 
 
+def _u8() -> ffigen.TypeRef:
+    return ffigen.TypeRef(kind="scalar", scalar="u8")
+
+
 def _declared(declaration: str) -> str:
     return declaration.split(" ")[-1]
 
@@ -308,6 +312,20 @@ class ObjectClassFences(unittest.TestCase):
         classes = {("buckminster-core", "Gadget"): ffigen._ObjectClass(name="Gadget", public=True, namespace="Buckminster")}
         text = ffigen._emit_object_class(binding, exports, classes, ffigen._Mirrors(structs={}, enums={}, descriptors={}), [])
         self.assertNotIn("catch", text)
+
+    def test_a_bytes_of_parameter_makes_the_member_generic_over_unmanaged_spans(self) -> None:
+        bytes_of = ffigen.Param(name="data", ty=ffigen.TypeRef(kind="slice_in", elem=_u8()), bytes_of=True)
+        binding, exports = _object_method((bytes_of,))
+        text = ffigen._emit_object_class(binding, exports, {}, ffigen._Mirrors(structs={}, enums={}, descriptors={}), [])
+        self.assertIn("public void Poke<T>(ReadOnlySpan<T> data) where T : unmanaged", text)
+        self.assertIn("MemoryMarshal.AsBytes(data)", text)
+        self.assertIn("using System.Runtime.InteropServices;", text)
+
+    def test_bytes_of_on_a_non_byte_slice_is_a_gen_error(self) -> None:
+        bytes_of = ffigen.Param(name="data", ty=ffigen.TypeRef(kind="slice_in", elem=_i32()), bytes_of=True)
+        binding, exports = _object_method((bytes_of,))
+        with self.assertRaisesRegex(ffigen.GenError, "marks a u8 slice only"):
+            ffigen._emit_object_class(binding, exports, {}, ffigen._Mirrors(structs={}, enums={}, descriptors={}), [])
 
     def test_a_mandatory_parameter_after_a_defaulted_one_is_a_gen_error(self) -> None:
         defaulted = ffigen.Param(name="times", ty=_i32(), default=ffigen.Default(kind="integer", value="2"))

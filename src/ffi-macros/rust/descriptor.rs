@@ -129,6 +129,12 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 "`consumes` describes a call, not a descriptor field",
             ));
         }
+        if attrs.bytes_of {
+            return Err(syn::Error::new_spanned(
+                &field.ty,
+                "`bytes_of` describes a call's parameter, not a descriptor field",
+            ));
+        }
         if let Some((segment, _)) = last_segment(&field.ty)
             && segment == "PhantomData"
         {

@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.InteropServices;
 
 namespace Buckminster.Usergame.Demo;
 
@@ -132,7 +131,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         Configure(window);
         RenderDevice device = context.Device;
         vertexBuffer = device.CreateBuffer(new RenderBufferDescriptor { Size = (ulong)(Vertices.Length * sizeof(float)), Usage = RenderBufferUsage.Vertex | RenderBufferUsage.CopyDst });
-        device.Queue.WriteBuffer(vertexBuffer, 0, MemoryMarshal.AsBytes<float>(Vertices));
+        device.Queue.WriteBuffer(vertexBuffer, 0, Vertices);
         shader = device.CreateShaderModule(new RenderShaderModuleDescriptor { Code = ShaderTriangle.Wgsl });
         pipeline = device.CreateRenderPipeline(new RenderPipelineDescriptor
         {

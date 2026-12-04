@@ -342,7 +342,7 @@ fn parse_method(method: &syn::TraitItemFn, trait_name: &str) -> syn::Result<Meth
                     forward_args.push(quote!(#param_name));
                 }
                 idiomatic_params.push(quote!(#param_name: #ty));
-                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #param_name_string, default: ::core::option::Option::None, consumes: false, ty: ::buckminster_core::ffi::meta::MetaType::Scalar { scalar: #sem_scalar } }));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #param_name_string, default: ::core::option::Option::None, consumes: false, bytes_of: false, ty: ::buckminster_core::ffi::meta::MetaType::Scalar { scalar: #sem_scalar } }));
             }
             ParamKind::EnumVal(path) => {
                 raw_param_decls.push(
@@ -353,7 +353,7 @@ fn parse_method(method: &syn::TraitItemFn, trait_name: &str) -> syn::Result<Meth
                     quote!(::buckminster_core::ffi::BuckminsterRepr::buckminster_raw(#param_name)),
                 );
                 idiomatic_params.push(quote!(#param_name: #ty));
-                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #param_name_string, default: ::core::option::Option::None, consumes: false, ty: ::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #param_name_string, default: ::core::option::Option::None, consumes: false, bytes_of: false, ty: ::buckminster_core::ffi::meta::MetaType::Mirror { crate_name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::CRATE, name: <#path as ::buckminster_core::ffi::meta::BuckminsterMirror>::NAME } }));
             }
             ParamKind::Str => {
                 let ptr = format_ident!("{}_ptr", param_name);
@@ -367,7 +367,7 @@ fn parse_method(method: &syn::TraitItemFn, trait_name: &str) -> syn::Result<Meth
                 forward_args.push(quote!(#param_name.as_ptr()));
                 forward_args.push(quote!(#param_name.len()));
                 idiomatic_params.push(quote!(#param_name: &str));
-                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #param_name_string, default: ::core::option::Option::None, consumes: false, ty: ::buckminster_core::ffi::meta::MetaType::Str }));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #param_name_string, default: ::core::option::Option::None, consumes: false, bytes_of: false, ty: ::buckminster_core::ffi::meta::MetaType::Str }));
             }
             // Byte slices only: a wider element vocabulary lands with its first consumer.
             ParamKind::SliceIn(Elem::Scalar(Scalar::U8)) => {
@@ -382,7 +382,7 @@ fn parse_method(method: &syn::TraitItemFn, trait_name: &str) -> syn::Result<Meth
                 forward_args.push(quote!(#param_name.as_ptr()));
                 forward_args.push(quote!(#param_name.len()));
                 idiomatic_params.push(quote!(#param_name: &[u8]));
-                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #param_name_string, default: ::core::option::Option::None, consumes: false, ty: ::buckminster_core::ffi::meta::MetaType::SliceIn { elem: &::buckminster_core::ffi::meta::MetaType::Scalar { scalar: ::buckminster_core::ffi::meta::MetaScalar::U8 } } }));
+                meta_params.push(quote!(::buckminster_core::ffi::meta::MetaParam { name: #param_name_string, default: ::core::option::Option::None, consumes: false, bytes_of: false, ty: ::buckminster_core::ffi::meta::MetaType::SliceIn { elem: &::buckminster_core::ffi::meta::MetaType::Scalar { scalar: ::buckminster_core::ffi::meta::MetaScalar::U8 } } }));
             }
             _ => {
                 return Err(syn::Error::new_spanned(

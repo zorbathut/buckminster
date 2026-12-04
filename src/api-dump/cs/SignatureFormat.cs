@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 
 namespace Buckminster.ApiDump;
 
@@ -435,8 +436,51 @@ internal static class SignatureFormat
             name += "<" + string.Join(", ", method.GetGenericArguments().Select(argument => argument.Name)) + ">";
         }
         words.Add(returnDisplay);
-        words.Add($"{name}({ParameterList(method.GetParameters())});");
+        string constraints = method.IsGenericMethodDefinition ? Constraints(method.GetGenericArguments()) : "";
+        words.Add($"{name}({ParameterList(method.GetParameters())}){constraints};");
         return Decorate(string.Join(" ", words), docs.SummaryFor(DocIds.MemberId(method)), method);
+    }
+
+    // The where clauses of a generic method's type parameters, so adding or dropping a constraint shows in the dump. Reflection encodes `unmanaged` as a struct constraint plus IsUnmanagedAttribute, and both it and `struct` as a ValueType type constraint, which the keyword already says.
+    private static string Constraints(Type[] arguments)
+    {
+        StringBuilder clauses = new StringBuilder();
+        foreach (Type argument in arguments)
+        {
+            List<string> parts = new List<string>();
+            GenericParameterAttributes flags = argument.GenericParameterAttributes;
+            bool unmanaged = argument.GetCustomAttributes(false).Any(attribute => attribute.GetType().FullName == "System.Runtime.CompilerServices.IsUnmanagedAttribute");
+            bool valueType = (flags & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0;
+            if (unmanaged)
+            {
+                parts.Add("unmanaged");
+            }
+            else if (valueType)
+            {
+                parts.Add("struct");
+            }
+            else if ((flags & GenericParameterAttributes.ReferenceTypeConstraint) != 0)
+            {
+                parts.Add("class");
+            }
+            foreach (Type constraint in argument.GetGenericParameterConstraints())
+            {
+                if (valueType && constraint.FullName == "System.ValueType")
+                {
+                    continue;
+                }
+                parts.Add(TypeDisplayName(constraint));
+            }
+            if (!valueType && (flags & GenericParameterAttributes.DefaultConstructorConstraint) != 0)
+            {
+                parts.Add("new()");
+            }
+            if (parts.Count > 0)
+            {
+                clauses.Append($" where {argument.Name} : {string.Join(", ", parts)}");
+            }
+        }
+        return clauses.ToString();
     }
 
     private static string ParameterList(ParameterInfo[] parameters)

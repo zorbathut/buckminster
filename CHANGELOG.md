@@ -27,6 +27,7 @@ All notable changes to this project will be documented in this file.
 - Browser tests run on a pinned Chrome for Testing that the tool installs.
 - `TestTurn.Next`, for tests that wait on work completing across event-loop turns, and `[RequiresGpu]`, for fixtures that need a WebGPU device.
 - `./tool.bat test-all` runs the render tests, golden tests included, in the browser, and checks the demo's web page on screen.
+- `RenderQueue.WriteBuffer` takes a span of any unmanaged type, and `#[buckminster(bytes_of)]` marks a `&[u8]` parameter that bindings accept as any plain data.
 
 ### Breaking
 

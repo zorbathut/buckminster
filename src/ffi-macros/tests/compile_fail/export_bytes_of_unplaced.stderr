@@ -1,0 +1,5 @@
+error: #[buckminster(...)] parameter annotations describe a binding member, and this export has none; place it with `on = <Root>, name = <member>`
+ --> tests/compile_fail/export_bytes_of_unplaced.rs:6:41
+  |
+6 | fn probe(#[buckminster(bytes_of)] data: &[u8]) -> Result<(), MyErr> {
+  |                                         ^^^^^

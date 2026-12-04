@@ -33,8 +33,11 @@ public class ObjectBindingTests
         Assert.That(probe.Value, Is.EqualTo(16));
         probe.AddBytes(new byte[] { 1, 2, 250 });
         Assert.That(probe.Value, Is.EqualTo(269));
+        // Any unmanaged element type crosses as its bytes: 0x0102 and 0x0300 are 02 01 00 03, little-endian on every target.
+        probe.AddBytes(new ushort[] { 0x0102, 0x0300 });
+        Assert.That(probe.Value, Is.EqualTo(275));
         probe.AddLevel(LogLevel.Trace);
-        Assert.That(probe.Value, Is.EqualTo(274));
+        Assert.That(probe.Value, Is.EqualTo(280));
         probe.Destroy();
     }
 

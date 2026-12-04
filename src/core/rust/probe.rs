@@ -165,9 +165,14 @@ impl TestObjectEntry {
         self.value += text.len() as u64;
     }
 
-    /// Adds the sum of the bytes.
+    /// Adds the sum of the bytes, which may be any plain data's.
     #[expect(unused_variables)]
-    fn add_bytes(&mut self, object: Rid<handle::TestObject>, ctx: TestObjectCtx<'_>, bytes: &[u8]) {
+    fn add_bytes(
+        &mut self,
+        object: Rid<handle::TestObject>,
+        ctx: TestObjectCtx<'_>,
+        #[buckminster(bytes_of)] bytes: &[u8],
+    ) {
         self.value += bytes.iter().map(|byte| u64::from(*byte)).sum::<u64>();
     }
 

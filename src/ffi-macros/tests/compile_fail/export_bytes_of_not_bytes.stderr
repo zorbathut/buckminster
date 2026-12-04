@@ -1,0 +1,5 @@
+error: `bytes_of` goes on a `&[u8]` input: it says the bytes are a view of any plain data
+ --> tests/compile_fail/export_bytes_of_not_bytes.rs:6:43
+  |
+6 | fn probe(#[buckminster(bytes_of)] values: &[u32]) -> Result<(), MyErr> {
+  |                                           ^^^^^^

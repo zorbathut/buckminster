@@ -677,8 +677,8 @@ public sealed class RenderQueue
     /// Submits command buffers for execution, in order, consuming them.
     public void Submit(ReadOnlySpan<RenderCommandBuffer> commandBuffers);
 
-    /// Writes `data` into the buffer at byte `offset`, ahead of any work submitted after it.
-    public void WriteBuffer(RenderBuffer buffer, ulong offset, ReadOnlySpan<byte> data);
+    /// Writes `data`, the bytes of any plain data (vertices, indices, uniform structs), into the buffer at byte `offset`, ahead of any work submitted after it. WebGPU requires the offset and the data's byte size to be multiples of 4.
+    public void WriteBuffer<T>(RenderBuffer buffer, ulong offset, ReadOnlySpan<T> data) where T : unmanaged;
 }
 
 /// Compiled shader code that pipelines take their stages from.

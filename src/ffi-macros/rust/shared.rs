@@ -686,10 +686,11 @@ pub fn docs_tokens(lines: &[String]) -> TokenStream {
     quote!(&[#(#lines),*])
 }
 
-/// A parameter's `#[buckminster(...)]` annotations: an authored default, and whether a successful call consumes the objects passed.
+/// A parameter's `#[buckminster(...)]` annotations: an authored default, whether a successful call consumes the objects passed, and whether a byte slice is a view of any plain data (`bytes_of`).
 pub struct ParamAttrs {
     pub default: Option<Expr>,
     pub consumes: bool,
+    pub bytes_of: bool,
 }
 
 /// Removes and parses the `#[buckminster(...)]` attributes on one parameter. Rust rejects unknown attributes on parameters, so every macro that sees a parameter strips them before re-emitting it.
@@ -697,6 +698,7 @@ pub fn take_param_attrs(attrs: &mut Vec<Attribute>) -> syn::Result<ParamAttrs> {
     let mut parsed = ParamAttrs {
         default: None,
         consumes: false,
+        bytes_of: false,
     };
     let mut kept = Vec::new();
     for attr in attrs.drain(..) {
@@ -709,13 +711,14 @@ pub fn take_param_attrs(attrs: &mut Vec<Attribute>) -> syn::Result<ParamAttrs> {
         for meta in metas {
             match &meta {
                 Meta::Path(path) if path.is_ident("consumes") => parsed.consumes = true,
+                Meta::Path(path) if path.is_ident("bytes_of") => parsed.bytes_of = true,
                 Meta::NameValue(pair) if pair.path.is_ident("default") => {
                     parsed.default = Some(pair.value.clone());
                 }
                 _ => {
                     return Err(syn::Error::new_spanned(
                         meta,
-                        "unsupported parameter annotation: expected `default = <literal or enum variant>` or `consumes`",
+                        "unsupported parameter annotation: expected `default = <literal or enum variant>`, `consumes` or `bytes_of`",
                     ));
                 }
             }

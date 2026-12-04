@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Buckminster;
 using NUnit.Framework;
@@ -63,7 +62,7 @@ public class RenderResourceTests
             0.8f, -0.8f, 0.0f, 0.0f, 1.0f,
         };
         RenderBuffer buffer = device.CreateBuffer(new RenderBufferDescriptor { Size = (ulong)(vertices.Length * sizeof(float)), Usage = RenderBufferUsage.Vertex | RenderBufferUsage.CopyDst });
-        device.Queue.WriteBuffer(buffer, 0, MemoryMarshal.AsBytes<float>(vertices));
+        device.Queue.WriteBuffer(buffer, 0, vertices);
         RenderShaderModule module = device.CreateShaderModule(new RenderShaderModuleDescriptor { Code = ShaderTriangle.Wgsl });
         RenderPipeline pipeline = device.CreateRenderPipeline(new RenderPipelineDescriptor
         {

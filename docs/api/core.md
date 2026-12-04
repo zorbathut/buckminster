@@ -525,6 +525,9 @@ pub struct MetaParam {
 
     /// From `#[buckminster(consumes)]` on a Rid or Rid-slice parameter: a successful call removes the objects passed, so every binding retires its wrappers for them afterwards (and only after success).
     pub consumes: bool,
+
+    /// From `#[buckminster(bytes_of)]` on a `&[u8]` input: the bytes are a view of any plain data, so a binding may take a span of any unmanaged element type and pass its bytes.
+    pub bytes_of: bool,
 }
 
 /// One value produced by an export: none = unit, one = return value, several = named tuple (names from #[buckminster_export(ret_names(...))]).

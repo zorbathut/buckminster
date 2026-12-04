@@ -116,6 +116,8 @@ class Param:
     default: Default | None = None
     # A successful call removes the objects passed (a Rid or Rid-slice parameter); bindings retire their wrappers afterwards.
     consumes: bool = False
+    # A u8 slice that is a view of any plain data: a binding takes a span of any unmanaged element and passes its bytes.
+    bytes_of: bool = False
 
 
 @dataclass(frozen=True)
@@ -306,7 +308,7 @@ def _parse_param(data: dict[str, object], where: str) -> Param:
             default = Default(kind=kind, value=_expect_str(default_data, "name", where))
         else:
             raise GenError(f"{where}.{name}: unknown default kind '{kind}'")
-    return Param(name=name, ty=_parse_type(_expect_obj(data, "ty", where), where), default=default, consumes=_expect_bool(data, "consumes", where))
+    return Param(name=name, ty=_parse_type(_expect_obj(data, "ty", where), where), default=default, consumes=_expect_bool(data, "consumes", where), bytes_of=_expect_bool(data, "bytes_of", where))
 
 
 def _parse_placement(data: dict[str, object], where: str) -> Placement | None:
@@ -465,7 +467,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
         crate = _crate_of(data, name)
         desc_fields: list[DescField] = []
         for field in _expect_list(data, "fields", name):
-            parsed = _parse_param({"name": field.get("name"), "ty": field.get("ty"), "default": field.get("default"), "consumes": False}, name)
+            parsed = _parse_param({"name": field.get("name"), "ty": field.get("ty"), "default": field.get("default"), "consumes": False, "bytes_of": False}, name)
             desc_fields.append(DescField(name=parsed.name, ty=parsed.ty, docs=_expect_str_list(field, "docs", name), default=parsed.default))
         descriptors.append(Descriptor(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), fields=tuple(desc_fields)))
     for descriptor in descriptors:
@@ -1272,12 +1274,19 @@ def _cs_default(default: Default, cs_type: str, where: str) -> str:
 
 @dataclass
 class _Member:
-    """One class member's lowering: its C# parameter list, the Native call's arguments, statements before the call, and retirements after it succeeds. Namespaces collects the usings its types need."""
+    """One class member's lowering: its C# parameter list, the Native call's arguments, statements before the call, and retirements after it succeeds, plus the member's one type parameter when a bytes_of parameter makes it generic. Namespaces collects the usings its types need."""
 
     decls: list[str]
     args: list[str]
     before: list[str]
     after: list[str]
+    generic: str | None = None
+
+    def signature(self, return_type: str, member: str) -> str:
+        """The member's declaration line, minus indentation: generic members carry their type parameter and its unmanaged constraint."""
+        if self.generic is None:
+            return f"public {return_type} {member}({', '.join(self.decls)})"
+        return f"public {return_type} {member}<{self.generic}>({', '.join(self.decls)}) where {self.generic} : unmanaged"
 
 
 def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bool, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors, namespaces: set[str], owner: tuple[str, str] | None = None) -> _Member:
@@ -1336,6 +1345,17 @@ def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bo
         elif ty.kind == "str":
             cs_type = "string"
             lowered.args.append(name)
+        elif param.bytes_of and ty.kind != "slice_in":
+            raise GenError(f"{where}: parameter '{param.name}' is bytes_of, which marks a u8 slice only")
+        elif ty.kind == "slice_in" and param.bytes_of:
+            if ty.elem is None or ty.elem.kind != "scalar" or ty.elem.scalar != "u8":
+                raise GenError(f"{where}: parameter '{param.name}' is bytes_of, which marks a u8 slice only")
+            if lowered.generic is not None:
+                raise GenError(f"{where}: parameter '{param.name}' is a second bytes_of parameter; one type parameter per member has a consumer so far")
+            lowered.generic = "T"
+            namespaces.add("System.Runtime.InteropServices")
+            cs_type = "ReadOnlySpan<T>"
+            lowered.args.append(f"MemoryMarshal.AsBytes({name})")
         elif ty.kind == "slice_in":
             cs_type = f"ReadOnlySpan<{_elem_cs(ty.elem, mirrors, where)}>"
             lowered.args.append(name)
@@ -1449,7 +1469,7 @@ def _placed_create_member(placed: _PlacedCreate, receiver: str, owner: tuple[str
     call = f"Native.{_pascal(placed.export.name)}({', '.join(['this.demesne', *lowered.args])})"
     result_type = created.name + ("?" if placement.optional else "")
     lines = _doc_lines(placed.export.docs, "    ")
-    lines.append(f"    public {result_type} {member}({', '.join(lowered.decls)})")
+    lines.append(f"    {lowered.signature(result_type, member)}")
     lines.append("    {")
     for statement in lowered.before:
         lines.append(f"        {statement}")
@@ -1543,7 +1563,7 @@ def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, s
             members.append("        }")
             members.append("    }")
             continue
-        members.extend(_member_body(f"public {return_type} {member}({', '.join(lowered.decls)})", lowered, call, return_type))
+        members.extend(_member_body(lowered.signature(return_type, member), lowered, call, return_type))
     for create in placed:
         placement = create.method.placement
         assert placement is not None and placement.on_param is not None
@@ -1628,7 +1648,7 @@ def _emit_root_class(root: Root, roots: dict[tuple[str, str], Root], placed: lis
         call = f"Native.{_pascal(export.name)}({', '.join(['this.demesne', *lowered.args])})"
         members.append("")
         members.extend(_doc_lines(export.docs, "    "))
-        members.extend(_member_body(f"public {return_type} {member}({', '.join(lowered.decls)})", lowered, call, return_type))
+        members.extend(_member_body(lowered.signature(return_type, member), lowered, call, return_type))
 
     lines = _class_header(info.ffi_namespace, namespace, namespaces)
     lines.extend(_doc_lines(root.docs, ""))
