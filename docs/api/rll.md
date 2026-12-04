@@ -467,13 +467,16 @@ InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.Web`, `Buckmin
 
 ```csharp
 /// A block of GPU memory: vertex data, or a copy source or destination.
-public sealed class RenderBuffer
+public sealed class RenderBuffer : IDisposable
 {
     /// The size in bytes.
     public ulong Size { get; }
 
     /// Destroys the buffer, releasing it now rather than at demesne teardown.
     public void Destroy();
+
+    /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
+    public void Dispose();
 }
 
 /// A buffer to create.
@@ -516,20 +519,26 @@ public sealed class RenderColorTargetState
 }
 
 /// Finished GPU work, ready for the queue's Submit, which consumes it.
-public sealed class RenderCommandBuffer
+public sealed class RenderCommandBuffer : IDisposable
 {
     /// Abandons the command buffer unsubmitted, releasing it now rather than at demesne teardown. Submit is the normal end.
     public void Destroy();
+
+    /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
+    public void Dispose();
 }
 
 /// Records GPU work into a command buffer: begin render passes on it, then Finish it.
-public sealed class RenderCommandEncoder
+public sealed class RenderCommandEncoder : IDisposable
 {
     /// Begins a render pass.
     public RenderPassEncoder BeginRenderPass(RenderPassDescriptor descriptor);
 
     /// Abandons the encoder and the work recorded on it, releasing it now rather than at demesne teardown. Finish is the normal end.
     public void Destroy();
+
+    /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
+    public void Dispose();
 
     /// Finishes recording, ending the encoder; a pass still open on it fails the call.
     public RenderCommandBuffer Finish();
@@ -627,10 +636,13 @@ public sealed class RenderPassDescriptor
 }
 
 /// Records one render pass's draws; End it before its encoder's Finish.
-public sealed class RenderPassEncoder
+public sealed class RenderPassEncoder : IDisposable
 {
     /// Abandons the pass without ending it, releasing it now rather than at demesne teardown. Its encoder is then invalid, so the encoder's Finish fails; End is the normal end.
     public void Destroy();
+
+    /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
+    public void Dispose();
 
     /// Draws primitives from the bound vertex buffers.
     public void Draw(uint vertexCount, uint instanceCount = 1, uint firstVertex = 0, uint firstInstance = 0);
@@ -646,10 +658,13 @@ public sealed class RenderPassEncoder
 }
 
 /// The fixed-function and shader state of a draw.
-public sealed class RenderPipeline
+public sealed class RenderPipeline : IDisposable
 {
     /// Destroys the pipeline, releasing it now rather than at demesne teardown.
     public void Destroy();
+
+    /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
+    public void Dispose();
 }
 
 /// A render pipeline to create. Its layout is always derived from the shaders (WebGPU's `auto`).
@@ -690,10 +705,13 @@ public sealed class RenderQueue
 }
 
 /// Compiled shader code that pipelines take their stages from.
-public sealed class RenderShaderModule
+public sealed class RenderShaderModule : IDisposable
 {
     /// Destroys the module, releasing it now rather than at demesne teardown; pipelines made from it keep working.
     public void Destroy();
+
+    /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
+    public void Dispose();
 }
 
 /// A shader module to create from WGSL source.
@@ -714,7 +732,7 @@ public enum RenderStoreOp : uint
 }
 
 /// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture. Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
-public sealed class RenderSurface
+public sealed class RenderSurface : IDisposable
 {
     /// The format to configure this surface with: always an sRGB-encoding one, so shaders write linear color and the GPU encodes it for the display. The first such format the surface prefers, offered through a view format where the surface itself lists only the unorm one. Fails when the surface can present no sRGB-encoding format (one offering only float formats).
     public RenderTextureFormat PreferredFormat { get; }
@@ -724,6 +742,9 @@ public sealed class RenderSurface
 
     /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.
     public void Destroy();
+
+    /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
+    public void Dispose();
 
     /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, or mid-resize): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after. Fails when the surface was never configured or already has a frame out.
     public RenderTexture? GetCurrentTexture();
@@ -744,7 +765,7 @@ public sealed class RenderSurfaceConfiguration
 }
 
 /// A two-dimensional texture: a render target, or a surface's current frame.
-public sealed class RenderTexture
+public sealed class RenderTexture : IDisposable
 {
     /// The texel format.
     public RenderTextureFormat Format { get; }
@@ -760,6 +781,9 @@ public sealed class RenderTexture
 
     /// Destroys the texture, releasing it now rather than at demesne teardown. A surface frame is destroyed after Present.
     public void Destroy();
+
+    /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
+    public void Dispose();
 }
 
 /// A two-dimensional texture to create, with one mip level and one sample.
@@ -890,10 +914,13 @@ public enum RenderTextureUsage : uint
 }
 
 /// A view of a texture, which render passes draw into.
-public sealed class RenderTextureView
+public sealed class RenderTextureView : IDisposable
 {
     /// Destroys the view, releasing it now rather than at demesne teardown.
     public void Destroy();
+
+    /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
+    public void Dispose();
 }
 
 /// One attribute of a vertex buffer layout.

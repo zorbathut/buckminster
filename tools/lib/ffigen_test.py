@@ -327,6 +327,21 @@ class ObjectClassFences(unittest.TestCase):
         with self.assertRaisesRegex(ffigen.GenError, "marks a u8 slice only"):
             ffigen._emit_object_class(binding, exports, {}, ffigen._Mirrors(structs={}, enums={}, descriptors={}), [])
 
+    def test_a_class_with_a_destroy_is_disposable_and_dispose_destroys(self) -> None:
+        binding, exports = _object_method(())
+        exports[("buckminster-core", "widget_destroy")] = ffigen.Export(name="widget_destroy", symbol="buckminster_widget_destroy", crate="buckminster-core", docs=(), public=False, params=(ffigen.Param(name="demesne", ty=_object_rid("Demesne")), ffigen.Param(name="widget", ty=_object_rid("Widget"))), returns=(), raw_params=())
+        destroyable = dataclasses.replace(binding, methods=(*binding.methods, ffigen.ObjectMethod(name="destroy", kind="destroy", export="widget_destroy", internal=False)))
+        text = ffigen._emit_object_class(destroyable, exports, {}, ffigen._Mirrors(structs={}, enums={}, descriptors={}), [])
+        self.assertIn("public sealed class Widget : IDisposable", text)
+        dispose = text[text.index("public void Dispose()"):]
+        self.assertIn("Destroy();", dispose[:dispose.index("}")])
+
+    def test_a_class_without_a_destroy_is_not_disposable(self) -> None:
+        binding, exports = _object_method(())
+        text = ffigen._emit_object_class(binding, exports, {}, ffigen._Mirrors(structs={}, enums={}, descriptors={}), [])
+        self.assertNotIn("IDisposable", text)
+        self.assertNotIn("Dispose", text)
+
     def test_a_mandatory_parameter_after_a_defaulted_one_is_a_gen_error(self) -> None:
         defaulted = ffigen.Param(name="times", ty=_i32(), default=ffigen.Default(kind="integer", value="2"))
         binding, exports = _object_method((defaulted, ffigen.Param(name="amount", ty=_i32())))

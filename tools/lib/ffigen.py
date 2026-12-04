@@ -1545,6 +1545,14 @@ def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, s
             members.append(f"        {wrapper}(this.demesne, this.handle);")
             members.append("        handle = default;")
             members.append("    }")
+            # Every class with a destroy is IDisposable, Dispose being Destroy, so using and try/finally end it on every path; nothing else may be called Dispose.
+            _claim_member(taken, "Dispose", f"method {method.name}'s IDisposable", f"object {binding.name}")
+            members.append("")
+            members.append("    /// <summary>Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.</summary>")
+            members.append("    public void Dispose()")
+            members.append("    {")
+            members.append("        Destroy();")
+            members.append("    }")
             continue
         member = _pascal(method.name)
         lowered = _lower_params(export.params[2:], member, where, binding.cs_public, classes, mirrors, namespaces)
@@ -1573,7 +1581,8 @@ def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, s
 
     lines = _class_header(info.ffi_namespace, namespace, namespaces)
     lines.extend(_doc_lines(binding.docs, ""))
-    lines.append(f"{visibility} sealed class {cs_class}")
+    disposable = any(method.kind == "destroy" for method in binding.methods)
+    lines.append(f"{visibility} sealed class {cs_class}" + (" : IDisposable" if disposable else ""))
     lines.append("{")
     lines.append(f"    private readonly {parent_handle} demesne;")
     lines.append(f"    private {own_handle} handle;")

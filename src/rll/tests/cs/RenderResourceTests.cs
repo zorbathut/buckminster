@@ -197,6 +197,29 @@ public class RenderResourceTests
         await RenderTest.Settle(context, demesne);
     }
 
+    // Generated classes with a Destroy are IDisposable, Dispose being Destroy: a using block ends a transient on every path, and disposing one a call already consumed does nothing.
+    [Test]
+    public async Task Dispose_EndsATransientUnlessAlreadyConsumed()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
+        RenderCommandEncoder abandoned;
+        using (RenderCommandEncoder encoder = device.CreateCommandEncoder())
+        {
+            abandoned = encoder;
+        }
+        Assert.That(Assert.Throws<InvalidOperationException>(() => abandoned.Finish())!.Message, Does.Contain("destroyed"));
+        RenderCommandEncoder finishing = device.CreateCommandEncoder();
+        using (RenderCommandBuffer commands = finishing.Finish())
+        {
+            finishing.Dispose();
+            device.Queue.Submit([commands]);
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
     [Test]
     public async Task FinishAndSubmit_RetireWhatTheyConsume()
     {
