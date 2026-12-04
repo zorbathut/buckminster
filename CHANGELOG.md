@@ -39,6 +39,7 @@ All notable changes to this project will be documented in this file.
 - The host tier (`Buckminster.Hosting`): `HostBoot`, `IHostPlatform`, the platform interfaces, and `NoCode`, for hosts built outside the engine, which boot-list `ModuleEvents` and `ModuleWindow` without wiring them.
 - `Engine.Module<T>`, a module's peer lookup, and module dependencies named by interface.
 - Per-tier API doc pages for the FFI and host tiers.
+- For Rust platform layers: `EventQueue::poll`, a poll export's drain.
 
 ### Breaking
 

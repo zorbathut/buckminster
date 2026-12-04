@@ -19,7 +19,7 @@ use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{Window, WindowId};
 
-use buckminster_core::event::{EventDrainError, EventQueue};
+use buckminster_core::event::EventQueue;
 use buckminster_core::ffi::{FfiCode, FfiError, Flags, buckminster_export};
 use buckminster_core::rid::{Rid, RidAllocator};
 use buckminster_input::KeyModifiers;
@@ -416,21 +416,7 @@ fn platform_pump() -> Result<(), FfiError> {
 /// Polls buffered platform events into `buf` as whole event-wire records (format on buckminster_core::event), returning the bytes written and how many records remain buffered.
 #[buckminster_export(ret_names(written, remaining))]
 fn platform_events_poll(buf: &mut [u8]) -> Result<(u32, u32), FfiError> {
-    with_platform(|state| Ok(events_drain(&mut state.app.events, buf)))
-}
-
-// Panics on a record that can never fit: the poll buffer is ModuleEvents' own fixed one, so an engine event outgrowing it is an engine bug.
-fn events_drain(events: &mut EventQueue, buf: &mut [u8]) -> (u32, u32) {
-    match events.drain_into(buf) {
-        Ok((written, remaining)) => (written as u32, remaining as u32),
-        Err(EventDrainError::RecordOversize {
-            type_id,
-            record_len,
-        }) => panic!(
-            "event record (type id {type_id:#018x}, {record_len} bytes) cannot fit the {}-byte poll buffer and was dropped; grow ModuleEvents' poll buffer",
-            buf.len()
-        ),
-    }
+    with_platform(|state| Ok(state.app.events.poll(buf)))
 }
 
 /// Creates a native window and returns its handle. Synchronous: the command is flushed through about_to_wait by an immediate pump, and one that cannot drain (dead loop) is an error.
@@ -784,27 +770,6 @@ mod tests {
                 reported
             );
         }
-    }
-
-    #[buckminster_test_support::test]
-    fn an_event_record_too_big_for_the_poll_buffer_panics_and_is_dropped() {
-        let mut events = EventQueue::new();
-        events.push(&EventWindowResized {
-            window: Rid::from_raw(1),
-            width: 2,
-            height: 3,
-        });
-        events.push(&EventWindowCloseRequested {
-            window: Rid::from_raw(1),
-        });
-        // Fits the close request's record but not the resize's.
-        let mut buf = [0u8; 20];
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            events_drain(&mut events, &mut buf)
-        }));
-        assert!(outcome.is_err(), "an oversize record must panic");
-        // The panic still dropped the record, so the drain loop moves on to the one behind it.
-        assert_eq!(events_drain(&mut events, &mut buf), (20, 0));
     }
 
     #[buckminster_test_support::test]

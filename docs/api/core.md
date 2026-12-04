@@ -138,6 +138,9 @@ impl EventQueue {
         &mut self,
         out: &mut [u8],
     ) -> Result<(usize, usize), EventDrainError>;
+
+    /// [`drain_into`](Self::drain_into) as a host's poll export returns it: (bytes written, records remaining) as the FFI's u32s. Panics on a record that can never fit, which the drain has dropped: a poll export's caller sizes its buffer for every record the engine defines, so a record outgrowing it is an engine bug.
+    pub fn poll(&mut self, out: &mut [u8]) -> (u32, u32);
 }
 
 impl Default for EventQueue;

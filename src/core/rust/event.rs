@@ -117,6 +117,20 @@ impl EventQueue {
         Ok((written, self.records))
     }
 
+    /// [`drain_into`](Self::drain_into) as a host's poll export returns it: (bytes written, records remaining) as the FFI's u32s. Panics on a record that can never fit, which the drain has dropped: a poll export's caller sizes its buffer for every record the engine defines, so a record outgrowing it is an engine bug.
+    pub fn poll(&mut self, out: &mut [u8]) -> (u32, u32) {
+        match self.drain_into(out) {
+            Ok((written, remaining)) => (written as u32, remaining as u32),
+            Err(EventDrainError::RecordOversize {
+                type_id,
+                record_len,
+            }) => panic!(
+                "event record (type id {type_id:#018x}, {record_len} bytes) cannot fit the {}-byte poll buffer and was dropped; grow ModuleEvents' poll buffer",
+                out.len()
+            ),
+        }
+    }
+
     fn advance(&mut self, record_len: usize) {
         self.cursor += record_len;
         self.records -= 1;
@@ -224,6 +238,23 @@ mod tests {
             decode::<EventTiny>(&out[first_len..first_len + second_len]),
             EventTiny { value: 9 }
         );
+    }
+
+    #[buckminster_test_support::test]
+    fn poll_panics_on_a_record_too_big_for_the_buffer_and_drops_it() {
+        let mut queue = EventQueue::new();
+        queue.push(&EventProbe {
+            window: 1,
+            value: 2,
+        });
+        queue.push(&EventTiny { value: 3 });
+        // Fits the tiny record but not the probe's.
+        let mut buf = [0u8; RECORD_HEADER + size_of::<EventTiny>()];
+        let outcome =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| queue.poll(&mut buf)));
+        assert!(outcome.is_err(), "an oversize record must panic");
+        // The panic still dropped the record, so the drain loop moves on to the one behind it.
+        assert_eq!(queue.poll(&mut buf), (buf.len() as u32, 0));
     }
 
     #[buckminster_test_support::test]
