@@ -342,7 +342,10 @@ mod tests {
                 "CommandBuffer",
                 serde_json::Value::from("RenderCommandBuffer")
             ),
-            vec![method("finish", "create", "render_command_buffer_finish")]
+            vec![
+                method("finish", "create", "render_command_buffer_finish"),
+                method("destroy", "destroy", "render_command_buffer_destroy"),
+            ]
         );
         let symbols = names_of(&value, "exports", "symbol");
         for expected in [

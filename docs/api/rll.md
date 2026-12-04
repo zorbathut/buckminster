@@ -518,6 +518,8 @@ public sealed class RenderColorTargetState
 /// Finished GPU work, ready for the queue's Submit, which consumes it.
 public sealed class RenderCommandBuffer
 {
+    /// Abandons the command buffer unsubmitted, releasing it now rather than at demesne teardown. Submit is the normal end.
+    public void Destroy();
 }
 
 /// Records GPU work into a command buffer: begin render passes on it, then Finish it.
@@ -525,6 +527,9 @@ public sealed class RenderCommandEncoder
 {
     /// Begins a render pass.
     public RenderPassEncoder BeginRenderPass(RenderPassDescriptor descriptor);
+
+    /// Abandons the encoder and the work recorded on it, releasing it now rather than at demesne teardown. Finish is the normal end.
+    public void Destroy();
 
     /// Finishes recording, ending the encoder; a pass still open on it fails the call.
     public RenderCommandBuffer Finish();
@@ -624,6 +629,9 @@ public sealed class RenderPassDescriptor
 /// Records one render pass's draws; End it before its encoder's Finish.
 public sealed class RenderPassEncoder
 {
+    /// Abandons the pass without ending it, releasing it now rather than at demesne teardown. Its encoder is then invalid, so the encoder's Finish fails; End is the normal end.
+    public void Destroy();
+
     /// Draws primitives from the bound vertex buffers.
     public void Draw(uint vertexCount, uint instanceCount = 1, uint firstVertex = 0, uint firstInstance = 0);
 

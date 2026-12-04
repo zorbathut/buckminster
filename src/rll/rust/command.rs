@@ -1,4 +1,4 @@
-//! Recording and submitting GPU work, WebGPU's way: a command encoder records render passes, finishing it yields a command buffer, and the queue submits command buffers. Encoders, passes and command buffers are transients, ended only by consuming (Finish, End, Submit); one left unended leaks until demesne teardown, with a leak report.
+//! Recording and submitting GPU work, WebGPU's way: a command encoder records render passes, finishing it yields a command buffer, and the queue submits command buffers. Encoders, passes and command buffers are transients, ended by consuming (Finish, End, Submit) or abandoned early by Destroy, webgpu.h's release; one left alive leaks until demesne teardown, with a leak report.
 
 use std::ptr;
 
@@ -35,6 +35,10 @@ impl CommandEncoderEntry {
         let encoder = unsafe { wg::wgpuDeviceCreateCommandEncoder(gpu.device, ptr::null()) };
         Ok(CommandEncoderEntry { encoder })
     }
+
+    /// Abandons the encoder and the work recorded on it, releasing it now rather than at demesne teardown. Finish is the normal end.
+    #[object(destroy)]
+    fn destroy(self) {}
 }
 
 pub(crate) struct CommandBufferEntry {
@@ -62,6 +66,10 @@ impl CommandBufferEntry {
         let commands = unsafe { wg::wgpuCommandEncoderFinish(encoder.encoder, ptr::null()) };
         CommandBufferEntry { commands }
     }
+
+    /// Abandons the command buffer unsubmitted, releasing it now rather than at demesne teardown. Submit is the normal end.
+    #[object(destroy)]
+    fn destroy(self) {}
 }
 
 pub(crate) struct RenderPassEncoderEntry {
@@ -203,6 +211,10 @@ impl RenderPassEncoderEntry {
         unsafe { wg::wgpuRenderPassEncoderEnd(self.pass) };
         // Drop releases the pass.
     }
+
+    /// Abandons the pass without ending it, releasing it now rather than at demesne teardown. Its encoder is then invalid, so the encoder's Finish fails; End is the normal end.
+    #[object(destroy)]
+    fn destroy(self) {}
 }
 
 /// Submits command buffers for execution, in order, consuming them.

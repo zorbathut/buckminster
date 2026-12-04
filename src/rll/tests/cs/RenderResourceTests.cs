@@ -171,6 +171,32 @@ public class RenderResourceTests
         }
     }
 
+    // Destroy abandons a transient early, as webgpu.h's release does: a pass destroyed unended leaves its encoder unable to finish.
+    [Test]
+    public async Task Destroy_OfAnUnendedPass_LeavesItsEncoderUnableToFinish()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
+        RenderTexture texture = Target(device, 4, 4);
+        RenderTextureView view = texture.CreateView();
+        RenderCommandEncoder encoder = device.CreateCommandEncoder();
+        RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
+        {
+            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store }],
+        });
+        pass.Destroy();
+        Assert.That(Assert.Throws<InvalidOperationException>(() => pass.End())!.Message, Does.Contain("destroyed"));
+        RenderCommandBuffer? finished = null;
+        await RenderTest.ExpectRejected(scope, context, demesne, "render_command_buffer_finish", () => finished = encoder.Finish());
+        // Web only, where the rejected Finish still hands back an (invalid) command buffer: destroying it ends it unsubmitted.
+        finished?.Destroy();
+        view.Destroy();
+        texture.Destroy();
+        await RenderTest.Settle(context, demesne);
+    }
+
     [Test]
     public async Task FinishAndSubmit_RetireWhatTheyConsume()
     {
