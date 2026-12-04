@@ -27,17 +27,14 @@ def _items(csproj: str, tag: str) -> set[str]:
 
 
 class AssemblyRefsMatchTheProjects(unittest.TestCase):
-    def test_every_edge_has_its_project_reference_and_internals_visible_to(self) -> None:
-        # Each _ASSEMBLY_REFS edge promises the referencing assembly sees the owner's internal generated types; a missing half fails the C# build only once generated code first crosses that edge.
+    def test_every_edge_has_its_project_reference(self) -> None:
+        # Each _ASSEMBLY_REFS edge promises the referencing assembly sees the owner's FFI-tier types; a missing reference fails the C# build only once generated code first crosses that edge.
         for crate, owners in ffigen._ASSEMBLY_REFS.items():
             csproj = _csproj_of(crate)
-            assembly = os.path.splitext(os.path.basename(csproj))[0]
             references = {os.path.basename(include) for include in _items(csproj, "ProjectReference")}
             for owner in owners:
-                owner_csproj = _csproj_of(owner)
                 with self.subTest(edge=f"{crate} -> {owner}"):
-                    self.assertIn(os.path.basename(owner_csproj), references, f"{csproj} lacks the ProjectReference")
-                    self.assertIn(assembly, _items(owner_csproj, "InternalsVisibleTo"), f"{owner_csproj} lacks InternalsVisibleTo {assembly}")
+                    self.assertIn(os.path.basename(_csproj_of(owner)), references, f"{csproj} lacks the ProjectReference")
 
 
 def _bool_holder(crate: str) -> ffigen.Struct:
@@ -49,21 +46,43 @@ def _event_nesting(crate: str) -> ffigen.Struct:
 
 
 class MirrorNesting(unittest.TestCase):
-    def test_nesting_across_an_assembly_edge_validates_the_nested_bool(self) -> None:
-        # windowing -> core is an _ASSEMBLY_REFS edge, so the internal backing byte is visible.
+    def test_nesting_in_the_same_crate_validates_the_nested_bool(self) -> None:
         outer = _event_nesting("buckminster-windowing")
-        mirrors = ffigen._Mirrors(structs={"Holder": _bool_holder("buckminster-core"), "EventOuter": outer}, enums={}, descriptors={})
+        mirrors = ffigen._Mirrors(structs={"Holder": _bool_holder("buckminster-windowing"), "EventOuter": outer}, enums={}, descriptors={})
         emitted = ffigen._emit_struct(outer, mirrors)
         self.assertIn("Holder.onRaw > 1", emitted)
 
+    def test_nesting_another_assemblys_bool_is_a_gen_error(self) -> None:
+        # windowing -> core is an _ASSEMBLY_REFS edge, but the backing byte is internal to core's assembly, so the validator couldn't read it.
+        outer = _event_nesting("buckminster-windowing")
+        mirrors = ffigen._Mirrors(structs={"Holder": _bool_holder("buckminster-core"), "EventOuter": outer}, enums={}, descriptors={})
+        with self.assertRaises(ffigen.GenError) as caught:
+            ffigen._emit_struct(outer, mirrors)
+        self.assertIn("Holder.on", str(caught.exception))
+
+    def test_a_non_public_mirror_is_public_in_its_ffi_namespace(self) -> None:
+        holder = _bool_holder("buckminster-windowing")
+        emitted = ffigen._emit_struct(holder, ffigen._Mirrors(structs={"Holder": holder}, enums={}, descriptors={}))
+        self.assertIn("namespace Buckminster.Windowing.Ffi;", emitted)
+        self.assertIn("public struct Holder", emitted)
+        self.assertIn("internal byte onRaw;", emitted)
+
     def test_nesting_without_an_assembly_edge_is_a_gen_error(self) -> None:
-        # core references no other assembly.
+        # core references no other assembly. The holder carries no bool, which would be refused first.
         outer = _event_nesting("buckminster-core")
-        mirrors = ffigen._Mirrors(structs={"Holder": _bool_holder("buckminster-windowing"), "EventOuter": outer}, enums={}, descriptors={})
+        holder = ffigen.Struct(name="Holder", crate="buckminster-windowing", docs=(), public=False, type_id=None, fields=(ffigen.Field(name="count", ty=ffigen.TypeRef(kind="scalar", scalar="u32"), docs=()),))
+        mirrors = ffigen._Mirrors(structs={"Holder": holder, "EventOuter": outer}, enums={}, descriptors={})
         with self.assertRaises(ffigen.GenError) as caught:
             ffigen._emit_struct(outer, mirrors)
         self.assertIn("EventOuter.holder", str(caught.exception))
         self.assertIn("_ASSEMBLY_REFS", str(caught.exception))
+
+
+class TraitFence(unittest.TestCase):
+    def test_a_trait_outside_core_is_a_gen_error_naming_the_reason(self) -> None:
+        with self.assertRaises(ffigen.GenError) as caught:
+            ffigen._require_core("buckminster-windowing", "Clash", "trait")
+        self.assertIn("CallbackTable", str(caught.exception))
 
 
 def _handle_holder(crate: str, handle_crate: str, public: bool) -> ffigen.Struct:
@@ -92,7 +111,12 @@ class RidFields(unittest.TestCase):
         with self.assertRaises(ffigen.GenError) as caught:
             ffigen._collect_handles([], [_handle_holder("buckminster-windowing", "buckminster-windowing", public=True)])
         self.assertIn("EventHolder.window", str(caught.exception))
-        self.assertIn("CS0052", str(caught.exception))
+        self.assertIn("FFI tier", str(caught.exception))
+
+    def test_a_handle_is_public_in_its_ffi_namespace(self) -> None:
+        emitted = ffigen._emit_handle(ffigen.TypeRef(kind="rid", handle_crate="buckminster-windowing", handle_name="Window"), "Buckminster.Windowing.Ffi")
+        self.assertIn("namespace Buckminster.Windowing.Ffi;", emitted)
+        self.assertIn("public readonly record struct RidWindow(ulong Raw);", emitted)
 
 
 def _enum_returning(flags: bool) -> tuple[ffigen.Export, ffigen._Mirrors]:

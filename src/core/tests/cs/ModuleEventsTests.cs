@@ -171,10 +171,34 @@ public class ModuleEventsTests
     [Test]
     public void DuplicateRegistrationThrows()
     {
-        // Registration is internal API, so a double registration is as much an engine bug as a type-id collision.
+        // Any module may claim an event type, so a second claim is the claimant's mistake, not an engine fault.
         ModuleEvents events = new ModuleEvents(null);
         events.Register<EventTestAlpha>((in EventTestAlpha e) => { });
-        Assert.Throws<EngineInternalException>(() => events.Register<EventTestAlpha>((in EventTestAlpha e) => { }));
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => events.Register<EventTestAlpha>((in EventTestAlpha e) => { }))!;
+        Assert.That(error.Message, Does.Contain(nameof(EventTestAlpha)));
+    }
+
+    // A payload type claiming EventTestAlpha's id: what a type-id collision between two crates' events looks like.
+    private struct EventCollidingFake : IEventPayload
+    {
+        public static ulong BuckminsterTypeId
+        {
+            get { return EventTestAlpha.BuckminsterTypeId; }
+        }
+
+        public void BuckminsterValidate()
+        {
+        }
+    }
+
+    [Test]
+    public void TypeIdCollision_ThrowsNamingBothTypes()
+    {
+        ModuleEvents events = new ModuleEvents(null);
+        events.Register<EventTestAlpha>((in EventTestAlpha e) => { });
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => events.Register<EventCollidingFake>((in EventCollidingFake e) => { }))!;
+        Assert.That(error.Message, Does.Contain(nameof(EventTestAlpha)));
+        Assert.That(error.Message, Does.Contain(nameof(EventCollidingFake)));
     }
 
     [Test]

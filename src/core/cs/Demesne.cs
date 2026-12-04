@@ -20,7 +20,7 @@ public sealed class Demesne : IDisposable
     private RidDemesne handle;
     private bool disposed;
 
-    // For engine-internal layers in other assemblies (the RLL's exports take it); never public API.
+    // Public through DemesneFfi.Handle.
     internal RidDemesne Handle
     {
         get { return handle; }

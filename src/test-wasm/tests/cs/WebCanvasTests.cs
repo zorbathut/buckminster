@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Buckminster;
+using Buckminster.Ffi;
 using Buckminster.Host.Web;
 using NUnit.Framework;
 

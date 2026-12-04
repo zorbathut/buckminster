@@ -1,0 +1,11 @@
+namespace Buckminster.Windowing.Ffi;
+
+/// <summary>FFI-tier access to a window.</summary>
+public static class WindowFfi
+{
+    /// <summary>The handle of the native window backing the window, as the platform minted it.</summary>
+    public static RidWindow NativeRid(this Window window)
+    {
+        return window.NativeRid;
+    }
+}

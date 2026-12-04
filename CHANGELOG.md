@@ -36,6 +36,8 @@ All notable changes to this project will be documented in this file.
 - `IDisposable` on every generated class with a `Destroy`, the render classes among them.
 - Errors for a surface frame destroyed before `Present` and for a presented frame's texture left alive.
 - `Engine.Module<T>`, a module's peer lookup, and module dependencies named by interface.
+- The FFI tier (`Buckminster.Ffi` and each module's `Buckminster.<Module>.Ffi`): what generated bindings call and carry, public so any module's bindings can use it.
+- Per-tier API doc pages for the FFI and host tiers.
 
 ### Breaking
 

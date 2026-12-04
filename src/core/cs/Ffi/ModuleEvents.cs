@@ -2,23 +2,24 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Buckminster.Ffi;
-
-namespace Buckminster;
+namespace Buckminster.Ffi;
 
 // The generic event dispatcher: drains the platform source's records and routes each to the handler registered for its type id, knowing no event type itself; modules register the types they own. Dispatch is the determinism seam: every live platform event flows through it, so the future input trace records and replays there for every family at once.
-internal sealed class ModuleEvents : IModule
+/// <summary>The engine's platform event dispatcher, which a host boot-lists beside its platform module: it drains the boot list's one IPlatformEventSource and hands each record to the module that registered its event type.</summary>
+public sealed class ModuleEvents : IModule
 {
-    internal delegate void HandlerEvent<T>(in T e) where T : unmanaged, IEventPayload;
+    /// <summary>A registered handler, given each decoded event of its type.</summary>
+    public delegate void HandlerEvent<T>(in T e) where T : unmanaged, IEventPayload;
 
     private delegate void Decoder(ReadOnlySpan<byte> payload);
 
     // Found at Initialize when resolveSource; otherwise wired by hand.
     private IPlatformEventSource? source;
     private readonly bool resolveSource;
-    private readonly Dictionary<ulong, Decoder> handlers = new Dictionary<ulong, Decoder>();
+    // Each type id's decoder, with the payload type that claimed it, which names a collision.
+    private readonly Dictionary<ulong, (Type Payload, Decoder Decode)> handlers = new Dictionary<ulong, (Type, Decoder)>();
 
-    // The dispatcher for the boot list's event source, which it finds at Initialize.
+    /// <summary>The dispatcher for the boot list's event source, which it finds at Initialize.</summary>
     public ModuleEvents()
     {
         resolveSource = true;
@@ -30,7 +31,7 @@ internal sealed class ModuleEvents : IModule
         this.source = source;
     }
 
-    // The boot list's event source, so forgetting to boot-list one fails loudly.
+    /// <summary>The boot list's event source, so forgetting to boot-list one fails loudly.</summary>
     public Type[] Dependencies
     {
         get
@@ -43,6 +44,7 @@ internal sealed class ModuleEvents : IModule
         }
     }
 
+    /// <summary>Finds the event source.</summary>
     public void Initialize()
     {
         if (resolveSource)
@@ -51,7 +53,7 @@ internal sealed class ModuleEvents : IModule
         }
     }
 
-    // Drops every registration: claimants register again at their next Initialize.
+    /// <summary>Drops every registration: claimants register again at their next Initialize.</summary>
     public void Shutdown()
     {
         handlers.Clear();
@@ -61,6 +63,7 @@ internal sealed class ModuleEvents : IModule
         }
     }
 
+    /// <summary>Pumps the source and dispatches every record it has.</summary>
     public void PumpEvents()
     {
         if (source == null)
@@ -96,19 +99,24 @@ internal sealed class ModuleEvents : IModule
         }
     }
 
+    /// <summary>Nothing per tick.</summary>
     public void Tick(double dt)
     {
     }
 
-    // Claimants register in their Initialize, which runs after this module's because they depend on it; registrations last until this module shuts down. Every claimant is engine code, so a double registration is an engine bug like a type-id collision.
-    internal void Register<T>(HandlerEvent<T> handler) where T : unmanaged, IEventPayload
+    /// <summary>Claims event type T: each of its records is decoded, validated and handed to `handler`. Claimants register in their Initialize, which runs after this module's because they depend on it; registrations last until this module shuts down. One handler per type: a second registration of a type is refused.</summary>
+    public void Register<T>(HandlerEvent<T> handler) where T : unmanaged, IEventPayload
     {
         ulong typeId = T.BuckminsterTypeId;
-        if (handlers.ContainsKey(typeId))
+        if (handlers.TryGetValue(typeId, out (Type Payload, Decoder Decode) claimed))
         {
-            throw new EngineInternalException($"event type id {typeId:x16} is already registered: a double registration, or a type-id collision the dump-time validation should have caught");
+            if (claimed.Payload == typeof(T))
+            {
+                throw new InvalidOperationException($"event type {typeof(T).Name} (id {typeId:x16}) is already registered: one module claims each event type, once per engine cycle");
+            }
+            throw new InvalidOperationException($"event types {typeof(T).Name} and {claimed.Payload.Name} share type id {typeId:x16}, so their records can't be told apart; one of them needs a different id");
         }
-        handlers.Add(typeId, payload =>
+        Decoder decode = payload =>
         {
             // MemoryMarshal.Read would silently ignore excess bytes; a size disagreement is always our own bug.
             if (payload.Length != Unsafe.SizeOf<T>())
@@ -119,14 +127,15 @@ internal sealed class ModuleEvents : IModule
             // Enum fields hold whatever bytes the producer wrote; reject undeclared discriminants before a handler sees them.
             e.BuckminsterValidate();
             handler(in e);
-        });
+        };
+        handlers.Add(typeId, (typeof(T), decode));
     }
 
     internal void Dispatch(ulong typeId, ReadOnlySpan<byte> payload)
     {
-        if (handlers.TryGetValue(typeId, out Decoder? decoder))
+        if (handlers.TryGetValue(typeId, out (Type Payload, Decoder Decode) claimed))
         {
-            decoder(payload);
+            claimed.Decode(payload);
             return;
         }
         // An unregistered id is legitimate (a family nothing consumes) but is also the symptom of id drift: warn once per id, then keep it out of the per-frame log.

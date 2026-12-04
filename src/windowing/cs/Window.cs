@@ -9,6 +9,7 @@ namespace Buckminster;
 public sealed class Window
 {
     private readonly ModuleWindow module;
+    // Public through WindowFfi.NativeRid.
     internal RidWindow NativeRid { get; }
     // The platform module backing this window, where other modules probe for optional capabilities (the RLL's surface seam).
     internal IPlatformWindowing Platform

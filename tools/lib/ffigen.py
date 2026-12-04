@@ -32,7 +32,7 @@ class _CrateInfo:
     tests_dir: tuple[str, ...] | None
 
 
-# Keyed on CARGO_PKG_NAME. An exporting crate absent here is a loud GenError, never a silent merge into another crate's files. Onboarding a crate also means core adds InternalsVisibleTo for its assembly, since generated plumbing calls core's internal FfiCall/FfiCode. Trait definitions are fenced to core (_require_core); mirrors may live in any mapped crate.
+# Keyed on CARGO_PKG_NAME. An exporting crate absent here is a loud GenError, never a silent merge into another crate's files. Generated code reaches other assemblies only through their public surface (core's FFI tier, FfiCall and FfiCode, and other crates' FFI-tier mirrors and handles), so onboarding a crate needs no InternalsVisibleTo. Trait definitions are fenced to core (_require_core); mirrors may live in any mapped crate.
 _CRATES = {
     _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Ffi", tests_dir=("src", "core", "tests", "cs", "Generated")),
     "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Host.Desktop.Ffi", tests_dir=None),
@@ -42,7 +42,7 @@ _CRATES = {
     "buckminster-windowing": _CrateInfo(out_dir=("src", "windowing", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Windowing.Ffi", tests_dir=("src", "windowing", "tests", "cs", "Generated")),
 }
 
-# Mirrors the csproj ProjectReferences, because an export may only name a RID handle whose owner's assembly its own assembly can see. Growing an edge means also adding the ProjectReference and the owner's InternalsVisibleTo, or the generated code fails the C# build with nothing explaining it.
+# Mirrors the csproj ProjectReferences, because an export may only name a RID handle whose owner's assembly its own assembly can see. Growing an edge means also adding the ProjectReference, or the generated code fails the C# build with nothing explaining it.
 _ASSEMBLY_REFS: dict[str, set[str]] = {
     _CORE_CRATE: set(),
     "buckminster-host-desktop": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
@@ -350,7 +350,7 @@ def _crate_of(data: dict[str, object], where: str) -> str:
 # Trait definitions are fenced to core: the generated thunks call core-internal CallbackTable/CallbackExceptionStash and hardcode its namespace.
 def _require_core(crate: str, where: str, what: str) -> None:
     if crate != _CORE_CRATE:
-        raise GenError(f"{where}: {what} definitions outside {_CORE_CRATE} have no consumer yet; the cross-assembly trait-definition design lands with its first consumer")
+        raise GenError(f"{where}: {what} definitions outside {_CORE_CRATE} aren't supported: their thunks call core's CallbackTable and CallbackExceptionStash, which the public FFI tier doesn't include yet; that design lands with the first consumer")
 
 
 def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum], list[Trait], list[ObjectBinding], list[Root], list[Descriptor]]:
@@ -925,7 +925,7 @@ def _emit_native_methods(crate: str, exports: list[Export], structs: list[Struct
     lines = [_HEADER]
     lines.append("using System.Diagnostics;")
     lines.append("using System.Runtime.InteropServices;")
-    # Cross-assembly usings: core's plumbing namespace (FfiCode) for non-core crates, plus the namespace of any other crate's internal mirror a raw signature names.
+    # Cross-assembly usings: core's plumbing namespace (FfiCode) for non-core crates, plus the namespace of any other crate's FFI-tier mirror a raw signature names.
     cross_assembly: set[str] = set()
     if crate != _CORE_CRATE:
         cross_assembly.add("Buckminster.Ffi")
@@ -974,7 +974,7 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
         lines.append("using System.Runtime.CompilerServices;")
     if "str" in kinds:
         lines.append("using System.Text;")
-    # Cross-assembly usings: core's plumbing namespace (FfiCall) for non-core crates, plus the namespaces of any foreign RID handle or other crate's internal mirror a signature names.
+    # Cross-assembly usings: core's plumbing namespace (FfiCall) for non-core crates, plus the namespaces of any foreign RID handle or other crate's FFI-tier mirror a signature names.
     cross_assembly: set[str] = set()
     if crate != _CORE_CRATE:
         cross_assembly.add("Buckminster.Ffi")
@@ -1039,7 +1039,7 @@ def _is_bool(field: Field) -> bool:
 
 
 def _bool_backing_name(field: Field) -> str:
-    """The `byte` that holds a bool field's wire value behind its `bool` property. A C# bool field would make the mirror non-blittable (Marshal treats it as a 4-byte BOOL); internal so an enclosing payload's flattened validator can reject bytes other than 0/1, which the normalizing property hides. The enclosing mirror is either in the same assembly or in one with an _ASSEMBLY_REFS edge to this one, which carries InternalsVisibleTo, so the byte is always reachable."""
+    """The `byte` that holds a bool field's wire value behind its `bool` property. A C# bool field would make the mirror non-blittable (Marshal treats it as a 4-byte BOOL); internal, so only a payload in the same assembly can reach it: an enclosing payload's flattened validator reads it to reject bytes other than 0/1, which the normalizing property hides, and _checked_fields_flattened refuses a payload nesting another assembly's bool."""
     return f"{_camel(field.name)}Raw"
 
 
@@ -1056,12 +1056,12 @@ def _field_cs_type(field: Field, struct: Struct, mirrors: _Mirrors) -> str:
     if field.ty.kind == "mirror":
         # A mirrored enum, Flags set or nested struct: the dump doesn't say which, the registry does. All are blittable, so the field is simply typed.
         found: Struct | Enum = mirrors.enum_(field.ty.mirror_name, where) if mirrors.is_enum(field.ty.mirror_name) else mirrors.struct(field.ty.mirror_name, where)
-        # Otherwise CS0052 in a gitignored generated file; fail here, where the message can say why.
+        # The tier fence: a game-facing type never exposes the FFI tier.
         if struct.public and not found.public:
-            raise GenError(f"{where}: a public struct cannot expose the internal mirror '{found.name}' as a field (CS0052: field type less accessible than field); make the field type public or the struct internal")
-        # Assembly reachability, per _ASSEMBLY_REFS: an edge also grants InternalsVisibleTo, which internal mirrors and the flattened validator's reads of a nested bool's internal backing byte both rely on.
+            raise GenError(f"{where}: a public struct cannot expose the non-public mirror '{found.name}' as a field -- non-public mirrors are the FFI tier ({_CRATES[found.crate].ffi_namespace}), which game-facing types don't expose; make the field type public or the struct non-public")
+        # Assembly reachability, per _ASSEMBLY_REFS.
         if found.crate != struct.crate and found.crate not in _ASSEMBLY_REFS[struct.crate]:
-            raise GenError(f"{where}: cannot name the mirror '{found.name}', which crate '{found.crate}' owns -- '{struct.crate}' does not reference that assembly (ffigen's _ASSEMBLY_REFS). Wire the reference (csproj ProjectReference + the owner's InternalsVisibleTo + the _ASSEMBLY_REFS edge) before nesting it.")
+            raise GenError(f"{where}: cannot name the mirror '{found.name}', which crate '{found.crate}' owns -- '{struct.crate}' does not reference that assembly (ffigen's _ASSEMBLY_REFS). Wire the reference (csproj ProjectReference + the _ASSEMBLY_REFS edge) before nesting it.")
         return found.name
     raise GenError(f"{where}: unsupported field type kind '{field.ty.kind}'")
 
@@ -1075,12 +1075,15 @@ class _CheckedField:
     enum: Enum | None
 
 
-def _checked_fields_flattened(struct: Struct, mirrors: _Mirrors, prefix: str) -> list[_CheckedField]:
+def _checked_fields_flattened(struct: Struct, mirrors: _Mirrors, prefix: str, payload_crate: str) -> list[_CheckedField]:
     """Every enum and bool field reachable through nested mirror fields. Flattened so an event's validator can name the full path (`Inner.Level`, matching the Rust side's nested error) from one straight-line method."""
     found: list[_CheckedField] = []
     for field in struct.fields:
         path = f"{prefix}{_pascal(field.name)}"
         if _is_bool(field):
+            # The validator reads the bool's backing byte, which is internal to the nested mirror's assembly.
+            if struct.crate != payload_crate:
+                raise GenError(f"{struct.name}.{field.name}: an event payload in crate '{payload_crate}' can't nest a bool from crate '{struct.crate}' -- its validator reads the bool's backing byte, which is internal to that crate's assembly. Nest the bool's struct in its own crate's payloads, or teach the validator to call across assemblies.")
             found.append(_CheckedField(path=path, read=f"{prefix}{_bool_backing_name(field)}", enum=None))
             continue
         if field.ty.kind != "mirror":
@@ -1089,7 +1092,7 @@ def _checked_fields_flattened(struct: Struct, mirrors: _Mirrors, prefix: str) ->
         if mirrors.is_enum(field.ty.mirror_name):
             found.append(_CheckedField(path=path, read=path, enum=mirrors.enum_(field.ty.mirror_name, where)))
         else:
-            found.extend(_checked_fields_flattened(mirrors.struct(field.ty.mirror_name, where), mirrors, f"{path}."))
+            found.extend(_checked_fields_flattened(mirrors.struct(field.ty.mirror_name, where), mirrors, f"{path}.", payload_crate))
     return found
 
 
@@ -1115,7 +1118,7 @@ def _validator_lines(struct: Struct, checked_fields: list[_CheckedField]) -> lis
         if enum is None:
             lines.append(f"        if ({checked.read} > 1)")
             lines.append("        {")
-            lines.append(f'            throw new global::Buckminster.EngineInternalException($"{struct.name}.{path}: invalid bool byte {{{checked.read}}}");')
+            lines.append(f'            throw global::Buckminster.Ffi.FfiCall.Fault($"{struct.name}.{path}: invalid bool byte {{{checked.read}}}");')
             lines.append("        }")
             continue
         repr_cs = _enum_underlying(enum)
@@ -1123,7 +1126,7 @@ def _validator_lines(struct: Struct, checked_fields: list[_CheckedField]) -> lis
             undeclared = f"({repr_cs}){path} & ~({repr_cs})({' | '.join(f'{enum.name}.{variant.name}' for variant in enum.variants)})"
             lines.append(f"        if (({undeclared}) != 0)")
             lines.append("        {")
-            lines.append(f'            throw new global::Buckminster.EngineInternalException($"{struct.name}.{path}: undeclared {enum.name} bits 0x{{{undeclared}:x}} in 0x{{({repr_cs}){path}:x}}");')
+            lines.append(f'            throw global::Buckminster.Ffi.FfiCall.Fault($"{struct.name}.{path}: undeclared {enum.name} bits 0x{{{undeclared}:x}} in 0x{{({repr_cs}){path}:x}}");')
             lines.append("        }")
             continue
         lines.append(f"        switch ({path})")
@@ -1132,17 +1135,17 @@ def _validator_lines(struct: Struct, checked_fields: list[_CheckedField]) -> lis
             lines.append(f"            case {enum.name}.{variant.name}:")
         lines.append("                break;")
         lines.append("            default:")
-        lines.append(f'                throw new global::Buckminster.EngineInternalException($"{struct.name}.{path}: invalid {enum.name} discriminant {{({repr_cs}){path}}}");')
+        lines.append(f'                throw global::Buckminster.Ffi.FfiCall.Fault($"{struct.name}.{path}: invalid {enum.name} discriminant {{({repr_cs}){path}}}");')
         lines.append("        }")
     lines.append("    }")
     return lines
 
 
 def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
+    # A non-public mirror is the FFI tier: public too, but in the crate's FFI namespace, so any module can name it while games don't see it.
     namespace = "Buckminster" if struct.public else _CRATES[struct.crate].ffi_namespace
-    visibility = "public" if struct.public else "internal"
     # Only event payloads validate, since they are decoded from producer-written bytes; plain mirrors from Rust were built from real enum variants.
-    checked_fields = _checked_fields_flattened(struct, mirrors, "") if struct.type_id is not None else []
+    checked_fields = _checked_fields_flattened(struct, mirrors, "", struct.crate) if struct.type_id is not None else []
     usings = {"System.Runtime.InteropServices"}
     if any(field.ty.kind == "fn_ptr" for field in struct.fields):
         usings.add("System")
@@ -1169,7 +1172,7 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
     lines.append("[StructLayout(LayoutKind.Sequential)]")
     # The registration contract's members never perturb the sequential layout. Fully qualified so it resolves identically from namespace Buckminster and every crate's ffi namespace.
     interface = " : Buckminster.Ffi.IEventPayload" if struct.type_id is not None else ""
-    lines.append(f"{visibility} struct {struct.name}{interface}")
+    lines.append(f"public struct {struct.name}{interface}")
     lines.append("{")
     if struct.type_id is not None:
         lines.append("    public static ulong BuckminsterTypeId")
@@ -1211,8 +1214,8 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
 
 
 def _emit_enum(enum: Enum) -> str:
+    # The FFI tier for a non-public enum, as for structs (_emit_struct).
     namespace = "Buckminster" if enum.public else _CRATES[enum.crate].ffi_namespace
-    visibility = "public" if enum.public else "internal"
     underlying = _enum_underlying(enum)
     lines = [_HEADER]
     if enum.flags:
@@ -1223,7 +1226,7 @@ def _emit_enum(enum: Enum) -> str:
     lines.extend(_doc_lines(enum.docs, ""))
     if enum.flags:
         lines.append("[Flags]")
-    declaration = f"{visibility} enum {enum.name}"
+    declaration = f"public enum {enum.name}"
     if underlying != "int":
         declaration += f" : {underlying}"
     lines.append(declaration)
@@ -1345,7 +1348,7 @@ def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bo
         elif ty.kind == "mirror" and mirrors.is_enum(ty.mirror_name):
             enum = mirrors.enum_(ty.mirror_name, where)
             if public and not enum.public:
-                raise GenError(f"{where}: a public member cannot take the internal enum {enum.name}")
+                raise GenError(f"{where}: a public member cannot take the non-public enum {enum.name}, which is the FFI tier")
             cs_type = enum.name
             lowered.args.append(name)
         elif ty.kind == "str":
@@ -1869,7 +1872,7 @@ def _collect_handles(exports: list[Export], structs: list[Struct]) -> dict[str, 
     def add(ty: TypeRef, crate: str, where: str) -> None:
         # Assembly reachability, per _ASSEMBLY_REFS; emitting anyway would fail the C# build with nothing explaining it.
         if ty.handle_crate != crate and ty.handle_crate not in _ASSEMBLY_REFS[crate]:
-            raise GenError(f"{where}: cannot name the handle Rid{ty.handle_name}, which crate '{ty.handle_crate}' owns -- '{crate}' does not reference that assembly (ffigen's _ASSEMBLY_REFS). Wire the reference (csproj ProjectReference + the owner's InternalsVisibleTo + the _ASSEMBLY_REFS edge) before naming it.")
+            raise GenError(f"{where}: cannot name the handle Rid{ty.handle_name}, which crate '{ty.handle_crate}' owns -- '{crate}' does not reference that assembly (ffigen's _ASSEMBLY_REFS). Wire the reference (csproj ProjectReference + the _ASSEMBLY_REFS edge) before naming it.")
         by_crate.setdefault(ty.handle_crate, {})[_handle_cs_name(ty)] = ty
 
     for export in exports:
@@ -1879,7 +1882,7 @@ def _collect_handles(exports: list[Export], structs: list[Struct]) -> dict[str, 
             if ty.kind != "rid":
                 continue
             if export.public:
-                raise GenError(f"{export.symbol}: a public export cannot expose a RID handle yet -- generated handles are internal, so this would not compile (CS0051 for a parameter, CS0053 for a return). Design the public-handle opt-in when a public export actually needs one.")
+                raise GenError(f"{export.symbol}: a public export cannot expose a RID handle -- generated handles are the FFI tier, which game-facing API doesn't expose. Make the export non-public and wrap it.")
             add(ty, export.crate, export.symbol)
     for struct in structs:
         for field in struct.fields:
@@ -1887,13 +1890,13 @@ def _collect_handles(exports: list[Export], structs: list[Struct]) -> dict[str, 
                 continue
             where = f"{struct.name}.{field.name}"
             if struct.public:
-                raise GenError(f"{where}: a public struct cannot expose a RID handle field yet -- generated handles are internal, so this would not compile (CS0052: field type less accessible than field). Make the struct internal, or design the public-handle opt-in when a public mirror actually needs one.")
+                raise GenError(f"{where}: a public struct cannot expose a RID handle field -- generated handles are the FFI tier, which game-facing types don't expose. Make the struct non-public.")
             add(field.ty, struct.crate, where)
     return {crate: [named[key] for key in sorted(named)] for crate, named in by_crate.items()}
 
 
 def _emit_handle(ty: TypeRef, namespace: str) -> str:
-    """A typed RID handle. Exports' raw layer takes ulong, so there the handle exists only in the wrapper. As a mirrored-struct field it is in the struct's bytes: a struct holding one ulong has the ulong's sequential layout, which the struct's generated layout test pins."""
+    """A typed RID handle, public in its crate's FFI namespace: the FFI tier, so any module can carry another's handles. Exports' raw layer takes ulong, so there the handle exists only in the wrapper. As a mirrored-struct field it is in the struct's bytes: a struct holding one ulong has the ulong's sequential layout, which the struct's generated layout test pins."""
     name = _handle_cs_name(ty)
     lines = [_HEADER]
     lines.append(f"namespace {namespace};")
@@ -1901,7 +1904,7 @@ def _emit_handle(ty: TypeRef, namespace: str) -> str:
     lines.append(f"/// <summary>")
     lines.append(f"/// An opaque handle to a Rust-side {ty.handle_name}. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.")
     lines.append(f"/// </summary>")
-    lines.append(f"internal readonly record struct {name}(ulong Raw);")
+    lines.append(f"public readonly record struct {name}(ulong Raw);")
     return "\n".join(lines) + "\n"
 
 

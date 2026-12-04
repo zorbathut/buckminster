@@ -6,7 +6,7 @@ using RllNative = Buckminster.Rll.Ffi.Native;
 
 namespace Buckminster.Tests;
 
-// The raw layer under RenderContext, through the generated bindings; Demesne.Handle is the IVT-scoped bridge.
+// The raw layer under RenderContext, through the generated bindings; Demesne.Handle is the bridge (public as DemesneFfi.Handle).
 [TestFixture]
 [RequiresGpu]
 public class RenderInitTests

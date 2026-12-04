@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
+using Buckminster.Ffi;
 using Buckminster.Host.Web;
 
 namespace Buckminster;
