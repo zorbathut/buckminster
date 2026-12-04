@@ -82,6 +82,48 @@ class BareTest(unittest.TestCase):
         self.assertIn(stale, found[0])
 
 
+class InternalsVisibleTo(unittest.TestCase):
+    def test_a_grant_to_a_test_assembly_passes(self) -> None:
+        files = {
+            "src/core/cs/Buckminster.Core.csproj": '<InternalsVisibleTo Include="Buckminster.Tests.Core" />\n<InternalsVisibleTo Include="Buckminster.Tests" />',
+            "src/host-web/cs/Properties/AssemblyInfo.cs": '[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Buckminster.Tests.Wasm")]',
+        }
+        self.assertEqual(conventions.internals_visible_to_violations(files), [])
+
+    def test_a_grant_to_an_engine_assembly_is_flagged_in_either_spelling(self) -> None:
+        files = {
+            "src/core/cs/Buckminster.Core.csproj": '<InternalsVisibleTo Include="Buckminster.Rll" />',
+            "src/rll/cs/Properties/AssemblyInfo.cs": '[assembly: InternalsVisibleTo("Buckminster.Host.Web")]',
+        }
+        found = conventions.internals_visible_to_violations(files)
+        self.assertEqual(len(found), 2)
+        self.assertIn("Buckminster.Rll", found[0])
+        self.assertIn("Buckminster.Host.Web", found[1])
+
+    def test_msbuild_files_multiline_items_and_the_assembly_attribute_item_are_flagged(self) -> None:
+        files = {
+            "src/Directory.Build.props": '<ItemGroup>\n  <InternalsVisibleTo\n      Include="Buckminster.Rll" />\n</ItemGroup>',
+            "src/rll/cs/Buckminster.Rll.csproj": '<AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">\n  <_Parameter1>Buckminster.Host.Web</_Parameter1>\n</AssemblyAttribute>',
+        }
+        found = conventions.internals_visible_to_violations(files)
+        self.assertEqual(len(found), 2)
+        self.assertIn("src/Directory.Build.props:2:", found[0])
+        self.assertIn("Buckminster.Host.Web", found[1])
+
+    def test_a_grant_in_a_comment_is_ignored(self) -> None:
+        files = {
+            "src/core/cs/Buckminster.Core.csproj": '<!-- once: <InternalsVisibleTo Include="Buckminster.Rll" /> -->',
+            "src/core/cs/Engine.cs": '// [assembly: InternalsVisibleTo("Buckminster.Rll")] would be refused',
+        }
+        self.assertEqual(conventions.internals_visible_to_violations(files), [])
+
+    def test_a_lookalike_name_is_flagged(self) -> None:
+        self.assertEqual(len(conventions.internals_visible_to_violations({"src/core/cs/Buckminster.Core.csproj": '<InternalsVisibleTo Include="Buckminster.TestsHelper" />'})), 1)
+
+    def test_a_projects_grants_are_its_own(self) -> None:
+        self.assertEqual(conventions.internals_visible_to_violations({"demo/usergame/Usergame.csproj": '<InternalsVisibleTo Include="Usergame.Tests" />'}), [])
+
+
 class Tree(unittest.TestCase):
     def test_the_tree_follows_every_convention(self) -> None:
         self.assertEqual(conventions.violations(util.repo_root()), [])

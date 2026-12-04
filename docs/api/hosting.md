@@ -5,3 +5,82 @@
 The host tier: what a host implements and calls to run the engine on a platform. Not meant for games.
 
 Signatures with first doc lines only: bodies, private items, and remaining doc text are elided.
+
+## C# -- assembly `Buckminster.Core`
+
+### namespace `Buckminster.Hosting`
+
+```csharp
+/// Core's half of starting a project: what a host calls once its platform is up. The host then drives the loop (MainLoop.Iterate at its platform's cadence until Engine.ExitQueued, then Engine.Shutdown).
+public static class HostBoot
+{
+    /// Initializes the engine for a project: the platform's modules, then the usergame's (or, for a project with no code, the platform's no-code module), with the engine configuration and console log sink every host runs with. A null platform is a headless run, where a project with no code boots no modules. Usergame loading is not here yet: the host hands over a usergame it was built with (PLAN "Usergame loading and the shippable host").
+    public static void Start(string projectName, IUsergame? usergame, IHostPlatform? platform);
+}
+
+/// A host's platform as HostBoot.Start takes it: the modules the host constructed for it, and what a project with no code runs on it.
+public interface IHostPlatform
+{
+    /// The platform's modules in boot-list order, dependencies first; the game's modules follow them. A usergame sees them in its UsergameContext when choosing its modules, and modules find their peers with Engine.Module.
+    IReadOnlyList<IModule> Modules { get; }
+
+    /// The module a project with no code runs on this platform, given the project's name.
+    IModule NoCodeModule(string projectName);
+}
+
+/// A platform's event feed, which the boot list's ModuleEvents drains: one pump, then bulk polls of whole event-wire records (format on src/core/rust/event.rs). A host's platform module implements it.
+public interface IPlatformEventSource
+{
+    /// Copies whole records into `buffer`: the bytes written, and the bytes of records still waiting.
+    (uint Written, uint Remaining) Poll(Span<byte> buffer);
+
+    /// Gathers the platform's pending events, once per frame before polling.
+    void Pump();
+}
+```
+
+## C# -- assembly `Buckminster.Rll`
+
+### namespace `Buckminster.Hosting`
+
+```csharp
+/// An optional capability of a platform module that implements IPlatformWindowing: making a render surface for one of its native windows.
+public interface IPlatformRenderSurfaces
+{
+    /// A surface for `window` in `demesne`; a null RidSurface, with the reason logged by the provider, when the window's handles can't be presented to.
+    RidSurface CreateRenderSurface(RidWindow window, RidDemesne demesne);
+}
+
+/// What a project with no code runs, for IHostPlatform.NoCodeModule to hand out. A stand-in until project.xml's runtime sections configure it.
+public static class NoCode
+{
+    /// For a windowed platform: one window titled with the project's name, cleared to black, quitting on close. Needs the boot list's ModuleWindow.
+    public static IModule Window(string projectName);
+}
+```
+
+## C# -- assembly `Buckminster.Windowing`
+
+### namespace `Buckminster.Hosting`
+
+```csharp
+/// A platform's native windows, which the boot list's ModuleWindow creates and destroys through: exactly the window operations it consumes. A host's platform module implements it; event delivery is the separate IPlatformEventSource.
+public interface IPlatformWindowing
+{
+    /// A new native window, its handle minted by the platform's window allocator.
+    RidWindow CreateNativeWindow(string title, uint width, uint height);
+
+    /// Destroys a native window this platform created.
+    void DestroyNativeWindow(RidWindow window);
+
+    /// Retitles a native window this platform created.
+    void SetNativeWindowTitle(RidWindow window, string title);
+}
+
+/// Host-tier access to a window.
+public static class WindowHosting
+{
+    /// The platform module backing the window, where other modules probe for optional capabilities with `is` (IPlatformRenderSurfaces, for one).
+    public static IPlatformWindowing Platform(this Window window);
+}
+```

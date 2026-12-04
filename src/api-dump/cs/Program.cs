@@ -57,7 +57,7 @@ internal sealed class DumpType
 internal static class Program
 {
     // A dropped ProjectReference becomes a compile error here, not a silently thinner dump.
-    private static readonly (string Name, Type Anchor)[] Assemblies = new (string, Type)[]
+    internal static readonly (string Name, Type Anchor)[] Assemblies = new (string, Type)[]
     {
         ("Buckminster.Core", typeof(Buckminster.Engine)),
         ("Buckminster.General", typeof(Buckminster.RngStream)),

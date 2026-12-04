@@ -10,12 +10,9 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <!-- Raw FFI stays internal; tests reach it through these. The wasm test host is listed because the test sources are compiled into its assembly. Modules reach core through its public FFI tier (Buckminster.Ffi). -->
+        <!-- Tests only: other engine assemblies reach core through its public tiers (Buckminster.Ffi, Buckminster.Hosting). The wasm test host is listed because the test sources are compiled into its assembly. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Core" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
-        <!-- The hosts boot through the internal HostBootstrap and implement the internal IPlatformEventSource. -->
-        <InternalsVisibleTo Include="Buckminster.Host.Desktop" />
-        <InternalsVisibleTo Include="Buckminster.Host.Web" />
         <InternalsVisibleTo Include="Buckminster.Tests.Input" />
         <InternalsVisibleTo Include="Buckminster.Tests.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Support" />

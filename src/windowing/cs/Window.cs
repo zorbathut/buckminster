@@ -1,4 +1,5 @@
 using System;
+using Buckminster.Hosting;
 using Buckminster.Windowing.Ffi;
 
 namespace Buckminster;
@@ -11,7 +12,7 @@ public sealed class Window
     private readonly ModuleWindow module;
     // Public through WindowFfi.NativeRid.
     internal RidWindow NativeRid { get; }
-    // The platform module backing this window, where other modules probe for optional capabilities (the RLL's surface seam).
+    // Public through WindowHosting.Platform.
     internal IPlatformWindowing Platform
     {
         get { return module.Platform; }
@@ -30,7 +31,7 @@ public sealed class Window
     // Fires once from inside Destroy, after the latch and untracking but before native teardown, so attachment owners (a render surface holder) release first: surface-then-window, the order the platform layer documents.
     public event Action<Window>? Destroyed;
 
-    // Private and nested, and not an interface Window implements itself (anyone who could see that interface could cast to the write side), so nobody obtains a controller for a window someone else created. It guards against accident, not a determined caller: Create is internal, so a trusted assembly can still forge its own Window.
+    // Private and nested, and not an interface Window implements itself (anyone who could see that interface could cast to the write side), so nobody obtains a controller for a window someone else created. It guards against accident, not a determined caller: Create is internal, so only this assembly and the test assemblies it grants internals to can forge a Window.
     private sealed class Controller : IWindowController
     {
         private readonly Window window;

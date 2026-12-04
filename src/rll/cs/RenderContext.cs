@@ -1,6 +1,8 @@
 using System;
 using Buckminster.Ffi;
+using Buckminster.Hosting;
 using Buckminster.Rll.Ffi;
+using Buckminster.Windowing.Ffi;
 using Native = Buckminster.Rll.Ffi.Native;
 
 namespace Buckminster;
@@ -46,12 +48,12 @@ public sealed class RenderContext
         {
             throw new InvalidOperationException($"CreateSurface on destroyed window {window.Id}");
         }
-        if (window.Platform is not IPlatformRenderSurfaces surfaces)
+        if (window.Platform() is not IPlatformRenderSurfaces surfaces)
         {
-            Log.Error($"window {window.Id}'s platform ({window.Platform.GetType().Name}) can't make render surfaces; nothing will present to it");
+            Log.Error($"window {window.Id}'s platform ({window.Platform().GetType().Name}) can't make render surfaces; nothing will present to it");
             return null;
         }
-        RidSurface rid = surfaces.CreateRenderSurface(window.NativeRid, demesne.Handle());
+        RidSurface rid = surfaces.CreateRenderSurface(window.NativeRid(), demesne.Handle());
         if (rid.Raw == 0)
         {
             // The provider logged the reason.

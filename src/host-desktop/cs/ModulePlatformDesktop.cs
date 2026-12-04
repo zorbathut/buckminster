@@ -1,6 +1,7 @@
 using System;
-using Buckminster.Host.Desktop.Ffi;
 using Buckminster.Ffi;
+using Buckminster.Host.Desktop.Ffi;
+using Buckminster.Hosting;
 using Buckminster.Rll.Ffi;
 using Buckminster.Windowing.Ffi;
 // Aliased because both this assembly's and windowing's generated plumbing name a Native class.

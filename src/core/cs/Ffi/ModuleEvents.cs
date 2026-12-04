@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Buckminster.Hosting;
+
 namespace Buckminster.Ffi;
 
 // The generic event dispatcher: drains the platform source's records and routes each to the handler registered for its type id, knowing no event type itself; modules register the types they own. Dispatch is the determinism seam: every live platform event flows through it, so the future input trace records and replays there for every family at once.

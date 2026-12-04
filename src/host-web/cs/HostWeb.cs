@@ -2,8 +2,8 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
-using Buckminster.Ffi;
 using Buckminster.Host.Web;
+using Buckminster.Hosting;
 
 namespace Buckminster;
 
@@ -14,7 +14,7 @@ public static partial class HostWeb
     public static async Task Start(string projectName, IUsergame? usergame)
     {
         await ImportHostScript();
-        HostBootstrap.Initialize(projectName, usergame, [new ModulePlatformWeb(), new ModuleEvents(), new ModuleWindow()], () => new ModuleWindowDefault(projectName));
+        HostBoot.Start(projectName, usergame, new HostWebPlatform());
         RequestFrames(Frame);
     }
 

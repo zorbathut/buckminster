@@ -2,10 +2,11 @@ using System;
 using System.Threading;
 using Buckminster.Host.Desktop;
 using Buckminster.Host.Desktop.Ffi;
+using Buckminster.Hosting;
 
 namespace Buckminster;
 
-/// <summary>The desktop host's bootstrap: what a project's generated executable calls. Run's composition is public pieces (CreatePlatform, Engine, MainLoop) plus two host-internal extras a bootstrap of one's own can do without: a startup FFI self-check and the no-code project's default window. An executable that wants a different bootstrap composes the public pieces itself.</summary>
+/// <summary>The desktop host's bootstrap: what a project's generated executable calls. Run's composition is public pieces (CreatePlatform, HostBoot, MainLoop, Engine) plus a startup FFI self-check a bootstrap of one's own can do without. An executable that wants a different bootstrap composes the public pieces itself.</summary>
 public static class HostDesktop
 {
     /// <summary>The platform modules for a windowed run. The platform layer is a process singleton bound to the first thread that pumps it, so call this once per process, from the thread that will run the loop.</summary>
@@ -39,7 +40,7 @@ public static class HostDesktop
             return 1;
         }
         HostDesktopPlatform? platform = headless ? null : CreatePlatform();
-        HostBootstrap.Initialize(projectName, usergame, platform?.Modules ?? [], platform == null ? null : () => new ModuleWindowDefault(projectName));
+        HostBoot.Start(projectName, usergame, platform);
         // MainLoop never blocks and the platform pump is non-blocking, so an unslept loop is a 100%-CPU spin; the sleep is a placeholder until render pacing/vsync exists. A headless usergame runs unslept, so the headless smoke's 100 ticks take ~1.7s; a headless run with no usergame never exits, so it sleeps rather than spin until killed.
         bool unslept = headless && usergame != null;
         while (!Engine.ExitQueued)

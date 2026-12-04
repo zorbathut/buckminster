@@ -17,7 +17,7 @@ _(no public items)_
 ### namespace `Buckminster`
 
 ```csharp
-/// The desktop host's bootstrap: what a project's generated executable calls. Run's composition is public pieces (CreatePlatform, Engine, MainLoop) plus two host-internal extras a bootstrap of one's own can do without: a startup FFI self-check and the no-code project's default window. An executable that wants a different bootstrap composes the public pieces itself.
+/// The desktop host's bootstrap: what a project's generated executable calls. Run's composition is public pieces (CreatePlatform, HostBoot, MainLoop, Engine) plus a startup FFI self-check a bootstrap of one's own can do without. An executable that wants a different bootstrap composes the public pieces itself.
 public static class HostDesktop
 {
     /// The platform modules for a windowed run. The platform layer is a process singleton bound to the first thread that pumps it, so call this once per process, from the thread that will run the loop.
@@ -27,13 +27,13 @@ public static class HostDesktop
     public static int Run(string projectName, IUsergame? usergame, string[] args);
 }
 
-/// The desktop platform's modules: the winit platform, the event dispatcher it feeds, and the ModuleWindow over both, which find each other when the engine boots them. List Modules first in the boot list; the game's modules reach windowing through ModuleWindow.
-public sealed class HostDesktopPlatform
+/// The desktop platform for HostBoot.Start: the winit platform module, the event dispatcher it feeds, and the ModuleWindow over both, which find each other when the engine boots them.
+public sealed class HostDesktopPlatform : IHostPlatform
 {
-    /// The window module over this platform.
-    public ModuleWindow ModuleWindow { get; }
-
     /// Boot-list order, dependencies first.
     public IReadOnlyList<IModule> Modules { get; }
+
+    /// A window titled with the project's name.
+    public IModule NoCodeModule(string projectName);
 }
 ```

@@ -36,7 +36,7 @@ public sealed class EngineScopeAfterEachTestAttribute : Attribute, ITestAction
     public void BeforeTest(ITest test);
 }
 
-public sealed class ModuleEventSourceFake : IModule
+public sealed class ModuleEventSourceFake : IModule, IPlatformEventSource
 {
     public ModuleEventSourceFake();
     public Type[] Dependencies { get; }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Buckminster.Ffi;
+using Buckminster.Hosting;
 using NUnit.Framework;
 
 namespace Buckminster.Tests;

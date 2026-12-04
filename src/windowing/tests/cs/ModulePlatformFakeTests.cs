@@ -1,4 +1,5 @@
 using System;
+using Buckminster.Hosting;
 using Buckminster.Windowing.Ffi;
 using NUnit.Framework;
 

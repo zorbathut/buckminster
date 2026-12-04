@@ -1,4 +1,4 @@
-"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, and every Rust test runs under the strict log guard. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
+"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, and engine assemblies grant InternalsVisibleTo only to tests. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
 
 import os
 import re
@@ -32,6 +32,17 @@ _GUARDED_TEST = "buckminster_test_support::test"
 # A member declaration at class-body indent in a file-scoped-namespace test file; lambda bodies and nested blocks sit deeper.
 _MEMBER = re.compile(r"^    (?:public|private|internal|protected)\b[^=;]*?\b(\w+)\s*\(")
 _SKIPPED_DIRS = {"bin", "obj", "target", ".buckminster"}
+# Every spelling of a grant: the MSBuild item, the generic AssemblyAttribute item, and the attribute in source. Matched over whole files, so a grant split across lines still counts.
+_IVT_GRANTS = (
+    re.compile(r"<InternalsVisibleTo\s+Include\s*=\s*\"([^\"]*)\""),
+    re.compile(r"<AssemblyAttribute\s+Include\s*=\s*\"System\.Runtime\.CompilerServices\.InternalsVisibleTo(?:Attribute)?\"\s*>\s*<_Parameter1>\s*([^<\s]*)\s*</_Parameter1>"),
+    re.compile(r"InternalsVisibleTo(?:Attribute)?\(\s*\"([^\"]*)\""),
+)
+# Comments, blanked so a grant mentioned in prose doesn't count; newlines survive, so line numbers stay true.
+_COMMENTS = re.compile(r"<!--.*?-->|//[^\n]*", re.S)
+_MSBUILD_SUFFIXES = (".csproj", ".props", ".targets")
+# Test assemblies, test-support harnesses included: what an engine assembly may let see its internals.
+_IVT_GRANTEE = re.compile(r"^Buckminster\.Tests(?:\.[\w.]+)?$")
 
 
 def _is_cs_test_code(path: str) -> bool:
@@ -100,6 +111,21 @@ def bare_test_violations(files: dict[str, str], allowed: frozenset[str]) -> list
     return violations
 
 
+def internals_visible_to_violations(files: dict[str, str]) -> list[str]:
+    """Engine assemblies reach each other through public tiers (Buckminster.Ffi, Buckminster.Hosting), never each other's internals: InternalsVisibleTo names only a Buckminster.Tests* assembly. A project's grants to its own tests are its business, so only src/ is checked."""
+    violations: list[str] = []
+    for path, text in sorted(files.items()):
+        if not path.startswith("src/") or not (path.endswith(_MSBUILD_SUFFIXES) or path.endswith(".cs")):
+            continue
+        code = _COMMENTS.sub(lambda comment: "\n" * comment.group(0).count("\n"), text)
+        for pattern in _IVT_GRANTS:
+            for match in pattern.finditer(code):
+                if not _IVT_GRANTEE.match(match.group(1)):
+                    number = code.count("\n", 0, match.start()) + 1
+                    violations.append(f"{path}:{number}: InternalsVisibleTo {match.group(1)}: engine assemblies grant internals only to Buckminster.Tests* assemblies (tests and the test-support harnesses); reach another engine assembly through its public FFI or host tier instead")
+    return violations
+
+
 # The engine, and the engine's own projects, whose tests ride the same harness rules.
 _SOURCE_ROOTS = ("src", "demo")
 
@@ -110,7 +136,7 @@ def _read_sources(root: str) -> dict[str, str]:
         for directory, subdirectories, names in os.walk(os.path.join(root, source_root)):
             subdirectories[:] = sorted(name for name in subdirectories if name not in _SKIPPED_DIRS)
             for name in names:
-                if name.endswith(".cs") or name.endswith(".rs"):
+                if name.endswith((".cs", ".rs") + _MSBUILD_SUFFIXES):
                     path = os.path.join(directory, name)
                     with open(path, encoding="utf-8") as handle:
                         files[os.path.relpath(path, root).replace(os.sep, "/")] = handle.read()
@@ -119,4 +145,4 @@ def _read_sources(root: str) -> dict[str, str]:
 
 def violations(root: str) -> list[str]:
     files = _read_sources(root)
-    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED)
+    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files)
