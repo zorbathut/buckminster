@@ -71,10 +71,12 @@ class _ChromePipe:
         if headed is None:
             mode = ["--headless=new"]
         else:
-            # Not --ozone-platform=x11, though it reads like a no-op on an X display: with it, Chrome's GPU process loses the WebGPU device ("destroyed") the moment a canvas frame is acquired, as headless does.
             display, profile_dir = headed
-            mode = [f"--user-data-dir={profile_dir}", "--no-first-run", "--no-default-browser-check", "--window-position=0,0", "--window-size=1024,768"]
+            # X11 on the given display, explicitly: on a Wayland desktop Chrome otherwise picks Wayland from XDG_SESSION_TYPE and finds the compositor's default socket, opening on the developer's screen and the real GPU however DISPLAY is set.
+            # The GPU process composites in software (SwiftShader for both GL through ANGLE and Vulkan, whichever Chrome picks): an Xvfb has no GPU to composite on, and without this the WebGPU device is lost ("destroyed") the moment a canvas frame is acquired. Either flag alone sufficed on one machine; both cover a machine where Chrome picks the other path.
+            mode = [f"--user-data-dir={profile_dir}", "--no-first-run", "--no-default-browser-check", "--window-position=0,0", "--window-size=1024,768", "--ozone-platform=x11", "--use-angle=swiftshader", "--use-vulkan=swiftshader"]
             env["DISPLAY"] = display
+            env["XDG_SESSION_TYPE"] = "x11"
             env.pop("WAYLAND_DISPLAY", None)
         try:
             self._process = subprocess.Popen(

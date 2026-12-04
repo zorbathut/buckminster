@@ -52,6 +52,7 @@ All notable changes to this project will be documented in this file.
 - wgpu-native library missing from the build output, failing the .NET build, when cargo's `build.build-dir` is configured.
 - Generated bindings broken by a raw-identifier name (`r#type`), whose `r#` reached the C#.
 - Web canvas surface creation intermittently aborting the page, its canvas selector read past its end.
+- Browser test runs opening Chrome on the developer's desktop.
 
 ## [0.0.0-dev] - 2026-12-01
 
