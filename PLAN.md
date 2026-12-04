@@ -188,6 +188,15 @@ The terminal milestone of this plan, and the layer the project owner cares about
 
 **Done when:** quads and cube goldens green natively and in the browser, and the demo draws through the RHL on desktop and web. **(Met** (owner calls, 2026-12-04): the reflection, shader-set and RHL decisions are the AR lines of their commits and ARCHITECTURE's "Shaders" and `src/rhl` entries. Shaders stay column-major with `mul(M, v)`, and C# writes System.Numerics matrices raw, which the cube golden pins; non-square cbuffer matrices are refused until naga's SPIR-V reader is patched (deferred, the fix sketched in ARCHITECTURE). Finalizers run under single-threaded wasm on a later event-loop turn, so collected RHL objects are released in the browser too. Constraints (a) and (b) of the original M9 moved to the sim→render entry in the deferred list, since the RHL takes data rather than reading sim state; bulk per-pass spans folded into the command-buffer FFI entry.**)**
 
+### M10 — Public seams for modules and hosts (scheduled after the RHL; owner call, 2026-12-04)
+
+Today the engine's own assemblies reach each other through `InternalsVisibleTo`, which works only because every module and host is the engine's. Two kinds of edge get revisited:
+
+1. **Generated binding plumbing.** The binding generator emits wrappers into each module's assembly that call core's internal `FfiCall`/`FfiCode` and take the internal `RidDemesne`, so core grants IVT to every module with a Rust half (Rll, Input, Windowing) and to the hosts. A game's own module with generated bindings (custom Rust modules are planned, an API tier of their own) can't be named in core's IVT list, so this seam doesn't scale past engine modules. Candidate shape: a public, clearly fenced plumbing surface that generated code calls (a `Buckminster.Ffi` namespace or a small assembly of its own), in keeping with raw FFI being bypass-at-own-risk.
+2. **Host seams.** Hosts implement internal platform interfaces (`IPlatformWindowing`, `IPlatformRenderSurfaces`, `HostBootstrap`) and call internal constructors, so core, input, windowing and rll grant IVT to Host.Desktop and Host.Web. That holds only while the engine ships every host; a host written elsewhere (a console port, an editor embedding) can't implement them.
+
+Also in scope, as they turn up: the sideways module couplings (windowing → Rll for a window's platform and native handle, core → Input/Windowing for `ModuleEvents`), each judged by whether a third-party module would need the same reach. Test-support IVT is out of scope; harnesses reaching internals is intended. The design gets discussed before it's built.
+
 ---
 
 ## Consciously deferred
