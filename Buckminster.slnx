@@ -3,6 +3,7 @@
     <Project Path="src/general/cs/Buckminster.General.csproj" />
     <Project Path="src/test-support/cs/Buckminster.Tests.Support.csproj" />
     <Project Path="src/test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
+    <Project Path="src/test-support-rll/cs/Buckminster.Tests.Support.Rll.csproj" />
     <Project Path="src/core/tests/cs/Buckminster.Tests.Core.csproj" />
     <Project Path="src/general/tests/cs/Buckminster.Tests.General.csproj" />
     <Project Path="src/input/cs/Buckminster.Input.csproj" />

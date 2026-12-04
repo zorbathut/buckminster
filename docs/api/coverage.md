@@ -17,6 +17,7 @@ Every project is either dumped into a sibling per-module file or listed here:
 ## C# assemblies
 
 - `Buckminster.ApiDump` -- the dump tool itself; no engine API
+- `Buckminster.Tests.Support.Rll` -- the engine's render test harness; its types are all internal, since it leans on the RLL's internal FFI
 - `Buckminster.Tests.Wasm` -- the wasm test host: a wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal
 
 ## C# test projects

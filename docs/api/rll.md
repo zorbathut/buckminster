@@ -792,7 +792,7 @@ pub struct RenderSurfaceConfiguration<'a> {
 
 ## C# -- assembly `Buckminster.Rll`
 
-InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.Web`, `Buckminster.Tests.Rll`, `Buckminster.Tests.Wasm`
+InternalsVisibleTo: `Buckminster.Host.Desktop`, `Buckminster.Host.Web`, `Buckminster.Tests.Rll`, `Buckminster.Tests.Support.Rll`, `Buckminster.Tests.Wasm`
 
 ### namespace `Buckminster`
 

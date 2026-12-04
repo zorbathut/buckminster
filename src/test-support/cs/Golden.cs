@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// Golden-image comparison: readback pixels against a committed PNG, per-channel abs-diff tolerance, every pixel must pass. References live in <module>/tests/goldens/ and are embedded into the test assembly under their repo-relative path (src/Goldens.props), so the same bytes are read natively and in the wasm test host, which has no source tree. Failures dump the actual image and a diff mask: as files beside the test binary natively, and as BUCKMINSTER-GOLDEN-FAILURE lines in the report in the browser, which the CDP driver decodes into the cell's dump dir (tools/lib/wasmbrowser.py). BUCKMINSTER_UPDATE_GOLDENS (any value but empty or "0", which plausibly means off) rewrites the reference in the source tree and still fails the test; native only, and the rewritten reference is embedded on the next build.
+// Golden-image comparison: readback pixels against a committed PNG, per-channel abs-diff tolerance, every pixel must pass. References live in <module>/tests/goldens/ and are embedded into the test assembly that checks them under their repo-relative path (src/Goldens.props), so the same bytes are read natively and in the wasm test host, which has no source tree. Failures dump the actual image and a diff mask: as files beside the test binary natively, and as BUCKMINSTER-GOLDEN-FAILURE lines in the report in the browser, which the CDP driver decodes into the cell's dump dir (tools/lib/wasmbrowser.py). BUCKMINSTER_UPDATE_GOLDENS (any value but empty or "0", which plausibly means off) rewrites the reference in the source tree and still fails the test; native only, and the rewritten reference is embedded on the next build.
+// References resolve from Check's [CallerFilePath], so call it from the test file itself: a shared helper that forwarded its own path would resolve and bless into the helper's tree, which nothing embeds.
 internal static class Golden
 {
     internal const string UpdateEnvVar = "BUCKMINSTER_UPDATE_GOLDENS";
@@ -53,13 +55,27 @@ internal static class Golden
         return string.Join("/", parts);
     }
 
+    // The references are embedded into the test assembly calling Check, not this one, so look in every loaded assembly; names are repo-relative paths, which only the one assembly compiling that module's tests carries.
     private static byte[]? ReadEmbedded(string resource)
     {
-        using Stream? stream = typeof(Golden).Assembly.GetManifestResourceStream(resource);
-        if (stream == null)
+        Assembly? owner = null;
+        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            if (assembly.IsDynamic || Array.IndexOf(assembly.GetManifestResourceNames(), resource) < 0)
+            {
+                continue;
+            }
+            if (owner != null)
+            {
+                throw new InvalidOperationException($"golden reference {resource} is embedded in both {owner.GetName().Name} and {assembly.GetName().Name}; only the assembly compiling a module's tests may embed its goldens (src/Goldens.props)");
+            }
+            owner = assembly;
+        }
+        if (owner == null)
         {
             return null;
         }
+        using Stream stream = owner.GetManifestResourceStream(resource) ?? throw new InvalidOperationException($"{owner.GetName().Name} lists resource {resource} but returned no stream for it");
         using MemoryStream copy = new MemoryStream();
         stream.CopyTo(copy);
         return copy.ToArray();

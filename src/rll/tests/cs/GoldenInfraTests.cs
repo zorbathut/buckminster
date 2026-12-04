@@ -238,7 +238,7 @@ public class GoldenInfraTests
     public void ResourceNameFindsTheEmbeddedReferences()
     {
         string goldensRelative = Path.Combine(Path.GetDirectoryName(ThisFilePath())!, "..", "goldens");
-        string[] embedded = typeof(Golden).Assembly.GetManifestResourceNames();
+        string[] embedded = typeof(GoldenInfraTests).Assembly.GetManifestResourceNames();
         Assert.That(embedded, Does.Contain(Golden.ResourceName(goldensRelative, "triangle")));
         Assert.That(embedded, Does.Contain(Golden.ResourceName(goldensRelative, "clear-color")));
     }

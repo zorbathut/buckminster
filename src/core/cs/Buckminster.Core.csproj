@@ -26,6 +26,8 @@
         <InternalsVisibleTo Include="Buckminster.Tests.Support" />
         <InternalsVisibleTo Include="Buckminster.Tests.Support.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
+        <!-- The render test harness reads textures back through the RLL's internal FFI, which takes Demesne.Handle. -->
+        <InternalsVisibleTo Include="Buckminster.Tests.Support.Rll" />
         <!-- None + CopyToOutputDirectory flows through ProjectReference, so dependents get the native libraries with no wiring of their own. -->
         <None Include="$(BuckminsterNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
         <None Include="$(BuckminsterWgpuNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />

@@ -6,7 +6,7 @@
         <PublishTrimmed>false</PublishTrimmed>
     </PropertyGroup>
     <ItemGroup>
-        <!-- The per-module test sources, compiled into the test host as linked files: ProjectReferences to the MTP exes would drag test-platform assemblies into a wasm bundle they can't run in. Imported-file wildcards expand relative to the declaring file, hence the MSBuildThisFileDirectory anchor. The glob is the wasm half of the test-project autodetect (src/Directory.Build.props) and matches exactly one module level. The General/Tests.Support/Tests.Support.Windowing references below exist for these linked sources; Tests.Support also supplies RunnerWasm for the host's Program.cs. -->
+        <!-- The per-module test sources, compiled into the test host as linked files: ProjectReferences to the MTP exes would drag test-platform assemblies into a wasm bundle they can't run in. Imported-file wildcards expand relative to the declaring file, hence the MSBuildThisFileDirectory anchor. The glob is the wasm half of the test-project autodetect (src/Directory.Build.props) and matches exactly one module level. The General/Tests.Support/Tests.Support.Windowing/Tests.Support.Rll references below exist for these linked sources; Tests.Support also supplies RunnerWasm for the host's Program.cs. -->
         <!-- api-dump's tests are excluded: the dump tooling never runs on wasm. The glob also takes src/test-wasm/tests/cs, the browser-only tests, which have no native project because no csproj sits there. -->
         <Compile Include="$(MSBuildThisFileDirectory)*/tests/cs/**/*.cs" Exclude="$(MSBuildThisFileDirectory)*/tests/cs/obj/**;$(MSBuildThisFileDirectory)*/tests/cs/bin/**;$(MSBuildThisFileDirectory)api-dump/tests/cs/**" Link="Tests/%(Filename)%(Extension)" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)general/cs/Buckminster.General.csproj" />
@@ -14,6 +14,7 @@
         <!-- The wasm half of the after-each-test engine cycle the test-project autodetect applies (src/Directory.Build.props). -->
         <AssemblyAttribute Include="Buckminster.Tests.EngineScopeAfterEachTestAttribute" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-rll/cs/Buckminster.Tests.Support.Rll.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)input/cs/Buckminster.Input.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)windowing/cs/Buckminster.Windowing.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)rll/cs/Buckminster.Rll.csproj" />

@@ -39,6 +39,7 @@ _MODULES: dict[str, _ModuleInfo] = {
 # Every non-test csproj must appear in a module row or here, enforced against the actual src/*/cs tree.
 _SKIPPED_ASSEMBLIES: dict[str, str] = {
     "Buckminster.ApiDump": "the dump tool itself; no engine API",
+    "Buckminster.Tests.Support.Rll": "the engine's render test harness; its types are all internal, since it leans on the RLL's internal FFI",
     "Buckminster.Tests.Wasm": "the wasm test host: a wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal",
 }
 

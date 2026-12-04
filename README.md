@@ -130,7 +130,7 @@ Source is organized by module, not by language. A module that spans both languag
 | `src/host-desktop`, `src/host-web` | The desktop and web hosts, which a project's generated executables call |
 | `src/test-wasm` | The wasm test host: the C# suite under Node and in the browser |
 | `demo/usergame`, `demo/empty` | Two Buckminster projects built outside the engine's source: the demo game (`./tool.bat run demo/usergame`), and a project with no code at all |
-| `src/test-support`, `src/test-support-windowing`, `src/api-dump` | Shared test infrastructure, the windowing test harness, and the extractor behind the `docs/api` dump |
+| `src/test-support`, `src/test-support-windowing`, `src/test-support-rll`, `src/api-dump` | Shared test infrastructure, the windowing and render test harnesses, and the extractor behind the `docs/api` dump |
 | `tools` | The build tooling behind `tool.bat`, all Python |
 | `docs/api` | The generated public API of every module, committed so API changes show up as diffs |
 
