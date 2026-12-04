@@ -1,0 +1,192 @@
+{
+  "entry_points": [
+    {
+      "name": "vs_main",
+      "stage": "vertex",
+      "inputs": [
+        {
+          "semantic": "COLOR",
+          "index": 0,
+          "location": 0,
+          "type": "vec4<f32>"
+        },
+        {
+          "semantic": "POSITION",
+          "index": 0,
+          "location": 1,
+          "type": "vec3<f32>"
+        },
+        {
+          "semantic": "TEXCOORD",
+          "index": 0,
+          "location": 2,
+          "type": "vec2<f32>"
+        },
+        {
+          "semantic": "TEXCOORD",
+          "index": 1,
+          "location": 3,
+          "type": "vec2<f32>"
+        },
+        {
+          "semantic": "TANGENT",
+          "index": 0,
+          "location": 4,
+          "type": "vec4<f32>"
+        }
+      ],
+      "resources": [
+        "Draw",
+        "Material",
+        "items"
+      ]
+    },
+    {
+      "name": "fs_main",
+      "stage": "fragment",
+      "inputs": [],
+      "resources": [
+        "Material",
+        "image",
+        "imageSampler",
+        "scratch"
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "name": "Material",
+      "group": 0,
+      "binding": 0,
+      "kind": "uniform",
+      "size": 48,
+      "members": [
+        {
+          "name": "tint",
+          "offset": 0,
+          "size": 16,
+          "type": "vec4<f32>",
+          "members": []
+        },
+        {
+          "name": "strength",
+          "offset": 16,
+          "size": 4,
+          "type": "f32",
+          "members": []
+        },
+        {
+          "name": "offset",
+          "offset": 32,
+          "size": 12,
+          "type": "vec3<f32>",
+          "members": []
+        }
+      ]
+    },
+    {
+      "name": "image",
+      "group": 0,
+      "binding": 16,
+      "kind": "texture",
+      "sample_type": "float",
+      "view_dimension": "2d",
+      "multisampled": false
+    },
+    {
+      "name": "unusedImage",
+      "group": 0,
+      "binding": 17,
+      "kind": "texture",
+      "sample_type": "float",
+      "view_dimension": "2d",
+      "multisampled": false
+    },
+    {
+      "name": "items",
+      "group": 0,
+      "binding": 18,
+      "kind": "storage",
+      "read_only": true
+    },
+    {
+      "name": "layers",
+      "group": 0,
+      "binding": 19,
+      "kind": "texture",
+      "sample_type": "uint",
+      "view_dimension": "2d-array",
+      "multisampled": false
+    },
+    {
+      "name": "imageSampler",
+      "group": 0,
+      "binding": 32,
+      "kind": "sampler",
+      "comparison": false
+    },
+    {
+      "name": "shadowSampler",
+      "group": 0,
+      "binding": 33,
+      "kind": "sampler",
+      "comparison": false
+    },
+    {
+      "name": "scratch",
+      "group": 0,
+      "binding": 48,
+      "kind": "storage_texture",
+      "format": "rgba32float",
+      "access": "read-write",
+      "view_dimension": "2d"
+    },
+    {
+      "name": "Draw",
+      "group": 1,
+      "binding": 0,
+      "kind": "uniform",
+      "size": 112,
+      "members": [
+        {
+          "name": "transform",
+          "offset": 0,
+          "size": 64,
+          "type": "mat4x4<f32>",
+          "members": []
+        },
+        {
+          "name": "inner",
+          "offset": 64,
+          "size": 16,
+          "type": "Inner",
+          "members": [
+            {
+              "name": "a",
+              "offset": 0,
+              "size": 8,
+              "type": "vec2<f32>",
+              "members": []
+            },
+            {
+              "name": "b",
+              "offset": 8,
+              "size": 4,
+              "type": "f32",
+              "members": []
+            }
+          ]
+        },
+        {
+          "name": "corners",
+          "offset": 80,
+          "size": 32,
+          "type": "array<vec4<f32>, 2>",
+          "count": 2,
+          "stride": 16,
+          "members": []
+        }
+      ]
+    }
+  ]
+}
