@@ -1,12 +1,27 @@
-"""`./tool.bat provision [local|user-wide]` -- where the tool installs toolchains it can't find: `local` (the default) into the main checkout's .tools/, `user-wide` into your user cache and the tools' standard user locations, shared by every checkout. The choice is remembered user-wide and only affects future installs; nothing already installed moves. With no argument, prints the current choice."""
+"""`./tool.bat provision [local|user-wide]` -- where the tool installs toolchains it can't find: `local` (the default) into the main checkout's .tools/, `user-wide` into your user cache and the tools' standard user locations, shared by every checkout. The choice is remembered user-wide and only affects future installs; nothing already installed moves. With no argument, prints the current choice.
 
+`./tool.bat provision --resolve <command>` resolves and installs everything that command needs (its module's NEEDS), then stops: provisioning's failures told apart from the command's own, as the remote test worker needs (build/worker.py). That includes the pinned Rust toolchain, which rustup otherwise installs on first cargo use, inside the command."""
+
+import os
 import sys
 
 from lib import provision
+from lib import toolchains
 from lib import util
 
 
 def run(args: list[str]) -> None:
+    if args[:1] == ["--resolve"]:
+        needs = toolchains.command_needs(args[1]) if len(args) == 2 else None
+        if needs is None:
+            print(f"provision --resolve takes one tool.bat command that provisions toolchains (got: {' '.join(args[1:]) or 'nothing'})")
+            sys.exit(1)
+        tc = toolchains.ensure_toolchains(needs)
+        if tc.has(toolchains.Need.RUST):
+            # From src/, where rust-toolchain.toml makes rustup install the pin.
+            util.run([tc.cargo, "--version"], cwd=os.path.join(util.repo_root(), "src"))
+        print(f"Everything `{args[1]}` needs is in place.")
+        return
     if args == ["local"]:
         provision.set_user_wide(False)
     elif args == ["user-wide"]:

@@ -5,7 +5,7 @@ import sys
 from lib import toolchains
 from lib import util
 
-# What this command resolves before it starts (toolchains.ensure_toolchains).
+# What this command resolves before it starts (toolchains.ensure_toolchains); `./tool.bat provision --resolve build` reads it too.
 NEEDS = toolchains.BUILD
 
 

@@ -7,7 +7,7 @@ from lib import projectgen
 from lib import toolchains
 from lib import util
 
-# What this command resolves before it starts (toolchains.ensure_toolchains).
+# What this command resolves before it starts (toolchains.ensure_toolchains); `./tool.bat provision --resolve test` reads it too.
 NEEDS = toolchains.TEST
 
 

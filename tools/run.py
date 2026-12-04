@@ -9,7 +9,7 @@ from lib import shadergen
 from lib import toolchains
 from lib import util
 
-# What this command resolves before it starts (toolchains.ensure_toolchains).
+# What this command resolves before it starts (toolchains.ensure_toolchains); `./tool.bat provision --resolve run` reads it too.
 NEEDS = toolchains.RUN_DESKTOP
 
 

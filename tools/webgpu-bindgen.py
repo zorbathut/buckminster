@@ -5,7 +5,7 @@ import sys
 from lib import toolchains
 from lib import webgpubindings
 
-# What this command resolves before it starts (toolchains.ensure_toolchains).
+# What this command resolves before it starts (toolchains.ensure_toolchains); `./tool.bat provision --resolve webgpu-bindgen` reads it too.
 NEEDS = frozenset({toolchains.Need.RUST})
 
 

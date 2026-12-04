@@ -11,7 +11,7 @@ from lib import toolchains
 from lib import util
 from lib import wasmnative
 
-# What this command resolves before it starts (toolchains.ensure_toolchains).
+# What this command resolves before it starts (toolchains.ensure_toolchains); `./tool.bat provision --resolve serve` reads it too.
 NEEDS = toolchains.BUILD
 
 

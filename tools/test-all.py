@@ -15,7 +15,7 @@ from lib import wasmnative
 from lib import websmoke
 from lib import windowsmoke
 
-# What this command resolves before it starts (toolchains.ensure_toolchains).
+# What this command resolves before it starts (toolchains.ensure_toolchains); `./tool.bat provision --resolve test-all` reads it too.
 NEEDS = toolchains.TEST_ALL
 
 
