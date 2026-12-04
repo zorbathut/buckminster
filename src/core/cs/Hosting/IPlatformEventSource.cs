@@ -8,6 +8,6 @@ public interface IPlatformEventSource
     /// <summary>Gathers the platform's pending events, once per frame before polling.</summary>
     void Pump();
 
-    /// <summary>Copies whole records into `buffer`: the bytes written, and the bytes of records still waiting.</summary>
+    /// <summary>Copies whole records into `buffer`: the bytes written, and how many records are still waiting.</summary>
     (uint Written, uint Remaining) Poll(Span<byte> buffer);
 }
