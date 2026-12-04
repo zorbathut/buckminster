@@ -48,6 +48,13 @@ public sealed class ModuleEventSourceFake : IModule, IPlatformEventSource
     public void Tick(double dt);
 }
 
+/// Marks a fixture whose tests need a browser page (the DOM), not just a wasm runtime. The Node wasm host has none, so its runner excludes this category as it does [RequiresGpu], and reports how many it left out.
+public sealed class RequiresBrowserAttribute : CategoryAttribute
+{
+    public const string Category = "RequiresBrowser";
+    public RequiresBrowserAttribute();
+}
+
 /// Marks a fixture whose tests need a WebGPU device. The Node wasm host has no WebGPU, so its runner excludes this category and reports how many it left out; the browser and native runs include it.
 public sealed class RequiresGpuAttribute : CategoryAttribute
 {
@@ -58,7 +65,7 @@ public sealed class RequiresGpuAttribute : CategoryAttribute
 public static class RunnerWasm
 {
     [RequiresUnreferencedCode("NUnit discovery reflects over the whole test assembly; the caller must root it against trimming (TrimmerRootAssembly)")]
-    public static Task<(int, string)> Run(Assembly assembly, bool includeGpu);
+    public static Task<(int, string)> Run(Assembly assembly, bool hasGpu, bool hasPage);
 }
 
 /// How a test waits for work that completes on a later event-loop turn (WebGPU init, buffer maps, error-scope pops): await TestTurn.Next() between pumps. In the browser and on Node it yields to the JS event loop, which is the only way those completions arrive; natively it is a plain yield. A test that awaits this is an async test, which the wasm runner runs itself (see AsyncTestSubset).

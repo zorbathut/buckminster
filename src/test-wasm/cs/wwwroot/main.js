@@ -8,7 +8,7 @@ try {
     // TestTurn's yield (src/test-support/cs/TestTurn.cs): a fresh event-loop turn, where WebGPU's promises resolve.
     setModuleImports('buckminster-test', { nextTurn: () => new Promise(resolve => setTimeout(resolve, 0)) });
     const exports = await getAssemblyExports(getConfig().mainAssemblyName);
-    buckminsterTestOut.textContent = await exports.Buckminster.Tests.Wasm.ExportsTest.RunTests(true);
+    buckminsterTestOut.textContent = await exports.Buckminster.Tests.Wasm.ExportsTest.RunTests(true, true);
 } catch (error) {
     buckminsterTestOut.textContent = 'in-host test run FAILED:\n' + error + '\nBUCKMINSTER-TEST-EXIT:1';
     buckminsterTestOut.style.color = 'red';

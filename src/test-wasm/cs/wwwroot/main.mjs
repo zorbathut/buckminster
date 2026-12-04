@@ -13,8 +13,8 @@ const { getAssemblyExports, getConfig, setModuleImports } = await dotnet.create(
 // TestTurn's yield (src/test-support/cs/TestTurn.cs): a fresh event-loop turn.
 setModuleImports('buckminster-test', { nextTurn: () => new Promise(resolve => setTimeout(resolve, 0)) });
 const exports = await getAssemblyExports(getConfig().mainAssemblyName);
-// Node has no WebGPU, so the runner leaves out [RequiresGpu] fixtures and says how many.
-const report = await exports.Buckminster.Tests.Wasm.ExportsTest.RunTests(false);
+// Node has no WebGPU and no page, so the runner leaves out [RequiresGpu] and [RequiresBrowser] fixtures and says how many.
+const report = await exports.Buckminster.Tests.Wasm.ExportsTest.RunTests(false, false);
 console.log(report);
 const code = /BUCKMINSTER-TEST-EXIT:(\d+)$/.exec(report);
 process.exit(code ? Number(code[1]) : 1);

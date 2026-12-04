@@ -20,9 +20,9 @@ namespace Buckminster.Tests;
 public static class RunnerWasm
 {
     // Trimming would silently shrink the suite, so callers must root the test assembly (WasmHost.props sets TrimmerRootAssembly) and acknowledge with a suppression.
-    // includeGpu false leaves out [RequiresGpu] fixtures, for a host with no WebGPU (Node), and reports how many.
+    // A host without WebGPU leaves out [RequiresGpu] fixtures, and one without a page [RequiresBrowser] fixtures (Node has neither), reporting how many of each.
     [RequiresUnreferencedCode("NUnit discovery reflects over the whole test assembly; the caller must root it against trimming (TrimmerRootAssembly)")]
-    public static async Task<(int Failures, string Report)> Run(Assembly assembly, bool includeGpu)
+    public static async Task<(int Failures, string Report)> Run(Assembly assembly, bool hasGpu, bool hasPage)
     {
         List<string> violations = AsyncTestSubset.Violations(assembly);
         if (violations.Count != 0)
@@ -51,7 +51,9 @@ public static class RunnerWasm
         }
         List<ITest> leaves = new List<ITest>();
         CollectLeaves(loaded, leaves);
-        List<ITest> excluded = includeGpu ? new List<ITest>() : leaves.Where(RequiresGpu).ToList();
+        List<ITest> excludedGpu = hasGpu ? new List<ITest>() : leaves.Where(test => InCategory(test, RequiresGpuAttribute.Category)).ToList();
+        List<ITest> excludedPage = hasPage ? new List<ITest>() : leaves.Where(test => InCategory(test, RequiresBrowserAttribute.Category)).Except(excludedGpu).ToList();
+        List<ITest> excluded = excludedGpu.Concat(excludedPage).ToList();
         List<ITest> asyncTests = leaves.Where(test => test.Method != null && AsyncTestSubset.IsAsyncTest(test.Method.MethodInfo) && !excluded.Contains(test)).OrderBy(test => test.FullName, StringComparer.Ordinal).ToList();
         TestFilter syncFilter = new LeafSetFilter(leaves.Except(asyncTests).Except(excluded).ToHashSet());
         int expectedSync = runner.CountTestCases(syncFilter);
@@ -79,9 +81,13 @@ public static class RunnerWasm
             failures += 1;
             report.AppendLine($"SUITE-LEVEL FAILURE: {result.Message}");
         }
-        if (excluded.Count != 0)
+        if (excludedGpu.Count != 0)
         {
-            report.AppendLine($"EXCLUDED {excluded.Count} [RequiresGpu] cases: this host has no WebGPU");
+            report.AppendLine($"EXCLUDED {excludedGpu.Count} [RequiresGpu] cases: this host has no WebGPU");
+        }
+        if (excludedPage.Count != 0)
+        {
+            report.AppendLine($"EXCLUDED {excludedPage.Count} [RequiresBrowser] cases: this host has no page");
         }
         report.AppendLine($"total: {result.TotalCount + asyncTotals.Total}, passed: {result.PassCount + asyncTotals.Passed}, failed: {result.FailCount + asyncTotals.Failed}, skipped: {result.SkipCount + asyncTotals.Skipped}, inconclusive: {result.InconclusiveCount + asyncTotals.Inconclusive}, warnings: {result.WarningCount + asyncTotals.Warnings}, async: {asyncTotals.Total}");
         return (failures, report.ToString());
@@ -101,11 +107,11 @@ public static class RunnerWasm
     }
 
     // Categories set on a fixture apply to its tests, so walk up.
-    private static bool RequiresGpu(ITest test)
+    private static bool InCategory(ITest test, string category)
     {
         for (ITest? node = test; node != null; node = node.Parent)
         {
-            if (node.Properties[PropertyNames.Category].Contains(RequiresGpuAttribute.Category))
+            if (node.Properties[PropertyNames.Category].Contains(category))
             {
                 return true;
             }

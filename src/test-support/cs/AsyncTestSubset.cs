@@ -16,6 +16,7 @@ public static class AsyncTestSubset
     {
         typeof(TestAttribute).FullName!,
         typeof(CategoryAttribute).FullName!,
+        typeof(RequiresBrowserAttribute).FullName!,
         typeof(RequiresGpuAttribute).FullName!,
         typeof(DescriptionAttribute).FullName!,
         typeof(AsyncStateMachineAttribute).FullName!,

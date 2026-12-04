@@ -28,6 +28,7 @@ All notable changes to this project will be documented in this file.
 - Node 24 provisioned when the one on `PATH` isn't Node 24.
 - Browser tests run on a pinned Chrome for Testing that the tool installs.
 - `TestTurn.Next`, for tests that wait on work completing across event-loop turns, and `[RequiresGpu]`, for fixtures that need a WebGPU device.
+- `[RequiresBrowser]`, for test fixtures that need a browser page, which the Node wasm run leaves out.
 - `./tool.bat test-all` runs the render tests, golden tests included, in the browser, and checks the demo's web page on screen.
 - `./tool.bat test-all` reruns a browser test page that aborted or hung with every JS exception traced, printing the exception behind the failure with its stack.
 - `RenderQueue.WriteBuffer` takes a span of any unmanaged type, and `#[buckminster(bytes_of)]` marks a `&[u8]` parameter that bindings accept as any plain data.
