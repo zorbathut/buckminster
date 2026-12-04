@@ -8,9 +8,10 @@ from unittest import mock
 
 from lib import dumpjson
 from lib import shadergen
+from lib import shaderreflect
 from lib import util
 
-_TRIANGLE = shadergen.Compiled(wgsl="@vertex fn vs_main() {}\n", entry_points=(shadergen.EntryPoint("vs_main", "vertex"), shadergen.EntryPoint("ps_main", "fragment")))
+_TRIANGLE = shaderreflect.Compiled(wgsl="@vertex fn vs_main() {}\n", entry_points=(shaderreflect.EntryPoint("vs_main", "vertex"), shaderreflect.EntryPoint("ps_main", "fragment")))
 
 
 def _write(path: str, content: str) -> None:
@@ -22,7 +23,7 @@ def _write(path: str, content: str) -> None:
 class _Fakes:
     """Fake DXC and naga runners recording their calls. DXC 'compiles' by writing the source's display name into the .spv, and naga answers per file from `outcomes` keyed by that name."""
 
-    def __init__(self, outcomes: dict[str, shadergen.Compiled | str] | None = None, dxc_failures: dict[str, str] | None = None) -> None:
+    def __init__(self, outcomes: dict[str, shaderreflect.Compiled | str] | None = None, dxc_failures: dict[str, str] | None = None) -> None:
         self.outcomes = outcomes or {}
         self.dxc_failures = dxc_failures or {}
         self.dxc_calls: list[str] = []
@@ -35,9 +36,9 @@ class _Fakes:
         _write(spv_path, source_display)
         return (0, "")
 
-    def naga(self, tools: shadergen.ShaderTools, spv_paths: list[str]) -> list[shadergen.Compiled | str]:
+    def naga(self, tools: shadergen.ShaderTools, spv_paths: list[str]) -> list[shaderreflect.Compiled | str]:
         self.naga_calls += 1
-        results: list[shadergen.Compiled | str] = []
+        results: list[shaderreflect.Compiled | str] = []
         for path in spv_paths:
             with open(path, encoding="utf-8") as handle:
                 results.append(self.outcomes.get(handle.read(), _TRIANGLE))
@@ -108,7 +109,7 @@ class NamingTests(unittest.TestCase):
 
 class EmitTests(unittest.TestCase):
     def test_class_holds_the_wgsl_and_one_sorted_constant_per_entry_point(self) -> None:
-        text = shadergen.emit_class("Test.Game", "ShaderTri", "tri.hlsl", shadergen.Compiled(wgsl='say "hi"\n', entry_points=_TRIANGLE.entry_points))
+        text = shadergen.emit_class("Test.Game", "ShaderTri", "tri.hlsl", shaderreflect.Compiled(wgsl='say "hi"\n', entry_points=_TRIANGLE.entry_points))
         self.assertIn("namespace Test.Game;", text)
         self.assertIn("internal static class ShaderTri", text)
         # Verbatim string with doubled quotes round-trips WGSL text exactly.
@@ -116,12 +117,12 @@ class EmitTests(unittest.TestCase):
         self.assertLess(text.index('PsMain = "ps_main"'), text.index('VsMain = "vs_main"'))
 
     def test_entry_point_colliding_with_wgsl_is_refused(self) -> None:
-        compiled = shadergen.Compiled(wgsl="", entry_points=(shadergen.EntryPoint("wgsl", "vertex"),))
+        compiled = shaderreflect.Compiled(wgsl="", entry_points=(shaderreflect.EntryPoint("wgsl", "vertex"),))
         with self.assertRaisesRegex(shadergen.ShaderError, "collides with the Wgsl constant"):
             shadergen.emit_class("Test.Game", "ShaderTri", "tri.hlsl", compiled)
 
     def test_entry_points_colliding_with_each_other_are_refused(self) -> None:
-        compiled = shadergen.Compiled(wgsl="", entry_points=(shadergen.EntryPoint("vs_main", "vertex"), shadergen.EntryPoint("vsMain", "vertex")))
+        compiled = shaderreflect.Compiled(wgsl="", entry_points=(shaderreflect.EntryPoint("vs_main", "vertex"), shaderreflect.EntryPoint("vsMain", "vertex")))
         with self.assertRaisesRegex(shadergen.ShaderError, "collides with entry point 'vs_main'"):
             shadergen.emit_class("Test.Game", "ShaderTri", "tri.hlsl", compiled)
 
@@ -185,13 +186,13 @@ class BuildTests(unittest.TestCase):
             fixture = _Fixture(directory)
             _write(os.path.join(fixture.project, "tri.hlsl"), "")
             with self.assertRaisesRegex(shadergen.ShaderError, r"tri\.hlsl: declares no entry points"):
-                fixture.build(_Fakes(outcomes={"tri.hlsl": shadergen.Compiled(wgsl="", entry_points=())}))
+                fixture.build(_Fakes(outcomes={"tri.hlsl": shaderreflect.Compiled(wgsl="", entry_points=())}))
 
     def test_entry_point_constants_come_from_nagas_output(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             fixture = _Fixture(directory)
             _write(os.path.join(fixture.project, "tri.hlsl"), "")
-            renamed = shadergen.Compiled(wgsl="", entry_points=(shadergen.EntryPoint("main_1", "vertex"),))
+            renamed = shaderreflect.Compiled(wgsl="", entry_points=(shaderreflect.EntryPoint("main_1", "vertex"),))
             fixture.build(_Fakes(outcomes={"tri.hlsl": renamed}))
             with open(os.path.join(fixture.project, ".buckminster", "shaders", "ShaderTri.g.cs"), encoding="utf-8") as handle:
                 self.assertIn('Main1 = "main_1"', handle.read())
@@ -199,12 +200,12 @@ class BuildTests(unittest.TestCase):
 
 class NagaOutputTests(unittest.TestCase):
     def test_outcomes_parse_in_order(self) -> None:
-        outcomes = shadergen.parse_naga_output('{"outcomes": [{"wgsl": "w", "entry_points": [{"name": "vs", "stage": "vertex"}]}, {"error": "bad"}]}', 2)
-        self.assertEqual(outcomes, [shadergen.Compiled(wgsl="w", entry_points=(shadergen.EntryPoint("vs", "vertex"),)), "bad"])
+        outcomes = shaderreflect.parse_naga_output('{"outcomes": [{"wgsl": "w", "entry_points": [{"name": "vs", "stage": "vertex"}]}, {"error": "bad"}]}', 2)
+        self.assertEqual(outcomes, [shaderreflect.Compiled(wgsl="w", entry_points=(shaderreflect.EntryPoint("vs", "vertex"),)), "bad"])
 
     def test_a_count_mismatch_is_loud(self) -> None:
         with self.assertRaisesRegex(dumpjson.SchemaError, "1 outcomes for 2 inputs"):
-            shadergen.parse_naga_output('{"outcomes": [{"error": "x"}]}', 2)
+            shaderreflect.parse_naga_output('{"outcomes": [{"error": "x"}]}', 2)
 
 
 class NagaLockstepTests(unittest.TestCase):

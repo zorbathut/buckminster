@@ -12,8 +12,8 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from lib import dumpjson
 from lib import owneddir
+from lib import shaderreflect
 
 # The DXC invocation every shader gets; the stamp covers it. -spirv with a library profile (lib_6_6) compiles every [shader("...")] function of a file into one SPIR-V module. No -fvk-invert-y: HLSL is authored in WebGPU clip space, and naga's SPIR-V frontend runs with its own flip off (src/shader-compile). HLSL 2021 is DXC's default language version, pinned so a DXC bump can't move it silently. -WX: a warning is a build error, as in the engine's C# and Rust. -fvk-use-gl-layout lays cbuffers out by strict std140 and structured buffers by std430, which WGSL's layout rules require; DXC's default relaxed layout (a float3 straight after a float) is refused by naga. The shifts give each register class its own range of bindings within a space, b at 0, t at 16, s at 32 and u at 48, so registers alone place resources; shader-compile refuses two resources on one binding, which is what a register past 15 usually causes, but a lone overflow (t16 sitting at s0's binding) is only caught by a consumer that knows each resource's class. -fspv-preserve-bindings and -fspv-preserve-interface keep resources and vertex inputs no entry point uses, so reflection describes the declared interface and a material parameter doesn't vanish when the code reading it is commented out.
 DXC_FLAGS = ["-spirv", "-T", "lib_6_6", "-fspv-target-env=vulkan1.1", "-HV", "2021", "-WX", "-fvk-use-gl-layout", "-fvk-t-shift", "16", "all", "-fvk-s-shift", "32", "all", "-fvk-u-shift", "48", "all", "-fspv-preserve-bindings", "-fspv-preserve-interface"]
@@ -47,18 +47,6 @@ class ShaderTools:
     dxc: str
     # The engine checkout, whose src/ holds the shader-compile crate.
     engine_root: str
-
-
-@dataclass(frozen=True)
-class EntryPoint:
-    name: str
-    stage: str
-
-
-@dataclass(frozen=True)
-class Compiled:
-    wgsl: str
-    entry_points: tuple[EntryPoint, ...]
 
 
 def _sources_under(root: str, skip_dirs: set[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -140,11 +128,12 @@ def _tool_inputs(engine_root: str) -> list[str]:
     files = [os.path.join(crate, "Cargo.toml")]
     files.extend(sorted(glob.glob(os.path.join(crate, "rust", "**", "*.rs"), recursive=True)))
     files.append(os.path.abspath(__file__))
+    files.append(os.path.abspath(shaderreflect.__file__))
     return files
 
 
 def stamp(tree: ShaderTree, tools: ShaderTools) -> str:
-    """A hash over everything that can change the tree's output: sources and includes (names and bytes), the DXC flags and executable, the naga tool's source, this emitter, and the namespace."""
+    """A hash over everything that can change the tree's output: sources and includes (names and bytes), the DXC flags and executable, the naga tool's source, this emitter and its parser of the tool's output, and the namespace."""
     digest = hashlib.sha256()
 
     def feed(label: str, data: bytes) -> None:
@@ -166,8 +155,8 @@ def _csharp_verbatim(text: str) -> str:
     return '@"' + text.replace('"', '""') + '"'
 
 
-def emit_class(namespace: str, name: str, source_display: str, compiled: Compiled) -> str:
-    members: dict[str, EntryPoint] = {}
+def emit_class(namespace: str, name: str, source_display: str, compiled: shaderreflect.Compiled) -> str:
+    members: dict[str, shaderreflect.EntryPoint] = {}
     for entry in compiled.entry_points:
         member = _pascal(entry.name, f"{source_display}: entry point")
         if member == "Wgsl" or member in members:
@@ -196,7 +185,7 @@ def emit_class(namespace: str, name: str, source_display: str, compiled: Compile
 # Runs DXC on one source, returning its exit code and combined output. Injectable so the flow tests run without DXC.
 DxcRunner = Callable[[ShaderTools, str, str, str], tuple[int, str]]
 # Runs the naga tool over SPIR-V files, returning one outcome per file. Injectable likewise.
-NagaRunner = Callable[[ShaderTools, list[str]], list[Compiled | str]]
+NagaRunner = Callable[[ShaderTools, list[str]], list[shaderreflect.Compiled | str]]
 
 
 def run_dxc(tools: ShaderTools, display_root: str, source_display: str, spv_path: str) -> tuple[int, str]:
@@ -205,33 +194,11 @@ def run_dxc(tools: ShaderTools, display_root: str, source_display: str, spv_path
     return (result.returncode, result.stdout + result.stderr)
 
 
-def run_naga(tools: ShaderTools, spv_paths: list[str]) -> list[Compiled | str]:
+def run_naga(tools: ShaderTools, spv_paths: list[str]) -> list[shaderreflect.Compiled | str]:
     result = subprocess.run([tools.cargo, "run", "-q", "-p", "buckminster-shader-compile", "--", *spv_paths], cwd=os.path.join(tools.engine_root, "src"), capture_output=True, text=True)
     if result.returncode != 0:
         raise RuntimeError(f"buckminster-shader-compile failed (exit {result.returncode}):\n{result.stderr}")
-    return parse_naga_output(result.stdout, len(spv_paths))
-
-
-def parse_naga_output(stdout: str, expected: int) -> list[Compiled | str]:
-    where = "buckminster-shader-compile output"
-    data = json.loads(stdout)
-    if not isinstance(data, dict):
-        raise dumpjson.SchemaError(f"{where}: expected an object, got {type(data).__name__}")
-    items = dumpjson.expect_list({str(key): value for key, value in data.items()}, "outcomes", where)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
-    if len(items) != expected:
-        raise dumpjson.SchemaError(f"{where}: {len(items)} outcomes for {expected} inputs")
-    outcomes: list[Compiled | str] = []
-    for index, item in enumerate(items):
-        item_where = f"{where}: outcome {index}"
-        if "error" in item:
-            outcomes.append(dumpjson.expect_str(item, "error", item_where))
-            continue
-        entries = dumpjson.expect_list(item, "entry_points", item_where)
-        outcomes.append(Compiled(
-            wgsl=dumpjson.expect_str(item, "wgsl", item_where),
-            entry_points=tuple(EntryPoint(name=dumpjson.expect_str(entry, "name", item_where), stage=dumpjson.expect_str(entry, "stage", item_where)) for entry in entries),
-        ))
-    return outcomes
+    return shaderreflect.parse_naga_output(result.stdout, len(spv_paths))
 
 
 def build_tree(tree: ShaderTree, tools: ShaderTools, dxc_runner: DxcRunner = run_dxc, naga_runner: NagaRunner = run_naga) -> bool:
