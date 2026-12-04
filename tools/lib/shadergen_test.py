@@ -21,19 +21,21 @@ def _write(path: str, content: str) -> None:
 
 
 class _Fakes:
-    """Fake DXC and naga runners recording their calls. DXC 'compiles' by writing the source's display name into the .spv, and naga answers per file from `outcomes` keyed by that name."""
+    """Fake DXC and naga runners recording their calls. DXC 'compiles' by writing the source's display name (plus `|` and its defines, when it has some) into the .spv, and naga answers per file from `outcomes` keyed by that text."""
 
     def __init__(self, outcomes: dict[str, shaderreflect.Compiled | str] | None = None, dxc_failures: dict[str, str] | None = None) -> None:
         self.outcomes = outcomes or {}
         self.dxc_failures = dxc_failures or {}
         self.dxc_calls: list[str] = []
+        self.dxc_defines: list[tuple[str, tuple[str, ...]]] = []
         self.naga_calls = 0
 
-    def dxc(self, tools: shadergen.ShaderTools, display_root: str, source_display: str, spv_path: str) -> tuple[int, str]:
+    def dxc(self, tools: shadergen.ShaderTools, display_root: str, source_display: str, defines: tuple[str, ...], spv_path: str) -> tuple[int, str]:
         self.dxc_calls.append(source_display)
+        self.dxc_defines.append((source_display, defines))
         if source_display in self.dxc_failures:
             return (1, self.dxc_failures[source_display])
-        _write(spv_path, source_display)
+        _write(spv_path, source_display + ("|" + " ".join(defines) if defines else ""))
         return (0, "")
 
     def naga(self, tools: shadergen.ShaderTools, spv_paths: list[str]) -> list[shaderreflect.Compiled | str]:
@@ -102,7 +104,7 @@ class NamingTests(unittest.TestCase):
             _write(os.path.join(directory, "sub", "a_b.hlsl"), "")
             tree = shadergen.project_tree(directory, ".buckminster", "Test.Game")
             with self.assertRaises(shadergen.ShaderError) as raised:
-                shadergen.class_names(tree)
+                shadergen.class_names(tree, tree.sources)
             for part in ["sub/a_b.hlsl", "a-b.hlsl", "ShaderAB"]:
                 self.assertIn(part, str(raised.exception))
 
@@ -198,10 +200,70 @@ class BuildTests(unittest.TestCase):
                 self.assertIn('Main1 = "main_1"', handle.read())
 
 
+_SET = '<shaderset format="1"><shader vertex="tri.hlsl:vs_main" fragment="tri.hlsl:ps_main" blend="none" depth="none"/><shader modes="low" vertex="tri.hlsl:vs_main" fragment="tri.hlsl:ps_main" fragment-defines="LOW" blend="none" depth="none"/></shaderset>'
+_MODES = '<shadermodes format="1"><mode name="low"/></shadermodes>'
+
+
+class ShaderSetBuildTests(unittest.TestCase):
+    def _fixture(self, directory: str) -> _Fixture:
+        fixture = _Fixture(directory)
+        _write(os.path.join(fixture.project, "tri.hlsl"), "")
+        _write(os.path.join(fixture.project, "plain.hlsl"), "")
+        _write(os.path.join(fixture.project, "tri.shaderset"), _SET)
+        _write(os.path.join(fixture.project, "shadermodes.xml"), _MODES)
+        return fixture
+
+    def test_a_set_compiles_each_file_and_defines_once_and_replaces_the_files_own_class(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(directory)
+            fakes = _Fakes()
+            fixture.build(fakes)
+            self.assertEqual(sorted(fakes.dxc_defines), [("plain.hlsl", ()), ("tri.hlsl", ()), ("tri.hlsl", ("LOW",))])
+            out = os.path.join(fixture.project, ".buckminster", "shaders")
+            self.assertEqual(sorted(os.listdir(out)), ["ShaderPlain.g.cs", "ShaderSetTri.g.cs", shadergen.STAMP_FILE])
+            with open(os.path.join(out, "ShaderSetTri.g.cs"), encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertIn("internal static class ShaderSetTri", text)
+            self.assertIn("public const string Document = @\"", text)
+
+    def test_editing_a_set_or_the_modes_rebuilds(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(directory)
+            fakes = _Fakes()
+            fixture.build(fakes)
+            self.assertFalse(fixture.build(fakes))
+            _write(os.path.join(fixture.project, "tri.shaderset"), _SET.replace('blend="none" depth="none"/></shaderset>', 'blend="alpha" depth="none"/></shaderset>'))
+            self.assertTrue(fixture.build(fakes), "editing a shader set must rebuild")
+            _write(os.path.join(fixture.project, "shadermodes.xml"), _MODES.replace("</shadermodes>", '<mode name="shadow"/></shadermodes>'))
+            self.assertTrue(fixture.build(fakes), "editing shadermodes.xml must rebuild")
+
+    def test_set_errors_are_shader_errors_naming_the_set(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(directory)
+            os.remove(os.path.join(fixture.project, "shadermodes.xml"))
+            with self.assertRaisesRegex(shadergen.ShaderError, r"tri\.shaderset: shader 2 uses mode 'low'"):
+                fixture.build(_Fakes())
+
+    def test_a_nested_modes_file_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(directory)
+            _write(os.path.join(fixture.project, "sub", "shadermodes.xml"), _MODES)
+            with self.assertRaisesRegex(shadergen.ShaderError, "lives at its root"):
+                fixture.tree()
+
+    def test_a_naga_failure_names_the_defines(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(directory)
+            with self.assertRaisesRegex(shadergen.ShaderError, r"tri\.hlsl \(with LOW\): DXC compiled this file"):
+                fixture.build(_Fakes(outcomes={"tri.hlsl|LOW": "unsupported thing"}))
+
+
 class NagaOutputTests(unittest.TestCase):
     def test_outcomes_parse_in_order(self) -> None:
-        outcomes = shaderreflect.parse_naga_output('{"outcomes": [{"wgsl": "w", "entry_points": [{"name": "vs", "stage": "vertex"}]}, {"error": "bad"}]}', 2)
-        self.assertEqual(outcomes, [shaderreflect.Compiled(wgsl="w", entry_points=(shaderreflect.EntryPoint("vs", "vertex"),)), "bad"])
+        outcomes = shaderreflect.parse_naga_output('{"outcomes": [{"wgsl": "w", "entry_points": [{"name": "vs", "stage": "vertex", "inputs": [{"semantic": "POSITION", "index": 0, "location": 0, "type": "vec3<f32>"}], "resources": ["Draw"]}], "resources": [{"name": "Draw", "group": 1, "binding": 0, "kind": "uniform", "size": 16, "members": []}]}, {"error": "bad"}]}', 2)
+        entry = shaderreflect.EntryPoint("vs", "vertex", inputs=(shaderreflect.VertexInput("POSITION", 0, 0, "vec3<f32>"),), resources=("Draw",))
+        resource = shaderreflect.Resource("Draw", 1, 0, "uniform", '{"binding": 0, "group": 1, "kind": "uniform", "members": [], "name": "Draw", "size": 16}')
+        self.assertEqual(outcomes, [shaderreflect.Compiled(wgsl="w", entry_points=(entry,), resources=(resource,)), "bad"])
 
     def test_a_count_mismatch_is_loud(self) -> None:
         with self.assertRaisesRegex(dumpjson.SchemaError, "1 outcomes for 2 inputs"):

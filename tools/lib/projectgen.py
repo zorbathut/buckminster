@@ -244,8 +244,9 @@ def plan(project_dir: str, engine_root: str) -> Layout:
     shaders = shadergen.project_tree(project_dir, GENERATED_DIR, os.path.splitext(os.path.basename(library))[0]) if library is not None else None
     if library is None:
         stray = shadergen.project_tree(project_dir, GENERATED_DIR, "")
-        if stray.sources:
-            raise ProjectError(f"{project_dir}: {os.path.relpath(stray.sources[0], project_dir)} is a shader, but the project has no library csproj to compile shaders into")
+        stray_files = [*stray.sources, *stray.shadersets]
+        if stray_files:
+            raise ProjectError(f"{project_dir}: {os.path.relpath(stray_files[0], project_dir)} is a shader, but the project has no library csproj to compile shaders into")
 
     generated = os.path.join(project_dir, GENERATED_DIR)
     root_ref = _msbuild_path(engine_root.rstrip(os.sep) + "/")

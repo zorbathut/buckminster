@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - Improved object binding: value-returning methods, getters, internal methods, consumed parameters, `Option` and `&[Rid]` parameters, and parameter defaults, `[]` for slices among them.
 - Initial render API: `RenderContext.Device`, and buffers, textures, samplers, shader modules, bind groups and their layouts, pipeline layouts, pipelines with depth testing and blending, command and pass encoders with indexed draws, and the queue with buffer and texture writes.
 - `./tool.bat serve <project-dir> [port]` builds and serves a project's web page.
+- Shader sets: `.shaderset` files listing the shaders a kind of material chooses among by render mode, each with its stages' defines, modes and render state, with a tree's modes declared in `shadermodes.xml`. An `.hlsl` file a shader set names is compiled only into its sets, not into a `Shader<Stem>` class of its own.
 
 - `IUsergame`, a project's code entry.
 - `HostDesktop`, the desktop bootstrap a project's executable runs.
