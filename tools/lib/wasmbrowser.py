@@ -47,8 +47,8 @@ def _as_list(value: object) -> list[object]:
 class _ChromePipe:
     """Minimal CDP client over --remote-debugging-pipe: chrome reads commands on its fd 3 and writes responses on its fd 4, each a \\0-terminated JSON blob. Just enough protocol for navigate + evaluate, plus the console events that arrive between responses."""
 
-    def __init__(self, chrome: str, headed: tuple[str, str] | None = None) -> None:
-        """Headless by default. With headed = (display, profile_dir), a headed browser on that X display with a fresh profile in profile_dir. Canvases need it: headless Chrome destroys the WebGPU device when a canvas frame is acquired, and its screenshots leave canvases blank."""
+    def __init__(self, chrome: str, headed: tuple[str, str] | None = None, device_scale: float | None = None) -> None:
+        """Headless by default. With headed = (display, profile_dir), a headed browser on that X display with a fresh profile in profile_dir. Canvases need it: headless Chrome destroys the WebGPU device when a canvas frame is acquired, and its screenshots leave canvases blank. device_scale, when set, is the device pixel ratio the browser reports and renders at, in place of the display's."""
         if sys.platform == "win32":
             raise RuntimeError("the browser test driver is POSIX-only for now (CDP over inherited fds)")
         command_read, self._command_write = os.pipe()
@@ -80,7 +80,7 @@ class _ChromePipe:
             env.pop("WAYLAND_DISPLAY", None)
         try:
             self._process = subprocess.Popen(
-                [chrome, *mode, *WEBGPU_FLAGS, "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-pipe", "about:blank"],
+                [chrome, *mode, *WEBGPU_FLAGS, *([] if device_scale is None else [f"--force-device-scale-factor={device_scale}"]), "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-pipe", "about:blank"],
                 pass_fds=(3, 4),
                 env=env,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -238,12 +238,12 @@ def describe_paused(params: dict[str, object]) -> str | None:
 
 
 @contextlib.contextmanager
-def open_page(chrome: str, serve_dir: str, page: str, display: str | None = None, trace_exceptions: bool = False) -> Generator[Page, None, None]:
+def open_page(chrome: str, serve_dir: str, page: str, display: str | None = None, trace_exceptions: bool = False, device_scale: float | None = None) -> Generator[Page, None, None]:
     """Serve `serve_dir` over local HTTP and load `page` in Chrome for the block. Headless unless `display` names an X display for a headed browser (see _ChromePipe), whose throwaway profile lives under src/target.
 
-    With trace_exceptions, every JS exception the page throws, caught or not, is collected with its stack (_ChromePipe.caught). It finds the exception behind an abort a catch swallowed: a JS exception crossing a Rust frame aborts the run with only `panic in a function that cannot unwind`. Each exception pauses the page for a protocol round trip, which shifts timing, so a timing-dependent failure can hide under it."""
+    device_scale as _ChromePipe's. With trace_exceptions, every JS exception the page throws, caught or not, is collected with its stack (_ChromePipe.caught). It finds the exception behind an abort a catch swallowed: a JS exception crossing a Rust frame aborts the run with only `panic in a function that cannot unwind`. Each exception pauses the page for a protocol round trip, which shifts timing, so a timing-dependent failure can hide under it."""
     profile_dir = None if display is None else os.path.join(util.repo_root(), "src", "target", "browser-profiles", f"{os.getpid()}-{time.monotonic_ns()}")
-    client = _ChromePipe(chrome, None if display is None or profile_dir is None else (display, profile_dir))
+    client = _ChromePipe(chrome, None if display is None or profile_dir is None else (display, profile_dir), device_scale)
     handler = functools.partial(_HandlerQuiet, directory=serve_dir)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)

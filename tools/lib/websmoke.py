@@ -1,4 +1,4 @@
-"""The web page smoke: the demo project's web executable, published and loaded in a headed Chrome on an Xvfb of its own, must open its window as a canvas and draw its frame on it, with nothing on the console at warning level or above. The pixels are judged by the windowed smoke's verdict (windowsmoke.shot_reasons), since both show the same demo frame: the same clear color, sRGB-encoded on both, and the same content inside it.
+"""The web page smoke: the demo project's web executable, published and loaded in a headed Chrome on an Xvfb of its own, at a device pixel ratio of 2 so CSS and device pixels differ. Its window must fill the viewport and draw its frame there, report its size as the canvas's in device pixels, take real X keystrokes (the windowed smoke's key steps, so the hosts must agree on what a key reports) and follow a resize of the browser window, all with nothing on the console at warning level or above. The pixels are judged by the windowed smoke's verdict (windowsmoke.shot_reasons), since both show the same demo frame: the same clear color, sRGB-encoded on both, and the same content inside it.
 
 Headed because headless Chrome both loses the WebGPU device when a canvas frame is acquired and leaves canvases blank in screenshots (wasmbrowser._ChromePipe)."""
 
@@ -7,14 +7,19 @@ import os
 import struct
 import time
 import zlib
+from collections.abc import Callable
 
 from lib import wasmbrowser
 from lib import windowsmoke
 
 # The demo logs this when its window is up (demo/usergame's ModuleDemoWindowed), the sign the project's code ran in the page.
 WINDOW_LINE = "ModuleDemoWindowed: window "
-# The demo's window as it opens, the windowed smoke's first shot.
-WINDOW_SIZE = windowsmoke.STEPS[0].shot
+# The page's title while the demo runs (its window's), which names the browser window to xdotool.
+_TITLE = "^Buckminster demo"
+DEVICE_SCALE = 2
+# Browser window sizes, kept small because every frame check decodes the screenshot in Python: the first frame's, then the resize step's.
+_FIRST_SIZE = (640, 560)
+_RESIZED_SIZE = (800, 640)
 _TIMEOUT = 60.0
 
 
@@ -87,24 +92,129 @@ class Outcome:
 
 
 def run(chrome: str, page_dir: str, dump_dir: str) -> Outcome:
-    """Load the page and wait for its first passing frame, or time out with the last frame's reasons (that frame is dumped into dump_dir)."""
-    assert WINDOW_SIZE is not None
+    """Loads the page and drives it: the first passing frame, the key steps, a resize and its passing frame. A step that never completes ends the drive with its reason (the last frame checked is dumped into dump_dir)."""
+    missing = [f"{prerequisite.name} is missing ({prerequisite.purpose}); ./tool.bat test-all offers to install it" for prerequisite in windowsmoke.PREREQUISITES if prerequisite.name == "xdotool" and not prerequisite.present()]
+    if missing:
+        return Outcome(console=[], reasons=missing)
     os.makedirs(dump_dir, exist_ok=True)
     with windowsmoke.xvfb(os.path.join(dump_dir, "xvfb.log")) as display:
-        with wasmbrowser.open_page(chrome, page_dir, "index.html", display) as page:
-            deadline = time.monotonic() + _TIMEOUT
-            shot: bytes | None = None
-            frame_reasons = ["the page never showed a canvas"]
-            while time.monotonic() < deadline and frame_reasons:
-                time.sleep(0.5)
-                rect = page.evaluate("(() => { const c = document.querySelector('canvas'); if (!c) { return null; } const r = c.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()")
-                if not isinstance(rect, list) or len(rect) != 4:  # pyright: ignore[reportUnknownArgumentType]
-                    continue
-                x, y, width, height = (float(value) for value in rect)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
-                shot = page.screenshot_png(x, y, width, height)
-                frame_reasons = windowsmoke.shot_reasons(decode_png(shot), WINDOW_SIZE)
+        with wasmbrowser.open_page(chrome, page_dir, "index.html", display, device_scale=DEVICE_SCALE) as page:
+            env = dict(os.environ)
+            env["DISPLAY"] = display
+            expected: list[str] = []
+            try:
+                _drive(page, env, dump_dir, expected)
+                drive_reasons: list[str] = []
+            except windowsmoke.StepFailed as error:
+                drive_reasons = [str(error)]
             console = list(page.console)
-    if frame_reasons and shot is not None:
-        with open(os.path.join(dump_dir, "web-page-smoke.png"), "wb") as handle:
+    matched, broke_off = windowsmoke.match_events(windowsmoke.demo_events(_console_text(console)), expected)
+    event_reasons = [broke_off] if broke_off is not None else [f"the demo logged only {matched} of the {len(expected)} expected lines; the next was '{expected[matched]}'"] if matched < len(expected) else []
+    return Outcome(console=console, reasons=console_reasons(console) + drive_reasons + event_reasons)
+
+
+def _console_text(console: list[str]) -> str:
+    return "\n".join(console)
+
+
+def _drive(page: wasmbrowser.Page, env: dict[str, str], dump_dir: str, expected: list[str]) -> None:
+    """Runs the steps against the live page, appending each step's expected demo lines to `expected` as it goes. Returns early when a step's lines are missing or contradicted, leaving run() to name the line; raises StepFailed when the drive itself cannot go on."""
+    if not _await(page, lambda: WINDOW_LINE in _console_text(page.console)):
+        raise windowsmoke.StepFailed("the page never logged its window")
+    found = windowsmoke.xdotool(["search", "--sync", "--name", _TITLE], env).split()
+    if len(found) != 1:
+        raise windowsmoke.StepFailed(f"expected exactly one browser window titled {_TITLE!r}, xdotool found {found}")
+    wid = found[0]
+    windowsmoke.xdotool(["windowsize", "--sync", wid, str(_FIRST_SIZE[0]), str(_FIRST_SIZE[1])], env)
+    # The window fills the viewport, so its size is the viewport's in device pixels, reported as a resize.
+    first = _resized_and_drawn(page, dump_dir, expected, "first-frame", None)
+    windowsmoke.xdotool(["windowfocus", "--sync", wid], env)
+    for step in windowsmoke.KEY_STEPS:
+        windowsmoke.xdotool(step.action, env)
+        expected += step.expect
+        if not _await_events(page, expected):
+            return
+    windowsmoke.xdotool(["windowsize", "--sync", wid, str(_RESIZED_SIZE[0]), str(_RESIZED_SIZE[1])], env)
+    _resized_and_drawn(page, dump_dir, expected, "resized-frame", first)
+
+
+def _resized_and_drawn(page: wasmbrowser.Page, dump_dir: str, expected: list[str], name: str, previous: tuple[int, int] | None) -> tuple[int, int]:
+    """Waits for the canvas to fill the viewport at a size other than `previous` and for the demo to log that size in device pixels as a resize, then for a frame passing at that size; returns the size. Raises StepFailed when the canvas never settles there."""
+    rect: list[float] = []
+    viewport: list[float] = []
+
+    def settled() -> bool:
+        nonlocal rect, viewport
+        rect = _canvas_rect(page)
+        viewport = _viewport(page)
+        size = _device_size(rect)
+        return size is not None and size != previous and rect == [0.0, 0.0, *viewport] and f"resized to {size[0]}x{size[1]}" in windowsmoke.demo_events(_console_text(page.console))
+
+    if not _await(page, settled):
+        raise windowsmoke.StepFailed(f"{name}: the canvas never settled filling the viewport with its size logged as a resize (canvas {rect}, viewport {viewport}, previous size {previous}, the demo's resize lines {[line for line in windowsmoke.demo_events(_console_text(page.console)) if line.startswith('resized to ')]})")
+    size = _device_size(rect)
+    assert size is not None
+    expected.append(f"resized to {size[0]}x{size[1]}")
+    _await_frame(page, rect, size, dump_dir, name)
+    return size
+
+
+def _viewport(page: wasmbrowser.Page) -> list[float]:
+    size = page.evaluate("[innerWidth, innerHeight]")
+    if not isinstance(size, list) or len(size) != 2:  # pyright: ignore[reportUnknownArgumentType]
+        return []
+    return [float(value) for value in size]  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+
+
+def _canvas_rect(page: wasmbrowser.Page) -> list[float]:
+    rect = page.evaluate("(() => { const c = document.querySelector('canvas'); if (!c) { return null; } const r = c.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()")
+    if not isinstance(rect, list) or len(rect) != 4:  # pyright: ignore[reportUnknownArgumentType]
+        return []
+    return [float(value) for value in rect]  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+
+
+def _device_size(rect: list[float]) -> tuple[int, int] | None:
+    """The canvas's size in device pixels, as the page's ResizeObserver reports it."""
+    if not rect:
+        return None
+    return (round(rect[2] * DEVICE_SCALE), round(rect[3] * DEVICE_SCALE))
+
+
+def _await_frame(page: wasmbrowser.Page, rect: list[float], size: tuple[int, int], dump_dir: str, name: str) -> None:
+    """Screenshots the canvas until a frame passes at `size` (a capture is in device pixels); raises StepFailed with the last frame's reasons, dumping it, when none does."""
+    deadline = time.monotonic() + _TIMEOUT
+    shot: bytes | None = None
+    reasons = ["no screenshot was taken"]
+    while time.monotonic() < deadline:
+        shot = page.screenshot_png(rect[0], rect[1], rect[2], rect[3])
+        reasons = windowsmoke.shot_reasons(decode_png(shot), size)
+        if not reasons:
+            return
+        # Polling for a frame: the page renders on the browser's clock.
+        time.sleep(0.5)
+    if shot is not None:
+        path = os.path.join(dump_dir, f"web-page-smoke-{name}.png")
+        with open(path, "wb") as handle:
             handle.write(shot)
-    return Outcome(console=console, reasons=console_reasons(console) + frame_reasons)
+        reasons.append(f"last screenshot dumped to {path}")
+    raise windowsmoke.StepFailed(f"{name}: after {_TIMEOUT}s of screenshots: " + "; ".join(reasons))
+
+
+def _await_events(page: wasmbrowser.Page, expected: list[str]) -> bool:
+    """Waits until the demo's lines meet `expected` or contradict it; True when met."""
+    def outcome() -> tuple[int, str | None]:
+        return windowsmoke.match_events(windowsmoke.demo_events(_console_text(page.console)), expected)
+
+    _await(page, lambda: outcome()[1] is not None or outcome()[0] == len(expected))
+    return outcome() == (len(expected), None)
+
+
+def _await(page: wasmbrowser.Page, done: Callable[[], bool]) -> bool:
+    """Polls `done` until it holds or the timeout passes. Each poll evaluates in the page, since console lines arrive only with the driver's protocol traffic."""
+    deadline = time.monotonic() + _TIMEOUT
+    while time.monotonic() < deadline:
+        page.evaluate("0")
+        if done():
+            return True
+        time.sleep(0.1)
+    return done()

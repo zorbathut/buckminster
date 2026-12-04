@@ -57,10 +57,8 @@ class Step:
     shot: tuple[int, int] | None
 
 
-# Keys go through XTEST to the focused window, never `key --window`, which falls back to XSendEvent: synthetic events whose modifier state xdotool makes up.
-STEPS = [
-    Step([], [], (640, 360)),
-    Step(["windowfocus", "--sync", "{wid}"], ["focus gained"], None),
+# The key steps, shared with the web page smoke (websmoke), which drives the same keys into a browser: the hosts must agree on what a key reports. Keys go through XTEST to the focused window, never `key --window`, which falls back to XSendEvent: synthetic events whose modifier state xdotool makes up.
+KEY_STEPS = [
     Step(["key", "a"], ["key KeyA down modifiers=None", "key KeyA up modifiers=None"], None),
     Step(["keydown", "Shift_L"], ["key ShiftLeft down modifiers=Shift"], None),
     Step(["key", "a"], ["key KeyA down modifiers=Shift", "key KeyA up modifiers=Shift"], None),
@@ -76,6 +74,12 @@ STEPS = [
     Step(["keydown", "Alt_L"], ["key AltLeft down modifiers=Shift, Alt"], None),
     Step(["keyup", "Alt_L"], ["key AltLeft up modifiers=Shift"], None),
     Step(["keyup", "Shift_L"], ["key ShiftLeft up modifiers=None"], None),
+]
+
+STEPS = [
+    Step([], [], (640, 360)),
+    Step(["windowfocus", "--sync", "{wid}"], ["focus gained"], None),
+    *KEY_STEPS,
     Step(["windowsize", "--sync", "{wid}", "800", "450"], ["resized to 800x450"], (800, 450)),
     Step(["key", "Escape"], ["key Escape down modifiers=None"], None),
 ]
@@ -329,17 +333,17 @@ def _stop(process: subprocess.Popen[bytes] | subprocess.Popen[str]) -> None:
         process.wait()
 
 
-class _StepFailed(Exception):
+class StepFailed(Exception):
     """The drive cannot go on; the message says why."""
 
 
-def _xdotool(args: list[str], env: dict[str, str]) -> str:
+def xdotool(args: list[str], env: dict[str, str]) -> str:
     try:
         completed = subprocess.run(["xdotool", *args], env=env, capture_output=True, text=True, timeout=_STEP_TIMEOUT)
     except subprocess.TimeoutExpired:
-        raise _StepFailed(f"xdotool {' '.join(args)} hung for {_STEP_TIMEOUT}s")
+        raise StepFailed(f"xdotool {' '.join(args)} hung for {_STEP_TIMEOUT}s")
     if completed.returncode != 0:
-        raise _StepFailed(f"xdotool {' '.join(args)} failed with exit code {completed.returncode}: {completed.stderr.strip()}")
+        raise StepFailed(f"xdotool {' '.join(args)} failed with exit code {completed.returncode}: {completed.stderr.strip()}")
     return completed.stdout
 
 
@@ -352,12 +356,12 @@ def _await_shot(wid: str, size: tuple[int, int], env: dict[str, str], dump_dir: 
         try:
             completed = subprocess.run(["import", "-window", wid, "-depth", "8", "ppm:-"], env=env, capture_output=True, timeout=_STEP_TIMEOUT)
         except subprocess.TimeoutExpired:
-            raise _StepFailed(f"ImageMagick's import hung for {_STEP_TIMEOUT}s")
+            raise StepFailed(f"ImageMagick's import hung for {_STEP_TIMEOUT}s")
         if completed.returncode == 0:
             try:
                 image = parse_ppm(completed.stdout)
             except ValueError as error:
-                raise _StepFailed(f"ImageMagick's import wrote an unreadable screenshot: {error}")
+                raise StepFailed(f"ImageMagick's import wrote an unreadable screenshot: {error}")
             reasons = shot_reasons(image, size)
             if not reasons:
                 return
@@ -372,7 +376,7 @@ def _await_shot(wid: str, size: tuple[int, int], env: dict[str, str], dump_dir: 
         with open(path, "wb") as dump:
             dump.write(b"P6\n%d %d\n255\n" % (image.width, image.height) + image.rgb)
         reasons.append(f"last screenshot dumped to {path}")
-    raise _StepFailed(f"after {_STEP_TIMEOUT}s of screenshots: " + "; ".join(reasons))
+    raise StepFailed(f"after {_STEP_TIMEOUT}s of screenshots: " + "; ".join(reasons))
 
 
 @dataclass(frozen=True)
@@ -408,7 +412,7 @@ def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
             try:
                 _drive(host, stdout, env, dump_dir)
                 broke_off = None
-            except _StepFailed as error:
+            except StepFailed as error:
                 broke_off = str(error)
             if broke_off is None and _met(stdout.text(), expected_events(STEPS)):
                 try:
@@ -433,18 +437,18 @@ def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
 
 
 def _drive(host: subprocess.Popen[str], stdout: _OutputCollector, env: dict[str, str], dump_dir: str) -> None:
-    """Runs STEPS against the live host. Returns early, leaving the judge to name the line, when a step's lines are missing or contradicted; raises _StepFailed when the drive itself cannot go on."""
+    """Runs STEPS against the live host. Returns early, leaving the judge to name the line, when a step's lines are missing or contradicted; raises StepFailed when the drive itself cannot go on."""
     # The window exists once the demo logs its creation; its title is the demo's, a prefix match.
     if not _await_lines(host, stdout, lambda text: f"{_DEMO_MARKER}window " in text):
-        raise _StepFailed("the demo never logged its window's creation")
-    found = _xdotool(["search", "--sync", "--name", "^Buckminster demo"], env).split()
+        raise StepFailed("the demo never logged its window's creation")
+    found = xdotool(["search", "--sync", "--name", "^Buckminster demo"], env).split()
     if len(found) != 1:
-        raise _StepFailed(f"expected exactly one 'Buckminster demo' window, xdotool found {found}")
+        raise StepFailed(f"expected exactly one 'Buckminster demo' window, xdotool found {found}")
     wid = found[0]
     expected: list[str] = []
     for index, step in enumerate(STEPS):
         if step.action:
-            _xdotool([wid if arg == "{wid}" else arg for arg in step.action], env)
+            xdotool([wid if arg == "{wid}" else arg for arg in step.action], env)
         expected += step.expect
         _await_lines(host, stdout, lambda text: _settled(text, expected))
         if not _met(stdout.text(), expected):
