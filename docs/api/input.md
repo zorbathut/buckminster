@@ -13,6 +13,8 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ```rust
 pub mod keycode;
 
+pub mod modifiers;
+
 /// The modifier keys, one bit each. Left and right are not distinguished here; the modifier's own key event's `KeyCode` does that.
 #[buckminster_enum(public, flags)]
 #[repr(u32)]
@@ -36,6 +38,29 @@ pub enum KeyModifiers {
 macro_rules! keycode_list { /* body elided */ }
 
 crate::keycode_list! { /* generated items elided */ }
+```
+
+### `crate::modifiers`
+
+> The modifier set a key event carries, as `EventKey` defines it: the modifier keys held once the event has applied. Platforms report their own modifier state, from before the event (X11) or after it, and per modifier rather than per key, so releasing one of two held Shifts reads as Shift released. Every host's platform layer runs its key events through [`ModifierKeysHeld`] so the hosts agree by construction.
+
+```rust
+/// The modifier keys down right now, by physical key (`K`, the platform's own key identity, so a key the platform can't name still pairs its press with its release), each with the bit it set at press: releasing one Shift while the other is down must keep Shift. Clear it on every focus change: releases made while unfocused never arrive.
+pub struct ModifierKeysHeld<K>(/* private fields */);
+
+impl<K> Default for ModifierKeysHeld<K>;
+
+impl<K: PartialEq> ModifierKeysHeld<K> {
+    /// Records a key event and returns its modifier set as it stands once the event has applied, from the platform's `reported` state (before or after the event, either works). `bit` is the modifier bit the key sets while held, None for any other key; the host judges it from the key's logical meaning, so a remap (Caps Lock as Control) counts. It is consulted only for a key not already held: the bit recorded at press wins over the event's, which a layout change mid-hold can alter.
+    pub fn modifiers_for_event(
+        &mut self,
+        reported: Flags<KeyModifiers>,
+        physical: K,
+        bit: Option<KeyModifiers>,
+        pressed: bool,
+    ) -> Flags<KeyModifiers>;
+    pub fn clear(&mut self);
+}
 ```
 
 ## C# -- assembly `Buckminster.Input`
