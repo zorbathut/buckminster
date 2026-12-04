@@ -323,7 +323,7 @@ impl SurfaceEntry {
             )),
             Frame::Out(_) => {
                 log::error!(
-                    "{call}: surface {:#x}'s last frame was destroyed without Present; a frame must be presented once acquired. Recovering by recreating the swapchain",
+                    "{call}: surface {:#x}'s last frame was destroyed without Present; a frame must be presented once acquired (RenderFrame does this on every path). Recovering by recreating the swapchain",
                     surface.raw()
                 );
                 self.frame = Frame::Abandoned;
@@ -444,7 +444,7 @@ impl SurfaceEntry {
     }
 }
 
-/// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture. Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
+/// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture (RenderFrame does the frame's part). Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
 #[buckminster_object(prefix = render_surface, marker = crate::handle::Surface, access = crate::render::surface_children, scope = crate::render::DeviceScope, cs_class)]
 impl SurfaceEntry {
     /// Creates a WGPUSurface on the demesne's instance for the source's window. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device: a window whose platform can't present is a domain outcome, not misuse. The window drops when the surface is released, or immediately on failure.
@@ -683,7 +683,7 @@ impl SurfaceEntry {
             && token.strong_count() == 0
         {
             log::error!(
-                "render_surface_destroy: the surface's last frame was destroyed without Present; a frame must be presented once acquired"
+                "render_surface_destroy: the surface's last frame was destroyed without Present; a frame must be presented once acquired (RenderFrame does this on every path)"
             );
         }
     }

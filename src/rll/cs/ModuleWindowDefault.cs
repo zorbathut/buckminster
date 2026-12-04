@@ -69,24 +69,22 @@ internal sealed class ModuleWindowDefault : IModule, IModuleRender
         {
             return;
         }
-        RenderTexture? frame = surface.GetCurrentTexture();
+        using RenderFrame? frame = RenderFrame.Acquire(surface);
         if (frame == null)
         {
             // No frame to render (minimized, occluded, mid-resize).
             return;
         }
         RenderDevice device = context.Device;
-        RenderTextureView view = frame.CreateView();
-        RenderCommandEncoder encoder = device.CreateCommandEncoder();
-        RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
+        // Every frame object in a using, so an exception mid-frame releases them all; each Dispose is a no-op once its normal end (End, Finish, Present) ran.
+        using RenderCommandEncoder encoder = device.CreateCommandEncoder();
+        using RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
         {
-            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = new RenderColor { A = 1.0 } }],
+            ColorAttachments = [new RenderPassColorAttachment { View = frame.View, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = new RenderColor { A = 1.0 } }],
         });
         pass.End();
         device.Queue.Submit([encoder.Finish()]);
-        surface.Present();
-        view.Destroy();
-        frame.Destroy();
+        frame.Present();
     }
 
     private void Configure(Window window)

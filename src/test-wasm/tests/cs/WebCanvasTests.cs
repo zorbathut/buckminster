@@ -33,6 +33,7 @@ public class WebCanvasTests
         device.Queue.Submit([encoder.Finish()]);
     }
 
+    // The raw protocol, kept off RenderFrame: this is its one test against a real presentable surface.
     [Test]
     public async Task CanvasWindow_TakesASurfaceAndRunsTheFrameProtocol()
     {
@@ -55,6 +56,66 @@ public class WebCanvasTests
         surface.Present();
         view.Destroy();
         frame.Destroy();
+        surface.Destroy();
+        window.Destroy();
+        await RenderTest.Settle(context, demesne);
+    }
+
+    [Test]
+    public async Task RenderFrame_PresentsAndReleasesTheFrame()
+    {
+        await HostWeb.ImportHostScript();
+        ModulePlatformWeb platform = new ModulePlatformWeb();
+        ModuleEvents events = new ModuleEvents(platform);
+        ModuleWindow moduleWindow = new ModuleWindow(events, platform);
+        using EngineScope scope = new EngineScope([platform, events, moduleWindow]);
+        using Demesne demesne = new Demesne();
+        (RenderContext context, Window window, RenderSurface surface) = await CanvasSurface(moduleWindow, demesne);
+        RenderTexture texture;
+        using (RenderFrame? frame = RenderFrame.Acquire(surface))
+        {
+            Assert.That(frame, Is.Not.Null);
+            texture = frame!.Texture;
+            Assert.That(texture.Width, Is.EqualTo(64));
+            Clear(context.Device, frame.View);
+            frame.Present();
+        }
+        Assert.That(Assert.Throws<InvalidOperationException>(() => _ = texture.Width)!.Message, Does.Contain("destroyed"));
+        // Released, so neither a frame out nor a leaked texture stands in the next acquire's way.
+        using (RenderFrame? next = RenderFrame.Acquire(surface))
+        {
+            Assert.That(next, Is.Not.Null);
+            Clear(context.Device, next!.View);
+            next.Present();
+        }
+        surface.Destroy();
+        window.Destroy();
+        await RenderTest.Settle(context, demesne);
+    }
+
+    // An exception mid-frame disposes the frame unpresented: an error the next acquire reports, which leaves the surface working.
+    [Test]
+    public async Task RenderFrame_DisposedUnpresented_IsReportedAndTheSurfaceRecovers()
+    {
+        await HostWeb.ImportHostScript();
+        ModulePlatformWeb platform = new ModulePlatformWeb();
+        ModuleEvents events = new ModuleEvents(platform);
+        ModuleWindow moduleWindow = new ModuleWindow(events, platform);
+        using EngineScope scope = new EngineScope([platform, events, moduleWindow]);
+        using Demesne demesne = new Demesne();
+        (RenderContext context, Window window, RenderSurface surface) = await CanvasSurface(moduleWindow, demesne);
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            using RenderFrame? frame = RenderFrame.Acquire(surface);
+            throw new InvalidOperationException("the frame's recording failed");
+        });
+        scope.Expect(LogLevel.Error, record => record.Message.Contains("destroyed without Present", StringComparison.Ordinal));
+        using (RenderFrame? next = RenderFrame.Acquire(surface))
+        {
+            Assert.That(next, Is.Not.Null);
+            Clear(context.Device, next!.View);
+            next.Present();
+        }
         surface.Destroy();
         window.Destroy();
         await RenderTest.Settle(context, demesne);

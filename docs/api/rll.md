@@ -47,7 +47,7 @@ impl SurfaceSource {
     pub fn canvas(selector: &str) -> SurfaceSource;
 }
 
-/// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture. Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
+/// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture (RenderFrame does the frame's part). Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
 #[buckminster_object(
     prefix = render_surface,
     marker = crate::handle::Surface,
@@ -595,6 +595,25 @@ public sealed class RenderFragmentState
     public IReadOnlyList<RenderColorTargetState> Targets { get; set; }
 }
 
+/// One frame of a surface: acquires the surface's texture with a view of it to render into, then presents the frame and releases both. The encoder, the passes and the Submit stay the caller's. Hold it in a using: Present ends a frame normally, and disposing one that was never presented releases it unpresented, abandoning it. That is an error, which the surface's next acquire reports and recovers from, but it keeps an exception thrown mid-frame from leaving the surface stuck with a frame out. Texture and View are valid only until Present or Dispose.
+public sealed class RenderFrame : IDisposable
+{
+    /// The surface's texture for this frame.
+    public RenderTexture Texture { get; }
+
+    /// A view of the whole texture, in the surface's configured format: the color attachment to render the frame into.
+    public RenderTextureView View { get; }
+
+    /// Acquires the surface's next frame, or null when there is none to render this tick (the surface is parked at zero size, occluded, or mid-resize): skip the frame. Throws when the surface was never configured or already has a frame out.
+    public static RenderFrame? Acquire(RenderSurface surface);
+
+    /// Releases the frame's view and texture; a frame not yet presented is abandoned unpresented. A no-op after Present.
+    public void Dispose();
+
+    /// Presents the frame, once the work rendering it is submitted, and releases its view and texture.
+    public void Present();
+}
+
 /// Where a demesne's render initialization stands, as each pump reports it.
 public enum RenderInitStatus : uint
 {
@@ -731,7 +750,7 @@ public enum RenderStoreOp : uint
     Discard = 1,
 }
 
-/// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture. Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
+/// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture (RenderFrame does the frame's part). Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
 public sealed class RenderSurface : IDisposable
 {
     /// The format to configure this surface with: always an sRGB-encoding one, so shaders write linear color and the GPU encodes it for the display. The first such format the surface prefers, offered through a view format where the surface itself lists only the unorm one. Fails when the surface can present no sRGB-encoding format (one offering only float formats).
@@ -746,7 +765,7 @@ public sealed class RenderSurface : IDisposable
     /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
     public void Dispose();
 
-    /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, or mid-resize): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after. Fails when the surface was never configured or already has a frame out. Destroying the texture before Present abandons the frame, an error the next call reports and recovers from.
+    /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, or mid-resize): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after (RenderFrame does both). Fails when the surface was never configured or already has a frame out. Destroying the texture before Present abandons the frame, an error the next call reports and recovers from.
     public RenderTexture? GetCurrentTexture();
 
     /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again, and one left alive is reported at the next acquire. Fails when no frame is out, or when its texture was destroyed first. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.
