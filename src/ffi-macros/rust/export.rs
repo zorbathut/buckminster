@@ -605,12 +605,15 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
             #[doc = " # Safety"]
             #[doc = " Out-params must be non-null and writable (the standard out-param contract); input pointers follow the span/struct contracts (null only for zero-length spans)."]
             #[unsafe(no_mangle)]
+            // Spans and out-params widen the raw signature past the Rust one's arity, which clippy already judged at the source fn.
+            #[allow(clippy::too_many_arguments)]
             pub unsafe extern "C" fn #symbol(#(#raw_decls),*) -> i32
         }
     } else {
         quote! {
             #[doc = #wrapper_doc]
             #[unsafe(no_mangle)]
+            #[allow(clippy::too_many_arguments)]
             pub extern "C" fn #symbol(#(#raw_decls),*) -> i32
         }
     };
@@ -809,6 +812,7 @@ fn expand_accessed(args: &shared::MacroArgs, mut func: ItemFn) -> syn::Result<To
     );
     let wrapper = quote! {
         #(#docs)*
+        #[allow(clippy::too_many_arguments)]
         #vis fn #name(
             demesne: ::buckminster_core::rid::Rid<::buckminster_core::handle::Demesne>,
             #(#extra_decls),*
