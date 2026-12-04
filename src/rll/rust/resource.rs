@@ -208,7 +208,7 @@ impl TextureEntry {
         self.height
     }
 
-    /// The texel format.
+    /// The texel format, which views are made in. A surface's frame texture reports its surface's configured format, the sRGB sibling where the surface is configured with a unorm base plus that sibling as its view format (a browser canvas), where WebGPU would report the base.
     #[object(getter)]
     #[expect(unused_variables)]
     fn format(

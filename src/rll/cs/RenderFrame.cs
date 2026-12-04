@@ -15,6 +15,15 @@ public sealed class RenderFrame : IDisposable
     /// <summary>A view of the whole texture, in the surface's configured format: the color attachment to render the frame into.</summary>
     public RenderTextureView View { get; }
 
+    /// <summary>The format View is in, the surface's configured format: what a pipeline drawing into the frame targets.</summary>
+    public RenderTextureFormat Format
+    {
+        get
+        {
+            return Texture.Format;
+        }
+    }
+
     private RenderFrame(RenderSurface surface, RenderTexture texture, RenderTextureView view)
     {
         this.surface = surface;

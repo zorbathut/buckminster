@@ -1119,6 +1119,9 @@ public sealed class RenderFragmentState
 /// One frame of a surface: acquires the surface's texture with a view of it to render into, then presents the frame and releases both. The encoder, the passes and the Submit stay the caller's. Hold it in a using: Present ends a frame normally, and disposing one that was never presented releases it unpresented, abandoning it. That is an error, which the surface's next acquire reports and recovers from, but it keeps an exception thrown mid-frame from leaving the surface stuck with a frame out. Texture and View are valid only until Present or Dispose.
 public sealed class RenderFrame : IDisposable
 {
+    /// The format View is in, the surface's configured format: what a pipeline drawing into the frame targets.
+    public RenderTextureFormat Format { get; }
+
     /// The surface's texture for this frame.
     public RenderTexture Texture { get; }
 
@@ -1434,7 +1437,7 @@ public sealed class RenderTexelCopyTextureInfo
 /// A two-dimensional texture: a render target, a shader's sampled image, or a surface's current frame.
 public sealed class RenderTexture : IDisposable
 {
-    /// The texel format.
+    /// The texel format, which views are made in. A surface's frame texture reports its surface's configured format, the sRGB sibling where the surface is configured with a unorm base plus that sibling as its view format (a browser canvas), where WebGPU would report the base.
     public RenderTextureFormat Format { get; }
 
     /// The height in pixels.
