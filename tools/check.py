@@ -1,4 +1,4 @@
-"""`./tool.bat check` -- static gates: the build tooling's unit tests (tools/lib/*_test.py), pyright strict over the build tooling (config: [tool.pyright] in tools/lib/pyproject.toml), rustfmt, and clippy. CI-enforced."""
+"""`./tool.bat check` -- static gates: the tooling's unit tests (tools/lib/*_test.py, and build/*_test.py for the remote test runner), pyright strict over the tooling (config: [tool.pyright] in tools/lib/pyproject.toml), rustfmt, and clippy. CI-enforced."""
 
 import os
 import sys
@@ -20,6 +20,8 @@ def run(args: list[str]) -> None:
     tc = toolchains.ensure_toolchains(NEEDS)
     # The tooling's unit tests: generator fences and table invariants that only a hand-built registry or the tree's own project files reach, and the source conventions over the tree (conventions.py). In-process, so the environment is this script's (tools/ on sys.path, as `from lib import ...` needs); discovery, so a new *_test.py cannot silently not run.
     suite = unittest.TestLoader().discover(start_dir=os.path.join(util.repo_root(), "tools", "lib"), pattern="*_test.py")
+    # build/ is the remote test runner's own stdlib-only home (build/README.md), run outside tool.bat; its modules import each other as top-level modules, which discovery from its own directory provides.
+    suite.addTests(unittest.TestLoader().discover(start_dir=os.path.join(util.repo_root(), "build"), pattern="*_test.py"))
     if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():
         sys.exit(1)
     # -I: build.py/test.py shadow packages other tooling imports (same hazard bootstrap.py documents for poetry). pyright runs on the Node resolved above, the first one on PATH; its own npm package lands in PYRIGHT_PYTHON_CACHE_DIR (bootstrap.py).

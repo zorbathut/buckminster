@@ -6,11 +6,11 @@ python = ">=3.10"
 scons = "^4.8"
 pyright = "^1.1"
 
-# Pyright config for `./tool.bat check`. Paths are relative to this file: ".." covers all of tools/, and extraPaths makes `from lib import ...` resolve as at runtime (tools/ is the script dir on sys.path).
+# Pyright config for `./tool.bat check`. Paths are relative to this file: ".." covers all of tools/, "../../build" the remote test runner (build/README.md), and extraPaths makes `from lib import ...` and build/'s own imports resolve as at runtime (each script's own directory is first on sys.path).
 [tool.pyright]
-include = [".."]
+include = ["..", "../../build"]
 exclude = [".venv"]
-extraPaths = [".."]
+extraPaths = ["..", "../../build"]
 typeCheckingMode = "strict"
 pythonVersion = "3.10"
 venvPath = "."

@@ -1,0 +1,380 @@
+"""Tests for the remote test client and worker (build/test_remote.py, build/worker.py): snapshots and pushes against real git repositories in temporary directories, the client's run against a fake server, and the worker against fake commands."""
+
+import hashlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import unittest
+from email.message import Message
+from typing import Any
+
+import test_remote
+import worker
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def sh(cwd: str, *args: str) -> str:
+    return subprocess.run(list(args), cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+def make_repo(root: str) -> str:
+    repo = os.path.join(root, "repo")
+    os.makedirs(repo)
+    sh(repo, "git", "init", "-q", "-b", "main")
+    sh(repo, "git", "config", "user.email", "test@example.invalid")
+    sh(repo, "git", "config", "user.name", "Test")
+    with open(os.path.join(repo, "tracked.txt"), "w") as f:
+        f.write("committed\n")
+    sh(repo, "git", "add", "tracked.txt")
+    sh(repo, "git", "commit", "-q", "-m", "first")
+    return repo
+
+
+def tree_files(repo: str, rev: str) -> set[str]:
+    return set(sh(repo, "git", "ls-tree", "-r", "--name-only", rev).split())
+
+
+def quiet_display(repo: str) -> test_remote.Display:
+    return test_remote.Display(repo, io.StringIO(), io.StringIO(), io.StringIO())
+
+
+class Snapshot(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.repo = make_repo(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def head(self) -> str:
+        return sh(self.repo, "git", "rev-parse", "HEAD").strip()
+
+    def test_a_working_tree_snapshot_carries_changes_untracked_files_the_overlay_and_the_command(self) -> None:
+        with open(os.path.join(self.repo, "tracked.txt"), "w") as f:
+            f.write("modified\n")
+        with open(os.path.join(self.repo, "untracked.txt"), "w") as f:
+            f.write("new\n")
+        status_before = sh(self.repo, "git", "status", "--porcelain")
+        head = self.head()
+        sha = test_remote.commit_snapshot(self.repo, head, True, test_remote.overlay_files(), test_remote.snapshot_message(["test"], "abcd"))
+        self.assertEqual(sh(self.repo, "git", "show", f"{sha}:tracked.txt"), "modified\n")
+        self.assertIn("untracked.txt", tree_files(self.repo, sha))
+        self.assertTrue({f"{worker.OVERLAY_DIR}/{name}" for name in test_remote.OVERLAY_FILES} <= tree_files(self.repo, sha))
+        self.assertEqual(sh(self.repo, "git", "rev-parse", f"{sha}^").strip(), head)
+        self.assertEqual(worker.read_argv(sh(self.repo, "git", "log", "-1", "--format=%B", sha)), ["test"])
+        # The real index and refs are untouched.
+        self.assertEqual(self.head(), head)
+        self.assertEqual(sh(self.repo, "git", "status", "--porcelain"), status_before)
+
+    def test_a_commit_snapshot_is_that_commits_tree_plus_the_overlay(self) -> None:
+        first = self.head()
+        with open(os.path.join(self.repo, "later.txt"), "w") as f:
+            f.write("later\n")
+        sh(self.repo, "git", "add", "later.txt")
+        sh(self.repo, "git", "commit", "-q", "-m", "second")
+        with open(os.path.join(self.repo, "untracked.txt"), "w") as f:
+            f.write("never in a commit snapshot\n")
+        sha = test_remote.commit_snapshot(self.repo, first, False, test_remote.overlay_files(), test_remote.snapshot_message(["test-all"], "abcd"))
+        self.assertEqual(tree_files(self.repo, sha) - {f"{worker.OVERLAY_DIR}/{name}" for name in test_remote.OVERLAY_FILES}, {"tracked.txt"})
+        self.assertEqual(sh(self.repo, "git", "rev-parse", f"{sha}^").strip(), first)
+
+    def test_a_tree_with_an_overlay_directory_already_is_refused(self) -> None:
+        os.makedirs(os.path.join(self.repo, worker.OVERLAY_DIR))
+        with open(os.path.join(self.repo, worker.OVERLAY_DIR, "x"), "w") as f:
+            f.write("x\n")
+        with self.assertRaises(test_remote.UsageError):
+            test_remote.commit_snapshot(self.repo, self.head(), True, test_remote.overlay_files(), "m")
+
+    def test_the_pipeline_script_names_its_image_by_the_dockerfiles_content(self) -> None:
+        files = test_remote.overlay_files()
+        script = files[f"{worker.OVERLAY_DIR}/{worker.PIPELINE_SCRIPT}"].decode("utf-8")
+        self.assertNotIn("@@", script)
+        self.assertIn(f"buckminster-test-remote:{hashlib.sha256(files[f'{worker.OVERLAY_DIR}/Dockerfile']).hexdigest()[:16]}", script)
+
+
+class Pushes(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.repo = make_repo(self.temp.name)
+        self.bare = os.path.join(self.temp.name, "remote.git")
+        sh(self.temp.name, "git", "init", "-q", "--bare", self.bare)
+        self.remote = test_remote.Remote(self.repo, self.bare)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def heads(self) -> set[str]:
+        return {line.split("refs/heads/", 1)[1] for line in sh(self.bare, "git", "for-each-ref", "--format=%(refname)", "refs/heads").split()}
+
+    def test_the_base_and_a_snapshot_branch_are_pushed_and_the_branch_deleted(self) -> None:
+        head = sh(self.repo, "git", "rev-parse", "HEAD").strip()
+        self.remote.push_base(head)
+        self.remote.push(head, "ilmarinen/host/tree/20260101T000000Z-abcd")
+        self.assertEqual(self.heads(), {test_remote.BASE_BRANCH, "ilmarinen/host/tree/20260101T000000Z-abcd"})
+        self.remote.delete(["ilmarinen/host/tree/20260101T000000Z-abcd"])
+        self.assertEqual(self.heads(), {test_remote.BASE_BRANCH})
+
+    def test_the_sweep_deletes_only_stale_snapshot_branches(self) -> None:
+        head = sh(self.repo, "git", "rev-parse", "HEAD").strip()
+        now = time.time()
+        stale = f"ilmarinen/other/tree/{test_remote.branch_timestamp(now - test_remote.STALE_SECONDS - 60)}-a"
+        queued_long = f"ilmarinen/me/tree/{test_remote.branch_timestamp(now - test_remote.STALE_SECONDS + 60)}-b"
+        fresh = f"ilmarinen/me/tree/{test_remote.branch_timestamp(now)}-c"
+        for branch in (stale, queued_long, fresh, test_remote.BASE_BRANCH):
+            self.remote.push(head, branch)
+        test_remote.sweep(self.remote, lambda: now, quiet_display(self.repo))
+        self.assertEqual(self.heads(), {queued_long, fresh, test_remote.BASE_BRANCH})
+
+
+class FakeServer:
+    """Answers the client's requests from a script of job states, records what it was asked, and serves the artifacts given."""
+
+    def __init__(self, artifacts: dict[str, bytes], statuses: list[str], repo_url: str, log_404s: int = 0) -> None:
+        self.artifacts = artifacts
+        self.statuses = statuses
+        self.repo_url = repo_url
+        # How many log polls answer 404 first, as during a server redeploy.
+        self.log_404s = log_404s
+        self.calls: list[tuple[str, str]] = []
+
+    def transport(self, method: str, url: str, body: bytes | None) -> tuple[int, Message, bytes]:
+        path = url.split("//", 1)[1].split("/", 1)[1]
+        self.calls.append((method, "/" + path))
+        headers = Message()
+        if path == "api/pipelines":
+            return 200, headers, json.dumps([{"name": "p", "id": "pid", "repositoryId": "rid"}]).encode()
+        if path == "api/repositories/rid":
+            return 200, headers, json.dumps({"repoUrl": self.repo_url}).encode()
+        if path == "api/pipelines/pid/trigger":
+            return 200, headers, json.dumps({"id": "jid"}).encode()
+        if path.startswith("api/jobs/jid/logs/chunks"):
+            if self.log_404s:
+                self.log_404s -= 1
+                return 404, headers, b""
+            status = self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
+            headers["X-Job-Status"] = status
+            # The job's output, once: chunks after the first carry nothing new.
+            first = path.endswith("after=0") and status == "Running"
+            headers["X-Log-Last-Sequence"] = "1" if first or not path.endswith("after=0") else "0"
+            lines = json.dumps({"t": "o", "d": f"{worker.phase_line(worker.PHASE_TEST)}\nhello /workspace/x\n"}) if first else ""
+            return 200, headers, lines.encode()
+        if path == "api/jobs/jid":
+            return 200, headers, json.dumps({"workerName": "elsewhere"}).encode()
+        if path == "api/jobs/jid/artifacts":
+            return 200, headers, json.dumps([{"name": name, "id": name} for name in self.artifacts]).encode()
+        if path.startswith("api/jobs/jid/artifacts/"):
+            return 200, headers, self.artifacts[path.split("/")[4]]
+        if method == "DELETE":
+            return 200, headers, b""
+        return 404, headers, b""
+
+
+def dumps_archive(files: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        for name, content in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
+    return buffer.getvalue()
+
+
+class RecordingRemote(test_remote.Remote):
+    """A Remote that records, into the server's call list, when it deletes branches, so the order of cancelling and deleting shows."""
+
+    def __init__(self, repo_root: str, url: str, calls: list[tuple[str, str]]) -> None:
+        super().__init__(repo_root, url)
+        self.calls = calls
+
+    def delete(self, branches: list[str]) -> None:
+        self.calls.append(("git", "delete " + " ".join(branches)))
+        super().delete(branches)
+
+
+class Client(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.repo = make_repo(self.temp.name)
+        os.makedirs(os.path.join(self.repo, "tools"))
+        with open(os.path.join(self.repo, "tools", "test.py"), "w") as f:
+            f.write("")
+        sh(self.repo, "git", "add", "tools/test.py")
+        sh(self.repo, "git", "commit", "-q", "-m", "a command")
+        self.bare = os.path.join(self.temp.name, "remote.git")
+        sh(self.temp.name, "git", "init", "-q", "--bare", self.bare)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def run_with(self, server: FakeServer, out_dir: str | None = None, request: test_remote.Request | None = None) -> tuple[int, test_remote.Display]:
+        display = quiet_display(self.repo)
+        clock = [1_800_000_000.0]
+
+        def sleep(seconds: float) -> None:
+            clock[0] += seconds
+
+        request = request or test_remote.Request(self.repo, None, ["test"])
+        code = test_remote.run(request, "p", out_dir or os.path.join(self.temp.name, "out"), test_remote.Server("http://ilmarinen.invalid", server.transport, sleep, lambda: clock[0]), RecordingRemote(self.repo, self.bare, server.calls), display, sleep, lambda: clock[0], lambda: None, "abcd", "me", "tree")
+        return code, display
+
+    def result(self, **fields: Any) -> bytes:
+        return json.dumps(fields).encode()
+
+    def test_a_passing_run_exits_0_and_leaves_no_snapshot_branch(self) -> None:
+        server = FakeServer({worker.RESULT_NAME: self.result(phase="test", exit=0, timed_out=False)}, ["Queued", "Running", "Success"], self.bare)
+        code, display = self.run_with(server)
+        self.assertEqual(code, test_remote.EXIT_PASS)
+        out = display.out
+        assert isinstance(out, io.StringIO)
+        self.assertIn(f"hello {self.repo}/x", out.getvalue())
+        branches = sh(self.bare, "git", "for-each-ref", "--format=%(refname)", "refs/heads").split()
+        self.assertEqual(branches, [f"refs/heads/{test_remote.BASE_BRANCH}"])
+        # Triggered once, never cancelled once finished, and its branch deleted.
+        self.assertEqual([call[0] for call in server.calls if call[0] != "GET"], ["POST", "git"])
+
+    def test_a_failing_command_exits_1_and_its_dumps_come_back(self) -> None:
+        out = os.path.join(self.temp.name, "dumps")
+        server = FakeServer({worker.RESULT_NAME: self.result(phase="test", exit=2, timed_out=False), worker.OUTPUTS_NAME: dumps_archive({"src/x/golden-failures/a.png": b"png"})}, ["Running", "Success"], self.bare)
+        code, _ = self.run_with(server, out)
+        self.assertEqual(code, test_remote.EXIT_FAIL)
+        with open(os.path.join(out, "src/x/golden-failures/a.png"), "rb") as f:
+            self.assertEqual(f.read(), b"png")
+
+    def test_a_provisioning_failure_is_infrastructure(self) -> None:
+        server = FakeServer({worker.RESULT_NAME: self.result(phase="provision", exit=1, timed_out=False)}, ["Running", "Success"], self.bare)
+        self.assertEqual(self.run_with(server)[0], test_remote.EXIT_INFRA)
+
+    def test_a_timeout_is_a_failure(self) -> None:
+        server = FakeServer({worker.RESULT_NAME: self.result(phase="test", exit=124, timed_out=True, timeout_seconds=60)}, ["Running", "Success"], self.bare)
+        self.assertEqual(self.run_with(server)[0], test_remote.EXIT_FAIL)
+
+    def test_no_result_is_infrastructure(self) -> None:
+        server = FakeServer({}, ["Running", "Failed"], self.bare)
+        self.assertEqual(self.run_with(server)[0], test_remote.EXIT_INFRA)
+
+    def test_a_pipeline_building_another_repository_is_refused_before_anything_is_pushed(self) -> None:
+        server = FakeServer({}, ["Success"], "https://example.invalid/other.git")
+        self.assertEqual(self.run_with(server)[0], test_remote.EXIT_INFRA)
+        self.assertEqual(sh(self.bare, "git", "for-each-ref", "refs/heads").strip(), "")
+
+    def test_a_job_running_past_its_deadline_is_cancelled_before_its_branch_is_deleted(self) -> None:
+        server = FakeServer({}, ["Running"], self.bare)
+        code, _ = self.run_with(server)
+        self.assertEqual(code, test_remote.EXIT_INFRA)
+        cleanup = [call for call in server.calls if call[0] in ("DELETE", "git")]
+        self.assertEqual(cleanup[0], ("DELETE", "/api/jobs/jid"))
+        self.assertTrue(cleanup[1][1].startswith("delete ilmarinen/me/tree/"))
+        self.assertEqual(sh(self.bare, "git", "for-each-ref", "--format=%(refname)", "refs/heads").split(), [f"refs/heads/{test_remote.BASE_BRANCH}"])
+
+    def test_a_404_once_the_job_exists_is_waited_out_as_a_redeploy(self) -> None:
+        server = FakeServer({worker.RESULT_NAME: self.result(phase="test", exit=0, timed_out=False)}, ["Running", "Success"], self.bare, log_404s=2)
+        self.assertEqual(self.run_with(server)[0], test_remote.EXIT_PASS)
+
+    def test_a_commit_is_tested_as_committed(self) -> None:
+        with open(os.path.join(self.repo, "untracked.txt"), "w") as f:
+            f.write("not in the commit\n")
+        server = FakeServer({worker.RESULT_NAME: self.result(phase="test", exit=0, timed_out=False)}, ["Running", "Success"], self.bare)
+        self.assertEqual(self.run_with(server, request=test_remote.Request(self.repo, "HEAD", ["test"]))[0], test_remote.EXIT_PASS)
+
+    def test_mistakes_in_what_was_asked_exit_2_before_anything_is_pushed(self) -> None:
+        for request in (test_remote.Request(self.repo, "no-such-commit", ["test"]), test_remote.Request(self.repo, None, ["tset"]), test_remote.Request(self.repo, "HEAD~1", ["test"])):
+            server = FakeServer({}, ["Success"], self.bare)
+            self.assertEqual(self.run_with(server, request=request)[0], test_remote.EXIT_USAGE, request)
+            self.assertEqual(server.calls, [])
+        self.assertEqual(sh(self.bare, "git", "for-each-ref", "refs/heads").strip(), "")
+
+    def test_a_provisioning_timeout_is_infrastructure(self) -> None:
+        server = FakeServer({worker.RESULT_NAME: self.result(phase="provision", exit=-9, timed_out=True)}, ["Running", "Success"], self.bare)
+        self.assertEqual(self.run_with(server)[0], test_remote.EXIT_INFRA)
+
+
+class Urls(unittest.TestCase):
+    def test_remote_urls_compare_across_ssh_https_and_scp_forms(self) -> None:
+        expected = test_remote.normalize_remote("https://git.example/owner/repo")
+        self.assertEqual(test_remote.normalize_remote("ssh://git@git.example:222/owner/repo.git"), expected)
+        self.assertEqual(test_remote.normalize_remote("git@git.example:owner/repo.git"), expected)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "the worker runs only in its Linux image")
+class Worker(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.repo = make_repo(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def test_the_command_line_comes_from_the_snapshot_message(self) -> None:
+        self.assertEqual(worker.read_argv(test_remote.snapshot_message(["test-all"], "n")), ["test-all"])
+        with self.assertRaises(ValueError):
+            worker.read_argv("no command here")
+
+    def test_a_command_past_its_timeout_is_killed_with_its_process_group(self) -> None:
+        marker = os.path.join(self.temp.name, "child-alive")
+        child = os.path.join(self.temp.name, "child.py")
+        parent = os.path.join(self.temp.name, "parent.py")
+        started = os.path.join(self.temp.name, "child-started")
+        with open(child, "w") as f:
+            f.write(f"import time\nopen({started!r}, 'w').close()\ntime.sleep(3)\nopen({marker!r}, 'w').close()\n")
+        # The child outlives its parent's kill only if the group isn't killed with it.
+        with open(parent, "w") as f:
+            f.write(f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, {child!r}])\ntime.sleep(60)\n")
+        code, timed_out = worker.run_limited([sys.executable, parent], self.repo, dict(os.environ), 2)
+        self.assertTrue(timed_out)
+        self.assertTrue(os.path.exists(started), "the child never started, so its survival proves nothing")
+        self.assertNotEqual(code, 0)
+        time.sleep(4)
+        self.assertFalse(os.path.exists(marker))
+
+    def test_a_command_within_its_timeout_reports_its_exit(self) -> None:
+        self.assertEqual(worker.run_limited([sys.executable, "-c", "raise SystemExit(5)"], self.repo, dict(os.environ), 60), (5, False))
+
+    def test_clean_removes_strays_and_old_dumps_but_spares_ilmarinen_paths_and_ignored_caches(self) -> None:
+        with open(os.path.join(self.repo, ".gitignore"), "w") as f:
+            f.write("/cache/\n/build-out/\n")
+        sh(self.repo, "git", "add", ".gitignore")
+        sh(self.repo, "git", "commit", "-q", "-m", "ignore")
+        for path in ("stray.cs", ".ilmarinen-remote/result.json", "cache/kept", "build-out/golden-failures/old.png"):
+            os.makedirs(os.path.dirname(os.path.join(self.repo, path)) or self.repo, exist_ok=True)
+            with open(os.path.join(self.repo, path), "w") as f:
+                f.write("x")
+        worker.clean(self.repo)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "stray.cs")))
+        self.assertTrue(os.path.exists(os.path.join(self.repo, ".ilmarinen-remote/result.json")))
+        self.assertTrue(os.path.exists(os.path.join(self.repo, "cache/kept")))
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "build-out/golden-failures")))
+
+    def test_dumps_are_packed_with_their_paths(self) -> None:
+        for path in ("a/golden-failures/x.png", "b/c/smoke-failures/y.png", "a/elsewhere/z.png"):
+            os.makedirs(os.path.dirname(os.path.join(self.repo, path)), exist_ok=True)
+            with open(os.path.join(self.repo, path), "w") as f:
+                f.write("x")
+        archive = os.path.join(self.temp.name, "out.tar.gz")
+        self.assertEqual(worker.pack_dumps(self.repo, archive), 2)
+        with tarfile.open(archive) as tar:
+            self.assertEqual(sorted(tar.getnames()), ["a/golden-failures/x.png", "b/c/smoke-failures/y.png"])
+
+    def test_build_jobs_are_capped_by_cpus_and_memory(self) -> None:
+        gib = 1024 ** 3
+        self.assertEqual(worker.build_jobs(64 * gib, 32, 8), 8)
+        self.assertEqual(worker.build_jobs(64 * gib, 4, 8), 4)
+        self.assertEqual(worker.build_jobs(15 * gib, 32, 8), 5)
+        self.assertEqual(worker.build_jobs(1 * gib, 32, 8), 1)
+
+    def test_a_tree_without_provision_resolve_is_still_testable(self) -> None:
+        os.makedirs(os.path.join(self.repo, "tools"))
+        with open(os.path.join(self.repo, "tools", "provision.py"), "w") as f:
+            f.write("# takes local, user-wide, or nothing\n")
+        self.assertFalse(worker.resolves_separately(self.repo))
+        with open(os.path.join(HERE, "..", "tools", "provision.py"), encoding="utf-8") as f:
+            self.assertIn("--resolve", f.read())
+
+
+if __name__ == "__main__":
+    unittest.main()

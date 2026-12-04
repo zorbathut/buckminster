@@ -4,6 +4,7 @@
 
 import io
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -12,6 +13,7 @@ from unittest import mock
 
 from lib import provision
 from lib import toolchains
+from lib import windowsmoke
 
 _PLATFORMS = {("linux", "x86_64"), ("linux", "aarch64"), ("windows", "AMD64"), ("darwin", "x86_64"), ("darwin", "arm64")}
 
@@ -200,6 +202,33 @@ class Probes(unittest.TestCase):
 
         with mock.patch.object(toolchains, "_install_dotnet", side_effect=install):
             self.assertEqual(toolchains._ensure_dotnet(self.session), os.path.join(local_dir, "dotnet"))
+
+
+class RemoteTestImage(unittest.TestCase):
+    def test_the_image_carries_every_static_apt_prerequisite(self) -> None:
+        # Jobs never install packages (build/Dockerfile), so the image must carry what the provisioner would install. Chrome's libraries are derived from its download, not listed statically, and aren't covered here.
+        dockerfile = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build", "Dockerfile")
+        with open(dockerfile, encoding="utf-8") as f:
+            listed = {word for line in f if not line.lstrip().startswith("#") for word in line.split()}
+        for prerequisite in [toolchains._COMPILER] + windowsmoke.PREREQUISITES:
+            for package in prerequisite.packages.get("apt-get", ()):
+                self.assertIn(package, listed, f"{prerequisite.name}'s apt package {package} isn't in build/Dockerfile")
+
+    def test_the_worker_collects_every_failure_dump_directory(self) -> None:
+        # build/worker.py returns failure dumps by directory name; a dump directory named anything else would silently never come back.
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+        with open(os.path.join(root, "build", "worker.py"), encoding="utf-8") as f:
+            collected = set(re.findall(r'"([a-z]+-failures)"', f.read()))
+        written: set[str] = set()
+        for directory, sources in ((os.path.join(root, "tools"), (".py",)), (os.path.join(root, "src"), (".cs", ".py", ".rs"))):
+            for walked, subdirs, files in os.walk(directory):
+                subdirs[:] = [name for name in subdirs if name not in ("target", "bin", "obj", ".venv", "node_modules")]
+                for name in files:
+                    if name.endswith(sources) and not name.endswith("_test.py"):
+                        with open(os.path.join(walked, name), encoding="utf-8", errors="replace") as f:
+                            written |= set(re.findall(r'"([a-z]+-failures)"', f.read()))
+        self.assertTrue(written, "found no dump directory names; the sweep looks in the wrong places")
+        self.assertLessEqual(written, collected)
 
 
 if __name__ == "__main__":

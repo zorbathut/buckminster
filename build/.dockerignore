@@ -1,0 +1,3 @@
+# The image's build context is the snapshot's .ilmarinen-remote/ overlay, where an earlier job's artifacts also sit until worker.py replaces them: never send them to the docker daemon.
+result.json
+out.tar.gz
