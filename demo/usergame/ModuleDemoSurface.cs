@@ -1,8 +1,11 @@
 using System;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Buckminster.Render;
 
 namespace Buckminster.Usergame.Demo;
 
-// The windowed demo's render half: draws a triangle over a fixed clear color in ModuleDemoWindowed's window every frame. Owns the windowed composition's demesne and publishes Demesne.Current.
+// The windowed demo's render half: every frame, through the RHL, a spinning cube and a ring of tinted, alpha-blended quads over a fixed clear color in ModuleDemoWindowed's window. Owns the windowed composition's demesne and publishes Demesne.Current.
 internal sealed class ModuleDemoSurface : IModule, IModuleRender
 {
     // tools/lib/windowsmoke.py's CLEAR_COLOR_LINEAR repeats this color, and the windowed smoke fails when the two disagree.
@@ -10,23 +13,45 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
     private const double ClearGreen = 0.55;
     private const double ClearBlue = 0.35;
 
-    // Position (x, y) then color (r, g, b) per vertex, counter-clockwise. windowsmoke.py's TRIANGLE_EXTENT repeats the 0.8 extent: outside it the window is clear color.
-    private static readonly float[] Vertices =
+    // Everything drawn stays inside a 0.8 half-extent in normalized device coordinates, which windowsmoke.py's CONTENT_EXTENT repeats: outside it the window is clear color, the cube covers its center, and the quads lie on the ring (windowsmoke.py's RING_RADIUS repeats QuadRingRadius). The sizes below keep to it on a square or landscape window, and Render shrinks everything on a portrait one.
+    private const int QuadCount = 12;
+    private const float QuadRingRadius = 0.6f;
+    private const float QuadHalfSize = 0.08f;
+    // Radians per second of simulated time.
+    private const float SpinRate = 0.9f;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct QuadVertex
     {
-        0.0f, 0.8f, 1.0f, 0.0f, 0.0f,
-        -0.8f, -0.8f, 0.0f, 1.0f, 0.0f,
-        0.8f, -0.8f, 0.0f, 0.0f, 1.0f,
-    };
+        public Vector2 Position;
+        public Vector2 Uv;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CubeVertex
+    {
+        public Vector3 Position;
+        public uint Color;
+    }
 
     private readonly ModuleDemoWindowed windowed;
     private Demesne? demesne;
     private RenderContext? context;
     private RenderSurface? surface;
-    private RenderBuffer? vertexBuffer;
-    private RenderShaderModule? shader;
-    private RenderPipeline? pipeline;
+    private Renderer? renderer;
+    private DepthTarget? depth;
+    private Texture? checker;
+    private Sampler? sampler;
+    private ShaderSetQuad.Material? quadMaterial;
+    private Material? cubeMaterial;
+    private Mesh? quad;
+    private Mesh? cube;
+    private Drawable? quads;
+    private Drawable? cubeDrawable;
     // A null from CreateSurface (already logged) must not retry per frame.
     private bool surfaceAttempted;
+    // Advanced by simulated time in Tick, read by Render; kept within one turn.
+    private float angle;
 
     public ModuleDemoSurface(ModuleDemoWindowed windowed)
     {
@@ -69,10 +94,11 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
 
     public void Render()
     {
-        if (surface == null || context == null || pipeline == null || vertexBuffer == null)
+        if (surface == null || context == null || renderer == null || quads == null || cubeDrawable == null)
         {
             return;
         }
+        renderer.Pump();
         using RenderFrame? frame = RenderFrame.Acquire(surface);
         if (frame == null)
         {
@@ -80,34 +106,68 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
             return;
         }
         RenderDevice device = context.Device;
+        // The depth target matches the frame it's drawn with, whatever resized the surface.
+        if (depth == null || depth.Width != frame.Texture.Width || depth.Height != frame.Texture.Height)
+        {
+            depth?.Dispose();
+            depth = renderer.CreateDepthTarget(frame.Texture.Width, frame.Texture.Height);
+        }
+        float aspect = (float)frame.Texture.Width / frame.Texture.Height;
+        // On a portrait window everything shrinks with the width, so it stays inside the extent horizontally.
+        float fit = MathF.Min(1f, aspect);
         // Every frame object in a using, so an exception mid-frame releases them all; each Dispose is a no-op once its normal end (End, Finish, Present) ran.
         using RenderCommandEncoder encoder = device.CreateCommandEncoder();
-        using RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
+        using (Pass pass = renderer.BeginPass(encoder, frame.View, frame.Format, new RenderColor { R = ClearRed, G = ClearGreen, B = ClearBlue, A = 1.0 }, depth, ModeRequest.None))
         {
-            ColorAttachments = [new RenderPassColorAttachment { View = frame.View, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = new RenderColor { R = ClearRed, G = ClearGreen, B = ClearBlue, A = 1.0 } }],
-        });
-        pass.SetPipeline(pipeline);
-        pass.SetVertexBuffer(0, vertexBuffer);
-        pass.Draw(3);
-        pass.End();
+            Matrix4x4 model = Matrix4x4.CreateScale(0.7f * fit) * Matrix4x4.CreateRotationY(angle) * Matrix4x4.CreateRotationX(angle * 0.6f);
+            Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(0f, 0f, 3f), Vector3.Zero, Vector3.UnitY);
+            Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 3f, aspect, 0.5f, 10f);
+            cubeDrawable.Draw(pass, new ShaderSetCube.DrawParameters { Transform = model * view * projection });
+            for (int index = 0; index < QuadCount; index++)
+            {
+                float around = MathF.Tau * index / QuadCount - angle * 0.5f;
+                // Round in pixels: x is divided by the aspect.
+                float radius = QuadRingRadius * fit;
+                float half = QuadHalfSize * fit;
+                Vector2 center = new Vector2(radius * MathF.Cos(around) / aspect, radius * MathF.Sin(around));
+                Matrix4x4 transform = Matrix4x4.CreateScale(2f * half / aspect, 2f * half, 1f) * Matrix4x4.CreateTranslation(center.X - half / aspect, center.Y - half, 0f);
+                Vector4 tint = new Vector4(0.5f + 0.5f * MathF.Cos(around), 0.5f + 0.5f * MathF.Cos(around + 2.1f), 0.5f + 0.5f * MathF.Cos(around + 4.2f), 0.75f);
+                quads.Draw(pass, new ShaderSetQuad.DrawParameters { Transform = transform, DrawTint = tint });
+            }
+            pass.End();
+        }
         device.Queue.Submit([encoder.Finish()]);
         frame.Present();
     }
 
     public void Tick(double dt)
     {
+        angle = (angle + (float)dt * SpinRate) % MathF.Tau;
     }
 
     public void Shutdown()
     {
         surface?.Destroy();
         surface = null;
-        pipeline?.Destroy();
-        pipeline = null;
-        shader?.Destroy();
-        shader = null;
-        vertexBuffer?.Destroy();
-        vertexBuffer = null;
+        // The RHL objects before their renderer, which releases what they hand it.
+        quads = null;
+        cubeDrawable = null;
+        quad?.Dispose();
+        quad = null;
+        cube?.Dispose();
+        cube = null;
+        quadMaterial?.Dispose();
+        quadMaterial = null;
+        cubeMaterial?.Dispose();
+        cubeMaterial = null;
+        checker?.Dispose();
+        checker = null;
+        sampler?.Dispose();
+        sampler = null;
+        depth?.Dispose();
+        depth = null;
+        renderer?.Dispose();
+        renderer = null;
         Demesne.Current = null;
         demesne?.Dispose();
         demesne = null;
@@ -126,32 +186,53 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         {
             return;
         }
+        renderer = new Renderer(context);
         Configure(window);
-        RenderDevice device = context.Device;
-        vertexBuffer = device.CreateBuffer(new RenderBufferDescriptor { Size = (ulong)(Vertices.Length * sizeof(float)), Usage = RenderBufferUsage.Vertex | RenderBufferUsage.CopyDst });
-        device.Queue.WriteBuffer(vertexBuffer, 0, Vertices);
-        shader = device.CreateShaderModule(new RenderShaderModuleDescriptor { Code = ShaderTriangle.Wgsl });
-        pipeline = device.CreateRenderPipeline(new RenderPipelineDescriptor
+        // A 2x2 checker, white and a light gray, sRGB-encoded as color textures are.
+        checker = renderer.CreateTexture<byte>(2, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255, 200, 200, 200, 255, 200, 200, 200, 255, 255, 255, 255, 255 });
+        sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+        quadMaterial = new ShaderSetQuad.Material(renderer);
+        quadMaterial.SetImage(checker);
+        quadMaterial.SetImageSampler(sampler);
+        quadMaterial.SetTint(Vector4.One);
+        cubeMaterial = ShaderSetCube.Load(renderer).CreateMaterial();
+        QuadVertex[] quadVertices =
+        [
+            new QuadVertex { Position = new Vector2(0f, 0f), Uv = new Vector2(0f, 1f) },
+            new QuadVertex { Position = new Vector2(1f, 0f), Uv = new Vector2(1f, 1f) },
+            new QuadVertex { Position = new Vector2(0f, 1f), Uv = new Vector2(0f, 0f) },
+            new QuadVertex { Position = new Vector2(1f, 1f), Uv = new Vector2(1f, 0f) },
+        ];
+        quad = renderer.CreateMesh<QuadVertex>(quadVertices, new VertexLayout(16, [new VertexElement("POSITION", 0, RenderVertexFormat.Float32x2, 0), new VertexElement("TEXCOORD", 0, RenderVertexFormat.Float32x2, 8)]), new ushort[] { 0, 1, 2, 1, 3, 2 });
+        cube = Cube(renderer);
+        quads = new Drawable(quad, quadMaterial);
+        cubeDrawable = new Drawable(cube, cubeMaterial);
+    }
+
+    // Six faces of a cube from -0.5 to 0.5, each in one packed color (RGBA bytes, read as Unorm8x4).
+    private static Mesh Cube(Renderer renderer)
+    {
+        Vector3[] normals = [Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ];
+        uint[] colors = [0xff3030e0u, 0xff30a0f0u, 0xff40d040u, 0xffd0d040u, 0xffe04040u, 0xffd040d0u];
+        CubeVertex[] vertices = new CubeVertex[24];
+        ushort[] indices = new ushort[36];
+        for (int face = 0; face < 6; face++)
         {
-            Vertex = new RenderVertexState
+            Vector3 normal = normals[face];
+            Vector3 side = MathF.Abs(normal.Y) > 0.5f ? Vector3.UnitX : Vector3.UnitY;
+            Vector3 up = Vector3.Cross(normal, side);
+            for (int corner = 0; corner < 4; corner++)
             {
-                Module = shader,
-                EntryPoint = ShaderTriangle.VsMain,
-                Buffers =
-                [
-                    new RenderVertexBufferLayout
-                    {
-                        ArrayStride = 5 * sizeof(float),
-                        Attributes =
-                        [
-                            new RenderVertexAttribute { Format = RenderVertexFormat.Float32x2, Offset = 0, ShaderLocation = 0 },
-                            new RenderVertexAttribute { Format = RenderVertexFormat.Float32x3, Offset = 2 * sizeof(float), ShaderLocation = 1 },
-                        ],
-                    },
-                ],
-            },
-            Fragment = new RenderFragmentState { Module = shader, EntryPoint = ShaderTriangle.FsMain, Targets = [new RenderColorTargetState { Format = surface.PreferredFormat }] },
-        });
+                float u = (corner & 1) == 0 ? -0.5f : 0.5f;
+                float v = (corner & 2) == 0 ? -0.5f : 0.5f;
+                vertices[face * 4 + corner] = new CubeVertex { Position = normal * 0.5f + side * u + up * v, Color = colors[face] };
+            }
+            ushort first = (ushort)(face * 4);
+            ushort[] two = [first, (ushort)(first + 1), (ushort)(first + 2), (ushort)(first + 1), (ushort)(first + 3), (ushort)(first + 2)];
+            two.CopyTo(indices, face * 6);
+        }
+        VertexLayout layout = new VertexLayout(16, [new VertexElement("POSITION", 0, RenderVertexFormat.Float32x3, 0), new VertexElement("COLOR", 0, RenderVertexFormat.Unorm8x4, 12)]);
+        return renderer.CreateMesh<CubeVertex>(vertices, layout, indices);
     }
 
     private void Configure(Window window)

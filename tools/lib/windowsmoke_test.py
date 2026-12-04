@@ -32,11 +32,13 @@ def _solid(width: int, height: int, color: tuple[int, int, int]) -> windowsmoke.
     return windowsmoke.Image(width, height, bytes(color) * (width * height))
 
 
-def _framed(width: int, height: int, clear: tuple[int, int, int]) -> windowsmoke.Image:
-    """The clear color with a black center pixel standing in for the triangle."""
+def _framed(width: int, height: int, clear: tuple[int, int, int], ring: bool = True) -> windowsmoke.Image:
+    """The clear color with black pixels standing in for the demo's content: one at the center for the cube, and one on the ring for the quads, unless `ring` is false."""
     rgb = bytearray(bytes(clear) * (width * height))
-    center = ((height // 2) * width + width // 2) * 3
-    rgb[center:center + 3] = bytes(3)
+    marks = [(width // 2, height // 2)] + ([windowsmoke.ring_points(width, height)[0]] if ring else [])
+    for x, y in marks:
+        at = (y * width + x) * 3
+        rgb[at:at + 3] = bytes(3)
     return windowsmoke.Image(width, height, bytes(rgb))
 
 
@@ -137,10 +139,16 @@ class Shot(unittest.TestCase):
         self.assertGreaterEqual(len(windowsmoke.shot_reasons(_solid(40, 30, _SLATE), (40, 30))), 1)
         self.assertGreaterEqual(len(windowsmoke.shot_reasons(_solid(40, 30, (0, 0, 0)), (40, 30))), 1)
 
-    def test_a_clear_window_without_the_triangle_fails(self) -> None:
-        reasons = windowsmoke.shot_reasons(_solid(40, 30, windowsmoke.clear_color_srgb()), (40, 30))
+    def test_a_frame_without_the_ring_fails(self) -> None:
+        reasons = windowsmoke.shot_reasons(_framed(40, 30, windowsmoke.clear_color_srgb(), ring=False), (40, 30))
         self.assertEqual(len(reasons), 1)
+        self.assertIn("ring", reasons[0])
+
+    def test_a_clear_window_without_the_content_fails(self) -> None:
+        reasons = windowsmoke.shot_reasons(_solid(40, 30, windowsmoke.clear_color_srgb()), (40, 30))
+        self.assertEqual(len(reasons), 2, "neither the cube at the center nor the quads on the ring")
         self.assertIn("center", reasons[0])
+        self.assertIn("ring", reasons[1])
 
     def test_a_black_region_beyond_the_old_size_fails(self) -> None:
         image = _framed(800, 450, windowsmoke.clear_color_srgb())

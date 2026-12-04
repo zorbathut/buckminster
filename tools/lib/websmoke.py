@@ -1,4 +1,4 @@
-"""The web page smoke: the demo project's web executable, published and loaded in a headed Chrome on an Xvfb of its own, must open its window as a canvas and draw the triangle on it, with nothing on the console at warning level or above. The pixels are judged by the windowed smoke's verdict (windowsmoke.shot_reasons), since both show the same demo frame: the same clear color, sRGB-encoded on both, and the same triangle.
+"""The web page smoke: the demo project's web executable, published and loaded in a headed Chrome on an Xvfb of its own, must open its window as a canvas and draw its frame on it, with nothing on the console at warning level or above. The pixels are judged by the windowed smoke's verdict (windowsmoke.shot_reasons), since both show the same demo frame: the same clear color, sRGB-encoded on both, and the same content inside it.
 
 Headed because headless Chrome both loses the WebGPU device when a canvas frame is acquired and leaves canvases blank in screenshots (wasmbrowser._ChromePipe)."""
 

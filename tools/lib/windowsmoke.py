@@ -3,6 +3,7 @@
 import contextlib
 import fnmatch
 import glob
+import math
 import os
 import platform
 import re
@@ -21,8 +22,17 @@ from lib import provision
 # The demo's clear color, linear: ModuleDemoSurface.cs's ClearRed/ClearGreen/ClearBlue. The first-frame shot pins the two together, since a mismatch fails the smoke.
 CLEAR_COLOR_LINEAR = (0.25, 0.55, 0.35)
 
-# The demo triangle's half-extent in normalized device coordinates: ModuleDemoSurface.cs's Vertices. Outside the box it spans, the window is clear color; its center is the triangle.
-TRIANGLE_EXTENT = 0.8
+# The half-extent in normalized device coordinates the demo's content keeps inside (ModuleDemoSurface.cs): outside the box it spans, the window is clear color, and its center is covered.
+CONTENT_EXTENT = 0.8
+
+# The radius of the demo's ring of quads (ModuleDemoSurface.cs's QuadRingRadius), in normalized device coordinates of the window's shorter side: the ring is round in pixels, its radius 0.6 of half the shorter side.
+RING_RADIUS = 0.6
+
+
+def ring_points(width: int, height: int) -> list[tuple[int, int]]:
+    """Pixels on the circle the demo's quads are centered on, one per degree."""
+    radius = RING_RADIUS * min(width, height) / 2
+    return [(int(width / 2 + radius * math.cos(math.radians(degree))), int(height / 2 - radius * math.sin(math.radians(degree)))) for degree in range(360)]
 
 # Per channel, in 8-bit sRGB: room for a rasterizer's rounding, far short of host-desktop's slate fallback or black.
 COLOR_TOLERANCE = 3
@@ -180,13 +190,13 @@ def color_matches(actual: tuple[int, int, int], expected: tuple[int, int, int]) 
 
 
 def shot_reasons(image: Image, size: tuple[int, int]) -> list[str]:
-    """Why a screenshot is not the demo's frame filling a window of `size`, or an empty list: clear color everywhere outside the triangle's box, and the triangle (anything but the clear color) at the center. The whole margin is checked, so after a resize the area beyond the old size proves the surface was reconfigured."""
+    """Why a screenshot is not the demo's frame filling a window of `size`, or an empty list: clear color everywhere outside the content's box, content (anything but the clear color) at the center where the cube is, and somewhere on the ring the quads are centered on. The whole margin is checked, so after a resize the area beyond the old size proves the surface was reconfigured."""
     if (image.width, image.height) != size:
         return [f"the window shows {image.width}x{image.height}, expected {size[0]}x{size[1]}"]
     expected = clear_color_srgb()
     # The box in pixels, widened a pixel each way for edge coverage.
-    margin_x = (1 - TRIANGLE_EXTENT) / 2 * image.width - 1
-    margin_y = (1 - TRIANGLE_EXTENT) / 2 * image.height - 1
+    margin_x = (1 - CONTENT_EXTENT) / 2 * image.width - 1
+    margin_y = (1 - CONTENT_EXTENT) / 2 * image.height - 1
     reasons: list[str] = []
     stride = image.width * 3
     for y in range(image.height):
@@ -203,7 +213,9 @@ def shot_reasons(image: Image, size: tuple[int, int]) -> list[str]:
             break
     center = image.pixel(image.width // 2, image.height // 2)
     if color_matches(center, expected):
-        reasons.append(f"the center of the {size[0]}x{size[1]} window is the clear color #{center[0]:02X}{center[1]:02X}{center[2]:02X}, where the demo's triangle should be")
+        reasons.append(f"the center of the {size[0]}x{size[1]} window is the clear color #{center[0]:02X}{center[1]:02X}{center[2]:02X}, where the demo's cube should be")
+    if all(color_matches(image.pixel(x, y), expected) for x, y in ring_points(image.width, image.height)):
+        reasons.append(f"the ring of radius {RING_RADIUS} around the center of the {size[0]}x{size[1]} window is all clear color, where the demo's quads should be")
     return reasons
 
 
