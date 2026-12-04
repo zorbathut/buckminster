@@ -76,7 +76,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         .collect();
     // The type each field's wire and validate impls dispatch through: the field's own, except that a Rid field names core's Rid explicitly, so an unrelated type spelled Rid fails the build.
     let mut field_types: Vec<TokenStream> = Vec::new();
-    let field_name_strs: Vec<String> = field_names.iter().map(|name| name.to_string()).collect();
+    let field_name_strs: Vec<String> = field_names.iter().map(shared::ident_name).collect();
     let layout = layout_export(&name, &field_names);
     let mut meta_fields: Vec<TokenStream> = Vec::new();
     let mut assertions: Vec<TokenStream> = Vec::new();
@@ -273,7 +273,7 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
             ));
         }
         variant_idents.push(variant.ident.clone());
-        let variant_name = variant.ident.to_string();
+        let variant_name = shared::ident_name(&variant.ident);
         let variant_ident = variant.ident.clone();
         let variant_docs = shared::docs_tokens(&shared::doc_lines(&variant.attrs));
         // The literal needs the repr's own type or the match arms won't typecheck against Repr.

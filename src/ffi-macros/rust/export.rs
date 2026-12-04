@@ -116,7 +116,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
             ));
         };
         let name = pat.ident.clone();
-        let name_string = name.to_string();
+        let name_string = shared::ident_name(&name);
         let kind = shared::classify_param(&typed.ty)?;
         call_args.push(name.clone());
         let param_default = match &attrs.default {
@@ -862,6 +862,27 @@ mod tests {
             .find("raw_params :")
             .expect("metadata block present");
         (&expansion[..start], &expansion[start..])
+    }
+
+    // A parameter named after a Rust keyword is written raw (`r#type`); the dump records the plain name, which is what every emitter spells.
+    #[buckminster_test_support::test]
+    fn raw_identifier_parameter_is_recorded_without_its_prefix() {
+        let expansion = expand_string(
+            TokenStream::new(),
+            quote! {
+                fn probe(r#type: u32) -> u32 {
+                    r#type
+                }
+            },
+        );
+        assert!(
+            expansion.contains("\"type\""),
+            "the plain name is recorded: {expansion}"
+        );
+        assert!(
+            !expansion.contains("\"r#type\""),
+            "the raw prefix never reaches the dump: {expansion}"
+        );
     }
 
     #[buckminster_test_support::test]

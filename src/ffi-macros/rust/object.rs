@@ -523,7 +523,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                                     ));
                                 }
                                 let member = member.to_string();
-                                let param_name = param.ident.to_string();
+                                let param_name = shared::ident_name(&param.ident);
                                 quote! {
                                     ::core::option::Option::Some(::buckminster_core::ffi::meta::MetaPlacement {
                                         member: #member,

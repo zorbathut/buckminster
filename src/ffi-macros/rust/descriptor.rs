@@ -121,7 +121,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     let mut meta_fields: Vec<TokenStream> = Vec::new();
     for field in &mut fields.named {
         let field_ident = field.ident.clone().expect("named fields have idents");
-        let field_name = field_ident.to_string();
+        let field_name = shared::ident_name(&field_ident);
         let attrs = shared::take_param_attrs(&mut field.attrs)?;
         if attrs.consumes {
             return Err(syn::Error::new_spanned(
@@ -233,4 +233,34 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use quote::quote;
+
+    // A field named after a Rust keyword is written raw (`r#type`, as WebGPU's binding layouts have); the dump records the plain name, which is what every emitter spells.
+    #[buckminster_test_support::test]
+    fn raw_identifier_field_is_recorded_without_its_prefix() {
+        let expansion = super::expand(
+            quote!(),
+            quote! {
+                #[derive(Clone, Copy)]
+                pub struct Probe<'a> {
+                    pub r#type: u32,
+                    pub lifetime: PhantomData<&'a ()>,
+                }
+            },
+        )
+        .expect("a scalar descriptor expands")
+        .to_string();
+        assert!(
+            expansion.contains("\"type\""),
+            "the plain name is recorded: {expansion}"
+        );
+        assert!(
+            !expansion.contains("\"r#type\""),
+            "the raw prefix never reaches the dump: {expansion}"
+        );
+    }
 }

@@ -113,7 +113,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     let meta_methods: Vec<TokenStream> = methods
         .iter()
         .map(|method| {
-            let name = method.name.to_string();
+            let name = shared::ident_name(&method.name);
             let docs = shared::docs_tokens(&method.docs);
             let params = &method.meta_params;
             let returns = &method.meta_returns;
@@ -131,7 +131,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
             docs: &[]
         })];
         for method in &methods {
-            let name = method.name.to_string();
+            let name = shared::ident_name(&method.name);
             fields.push(quote!(::buckminster_core::ffi::meta::MetaField { name: #name, ty: ::buckminster_core::ffi::meta::MetaType::FnPtr, docs: &[] }));
         }
         fields.push(quote!(::buckminster_core::ffi::meta::MetaField {
@@ -326,7 +326,7 @@ fn parse_method(method: &syn::TraitItemFn, trait_name: &str) -> syn::Result<Meth
             ));
         };
         let param_name = pat.ident.clone();
-        let param_name_string = param_name.to_string();
+        let param_name_string = shared::ident_name(&param_name);
         param_names.push(param_name.clone());
         let ty = &typed.ty;
         match shared::classify_param(ty)? {

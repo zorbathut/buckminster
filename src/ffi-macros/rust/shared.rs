@@ -579,6 +579,11 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
     Ok(args)
 }
 
+/// A name as the dump records it: a raw identifier (`r#type`, for a WebGPU field named after a Rust keyword) without its `r#`, so emitters see the plain name. Every field, parameter, variant and trait-method name goes through this; function and method names don't need to, since a raw one fails expansion when the macro splices it into a symbol name.
+pub fn ident_name(ident: &Ident) -> String {
+    syn::ext::IdentExt::unraw(ident).to_string()
+}
+
 /// render_surface -> RenderSurface: the derived C# class name for #[buckminster_object(cs_class)]. Keep in step with _pascal in tools/lib/ffigen.py.
 pub fn snake_to_pascal(name: &str) -> String {
     name.split('_')
