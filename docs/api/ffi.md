@@ -327,7 +327,7 @@ public readonly struct RidTextureView : IEquatable<RidTextureView>
 
 ## C# -- assembly `Buckminster.Windowing`
 
-### namespace `Buckminster.Windowing.Ffi`
+### namespace `Buckminster.Os.Ffi`
 
 ```csharp
 /// A physical key went down or up in the focused window.

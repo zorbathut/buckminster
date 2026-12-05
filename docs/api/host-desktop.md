@@ -14,7 +14,7 @@ _(no public items)_
 
 ## C# -- assembly `Buckminster.Host.Desktop`
 
-### namespace `Buckminster`
+### namespace `Buckminster.Host.Desktop`
 
 ```csharp
 /// The desktop host's bootstrap: what a project's generated executable calls. Run's composition is public pieces (CreatePlatform, HostBoot, MainLoop, Engine) plus a startup FFI self-check a bootstrap of one's own can do without. An executable that wants a different bootstrap composes the public pieces itself.

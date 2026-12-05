@@ -65,7 +65,7 @@ impl<K: PartialEq> ModifierKeysHeld<K> {
 
 ## C# -- assembly `Buckminster.Input`
 
-### namespace `Buckminster`
+### namespace `Buckminster.Input`
 
 ```csharp
 /// Physical key code (W3C UI Events `code` semantics): identifies the key's position, not its layout-dependent meaning. `Unidentified = 0` is the loud fallback for anything the platform layer can't name.

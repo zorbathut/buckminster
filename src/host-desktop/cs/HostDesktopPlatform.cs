@@ -1,8 +1,8 @@
 using System.Collections.Generic;
 using Buckminster.Ffi;
-using Buckminster.Host;
+using Buckminster.Os;
 
-namespace Buckminster;
+namespace Buckminster.Host.Desktop;
 
 /// <summary>The desktop platform for HostBoot.Start: the winit platform module, the event dispatcher it feeds, and the ModuleWindow over both, which find each other when the engine boots them.</summary>
 public sealed class HostDesktopPlatform : IHostPlatform

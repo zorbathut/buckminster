@@ -1,6 +1,6 @@
 using System;
 using Buckminster.Host;
-using Buckminster.Windowing.Ffi;
+using Buckminster.Os.Ffi;
 using NUnit.Framework;
 
 namespace Buckminster.Tests;

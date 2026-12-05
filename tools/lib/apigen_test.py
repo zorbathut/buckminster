@@ -26,16 +26,16 @@ def _assembly(name: str, *namespaces: tuple[str, str | None]) -> apigen._CsAssem
 
 class AudiencePages(unittest.TestCase):
     def test_an_audience_namespace_renders_on_its_audience_page_and_not_the_module_page(self) -> None:
-        assembly = _assembly("Buckminster.Windowing", ("Buckminster", None), ("Buckminster.Host", "host"), ("Buckminster.Windowing.Ffi", "ffi"))
+        assembly = _assembly("Buckminster.Windowing", ("Buckminster", None), ("Buckminster.Host", "host"), ("Buckminster.Os.Ffi", "ffi"))
         module = "\n".join(apigen._render_cs_section(assembly, None))
         hosting = "\n".join(apigen._render_cs_section(assembly, "host"))
         ffi = "\n".join(apigen._render_cs_section(assembly, "ffi"))
         self.assertIn("InBuckminster\n", module)
         self.assertNotIn("InBuckminsterHost", module)
-        self.assertNotIn("InBuckminsterWindowingFfi", module)
+        self.assertNotIn("InBuckminsterOsFfi", module)
         self.assertIn("InBuckminsterHost", hosting)
-        self.assertNotIn("InBuckminsterWindowingFfi", hosting)
-        self.assertIn("InBuckminsterWindowingFfi", ffi)
+        self.assertNotIn("InBuckminsterOsFfi", hosting)
+        self.assertIn("InBuckminsterOsFfi", ffi)
 
     def test_an_assembly_with_nothing_for_an_audience_renders_no_section_there(self) -> None:
         self.assertEqual(apigen._render_cs_section(_assembly("Buckminster.General", ("Buckminster", None)), "ffi"), [])

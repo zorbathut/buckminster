@@ -2,10 +2,8 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
-using Buckminster.Host;
-using Buckminster.Host.Web;
 
-namespace Buckminster;
+namespace Buckminster.Host.Web;
 
 /// <summary>The web host's bootstrap: what a project's generated web executable calls. Each window is a canvas the host appends to the page, and the engine iterates once per animation frame.</summary>
 public static partial class HostWeb

@@ -1,6 +1,6 @@
 using System;
 
-namespace Buckminster;
+namespace Buckminster.Rll;
 
 /// <summary>One frame of a surface: acquires the surface's texture with a view of it to render into, then presents the frame and releases both. The encoder, the passes and the Submit stay the caller's. Hold it in a using: Present ends a frame normally, and disposing one that was never presented releases it unpresented, abandoning it. That is an error, which the surface's next acquire reports and recovers from, but it keeps an exception thrown mid-frame from leaving the surface stuck with a frame out. Texture and View are valid only until Present or Dispose.</summary>
 public sealed class RenderFrame : IDisposable

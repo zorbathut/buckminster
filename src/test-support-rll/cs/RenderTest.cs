@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using Buckminster;
+using Buckminster.Rll;
 using Buckminster.Rll.Ffi;
 using NUnit.Framework;
 using RllNative = Buckminster.Rll.Ffi.Native;

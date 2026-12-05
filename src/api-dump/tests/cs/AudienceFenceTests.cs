@@ -7,7 +7,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The audience convention (ARCHITECTURE "API audiences"): the binding-facing API (Buckminster.Ffi, Buckminster.<Module>.Ffi) and the host-facing API (Buckminster.Host) stay out of game-facing signatures, so a game sees them only by importing them. Swept over every engine assembly the API dump covers.
+// The audience convention (ARCHITECTURE "API audiences"): the binding-facing API (Buckminster.Ffi, <namespace>.Ffi) and the host-facing API (Buckminster.Host) stay out of game-facing signatures, so a game sees them only by importing them. Swept over every engine assembly the API dump covers.
 [TestFixture]
 public class AudienceFenceTests
 {

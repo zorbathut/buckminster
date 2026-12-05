@@ -1,4 +1,4 @@
-namespace Buckminster.Windowing.Ffi;
+namespace Buckminster.Os.Ffi;
 
 /// <summary>binding-facing access to a window.</summary>
 public static class WindowFfi

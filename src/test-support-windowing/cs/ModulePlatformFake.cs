@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Buckminster.Host;
-using Buckminster.Windowing.Ffi;
+using Buckminster.Os.Ffi;
 
 namespace Buckminster.Tests;
 

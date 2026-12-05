@@ -1,8 +1,9 @@
 using System;
 using Buckminster.Host;
-using Buckminster.Windowing.Ffi;
+using Buckminster.Input;
+using Buckminster.Os.Ffi;
 
-namespace Buckminster;
+namespace Buckminster.Os;
 
 // A window as ModuleWindow manages it, backed by a native window from the platform. Id is the per-module creation-order index, stable across runs where native RIDs are not, so a future recorded trace would key on it. Close is cooperative: CloseRequested is advisory, Destroy is the teardown, and calling Destroy from a CloseRequested handler is the expected idiom.
 //

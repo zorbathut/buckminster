@@ -1,11 +1,12 @@
 using System;
 using Buckminster.Ffi;
 using Buckminster.Host;
+using Buckminster.Os;
+using Buckminster.Os.Ffi;
 using Buckminster.Rll.Ffi;
-using Buckminster.Windowing.Ffi;
 using Native = Buckminster.Rll.Ffi.Native;
 
-namespace Buckminster;
+namespace Buckminster.Rll;
 
 /// <summary>A demesne's render initialization: construction starts the async device requests, and Pump, called every frame for the context's lifetime, advances them; Status settles once it leaves Pending, and once it is Ready, Device hands out the device. Init never blocks, and failure is queryable through Status, never an exception; the log carries the diagnosis. Owns nothing and needs no Dispose: render state tears down with the demesne.</summary>
 public sealed class RenderContext

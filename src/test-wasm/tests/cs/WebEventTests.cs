@@ -5,7 +5,8 @@ using System.Threading.Tasks;
 using Buckminster;
 using Buckminster.Ffi;
 using Buckminster.Host.Web;
-using Buckminster.Windowing.Ffi;
+using Buckminster.Os;
+using Buckminster.Os.Ffi;
 using NUnit.Framework;
 
 namespace Buckminster.Tests;

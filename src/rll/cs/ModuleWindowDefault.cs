@@ -1,6 +1,7 @@
 using System;
+using Buckminster.Os;
 
-namespace Buckminster;
+namespace Buckminster.Rll;
 
 // A project with no code, run windowed: one window titled with the project's name, cleared to black, quitting on close. Internal because its shape is a stand-in for what project.xml's runtime sections will configure (hosts reach it through Host.NoCode); it lives here, the lowest assembly with both windows and rendering, because every host runs it.
 internal sealed class ModuleWindowDefault : IModule, IModuleRender

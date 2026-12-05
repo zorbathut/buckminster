@@ -1,4 +1,6 @@
 using System;
+using Buckminster.Input;
+using Buckminster.Os;
 
 namespace Buckminster.Usergame.Demo;
 

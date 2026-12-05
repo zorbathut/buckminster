@@ -29,18 +29,22 @@ class _CrateInfo:
 
     out_dir: tuple[str, ...]
     namespace: str
-    ffi_namespace: str
     tests_dir: tuple[str, ...] | None
+
+    @property
+    def ffi_namespace(self) -> str:
+        """The binding-facing namespace, derived so a crate's two namespaces can't drift apart."""
+        return f"{self.namespace}.Ffi"
 
 
 # Keyed on CARGO_PKG_NAME. An exporting crate absent here is a loud GenError, never a silent merge into another crate's files. Generated code reaches other assemblies only through their public surface (core's binding-facing API, FfiCall and FfiCode, and other crates' binding-facing mirrors and handles), so onboarding a crate needs no InternalsVisibleTo. Trait definitions are fenced to core (_require_core); mirrors may live in any mapped crate.
 _CRATES = {
-    _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), namespace="Buckminster", ffi_namespace="Buckminster.Ffi", tests_dir=("src", "core", "tests", "cs", "Generated")),
-    "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), namespace="Buckminster", ffi_namespace="Buckminster.Host.Desktop.Ffi", tests_dir=None),
-    "buckminster-host-web": _CrateInfo(out_dir=("src", "host-web", "cs", "Ffi", "Generated"), namespace="Buckminster", ffi_namespace="Buckminster.Host.Web.Ffi", tests_dir=None),
-    "buckminster-input": _CrateInfo(out_dir=("src", "input", "cs", "Ffi", "Generated"), namespace="Buckminster", ffi_namespace="Buckminster.Input.Ffi", tests_dir=("src", "input", "tests", "cs", "Generated")),
-    "buckminster-rll": _CrateInfo(out_dir=("src", "rll", "cs", "Ffi", "Generated"), namespace="Buckminster", ffi_namespace="Buckminster.Rll.Ffi", tests_dir=("src", "rll", "tests", "cs", "Generated")),
-    "buckminster-windowing": _CrateInfo(out_dir=("src", "windowing", "cs", "Ffi", "Generated"), namespace="Buckminster", ffi_namespace="Buckminster.Windowing.Ffi", tests_dir=("src", "windowing", "tests", "cs", "Generated")),
+    _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), namespace="Buckminster", tests_dir=("src", "core", "tests", "cs", "Generated")),
+    "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Desktop", tests_dir=None),
+    "buckminster-host-web": _CrateInfo(out_dir=("src", "host-web", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Web", tests_dir=None),
+    "buckminster-input": _CrateInfo(out_dir=("src", "input", "cs", "Ffi", "Generated"), namespace="Buckminster.Input", tests_dir=("src", "input", "tests", "cs", "Generated")),
+    "buckminster-rll": _CrateInfo(out_dir=("src", "rll", "cs", "Ffi", "Generated"), namespace="Buckminster.Rll", tests_dir=("src", "rll", "tests", "cs", "Generated")),
+    "buckminster-windowing": _CrateInfo(out_dir=("src", "windowing", "cs", "Ffi", "Generated"), namespace="Buckminster.Os", tests_dir=("src", "windowing", "tests", "cs", "Generated")),
 }
 
 # Mirrors the csproj ProjectReferences, because an export may only name a RID handle whose owner's assembly its own assembly can see. Growing an edge means also adding the ProjectReference, or the generated code fails the C# build with nothing explaining it.
@@ -1922,19 +1926,17 @@ def _layout_tests_class(crate: str) -> str:
     return "LayoutTests" + _pascal(crate.replace("-", "_"))
 
 
-def _emit_layout_tests(crate: str, structs: list[Struct]) -> str:
+def _emit_layout_tests(crate: str, layouts: list[tuple[Struct, str]]) -> str:
+    """One layout test per struct, each paired with the namespace it is declared in."""
     info = _CRATES[crate]
+    structs = [struct for struct, _ in layouts]
+    namespace = "Buckminster.Tests"
     lines = [_HEADER]
-    lines.append("using System;")
-    lines.append("using System.Runtime.InteropServices;")
-    lines.append("using Buckminster;")
-    if crate != _CORE_CRATE:
-        # Non-core layout tests still name core's FfiCode.
-        lines.append("using Buckminster.Ffi;")
-    lines.append(f"using {info.ffi_namespace};")
-    lines.append("using NUnit.Framework;")
+    # Core's FfiCode, the crate's NativeMethods, and the namespaces the structs live in.
+    usings = {"System", "System.Runtime.InteropServices", _CORE_FFI_NAMESPACE, info.ffi_namespace, "NUnit.Framework"} | {struct_namespace for _, struct_namespace in layouts}
+    lines.extend(f"using {used};" for used in _system_first(_usings(namespace, usings)))
     lines.append("")
-    lines.append("namespace Buckminster.Tests;")
+    lines.append(f"namespace {namespace};")
     lines.append("")
     lines.append("// The layout-assertion seam, generated per mirrored struct: both sides derive from one Rust definition, but the comparison is rustc's computed layout against the CLR's -- an emitter bug or ABI disagreement still fails loudly, on every target.")
     lines.append("[TestFixture]")
@@ -2194,8 +2196,9 @@ def generate(dump_path: str, repo_root: str) -> int:
             crate_exports = [export for export in exports if export.crate == crate]
             crate_structs = [struct for struct in structs if struct.crate == crate]
             # Each descriptor's wire node has a Rust layout seam too; for the layout imports and tests it is a struct whose members are its fields (bools are already bytes on the wire).
-            wire_layouts = [Struct(name=f"{descriptor.name}Wire", crate=crate, docs=(), public=False, type_id=None, fields=tuple(Field(name=field.name, ty=TypeRef(kind="scalar", scalar="u8"), docs=()) for field in descriptor.fields)) for descriptor in descriptors if descriptor.crate == crate]
-            layout_structs = crate_structs + wire_layouts
+            # Each layout is paired with the namespace the struct is declared in: a mirror where its publicity puts it, a wire node beside its descriptor.
+            layouts = [(struct, _namespace_of(struct.crate, struct.public)) for struct in crate_structs] + [(Struct(name=f"{descriptor.name}Wire", crate=crate, docs=(), public=False, type_id=None, fields=tuple(Field(name=field.name, ty=TypeRef(kind="scalar", scalar="u8"), docs=()) for field in descriptor.fields)), _namespace_of(descriptor.crate, descriptor.public)) for descriptor in descriptors if descriptor.crate == crate]
+            layout_structs = [struct for struct, _ in layouts]
             code_files: dict[str, str] = {}
             _add_file(code_files, "NativeMethods.g.cs", _emit_native_methods(crate, crate_exports, layout_structs, mirrors))
             _add_file(code_files, "Native.g.cs", _emit_native_wrappers(crate, crate_exports, mirrors))
@@ -2228,7 +2231,7 @@ def generate(dump_path: str, repo_root: str) -> int:
             if info.tests_dir is not None:
                 test_files: dict[str, str] = {}
                 if layout_structs or crate == _CORE_CRATE:
-                    _add_file(test_files, f"{_layout_tests_class(crate)}.g.cs", _emit_layout_tests(crate, layout_structs))
+                    _add_file(test_files, f"{_layout_tests_class(crate)}.g.cs", _emit_layout_tests(crate, layouts))
                 _write_owned_dir(os.path.join(repo_root, *info.tests_dir), test_files)
         return 0
     except (GenError, dumpjson.SchemaError, owneddir.OwnedDirError) as error:

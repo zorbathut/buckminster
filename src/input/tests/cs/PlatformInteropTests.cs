@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using Buckminster;
 using Buckminster.Ffi;
+using Buckminster.Input;
 using Buckminster.Input.Ffi;
 using NUnit.Framework;
 

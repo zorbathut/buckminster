@@ -2,9 +2,10 @@ using System;
 using System.Collections.Generic;
 using Buckminster.Ffi;
 using Buckminster.Host;
-using Buckminster.Windowing.Ffi;
+using Buckminster.Input;
+using Buckminster.Os.Ffi;
 
-namespace Buckminster;
+namespace Buckminster.Os;
 
 // The window abstraction module (PLAN.md layering: a module that relies on platform-specific modules). Every window is backed by a native window from the boot list's IPlatformWindowing, and this module registers for the window-addressed event families, because target/focus resolution is windowing's job; future per-window families (pointer, text) register here too, windowless ones (gamepad) in their own modules. Multiple windows are supported; none is created by default.
 public sealed class ModuleWindow : IModule

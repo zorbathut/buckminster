@@ -1,4 +1,4 @@
-namespace Buckminster;
+namespace Buckminster.Input;
 
 public readonly struct KeyEventData
 {

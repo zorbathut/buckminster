@@ -3,6 +3,8 @@ using System.Threading.Tasks;
 using Buckminster;
 using Buckminster.Ffi;
 using Buckminster.Host.Web;
+using Buckminster.Os;
+using Buckminster.Rll;
 using NUnit.Framework;
 
 namespace Buckminster.Tests;

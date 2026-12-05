@@ -65,12 +65,12 @@ internal static class Program
     {
         ("Buckminster.Core", typeof(Buckminster.Engine)),
         ("Buckminster.General", typeof(Buckminster.RngStream)),
-        ("Buckminster.Input", typeof(Buckminster.KeyEventData)),
-        ("Buckminster.Rll", typeof(Buckminster.RenderContext)),
+        ("Buckminster.Input", typeof(Buckminster.Input.KeyEventData)),
+        ("Buckminster.Rll", typeof(Buckminster.Rll.RenderContext)),
         ("Buckminster.Rhl", typeof(Buckminster.Rhl.Renderer)),
-        ("Buckminster.Windowing", typeof(Buckminster.Window)),
-        ("Buckminster.Host.Desktop", typeof(Buckminster.HostDesktop)),
-        ("Buckminster.Host.Web", typeof(Buckminster.HostWeb)),
+        ("Buckminster.Windowing", typeof(Buckminster.Os.Window)),
+        ("Buckminster.Host.Desktop", typeof(Buckminster.Host.Desktop.HostDesktop)),
+        ("Buckminster.Host.Web", typeof(Buckminster.Host.Web.HostWeb)),
         ("Buckminster.Tests.Support", typeof(Buckminster.Tests.EngineScope)),
         ("Buckminster.Tests.Support.Windowing", typeof(Buckminster.Tests.WindowingHarness)),
     };

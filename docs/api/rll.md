@@ -792,7 +792,7 @@ pub struct RenderSurfaceConfiguration<'a> {
 
 ## C# -- assembly `Buckminster.Rll`
 
-### namespace `Buckminster`
+### namespace `Buckminster.Rll`
 
 ```csharp
 /// What a sampler does with coordinates outside the texture.

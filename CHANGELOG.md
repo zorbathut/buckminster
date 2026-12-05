@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file.
 - The desktop host is a library, and the demo moved to `demo/usergame`.
 - `Demesne::render` is replaced by `Demesne::state`.
 - `RenderSurface.Clear` is removed, and `RenderSurface.Configure` takes a `RenderSurfaceConfiguration`.
+- Module types moved out of `Buckminster` into their topics' namespaces: `Buckminster.Rll`, `Buckminster.Os` and `Buckminster.Input`.
 
 ### Fixed
 

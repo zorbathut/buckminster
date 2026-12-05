@@ -63,7 +63,7 @@ class MirrorNesting(unittest.TestCase):
     def test_a_non_public_mirror_is_public_in_its_ffi_namespace(self) -> None:
         holder = _bool_holder("buckminster-windowing")
         emitted = ffigen._emit_struct(holder, ffigen._Mirrors(structs={"Holder": holder}, enums={}, descriptors={}))
-        self.assertIn("namespace Buckminster.Windowing.Ffi;", emitted)
+        self.assertIn("namespace Buckminster.Os.Ffi;", emitted)
         self.assertIn("public struct Holder", emitted)
         self.assertIn("internal byte onRaw;", emitted)
 
@@ -76,6 +76,38 @@ class MirrorNesting(unittest.TestCase):
             ffigen._emit_struct(outer, mirrors)
         self.assertIn("EventOuter.holder", str(caught.exception))
         self.assertIn("_ASSEMBLY_REFS", str(caught.exception))
+
+
+def _enum_in(crate: str, name: str) -> ffigen.Enum:
+    return ffigen.Enum(name=name, crate=crate, docs=(), public=True, repr_scalar="u32", flags=False, variants=(ffigen.Variant(name="A", value=0, docs=()),))
+
+
+def _struct_naming(crate: str, public: bool, enum_name: str) -> ffigen.Struct:
+    return ffigen.Struct(name="Holder", crate=crate, docs=(), public=public, type_id=None, fields=(ffigen.Field(name="kind", ty=ffigen.TypeRef(kind="mirror", mirror_name=enum_name), docs=()),))
+
+
+def _usings_of(emitted: str) -> list[str]:
+    return re.findall(r"^using ([\w.]+);$", emitted, re.M)
+
+
+class CrateNamespaces(unittest.TestCase):
+    def test_a_public_mirror_lands_in_its_crates_namespace_and_a_non_public_one_in_its_ffi_namespace(self) -> None:
+        enum = _enum_in("buckminster-windowing", "Kind")
+        self.assertIn("namespace Buckminster.Os;", ffigen._emit_enum(enum))
+        self.assertIn("namespace Buckminster.Os.Ffi;", ffigen._emit_enum(dataclasses.replace(enum, public=False)))
+
+    def test_naming_another_crates_public_mirror_imports_its_namespace(self) -> None:
+        holder = _struct_naming("buckminster-windowing", False, "Kind")
+        emitted = ffigen._emit_struct(holder, ffigen._Mirrors(structs={"Holder": holder}, enums={"Kind": _enum_in("buckminster-input", "Kind")}, descriptors={}))
+        self.assertEqual(_usings_of(emitted), ["System.Runtime.InteropServices", "Buckminster.Input"])
+
+    def test_naming_a_namespace_seen_by_nesting_imports_nothing(self) -> None:
+        # The crate's own public namespace encloses its ffi namespace, and core's root namespace encloses every crate's.
+        for owner in ("buckminster-windowing", "buckminster-core"):
+            with self.subTest(owner=owner):
+                holder = _struct_naming("buckminster-windowing", False, "Kind")
+                emitted = ffigen._emit_struct(holder, ffigen._Mirrors(structs={"Holder": holder}, enums={"Kind": _enum_in(owner, "Kind")}, descriptors={}))
+                self.assertEqual(_usings_of(emitted), ["System.Runtime.InteropServices"])
 
 
 class TraitFence(unittest.TestCase):
@@ -114,8 +146,8 @@ class RidFields(unittest.TestCase):
         self.assertIn("binding-facing API", str(caught.exception))
 
     def test_a_handle_is_public_in_its_ffi_namespace(self) -> None:
-        emitted = ffigen._emit_handle(ffigen.TypeRef(kind="rid", handle_crate="buckminster-windowing", handle_name="Window"), "Buckminster.Windowing.Ffi")
-        self.assertIn("namespace Buckminster.Windowing.Ffi;", emitted)
+        emitted = ffigen._emit_handle(ffigen.TypeRef(kind="rid", handle_crate="buckminster-windowing", handle_name="Window"), "Buckminster.Os.Ffi")
+        self.assertIn("namespace Buckminster.Os.Ffi;", emitted)
         self.assertIn("public readonly record struct RidWindow(ulong Raw);", emitted)
 
 

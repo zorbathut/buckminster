@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Buckminster.Input;
+using Buckminster.Os;
 using Buckminster.Usergame.Demo;
 using NUnit.Framework;
 

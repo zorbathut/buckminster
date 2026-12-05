@@ -1,10 +1,8 @@
 using System;
 using System.Threading;
-using Buckminster.Host;
-using Buckminster.Host.Desktop;
 using Buckminster.Host.Desktop.Ffi;
 
-namespace Buckminster;
+namespace Buckminster.Host.Desktop;
 
 /// <summary>The desktop host's bootstrap: what a project's generated executable calls. Run's composition is public pieces (CreatePlatform, HostBoot, MainLoop, Engine) plus a startup FFI self-check a bootstrap of one's own can do without. An executable that wants a different bootstrap composes the public pieces itself.</summary>
 public static class HostDesktop

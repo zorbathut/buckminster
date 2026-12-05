@@ -73,7 +73,7 @@ buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
 
 ## C# -- assembly `Buckminster.Windowing`
 
-### namespace `Buckminster`
+### namespace `Buckminster.Os`
 
 ```csharp
 public sealed class ModuleWindow : IModule

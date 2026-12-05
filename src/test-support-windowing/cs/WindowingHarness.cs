@@ -1,5 +1,7 @@
 using Buckminster.Ffi;
-using Buckminster.Windowing.Ffi;
+using Buckminster.Input;
+using Buckminster.Os;
+using Buckminster.Os.Ffi;
 
 namespace Buckminster.Tests;
 
