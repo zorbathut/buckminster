@@ -1,7 +1,6 @@
 //! The FFI entry-point rails: [`guard`] wraps every fallible `buckminster_*` export body, and per-call seams like [`object_access_check`] live here. Public because macro-generated wrappers in any crate call them through `::buckminster_core::ffi::`.
 
 use std::cell::{Cell, RefCell};
-use std::ffi::{CString, c_char};
 use std::fmt;
 use std::marker::PhantomData;
 use std::ops::{BitOr, BitOrAssign};
@@ -306,7 +305,7 @@ impl FfiError {
 
 thread_local! {
     // The message backing buckminster_last_error_message, per calling thread. None whenever the last guarded call on this thread succeeded.
-    static LAST_ERROR: RefCell<Option<CString>> = const { RefCell::new(None) };
+    static LAST_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
     // Nonzero while a guard is live, unique per (thread, call); the drain uses it to tell which call emitted a record. Per-thread uniqueness suffices: the drain also compares the thread id, and the C# cache is ThreadStatic. INVARIANT the C# side relies on: the counter never resets for the process lifetime, because a cycle-scoped counter would let a stale cached stack pass as fresh.
     static CALL_TOKEN: Cell<u64> = const { Cell::new(0) };
     static CALL_COUNTER: Cell<u64> = const { Cell::new(0) };
@@ -434,12 +433,9 @@ pub trait CallScope {
     ) -> Result<R, FfiError>;
 }
 
-// CString::new fails on interior NULs; the message must never be silently lost, so sanitize instead.
 fn store_error(message: String) {
-    let sanitized = message.replace('\0', "\\0");
-    let cstring = CString::new(sanitized).expect("no interior NULs remain after sanitizing");
     LAST_ERROR.with(|slot| {
-        *slot.borrow_mut() = Some(cstring);
+        *slot.borrow_mut() = Some(message);
     });
 }
 
@@ -493,12 +489,20 @@ pub unsafe fn utf8_arg<'a>(ptr: *const u8, len: usize, what: &str) -> Result<&'a
         .map_err(|_| FfiError::new(FfiCode::InvalidArgument, format!("{what}: not valid UTF-8")))
 }
 
-/// Null if the last `buckminster_*` call on this thread succeeded, else its error message, valid until the next `buckminster_*` call other than this one on the same thread (reads are non-destructive and repeatable); copy immediately. Unguarded, because guarding it would clear the error it reads.
+/// Null, with `*len` set to 0, if the last `buckminster_*` call on this thread succeeded; else the UTF-8 bytes of its error message, `*len` of them, with no terminator (a message may hold NULs). Valid until the next `buckminster_*` call other than this one on the same thread (reads are non-destructive and repeatable); copy immediately. Unguarded, because guarding it would clear the error it reads.
+///
+/// # Safety
+/// `len` must be non-null and writable.
 #[unsafe(no_mangle)]
-pub extern "C" fn buckminster_last_error_message() -> *const c_char {
-    LAST_ERROR.with(|slot| match slot.borrow().as_ref() {
-        Some(message) => message.as_ptr(),
-        None => std::ptr::null(),
+pub unsafe extern "C" fn buckminster_last_error_message(len: *mut usize) -> *const u8 {
+    LAST_ERROR.with(|slot| {
+        let (ptr, length) = match slot.borrow().as_ref() {
+            // Never null, even for an empty message (a String's pointer is non-null), so a stored "" stays distinct from success; keep it that way.
+            Some(message) => (message.as_ptr(), message.len()),
+            None => (std::ptr::null(), 0),
+        };
+        unsafe { len.write(length) };
+        ptr
     })
 }
 
@@ -507,14 +511,7 @@ mod tests {
     use super::*;
 
     fn stored_error() -> Option<String> {
-        LAST_ERROR.with(|slot| {
-            slot.borrow().as_ref().map(|message| {
-                message
-                    .to_str()
-                    .expect("stored messages are valid UTF-8")
-                    .to_string()
-            })
-        })
+        LAST_ERROR.with(|slot| slot.borrow().clone())
     }
 
     #[buckminster_test_support::test]
@@ -556,18 +553,36 @@ mod tests {
         });
     }
 
+    fn read_last_error() -> Option<Vec<u8>> {
+        let mut len = usize::MAX;
+        let ptr = unsafe { buckminster_last_error_message(&mut len) };
+        if ptr.is_null() {
+            assert_eq!(len, 0, "success writes a zero length");
+            return None;
+        }
+        Some(unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec())
+    }
+
+    #[buckminster_test_support::test]
+    fn last_error_message_reads_by_length() {
+        store_error("before\0after".to_string());
+        assert_eq!(read_last_error().as_deref(), Some(&b"before\0after"[..]));
+        store_error(String::new());
+        assert_eq!(
+            read_last_error().as_deref(),
+            Some(&b""[..]),
+            "an empty message is not success"
+        );
+        clear_error();
+        assert_eq!(read_last_error(), None);
+    }
+
     #[buckminster_test_support::test]
     fn guard_success_clears_stored_error() {
         guard(|| Err(FfiError::new(FfiCode::InvalidArgument, "bad input")));
         let code = guard(|| Ok(()));
         assert_eq!(code, FfiCode::Ok as i32);
         assert_eq!(stored_error(), None);
-    }
-
-    #[buckminster_test_support::test]
-    fn store_error_sanitizes_interior_nuls() {
-        store_error("before\0after".to_string());
-        assert_eq!(stored_error().as_deref(), Some("before\\0after"));
     }
 
     #[buckminster_enum(flags)]

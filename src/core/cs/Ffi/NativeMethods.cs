@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Buckminster.Ffi;
 
@@ -7,11 +8,16 @@ namespace Buckminster.Ffi;
 internal static partial class NativeMethods
 {
     [LibraryImport(Library)]
-    private static partial IntPtr buckminster_last_error_message();
+    private static unsafe partial byte* buckminster_last_error_message(out nuint len);
 
-    // Null when the last buckminster_* call on this thread succeeded. The pointer is valid only until the next buckminster_* call on this thread (this read excepted), so copy immediately.
-    internal static string? LastErrorMessage()
+    // Null when the last buckminster_* call on this thread succeeded. The bytes are valid only until the next buckminster_* call on this thread (this read excepted), so copy immediately. A message may hold NULs, and an empty one is "", not null.
+    internal static unsafe string? LastErrorMessage()
     {
-        return Marshal.PtrToStringUTF8(buckminster_last_error_message());
+        byte* message = buckminster_last_error_message(out nuint len);
+        if (message == null)
+        {
+            return null;
+        }
+        return Encoding.UTF8.GetString(new ReadOnlySpan<byte>(message, checked((int)len)));
     }
 }

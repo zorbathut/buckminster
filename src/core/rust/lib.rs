@@ -57,6 +57,12 @@ fn test_panic() -> Result<(), FfiError> {
     panic!("deliberate panic for FFI containment testing")
 }
 
+/// Permanent test-only export: fails with InvalidArgument and exactly the given message, so tests can see an error message cross the boundary byte for byte.
+#[buckminster_export]
+fn test_fail_with(message: &str) -> Result<(), FfiError> {
+    Err(FfiError::new(FfiCode::InvalidArgument, message))
+}
+
 /// Permanent test-only export: negates a bool, exercising the infallible bool-as-u8 marshaling that has no production consumer yet.
 #[buckminster_export]
 fn test_bool_negate(flag: bool) -> bool {

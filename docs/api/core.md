@@ -349,9 +349,9 @@ pub unsafe fn utf8_arg<'a>(
     what: &str,
 ) -> Result<&'a str, FfiError>;
 
-/// Null if the last `buckminster_*` call on this thread succeeded, else its error message, valid until the next `buckminster_*` call other than this one on the same thread (reads are non-destructive and repeatable); copy immediately. Unguarded, because guarding it would clear the error it reads.
+/// Null, with `*len` set to 0, if the last `buckminster_*` call on this thread succeeded; else the UTF-8 bytes of its error message, `*len` of them, with no terminator (a message may hold NULs). Valid until the next `buckminster_*` call other than this one on the same thread (reads are non-destructive and repeatable); copy immediately. Unguarded, because guarding it would clear the error it reads.
 #[unsafe(no_mangle)]
-pub extern "C" fn buckminster_last_error_message() -> *const c_char;
+pub unsafe extern "C" fn buckminster_last_error_message(len: *mut usize) -> *const u8;
 ```
 
 ### `crate::ffi::desc`

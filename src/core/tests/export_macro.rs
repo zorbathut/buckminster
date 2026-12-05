@@ -62,10 +62,11 @@ fn probe_pair_make(a: u32, b: u32) -> Result<ProbePair, FfiError> {
 }
 
 fn last_error() -> String {
-    let ptr = buckminster_core::ffi::buckminster_last_error_message();
+    let mut len = usize::MAX;
+    let ptr = unsafe { buckminster_core::ffi::buckminster_last_error_message(&mut len) };
     assert!(!ptr.is_null(), "expected a stored error message");
-    unsafe { std::ffi::CStr::from_ptr(ptr) }
-        .to_str()
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(bytes)
         .expect("error messages are UTF-8")
         .to_string()
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using Buckminster;
 using Buckminster.Ffi;
 using NUnit.Framework;
@@ -155,6 +156,18 @@ public class FfiTests
         Assert.That(NativeMethods.LastErrorMessage(), Is.Not.Null);
         NativeMethods.buckminster_add(1, 2, out _);
         Assert.That(NativeMethods.LastErrorMessage(), Is.Null);
+    }
+
+    [TestCase("before\0after")]
+    [TestCase("")]
+    public unsafe void LastErrorCrossesExactly(string message)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(message);
+        fixed (byte* ptr = bytes)
+        {
+            Assert.That(NativeMethods.buckminster_test_fail_with(ptr, (nuint)bytes.Length), Is.EqualTo(FfiCode.InvalidArgument));
+        }
+        Assert.That(NativeMethods.LastErrorMessage(), Is.EqualTo(message));
     }
 
     [Test]
