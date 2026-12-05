@@ -1,6 +1,6 @@
 using Buckminster.Windowing.Ffi;
 
-namespace Buckminster.Hosting;
+namespace Buckminster.Host;
 
 /// <summary>A platform's native windows, which the boot list's ModuleWindow creates and destroys through: exactly the window operations it consumes. A host's platform module implements it; event delivery is the separate IPlatformEventSource.</summary>
 public interface IPlatformWindowing

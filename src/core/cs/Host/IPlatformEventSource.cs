@@ -1,6 +1,6 @@
 using System;
 
-namespace Buckminster.Hosting;
+namespace Buckminster.Host;
 
 /// <summary>A platform's event feed, which the boot list's ModuleEvents drains: one pump, then bulk polls of whole event-wire records (format on src/core/rust/event.rs). A host's platform module implements it.</summary>
 public interface IPlatformEventSource

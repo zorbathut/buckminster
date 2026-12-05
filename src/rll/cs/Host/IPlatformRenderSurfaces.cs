@@ -2,7 +2,7 @@ using Buckminster.Ffi;
 using Buckminster.Rll.Ffi;
 using Buckminster.Windowing.Ffi;
 
-namespace Buckminster.Hosting;
+namespace Buckminster.Host;
 
 // RenderContext.CreateSurface discovers it by testing the window's platform with `is`, so a platform that can't present simply doesn't implement it.
 /// <summary>An optional capability of a platform module that implements IPlatformWindowing: making a render surface for one of its native windows.</summary>

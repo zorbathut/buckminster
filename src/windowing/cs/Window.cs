@@ -1,5 +1,5 @@
 using System;
-using Buckminster.Hosting;
+using Buckminster.Host;
 using Buckminster.Windowing.Ffi;
 
 namespace Buckminster;
@@ -12,7 +12,7 @@ public sealed class Window
     private readonly ModuleWindow module;
     // Public through WindowFfi.NativeRid.
     internal RidWindow NativeRid { get; }
-    // Public through WindowHosting.Platform.
+    // Public through WindowHost.Platform.
     internal IPlatformWindowing Platform
     {
         get { return module.Platform; }

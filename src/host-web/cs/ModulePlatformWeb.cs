@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices.JavaScript;
 using Buckminster.Ffi;
+using Buckminster.Host;
 using Buckminster.Host.Web.Ffi;
-using Buckminster.Hosting;
 using Buckminster.Rll.Ffi;
 using Buckminster.Windowing.Ffi;
 // Aliased because both this assembly's and windowing's generated plumbing name a Native class.

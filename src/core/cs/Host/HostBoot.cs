@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace Buckminster.Hosting;
+namespace Buckminster.Host;
 
 /// <summary>Core's half of starting a project: what a host calls once its platform is up. The host then drives the loop (MainLoop.Iterate at its platform's cadence until Engine.ExitQueued, then Engine.Shutdown).</summary>
 public static class HostBoot

@@ -9,7 +9,7 @@ All notable changes to this project will be documented in this file.
 - Rendering: a WebGPU-style render API (`Buckminster.Rll`) and a renderer over it (`Buckminster.Rhl`).
 - Shaders and shader sets (`.shaderset`).
 - Web window events (`canvas.buckminster-window`).
-- Binding-facing and host-facing APIs (`Buckminster.Ffi`, `Buckminster.Hosting`), for modules and hosts built outside the engine.
+- Binding-facing and host-facing APIs (`Buckminster.Ffi`, `Buckminster.Host`), for modules and hosts built outside the engine.
 - Binding generation for more Rust shapes (`buckminster_roots!`, `#[buckminster_descriptor]`).
 - Testing: deterministic frame stepping (`EngineScope.IterateWithElapsed`), GPU- and browser-only fixtures (`[RequiresGpu]`, `[RequiresBrowser]`), and the render tests and demo web page checked in the browser.
 - Tooling: automatic installation of missing system packages and toolchains (`./tool.bat provision`), and remote test runs on ilmarinen (`build/test_remote.py`).

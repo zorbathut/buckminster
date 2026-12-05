@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace Buckminster.Hosting;
+namespace Buckminster.Host;
 
 /// <summary>A host's platform as HostBoot.Start takes it: the modules the host constructed for it, and what a project with no code runs on it.</summary>
 public interface IHostPlatform

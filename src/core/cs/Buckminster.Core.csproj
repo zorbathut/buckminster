@@ -10,7 +10,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <!-- Tests only: other engine assemblies reach core through its public binding- and host-facing APIs (Buckminster.Ffi, Buckminster.Hosting). The wasm test host is listed because the test sources are compiled into its assembly. -->
+        <!-- Tests only: other engine assemblies reach core through its public binding- and host-facing APIs (Buckminster.Ffi, Buckminster.Host). The wasm test host is listed because the test sources are compiled into its assembly. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Core" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <InternalsVisibleTo Include="Buckminster.Tests.Input" />

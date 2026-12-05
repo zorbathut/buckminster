@@ -24,20 +24,20 @@ class AudiencePages(unittest.TestCase):
     def test_namespaces_map_to_their_audiences(self) -> None:
         self.assertEqual(apigen._audience_of("Buckminster.Ffi"), "ffi")
         self.assertEqual(apigen._audience_of("Buckminster.Rll.Ffi"), "ffi")
-        self.assertEqual(apigen._audience_of("Buckminster.Hosting"), "hosting")
+        self.assertEqual(apigen._audience_of("Buckminster.Host"), "host")
         self.assertIsNone(apigen._audience_of("Buckminster"))
         self.assertIsNone(apigen._audience_of("Buckminster.Rhl"))
         self.assertIsNone(apigen._audience_of("Buckminster.FfiLike"))
 
     def test_an_audience_namespace_renders_on_its_audience_page_and_not_the_module_page(self) -> None:
-        assembly = _assembly("Buckminster.Windowing", "Buckminster", "Buckminster.Hosting", "Buckminster.Windowing.Ffi")
+        assembly = _assembly("Buckminster.Windowing", "Buckminster", "Buckminster.Host", "Buckminster.Windowing.Ffi")
         module = "\n".join(apigen._render_cs_section(assembly, None))
-        hosting = "\n".join(apigen._render_cs_section(assembly, "hosting"))
+        hosting = "\n".join(apigen._render_cs_section(assembly, "host"))
         ffi = "\n".join(apigen._render_cs_section(assembly, "ffi"))
         self.assertIn("InBuckminster\n", module)
-        self.assertNotIn("InBuckminsterHosting", module)
+        self.assertNotIn("InBuckminsterHost", module)
         self.assertNotIn("InBuckminsterWindowingFfi", module)
-        self.assertIn("InBuckminsterHosting", hosting)
+        self.assertIn("InBuckminsterHost", hosting)
         self.assertNotIn("InBuckminsterWindowingFfi", hosting)
         self.assertIn("InBuckminsterWindowingFfi", ffi)
 

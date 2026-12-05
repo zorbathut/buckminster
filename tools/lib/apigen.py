@@ -44,11 +44,11 @@ _SKIPPED_ASSEMBLIES: dict[str, str] = {
     "Buckminster.Tests.Wasm": "the wasm test host: a wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal",
 }
 
-# The APIs for audiences beside games, each a namespace convention rendered on a page of its own across modules rather than on the module pages: the binding-facing API is `Buckminster.Ffi` and every module's `Buckminster.<Module>.Ffi`, and the host-facing API is `Buckminster.Hosting`, wherever it lives.
+# The APIs for audiences beside games, each a namespace convention rendered on a page of its own across modules rather than on the module pages: the binding-facing API is `Buckminster.Ffi` and every module's `Buckminster.<Module>.Ffi`, and the host-facing API is `Buckminster.Host`, wherever it lives.
 # Page name: (the audience, as the page heading names it; the page's description).
 _AUDIENCE_PAGES: dict[str, tuple[str, str]] = {
     "ffi": ("binding-facing", "The binding-facing API: the plumbing generated bindings call and the handles they carry. Public so a module of any origin can have generated bindings; bypass-at-own-risk, and not meant for games."),
-    "hosting": ("host-facing", "The host-facing API: what a host implements and calls to run the engine on a platform. Not meant for games."),
+    "host": ("host-facing", "The host-facing API: what a host implements and calls to run the engine on a platform. Not meant for games."),
 }
 
 
@@ -56,8 +56,8 @@ def _audience_of(namespace: str) -> str | None:
     """The audience page a namespace renders on, or None for the module pages."""
     if namespace == "Buckminster.Ffi" or (namespace.startswith("Buckminster.") and namespace.endswith(".Ffi")):
         return "ffi"
-    if namespace == "Buckminster.Hosting":
-        return "hosting"
+    if namespace == "Buckminster.Host":
+        return "host"
     return None
 
 

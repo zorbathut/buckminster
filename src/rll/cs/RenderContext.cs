@@ -1,6 +1,6 @@
 using System;
 using Buckminster.Ffi;
-using Buckminster.Hosting;
+using Buckminster.Host;
 using Buckminster.Rll.Ffi;
 using Buckminster.Windowing.Ffi;
 using Native = Buckminster.Rll.Ffi.Native;

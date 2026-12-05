@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Buckminster.Ffi;
-using Buckminster.Hosting;
+using Buckminster.Host;
 
 namespace Buckminster.Tests;
 

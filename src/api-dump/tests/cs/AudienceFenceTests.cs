@@ -7,13 +7,13 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The audience convention (ARCHITECTURE "API audiences"): the binding-facing API (Buckminster.Ffi, Buckminster.<Module>.Ffi) and the host-facing API (Buckminster.Hosting) stay out of game-facing signatures, so a game sees them only by importing them. Swept over every engine assembly the API dump covers.
+// The audience convention (ARCHITECTURE "API audiences"): the binding-facing API (Buckminster.Ffi, Buckminster.<Module>.Ffi) and the host-facing API (Buckminster.Host) stay out of game-facing signatures, so a game sees them only by importing them. Swept over every engine assembly the API dump covers.
 [TestFixture]
 public class AudienceFenceTests
 {
     private static bool IsBindingOrHostFacing(string? ns)
     {
-        return ns == "Buckminster.Ffi" || ns == "Buckminster.Hosting" || (ns != null && ns.StartsWith("Buckminster.", StringComparison.Ordinal) && ns.EndsWith(".Ffi", StringComparison.Ordinal));
+        return ns == "Buckminster.Ffi" || ns == "Buckminster.Host" || (ns != null && ns.StartsWith("Buckminster.", StringComparison.Ordinal) && ns.EndsWith(".Ffi", StringComparison.Ordinal));
     }
 
     // The type and everything it's built from: generic arguments, array and pointer elements.
@@ -92,7 +92,7 @@ public class AudienceFenceTests
                 }
             }
         }
-        Assert.That(leaks, Is.Empty, "a game-facing member names a binding- or host-facing type; move the member into that API's namespace (an extension method in a static class there, as WindowHosting and DemesneFfi do)");
+        Assert.That(leaks, Is.Empty, "a game-facing member names a binding- or host-facing type; move the member into that API's namespace (an extension method in a static class there, as WindowHost and DemesneFfi do)");
     }
 
     [Test]

@@ -1,8 +1,8 @@
 using System;
 using System.Threading;
+using Buckminster.Host;
 using Buckminster.Host.Desktop;
 using Buckminster.Host.Desktop.Ffi;
-using Buckminster.Hosting;
 
 namespace Buckminster;
 

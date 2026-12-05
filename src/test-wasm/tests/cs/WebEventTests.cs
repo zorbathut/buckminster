@@ -4,8 +4,8 @@ using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
 using Buckminster;
 using Buckminster.Ffi;
-using Buckminster.Windowing.Ffi;
 using Buckminster.Host.Web;
+using Buckminster.Windowing.Ffi;
 using NUnit.Framework;
 
 namespace Buckminster.Tests;
