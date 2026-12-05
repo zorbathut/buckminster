@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Buckminster.Render;
+namespace Buckminster.Rhl;
 
 /// <summary>A shader set loaded into a renderer: its shaders compiled, and the layouts its materials and draws bind through. Materials are made from it, and each draw's shader is picked from it by the pass's modes. Lives as long as its renderer.</summary>
 public sealed class ShaderSet

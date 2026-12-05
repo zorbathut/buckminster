@@ -283,7 +283,7 @@ class SetEmitTests(unittest.TestCase):
         text = shadergen.emit_set_class("Test.Game", "ShaderSetQuad", "quad.shaderset", _DOCUMENT)
         self.assertIn('public void SetTint(global::System.Numerics.Vector4 value)', text)
         self.assertIn('Untyped.Set("tint", value);', text)
-        self.assertIn('public void SetImage(global::Buckminster.Render.Texture value)', text)
+        self.assertIn('public void SetImage(global::Buckminster.Rhl.Texture value)', text)
         self.assertNotIn("SetWeights", text, "a material member type without a C# counterpart gets no typed setter")
         self.assertIn("weights", text, "the class says which members have no typed setter")
         self.assertIn("LayoutKind.Explicit, Size = 80", text)

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 
-namespace Buckminster.Render;
+namespace Buckminster.Rhl;
 
 // A shader set's document as tools/lib/shaderset.py writes it (ShaderSet<Stem>.Document): the WGSL modules, every resource the set declares with its reflected layout and the stages using it, and each shader's stages, vertex inputs, modes and render state. The build and this reader ship together, so the document has no version; a shape this reader doesn't expect is a bug in one of them, and throws.
 internal sealed class ShaderSetDocument

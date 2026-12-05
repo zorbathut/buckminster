@@ -1,6 +1,6 @@
 using System;
 
-namespace Buckminster.Render;
+namespace Buckminster.Rhl;
 
 /// <summary>How materials' shaders filter a texture and address outside it. Released by Dispose, or once collected (Renderer).</summary>
 public sealed class Sampler : IDisposable

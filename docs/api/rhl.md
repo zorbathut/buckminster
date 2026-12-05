@@ -6,7 +6,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ## C# -- assembly `Buckminster.Rhl`
 
-### namespace `Buckminster.Render`
+### namespace `Buckminster.Rhl`
 
 ```csharp
 /// A depth texture a pass tests and writes depth against, cleared to the far plane (1) at the pass's start. Released by Dispose, or once collected (Renderer).

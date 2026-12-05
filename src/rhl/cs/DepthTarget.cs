@@ -1,6 +1,6 @@
 using System;
 
-namespace Buckminster.Render;
+namespace Buckminster.Rhl;
 
 /// <summary>A depth texture a pass tests and writes depth against, cleared to the far plane (1) at the pass's start. Released by Dispose, or once collected (Renderer).</summary>
 public sealed class DepthTarget : IDisposable

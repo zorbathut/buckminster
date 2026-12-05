@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Buckminster.Render;
+namespace Buckminster.Rhl;
 
 /// <summary>One attribute of a vertex: the HLSL semantic it feeds (name and index, as HLSL reads them: POSITION 0, TEXCOORD 1), its format, and its byte offset in the vertex.</summary>
 public readonly record struct VertexElement(string Semantic, uint Index, RenderVertexFormat Format, uint Offset);

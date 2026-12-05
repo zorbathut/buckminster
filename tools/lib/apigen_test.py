@@ -26,7 +26,7 @@ class AudiencePages(unittest.TestCase):
         self.assertEqual(apigen._audience_of("Buckminster.Rll.Ffi"), "ffi")
         self.assertEqual(apigen._audience_of("Buckminster.Hosting"), "hosting")
         self.assertIsNone(apigen._audience_of("Buckminster"))
-        self.assertIsNone(apigen._audience_of("Buckminster.Render"))
+        self.assertIsNone(apigen._audience_of("Buckminster.Rhl"))
         self.assertIsNone(apigen._audience_of("Buckminster.FfiLike"))
 
     def test_an_audience_namespace_renders_on_its_audience_page_and_not_the_module_page(self) -> None:

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace Buckminster.Render;
+namespace Buckminster.Rhl;
 
 /// <summary>A shader set plus the values its shaders read: the material cbuffer's parameters, and its textures and samplers, all addressed by their HLSL names. A draw takes the material as it is at that moment, so changing it mid-pass affects only later draws. Released by Dispose, or once collected (Renderer).</summary>
 public sealed class Material : IDisposable

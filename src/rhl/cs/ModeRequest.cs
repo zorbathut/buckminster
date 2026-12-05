@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Buckminster.Render;
+namespace Buckminster.Rhl;
 
 /// <summary>The render modes a pass asks its draws to be drawn in, which picks one shader out of each material's shader set. A shader qualifies when it serves every mandatory mode and serves nothing the request doesn't name; among those, the one serving the earlier optional modes wins, compared in order. A draw whose set has no qualifying shader is skipped, and the skip is logged as an error once per set and request.</summary>
 public sealed class ModeRequest : IEquatable<ModeRequest>

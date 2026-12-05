@@ -63,7 +63,7 @@ internal static class Program
         ("Buckminster.General", typeof(Buckminster.RngStream)),
         ("Buckminster.Input", typeof(Buckminster.KeyEventData)),
         ("Buckminster.Rll", typeof(Buckminster.RenderContext)),
-        ("Buckminster.Rhl", typeof(Buckminster.Render.Renderer)),
+        ("Buckminster.Rhl", typeof(Buckminster.Rhl.Renderer)),
         ("Buckminster.Windowing", typeof(Buckminster.Window)),
         ("Buckminster.Host.Desktop", typeof(Buckminster.HostDesktop)),
         ("Buckminster.Host.Web", typeof(Buckminster.HostWeb)),

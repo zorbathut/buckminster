@@ -260,7 +260,7 @@ def emit_set_class(namespace: str, name: str, set_display: str, document: str) -
         f"    public const string Document = {_csharp_verbatim(document)};",
         "",
         "    /// <summary>The set, loaded into `renderer` (the same set on every call).</summary>",
-        "    public static global::Buckminster.Render.ShaderSet Load(global::Buckminster.Render.Renderer renderer)",
+        "    public static global::Buckminster.Rhl.ShaderSet Load(global::Buckminster.Rhl.Renderer renderer)",
         "    {",
         "        return renderer.LoadShaderSet(Document);",
         "    }",
@@ -269,16 +269,16 @@ def emit_set_class(namespace: str, name: str, set_display: str, document: str) -
         "    public sealed class Material : global::System.IDisposable",
         "    {",
         "        /// <summary>The material these setters write.</summary>",
-        "        public global::Buckminster.Render.Material Untyped { get; }",
+        "        public global::Buckminster.Rhl.Material Untyped { get; }",
         "",
         "        /// <summary>A new material of the set, loading the set into `renderer` if it isn't yet.</summary>",
-        "        public Material(global::Buckminster.Render.Renderer renderer)",
+        "        public Material(global::Buckminster.Rhl.Renderer renderer)",
         "        {",
         "            Untyped = Load(renderer).CreateMaterial();",
         "        }",
         "",
         "        /// <summary>The RHL material this wraps.</summary>",
-        "        public static implicit operator global::Buckminster.Render.Material(Material material)",
+        "        public static implicit operator global::Buckminster.Rhl.Material(Material material)",
         "        {",
         "            return material.Untyped;",
         "        }",
@@ -310,7 +310,7 @@ def emit_set_class(namespace: str, name: str, set_display: str, document: str) -
                 lines += ["", f"        /// <summary>Sets the material parameter {member_name}.</summary>", f"        public void {method}({csharp_type} value)", "        {", f'            Untyped.Set("{member_name}", value);', "        }"]
         else:
             method = "Set" + _member_name(f"{set_display}: material", hlsl, claimed, reserved)
-            csharp_type = "global::Buckminster.Render.Texture" if kind == "texture" else "global::Buckminster.Render.Sampler"
+            csharp_type = "global::Buckminster.Rhl.Texture" if kind == "texture" else "global::Buckminster.Rhl.Sampler"
             setter = "SetTexture" if kind == "texture" else "SetSampler"
             lines += ["", f"        /// <summary>Sets the {kind} {hlsl}.</summary>", f"        public void {method}({csharp_type} value)", "        {", f'            Untyped.{setter}("{hlsl}", value);', "        }"]
     lines.append("    }")
@@ -322,7 +322,7 @@ def emit_set_class(namespace: str, name: str, set_display: str, document: str) -
             "",
             "    /// <summary>The per-draw parameters, laid out as the set's per-draw cbuffer: what Drawable.Draw takes for this set's materials.</summary>",
             f"    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Explicit, Size = {draw['size']})]",
-            "    public struct DrawParameters : global::Buckminster.Render.IDrawParameters",
+            "    public struct DrawParameters : global::Buckminster.Rhl.IDrawParameters",
             "    {",
             "        /// <summary>The set these parameters belong to.</summary>",
             "        public static string ShaderSetDocument",

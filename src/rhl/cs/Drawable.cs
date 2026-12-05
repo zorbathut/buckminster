@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 
-namespace Buckminster.Render;
+namespace Buckminster.Rhl;
 
 /// <summary>Something to draw: a mesh with a material. It holds the draw's persistent state; drawing it is the caller's, every frame, through Draw.</summary>
 public sealed class Drawable

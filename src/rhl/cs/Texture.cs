@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.CompilerServices;
 
-namespace Buckminster.Render;
+namespace Buckminster.Rhl;
 
 /// <summary>A texture materials sample. Released by Dispose, or once collected (Renderer).</summary>
 public sealed class Texture : IDisposable

@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - Standalone game projects (`project.xml`, `IUsergame`).
-- Rendering: a WebGPU-style render API (`Buckminster.Rll`) and a renderer over it (`Buckminster.Render`).
+- Rendering: a WebGPU-style render API (`Buckminster.Rll`) and a renderer over it (`Buckminster.Rhl`).
 - Shaders and shader sets (`.shaderset`).
 - Web window events (`canvas.buckminster-window`).
 - Binding-facing and host-facing APIs (`Buckminster.Ffi`, `Buckminster.Hosting`), for modules and hosts built outside the engine.

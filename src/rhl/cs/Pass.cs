@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace Buckminster.Render;
+namespace Buckminster.Rhl;
 
 /// <summary>A render pass of the RHL: draws made into it are kept, in the order made, and recorded into the caller's encoder by End. End ends only the pass; the caller finishes and submits the encoder. Hold it in a using: disposing a pass that was never ended abandons it, recording nothing, so an exception mid-pass leaves no half-drawn pass behind.</summary>
 public sealed class Pass : IDisposable

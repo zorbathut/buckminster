@@ -2,7 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace Buckminster.Render;
+namespace Buckminster.Rhl;
 
 /// <summary>Vertices and the triangle indices into them, with the layout naming each vertex attribute's semantic. Released by Dispose, or once collected (Renderer).</summary>
 public sealed class Mesh : IDisposable

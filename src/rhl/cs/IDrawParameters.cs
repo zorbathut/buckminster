@@ -1,4 +1,4 @@
-namespace Buckminster.Render;
+namespace Buckminster.Rhl;
 
 /// <summary>A shader set's per-draw parameters, as its generated DrawParameters struct lays them out: the struct names the set it belongs to, so a draw with another set's parameters is refused.</summary>
 public interface IDrawParameters
