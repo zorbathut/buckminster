@@ -13,6 +13,8 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ```rust
 pub mod handle;
 
+pub mod held;
+
 /// A window's client area was resized.
 #[buckminster_struct(event)]
 #[repr(C)]
@@ -69,6 +71,29 @@ pub struct EventKey {
 
 ```rust
 buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
+```
+
+### `crate::held`
+
+> What is held down in which window: keys, mouse buttons. A host whose platform loses track of releases (a window losing focus never hears them) releases what's still held through this, in the window it went down in.
+
+```rust
+/// Things held down, each keyed by the platform's own identity `K` (so a key or button the vocabulary can't name still pairs its press with its release) and carrying the `V` its press reported, in press order.
+pub struct HeldInWindows<K, V>(/* private fields */);
+
+impl<K, V> Default for HeldInWindows<K, V>;
+
+impl<K: PartialEq, V> HeldInWindows<K, V> {
+    /// Records a press in `window`; false when `key` was already held there (an auto-repeat, or a duplicate press), which records nothing.
+    pub fn press(&mut self, window: Rid<Window>, key: K, value: V) -> bool;
+
+    /// Records a release in `window`, returning what the press recorded, or None when `key` wasn't held there (it went down before focus came, or was already released).
+    pub fn release(&mut self, window: Rid<Window>, key: &K) -> Option<V>;
+    pub fn is_held(&self, window: Rid<Window>, key: &K) -> bool;
+
+    /// Releases everything held in `window`, returning it in press order. Everything held elsewhere stays.
+    pub fn release_window(&mut self, window: Rid<Window>) -> Vec<(K, V)>;
+}
 ```
 
 ## C# -- assembly `Buckminster.Windowing`

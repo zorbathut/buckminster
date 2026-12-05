@@ -17,3 +17,7 @@ ffi-dump = ["buckminster-core/ffi-dump", "buckminster-input/ffi-dump"]
 buckminster-core = { path = "../core" }
 # EventKey carries the input vocabulary: KeyCode and Flags<KeyModifiers>.
 buckminster-input = { path = "../input" }
+
+[dev-dependencies]
+# Every test runs under the strict test logger (#[buckminster_test_support::test]).
+buckminster-test-support = { path = "../test-support" }

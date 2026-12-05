@@ -11,6 +11,7 @@ use buckminster_input::KeyModifiers;
 use buckminster_input::keycode::KeyCode;
 use buckminster_input::modifiers::ModifierKeysHeld;
 use buckminster_windowing::handle::Window;
+use buckminster_windowing::held::HeldInWindows;
 use buckminster_windowing::{EventKey, EventWindowFocusChanged, EventWindowResized};
 
 struct WebWindow {
@@ -114,14 +115,8 @@ struct WebEvents {
     events: EventQueue,
     // By DOM `code`, which names even a key KeyCode doesn't. Cleared on every focus change, as desktop's is.
     modifier_keys_held: ModifierKeysHeld<String>,
-    // Every key down, in press order, with the window it went down in: a canvas losing focus gets no key-up for them, so focus loss releases them, as winit's synthesized releases do on desktop. A window destroyed with keys down leaves its entries until the queue goes, bounded by the keys on a keyboard.
-    keys_held: Vec<KeyHeld>,
-}
-
-struct KeyHeld {
-    window: Rid<Window>,
-    code: String,
-    keycode: KeyCode,
+    // Every key down, by DOM `code`: a canvas losing focus gets no key-up for them, so focus loss releases them, as winit's synthesized releases do on desktop. A window destroyed with keys down leaves its entries until the queue goes, bounded by the keys on a keyboard.
+    keys_held: HeldInWindows<String, KeyCode>,
 }
 
 fn with_event_queues<R>(
@@ -165,7 +160,7 @@ fn web_events_create() -> Rid<handle::WebEvents> {
         queues.insert(WebEvents {
             events: EventQueue::new(),
             modifier_keys_held: ModifierKeysHeld::default(),
-            keys_held: Vec::new(),
+            keys_held: HeldInWindows::default(),
         })
     })
 }
@@ -219,14 +214,10 @@ fn web_event_focus_changed(
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web event focus changed", |queue| {
         if !focused {
-            let (released, kept) = std::mem::take(&mut queue.keys_held)
-                .into_iter()
-                .partition(|held| held.window == window);
-            queue.keys_held = kept;
-            for held in released {
+            for (_, keycode) in queue.keys_held.release_window(window) {
                 queue.events.push(&EventKey {
                     window,
-                    keycode: held.keycode,
+                    keycode,
                     pressed: false,
                     repeat: false,
                     modifiers: Flags::empty(),
@@ -254,21 +245,11 @@ fn web_event_key(
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web event key", |queue| {
         let keycode = KeyCode::from_name(code).unwrap_or(KeyCode::Unidentified);
-        let recorded = queue
-            .keys_held
-            .iter()
-            .position(|held| held.window == window && held.code == code);
-        match (recorded, pressed) {
-            (None, true) => queue.keys_held.push(KeyHeld {
-                window,
-                code: code.to_string(),
-                keycode,
-            }),
-            (Some(index), false) => {
-                queue.keys_held.remove(index);
-            }
-            // A repeat, or the release of a key that went down before focus came.
-            _ => {}
+        // A repeat, or the release of a key that went down before focus came, records nothing and is still reported.
+        if pressed {
+            queue.keys_held.press(window, code.to_string(), keycode);
+        } else {
+            queue.keys_held.release(window, &code.to_string());
         }
         let modifiers = queue.modifier_keys_held.modifiers_for_event(
             modifiers,
