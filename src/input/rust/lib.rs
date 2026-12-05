@@ -1,4 +1,4 @@
-//! The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`). Payloads of input that addresses no window (gamepad) belong here too. Window-addressed payloads such as `EventKey` live in windowing, which resolves their target window; they carry this crate's vocabulary.
+//! The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`) and the mouse's (`MouseButton`). Payloads of input that addresses no window (gamepad) belong here too. Window-addressed payloads such as `EventKey` live in windowing, which resolves their target window; they carry this crate's vocabulary.
 
 pub mod keycode;
 pub mod modifiers;
@@ -15,4 +15,19 @@ pub enum KeyModifiers {
     Alt = 4,
     /// The OS key: Windows, Command, Super (winit's name for it).
     Meta = 8,
+}
+
+/// A mouse button. The names are the buttons as the OS reports them, after any swap it makes for a left-handed user. A button past these five is `Unidentified`, as a key `KeyCode` doesn't name is.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MouseButton {
+    Unidentified = 0,
+    Left = 1,
+    Right = 2,
+    Middle = 3,
+    /// The thumb button that navigates back (X11 button 8, DOM button 3).
+    Back = 4,
+    /// The thumb button that navigates forward (X11 button 9, DOM button 4).
+    Forward = 5,
 }

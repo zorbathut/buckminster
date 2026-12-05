@@ -66,4 +66,24 @@ public sealed class WindowingHarness
     {
         Platform.Source.Push(new EventKey { Window = window.NativeRid, Keycode = key.Code, Pressed = key.Pressed, Repeat = key.Repeat, Modifiers = key.Modifiers });
     }
+
+    public void PushMouseMoved(Window window, MouseMoveEventData move)
+    {
+        Platform.Source.Push(new EventMouseMoved { Window = window.NativeRid, X = move.Position.X, Y = move.Position.Y, Modifiers = move.Modifiers });
+    }
+
+    public void PushMouseButton(Window window, MouseButtonEventData button)
+    {
+        Platform.Source.Push(new EventMouseButton { Window = window.NativeRid, Button = button.Button, Pressed = button.Pressed, X = button.Position.X, Y = button.Position.Y, Modifiers = button.Modifiers });
+    }
+
+    public void PushMouseWheel(Window window, MouseWheelEventData wheel)
+    {
+        Platform.Source.Push(new EventMouseWheel { Window = window.NativeRid, DeltaX = wheel.Delta.X, DeltaY = wheel.Delta.Y, X = wheel.Position.X, Y = wheel.Position.Y, Modifiers = wheel.Modifiers });
+    }
+
+    public void PushMouseInsideChanged(Window window, bool inside)
+    {
+        Platform.Source.Push(new EventMouseInsideChanged { Window = window.NativeRid, Inside = inside });
+    }
 }

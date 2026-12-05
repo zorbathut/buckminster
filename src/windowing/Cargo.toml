@@ -17,6 +17,8 @@ ffi-dump = ["buckminster-core/ffi-dump", "buckminster-input/ffi-dump"]
 buckminster-core = { path = "../core" }
 # EventKey carries the input vocabulary: KeyCode and Flags<KeyModifiers>.
 buckminster-input = { path = "../input" }
+# The mouse tracker warns through the process-global log pipeline.
+log = "0.4"
 
 [dev-dependencies]
 # Every test runs under the strict test logger (#[buckminster_test_support::test]).

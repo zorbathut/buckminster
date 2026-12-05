@@ -12,4 +12,12 @@ internal interface IWindowController
     void RaiseFocusChanged(bool focused);
 
     void RaiseKey(KeyEventData key);
+
+    void RaiseMouseMoved(MouseMoveEventData move);
+
+    void RaiseMouseButton(MouseButtonEventData button);
+
+    void RaiseMouseWheel(MouseWheelEventData wheel);
+
+    void RaiseMouseInsideChanged(bool inside);
 }

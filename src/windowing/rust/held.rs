@@ -44,6 +44,11 @@ impl<K: PartialEq, V> HeldInWindows<K, V> {
             .any(|held| held.window == window && held.key == *key)
     }
 
+    /// Whether anything is held in `window`.
+    pub fn any_in(&self, window: Rid<Window>) -> bool {
+        self.0.iter().any(|held| held.window == window)
+    }
+
     /// Releases everything held in `window`, returning it in press order. Everything held elsewhere stays.
     pub fn release_window(&mut self, window: Rid<Window>) -> Vec<(K, V)> {
         let (released, kept) = std::mem::take(&mut self.0)

@@ -7,7 +7,7 @@ namespace Buckminster.Os;
 
 // A window as ModuleWindow manages it, backed by a native window from the platform. Id is the per-module creation-order index, stable across runs where native RIDs are not, so a future recorded trace would key on it. Close is cooperative: CloseRequested is advisory, Destroy is the teardown, and calling Destroy from a CloseRequested handler is the expected idiom.
 //
-// An event whose state the window stores passes only the window, and handlers read the new state from it (Resized: Width and Height, updated before the event fires); an event carrying state the window does not store passes it as an argument (FocusChanged's bool, Key's KeyEventData).
+// An event whose state the window stores passes only the window, and handlers read the new state from it (Resized: Width and Height, updated before the event fires); an event carrying state the window does not store passes it as an argument (FocusChanged's bool, Key's KeyEventData, the mouse events' payloads).
 public sealed class Window
 {
     private readonly ModuleWindow module;
@@ -29,6 +29,11 @@ public sealed class Window
     public event Action<Window>? CloseRequested;
     public event Action<Window, KeyEventData>? Key;
     public event Action<Window, bool>? FocusChanged;
+    public event Action<Window, MouseMoveEventData>? MouseMoved;
+    public event Action<Window, MouseButtonEventData>? MouseButton;
+    public event Action<Window, MouseWheelEventData>? MouseWheel;
+    // True when the mouse entered the window, false when it left. While a button pressed in the window is held, the mouse counts as inside wherever it is.
+    public event Action<Window, bool>? MouseInsideChanged;
     // Fires once from inside Destroy, after the latch and untracking but before native teardown, so attachment owners (a render surface holder) release first: surface-then-window, the order the platform layer documents.
     public event Action<Window>? Destroyed;
 
@@ -60,6 +65,26 @@ public sealed class Window
         public void RaiseKey(KeyEventData key)
         {
             window.RaiseKey(key);
+        }
+
+        public void RaiseMouseMoved(MouseMoveEventData move)
+        {
+            window.RaiseMouseMoved(move);
+        }
+
+        public void RaiseMouseButton(MouseButtonEventData button)
+        {
+            window.RaiseMouseButton(button);
+        }
+
+        public void RaiseMouseWheel(MouseWheelEventData wheel)
+        {
+            window.RaiseMouseWheel(wheel);
+        }
+
+        public void RaiseMouseInsideChanged(bool inside)
+        {
+            window.RaiseMouseInsideChanged(inside);
         }
     }
 
@@ -130,6 +155,26 @@ public sealed class Window
     private void RaiseKey(KeyEventData key)
     {
         Key?.Invoke(this, key);
+    }
+
+    private void RaiseMouseMoved(MouseMoveEventData move)
+    {
+        MouseMoved?.Invoke(this, move);
+    }
+
+    private void RaiseMouseButton(MouseButtonEventData button)
+    {
+        MouseButton?.Invoke(this, button);
+    }
+
+    private void RaiseMouseWheel(MouseWheelEventData wheel)
+    {
+        MouseWheel?.Invoke(this, wheel);
+    }
+
+    private void RaiseMouseInsideChanged(bool inside)
+    {
+        MouseInsideChanged?.Invoke(this, inside);
     }
 
     private void ThrowIfDestroyed()

@@ -351,6 +351,70 @@ public struct EventKey : IEventPayload
     public void BuckminsterValidate();
 }
 
+/// A mouse button went down or up. Every press gets exactly one release, in the window it went down in: a window losing focus, or the browser cancelling the pointer, releases what's still held, with no modifiers.
+public struct EventMouseButton : IEventPayload
+{
+    /// Validated on decode like `EventKey`'s keycode.
+    public MouseButton Button;
+    public KeyModifiers Modifiers;
+    public RidWindow Window;
+
+    /// Where the mouse was, as `EventMouseMoved` reports it.
+    public float X;
+    public float Y;
+    public static ulong BuckminsterTypeId { get; }
+
+    /// True when the button went down, false when it came up.
+    public bool Pressed { get; set; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// The mouse entered or left a window. While a button pressed in the window is held, the mouse counts as inside it wherever it is, so a drag out of the window reports leaving after the last release.
+public struct EventMouseInsideChanged : IEventPayload
+{
+    public RidWindow Window;
+    public static ulong BuckminsterTypeId { get; }
+
+    /// True when the mouse entered, false when it left.
+    public bool Inside { get; set; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// The mouse moved over a window, or anywhere while a button pressed in it is still held. Positions are in device pixels from the client area's top-left corner, the unit `EventWindowResized` uses, so `[0, width) x [0, height)` is inside; one outside that is reported only while a button is held.
+public struct EventMouseMoved : IEventPayload
+{
+    /// The modifier keys held, as the platform reports them. Validated on decode like `EventKey`'s.
+    public KeyModifiers Modifiers;
+    public RidWindow Window;
+    public float X;
+    public float Y;
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// The mouse wheel turned, in notches (a fraction for a smooth-scrolling device). A positive `delta_y` is the wheel rolled away from the user, and a positive `delta_x` a tilt to the right.
+public struct EventMouseWheel : IEventPayload
+{
+    public float DeltaX;
+    public float DeltaY;
+    public KeyModifiers Modifiers;
+    public RidWindow Window;
+
+    /// Where the mouse was, as `EventMouseMoved` reports it.
+    public float X;
+    public float Y;
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
 /// The user asked the window to close. Advisory only: the consumer decides whether to destroy.
 public struct EventWindowCloseRequested : IEventPayload
 {

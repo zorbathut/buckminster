@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using Buckminster.Ffi;
 using Buckminster.Host;
 using Buckminster.Input;
@@ -126,10 +127,18 @@ public class ModuleWindowTests
         window.Key += (w, key) => journal.Add("key");
         window.FocusChanged += (w, focused) => journal.Add("focus");
         window.CloseRequested += w => journal.Add("close-requested");
+        window.MouseMoved += (w, move) => journal.Add("mouse-moved");
+        window.MouseButton += (w, button) => journal.Add("mouse-button");
+        window.MouseWheel += (w, wheel) => journal.Add("mouse-wheel");
+        window.MouseInsideChanged += (w, inside) => journal.Add("mouse-inside");
         harness.PushResized(window, 800, 600);
         harness.PushKey(window, new KeyEventData(KeyCode.Space, pressed: true, repeat: false, KeyModifiers.None));
         harness.PushFocusChanged(window, true);
         harness.PushCloseRequested(window);
+        harness.PushMouseInsideChanged(window, true);
+        harness.PushMouseMoved(window, new MouseMoveEventData(new Vector2(1, 2), KeyModifiers.None));
+        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Left, pressed: true, new Vector2(1, 2), KeyModifiers.None));
+        harness.PushMouseWheel(window, new MouseWheelEventData(new Vector2(0, 1), new Vector2(1, 2), KeyModifiers.None));
         window.Destroy();
         harness.PumpEvents();
         Assert.That(journal, Is.Empty);
@@ -234,6 +243,45 @@ public class ModuleWindowTests
         window.Key += (w, key) => handled = true;
         source.Push(new EventKey { Window = window.NativeRid, Keycode = (KeyCode)9999, Pressed = true, Repeat = false, Modifiers = 0 });
         Assert.That(() => harness.PumpEvents(), Throws.TypeOf<EngineInternalException>().With.Message.Contains("KeyCode"));
+        Assert.That(handled, Is.False);
+    }
+
+    [Test]
+    public void WireMouseEventsReachTheirWindowWithTheirPayloads()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        Window other = harness.ModuleWindow.CreateWindow("other", 320, 240);
+        List<string> journal = new List<string>();
+        window.MouseInsideChanged += (w, inside) => journal.Add($"inside:{inside}");
+        window.MouseMoved += (w, move) => journal.Add($"move:{move.Position.X},{move.Position.Y}:{(int)move.Modifiers}");
+        window.MouseButton += (w, button) => journal.Add($"button:{button.Button}:{(button.Pressed ? "down" : "up")}:{button.Position.X},{button.Position.Y}:{(int)button.Modifiers}");
+        window.MouseWheel += (w, wheel) => journal.Add($"wheel:{wheel.Delta.X},{wheel.Delta.Y}:{wheel.Position.X},{wheel.Position.Y}:{(int)wheel.Modifiers}");
+        other.MouseButton += (w, button) => journal.Add("other:button");
+
+        harness.PushMouseInsideChanged(window, true);
+        harness.PushMouseMoved(window, new MouseMoveEventData(new Vector2(10.5f, 20), KeyModifiers.Shift));
+        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Right, pressed: true, new Vector2(10.5f, 20), KeyModifiers.Control));
+        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Right, pressed: false, new Vector2(-3, 400), KeyModifiers.None));
+        harness.PushMouseWheel(window, new MouseWheelEventData(new Vector2(-1, 0.25f), new Vector2(7, 8), KeyModifiers.Alt));
+        harness.PushMouseInsideChanged(window, false);
+        harness.PumpEvents();
+
+        Assert.That(journal, Is.EqualTo(new[] { "inside:True", "move:10.5,20:1", "button:Right:down:10.5,20:2", "button:Right:up:-3,400:0", "wheel:-1,0.25:7,8:4", "inside:False" }));
+    }
+
+    [Test]
+    public void WireMouseButtonEventWithAnUndeclaredButtonIsRejectedLoudly()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        ModuleEventSourceFake source = harness.Platform.Source;
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        bool handled = false;
+        window.MouseButton += (w, button) => handled = true;
+        source.Push(new EventMouseButton { Window = window.NativeRid, Button = (MouseButton)9999, Pressed = true, X = 0, Y = 0, Modifiers = 0 });
+        Assert.That(() => harness.PumpEvents(), Throws.TypeOf<EngineInternalException>().With.Message.Contains("MouseButton"));
         Assert.That(handled, Is.False);
     }
 

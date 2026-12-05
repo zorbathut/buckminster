@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using Buckminster.Ffi;
 using Buckminster.Host;
 using Buckminster.Input;
@@ -7,7 +8,7 @@ using Buckminster.Os.Ffi;
 
 namespace Buckminster.Os;
 
-// The window abstraction module (PLAN.md layering: a module that relies on platform-specific modules). Every window is backed by a native window from the boot list's IPlatformWindowing, and this module registers for the window-addressed event families, because target/focus resolution is windowing's job; future per-window families (pointer, text) register here too, windowless ones (gamepad) in their own modules. Multiple windows are supported; none is created by default.
+// The window abstraction module (PLAN.md layering: a module that relies on platform-specific modules). Every window is backed by a native window from the boot list's IPlatformWindowing, and this module registers for the window-addressed event families, because target/focus resolution is windowing's job; future per-window families (text) register here too, windowless ones (gamepad) in their own modules. Multiple windows are supported; none is created by default.
 public sealed class ModuleWindow : IModule
 {
     // Found at Initialize.
@@ -35,6 +36,10 @@ public sealed class ModuleWindow : IModule
         events.Register<EventWindowCloseRequested>(OnCloseRequested);
         events.Register<EventWindowFocusChanged>(OnFocusChanged);
         events.Register<EventKey>(OnKey);
+        events.Register<EventMouseMoved>(OnMouseMoved);
+        events.Register<EventMouseButton>(OnMouseButton);
+        events.Register<EventMouseWheel>(OnMouseWheel);
+        events.Register<EventMouseInsideChanged>(OnMouseInsideChanged);
     }
 
     void IModule.Shutdown()
@@ -115,6 +120,38 @@ public sealed class ModuleWindow : IModule
         if (Resolve(e.Window, out IWindowController? controller))
         {
             controller.RaiseKey(new KeyEventData(e.Keycode, e.Pressed, e.Repeat, e.Modifiers));
+        }
+    }
+
+    private void OnMouseMoved(in EventMouseMoved e)
+    {
+        if (Resolve(e.Window, out IWindowController? controller))
+        {
+            controller.RaiseMouseMoved(new MouseMoveEventData(new Vector2(e.X, e.Y), e.Modifiers));
+        }
+    }
+
+    private void OnMouseButton(in EventMouseButton e)
+    {
+        if (Resolve(e.Window, out IWindowController? controller))
+        {
+            controller.RaiseMouseButton(new MouseButtonEventData(e.Button, e.Pressed, new Vector2(e.X, e.Y), e.Modifiers));
+        }
+    }
+
+    private void OnMouseWheel(in EventMouseWheel e)
+    {
+        if (Resolve(e.Window, out IWindowController? controller))
+        {
+            controller.RaiseMouseWheel(new MouseWheelEventData(new Vector2(e.DeltaX, e.DeltaY), new Vector2(e.X, e.Y), e.Modifiers));
+        }
+    }
+
+    private void OnMouseInsideChanged(in EventMouseInsideChanged e)
+    {
+        if (Resolve(e.Window, out IWindowController? controller))
+        {
+            controller.RaiseMouseInsideChanged(e.Inside);
         }
     }
 

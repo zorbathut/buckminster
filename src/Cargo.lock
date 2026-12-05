@@ -271,6 +271,7 @@ dependencies = [
  "buckminster-core",
  "buckminster-input",
  "buckminster-test-support",
+ "log",
 ]
 
 [[package]]

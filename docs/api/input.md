@@ -8,7 +8,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ### `crate`
 
-> The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`). Payloads of input that addresses no window (gamepad) belong here too. Window-addressed payloads such as `EventKey` live in windowing, which resolves their target window; they carry this crate's vocabulary.
+> The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`) and the mouse's (`MouseButton`). Payloads of input that addresses no window (gamepad) belong here too. Window-addressed payloads such as `EventKey` live in windowing, which resolves their target window; they carry this crate's vocabulary.
 
 ```rust
 pub mod keycode;
@@ -26,6 +26,23 @@ pub enum KeyModifiers {
 
     /// The OS key: Windows, Command, Super (winit's name for it).
     Meta = 8,
+}
+
+/// A mouse button. The names are the buttons as the OS reports them, after any swap it makes for a left-handed user. A button past these five is `Unidentified`, as a key `KeyCode` doesn't name is.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MouseButton {
+    Unidentified = 0,
+    Left = 1,
+    Right = 2,
+    Middle = 3,
+
+    /// The thumb button that navigates back (X11 button 8, DOM button 3).
+    Back = 4,
+
+    /// The thumb button that navigates forward (X11 button 9, DOM button 4).
+    Forward = 5,
 }
 ```
 
@@ -290,5 +307,53 @@ public enum KeyModifiers : uint
 
     /// The OS key: Windows, Command, Super (winit's name for it).
     Meta = 8,
+}
+
+/// A mouse button. The names are the buttons as the OS reports them, after any swap it makes for a left-handed user. A button past these five is `Unidentified`, as a key `KeyCode` doesn't name is.
+public enum MouseButton : uint
+{
+    Unidentified = 0,
+    Left = 1,
+    Right = 2,
+    Middle = 3,
+
+    /// The thumb button that navigates back (X11 button 8, DOM button 3).
+    Back = 4,
+
+    /// The thumb button that navigates forward (X11 button 9, DOM button 4).
+    Forward = 5,
+}
+
+/// A mouse button going down or up. Every press gets exactly one release, in the window it went down in: a window losing focus, or the browser cancelling the pointer, releases what's still held, with no modifiers.
+public readonly struct MouseButtonEventData
+{
+    public MouseButtonEventData(MouseButton button, bool pressed, Vector2 position, KeyModifiers modifiers);
+    public MouseButton Button { get; }
+    public KeyModifiers Modifiers { get; }
+
+    /// Where the mouse was: device pixels from the window's client-area top-left, as a move reports it.
+    public Vector2 Position { get; }
+    public bool Pressed { get; }
+}
+
+/// Where the mouse moved to: device pixels from the window's client-area top-left, the unit Window.Width and Window.Height use. It is outside the window only while a button pressed in it is held.
+public readonly struct MouseMoveEventData
+{
+    public MouseMoveEventData(Vector2 position, KeyModifiers modifiers);
+
+    /// The modifier keys held, as the platform reports them.
+    public KeyModifiers Modifiers { get; }
+    public Vector2 Position { get; }
+}
+
+/// A mouse wheel turn, in notches (a fraction for a smooth-scrolling device). A positive Delta.Y is the wheel rolled away from the user, and a positive Delta.X a tilt to the right.
+public readonly struct MouseWheelEventData
+{
+    public MouseWheelEventData(Vector2 delta, Vector2 position, KeyModifiers modifiers);
+    public Vector2 Delta { get; }
+    public KeyModifiers Modifiers { get; }
+
+    /// Where the mouse was: device pixels from the window's client-area top-left, as a move reports it.
+    public Vector2 Position { get; }
 }
 ```

@@ -8,12 +8,14 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ### `crate`
 
-> The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce (the desktop host's winit layer today). Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, DPI/scale, monitors) lands here too.
+> The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `mouse`), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, DPI/scale, monitors) lands here too.
 
 ```rust
 pub mod handle;
 
 pub mod held;
+
+pub mod mouse;
 
 /// A window's client area was resized.
 #[buckminster_struct(event)]
@@ -63,6 +65,64 @@ pub struct EventKey {
     /// The modifier keys held once this event has applied: a Shift press carries `Shift`, and its release drops it unless the other Shift is still down. Validated on decode like `keycode`: a bit `KeyModifiers` does not declare is loud at the dispatcher.
     pub modifiers: Flags<KeyModifiers>,
 }
+
+/// The mouse moved over a window, or anywhere while a button pressed in it is still held. Positions are in device pixels from the client area's top-left corner, the unit `EventWindowResized` uses, so `[0, width) x [0, height)` is inside; one outside that is reported only while a button is held.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventMouseMoved {
+    pub window: Rid<handle::Window>,
+    pub x: f32,
+    pub y: f32,
+
+    /// The modifier keys held, as the platform reports them. Validated on decode like `EventKey`'s.
+    pub modifiers: Flags<KeyModifiers>,
+}
+
+/// A mouse button went down or up. Every press gets exactly one release, in the window it went down in: a window losing focus, or the browser cancelling the pointer, releases what's still held, with no modifiers.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventMouseButton {
+    pub window: Rid<handle::Window>,
+
+    /// Validated on decode like `EventKey`'s keycode.
+    pub button: MouseButton,
+
+    /// True when the button went down, false when it came up.
+    pub pressed: bool,
+
+    /// Where the mouse was, as `EventMouseMoved` reports it.
+    pub x: f32,
+    pub y: f32,
+    pub modifiers: Flags<KeyModifiers>,
+}
+
+/// The mouse wheel turned, in notches (a fraction for a smooth-scrolling device). A positive `delta_y` is the wheel rolled away from the user, and a positive `delta_x` a tilt to the right.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventMouseWheel {
+    pub window: Rid<handle::Window>,
+    pub delta_x: f32,
+    pub delta_y: f32,
+
+    /// Where the mouse was, as `EventMouseMoved` reports it.
+    pub x: f32,
+    pub y: f32,
+    pub modifiers: Flags<KeyModifiers>,
+}
+
+/// The mouse entered or left a window. While a button pressed in the window is held, the mouse counts as inside it wherever it is, so a drag out of the window reports leaving after the last release.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventMouseInsideChanged {
+    pub window: Rid<handle::Window>,
+
+    /// True when the mouse entered, false when it left.
+    pub inside: bool,
+}
 ```
 
 ### `crate::handle`
@@ -91,8 +151,70 @@ impl<K: PartialEq, V> HeldInWindows<K, V> {
     pub fn release(&mut self, window: Rid<Window>, key: &K) -> Option<V>;
     pub fn is_held(&self, window: Rid<Window>, key: &K) -> bool;
 
+    /// Whether anything is held in `window`.
+    pub fn any_in(&self, window: Rid<Window>) -> bool;
+
     /// Releases everything held in `window`, returning it in press order. Everything held elsewhere stays.
     pub fn release_window(&mut self, window: Rid<Window>) -> Vec<(K, V)>;
+}
+```
+
+### `crate::mouse`
+
+> The mouse's one path onto the wire: every host feeds its platform's raw mouse reports to a [`MouseTracker`], which keeps what the records' contracts need (the last position, whether the mouse is inside, the buttons held) and pushes `EventMouse*` records, so the hosts agree by construction (ARCHITECTURE "Hosts behave alike").
+
+```rust
+/// How many CSS (logical) pixels of a pixel-measured wheel delta make a notch: Chrome's delta for one notch on Linux, at device pixel ratios 1 and 2 alike (measured under the web smoke's Xvfb). Another browser's or OS's notch, and any touchpad's, is this guess. A platform measuring in physical pixels divides by its scale factor first.
+pub const PIXELS_PER_NOTCH: f32 = 120.0;
+
+/// One host's mouse state across its windows. `B` is the platform's own button identity, so two buttons the vocabulary can't name still pair their presses and releases apart.
+pub struct MouseTracker<B> {
+    /* private fields */
+}
+
+impl<B> Default for MouseTracker<B>;
+
+impl<B: PartialEq> MouseTracker<B> {
+    /// The mouse moved to (`x`, `y`) device pixels in `window`'s client area. Reported while the mouse is inside or a button is held; a report of the position already known reports nothing.
+    pub fn moved(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        x: f32,
+        y: f32,
+        modifiers: Flags<KeyModifiers>,
+    );
+
+    /// The platform says the mouse entered (`over`) or left `window`.
+    pub fn crossed(&mut self, events: &mut EventQueue, window: Rid<Window>, over: bool);
+
+    /// A button went down or up in `window`, at the last position the platform reported. `platform` is the button's platform identity and `button` its name.
+    pub fn button(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        platform: B,
+        button: MouseButton,
+        pressed: bool,
+        modifiers: Flags<KeyModifiers>,
+    );
+
+    /// The wheel turned in `window` by (`delta_x`, `delta_y`) notches, signed as `EventMouseWheel` documents, at the last position the platform reported, or at `fallback`, the wheel event's own position where the platform gives one, when it has reported none yet.
+    pub fn wheel(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        delta_x: f32,
+        delta_y: f32,
+        fallback: Option<(f32, f32)>,
+        modifiers: Flags<KeyModifiers>,
+    );
+
+    /// Releases every button still held in `window`, at its last position with no modifiers: the platform will never report their releases (the window lost focus, or the browser cancelled the pointer).
+    pub fn release_all(&mut self, events: &mut EventQueue, window: Rid<Window>);
+
+    /// Forgets a destroyed window, reporting nothing for it.
+    pub fn forget(&mut self, window: Rid<Window>);
 }
 ```
 
@@ -119,6 +241,10 @@ public sealed class Window
     public event Action<Window>? Destroyed;
     public event Action<Window, bool>? FocusChanged;
     public event Action<Window, KeyEventData>? Key;
+    public event Action<Window, MouseButtonEventData>? MouseButton;
+    public event Action<Window, bool>? MouseInsideChanged;
+    public event Action<Window, MouseMoveEventData>? MouseMoved;
+    public event Action<Window, MouseWheelEventData>? MouseWheel;
     public event Action<Window>? Resized;
     public void Destroy();
     public void SetTitle(string title);

@@ -1,12 +1,13 @@
-//! The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce (the desktop host's winit layer today). Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, DPI/scale, monitors) lands here too.
+//! The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `mouse`), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, DPI/scale, monitors) lands here too.
 
 pub mod handle;
 pub mod held;
+pub mod mouse;
 
 use buckminster_core::ffi::{Flags, buckminster_struct};
 use buckminster_core::rid::Rid;
-use buckminster_input::KeyModifiers;
 use buckminster_input::keycode::KeyCode;
+use buckminster_input::{KeyModifiers, MouseButton};
 
 /// A window's client area was resized.
 #[buckminster_struct(event)]
@@ -50,4 +51,56 @@ pub struct EventKey {
     pub repeat: bool,
     /// The modifier keys held once this event has applied: a Shift press carries `Shift`, and its release drops it unless the other Shift is still down. Validated on decode like `keycode`: a bit `KeyModifiers` does not declare is loud at the dispatcher.
     pub modifiers: Flags<KeyModifiers>,
+}
+
+/// The mouse moved over a window, or anywhere while a button pressed in it is still held. Positions are in device pixels from the client area's top-left corner, the unit `EventWindowResized` uses, so `[0, width) x [0, height)` is inside; one outside that is reported only while a button is held.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventMouseMoved {
+    pub window: Rid<handle::Window>,
+    pub x: f32,
+    pub y: f32,
+    /// The modifier keys held, as the platform reports them. Validated on decode like `EventKey`'s.
+    pub modifiers: Flags<KeyModifiers>,
+}
+
+/// A mouse button went down or up. Every press gets exactly one release, in the window it went down in: a window losing focus, or the browser cancelling the pointer, releases what's still held, with no modifiers.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventMouseButton {
+    pub window: Rid<handle::Window>,
+    /// Validated on decode like `EventKey`'s keycode.
+    pub button: MouseButton,
+    /// True when the button went down, false when it came up.
+    pub pressed: bool,
+    /// Where the mouse was, as `EventMouseMoved` reports it.
+    pub x: f32,
+    pub y: f32,
+    pub modifiers: Flags<KeyModifiers>,
+}
+
+/// The mouse wheel turned, in notches (a fraction for a smooth-scrolling device). A positive `delta_y` is the wheel rolled away from the user, and a positive `delta_x` a tilt to the right.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventMouseWheel {
+    pub window: Rid<handle::Window>,
+    pub delta_x: f32,
+    pub delta_y: f32,
+    /// Where the mouse was, as `EventMouseMoved` reports it.
+    pub x: f32,
+    pub y: f32,
+    pub modifiers: Flags<KeyModifiers>,
+}
+
+/// The mouse entered or left a window. While a button pressed in the window is held, the mouse counts as inside it wherever it is, so a drag out of the window reports leaving after the last release.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventMouseInsideChanged {
+    pub window: Rid<handle::Window>,
+    /// True when the mouse entered, false when it left.
+    pub inside: bool,
 }
