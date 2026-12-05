@@ -12,7 +12,7 @@ using Native = Buckminster.Host.Web.Ffi.Native;
 
 namespace Buckminster.Host.Web;
 
-// The web platform: windows are page canvases (src/host-web/cs/host.js), registered with this assembly's Rust half (src/host-web/rust/lib.rs) so the RLL can make a surface from a canvas's selector. Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, and the RLL's IPlatformRenderSurfaces capability. Events: each pump takes what the page queued (resizes, focus changes, keys) and pushes it onto this instance's Rust event queue, which Poll drains as event-wire records. A canvas has no close request.
+// The web platform: windows are page canvases (src/host-web/cs/host.js), registered with this assembly's Rust half (src/host-web/rust/lib.rs) so the RLL can make a surface from a canvas's selector. Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, and the RLL's IPlatformRenderSurfaces capability. Events: each pump takes what the page queued (resizes, focus changes, keys, the mouse) and pushes it onto this instance's Rust event queue, which Poll drains as event-wire records. A canvas has no close request.
 internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces
 {
     internal const string JsModule = "buckminster-host";
@@ -81,6 +81,18 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
                 break;
             case "key":
                 Native.WebEventKey(events, window, record.GetPropertyAsString("code")!, record.GetPropertyAsString("key")!, record.GetPropertyAsBoolean("pressed"), record.GetPropertyAsBoolean("repeat"), Modifiers(record));
+                break;
+            case "mouse":
+                Native.WebEventMouse(events, window, record.GetPropertyAsDouble("x"), record.GetPropertyAsDouble("y"), record.GetPropertyAsDouble("cssWidth"), record.GetPropertyAsDouble("cssHeight"), (uint)record.GetPropertyAsInt32("deviceWidth"), (uint)record.GetPropertyAsInt32("deviceHeight"), record.GetPropertyAsInt32("button"), (uint)record.GetPropertyAsInt32("buttons"), Modifiers(record));
+                break;
+            case "crossed":
+                Native.WebEventMouseCrossed(events, window, record.GetPropertyAsBoolean("over"));
+                break;
+            case "wheel":
+                Native.WebEventMouseWheel(events, window, record.GetPropertyAsDouble("x"), record.GetPropertyAsDouble("y"), record.GetPropertyAsDouble("cssWidth"), record.GetPropertyAsDouble("cssHeight"), (uint)record.GetPropertyAsInt32("deviceWidth"), (uint)record.GetPropertyAsInt32("deviceHeight"), record.GetPropertyAsDouble("deltaX"), record.GetPropertyAsDouble("deltaY"), (uint)record.GetPropertyAsInt32("deltaMode"), Modifiers(record));
+                break;
+            case "cancel":
+                Native.WebEventMouseCancel(events, window);
                 break;
             default:
                 throw FfiCall.Fault($"host.js queued a page event of unknown kind '{kind}'");

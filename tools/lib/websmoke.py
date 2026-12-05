@@ -1,4 +1,4 @@
-"""The web page smoke: the demo project's web executable, published and loaded in a headed Chrome on an Xvfb of its own, at a device pixel ratio of 2 so CSS and device pixels differ. Its window must fill the viewport and draw its frame there, report its size as the canvas's in device pixels, take real X keystrokes (the windowed smoke's key steps, so the hosts must agree on what a key reports) and follow a resize of the browser window, all with nothing on the console at warning level or above. The pixels are judged by the windowed smoke's verdict (windowsmoke.shot_reasons), since both show the same demo frame: the same clear color, sRGB-encoded on both, and the same content inside it.
+"""The web page smoke: the demo project's web executable, published and loaded in a headed Chrome on an Xvfb of its own, at a device pixel ratio of 2 so CSS and device pixels differ. Its window must fill the viewport and draw its frame there, report its size as the canvas's in device pixels, take real X keystrokes and mouse input (the windowed smoke's key and mouse steps, so the hosts must agree on what a key or a click reports, positions included) and follow a resize of the browser window, all with nothing on the console at warning level or above. The pixels are judged by the windowed smoke's verdict (windowsmoke.shot_reasons), since both show the same demo frame: the same clear color, sRGB-encoded on both, and the same content inside it.
 
 Headed because headless Chrome both loses the WebGPU device when a canvas frame is acquired and leaves canvases blank in screenshots (wasmbrowser._ChromePipe)."""
 
@@ -108,13 +108,23 @@ def run(chrome: str, page_dir: str, dump_dir: str) -> Outcome:
             except windowsmoke.StepFailed as error:
                 drive_reasons = [str(error)]
             console = list(page.console)
-    matched, broke_off = windowsmoke.match_events(windowsmoke.demo_events(_console_text(console)), expected)
+    matched, broke_off = windowsmoke.match_events(_demo_events(_console_text(console)), expected)
     event_reasons = [broke_off] if broke_off is not None else [f"the demo logged only {matched} of the {len(expected)} expected lines; the next was '{expected[matched]}'"] if matched < len(expected) else []
     return Outcome(console=console, reasons=console_reasons(console) + drive_reasons + event_reasons)
 
 
 def _console_text(console: list[str]) -> str:
     return "\n".join(console)
+
+
+# Logged to the page's console by the smoke itself when the mouse steps begin. The browser opens over the whole screen, wherever Xvfb left the pointer, so the page can see the mouse enter and leave before then; those lines are dropped.
+_MOUSE_STEPS_MARKER = "buckminster-smoke: mouse steps begin"
+
+
+def _demo_events(text: str) -> list[str]:
+    """The demo's event lines in the console text, as windowsmoke.demo_events, less the mouse lines logged before the mouse steps began."""
+    before, _, after = text.partition(_MOUSE_STEPS_MARKER)
+    return [event for event in windowsmoke.demo_events(before) if not event.startswith("mouse ")] + windowsmoke.demo_events(after)
 
 
 def _drive(page: wasmbrowser.Page, env: dict[str, str], dump_dir: str, expected: list[str]) -> None:
@@ -134,8 +144,51 @@ def _drive(page: wasmbrowser.Page, env: dict[str, str], dump_dir: str, expected:
         expected += step.expect
         if not _await_events(page, expected):
             return
+    if not _drive_mouse(page, env, expected):
+        return
     windowsmoke.xdotool(["windowsize", "--sync", wid, str(_RESIZED_SIZE[0]), str(_RESIZED_SIZE[1])], env)
     _resized_and_drawn(page, dump_dir, expected, "resized-frame", first)
+
+
+def _drive_mouse(page: wasmbrowser.Page, env: dict[str, str], expected: list[str]) -> bool:
+    """Runs the windowed smoke's mouse steps against the page, appending their expected lines; True when every step's lines arrived. Their moves are in the canvas's device pixels, translated to the screen through where the canvas is on it, which this learns from a listener of its own rather than from the host's reports, so the host's coordinate scaling is checked, not assumed. At the device pixel ratio the browser runs at, X screen pixels are device pixels."""
+    # Out of the browser window first, so the steps start with the mouse outside the canvas, as on desktop.
+    windowsmoke.xdotool(windowsmoke.MOUSE_LEAVE, env)
+
+    def outside() -> bool:
+        lines = [event for event in windowsmoke.demo_events(_console_text(page.console)) if event.startswith("mouse ")]
+        return not lines or lines[-1] == "mouse outside"
+
+    if not _await(page, outside):
+        raise windowsmoke.StepFailed("the page never saw the mouse leave its canvas before the mouse steps")
+    page.evaluate(f"console.log({_MOUSE_STEPS_MARKER!r}); 0")
+    page.evaluate("window.addEventListener('pointermove', (event) => { window.smokeMouse = [event.screenX, event.screenY, event.clientX, event.clientY]; }, true); 0")
+    # The middle of the viewport, which the canvas fills: the viewport is the bottom of the browser window, below its toolbars.
+    window = page.evaluate("[screenX, screenY, outerWidth, outerHeight, innerHeight]")
+    if not isinstance(window, list) or len(window) != 5:  # pyright: ignore[reportUnknownArgumentType]
+        raise windowsmoke.StepFailed(f"the page couldn't say where its window is: {window!r}")
+    screen_x, screen_y, outer_width, outer_height, inner_height = (float(value) for value in window)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+    enter = [round((screen_x + outer_width / 2) * DEVICE_SCALE), round((screen_y + outer_height - inner_height / 2) * DEVICE_SCALE)]
+    first, *rest = windowsmoke.MOUSE_STEPS
+    windowsmoke.xdotool(["mousemove", str(enter[0]), str(enter[1])], env)
+    expected += first.expect
+    if not _await_events(page, expected):
+        return False
+    sample = page.evaluate("window.smokeMouse")
+    if not isinstance(sample, list) or len(sample) != 4:  # pyright: ignore[reportUnknownArgumentType]
+        raise windowsmoke.StepFailed(f"the smoke's own pointermove listener saw no move into the canvas: {sample!r}")
+    sample_screen_x, sample_screen_y, client_x, client_y = (float(value) for value in sample)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+    # The canvas sits at the viewport's corner (_resized_and_drawn checked), so the viewport's screen origin is the canvas's.
+    origin = (round((sample_screen_x - client_x) * DEVICE_SCALE), round((sample_screen_y - client_y) * DEVICE_SCALE))
+    for step in rest:
+        action = step.action
+        if action[:3] == ["mousemove", "--window", "{wid}"]:
+            action = ["mousemove", str(origin[0] + int(action[3])), str(origin[1] + int(action[4]))]
+        windowsmoke.xdotool(action, env)
+        expected += step.expect
+        if not _await_events(page, expected):
+            return False
+    return True
 
 
 def _resized_and_drawn(page: wasmbrowser.Page, dump_dir: str, expected: list[str], name: str, previous: tuple[int, int] | None) -> tuple[int, int]:
@@ -148,10 +201,10 @@ def _resized_and_drawn(page: wasmbrowser.Page, dump_dir: str, expected: list[str
         rect = _canvas_rect(page)
         viewport = _viewport(page)
         size = _device_size(rect)
-        return size is not None and size != previous and rect == [0.0, 0.0, *viewport] and f"resized to {size[0]}x{size[1]}" in windowsmoke.demo_events(_console_text(page.console))
+        return size is not None and size != previous and rect == [0.0, 0.0, *viewport] and f"resized to {size[0]}x{size[1]}" in _demo_events(_console_text(page.console))
 
     if not _await(page, settled):
-        raise windowsmoke.StepFailed(f"{name}: the canvas never settled filling the viewport with its size logged as a resize (canvas {rect}, viewport {viewport}, previous size {previous}, the demo's resize lines {[line for line in windowsmoke.demo_events(_console_text(page.console)) if line.startswith('resized to ')]})")
+        raise windowsmoke.StepFailed(f"{name}: the canvas never settled filling the viewport with its size logged as a resize (canvas {rect}, viewport {viewport}, previous size {previous}, the demo's resize lines {[line for line in _demo_events(_console_text(page.console)) if line.startswith('resized to ')]})")
     size = _device_size(rect)
     assert size is not None
     expected.append(f"resized to {size[0]}x{size[1]}")
@@ -203,7 +256,7 @@ def _await_frame(page: wasmbrowser.Page, rect: list[float], size: tuple[int, int
 def _await_events(page: wasmbrowser.Page, expected: list[str]) -> bool:
     """Waits until the demo's lines meet `expected` or contradict it; True when met."""
     def outcome() -> tuple[int, str | None]:
-        return windowsmoke.match_events(windowsmoke.demo_events(_console_text(page.console)), expected)
+        return windowsmoke.match_events(_demo_events(_console_text(page.console)), expected)
 
     _await(page, lambda: outcome()[1] is not None or outcome()[0] == len(expected))
     return outcome() == (len(expected), None)

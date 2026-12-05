@@ -34,7 +34,7 @@ export function createPlatform() {
     return { queue: [], canvases: new Map() };
 }
 
-// Takes every event queued since the last take, oldest first. Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels), 'focus' (focused), 'key' (code, key, pressed, repeat, shift, control, alt, meta).
+// Takes every event queued since the last take, oldest first. Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels), 'focus' (focused), 'key' (code, key, pressed, repeat, shift, control, alt, meta), 'mouse' (a position, button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel'. A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last reported (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for.
 export function takeEvents(platform) {
     const events = platform.queue;
     platform.queue = [];
@@ -83,6 +83,84 @@ export function attachWindow(platform, id, handle) {
     };
     canvas.addEventListener('keydown', onKey(true));
     canvas.addEventListener('keyup', onKey(false));
+    // The mouse, as the pointer events of a mouse or a pen; touch is not reported (desktop doesn't either). Every default is blocked here too: text selection, middle-click autoscroll, the context menu and page scrolling.
+    // The content box, measured once per DOM event, and the position of one sample in it.
+    const contentBox = () => {
+        const style = getComputedStyle(canvas);
+        const rect = canvas.getBoundingClientRect();
+        return {
+            left: rect.left + canvas.clientLeft + parseFloat(style.paddingLeft),
+            top: rect.top + canvas.clientTop + parseFloat(style.paddingTop),
+            cssWidth: canvas.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+            cssHeight: canvas.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+        };
+    };
+    const position = (box, event) => {
+        return { x: event.clientX - box.left, y: event.clientY - box.top, cssWidth: box.cssWidth, cssHeight: box.cssHeight, deviceWidth: reported[0], deviceHeight: reported[1] };
+    };
+    const modifiers = (event) => {
+        return { shift: event.shiftKey, control: event.ctrlKey, alt: event.altKey, meta: event.metaKey };
+    };
+    const isMouse = (event) => {
+        return event.pointerType === 'mouse' || event.pointerType === 'pen';
+    };
+    const onMouse = (event) => {
+        if (!isMouse(event)) {
+            return;
+        }
+        const box = contentBox();
+        // Chrome sends one pointermove per frame; the samples it merged into it are every motion the device reported, as desktop gets them. A button change (a chord's, on a pointermove) is the event's own, after its samples.
+        const samples = event.type === 'pointermove' && event.getCoalescedEvents ? event.getCoalescedEvents() : [];
+        for (const sample of samples) {
+            queue({ kind: 'mouse', ...position(box, sample), button: -1, buttons: sample.buttons, ...modifiers(sample) });
+        }
+        if (samples.length === 0 || event.button !== -1) {
+            queue({ kind: 'mouse', ...position(box, event), button: event.button, buttons: event.buttons, ...modifiers(event) });
+        }
+    };
+    canvas.addEventListener('pointerdown', (event) => {
+        if (!isMouse(event)) {
+            return;
+        }
+        event.preventDefault();
+        // Blocking the default blocks the focus a press gives, so it is given here; and the canvas keeps the pointer until the last button is up, as a desktop window does.
+        canvas.focus({ preventScroll: true });
+        canvas.setPointerCapture(event.pointerId);
+        onMouse(event);
+    });
+    // Blocked on release too: that's when Chrome takes the back and forward buttons as history navigation.
+    canvas.addEventListener('pointerup', (event) => {
+        if (!isMouse(event)) {
+            return;
+        }
+        event.preventDefault();
+        onMouse(event);
+    });
+    canvas.addEventListener('pointermove', onMouse);
+    const onCancel = (event) => {
+        if (isMouse(event)) {
+            queue({ kind: 'cancel' });
+        }
+    };
+    canvas.addEventListener('pointercancel', onCancel);
+    // Also after every last release, when nothing is held any more and it releases nothing.
+    canvas.addEventListener('lostpointercapture', onCancel);
+    const onCrossed = (over) => (event) => {
+        if (isMouse(event)) {
+            queue({ kind: 'crossed', over });
+        }
+    };
+    canvas.addEventListener('pointerenter', onCrossed(true));
+    canvas.addEventListener('pointerleave', onCrossed(false));
+    canvas.addEventListener('wheel', (event) => {
+        event.preventDefault();
+        // deltaMode first: Firefox reports lines when it is read before the deltas.
+        const deltaMode = event.deltaMode;
+        queue({ kind: 'wheel', ...position(contentBox(), event), deltaX: event.deltaX, deltaY: event.deltaY, deltaMode, ...modifiers(event) });
+    }, { passive: false });
+    canvas.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+    });
     canvas.addEventListener('focus', () => {
         queue({ kind: 'focus', focused: true });
     });

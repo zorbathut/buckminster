@@ -216,7 +216,13 @@ Pointer input waits for both hosts together.**)**
 
 Neither host reports the mouse. It comes to both together, through one shared tracker so they agree by construction (ARCHITECTURE "Hosts behave alike").
 
-**Done when:** both hosts report motion, buttons, the wheel and the mouse entering or leaving a window, the same way.
+**Done when:** both hosts report motion, buttons, the wheel and the mouse entering or leaving a window, the same way. **(Met** (owner calls, 2026-12-05):
+- **Name:** "mouse", not "pointer", because that's what everyone expects; a pen counts where the platform presents it as the mouse, and touch isn't reported.
+- **Wheel:** notches on every host, never a unit tag; Chrome's pixels convert at its measured 120 per notch.
+- **winit:** X11 reported every wheel-button notch twice for a pointer without smooth-scroll axes (XTEST, some VNC servers). Fixed upstream but unreleased for 0.30, so `src/Cargo.toml` pins the 0.30 backport (winit PR #4823) by commit rather than accepting the bug.
+- **Checked by:** the shared `windowsmoke.MOUSE_STEPS`, on desktop and on the web page at a device pixel ratio of 2, positions included.
+
+Relative motion and pointer lock, cursor control, touch, and polling state (an input facade) are next in line, each additive.**)**
 
 ---
 

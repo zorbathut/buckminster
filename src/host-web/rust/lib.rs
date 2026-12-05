@@ -7,11 +7,12 @@ use std::sync::Mutex;
 use buckminster_core::event::{EventPayload, EventQueue};
 use buckminster_core::ffi::{FfiCode, FfiError, Flags, buckminster_export};
 use buckminster_core::rid::{Rid, RidAllocator};
-use buckminster_input::KeyModifiers;
 use buckminster_input::keycode::KeyCode;
 use buckminster_input::modifiers::ModifierKeysHeld;
+use buckminster_input::{KeyModifiers, MouseButton};
 use buckminster_windowing::handle::Window;
 use buckminster_windowing::held::HeldInWindows;
+use buckminster_windowing::mouse::{MouseTracker, PIXELS_PER_NOTCH};
 use buckminster_windowing::{EventKey, EventWindowFocusChanged, EventWindowResized};
 
 struct WebWindow {
@@ -117,6 +118,8 @@ struct WebEvents {
     modifier_keys_held: ModifierKeysHeld<String>,
     // Every key down, by DOM `code`: a canvas losing focus gets no key-up for them, so focus loss releases them, as winit's synthesized releases do on desktop. A window destroyed with keys down leaves its entries until the queue goes, bounded by the keys on a keyboard.
     keys_held: HeldInWindows<String, KeyCode>,
+    // Buttons by their DOM `button` number. A window destroyed with buttons down leaves its state until the queue goes, as its keys do.
+    mouse: MouseTracker<i32>,
 }
 
 fn with_event_queues<R>(
@@ -161,6 +164,7 @@ fn web_events_create() -> Rid<handle::WebEvents> {
             events: EventQueue::new(),
             modifier_keys_held: ModifierKeysHeld::default(),
             keys_held: HeldInWindows::default(),
+            mouse: MouseTracker::default(),
         })
     })
 }
@@ -205,7 +209,7 @@ fn web_event_resized(
     )
 }
 
-/// Queues a window's focus gain or loss. A loss first releases every key still down in the window, with no modifiers, as X11 reports focus-out releases.
+/// Queues a window's focus gain or loss. A loss first releases every key and mouse button still down in the window, with no modifiers, as X11 reports focus-out releases.
 #[buckminster_export]
 fn web_event_focus_changed(
     queue: Rid<handle::WebEvents>,
@@ -214,6 +218,8 @@ fn web_event_focus_changed(
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web event focus changed", |queue| {
         if !focused {
+            // Buttons too: under pointer capture their releases still arrive, but desktop's don't, so they are released here as there, and the late ones pair with nothing.
+            queue.mouse.release_all(&mut queue.events, window);
             for (_, keycode) in queue.keys_held.release_window(window) {
                 queue.events.push(&EventKey {
                     window,
@@ -264,6 +270,163 @@ fn web_event_key(
             repeat,
             modifiers,
         });
+    })
+}
+
+/// Lines a line-measured DOM wheel delta counts to a notch: the scroll amount Windows and GTK default to, which browsers report line deltas in. A guess where the user changed it.
+const LINES_PER_NOTCH: f32 = 3.0;
+
+/// One page mouse report's position in the window's device pixels: `x`, `y` are CSS pixels from the canvas's content box, which is `css_width` x `css_height` CSS pixels and `device_width` x `device_height` device pixels, the size the window last reported, so positions and `Window.Width` agree by construction.
+fn device_position(
+    x: f64,
+    y: f64,
+    css_width: f64,
+    css_height: f64,
+    device_width: u32,
+    device_height: u32,
+) -> (f32, f32) {
+    let scale = |value: f64, css: f64, device: u32| -> f32 {
+        if css > 0.0 {
+            (value * f64::from(device) / css) as f32
+        } else {
+            // A collapsed canvas: nothing to scale by, and nothing inside.
+            0.0
+        }
+    };
+    (
+        scale(x, css_width, device_width),
+        scale(y, css_height, device_height),
+    )
+}
+
+/// A DOM `button` number's button: 0 main, 1 auxiliary, 2 secondary, 3 back, 4 forward (W3C UI Events). Any other, such as a pen's eraser (5), is Unidentified.
+fn mouse_button_from_dom(button: i32) -> MouseButton {
+    match button {
+        0 => MouseButton::Left,
+        1 => MouseButton::Middle,
+        2 => MouseButton::Right,
+        3 => MouseButton::Back,
+        4 => MouseButton::Forward,
+        _ => MouseButton::Unidentified,
+    }
+}
+
+/// A DOM `button` number's bit in the `buttons` mask, which orders the auxiliary and secondary buttons the other way round.
+fn dom_button_bit(button: i32) -> u32 {
+    match button {
+        1 => 4,
+        2 => 2,
+        _ => 1u32.checked_shl(button as u32).unwrap_or(0),
+    }
+}
+
+/// A DOM wheel event's deltas in notches, signed as `EventMouseWheel` is: the DOM's positive `deltaY` scrolls down, the wheel rolled toward the user, so y flips; its positive `deltaX` scrolls right, as ours. `delta_mode` is the DOM's: 0 pixels (CSS), 1 lines, 2 pages, a page being what one notch scrolls under the setting that reports them.
+fn wheel_notches(delta_x: f64, delta_y: f64, delta_mode: u32) -> Result<(f32, f32), FfiError> {
+    let per_unit = match delta_mode {
+        0 => 1.0 / PIXELS_PER_NOTCH,
+        1 => 1.0 / LINES_PER_NOTCH,
+        2 => 1.0,
+        _ => {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!("web event mouse wheel: unknown DOM deltaMode {delta_mode}"),
+            ));
+        }
+    };
+    // Zero added so an unscrolled axis reads 0, never -0 (the DOM can report -0, and negating 0 makes one).
+    Ok((
+        delta_x as f32 * per_unit + 0.0,
+        0.0 - delta_y as f32 * per_unit + 0.0,
+    ))
+}
+
+/// Queues a page mouse report in a window: the mouse at (`x`, `y`), positioned as `device_position` describes, and `button` (the DOM's: the button whose press or release this is, -1 for none) changed to whether `buttons` (the DOM mask of buttons down) holds it. A button pressed or released while another is held arrives on a pointermove, which is why every report can carry a change. The mask says nothing more: a button already down when the mouse came in, or still down after its window let it go, is no press. `modifiers` are the event's own flags, reported as they are.
+// The page's raw report, field for field: a struct for it would be a mirrored type with one producer.
+#[allow(clippy::too_many_arguments)]
+#[buckminster_export]
+fn web_event_mouse(
+    queue: Rid<handle::WebEvents>,
+    window: Rid<Window>,
+    x: f64,
+    y: f64,
+    css_width: f64,
+    css_height: f64,
+    device_width: u32,
+    device_height: u32,
+    button: i32,
+    buttons: u32,
+    modifiers: Flags<KeyModifiers>,
+) -> Result<(), FfiError> {
+    with_event_queue(queue, "web event mouse", |queue| {
+        let (x, y) = device_position(x, y, css_width, css_height, device_width, device_height);
+        queue
+            .mouse
+            .moved(&mut queue.events, window, x, y, modifiers);
+        if button >= 0 {
+            let pressed = buttons & dom_button_bit(button) != 0;
+            queue.mouse.button(
+                &mut queue.events,
+                window,
+                button,
+                mouse_button_from_dom(button),
+                pressed,
+                modifiers,
+            );
+        }
+    })
+}
+
+/// Queues the mouse entering (`over`) or leaving a window's canvas.
+#[buckminster_export]
+fn web_event_mouse_crossed(
+    queue: Rid<handle::WebEvents>,
+    window: Rid<Window>,
+    over: bool,
+) -> Result<(), FfiError> {
+    with_event_queue(queue, "web event mouse crossed", |queue| {
+        queue.mouse.crossed(&mut queue.events, window, over);
+    })
+}
+
+/// Queues a wheel turn in a window: the DOM event's `delta_x`, `delta_y` in its `delta_mode` (see `wheel_notches`), at the mouse's last reported position, as desktop's are; the event's own position, as `web_event_mouse` takes one, counts only before there is one, since it is in whole CSS pixels, coarser than the pointer events'.
+#[allow(clippy::too_many_arguments)]
+#[buckminster_export]
+fn web_event_mouse_wheel(
+    queue: Rid<handle::WebEvents>,
+    window: Rid<Window>,
+    x: f64,
+    y: f64,
+    css_width: f64,
+    css_height: f64,
+    device_width: u32,
+    device_height: u32,
+    delta_x: f64,
+    delta_y: f64,
+    delta_mode: u32,
+    modifiers: Flags<KeyModifiers>,
+) -> Result<(), FfiError> {
+    let (notches_x, notches_y) = wheel_notches(delta_x, delta_y, delta_mode)?;
+    with_event_queue(queue, "web event mouse wheel", |queue| {
+        let at = device_position(x, y, css_width, css_height, device_width, device_height);
+        queue.mouse.wheel(
+            &mut queue.events,
+            window,
+            notches_x,
+            notches_y,
+            Some(at),
+            modifiers,
+        );
+    })
+}
+
+/// Queues the browser giving up on a window's mouse buttons (pointercancel, or pointer capture lost with buttons down): every button still held there is released.
+#[buckminster_export]
+fn web_event_mouse_cancel(
+    queue: Rid<handle::WebEvents>,
+    window: Rid<Window>,
+) -> Result<(), FfiError> {
+    with_event_queue(queue, "web event mouse cancel", |queue| {
+        queue.mouse.release_all(&mut queue.events, window);
     })
 }
 
@@ -484,5 +647,227 @@ mod tests {
         ] {
             assert_eq!(modifier_bit(code, key), bit, "{code} {key}");
         }
+    }
+
+    // Every record as a line, mouse records in full, so a test reads as the sequence a handler sees.
+    fn records(queue: Rid<handle::WebEvents>) -> Vec<String> {
+        use buckminster_windowing::{
+            EventMouseButton, EventMouseInsideChanged, EventMouseMoved, EventMouseWheel,
+        };
+        let mut buf = [0u8; 4096];
+        let (written, remaining) = web_events_poll(queue, &mut buf).expect("poll");
+        assert_eq!(remaining, 0);
+        let mut lines = Vec::new();
+        let mut at = 0;
+        while at < written as usize {
+            let (type_id, size) = header(&buf[at..]);
+            let record = &buf[at..at + 12 + size];
+            lines.push(if type_id == EventMouseMoved::TYPE_ID.raw() {
+                let e: EventMouseMoved = payload(record);
+                format!("move {} {} {}", e.x, e.y, e.modifiers.bits())
+            } else if type_id == EventMouseButton::TYPE_ID.raw() {
+                let e: EventMouseButton = payload(record);
+                format!(
+                    "{:?} {} {} {} {}",
+                    e.button,
+                    if e.pressed { "down" } else { "up" },
+                    e.x,
+                    e.y,
+                    e.modifiers.bits()
+                )
+            } else if type_id == EventMouseWheel::TYPE_ID.raw() {
+                let e: EventMouseWheel = payload(record);
+                format!("wheel {} {} at {} {}", e.delta_x, e.delta_y, e.x, e.y)
+            } else if type_id == EventMouseInsideChanged::TYPE_ID.raw() {
+                let e: EventMouseInsideChanged = payload(record);
+                format!("inside {}", e.inside)
+            } else if type_id == EventWindowFocusChanged::TYPE_ID.raw() {
+                let e: EventWindowFocusChanged = payload(record);
+                format!("focus {}", e.focused)
+            } else {
+                panic!("unexpected record type {type_id:#x}")
+            });
+            at += 12 + size;
+        }
+        lines
+    }
+
+    // A report at CSS position (x, y) in a 320 x 180 CSS canvas of 640 x 360 device pixels (a device pixel ratio of 2), `button` changed (-1: none) and `buttons` down.
+    fn mouse(queue: Rid<handle::WebEvents>, x: f64, y: f64, button: i32, buttons: u32) {
+        web_event_mouse(
+            queue,
+            Rid::from_raw(1),
+            x,
+            y,
+            320.0,
+            180.0,
+            640,
+            360,
+            button,
+            buttons,
+            Flags::empty(),
+        )
+        .expect("mouse");
+    }
+
+    #[buckminster_test_support::test]
+    fn mouse_reports_scale_to_device_pixels_and_name_their_button_changes() {
+        let queue = web_events_create();
+        let window = Rid::<Window>::from_raw(1);
+        web_event_mouse_crossed(queue, window, true).expect("crossed");
+        mouse(queue, 50.25, 10.0, -1, 0);
+        mouse(queue, 50.25, 10.0, 0, 1);
+        // A chord: the secondary button goes down and up on pointermoves while the main one is held.
+        mouse(queue, 50.25, 10.0, 2, 3);
+        mouse(queue, 50.25, 10.0, 2, 1);
+        mouse(queue, 60.0, 10.0, -1, 1);
+        mouse(queue, 60.0, 10.0, 0, 0);
+        // The auxiliary, back and forward buttons, and a pen's eraser.
+        for (button, bit) in [(1, 4), (3, 8), (4, 16), (5, 32)] {
+            mouse(queue, 60.0, 10.0, button, bit);
+            mouse(queue, 60.0, 10.0, button, 0);
+        }
+        assert_eq!(
+            records(queue),
+            vec![
+                "inside true",
+                "move 100.5 20 0",
+                "Left down 100.5 20 0",
+                "Right down 100.5 20 0",
+                "Right up 100.5 20 0",
+                "move 120 20 0",
+                "Left up 120 20 0",
+                "Middle down 120 20 0",
+                "Middle up 120 20 0",
+                "Back down 120 20 0",
+                "Back up 120 20 0",
+                "Forward down 120 20 0",
+                "Forward up 120 20 0",
+                "Unidentified down 120 20 0",
+                "Unidentified up 120 20 0",
+            ]
+        );
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    #[buckminster_test_support::test]
+    fn a_button_down_without_its_press_here_is_no_press() {
+        let queue = web_events_create();
+        let window = Rid::<Window>::from_raw(1);
+        // Dragged in from elsewhere on the page with the main button down, then released over the canvas.
+        web_event_mouse_crossed(queue, window, true).expect("crossed");
+        mouse(queue, 5.0, 5.0, -1, 1);
+        mouse(queue, 6.0, 5.0, -1, 1);
+        mouse(queue, 6.0, 5.0, 0, 0);
+        web_event_mouse_crossed(queue, window, false).expect("crossed");
+        assert_eq!(
+            records(queue),
+            vec![
+                "inside true",
+                "move 10 10 0",
+                "move 12 10 0",
+                "inside false"
+            ]
+        );
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    #[buckminster_test_support::test]
+    fn mouse_positions_follow_the_reported_size_at_a_fractional_ratio() {
+        assert_eq!(
+            device_position(10.0, 4.0, 400.0, 200.0, 500, 250),
+            (12.5, 5.0)
+        );
+        assert_eq!(device_position(0.0, 0.0, 0.0, 0.0, 0, 0), (0.0, 0.0));
+    }
+
+    #[buckminster_test_support::test]
+    fn a_cancel_or_focus_loss_releases_the_held_buttons() {
+        let queue = web_events_create();
+        let window = Rid::<Window>::from_raw(1);
+        web_event_mouse_crossed(queue, window, true).expect("crossed");
+        mouse(queue, 5.0, 5.0, 0, 1);
+        web_event_mouse_cancel(queue, window).expect("cancel");
+        mouse(queue, 5.0, 5.0, 2, 2);
+        web_event_focus_changed(queue, window, false).expect("focus");
+        // Still captured: the drag's moves go on with the button down, and its release comes last; neither is a press or a second release.
+        mouse(queue, 7.0, 5.0, -1, 2);
+        mouse(queue, 7.0, 5.0, 2, 0);
+        assert_eq!(
+            records(queue),
+            vec![
+                "inside true",
+                "move 10 10 0",
+                "Left down 10 10 0",
+                "Left up 10 10 0",
+                "Right down 10 10 0",
+                "Right up 10 10 0",
+                "focus false",
+                "move 14 10 0",
+            ]
+        );
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    #[buckminster_test_support::test]
+    fn wheel_deltas_are_notches_signed_as_the_wire_says() {
+        // DOM deltaY > 0 scrolls down: the wheel rolled toward the user.
+        assert_eq!(
+            wheel_notches(0.0, f64::from(PIXELS_PER_NOTCH), 0).unwrap(),
+            (0.0, -1.0)
+        );
+        assert_eq!(
+            wheel_notches(-f64::from(PIXELS_PER_NOTCH) / 2.0, 0.0, 0).unwrap(),
+            (-0.5, 0.0)
+        );
+        assert_eq!(wheel_notches(3.0, -6.0, 1).unwrap(), (1.0, 2.0));
+        assert_eq!(wheel_notches(0.0, 1.0, 2).unwrap(), (0.0, -1.0));
+        let zero = wheel_notches(-0.0, 0.0, 1).unwrap();
+        assert!(
+            zero.0.is_sign_positive() && zero.1.is_sign_positive(),
+            "{zero:?}"
+        );
+        assert_eq!(
+            wheel_notches(0.0, 1.0, 3).unwrap_err().code,
+            FfiCode::InvalidArgument
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_wheel_turn_is_reported_where_the_mouse_is_or_else_where_it_says() {
+        let queue = web_events_create();
+        let window = Rid::<Window>::from_raw(1);
+        let wheel = |x: f64, y: f64| {
+            web_event_mouse_wheel(
+                queue,
+                window,
+                x,
+                y,
+                320.0,
+                180.0,
+                640,
+                360,
+                0.0,
+                -3.0,
+                1,
+                Flags::empty(),
+            )
+            .expect("wheel");
+        };
+        web_event_mouse_crossed(queue, window, true).expect("crossed");
+        // Before any pointer event: the wheel event's own position.
+        wheel(4.0, 5.0);
+        mouse(queue, 7.5, 8.0, -1, 0);
+        wheel(7.0, 8.0);
+        assert_eq!(
+            records(queue),
+            vec![
+                "inside true",
+                "wheel 0 1 at 8 10",
+                "move 15 16 0",
+                "wheel 0 1 at 15 16"
+            ]
+        );
+        web_events_destroy(queue).expect("destroy");
     }
 }
