@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.Numerics;
 using Buckminster.Input;
 using Buckminster.Os;
 
@@ -26,7 +28,7 @@ public sealed class ModuleDemoWindowed : IModule
     {
         Window window = moduleWindow.CreateWindow("Buckminster demo -- Escape or close button quits", 640, 360);
         Window = window;
-        // The windowed smoke (tools/lib/windowsmoke.py) parses these lines: the window creation, and the tails of the key, focus and resize lines. Rewording them means updating its step table.
+        // The windowed smoke (tools/lib/windowsmoke.py) parses these lines: the window creation, and the tails of the key, mouse, focus and resize lines. Mouse moves aren't logged: they would flood an interactive run. Rewording them means updating its step table.
         Log.Info($"ModuleDemoWindowed: window {window.Id} created at {window.Width}x{window.Height}");
         window.Resized += w => Log.Info($"ModuleDemoWindowed: resized to {w.Width}x{w.Height}");
         window.FocusChanged += (w, focused) => Log.Info($"ModuleDemoWindowed: focus {(focused ? "gained" : "lost")}");
@@ -43,6 +45,9 @@ public sealed class ModuleDemoWindowed : IModule
                 Finish(w);
             }
         };
+        window.MouseInsideChanged += (w, inside) => Log.Info($"ModuleDemoWindowed: mouse {(inside ? "inside" : "outside")}");
+        window.MouseButton += (w, button) => Log.Info($"ModuleDemoWindowed: mouse {button.Button} {(button.Pressed ? "down" : "up")} at {Format(button.Position)} modifiers={button.Modifiers}");
+        window.MouseWheel += (w, wheel) => Log.Info($"ModuleDemoWindowed: mouse wheel {Format(wheel.Delta)} at {Format(wheel.Position)} modifiers={wheel.Modifiers}");
     }
 
     public void Shutdown()
@@ -55,6 +60,11 @@ public sealed class ModuleDemoWindowed : IModule
 
     public void Tick(double dt)
     {
+    }
+
+    private static string Format(Vector2 value)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"{value.X},{value.Y}");
     }
 
     private static void Finish(Window window)

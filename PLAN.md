@@ -212,6 +212,12 @@ Today a canvas reports no resizes, input or close requests, so a game on web get
 
 Pointer input waits for both hosts together.**)**
 
+### M12 — Mouse input on both hosts (scheduled after M11; owner call, 2026-12-05)
+
+Neither host reports the mouse. It comes to both together, through one shared tracker so they agree by construction (ARCHITECTURE "Hosts behave alike").
+
+**Done when:** both hosts report motion, buttons, the wheel and the mouse entering or leaving a window, the same way.
+
 ---
 
 ## Consciously deferred

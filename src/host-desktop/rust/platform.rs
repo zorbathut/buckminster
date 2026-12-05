@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
@@ -22,14 +22,15 @@ use winit::window::{Window, WindowId};
 use buckminster_core::event::EventQueue;
 use buckminster_core::ffi::{FfiCode, FfiError, Flags, buckminster_export};
 use buckminster_core::rid::{Rid, RidAllocator};
-use buckminster_input::KeyModifiers;
 use buckminster_input::keycode::KeyCode;
 use buckminster_input::modifiers::ModifierKeysHeld;
+use buckminster_input::{KeyModifiers, MouseButton};
 use buckminster_windowing::{
     EventKey, EventWindowCloseRequested, EventWindowFocusChanged, EventWindowResized,
 };
 
 use buckminster_windowing::handle;
+use buckminster_windowing::mouse::{MouseTracker, PIXELS_PER_NOTCH};
 
 // Built from the same keycode list as KeyCode, so the two can't fork. winit's KeyCode is #[non_exhaustive], so variants winit adds later degrade to Unidentified rather than failing the build: accepted, since Unidentified is loud in name and the exhaustive C#<->Rust check still holds.
 macro_rules! winit_mapping {
@@ -116,6 +117,7 @@ struct App {
     modifiers: Flags<KeyModifiers>,
     // Process-wide like `modifiers`. Cleared on every focus change, gain included: releases made while unfocused never arrive, nor does focus loss for a destroyed window, and on gain X11 re-presses every held key synthetically.
     modifier_keys_held: ModifierKeysHeld<PhysicalKey>,
+    mouse: MouseTracker<winit::event::MouseButton>,
 }
 
 impl App {
@@ -130,6 +132,7 @@ impl App {
             next_create_token: 1,
             modifiers: Flags::empty(),
             modifier_keys_held: ModifierKeysHeld::default(),
+            mouse: MouseTracker::default(),
         }
     }
 }
@@ -150,6 +153,29 @@ fn modifier_set(state: ModifiersState) -> Flags<KeyModifiers> {
         held |= KeyModifiers::Meta;
     }
     held
+}
+
+fn mouse_button_from_winit(button: winit::event::MouseButton) -> MouseButton {
+    match button {
+        winit::event::MouseButton::Left => MouseButton::Left,
+        winit::event::MouseButton::Right => MouseButton::Right,
+        winit::event::MouseButton::Middle => MouseButton::Middle,
+        winit::event::MouseButton::Back => MouseButton::Back,
+        winit::event::MouseButton::Forward => MouseButton::Forward,
+        winit::event::MouseButton::Other(_) => MouseButton::Unidentified,
+    }
+}
+
+/// A wheel turn in notches, signed as `EventMouseWheel` is. winit's positive x moves the content right, which is the wheel tilted left, so x flips; its positive y is the wheel rolled away, as ours. A pixel delta (touchpads, outside X11) is physical pixels, which the window's `scale_factor` turns into the logical pixels `PIXELS_PER_NOTCH` counts.
+fn wheel_notches(delta: MouseScrollDelta, scale_factor: f64) -> (f32, f32) {
+    match delta {
+        // Subtracted from zero, not negated, so an untilted wheel reads 0, never -0.
+        MouseScrollDelta::LineDelta(x, y) => (0.0 - x, y),
+        MouseScrollDelta::PixelDelta(position) => (
+            (0.0 - (position.x / scale_factor) as f32) / PIXELS_PER_NOTCH,
+            (position.y / scale_factor) as f32 / PIXELS_PER_NOTCH,
+        ),
+    }
 }
 
 /// The modifier bit a key sets while held, by its logical key without modifiers applied: a remap (Caps Lock as Control) counts and AltGr does not, and a layout's shifted level (Shift+Alt as Meta_L, which winit reports as unidentified) cannot hide the key. Super is the key W3C (and KeyModifiers) calls Meta.
@@ -248,6 +274,10 @@ impl ApplicationHandler for App {
                 self.events.push(&EventWindowCloseRequested { window: rid });
             }
             WindowEvent::Focused(focused) => {
+                if !focused {
+                    // Their releases go wherever focus went, so they are released here first.
+                    self.mouse.release_all(&mut self.events, rid);
+                }
                 self.modifier_keys_held.clear();
                 self.events.push(&EventWindowFocusChanged {
                     window: rid,
@@ -277,6 +307,43 @@ impl ApplicationHandler for App {
                     repeat: event.repeat,
                     modifiers,
                 });
+            }
+            WindowEvent::CursorEntered { .. } => {
+                self.mouse.crossed(&mut self.events, rid, true);
+            }
+            WindowEvent::CursorLeft { .. } => {
+                self.mouse.crossed(&mut self.events, rid, false);
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.mouse.moved(
+                    &mut self.events,
+                    rid,
+                    position.x as f32,
+                    position.y as f32,
+                    self.modifiers,
+                );
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.mouse.button(
+                    &mut self.events,
+                    rid,
+                    button,
+                    mouse_button_from_winit(button),
+                    state == ElementState::Pressed,
+                    self.modifiers,
+                );
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let scale_factor = self
+                    .windows
+                    .get(rid)
+                    .expect("a window mapped by its winit id has an entry")
+                    .window
+                    .scale_factor();
+                let (x, y) = wheel_notches(delta, scale_factor);
+                // winit puts no position on a wheel turn, so there is no fallback for one before any move.
+                self.mouse
+                    .wheel(&mut self.events, rid, x, y, None, self.modifiers);
             }
             _ => {}
         }
@@ -407,6 +474,7 @@ fn window_destroy(window: Rid<handle::Window>) -> Result<(), FfiError> {
         match state.app.windows.remove(window) {
             Ok(entry) => {
                 state.app.by_winit_id.remove(&entry.window.id());
+                state.app.mouse.forget(window);
                 // Closes the window unless a live render surface still owns a clone of the Arc; then it survives untracked until that surface is destroyed. Correct order is surface-then-window; the surface's clone makes the wrong order safe, not invisible.
                 drop(entry);
                 Ok(())
@@ -520,6 +588,40 @@ mod tests {
             assert_eq!(modifier_bit(&Key::Named(logical)), modifier, "{logical:?}");
         }
         assert_eq!(modifier_bit(&Key::Character("a".into())), None);
+    }
+
+    #[buckminster_test_support::test]
+    fn mouse_buttons_map_by_name_and_extras_are_unidentified() {
+        use winit::event::MouseButton as Winit;
+        for (winit, button) in [
+            (Winit::Left, MouseButton::Left),
+            (Winit::Right, MouseButton::Right),
+            (Winit::Middle, MouseButton::Middle),
+            (Winit::Back, MouseButton::Back),
+            (Winit::Forward, MouseButton::Forward),
+            (Winit::Other(10), MouseButton::Unidentified),
+        ] {
+            assert_eq!(mouse_button_from_winit(winit), button, "{winit:?}");
+        }
+    }
+
+    #[buckminster_test_support::test]
+    fn wheel_notches_follow_the_x_button_that_made_them() {
+        // What winit's X11 backend reports for wheel buttons 4 to 7, beside the notches EventMouseWheel defines for each: 4 rolls away (up), 5 toward, 6 tilts left, 7 right.
+        for (button, delta, notches) in [
+            (4, MouseScrollDelta::LineDelta(0.0, 1.0), (0.0, 1.0)),
+            (5, MouseScrollDelta::LineDelta(0.0, -1.0), (0.0, -1.0)),
+            (6, MouseScrollDelta::LineDelta(1.0, 0.0), (-1.0, 0.0)),
+            (7, MouseScrollDelta::LineDelta(-1.0, 0.0), (1.0, 0.0)),
+        ] {
+            assert_eq!(wheel_notches(delta, 1.0), notches, "X button {button}");
+        }
+        // Physical pixels at a scale factor of 2: twice the logical pixels a notch counts.
+        let pixels = MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(
+            2.0 * f64::from(PIXELS_PER_NOTCH),
+            -4.0 * f64::from(PIXELS_PER_NOTCH),
+        ));
+        assert_eq!(wheel_notches(pixels, 2.0), (-1.0, -2.0));
     }
 
     #[buckminster_test_support::test]

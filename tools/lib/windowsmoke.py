@@ -77,10 +77,40 @@ KEY_STEPS = [
     Step(["keyup", "Shift_L"], ["key ShiftLeft up modifiers=None"], None),
 ]
 
+# The mouse steps, shared with the web page smoke like KEY_STEPS. Moves are in the window's device pixels from its client-area corner (`--window {wid}`), which the web smoke translates to the screen, so the hosts must agree on positions too; the first step only enters the window, since the web smoke uses that move to learn where the canvas is on the screen. Buttons and the wheel go through XTEST at the pointer: 1 left, 2 middle, 3 right, 4 to 7 the wheel (up, down, left, right), 8 back, 9 forward. MOUSE_LEAVE is a screen point outside both hosts' windows.
+MOUSE_LEAVE = ["mousemove", "1000", "740"]
+MOUSE_STEPS = [
+    Step(["mousemove", "--window", "{wid}", "60", "40"], ["mouse inside"], None),
+    Step(["mousemove", "--window", "{wid}", "100", "50"], [], None),
+    Step(["click", "1"], ["mouse Left down at 100,50 modifiers=None", "mouse Left up at 100,50 modifiers=None"], None),
+    Step(["click", "3"], ["mouse Right down at 100,50 modifiers=None", "mouse Right up at 100,50 modifiers=None"], None),
+    Step(["click", "2"], ["mouse Middle down at 100,50 modifiers=None", "mouse Middle up at 100,50 modifiers=None"], None),
+    Step(["click", "8"], ["mouse Back down at 100,50 modifiers=None", "mouse Back up at 100,50 modifiers=None"], None),
+    Step(["click", "9"], ["mouse Forward down at 100,50 modifiers=None", "mouse Forward up at 100,50 modifiers=None"], None),
+    Step(["mousemove", "--window", "{wid}", "201", "123"], [], None),
+    Step(["keydown", "Shift_L"], ["key ShiftLeft down modifiers=Shift"], None),
+    Step(["click", "1"], ["mouse Left down at 201,123 modifiers=Shift", "mouse Left up at 201,123 modifiers=Shift"], None),
+    Step(["keyup", "Shift_L"], ["key ShiftLeft up modifiers=None"], None),
+    # A chord: the right button goes down and up while the left is held.
+    Step(["mousedown", "1"], ["mouse Left down at 201,123 modifiers=None"], None),
+    Step(["click", "3"], ["mouse Right down at 201,123 modifiers=None", "mouse Right up at 201,123 modifiers=None"], None),
+    Step(["mouseup", "1"], ["mouse Left up at 201,123 modifiers=None"], None),
+    Step(["click", "4"], ["mouse wheel 0,1 at 201,123 modifiers=None"], None),
+    Step(["click", "5"], ["mouse wheel 0,-1 at 201,123 modifiers=None"], None),
+    Step(["click", "6"], ["mouse wheel -1,0 at 201,123 modifiers=None"], None),
+    Step(["click", "7"], ["mouse wheel 1,0 at 201,123 modifiers=None"], None),
+    # A drag out of the window: it keeps the mouse until the release, wherever that is, and only then does the mouse leave.
+    Step(["mousedown", "1"], ["mouse Left down at 201,123 modifiers=None"], None),
+    Step(MOUSE_LEAVE, [], None),
+    # The release is where the drag left the mouse, a screen point each host places differently.
+    Step(["mouseup", "1"], ["mouse Left up at * modifiers=None", "mouse outside"], None),
+]
+
 STEPS = [
     Step([], [], (640, 360)),
     Step(["windowfocus", "--sync", "{wid}"], ["focus gained"], None),
     *KEY_STEPS,
+    *MOUSE_STEPS,
     Step(["windowsize", "--sync", "{wid}", "800", "450"], ["resized to 800x450"], (800, 450)),
     Step(["key", "Escape"], ["key Escape down modifiers=None"], None),
 ]
@@ -98,14 +128,14 @@ def clear_color_srgb() -> tuple[int, int, int]:
 
 
 def demo_events(stdout: str) -> list[str]:
-    """The structured tails of ModuleDemoWindowed's key, focus and resize lines, in order."""
+    """The structured tails of ModuleDemoWindowed's key, mouse, focus and resize lines, in order."""
     tails: list[str] = []
     for line in stdout.splitlines():
         index = line.find(_DEMO_MARKER)
         if index < 0:
             continue
         tail = line[index + len(_DEMO_MARKER):]
-        if tail.startswith(("key ", "focus ", "resized to ")):
+        if tail.startswith(("key ", "mouse ", "focus ", "resized to ")):
             tails.append(tail)
     return tails
 
@@ -115,13 +145,13 @@ def expected_events(steps: list[Step]) -> list[str]:
 
 
 def match_events(events: list[str], expected: list[str]) -> tuple[int, str | None]:
-    """How many of `expected` the events meet in order, and why matching broke off, if it did. Key lines must match exactly in sequence; an extra focus or resize line is skipped, since Xvfb without a window manager sends some of its own."""
+    """How many of `expected` the events meet in order, and why matching broke off, if it did. Key and mouse lines must match exactly in sequence; an extra focus or resize line is skipped, since Xvfb without a window manager sends some of its own."""
     matched = 0
     for event in events:
         if matched < len(expected) and fnmatch.fnmatchcase(event, expected[matched]):
             matched += 1
-        elif event.startswith("key "):
-            wanted = f"'{expected[matched]}'" if matched < len(expected) else "no further key line"
+        elif event.startswith(("key ", "mouse ")):
+            wanted = f"'{expected[matched]}'" if matched < len(expected) else "no further key or mouse line"
             return (matched, f"the demo logged '{event}' where the smoke expected {wanted}")
     return (matched, None)
 

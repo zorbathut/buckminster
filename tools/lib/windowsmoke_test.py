@@ -100,9 +100,15 @@ class MatchEvents(unittest.TestCase):
         self.assertEqual(matched, 0)
         self.assertIsNotNone(broke)
 
-    def test_only_the_demos_key_focus_and_resize_tails_are_events(self) -> None:
-        stdout = "\n".join([_demo_line("window 1 created at 640x360"), _demo_line("focus gained"), "[Info] key KeyA down from elsewhere", _demo_line("shutting down")])
-        self.assertEqual(windowsmoke.demo_events(stdout), ["focus gained"])
+    def test_a_doubled_mouse_line_breaks_off_matching(self) -> None:
+        wheel = "mouse wheel 0,1 at 201,123 modifiers=None"
+        matched, broke = windowsmoke.match_events([wheel, wheel], [wheel, "mouse outside"])
+        self.assertEqual(matched, 1)
+        self.assertIsNotNone(broke)
+
+    def test_only_the_demos_key_mouse_focus_and_resize_tails_are_events(self) -> None:
+        stdout = "\n".join([_demo_line("window 1 created at 640x360"), _demo_line("focus gained"), _demo_line("mouse inside"), "[Info] key KeyA down from elsewhere", _demo_line("shutting down")])
+        self.assertEqual(windowsmoke.demo_events(stdout), ["focus gained", "mouse inside"])
 
 
 class Ppm(unittest.TestCase):
