@@ -25,7 +25,7 @@ buckminster-rll = { path = "../rll" }
 buckminster-webgpu-sys = { path = "../webgpu-sys" }
 # The platform layer's diagnostics ride the process-global log pipeline.
 log = "0.4"
-# Pinned exact: 0.31 is a breaking redesign and the pump-events surface is version-sensitive. No emscripten gating needed: the wasm executor never links this crate.
+# Pinned exact: 0.31 is a breaking redesign and the pump-events surface is version-sensitive. Built with an unreleased upstream fix (src/Cargo.toml's [patch.crates-io]). No emscripten gating needed: the wasm executor never links this crate.
 winit = "=0.30.13"
 # The interim window-clear presenter: Wayland never maps a window until a buffer is committed, so an unpainted window is invisible.
 softbuffer = "0.4"

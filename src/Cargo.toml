@@ -4,6 +4,11 @@ members = ["api-dump", "core", "ffi-dump", "ffi-macros", "host-desktop", "host-w
 # Not default members, each added via explicit -p on the cells where it belongs. ffi-dump enables core's ffi-dump feature, which feature unification would otherwise compile into the shipped cdylib/staticlib. host-desktop is native-only (the winit platform layer), and the wasm cells run plain default-member `cargo test`. webgpu-sys, rll and host-web: their native tests link the provisioned wgpu-native, which the wasm cells must never attempt (the browser runs the RLL through the C# suite instead). api-dump is a host-side source-analysis tool; the wasm cells have no business compiling syn/prettyplease. shader-compile is the shader build's host-side naga tool, likewise nothing a wasm cell compiles. wasm-root is the wasm executor root: nothing to test, built only by build-rust-wasm's explicit -p.
 default-members = ["core", "ffi-macros", "input", "test-macros", "test-support", "windowing"]
 
+# Unreleased upstream fixes, each pinned to an exact commit so nothing can move it. A patch rather than a dependency in host-desktop, since a git or path dependency would also resolve the crate's dev-dependencies into Cargo.lock; the cost is an unused-patch warning from the trybuild workspaces the compile-fail tests build, which copy this section.
+[patch.crates-io]
+# 0.30.13 plus the fix for X11 reporting every wheel-button notch twice for a pointer without smooth-scroll axes (XTEST, VNC): https://github.com/rust-windowing/winit/pull/4823, a 0.30 backport of #4386, which master has. Drop this once a 0.30.x release includes it. If GitHub ever loses the commit, it is reproducible: that PR's one commit on tag v0.30.13.
+winit = { git = "https://github.com/rust-windowing/winit", rev = "5a82761936380f812dd601274e9e9589a145e42f" }
+
 # The engine version, one for both languages: Directory.Build.props reads it from here for the C# assemblies.
 [workspace.package]
 version = "0.0.0-dev"
