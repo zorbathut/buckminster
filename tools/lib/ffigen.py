@@ -25,21 +25,22 @@ _CORE_CRATE = "buckminster-core"
 
 @dataclass(frozen=True)
 class _CrateInfo:
-    """Where one exporting crate's generated C# lands: output directory, plumbing namespace, and layout-test directory (None until the crate defines its first mirrored struct; the emitter errors rather than guessing a path). A crate keeps its tests_dir once it has had mirrors, even with none left, so the emitter still owns that directory and deletes stale layout tests from existing checkouts."""
+    """Where one exporting crate's generated C# lands: output directory, its game-facing namespace (its public types' home), its binding-facing namespace, and layout-test directory (None until the crate defines its first mirrored struct; the emitter errors rather than guessing a path). A crate keeps its tests_dir once it has had mirrors, even with none left, so the emitter still owns that directory and deletes stale layout tests from existing checkouts."""
 
     out_dir: tuple[str, ...]
+    namespace: str
     ffi_namespace: str
     tests_dir: tuple[str, ...] | None
 
 
 # Keyed on CARGO_PKG_NAME. An exporting crate absent here is a loud GenError, never a silent merge into another crate's files. Generated code reaches other assemblies only through their public surface (core's binding-facing API, FfiCall and FfiCode, and other crates' binding-facing mirrors and handles), so onboarding a crate needs no InternalsVisibleTo. Trait definitions are fenced to core (_require_core); mirrors may live in any mapped crate.
 _CRATES = {
-    _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Ffi", tests_dir=("src", "core", "tests", "cs", "Generated")),
-    "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Host.Desktop.Ffi", tests_dir=None),
-    "buckminster-host-web": _CrateInfo(out_dir=("src", "host-web", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Host.Web.Ffi", tests_dir=None),
-    "buckminster-input": _CrateInfo(out_dir=("src", "input", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Input.Ffi", tests_dir=("src", "input", "tests", "cs", "Generated")),
-    "buckminster-rll": _CrateInfo(out_dir=("src", "rll", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Rll.Ffi", tests_dir=("src", "rll", "tests", "cs", "Generated")),
-    "buckminster-windowing": _CrateInfo(out_dir=("src", "windowing", "cs", "Ffi", "Generated"), ffi_namespace="Buckminster.Windowing.Ffi", tests_dir=("src", "windowing", "tests", "cs", "Generated")),
+    _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), namespace="Buckminster", ffi_namespace="Buckminster.Ffi", tests_dir=("src", "core", "tests", "cs", "Generated")),
+    "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), namespace="Buckminster", ffi_namespace="Buckminster.Host.Desktop.Ffi", tests_dir=None),
+    "buckminster-host-web": _CrateInfo(out_dir=("src", "host-web", "cs", "Ffi", "Generated"), namespace="Buckminster", ffi_namespace="Buckminster.Host.Web.Ffi", tests_dir=None),
+    "buckminster-input": _CrateInfo(out_dir=("src", "input", "cs", "Ffi", "Generated"), namespace="Buckminster", ffi_namespace="Buckminster.Input.Ffi", tests_dir=("src", "input", "tests", "cs", "Generated")),
+    "buckminster-rll": _CrateInfo(out_dir=("src", "rll", "cs", "Ffi", "Generated"), namespace="Buckminster", ffi_namespace="Buckminster.Rll.Ffi", tests_dir=("src", "rll", "tests", "cs", "Generated")),
+    "buckminster-windowing": _CrateInfo(out_dir=("src", "windowing", "cs", "Ffi", "Generated"), namespace="Buckminster", ffi_namespace="Buckminster.Windowing.Ffi", tests_dir=("src", "windowing", "tests", "cs", "Generated")),
 }
 
 # Mirrors the csproj ProjectReferences, because an export may only name a RID handle whose owner's assembly its own assembly can see. Growing an edge means also adding the ProjectReference, or the generated code fails the C# build with nothing explaining it.
@@ -51,6 +52,31 @@ _ASSEMBLY_REFS: dict[str, set[str]] = {
     "buckminster-rll": {_CORE_CRATE},
     "buckminster-windowing": {_CORE_CRATE, "buckminster-input"},
 }
+
+# Core's binding-facing namespace, where FfiCall, FfiCode and the trait plumbing live; every crate's generated code names it.
+_CORE_FFI_NAMESPACE = _CRATES[_CORE_CRATE].ffi_namespace
+
+
+def _namespace_of(crate: str, public: bool) -> str:
+    """Where a crate's generated type lands: public ones in the crate's game-facing namespace, the rest in its binding-facing one."""
+    info = _CRATES[crate]
+    return info.namespace if public else info.ffi_namespace
+
+
+def _sees_by_nesting(file_namespace: str, namespace: str) -> bool:
+    """True when code declared in file_namespace resolves namespace's types without a using: its own namespace or an enclosing one."""
+    return file_namespace == namespace or file_namespace.startswith(namespace + ".")
+
+
+def _usings(file_namespace: str, namespaces: set[str]) -> set[str]:
+    """The namespaces a generated file in file_namespace needs using directives for: the given ones minus those it sees by nesting."""
+    return {used for used in namespaces if not _sees_by_nesting(file_namespace, used)}
+
+
+def _system_first(namespaces: set[str]) -> list[str]:
+    """The house using order: System first, then the rest, each alphabetized."""
+    return sorted(namespaces, key=lambda used: (not used.startswith("System"), used))
+
 
 # Semantic scalars (wrapper layer); raw signatures never contain bool (the macro records u8).
 _SCALAR_CS = {
@@ -405,7 +431,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
         variants = tuple(Variant(name=_expect_str(v, "name", name), value=_expect_int(v, "value", name), docs=_expect_str_list(v, "docs", name)) for v in _expect_list(data, "variants", name))
         enums.append(Enum(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), repr_scalar=_expect_str(data, "repr", name), flags=_expect_bool(data, "flags", name), variants=variants))
 
-    # Public mirrors all land in namespace Buckminster, and the name-keyed resolution tables below assume unique names for internal ones too, so a cross-crate name collision is a loud error.
+    # The name-keyed resolution tables below assume names unique across crates, public or not, so a cross-crate name collision is a loud error.
     mirror_owners: dict[str, str] = {}
     for mirror_name, mirror_crate in [(s.name, s.crate) for s in structs] + [(e.name, e.crate) for e in enums]:
         if mirror_name in mirror_owners:
@@ -607,14 +633,12 @@ class _Mirrors:
             raise GenError(f"{where}: mirror '{name}' is not a generated enum (drifted dump?)")
         return found
 
-    def using_for(self, name: str, from_crate: str, where: str) -> str | None:
-        """The using directive another crate's generated code needs to reference this mirror, or None. Public mirrors in namespace Buckminster resolve by nesting; internal ones live in their owner's ffi namespace, a sibling branch."""
+    def namespace_of(self, name: str, where: str) -> str:
+        """The namespace a mirror is declared in."""
         found: Struct | Enum | None = self.structs.get(name) or self.enums.get(name)
         if found is None:
             raise GenError(f"{where}: mirror '{name}' is not a generated struct or enum (drifted dump?)")
-        if found.public or found.crate == from_crate:
-            return None
-        return _CRATES[found.crate].ffi_namespace
+        return _namespace_of(found.crate, found.public)
 
 
 def _scalar_cs(scalar: str, where: str) -> str:
@@ -925,19 +949,14 @@ def _emit_native_methods(crate: str, exports: list[Export], structs: list[Struct
     lines = [_HEADER]
     lines.append("using System.Diagnostics;")
     lines.append("using System.Runtime.InteropServices;")
-    # Cross-assembly usings: core's plumbing namespace (FfiCode) for non-core crates, plus the namespace of any other crate's binding-facing mirror a raw signature names.
-    cross_assembly: set[str] = set()
-    if crate != _CORE_CRATE:
-        cross_assembly.add("Buckminster.Ffi")
+    # Core's plumbing namespace (FfiCode), plus the namespace of every mirror a raw signature names; _usings drops what the file sees by nesting.
+    namespaces = {_CORE_FFI_NAMESPACE}
     for export in exports:
         for raw in export.raw_params:
             if raw.kind in ("const_ptr_mirror", "mut_ptr_mirror", "enum_repr"):
-                namespace = mirrors.using_for(raw.mirror_name, crate, export.symbol)
-                if namespace is not None:
-                    cross_assembly.add(namespace)
-    cross_assembly.discard(info.ffi_namespace)
-    for namespace in sorted(cross_assembly):
-        lines.append(f"using {namespace};")
+                namespaces.add(mirrors.namespace_of(raw.mirror_name, export.symbol))
+    for used in sorted(_usings(info.ffi_namespace, namespaces)):
+        lines.append(f"using {used};")
     lines.append("")
     lines.append(f"namespace {info.ffi_namespace};")
     lines.append("")
@@ -974,28 +993,22 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
         lines.append("using System.Runtime.CompilerServices;")
     if "str" in kinds:
         lines.append("using System.Text;")
-    # Cross-assembly usings: core's plumbing namespace (FfiCall) for non-core crates, plus the namespaces of any foreign RID handle or other crate's binding-facing mirror a signature names.
-    cross_assembly: set[str] = set()
-    if crate != _CORE_CRATE:
-        cross_assembly.add("Buckminster.Ffi")
+    # Core's plumbing namespace (FfiCall), plus the namespaces of every RID handle, descriptor and mirror a signature names; _usings drops what the file sees by nesting.
+    namespaces = {_CORE_FFI_NAMESPACE}
     for export in exports:
         for ty in [param.ty for param in export.params] + [ret.ty for ret in export.returns]:
-            if ty.kind == "rid" and ty.handle_crate != crate:
-                cross_assembly.add(_CRATES[ty.handle_crate].ffi_namespace)
-            if ty.kind == "slice_in" and ty.elem is not None and ty.elem.kind == "rid" and ty.elem.handle_crate != crate:
-                cross_assembly.add(_CRATES[ty.elem.handle_crate].ffi_namespace)
+            if ty.kind == "rid":
+                namespaces.add(_CRATES[ty.handle_crate].ffi_namespace)
+            if ty.kind == "slice_in" and ty.elem is not None and ty.elem.kind == "rid":
+                namespaces.add(_CRATES[ty.elem.handle_crate].ffi_namespace)
             if ty.kind == "descriptor":
                 descriptor = mirrors.descriptor(ty.mirror_name, export.symbol)
-                if not descriptor.public and descriptor.crate != crate:
-                    cross_assembly.add(_CRATES[descriptor.crate].ffi_namespace)
+                namespaces.add(_namespace_of(descriptor.crate, descriptor.public))
             mirror_name = ty.elem.mirror_name if ty.kind in ("slice_in", "slice_out", "option") and ty.elem is not None and ty.elem.kind == "mirror" else (ty.mirror_name if ty.kind == "mirror" else "")
             if mirror_name:
-                namespace = mirrors.using_for(mirror_name, crate, export.symbol)
-                if namespace is not None:
-                    cross_assembly.add(namespace)
-    cross_assembly.discard(info.ffi_namespace)
-    for namespace in sorted(cross_assembly):
-        lines.append(f"using {namespace};")
+                namespaces.add(mirrors.namespace_of(mirror_name, export.symbol))
+    for used in sorted(_usings(info.ffi_namespace, namespaces)):
+        lines.append(f"using {used};")
     lines.append("")
     lines.append(f"namespace {info.ffi_namespace};")
     lines.append("")
@@ -1097,7 +1110,7 @@ def _checked_fields_flattened(struct: Struct, mirrors: _Mirrors, prefix: str, pa
 
 
 def _validator_lines(struct: Struct, checked_fields: list[_CheckedField]) -> list[str]:
-    """The event payload's BuckminsterValidate: one check per reachable enum or bool field (a switch for a plain enum, a mask for a flags enum, a range check on a bool's backing byte; no reflection, for AOT/wasm), throwing EngineInternalException: the bytes came from the engine's own Rust producer, so a value outside the vocabulary is an engine bug. Global-qualified so it resolves identically from namespace Buckminster and every crate's ffi namespace."""
+    """The event payload's BuckminsterValidate: one check per reachable enum or bool field (a switch for a plain enum, a mask for a flags enum, a range check on a bool's backing byte; no reflection, for AOT/wasm), throwing EngineInternalException: the bytes came from the engine's own Rust producer, so a value outside the vocabulary is an engine bug. Global-qualified so it resolves identically from every namespace generated code is declared in."""
     summary = (
         "Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler."
         if checked_fields
@@ -1143,7 +1156,7 @@ def _validator_lines(struct: Struct, checked_fields: list[_CheckedField]) -> lis
 
 def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
     # A non-public mirror is the binding-facing API: public too, but in the crate's FFI namespace, so any module can name it while games don't see it.
-    namespace = "Buckminster" if struct.public else _CRATES[struct.crate].ffi_namespace
+    namespace = _namespace_of(struct.crate, struct.public)
     # Only event payloads validate, since they are decoded from producer-written bytes; plain mirrors from Rust were built from real enum variants.
     checked_fields = _checked_fields_flattened(struct, mirrors, "", struct.crate) if struct.type_id is not None else []
     usings = {"System.Runtime.InteropServices"}
@@ -1151,26 +1164,21 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
         usings.add("System")
     for field in struct.fields:
         if field.ty.kind == "mirror":
-            needed = mirrors.using_for(field.ty.mirror_name, struct.crate, f"{struct.name}.{field.name}")
-            if needed is not None:
-                usings.add(needed)
-        elif field.ty.kind == "rid" and field.ty.handle_crate != struct.crate:
+            usings.add(mirrors.namespace_of(field.ty.mirror_name, f"{struct.name}.{field.name}"))
+        elif field.ty.kind == "rid":
             usings.add(_CRATES[field.ty.handle_crate].ffi_namespace)
     for checked in checked_fields:
         if checked.enum is None:
             continue
-        needed = mirrors.using_for(checked.enum.name, struct.crate, f"{struct.name}.{checked.path}")
-        if needed is not None:
-            usings.add(needed)
+        usings.add(mirrors.namespace_of(checked.enum.name, f"{struct.name}.{checked.path}"))
     lines = [_HEADER]
-    # The house using order: System first, then the rest, each alphabetized.
-    lines.extend(f"using {using};" for using in sorted(usings, key=lambda using: (not using.startswith("System"), using)))
+    lines.extend(f"using {using};" for using in _system_first(_usings(namespace, usings)))
     lines.append("")
     lines.append(f"namespace {namespace};")
     lines.append("")
     lines.extend(_doc_lines(struct.docs, ""))
     lines.append("[StructLayout(LayoutKind.Sequential)]")
-    # The registration contract's members never perturb the sequential layout. Fully qualified so it resolves identically from namespace Buckminster and every crate's ffi namespace.
+    # The registration contract's members never perturb the sequential layout. Fully qualified so it resolves identically from every namespace generated code is declared in.
     interface = " : Buckminster.Ffi.IEventPayload" if struct.type_id is not None else ""
     lines.append(f"public struct {struct.name}{interface}")
     lines.append("{")
@@ -1215,7 +1223,7 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
 
 def _emit_enum(enum: Enum) -> str:
     # The binding-facing API for a non-public enum, as for structs (_emit_struct).
-    namespace = "Buckminster" if enum.public else _CRATES[enum.crate].ffi_namespace
+    namespace = _namespace_of(enum.crate, enum.public)
     underlying = _enum_underlying(enum)
     lines = [_HEADER]
     if enum.flags:
@@ -1259,7 +1267,7 @@ def _object_classes(objects: list[ObjectBinding]) -> dict[tuple[str, str], _Obje
     classes: dict[tuple[str, str], _ObjectClass] = {}
     for binding in objects:
         if binding.cs_class is not None:
-            namespace = "Buckminster" if binding.cs_public else _CRATES[binding.crate].ffi_namespace
+            namespace = _namespace_of(binding.crate, binding.cs_public)
             classes[(binding.crate, binding.name)] = _ObjectClass(name=binding.cs_class, public=binding.cs_public, namespace=namespace)
     return classes
 
@@ -1376,7 +1384,7 @@ def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bo
             descriptor = mirrors.descriptor(ty.mirror_name, where)
             if public and not descriptor.public:
                 raise GenError(f"{where}: a public member cannot take the internal descriptor {descriptor.name}")
-            namespaces.add("Buckminster" if descriptor.public else _CRATES[descriptor.crate].ffi_namespace)
+            namespaces.add(_namespace_of(descriptor.crate, descriptor.public))
             cs_type = descriptor.name
             lowered.args.append(name)
         else:
@@ -1506,7 +1514,7 @@ def _class_header(info_namespace: str, namespace: str, namespaces: set[str]) -> 
     lines.append("#nullable enable")
     lines.append("")
     lines.append("using System;")
-    for used in sorted(namespaces - {namespace}):
+    for used in sorted(_usings(namespace, namespaces)):
         lines.append(f"using {used};")
     # Always aliased, even with one Ffi namespace: with both core's and the owning crate's Ffi namespace in scope, a bare `Native` is ambiguous.
     lines.append(f"using Native = {info_namespace}.Native;")
@@ -1525,7 +1533,7 @@ def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, s
     parent_handle = f"Rid{binding.parent_name}"
     own_handle = f"Rid{binding.name}"
     visibility = "public" if binding.cs_public else "internal"
-    namespace = "Buckminster" if binding.cs_public else info.ffi_namespace
+    namespace = _namespace_of(binding.crate, binding.cs_public)
     # "RenderSurface" -> "render surface", for the retirement messages.
     spaced = _snake(cs_class).replace("_", " ")
 
@@ -1632,7 +1640,7 @@ def _emit_root_class(root: Root, roots: dict[tuple[str, str], Root], placed: lis
     """The C# class over one root: its identity is the demesne, so it holds only the demesne handle. Child roots are properties built once; creates and exports placed on the root are its members."""
     info = _CRATES[root.crate]
     visibility = "public" if root.public else "internal"
-    namespace = "Buckminster" if root.public else info.ffi_namespace
+    namespace = _namespace_of(root.crate, root.public)
     namespaces = {_CRATES[_CORE_CRATE].ffi_namespace, info.ffi_namespace}
     members: list[str] = []
     taken = {root.name: "the class itself"}
@@ -1762,7 +1770,7 @@ def _desc_type(ty: TypeRef, where: str, public: bool, classes: dict[tuple[str, s
             descriptor = mirrors.descriptor(ty.mirror_name, where)
             if public and not descriptor.public:
                 raise GenError(f"{where}: a public descriptor cannot hold the internal descriptor {descriptor.name}")
-            namespaces.add("Buckminster" if descriptor.public else _CRATES[descriptor.crate].ffi_namespace)
+            namespaces.add(_namespace_of(descriptor.crate, descriptor.public))
             wire_name = f"{descriptor.name}Wire"
             return _DescType(prop=descriptor.name, wire=wire_name, encode=lambda value, arena, tag: f"{wire_name}.Encode({value}, {arena})")
         if mirrors.is_enum(ty.mirror_name):
@@ -1773,7 +1781,7 @@ def _desc_type(ty: TypeRef, where: str, public: bool, classes: dict[tuple[str, s
             name, type_public, crate = struct.name, struct.public, struct.crate
         if public and not type_public:
             raise GenError(f"{where}: a public descriptor cannot hold the internal type {name}")
-        namespaces.add("Buckminster" if type_public else _CRATES[crate].ffi_namespace)
+        namespaces.add(_namespace_of(crate, type_public))
         return _DescType(prop=name, wire=name, encode=lambda value, arena, tag: value)
     if ty.kind == "list":
         if ty.elem is None:
@@ -1802,10 +1810,9 @@ def _desc_type(ty: TypeRef, where: str, public: bool, classes: dict[tuple[str, s
 
 def _emit_descriptor(descriptor: Descriptor, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors) -> str:
     """A descriptor's public (or internal) class, its internal wire node, and the encoder from one to the other into an FfiArena."""
-    info = _CRATES[descriptor.crate]
     visibility = "public" if descriptor.public else "internal"
-    namespace = "Buckminster" if descriptor.public else info.ffi_namespace
-    namespaces: set[str] = {"System.Collections.Generic", "System.Runtime.InteropServices", "Buckminster.Ffi"}
+    namespace = _namespace_of(descriptor.crate, descriptor.public)
+    namespaces: set[str] = {"System.Collections.Generic", "System.Runtime.InteropServices", _CORE_FFI_NAMESPACE}
     props: list[str] = []
     wire_fields: list[str] = []
     assignments: list[str] = []
@@ -1830,7 +1837,7 @@ def _emit_descriptor(descriptor: Descriptor, classes: dict[tuple[str, str], _Obj
     lines = [_HEADER]
     lines.append("#nullable enable")
     lines.append("")
-    for used in sorted(namespaces - {namespace}, key=lambda used: (not used.startswith("System"), used)):
+    for used in _system_first(_usings(namespace, namespaces)):
         lines.append(f"using {used};")
     lines.append("")
     lines.append(f"namespace {namespace};")
@@ -2058,8 +2065,8 @@ def _interface_params(trait: Trait, method: Method, mirrors: _Mirrors) -> list[s
 
 
 def _emit_trait_interface(trait: Trait, mirrors: _Mirrors) -> str:
-    # Public traits go in namespace Buckminster; internal ones live with the plumbing.
-    namespace = "Buckminster" if trait.public else "Buckminster.Ffi"
+    # Traits are core's (_require_core): public ones go in core's namespace, internal ones with the plumbing.
+    namespace = _namespace_of(_CORE_CRATE, trait.public)
     visibility = "public" if trait.public else "internal"
     lines = [_HEADER]
     if any(param.ty.kind == "slice_in" for method in trait.methods for param in method.params):
@@ -2090,7 +2097,7 @@ def _emit_trait_thunks(trait: Trait, mirrors: _Mirrors) -> str:
     if any(param.ty.kind == "str" for method in trait.methods for param in method.params):
         lines.append("using System.Text;")
     lines.append("")
-    lines.append("namespace Buckminster.Ffi;")
+    lines.append(f"namespace {_CORE_FFI_NAMESPACE};")
     lines.append("")
     lines.append(f"// Bridges a C# I{trait.name} implementation into the {trait.vtable} Rust consumes: the canonical thunk shape (no exception escapes -- failures stash and return nonzero), CallbackTable registration, and a release thunk that unregisters (invoked by the Rust proxy's Drop: deterministic lifetime, no GC timing).")
     lines.append("[StackTraceHidden]")
