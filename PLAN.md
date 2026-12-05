@@ -228,7 +228,7 @@ Relative motion and pointer lock, cursor control, touch, and polling state (an i
 
 ## Consciously deferred
 
-Not forgotten — postponed, with the seam that keeps each possible noted:
+Not forgotten — postponed, with the seam that keeps each possible noted. (Workarounds waiting on someone else's fix or release are tracked in WAITING.md instead.)
 
 - **Lighting, cameras, and "renderers" (Forward/Forward+/Deferred) entirely.** The mesh/pass/dispatch layer is the current ceiling. When renderers do arrive, the renderer-swap interface is extracted from the second implementation, not designed before the first; same for the material-model seam (surface-shader abstraction).
 - **Render graph** — extracted when the first real second pass exists (shadow map or post-process). Until then, explicit pass boundaries in the M9 API are the seam.

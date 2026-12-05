@@ -1,0 +1,43 @@
+# Waiting
+
+Workarounds and fixes that wait on something outside this repo: an upstream merge, a release, a toolchain change. Each entry names what it waits on, how to check, and what to undo once it lands. Go over the list monthly and resolve whatever can be resolved.
+
+This is not PLAN.md's "Consciously deferred" list, which holds work we chose to postpone. An entry belongs here only when something someone else does would let us remove code or a pin. Add one whenever a workaround goes in for an upstream bug, and remove it in the commit that removes the workaround.
+
+## winit: X11 wheel buttons report every notch twice
+
+- **Since:** 2026-12-05 (M12).
+- **Waiting on:** a winit 0.30.x release that includes [rust-windowing/winit#4823](https://github.com/rust-windowing/winit/pull/4823), the 0.30 backport of [#4386](https://github.com/rust-windowing/winit/pull/4386). Master has the fix, so moving to 0.31 also resolves this.
+- **Check:** whether #4823 has merged, and whether crates.io lists a winit newer than 0.30.13. On 2026-12-05 the backport's CI was failing on an unrelated `syn` lockfile ambiguity in the `v0.30.x` branch, and no maintainer had commented. We commented to confirm the backport fixes XTEST.
+- **Then:**
+  1. Delete the `winit` entry from `[patch.crates-io]` in `src/Cargo.toml`, and the section if it is the last entry.
+  2. Move `src/host-desktop/Cargo.toml`'s exact pin to the release.
+  3. Run `cargo update -p winit`. This also moves `dpi` back to the crates.io release.
+  4. Drop the notes in ARCHITECTURE (`src/host-desktop`) and PLAN (M12).
+- **The pin until then:** the pinned commit is #4823's single commit on tag `v0.30.13`. If GitHub ever loses it, re-create it by applying #4386's release-event guard to that tag.
+
+## emdawnwebgpu: the canvas selector is read as a C string
+
+- **Since:** 2026-12-04 (M8).
+- **Waiting on:** Dawn CL [368435](https://dawn-review.googlesource.com/c/dawn/+/368435), "[emdawnwebgpu] Read the canvas selector with its string view's length", to merge, and then on an emdawnwebgpu release that contains it. The commit is also on the `emdawnwebgpu-canvas-selector-length` branch of the `zorbathut/dawn` fork (`../dawn`).
+- **Check:** the CL's status, then the releases after the pinned `_EMDAWNWEBGPU_TAG` in `tools/lib/toolchains.py`.
+- **Then:**
+  1. Bump the pin, running docs/wasm-toolchain.md's re-verification checklist.
+  2. Change `SurfaceSource::Canvas` in `src/rll/rust/surface.rs` back to a plain length-bounded string with no `CString`.
+  3. Drop the "emdawnwebgpu reads a canvas selector as a C string" note in docs/wasm-toolchain.md.
+
+## Rust's wasm std emits legacy exceptions
+
+- **Since:** the move to .NET 11.
+- **Waiting on:** Rust's prebuilt std for `wasm32-unknown-emscripten` emitting exnref (new-style) wasm exceptions, the kind .NET 11 links with.
+- **Check:** on each rustc bump (docs/wasm-toolchain.md checklist, step 4), build without the flag below and see whether the browser still refuses the module.
+- **Then:**
+  1. Remove `-sBINARYEN_EXTRA_PASSES=--translate-to-exnref` from `src/WasmLink.props`.
+  2. Remove fix 4 from docs/wasm-toolchain.md.
+
+## naga mis-sizes non-square row-major matrices
+
+- **Since:** 2026-12-03 (M9).
+- **Waiting on:** a naga release that lays out non-square matrices from DXC's SPIR-V correctly. No upstream issue is known yet. The owner's call (M9) still stands: vendor and patch naga ourselves once a shader needs a non-square matrix, and offer the fix upstream.
+- **Check:** naga's releases and changelog for row-major or non-square matrix fixes. naga's version moves with wgpu-native's pin (`src/webgpu-sys/wgpu-native-naga-version`).
+- **Then:** lift the refusal in `src/shader-compile/rust/main.rs` (the "non-square matrix" check and its test).
