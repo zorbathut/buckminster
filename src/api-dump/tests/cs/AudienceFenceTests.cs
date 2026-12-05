@@ -13,7 +13,19 @@ public class AudienceFenceTests
 {
     private static bool IsBindingOrHostFacing(string? ns)
     {
-        return ns == "Buckminster.Ffi" || ns == "Buckminster.Host" || (ns != null && ns.StartsWith("Buckminster.", StringComparison.Ordinal) && ns.EndsWith(".Ffi", StringComparison.Ordinal));
+        return Audience.Of(ns) != null;
+    }
+
+    [Test]
+    public void Audience_MapsNamespacesToTheirAudiences()
+    {
+        Assert.That(Audience.Of("Buckminster.Ffi"), Is.EqualTo(Audience.Binding));
+        Assert.That(Audience.Of("Buckminster.Rll.Ffi"), Is.EqualTo(Audience.Binding));
+        Assert.That(Audience.Of("Buckminster.Host"), Is.EqualTo(Audience.Host));
+        Assert.That(Audience.Of("Buckminster"), Is.Null);
+        Assert.That(Audience.Of("Buckminster.Rhl"), Is.Null);
+        Assert.That(Audience.Of("Buckminster.FfiLike"), Is.Null);
+        Assert.That(Audience.Of("Buckminster.Host.Desktop"), Is.Null);
     }
 
     // The type and everything it's built from: generic arguments, array and pointer elements.

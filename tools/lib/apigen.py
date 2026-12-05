@@ -44,21 +44,12 @@ _SKIPPED_ASSEMBLIES: dict[str, str] = {
     "Buckminster.Tests.Wasm": "the wasm test host: a wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal",
 }
 
-# The APIs for audiences beside games, each a namespace convention rendered on a page of its own across modules rather than on the module pages: the binding-facing API is `Buckminster.Ffi` and every module's `Buckminster.<Module>.Ffi`, and the host-facing API is `Buckminster.Host`, wherever it lives.
+# The APIs for audiences beside games, each rendered on a page of its own across modules rather than on the module pages. Which namespaces belong to which is decided once, by the C# dump (src/api-dump/cs/Audience.cs), which records each namespace's page name here.
 # Page name: (the audience, as the page heading names it; the page's description).
 _AUDIENCE_PAGES: dict[str, tuple[str, str]] = {
     "ffi": ("binding-facing", "The binding-facing API: the plumbing generated bindings call and the handles they carry. Public so a module of any origin can have generated bindings; bypass-at-own-risk, and not meant for games."),
     "host": ("host-facing", "The host-facing API: what a host implements and calls to run the engine on a platform. Not meant for games."),
 }
-
-
-def _audience_of(namespace: str) -> str | None:
-    """The audience page a namespace renders on, or None for the module pages."""
-    if namespace == "Buckminster.Ffi" or (namespace.startswith("Buckminster.") and namespace.endswith(".Ffi")):
-        return "ffi"
-    if namespace == "Buckminster.Host":
-        return "host"
-    return None
 
 
 # Static prose only: anything environment-derived would break the idempotence gate and churn the dump on toolchain bumps.
@@ -93,6 +84,7 @@ class _CsType:
 @dataclass(frozen=True)
 class _CsNamespace:
     name: str
+    audience: str | None
     types: tuple[_CsType, ...]
 
 
@@ -135,7 +127,14 @@ def _parse_cs(path: str) -> dict[str, _CsAssembly]:
             types: list[_CsType] = []
             for type_entry in dumpjson.expect_list(namespace, "types", where):
                 types.append(_CsType(declaration=dumpjson.expect_str(type_entry, "declaration", where), members=dumpjson.expect_str_list(type_entry, "members", where)))
-            namespaces.append(_CsNamespace(name=dumpjson.expect_str(namespace, "namespace", where), types=tuple(types)))
+            namespace_name = dumpjson.expect_str(namespace, "namespace", where)
+            # Required even though null is a value: a dump from before the field existed must not read as all game-facing.
+            if "audience" not in namespace:
+                raise dumpjson.SchemaError(f"{where}: namespace {namespace_name} has no 'audience' (null for game-facing); rebuild the api-dump tool")
+            audience = dumpjson.expect_str_or_null(namespace, "audience", where)
+            if audience is not None and audience not in _AUDIENCE_PAGES:
+                raise ApiError(f"{where}: namespace {namespace_name} has audience '{audience}', which has no page here (known: {sorted(_AUDIENCE_PAGES)})")
+            namespaces.append(_CsNamespace(name=namespace_name, audience=audience, types=tuple(types)))
         assemblies[name] = _CsAssembly(name=name, namespaces=tuple(namespaces))
     return assemblies
 
@@ -208,7 +207,7 @@ def _join_members(members: list[str]) -> str:
 
 def _render_cs_section(assembly: _CsAssembly, audience: str | None) -> list[str]:
     """The assembly's namespaces for one audience (None: the game-facing namespaces); empty when it has none there, so an audience page lists only the assemblies contributing to it."""
-    namespaces = [namespace for namespace in assembly.namespaces if _audience_of(namespace.name) == audience]
+    namespaces = [namespace for namespace in assembly.namespaces if namespace.audience == audience]
     if not namespaces:
         return []
     lines = [f"## C# -- assembly `{assembly.name}`", ""]

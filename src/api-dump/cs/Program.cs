@@ -41,6 +41,10 @@ internal sealed class DumpNamespace
     [JsonPropertyName("namespace")]
     public string Namespace { get; set; } = "";
 
+    // Null for game-facing; otherwise the audience page it renders on (Audience).
+    [JsonPropertyName("audience")]
+    public string? Audience { get; set; }
+
     [JsonPropertyName("types")]
     public List<DumpType> Types { get; set; } = new List<DumpType>();
 }
@@ -131,7 +135,7 @@ internal static class Program
 
         foreach (IGrouping<string, Type> group in assembly.GetExportedTypes().GroupBy(type => type.Namespace ?? "").OrderBy(group => group.Key, StringComparer.Ordinal))
         {
-            DumpNamespace ns = new DumpNamespace { Namespace = group.Key };
+            DumpNamespace ns = new DumpNamespace { Namespace = group.Key, Audience = Audience.Of(group.Key) };
             foreach (Type type in group.OrderBy(SignatureFormat.TypeDisplayName, StringComparer.Ordinal))
             {
                 ns.Types.Add(new DumpType
