@@ -22,6 +22,31 @@ public enum Align
     End = 2,
 }
 
+/// What a layout works with while arranging: its children, which it must each place or skip exactly once, and the means to realize and release children of its own.
+public sealed class ArrangeContext
+{
+    /// The number of children, including any this layout realized.
+    public int ChildCount { get; }
+
+    /// The arranging node's id, for diagnostics.
+    public NodeId NodeId { get; }
+
+    /// The tree this layout belongs to, for creating nodes to realize.
+    public UiRoot Root { get; }
+
+    /// The child at index.
+    public LayoutChild Child(int index);
+
+    /// The arranging node's value of an inherited property.
+    public T GetInherited<T>(InheritedProperty<T> property);
+
+    /// Adds child, a detached node of the same tree, as a child owned by this layout, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a layout that realizes children must measure independently of them.
+    public LayoutChild Realize(Node child);
+
+    /// Removes a child this layout realized. Children added through the tree API can't be released.
+    public void Release(Node child);
+}
+
 /// A layout axis.
 public enum Axis
 {
@@ -82,6 +107,125 @@ public readonly struct ExtentHeight : IEquatable<ExtentHeight>
     public float Natural { get; set; }
 }
 
+/// Marks a type as per-child parameters for a particular container, carried on the child as Slot. Slots are compared by value, so they should be immutable records.
+public interface ILayoutSlot
+{
+}
+
+/// A value that a node takes from its nearest ancestor that sets it, such as Direction; popup content inherits through its owner. Changing it marks every node that inherits it with Invalidation.
+public sealed class InheritedProperty<T>
+{
+    /// Declares an inherited value: name appears in errors, defaultValue applies where no ancestor sets it.
+    public InheritedProperty(string name, T defaultValue, LayoutInvalidation invalidation);
+
+    /// The value where no ancestor sets one.
+    public T DefaultValue { get; }
+
+    /// What a change makes stale on the nodes that inherit it. Only measure-class values can be read while measuring.
+    public LayoutInvalidation Invalidation { get; }
+
+    /// The name used in errors.
+    public string Name { get; }
+}
+
+/// One of a UiRoot's ordered layers (for example HUD, windows, modal, tooltip): a root node the size of the surface, plus popups. Later layers draw over earlier ones; the layers are the game's to choose.
+public sealed class Layer
+{
+    /// The layer's position among its root's layers, bottom first.
+    public int Index { get; }
+
+    /// The layer's name, for diagnostics.
+    public string Name { get; }
+
+    /// The open popups, in the order they opened.
+    public IReadOnlyList<Popup> Popups { get; }
+
+    /// The layer's root node, which always takes the whole surface whatever its own size rules say.
+    public Node Root { get; }
+
+    /// Closes popup; its content becomes a detached node again.
+    public void Close(Popup popup);
+
+    /// Opens a popup showing content, a detached node, in this layer, placed by placement. owner is the node it logically belongs to. The target must be in an earlier layer, or in this layer's root or an earlier popup, so it is laid out first.
+    public Popup Open(Node content, Node owner, Placement placement);
+}
+
+/// A node's layout strategy: how it measures itself from its children and where it places them. Widths never depend on heights: a parent asks for a width first, then for the height at the width it chose. A layout instance belongs to at most one node.
+public abstract class Layout
+{
+    protected Layout();
+
+    /// Whether this layout's measured size never depends on its children. If so, changes below the node stop there instead of remeasuring its ancestors.
+    public bool MeasuresWithoutChildren { get; }
+
+    /// The slot type this layout reads from its children, or null if it reads none. A child carrying any other slot type is refused.
+    public Type? SlotType { get; }
+
+    /// Places every child within a content box of size, in logical coordinates (inline start, block start).
+    public abstract void Arrange(ArrangeContext context, Vector2 size);
+
+    /// For changes String) can't express: checks the change, runs apply, and marks the node with invalidation. The caller skips equal values itself.
+    protected void Change(string property, LayoutInvalidation invalidation, Action apply);
+
+    /// The content's minimum and natural height at content width width.
+    public abstract ExtentHeight MeasureHeight(MeasureContext context, float width);
+
+    /// The content's minimum and natural width.
+    public abstract Extent MeasureWidth(MeasureContext context);
+
+    /// Sets a property backing field: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with invalidation. property names it in errors.
+    protected void Set<T>(ref T field, T value, LayoutInvalidation invalidation, string property);
+
+    /// Checks child's slot when it is set on an attached child, or when a child carrying one is attached; throw to refuse it. The default accepts anything.
+    protected internal virtual void ValidateChildSlot(Node child, ILayoutSlot slot);
+}
+
+/// A layout's handle on one child: its layout parameters, its measurements, and, while arranging, where it goes.
+public readonly struct LayoutChild
+{
+    /// The child's height rule.
+    public SizeSpec Height { get; }
+
+    /// The child's id.
+    public NodeId Id { get; }
+
+    /// The child's width rule.
+    public SizeSpec Width { get; }
+
+    /// The child's height at outer width width, as an item competing for space.
+    public DistributionItem HeightItem(float width);
+
+    /// Whether this proxy is for other, for layouts whose slots refer to sibling nodes.
+    public bool Is(Node other);
+
+    /// The child's measured height at outer width width.
+    public ExtentHeight MeasureHeight(float width);
+
+    /// The child's measured width, padding and min/max included.
+    public Extent MeasureWidth();
+
+    /// Gives the child a slot. The framework sizes the child within it (filling it on an axis where the child grows, otherwise at its natural size capped by the slot) and aligns it by its own alignment.
+    public void Place(float inlineStart, float blockStart, float width, float height);
+
+    /// Gives the child exactly this rectangle, ignoring its size rule and alignment. For layouts that compute sizes themselves, such as LayoutPin.
+    public void PlaceExact(float inlineStart, float blockStart, float width, float height);
+
+    /// Leaves the child unplaced this pass: it isn't shown and has no current rectangle.
+    public void Skip();
+
+    /// The child's slot, which must be a T.
+    public T Slot<T>() where T : class, ILayoutSlot;
+
+    /// The child's slot if it carries a T, or null if it carries none.
+    public T SlotOrNull<T>() where T : class, ILayoutSlot;
+
+    /// The width the child takes in a slot slotWidth wide: the slot clamped to its measure if it grows, otherwise its natural width capped by the slot but never below its minimum.
+    public float WidthIn(float slotWidth);
+
+    /// The child's width as an item competing for space.
+    public DistributionItem WidthItem();
+}
+
 /// What a change to a property makes stale.
 public enum LayoutInvalidation
 {
@@ -93,6 +237,213 @@ public enum LayoutInvalidation
 
     /// Measured sizes, and so placement too.
     Measure = 2,
+}
+
+/// Places children by pinning points on them to points on the parent or on siblings, WoW/Frames style. The container's own size never depends on its children, so it must not be Fit on either axis. Pins targeting anything but the parent or a sibling, or closing a cycle, are refused when set; a pin left dangling later (its target removed) fails only the children that depend on it, with an error.
+public sealed class LayoutPin : Layout
+{
+    public LayoutPin();
+    public bool MeasuresWithoutChildren { get; }
+    public Type? SlotType { get; }
+    public override void Arrange(ArrangeContext context, Vector2 size);
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    public override Extent MeasureWidth(MeasureContext context);
+    protected internal override void ValidateChildSlot(Node child, ILayoutSlot slot);
+}
+
+/// Lays children out in a row (Horizontal) or a column (Vertical), Gap apart. Space along the axis is shared by Single}); across it, each child gets the full content size and sits by its own alignment, or fills it if it grows.
+public sealed class LayoutStack : Layout
+{
+    /// A stack along axis.
+    public LayoutStack(Axis axis);
+
+    /// The direction children follow each other.
+    public Axis Axis { get; set; }
+
+    /// The space between adjacent children. Finite and non-negative.
+    public float Gap { get; set; }
+    public Type? SlotType { get; }
+    public override void Arrange(ArrangeContext context, Vector2 size);
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    public override Extent MeasureWidth(MeasureContext context);
+}
+
+/// What a layout sees while measuring: its node's children, as measure-only proxies, and the node's inherited values.
+public readonly struct MeasureContext
+{
+    /// The number of children.
+    public int ChildCount { get; }
+
+    /// The measuring node's own height rule.
+    public SizeSpec Height { get; }
+
+    /// The measuring node's own width rule.
+    public SizeSpec Width { get; }
+
+    /// The child at index.
+    public LayoutChild Child(int index);
+
+    /// The measuring node's value of an inherited property, which must be measure-class: a change to any other kind wouldn't remeasure the nodes that read it.
+    public T GetInherited<T>(InheritedProperty<T> property);
+}
+
+/// An element of the retained UI tree. There is one node type: behaviour attaches as a Layout strategy, and widgets are compositions of nodes. Nodes are created by CreateNode and belong to that root for life.
+public sealed class Node
+{
+    /// This node's rectangle relative to the surface, as of the last layout. Refused while a layout is measuring.
+    public Rect AbsoluteRect { get; }
+
+    /// Where this node sits within its slot on the block axis when it doesn't fill it. Default Start.
+    public Align AlignBlock { get; set; }
+
+    /// Where this node sits within its slot on the inline axis when it doesn't fill it. Default Start.
+    public Align AlignInline { get; set; }
+
+    /// This node's rectangle relative to its parent's top-left corner, as of the last layout. Refused while a layout is measuring.
+    public Rect Bounds { get; }
+
+    /// The children in order, including any the layout realized.
+    public IReadOnlyList<Node> Children { get; }
+
+    /// This node's own inline direction, or Inherit (the default) to take its parent's.
+    public Direction Direction { get; set; }
+
+    /// The inline direction this node lays out in: its own, or the nearest ancestor's, or left to right.
+    public Direction EffectiveDirection { get; }
+
+    /// The height rule. Default Fit.
+    public SizeSpec Height { get; set; }
+
+    /// This node's id, unique within its root.
+    public NodeId Id { get; }
+
+    /// Whether this node and all its ancestors were placed by the last layout, so its rectangles are current.
+    public bool IsPlaced { get; }
+
+    /// Whether this node was added by its parent's layout (Node)) rather than through the tree API.
+    public bool IsRealized { get; }
+
+    /// How this node measures and places its children; null for a leaf, whose children (if any) are never placed.
+    public Layout? Layout { get; set; }
+
+    /// The largest height this node takes, padding included; it beats a measured minimum, and the content clips. Default unbounded.
+    public float MaxHeight { get; set; }
+
+    /// The largest width this node takes, padding included; it beats a measured minimum, and the content clips. Default unbounded.
+    public float MaxWidth { get; set; }
+
+    /// The smallest height this node takes, padding included. Default 0.
+    public float MinHeight { get; set; }
+
+    /// The smallest width this node takes, padding included. Default 0.
+    public float MinWidth { get; set; }
+
+    /// Space between this node's edges and its content. Each side must be finite and non-negative.
+    public Thickness Padding { get; set; }
+
+    /// The parent, or null for a detached node, a layer root, or a popup's content.
+    public Node? Parent { get; }
+
+    /// The tree this node belongs to.
+    public UiRoot Root { get; }
+
+    /// Parameters this node's parent's layout reads, such as a SlotPin; null if the parent needs none. A slot of a type the parent doesn't read is refused when the parent measures.
+    public ILayoutSlot? Slot { get; set; }
+
+    /// AbsoluteRect with each edge rounded to the nearest physical pixel at Scale, so adjacent nodes share edges exactly. Still in logical units.
+    public Rect SnappedRect { get; }
+
+    /// The width rule. Default Fit.
+    public SizeSpec Width { get; set; }
+
+    /// Appends child, a detached node of the same tree.
+    public void Add(Node child);
+
+    /// Removes this node's own value of property, so it inherits again.
+    public void ClearInherited<T>(InheritedProperty<T> property);
+
+    /// A text dump of this subtree's layout state, for debugging.
+    public string DebugDump();
+
+    /// This node's value of property: its own, the nearest ancestor's, or the default.
+    public T GetInherited<T>(InheritedProperty<T> property);
+
+    /// Inserts child, a detached node of the same tree, at index.
+    public void Insert(int index, Node child);
+
+    /// Moves child to index among this node's children.
+    public void Move(Node child, int index);
+
+    /// Removes child, which becomes detached and is out of layout at once. A child the layout realized can only be released by it.
+    public void Remove(Node child);
+
+    /// Sets property on this node, for it and every descendant that doesn't set its own.
+    public void SetInherited<T>(InheritedProperty<T> property, T value);
+}
+
+/// A node's id: allocated by its UiRoot and never reused within it.
+public readonly struct NodeId : IEquatable<NodeId>
+{
+    /// A node's id: allocated by its UiRoot and never reused within it.
+    public NodeId(int Value);
+    public int Value { get; set; }
+    public override string ToString();
+}
+
+/// One pin on one axis: the point at fraction Mine along the child (0 its start, 1 its end) sits at fraction Theirs along Target, plus Offset. A null target means the parent's content box. Fractions on the inline axis are logical, so they mirror in right-to-left content.
+public readonly struct Pin : IEquatable<Pin>
+{
+    /// One pin on one axis: the point at fraction Mine along the child (0 its start, 1 its end) sits at fraction Theirs along Target, plus Offset. A null target means the parent's content box. Fractions on the inline axis are logical, so they mirror in right-to-left content.
+    public Pin(float Mine, Node? Target, float Theirs, float Offset);
+    public float Mine { get; set; }
+    public float Offset { get; set; }
+    public Node? Target { get; set; }
+    public float Theirs { get; set; }
+}
+
+/// Where a popup goes: on Side of Target, aligned along that side by Align. Offset is the gap from the target and a shift along it: for Top and Bottom, y is the gap and x shifts inline (toward the target's end); for Start and End, x is the gap and y shifts down. With Flip, it moves to the opposite side when that overflows the safe area less; with Clamp, it is then pushed inside the safe area.
+public readonly struct Placement : IEquatable<Placement>
+{
+    /// Where a popup goes: on Side of Target, aligned along that side by Align. Offset is the gap from the target and a shift along it: for Top and Bottom, y is the gap and x shifts inline (toward the target's end); for Start and End, x is the gap and y shifts down. With Flip, it moves to the opposite side when that overflows the safe area less; with Clamp, it is then pushed inside the safe area.
+    public Placement(Node Target, PlacementSide Side, Align Align, Vector2 Offset, bool Flip, bool Clamp);
+    public Align Align { get; set; }
+    public bool Clamp { get; set; }
+    public bool Flip { get; set; }
+    public Vector2 Offset { get; set; }
+    public PlacementSide Side { get; set; }
+    public Node Target { get; set; }
+}
+
+/// Which side of its target a popup goes on. Start and End are logical, following the target's direction.
+public enum PlacementSide
+{
+    /// Above the target.
+    Top = 0,
+
+    /// Below the target.
+    Bottom = 1,
+
+    /// Before the target inline (left in left-to-right content).
+    Start = 2,
+
+    /// After the target inline (right in left-to-right content).
+    End = 3,
+}
+
+/// An open popup: content mounted in a layer, placed against a target node laid out earlier, and logically owned by Owner.
+public sealed class Popup
+{
+    /// The popup's content node, whose size is measured from its rules and capped by the safe area.
+    public Node Content { get; }
+
+    /// The layer it's open in.
+    public Layer Layer { get; }
+
+    /// The node the popup logically belongs to.
+    public Node Owner { get; }
+
+    /// How the popup is placed; resolved again on every layout, so it follows its target.
+    public Placement Placement { get; set; }
 }
 
 /// An axis-aligned rectangle in logical UI units: Position is its top-left corner, Size its extent.
@@ -149,6 +500,24 @@ public readonly struct SizeSpec : IEquatable<SizeSpec>
     public override string ToString();
 }
 
+/// A child's pins within a LayoutPin: up to two per axis. Two pins on an axis fix the child's size on it; one pin positions it at its own size; none puts it at the start.
+public sealed class SlotPin : IEquatable<SlotPin>, ILayoutSlot
+{
+    /// Pins for the inline (inline) and block (block) axes, at most two each, at distinct Mine fractions.
+    public SlotPin(IReadOnlyList<Pin> inline, IReadOnlyList<Pin> block);
+
+    /// The block-axis pins.
+    public IReadOnlyList<Pin> Block { get; }
+
+    /// The inline-axis pins.
+    public IReadOnlyList<Pin> Inline { get; }
+    public bool Equals(SlotPin? other);
+    public override int GetHashCode();
+
+    /// The pins on axis.
+    public IReadOnlyList<Pin> On(Axis axis);
+}
+
 /// Space on each side of a box, in logical UI units. Start and End are the inline edges, which are left and right in left-to-right content and swap in right-to-left content.
 public readonly struct Thickness : IEquatable<Thickness>
 {
@@ -164,5 +533,33 @@ public readonly struct Thickness : IEquatable<Thickness>
     public float Inline { get; }
     public float Start { get; set; }
     public float Top { get; set; }
+}
+
+/// One UI tree for one surface: its layers, its nodes, and the layout pass. Everything layout keeps lives here or on nodes, so independent roots never interfere.
+public sealed class UiRoot
+{
+    /// Creates an empty tree for a surface of surfaceSize logical units, at scale physical pixels per logical unit.
+    public UiRoot(Vector2 surfaceSize, float scale);
+
+    /// The layers, bottom first.
+    public IReadOnlyList<Layer> Layers { get; }
+
+    /// Insets from the surface's edges that popups are kept within when clamped (notches, TV overscan). Unlike layout thicknesses these are physical: Start is the left edge and End the right, whatever the content's direction. Each side must be finite and non-negative.
+    public Thickness SafeArea { get; set; }
+
+    /// Physical pixels per logical unit, used by SnappedRect. Layout itself doesn't depend on it.
+    public float Scale { get; set; }
+
+    /// The surface's size in logical units; every layer's root takes it.
+    public Vector2 SurfaceSize { get; set; }
+
+    /// Adds a layer on top of the existing ones. Names are for diagnostics and must be unique.
+    public Layer AddLayer(string name);
+
+    /// Creates a detached node of this tree.
+    public Node CreateNode();
+
+    /// Lays out everything that changed since the last call. Refused from inside a layout.
+    public void UpdateLayout();
 }
 ```

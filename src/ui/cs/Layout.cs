@@ -1,0 +1,86 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Buckminster.Ui;
+
+/// <summary>A node's layout strategy: how it measures itself from its children and where it places them. Widths never depend on heights: a parent asks for a width first, then for the height at the width it chose. A layout instance belongs to at most one node.</summary>
+/// <remarks><para>The framework around every call adds the node's padding, applies its size rule and min/max, mirrors placements for right-to-left content, and caches results; a layout deals in content sizes only.</para>
+/// <para>Measure is pure: it reads the node's own state and its children's measurements and changes nothing, and the framework refuses any change made during it. Arrange must place or skip every child exactly once. It may change its children's non-measure properties, and may realize and release children of its own through <see cref="ArrangeContext"/>; any other change is refused. A layout that fails (a refused change, or any exception) is reported, and its node keeps its last good size with its children unplaced until it is next invalidated, while the rest of the tree lays out normally.</para>
+/// <para>A layout's settable properties go through <see cref="Set{T}"/> or <see cref="Change"/>, so a change is checked against the rules above before it applies, and marks the node.</para></remarks>
+public abstract class Layout
+{
+    internal Node? Owner { get; set; }
+
+    /// <summary>The slot type this layout reads from its children, or null if it reads none. A child carrying any other slot type is refused.</summary>
+    public abstract Type? SlotType { get; }
+
+    /// <summary>Whether this layout's measured size never depends on its children. If so, changes below the node stop there instead of remeasuring its ancestors.</summary>
+    public virtual bool MeasuresWithoutChildren
+    {
+        get
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The content's minimum and natural width.</summary>
+    public abstract Extent MeasureWidth(MeasureContext context);
+
+    /// <summary>The content's minimum and natural height at content width <paramref name="width"/>.</summary>
+    public abstract ExtentHeight MeasureHeight(MeasureContext context, float width);
+
+    /// <summary>Places every child within a content box of <paramref name="size"/>, in logical coordinates (inline start, block start).</summary>
+    public abstract void Arrange(ArrangeContext context, Vector2 size);
+
+    /// <summary>Checks <paramref name="child"/>'s slot when it is set on an attached child, or when a child carrying one is attached; throw to refuse it. The default accepts anything.</summary>
+    protected internal virtual void ValidateChildSlot(Node child, ILayoutSlot slot)
+    {
+    }
+
+    /// <summary>Sets a property backing field: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with <paramref name="invalidation"/>. <paramref name="property"/> names it in errors.</summary>
+    protected void Set<T>(ref T field, T value, LayoutInvalidation invalidation, string property)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return;
+        }
+        Owner?.LayoutPropertyChecking(property, invalidation);
+        field = value;
+        Owner?.LayoutPropertyChanged(invalidation);
+    }
+
+    /// <summary>For changes <see cref="Set{T}"/> can't express: checks the change, runs <paramref name="apply"/>, and marks the node with <paramref name="invalidation"/>. The caller skips equal values itself.</summary>
+    protected void Change(string property, LayoutInvalidation invalidation, Action apply)
+    {
+        Owner?.LayoutPropertyChecking(property, invalidation);
+        apply();
+        Owner?.LayoutPropertyChanged(invalidation);
+    }
+}
+
+/// <summary>Marks a type as per-child parameters for a particular container, carried on the child as <see cref="Node.Slot"/>. Slots are compared by value, so they should be immutable records.</summary>
+public interface ILayoutSlot
+{
+}
+
+/// <summary>A value that a node takes from its nearest ancestor that sets it, such as <see cref="Node.Direction"/>; popup content inherits through its owner. Changing it marks every node that inherits it with <see cref="Invalidation"/>.</summary>
+public sealed class InheritedProperty<T>
+{
+    /// <summary>Declares an inherited value: <paramref name="name"/> appears in errors, <paramref name="defaultValue"/> applies where no ancestor sets it.</summary>
+    public InheritedProperty(string name, T defaultValue, LayoutInvalidation invalidation)
+    {
+        Name = name;
+        DefaultValue = defaultValue;
+        Invalidation = invalidation;
+    }
+
+    /// <summary>The name used in errors.</summary>
+    public string Name { get; }
+
+    /// <summary>The value where no ancestor sets one.</summary>
+    public T DefaultValue { get; }
+
+    /// <summary>What a change makes stale on the nodes that inherit it. Only measure-class values can be read while measuring.</summary>
+    public LayoutInvalidation Invalidation { get; }
+}

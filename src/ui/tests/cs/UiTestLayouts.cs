@@ -1,0 +1,364 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Buckminster.Ui;
+
+namespace Buckminster.Tests;
+
+// Test-only leaves and probes for the layout tests. Names carry a Ui prefix: the wasm host compiles every module's tests into one assembly.
+
+// Stands in for text: every character (spaces included) is 10 wide, lines are 20 tall, and words wrap greedily. Min width is the longest word, natural is one line, and the height at a width is its line count (min equals natural, as for real text).
+internal sealed class UiMonoText : Layout
+{
+    public const float Advance = 10;
+    public const float LineHeight = 20;
+    private readonly string text;
+
+    public UiMonoText(string text)
+    {
+        this.text = text;
+    }
+
+    public int WidthCalls { get; private set; }
+
+    public int HeightCalls { get; private set; }
+
+    public override Type? SlotType
+    {
+        get
+        {
+            return null;
+        }
+    }
+
+    public override Extent MeasureWidth(MeasureContext context)
+    {
+        WidthCalls++;
+        float longest = 0;
+        foreach (string word in Words())
+        {
+            longest = Math.Max(longest, word.Length * Advance);
+        }
+        return new Extent(longest, text.Length * Advance);
+    }
+
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    {
+        HeightCalls++;
+        float lines = Lines(width);
+        return new ExtentHeight(lines * LineHeight, lines * LineHeight, 16);
+    }
+
+    public override void Arrange(ArrangeContext context, Vector2 size)
+    {
+    }
+
+    public int Lines(float width)
+    {
+        string[] words = Words();
+        if (words.Length == 0)
+        {
+            return 1;
+        }
+        int lines = 1;
+        float used = words[0].Length * Advance;
+        for (int i = 1; i < words.Length; i++)
+        {
+            float next = (words[i].Length + 1) * Advance;
+            if (used + next > width)
+            {
+                lines++;
+                used = words[i].Length * Advance;
+            }
+            else
+            {
+                used += next;
+            }
+        }
+        return lines;
+    }
+
+    private string[] Words()
+    {
+        return text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    }
+}
+
+// A leaf with fixed extents whose height doesn't depend on its width; counts its calls.
+internal sealed class UiBox : Layout
+{
+    private Extent width;
+    private ExtentHeight height;
+
+    public UiBox(float minWidth, float naturalWidth, float minHeight, float naturalHeight)
+    {
+        width = new Extent(minWidth, naturalWidth);
+        height = new ExtentHeight(minHeight, naturalHeight, null);
+    }
+
+    public int Calls { get; private set; }
+
+    public int ArrangeCalls { get; private set; }
+
+    public Extent WidthExtent
+    {
+        get
+        {
+            return width;
+        }
+        set
+        {
+            Set(ref width, value, LayoutInvalidation.Measure, nameof(WidthExtent));
+        }
+    }
+
+    public override Type? SlotType
+    {
+        get
+        {
+            return null;
+        }
+    }
+
+    public override Extent MeasureWidth(MeasureContext context)
+    {
+        Calls++;
+        return width;
+    }
+
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    {
+        Calls++;
+        return height;
+    }
+
+    public override void Arrange(ArrangeContext context, Vector2 size)
+    {
+        ArrangeCalls++;
+    }
+}
+
+// Runs arbitrary code in each phase, for the scope-rule tests; places every child at the full content size.
+internal sealed class UiProbeLayout : Layout
+{
+    public Action<MeasureContext>? OnMeasure { get; set; }
+
+    public Action<ArrangeContext>? OnArrange { get; set; }
+
+    public bool PlaceChildren { get; set; } = true;
+
+    public override Type? SlotType
+    {
+        get
+        {
+            return null;
+        }
+    }
+
+    public override Extent MeasureWidth(MeasureContext context)
+    {
+        OnMeasure?.Invoke(context);
+        return new Extent(10, 10);
+    }
+
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    {
+        return new ExtentHeight(10, 10, null);
+    }
+
+    public override void Arrange(ArrangeContext context, Vector2 size)
+    {
+        OnArrange?.Invoke(context);
+        if (PlaceChildren)
+        {
+            for (int i = 0; i < context.ChildCount; i++)
+            {
+                context.Child(i).Place(0, 0, size.X, size.Y);
+            }
+        }
+    }
+}
+
+// A virtualized list probe: rows of fixed height realized only while visible at Offset, keyed by row index, and released when they scroll away.
+internal sealed class UiVirtualList : Layout
+{
+    public const float RowHeight = 20;
+    private readonly Dictionary<int, Node> realized = new Dictionary<int, Node>();
+    private float offset;
+
+    public UiVirtualList(int count)
+    {
+        Count = count;
+    }
+
+    public int Count { get; }
+
+    public int Created { get; private set; }
+
+    public IReadOnlyCollection<int> RealizedRows
+    {
+        get
+        {
+            return realized.Keys;
+        }
+    }
+
+    public float Offset
+    {
+        get
+        {
+            return offset;
+        }
+        set
+        {
+            Set(ref offset, value, LayoutInvalidation.Arrange, nameof(Offset));
+        }
+    }
+
+    public override Type? SlotType
+    {
+        get
+        {
+            return null;
+        }
+    }
+
+    public override Extent MeasureWidth(MeasureContext context)
+    {
+        return new Extent(0, 100);
+    }
+
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    {
+        return new ExtentHeight(0, Count * RowHeight, null);
+    }
+
+    public override void Arrange(ArrangeContext context, Vector2 size)
+    {
+        int first = Math.Max(0, (int)MathF.Floor(offset / RowHeight));
+        int last = Math.Min(Count - 1, (int)MathF.Floor((offset + size.Y) / RowHeight));
+        foreach (int row in new List<int>(realized.Keys))
+        {
+            if (row < first || row > last)
+            {
+                context.Release(realized[row]);
+                realized.Remove(row);
+            }
+        }
+        for (int row = first; row <= last; row++)
+        {
+            if (!realized.ContainsKey(row))
+            {
+                Node node = context.Root.CreateNode();
+                context.Realize(node);
+                // A fresh row may be configured freely during this arrange.
+                node.Layout = new UiBox(0, 100, RowHeight, RowHeight);
+                node.Width = SizeSpec.Grow(1);
+                realized[row] = node;
+                Created++;
+            }
+        }
+        for (int i = 0; i < context.ChildCount; i++)
+        {
+            LayoutChild child = context.Child(i);
+            int row = RowOf(child);
+            if (row < 0)
+            {
+                child.Skip();
+                continue;
+            }
+            child.Place(0, row * RowHeight - offset, size.X, RowHeight);
+        }
+    }
+
+    public Node? NodeFor(int row)
+    {
+        realized.TryGetValue(row, out Node? node);
+        return node;
+    }
+
+    private int RowOf(LayoutChild child)
+    {
+        foreach (KeyValuePair<int, Node> entry in realized)
+        {
+            if (child.Is(entry.Value))
+            {
+                return entry.Key;
+            }
+        }
+        return -1;
+    }
+}
+
+// Reports an inherited value as its width, to test measure-class inheritance; counts its measures.
+internal sealed class UiInheritReader : Layout
+{
+    private readonly InheritedProperty<float> property;
+
+    public UiInheritReader(InheritedProperty<float> property)
+    {
+        this.property = property;
+    }
+
+    public int Calls { get; private set; }
+
+    public override Type? SlotType
+    {
+        get
+        {
+            return null;
+        }
+    }
+
+    public override Extent MeasureWidth(MeasureContext context)
+    {
+        Calls++;
+        float value = context.GetInherited(property);
+        return new Extent(value, value);
+    }
+
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    {
+        return new ExtentHeight(10, 10, null);
+    }
+
+    public override void Arrange(ArrangeContext context, Vector2 size)
+    {
+    }
+}
+
+internal static class UiTest
+{
+    public static UiRoot Root(float width, float height)
+    {
+        return new UiRoot(new Vector2(width, height), 1);
+    }
+
+    // A layer whose root is a stack along `axis`.
+    public static Node Layer(UiRoot root, Axis axis)
+    {
+        Layer layer = root.AddLayer("main");
+        layer.Root.Layout = new LayoutStack(axis);
+        return layer.Root;
+    }
+
+    public static Node Leaf(UiRoot root, Layout layout)
+    {
+        Node node = root.CreateNode();
+        node.Layout = layout;
+        return node;
+    }
+
+    public static Node Add(Node parent, Layout? layout)
+    {
+        Node node = parent.Root.CreateNode();
+        node.Layout = layout;
+        parent.Add(node);
+        return node;
+    }
+
+    public static Rect R(float x, float y, float width, float height)
+    {
+        return new Rect(new Vector2(x, y), new Vector2(width, height));
+    }
+}

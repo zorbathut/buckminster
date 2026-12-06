@@ -1,0 +1,1171 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Text;
+
+namespace Buckminster.Ui;
+
+/// <summary>A node's id: allocated by its <see cref="UiRoot"/> and never reused within it.</summary>
+public readonly record struct NodeId(int Value)
+{
+    /// <inheritdoc/>
+    public override string ToString()
+    {
+        return "#" + Value;
+    }
+}
+
+/// <summary>An element of the retained UI tree. There is one node type: behaviour attaches as a <see cref="Ui.Layout"/> strategy, and widgets are compositions of nodes. Nodes are created by <see cref="UiRoot.CreateNode"/> and belong to that root for life.</summary>
+/// <remarks>Sizes are in logical units. A node's size on each axis follows its <see cref="Width"/>/<see cref="Height"/> rule, clamped by its min and max: an authored max beats a measured minimum, and a container never gives a child less than its minimum (content overflows instead). Setting a property to its current value does nothing.</remarks>
+public sealed class Node
+{
+    private const int HeightCacheSize = 4;
+
+    internal static readonly InheritedProperty<Direction> DirectionProperty = new InheritedProperty<Direction>("Direction", Direction.Ltr, LayoutInvalidation.Arrange);
+
+    private readonly UiRoot root;
+    private readonly List<Node> children = new List<Node>();
+    private readonly System.Collections.ObjectModel.ReadOnlyCollection<Node> childrenView;
+    private Node? parent;
+    private Node? realizedBy;
+    private Layout? layout;
+    private ILayoutSlot? slot;
+    private SizeSpec width;
+    private SizeSpec height;
+    private float minWidth;
+    private float maxWidth = float.PositiveInfinity;
+    private float minHeight;
+    private float maxHeight = float.PositiveInfinity;
+    private Align alignInline;
+    private Align alignBlock;
+    private Thickness padding;
+    private Dictionary<object, object?>? inheritedLocal;
+
+    // Measure caches, cleared by any measure-class change; results of a failing layout fall back to its last good content size.
+    private bool widthValid;
+    private Extent widthCache;
+    private readonly (float Width, ExtentHeight Extent)[] heightCache = new (float, ExtentHeight)[HeightCacheSize];
+    private int heightCount;
+    private int heightNext;
+    private Extent lastGoodWidth;
+    private ExtentHeight lastGoodHeight;
+    private bool failed;
+
+    // Arrange state: arrangeDirty means this node's own arrange must run; spine means some descendant's must.
+    private bool arrangeDirty = true;
+    private bool spine;
+    private Vector2 position;
+    private Vector2 size;
+    private bool hasSize;
+    private bool placed;
+
+    internal Node(UiRoot root, NodeId id)
+    {
+        this.root = root;
+        Id = id;
+        childrenView = children.AsReadOnly();
+    }
+
+    /// <summary>This node's id, unique within its root.</summary>
+    public NodeId Id { get; }
+
+    /// <summary>The tree this node belongs to.</summary>
+    public UiRoot Root
+    {
+        get
+        {
+            return root;
+        }
+    }
+
+    /// <summary>The parent, or null for a detached node, a layer root, or a popup's content.</summary>
+    public Node? Parent
+    {
+        get
+        {
+            return parent;
+        }
+    }
+
+    /// <summary>The children in order, including any the layout realized.</summary>
+    public IReadOnlyList<Node> Children
+    {
+        get
+        {
+            return childrenView;
+        }
+    }
+
+    internal List<Node> ChildList
+    {
+        get
+        {
+            return children;
+        }
+    }
+
+    /// <summary>Whether this node was added by its parent's layout (<see cref="ArrangeContext.Realize"/>) rather than through the tree API.</summary>
+    public bool IsRealized
+    {
+        get
+        {
+            return realizedBy != null;
+        }
+    }
+
+    internal RootInfo? RootInfo { get; set; }
+
+    internal string LayoutTypeName
+    {
+        get
+        {
+            return layout == null ? "none" : layout.GetType().Name;
+        }
+    }
+
+    // ---------- Layout properties
+
+    /// <summary>How this node measures and places its children; null for a leaf, whose children (if any) are never placed.</summary>
+    public Layout? Layout
+    {
+        get
+        {
+            return layout;
+        }
+        set
+        {
+            if (ReferenceEquals(layout, value))
+            {
+                return;
+            }
+            root.CheckMutation(this, LayoutInvalidation.Measure, nameof(Layout));
+            if (value != null && value.Owner != null)
+            {
+                throw new InvalidOperationException($"UI layout: a {value.GetType().Name} is already attached to node {value.Owner.Id}; a layout belongs to one node.");
+            }
+            if (layout != null)
+            {
+                layout.Owner = null;
+            }
+            layout = value;
+            if (value != null)
+            {
+                value.Owner = this;
+            }
+            SizingChanged();
+        }
+    }
+
+    /// <summary>Parameters this node's parent's layout reads, such as a <see cref="SlotPin"/>; null if the parent needs none. A slot of a type the parent doesn't read is refused when the parent measures.</summary>
+    public ILayoutSlot? Slot
+    {
+        get
+        {
+            return slot;
+        }
+        set
+        {
+            if (Equals(slot, value))
+            {
+                return;
+            }
+            root.CheckMutation(this, LayoutInvalidation.Measure, nameof(Slot));
+            CheckNotLayerRoot(nameof(Slot));
+            if (value != null && parent?.layout != null)
+            {
+                parent.layout.ValidateChildSlot(this, value);
+            }
+            slot = value;
+            SizingChanged();
+        }
+    }
+
+    /// <summary>The width rule. Default <see cref="SizeSpec.Fit"/>.</summary>
+    public SizeSpec Width
+    {
+        get
+        {
+            return width;
+        }
+        set
+        {
+            if (width == value)
+            {
+                return;
+            }
+            root.CheckMutation(this, LayoutInvalidation.Measure, nameof(Width));
+            CheckNotLayerRoot(nameof(Width));
+            width = value;
+            SizingChanged();
+        }
+    }
+
+    /// <summary>The height rule. Default <see cref="SizeSpec.Fit"/>.</summary>
+    public SizeSpec Height
+    {
+        get
+        {
+            return height;
+        }
+        set
+        {
+            if (height == value)
+            {
+                return;
+            }
+            root.CheckMutation(this, LayoutInvalidation.Measure, nameof(Height));
+            CheckNotLayerRoot(nameof(Height));
+            height = value;
+            SizingChanged();
+        }
+    }
+
+    /// <summary>The smallest width this node takes, padding included. Default 0.</summary>
+    public float MinWidth
+    {
+        get
+        {
+            return minWidth;
+        }
+        set
+        {
+            SetMin(ref minWidth, value, maxWidth, nameof(MinWidth));
+        }
+    }
+
+    /// <summary>The largest width this node takes, padding included; it beats a measured minimum, and the content clips. Default unbounded.</summary>
+    public float MaxWidth
+    {
+        get
+        {
+            return maxWidth;
+        }
+        set
+        {
+            SetMax(ref maxWidth, value, minWidth, nameof(MaxWidth));
+        }
+    }
+
+    /// <summary>The smallest height this node takes, padding included. Default 0.</summary>
+    public float MinHeight
+    {
+        get
+        {
+            return minHeight;
+        }
+        set
+        {
+            SetMin(ref minHeight, value, maxHeight, nameof(MinHeight));
+        }
+    }
+
+    /// <summary>The largest height this node takes, padding included; it beats a measured minimum, and the content clips. Default unbounded.</summary>
+    public float MaxHeight
+    {
+        get
+        {
+            return maxHeight;
+        }
+        set
+        {
+            SetMax(ref maxHeight, value, minHeight, nameof(MaxHeight));
+        }
+    }
+
+    /// <summary>Where this node sits within its slot on the inline axis when it doesn't fill it. Default <see cref="Align.Start"/>.</summary>
+    public Align AlignInline
+    {
+        get
+        {
+            return alignInline;
+        }
+        set
+        {
+            if (alignInline == value)
+            {
+                return;
+            }
+            root.CheckMutation(this, LayoutInvalidation.Arrange, nameof(AlignInline));
+            CheckNotLayerRoot(nameof(AlignInline));
+            alignInline = value;
+            PlacementChanged();
+        }
+    }
+
+    /// <summary>Where this node sits within its slot on the block axis when it doesn't fill it. Default <see cref="Align.Start"/>.</summary>
+    public Align AlignBlock
+    {
+        get
+        {
+            return alignBlock;
+        }
+        set
+        {
+            if (alignBlock == value)
+            {
+                return;
+            }
+            root.CheckMutation(this, LayoutInvalidation.Arrange, nameof(AlignBlock));
+            CheckNotLayerRoot(nameof(AlignBlock));
+            alignBlock = value;
+            PlacementChanged();
+        }
+    }
+
+    /// <summary>Space between this node's edges and its content. Each side must be finite and non-negative.</summary>
+    public Thickness Padding
+    {
+        get
+        {
+            return padding;
+        }
+        set
+        {
+            if (padding == value)
+            {
+                return;
+            }
+            if (!IsLength(value.Start) || !IsLength(value.Top) || !IsLength(value.End) || !IsLength(value.Bottom))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Padding must be finite and non-negative on every side.");
+            }
+            root.CheckMutation(this, LayoutInvalidation.Measure, nameof(Padding));
+            padding = value;
+            SizingChanged();
+        }
+    }
+
+    /// <summary>This node's own inline direction, or <see cref="Direction.Inherit"/> (the default) to take its parent's.</summary>
+    public Direction Direction
+    {
+        get
+        {
+            if (inheritedLocal != null && inheritedLocal.TryGetValue(DirectionProperty, out object? value))
+            {
+                return (Direction)value!;
+            }
+            return Direction.Inherit;
+        }
+        set
+        {
+            if (value == Direction.Inherit)
+            {
+                ClearInherited(DirectionProperty);
+            }
+            else
+            {
+                SetInherited(DirectionProperty, value);
+            }
+        }
+    }
+
+    /// <summary>The inline direction this node lays out in: its own, or the nearest ancestor's, or left to right.</summary>
+    public Direction EffectiveDirection
+    {
+        get
+        {
+            return GetInherited(DirectionProperty);
+        }
+    }
+
+    // ---------- Inherited values
+
+    /// <summary>Sets <paramref name="property"/> on this node, for it and every descendant that doesn't set its own.</summary>
+    public void SetInherited<T>(InheritedProperty<T> property, T value)
+    {
+        if (inheritedLocal != null && inheritedLocal.TryGetValue(property, out object? current) && Equals(current, value))
+        {
+            return;
+        }
+        root.CheckMutation(this, property.Invalidation, property.Name);
+        inheritedLocal ??= new Dictionary<object, object?>();
+        inheritedLocal[property] = value;
+        InheritedChangedWithPopups(property.Invalidation, property);
+    }
+
+    /// <summary>Removes this node's own value of <paramref name="property"/>, so it inherits again.</summary>
+    public void ClearInherited<T>(InheritedProperty<T> property)
+    {
+        if (inheritedLocal == null || !inheritedLocal.ContainsKey(property))
+        {
+            return;
+        }
+        root.CheckMutation(this, property.Invalidation, property.Name);
+        inheritedLocal.Remove(property);
+        InheritedChangedWithPopups(property.Invalidation, property);
+    }
+
+    /// <summary>This node's value of <paramref name="property"/>: its own, the nearest ancestor's, or the default.</summary>
+    public T GetInherited<T>(InheritedProperty<T> property)
+    {
+        for (Node? walk = this; walk != null; walk = walk.InheritsFrom)
+        {
+            if (walk.inheritedLocal != null && walk.inheritedLocal.TryGetValue(property, out object? value))
+            {
+                return (T)value!;
+            }
+        }
+        return property.DefaultValue;
+    }
+
+    // The node this one inherits from: its parent, or for popup content, the popup's owner.
+    private Node? InheritsFrom
+    {
+        get
+        {
+            return parent ?? RootInfo?.Popup?.Owner;
+        }
+    }
+
+    // Popup content inherits through its owner, outside the parent chain, so it is reached separately.
+    private void InheritedChangedWithPopups(LayoutInvalidation invalidation, object property)
+    {
+        InheritedChanged(this, invalidation, property);
+        foreach (Layer layer in root.Layers)
+        {
+            foreach (Popup popup in layer.PopupList)
+            {
+                if (!SetsLocally(popup.Content, property) && InheritsThrough(popup.Owner, property))
+                {
+                    InheritedChanged(popup.Content, invalidation, property);
+                }
+            }
+        }
+    }
+
+    // Whether `from` takes `property` from this node: this node is on its inheritance path, with no node in between setting its own value.
+    private bool InheritsThrough(Node from, object property)
+    {
+        for (Node? walk = from; walk != null; walk = walk.InheritsFrom)
+        {
+            if (walk == this)
+            {
+                return true;
+            }
+            if (SetsLocally(walk, property))
+            {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static bool SetsLocally(Node node, object property)
+    {
+        return node.inheritedLocal != null && node.inheritedLocal.ContainsKey(property);
+    }
+
+    private static void InheritedChanged(Node node, LayoutInvalidation invalidation, object property)
+    {
+        if (invalidation == LayoutInvalidation.Measure)
+        {
+            node.SizingChanged();
+        }
+        else if (invalidation == LayoutInvalidation.Arrange)
+        {
+            node.MarkArrangeDirty();
+        }
+        foreach (Node child in node.children)
+        {
+            if (child.inheritedLocal == null || !child.inheritedLocal.ContainsKey(property))
+            {
+                InheritedChanged(child, invalidation, property);
+            }
+        }
+    }
+
+    // ---------- Tree
+
+    /// <summary>Appends <paramref name="child"/>, a detached node of the same tree.</summary>
+    public void Add(Node child)
+    {
+        Insert(children.Count, child);
+    }
+
+    /// <summary>Inserts <paramref name="child"/>, a detached node of the same tree, at <paramref name="index"/>.</summary>
+    public void Insert(int index, Node child)
+    {
+        root.CheckMutation(this, LayoutInvalidation.Measure, "Add");
+        CheckAttachable(child);
+        if (index < 0 || index > children.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(index), index, $"Node {Id} has {children.Count} children.");
+        }
+        if (child.slot != null && layout != null)
+        {
+            child.parent = this;
+            try
+            {
+                layout.ValidateChildSlot(child, child.slot);
+            }
+            finally
+            {
+                child.parent = null;
+            }
+        }
+        children.Insert(index, child);
+        child.parent = this;
+        child.MarkSubtreeDirty();
+        MeasureChanged(this, root.FreshStop(this));
+    }
+
+    /// <summary>Removes <paramref name="child"/>, which becomes detached and is out of layout at once. A child the layout realized can only be released by it.</summary>
+    public void Remove(Node child)
+    {
+        root.CheckMutation(this, LayoutInvalidation.Measure, "Remove");
+        if (child.parent != this)
+        {
+            throw new InvalidOperationException($"UI tree: node {child.Id} isn't a child of node {Id}.");
+        }
+        if (child.realizedBy != null)
+        {
+            throw new InvalidOperationException($"UI tree: node {child.Id} was realized by node {Id}'s layout; only that layout can release it.");
+        }
+        children.Remove(child);
+        child.parent = null;
+        child.placed = false;
+        MeasureChanged(this, root.FreshStop(this));
+    }
+
+    /// <summary>Moves <paramref name="child"/> to <paramref name="index"/> among this node's children.</summary>
+    public void Move(Node child, int index)
+    {
+        root.CheckMutation(this, LayoutInvalidation.Measure, "Move");
+        if (child.parent != this)
+        {
+            throw new InvalidOperationException($"UI tree: node {child.Id} isn't a child of node {Id}.");
+        }
+        if (index < 0 || index >= children.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(index), index, $"Node {Id} has {children.Count} children.");
+        }
+        int from = children.IndexOf(child);
+        if (from == index)
+        {
+            return;
+        }
+        children.RemoveAt(from);
+        children.Insert(index, child);
+        MeasureChanged(this, root.FreshStop(this));
+    }
+
+    internal void AttachRealized(Node child)
+    {
+        CheckAttachable(child);
+        children.Add(child);
+        child.parent = this;
+        child.realizedBy = this;
+        child.MarkSubtreeDirty();
+    }
+
+    internal void DetachRealized(Node child)
+    {
+        if (child.parent != this || child.realizedBy != this)
+        {
+            throw new InvalidOperationException($"UI layout: node {Id}'s layout can only release children it realized, and node {child.Id} isn't one.");
+        }
+        children.Remove(child);
+        child.parent = null;
+        child.realizedBy = null;
+        child.placed = false;
+    }
+
+    private void CheckAttachable(Node child)
+    {
+        if (child.root != root)
+        {
+            throw new InvalidOperationException($"UI tree: node {child.Id} belongs to another UiRoot.");
+        }
+        if (child.parent != null)
+        {
+            throw new InvalidOperationException($"UI tree: node {child.Id} already has a parent (node {child.parent.Id}); remove it first.");
+        }
+        if (child.RootInfo != null)
+        {
+            throw new InvalidOperationException($"UI tree: node {child.Id} is a layer root or popup content and can't be a child.");
+        }
+        for (Node? walk = this; walk != null; walk = walk.parent)
+        {
+            if (walk == child)
+            {
+                throw new InvalidOperationException($"UI tree: node {child.Id} can't be added under its own descendant {Id}.");
+            }
+        }
+    }
+
+    // ---------- Geometry
+
+    /// <summary>This node's rectangle relative to its parent's top-left corner, as of the last layout. Refused while a layout is measuring.</summary>
+    public Rect Bounds
+    {
+        get
+        {
+            root.CheckGeometryRead(this);
+            return new Rect(position, size);
+        }
+    }
+
+    /// <summary>This node's rectangle relative to the surface, as of the last layout. Refused while a layout is measuring.</summary>
+    public Rect AbsoluteRect
+    {
+        get
+        {
+            root.CheckGeometryRead(this);
+            return new Rect(AbsolutePosition(), size);
+        }
+    }
+
+    /// <summary><see cref="AbsoluteRect"/> with each edge rounded to the nearest physical pixel at <see cref="UiRoot.Scale"/>, so adjacent nodes share edges exactly. Still in logical units.</summary>
+    public Rect SnappedRect
+    {
+        get
+        {
+            root.CheckGeometryRead(this);
+            Vector2 topLeft = AbsolutePosition();
+            float scale = root.Scale;
+            float left = Snap(topLeft.X, scale);
+            float top = Snap(topLeft.Y, scale);
+            float right = Snap(topLeft.X + size.X, scale);
+            float bottom = Snap(topLeft.Y + size.Y, scale);
+            return new Rect(new Vector2(left, top), new Vector2(right - left, bottom - top));
+        }
+    }
+
+    /// <summary>Whether this node and all its ancestors were placed by the last layout, so its rectangles are current.</summary>
+    public bool IsPlaced
+    {
+        get
+        {
+            for (Node walk = this; ; walk = walk.parent)
+            {
+                if (!walk.placed)
+                {
+                    return false;
+                }
+                if (walk.parent == null)
+                {
+                    return walk.RootInfo != null;
+                }
+            }
+        }
+    }
+
+    internal Vector2 AbsolutePosition()
+    {
+        Vector2 sum = Vector2.Zero;
+        for (Node? walk = this; walk != null; walk = walk.parent)
+        {
+            sum += walk.position;
+        }
+        return sum;
+    }
+
+    internal Node Top()
+    {
+        Node walk = this;
+        while (walk.parent != null)
+        {
+            walk = walk.parent;
+        }
+        return walk;
+    }
+
+    private static float Snap(float value, float scale)
+    {
+        return MathF.Floor(value * scale + 0.5f) / scale;
+    }
+
+    // ---------- Invalidation
+
+    internal bool IsBoundary
+    {
+        get
+        {
+            return RootInfo != null || (layout != null && layout.MeasuresWithoutChildren) || (width.Kind == SizeKind.Fixed && height.Kind == SizeKind.Fixed);
+        }
+    }
+
+    // A layout property change, checked before the layout applies it.
+    internal void LayoutPropertyChecking(string property, LayoutInvalidation invalidation)
+    {
+        root.CheckMutation(this, invalidation, property);
+    }
+
+    internal void LayoutPropertyChanged(LayoutInvalidation invalidation)
+    {
+        if (invalidation == LayoutInvalidation.Measure)
+        {
+            MeasureChanged(this, root.FreshStop(this));
+        }
+        else if (invalidation == LayoutInvalidation.Arrange)
+        {
+            MarkArrangeDirty();
+        }
+    }
+
+    // This node's own size may have changed: its parent must measure again.
+    private void SizingChanged()
+    {
+        ClearMeasure();
+        if (parent != null)
+        {
+            MeasureChanged(parent, root.FreshStop(this));
+        }
+    }
+
+    // A parent's alignment input changed: only it rearranges.
+    private void PlacementChanged()
+    {
+        if (parent != null)
+        {
+            parent.MarkArrangeDirty();
+        }
+        else
+        {
+            MarkArrangeDirty();
+        }
+    }
+
+    // Something under start changed its measure: clear caches upward until a node whose size can't depend on its children, then mark the path to the root for arrange. A change inside a subtree realized during the current arrange stops at the realizing node, whose measure doesn't depend on what it realizes and whose arrange places the subtree next.
+    private static void MeasureChanged(Node start, Node? stop)
+    {
+        Node walk = start;
+        while (true)
+        {
+            if (walk == stop)
+            {
+                return;
+            }
+            walk.ClearMeasure();
+            if (walk.parent == null || walk.IsBoundary)
+            {
+                break;
+            }
+            walk = walk.parent;
+        }
+        MarkSpine(walk.parent);
+    }
+
+    private void MarkArrangeDirty()
+    {
+        arrangeDirty = true;
+        MarkSpine(parent);
+    }
+
+    private static void MarkSpine(Node? from)
+    {
+        for (Node? walk = from; walk != null && !walk.spine; walk = walk.parent)
+        {
+            walk.spine = true;
+        }
+    }
+
+    private void ClearMeasure()
+    {
+        failed = false;
+        widthValid = false;
+        heightCount = 0;
+        heightNext = 0;
+        arrangeDirty = true;
+    }
+
+    private void MarkSubtreeDirty()
+    {
+        ClearMeasure();
+        foreach (Node child in children)
+        {
+            child.MarkSubtreeDirty();
+        }
+    }
+
+    // ---------- Measure
+
+    internal Extent MeasureWidthOuter()
+    {
+        if (widthValid)
+        {
+            return widthCache;
+        }
+        float min;
+        float natural;
+        if (width.Kind == SizeKind.Fixed)
+        {
+            min = width.Value;
+            natural = width.Value;
+        }
+        else
+        {
+            Extent content = MeasureWidthContent();
+            min = content.Min + padding.Inline;
+            natural = content.Natural + padding.Inline;
+        }
+        widthCache = Clamp(min, natural, minWidth, maxWidth);
+        widthValid = true;
+        return widthCache;
+    }
+
+    internal ExtentHeight MeasureHeightOuter(float outerWidth)
+    {
+        for (int i = 0; i < heightCount; i++)
+        {
+            if (heightCache[i].Width == outerWidth)
+            {
+                return heightCache[i].Extent;
+            }
+        }
+        ExtentHeight result;
+        if (height.Kind == SizeKind.Fixed)
+        {
+            Extent fixedExtent = Clamp(height.Value, height.Value, minHeight, maxHeight);
+            result = new ExtentHeight(fixedExtent.Min, fixedExtent.Natural, null);
+        }
+        else
+        {
+            ExtentHeight content = MeasureHeightContent(Math.Max(0, outerWidth - padding.Inline));
+            Extent clamped = Clamp(content.Min + padding.Block, content.Natural + padding.Block, minHeight, maxHeight);
+            result = new ExtentHeight(clamped.Min, clamped.Natural, content.Baseline + padding.Top);
+        }
+        heightCache[heightNext] = (outerWidth, result);
+        heightNext = (heightNext + 1) % HeightCacheSize;
+        heightCount = Math.Min(heightCount + 1, HeightCacheSize);
+        return result;
+    }
+
+    internal float WidthIn(float slotWidth)
+    {
+        Extent extent = MeasureWidthOuter();
+        if (width.Kind == SizeKind.Grow)
+        {
+            return ClampTo(slotWidth, extent.Min, EffectiveMax(Axis.Horizontal));
+        }
+        return Math.Max(extent.Min, Math.Min(extent.Natural, slotWidth));
+    }
+
+    internal float HeightIn(float outerWidth, float slotHeight)
+    {
+        ExtentHeight extent = MeasureHeightOuter(outerWidth);
+        if (height.Kind == SizeKind.Grow)
+        {
+            return ClampTo(slotHeight, extent.Min, EffectiveMax(Axis.Vertical));
+        }
+        return Math.Max(extent.Min, Math.Min(extent.Natural, slotHeight));
+    }
+
+    internal float EffectiveMax(Axis axis)
+    {
+        SizeSpec spec = axis == Axis.Horizontal ? width : height;
+        float max = axis == Axis.Horizontal ? maxWidth : maxHeight;
+        if (spec.Kind == SizeKind.Fixed)
+        {
+            return Math.Min(spec.Value, max);
+        }
+        return max;
+    }
+
+    private Extent MeasureWidthContent()
+    {
+        if (layout == null)
+        {
+            return default;
+        }
+        root.PushMeasure(this);
+        try
+        {
+            CheckChildSlots();
+            Extent extent = layout.MeasureWidth(new MeasureContext(this));
+            Validate(extent.Min, extent.Natural, "MeasureWidth");
+            lastGoodWidth = extent;
+            return extent;
+        }
+        catch (Exception exception)
+        {
+            ReportFailure("measuring its width", exception);
+            failed = true;
+            return lastGoodWidth;
+        }
+        finally
+        {
+            root.PopFrame();
+        }
+    }
+
+    private ExtentHeight MeasureHeightContent(float contentWidth)
+    {
+        if (layout == null)
+        {
+            return default;
+        }
+        root.PushMeasure(this);
+        try
+        {
+            CheckChildSlots();
+            ExtentHeight extent = layout.MeasureHeight(new MeasureContext(this), contentWidth);
+            Validate(extent.Min, extent.Natural, "MeasureHeight");
+            if (extent.Baseline is float baseline && !float.IsFinite(baseline))
+            {
+                throw new InvalidOperationException($"{LayoutTypeName}.MeasureHeight returned a non-finite baseline ({baseline}).");
+            }
+            lastGoodHeight = extent;
+            return extent;
+        }
+        catch (Exception exception)
+        {
+            ReportFailure("measuring its height", exception);
+            failed = true;
+            return lastGoodHeight;
+        }
+        finally
+        {
+            root.PopFrame();
+        }
+    }
+
+    private void CheckChildSlots()
+    {
+        Type? expected = layout!.SlotType;
+        foreach (Node child in children)
+        {
+            if (child.slot != null && (expected == null || !expected.IsInstanceOfType(child.slot)))
+            {
+                throw new InvalidOperationException($"child {child.Id} carries a {child.slot.GetType().Name}, which {LayoutTypeName} doesn't read{(expected == null ? "" : $" (it reads {expected.Name})")}.");
+            }
+        }
+    }
+
+    private void Validate(float min, float natural, string call)
+    {
+        if (!float.IsFinite(min) || !float.IsFinite(natural) || min < 0 || min > natural)
+        {
+            throw new InvalidOperationException($"{LayoutTypeName}.{call} returned Min {min}, Natural {natural}; both must be finite with 0 <= Min <= Natural.");
+        }
+    }
+
+    private void ReportFailure(string what, Exception exception)
+    {
+        Log.Error($"UI layout: node {Id}'s layout ({LayoutTypeName}) failed {what}; it keeps its last good size and its children go unplaced until it is next invalidated. {exception}", "ui");
+    }
+
+    private static Extent Clamp(float min, float natural, float lower, float upper)
+    {
+        min = Math.Max(min, lower);
+        natural = Math.Max(natural, min);
+        min = Math.Min(min, upper);
+        natural = Math.Min(natural, upper);
+        return new Extent(min, natural);
+    }
+
+    private static float ClampTo(float value, float lower, float upper)
+    {
+        return Math.Min(Math.Max(value, lower), Math.Max(upper, lower));
+    }
+
+    // ---------- Arrange
+
+    internal void SetPosition(Vector2 value)
+    {
+        position = value;
+    }
+
+    internal void Unplace()
+    {
+        placed = false;
+    }
+
+    internal void ArrangeAt(Vector2 newSize)
+    {
+        bool sizeChanged = !hasSize || newSize != size;
+        size = newSize;
+        hasSize = true;
+        placed = true;
+        if (!sizeChanged && !arrangeDirty)
+        {
+            if (spine)
+            {
+                spine = false;
+                foreach (Node child in children.ToArray())
+                {
+                    if (child.placed && (child.arrangeDirty || child.spine))
+                    {
+                        child.ArrangeAt(child.size);
+                    }
+                }
+            }
+            return;
+        }
+        arrangeDirty = false;
+        spine = false;
+        RunArrange();
+    }
+
+    private void RunArrange()
+    {
+        if (layout == null || failed)
+        {
+            if (layout == null && children.Count > 0)
+            {
+                Log.ErrorOnce($"UI layout: node {Id} has children but no layout to place them; they stay unplaced.", "ui", this);
+            }
+            foreach (Node child in children)
+            {
+                child.placed = false;
+            }
+            return;
+        }
+        Vector2 content = new Vector2(Math.Max(0, size.X - padding.Inline), Math.Max(0, size.Y - padding.Block));
+        ArrangeContext context = new ArrangeContext(this);
+        bool ok = false;
+        root.PushArrange(context);
+        try
+        {
+            layout.Arrange(context, content);
+            // Changes the layout made to its children's placement inputs take effect below, in this pass.
+            arrangeDirty = false;
+            foreach (Node child in children)
+            {
+                context.DecisionFor(child);
+            }
+            ok = true;
+        }
+        catch (Exception exception)
+        {
+            ReportFailure("arranging", exception);
+            failed = true;
+        }
+        finally
+        {
+            root.PopFrame();
+        }
+        if (!ok)
+        {
+            foreach (Node child in children)
+            {
+                child.placed = false;
+            }
+            return;
+        }
+
+        bool rtl = EffectiveDirection == Direction.Rtl;
+        float physicalStart = rtl ? padding.End : padding.Start;
+        foreach (Node child in children.ToArray())
+        {
+            ArrangeContext.ChildRect? decision = context.DecisionFor(child);
+            if (decision is not ArrangeContext.ChildRect slotRect)
+            {
+                child.placed = false;
+                continue;
+            }
+            float childWidth;
+            float childHeight;
+            float inline;
+            float block;
+            if (slotRect.Exact)
+            {
+                childWidth = ClampTo(slotRect.Width, child.MeasureWidthOuter().Min, child.EffectiveMax(Axis.Horizontal));
+                childHeight = ClampTo(slotRect.Height, child.MeasureHeightOuter(childWidth).Min, child.EffectiveMax(Axis.Vertical));
+                inline = slotRect.InlineStart;
+                block = slotRect.BlockStart;
+            }
+            else
+            {
+                childWidth = child.WidthIn(slotRect.Width);
+                childHeight = child.HeightIn(childWidth, slotRect.Height);
+                inline = slotRect.InlineStart + (slotRect.Width - childWidth) * AlignFactor(child.alignInline);
+                block = slotRect.BlockStart + (slotRect.Height - childHeight) * AlignFactor(child.alignBlock);
+            }
+            float x = rtl ? physicalStart + content.X - inline - childWidth : physicalStart + inline;
+            child.position = new Vector2(x, padding.Top + block);
+            child.ArrangeAt(new Vector2(childWidth, childHeight));
+        }
+    }
+
+    private static float AlignFactor(Align align)
+    {
+        switch (align)
+        {
+            case Align.Start:
+                return 0;
+            case Align.Center:
+                return 0.5f;
+            case Align.End:
+                return 1;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(align), align, "Unknown alignment.");
+        }
+    }
+
+    // ---------- Helpers
+
+    private void SetMin(ref float field, float value, float max, string name)
+    {
+        if (field == value)
+        {
+            return;
+        }
+        if (!IsLength(value))
+        {
+            throw new ArgumentOutOfRangeException(name, value, "A minimum must be finite and non-negative.");
+        }
+        if (value > max)
+        {
+            throw new ArgumentOutOfRangeException(name, value, $"Node {Id}'s minimum would exceed its maximum ({value} > {max}).");
+        }
+        SetBound(ref field, value, name);
+    }
+
+    private void SetMax(ref float field, float value, float min, string name)
+    {
+        if (field == value)
+        {
+            return;
+        }
+        if (float.IsNaN(value) || value < 0)
+        {
+            throw new ArgumentOutOfRangeException(name, value, "A maximum must be non-negative, or positive infinity for none.");
+        }
+        if (value < min)
+        {
+            throw new ArgumentOutOfRangeException(name, value, $"Node {Id}'s maximum would fall below its minimum ({value} < {min}).");
+        }
+        SetBound(ref field, value, name);
+    }
+
+    private void SetBound(ref float field, float value, string name)
+    {
+        root.CheckMutation(this, LayoutInvalidation.Measure, name);
+        CheckNotLayerRoot(name);
+        field = value;
+        SizingChanged();
+    }
+
+    // A layer root always takes the whole surface, so size rules and slots on it would be silently ignored.
+    private void CheckNotLayerRoot(string name)
+    {
+        if (RootInfo != null && RootInfo.Popup == null)
+        {
+            throw new InvalidOperationException($"UI: {name} can't be set on layer '{RootInfo.Layer.Name}''s root, which always takes the whole surface.");
+        }
+    }
+
+    private static bool IsLength(float value)
+    {
+        return float.IsFinite(value) && value >= 0;
+    }
+
+    /// <summary>A text dump of this subtree's layout state, for debugging.</summary>
+    public string DebugDump()
+    {
+        StringBuilder builder = new StringBuilder();
+        Dump(builder, 0);
+        return builder.ToString();
+    }
+
+    private void Dump(StringBuilder builder, int depth)
+    {
+        builder.Append(' ', depth * 2);
+        builder.Append($"{Id} {LayoutTypeName} w={width} h={height} at {position} size {size}{(placed ? "" : " (unplaced)")}{(IsRealized ? " (realized)" : "")}\n");
+        foreach (Node child in children)
+        {
+            child.Dump(builder, depth + 1);
+        }
+    }
+}
