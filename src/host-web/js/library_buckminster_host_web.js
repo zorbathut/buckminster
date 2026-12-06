@@ -1,0 +1,66 @@
+// The web host's code inside the emscripten module (src/WasmLink.props links it), for what needs emscripten's own state: handing a window's canvas from the page to the thread whose render device draws it. On a threaded build that thread is a worker (.NET runs managed code on one), and a canvas can only be drawn from the JS context that owns it, so the page transfers each window's canvas there as an OffscreenCanvas (host.js createCanvas calls transferCanvas). The worker registers it in specialHTMLTargets, the per-thread table emscripten's canvas lookup checks before the document, where emdawnwebgpu's surface creation finds it by its selector. The Rust half that drives this is src/host-web/rust/page.rs.
+//
+// Pinned emscripten internals (docs/wasm-toolchain.md checklist): PThread.pthreads, the page's map from a thread to its Worker; specialHTMLTargets; and the link leaving the deprecated find-event-target behavior off, which would make the canvas lookup skip specialHTMLTargets for a selector.
+
+// The page realm needs the install whether or not the worker side references anything.
+extraLibraryFuncs.push('$BuckminsterHostWeb');
+
+addToLibrary({
+  $BuckminsterHostWeb__deps: ['$specialHTMLTargets',
+#if PTHREADS
+    '$PThread',
+#endif
+  ],
+  // Runs in every JS context that loads the module: the page and each worker.
+  $BuckminsterHostWeb__postset: 'BuckminsterHostWeb.install();',
+  $BuckminsterHostWeb: {
+    // The element ids of the canvases this thread expects (buckminster_host_web_canvas_want).
+    wanted: new Set(),
+
+    install() {
+      globalThis.buckminsterHostWeb = {
+        // Hands the page's canvas `id` to emscripten thread `thread`, a worker, as an OffscreenCanvas; from then on only that worker draws it, while the element stays in the page for layout and events.
+        transferCanvas(id, thread) {
+#if PTHREADS
+          const worker = PThread.pthreads[thread];
+          if (!worker) {
+            throw new Error(`buckminster: no worker for thread ${thread} to hand canvas ${id} to`);
+          }
+          const offscreen = document.getElementById(id).transferControlToOffscreen();
+          worker.postMessage({ buckminsterCanvas: { id, canvas: offscreen } }, [offscreen]);
+#else
+          throw new Error(`buckminster: canvas ${id} was to be handed to thread ${thread}, but this build has no threads`);
+#endif
+        },
+      };
+#if PTHREADS
+      if (ENVIRONMENT_IS_PTHREAD) {
+        // Beside emscripten's own handler, which ignores a message with no cmd, as this one does every message but its own.
+        self.addEventListener('message', (event) => {
+          const arrived = event.data && event.data.buckminsterCanvas;
+          if (!arrived) {
+            return;
+          }
+          // A window destroyed before its canvas got here: an expected race, so the canvas is dropped quietly.
+          if (!BuckminsterHostWeb.wanted.has(arrived.id)) {
+            return;
+          }
+          specialHTMLTargets['#' + arrived.id] = arrived.canvas;
+        });
+      }
+#endif
+    },
+  },
+
+  buckminster_host_web_canvas_want__deps: ['$BuckminsterHostWeb'],
+  buckminster_host_web_canvas_want: (id, length) => {
+    BuckminsterHostWeb.wanted.add(UTF8ToString(id, length));
+  },
+
+  buckminster_host_web_canvas_forget__deps: ['$BuckminsterHostWeb', '$specialHTMLTargets'],
+  buckminster_host_web_canvas_forget: (id, length) => {
+    const name = UTF8ToString(id, length);
+    BuckminsterHostWeb.wanted.delete(name);
+    delete specialHTMLTargets['#' + name];
+  },
+});

@@ -63,7 +63,9 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
 
     RidWindow IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
     {
-        string id = CreateCanvas((int)width, (int)height);
+        // Asked first, on its own: it refuses a call from the wrong thread before the page makes a canvas no window would own. A JS number, which a wasm32 pthread pointer fits exactly.
+        double thread = Native.WebPlatformCanvasThread();
+        string id = CreateCanvas((int)width, (int)height, thread);
         SetTitle(title);
         RidWindow window = Native.WebWindowCreate(id);
         canvases.Add(window, id);
@@ -96,7 +98,7 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
     private static partial string TakeEvents(JSObject platform);
 
     [JSImport("createCanvas", JsModule)]
-    private static partial string CreateCanvas(int width, int height);
+    private static partial string CreateCanvas(int width, int height, double thread);
 
     [JSImport("attachWindow", JsModule)]
     private static partial void AttachWindow(JSObject platform, string id, string window);

@@ -2,12 +2,15 @@
 
 pub mod frames;
 pub mod handle;
+mod page;
 
 use std::sync::Mutex;
 
 use buckminster_core::event::{EventPayload, EventQueue};
 use buckminster_core::ffi::{FfiCode, FfiError, Flags, buckminster_export};
 use buckminster_core::rid::{Rid, RidAllocator};
+#[cfg(target_os = "emscripten")]
+use buckminster_core::thread::ThreadOwner;
 use buckminster_input::keycode::KeyCode;
 use buckminster_input::modifiers::ModifierKeysHeld;
 use buckminster_input::{KeyModifiers, MouseButton};
@@ -17,20 +20,41 @@ use buckminster_windowing::mouse::{MouseTracker, PIXELS_PER_NOTCH};
 use buckminster_windowing::{EventKey, EventWindowFocusChanged, EventWindowResized};
 
 struct WebWindow {
+    // The canvas's element id, and the selector naming it.
+    id: String,
     selector: String,
 }
 
-// Process-wide like the desktop platform: one page, one set of canvases, whatever the demesnes.
+// Process-wide like the desktop platform, and thread-bound like it: one page, one set of canvases, whatever the demesnes, and every call from the thread that made the first, the one the page hands its canvases to. Windows and event queues share the binding.
+#[cfg(target_os = "emscripten")]
+static OWNER: ThreadOwner = ThreadOwner::new();
 static WINDOWS: Mutex<Option<RidAllocator<Window, WebWindow>>> = Mutex::new(None);
 
-fn with_windows<R>(body: impl FnOnce(&mut RidAllocator<Window, WebWindow>) -> R) -> R {
+// Natively this crate exists only for the FFI dump and its unit tests, which libtest runs on threads of their own, so the binding holds on the web alone.
+fn bind() -> Result<(), FfiError> {
+    #[cfg(target_os = "emscripten")]
+    OWNER.claim_or_verify("the web platform (buckminster_web_*)")?;
+    Ok(())
+}
+
+fn with_windows<R>(
+    body: impl FnOnce(&mut RidAllocator<Window, WebWindow>) -> Result<R, FfiError>,
+) -> Result<R, FfiError> {
+    bind()?;
     let mut guard = WINDOWS
         .lock()
         .expect("web window registry poisoned: a panic escaped a registry body");
     body(guard.get_or_insert_with(|| RidAllocator::new("host-web::windows")))
 }
 
-/// Registers the page element `element_id` (a canvas the caller already put in the page) as a window and returns its handle.
+/// The thread the page hands this platform's canvases to (emscripten's pthread for it), for host.js `createCanvas`: the platform's own thread when it is a worker, as on a threaded build, or 0 when it is the page's thread, which keeps its canvases in the page.
+#[buckminster_export(ret_names(thread))]
+fn web_platform_canvas_thread() -> Result<u64, FfiError> {
+    bind()?;
+    Ok(page::canvas_thread())
+}
+
+/// Registers the page element `element_id` (a canvas the caller already put in the page, and handed to this thread if `web_platform_canvas_thread` said so) as a window and returns its handle.
 #[buckminster_export(ret_names(window))]
 fn web_window_create(element_id: &str) -> Result<Rid<Window>, FfiError> {
     if element_id.is_empty()
@@ -45,18 +69,24 @@ fn web_window_create(element_id: &str) -> Result<Rid<Window>, FfiError> {
             ),
         ));
     }
-    Ok(with_windows(|windows| {
-        windows.insert(WebWindow {
+    with_windows(|windows| {
+        // A transferred canvas arrives after this returns, when the thread next takes a message, so it is always expected first.
+        page::canvas_want(element_id);
+        Ok(windows.insert(WebWindow {
+            id: element_id.to_string(),
             selector: format!("#{element_id}"),
-        })
-    }))
+        }))
+    })
 }
 
 /// Forgets a window; the caller removes its canvas from the page.
 #[buckminster_export]
 fn web_window_destroy(window: Rid<Window>) -> Result<(), FfiError> {
     with_windows(|windows| match windows.remove(window) {
-        Ok(_) => Ok(()),
+        Ok(entry) => {
+            page::canvas_forget(&entry.id);
+            Ok(())
+        }
         Err(why) => Err(FfiError::new(
             FfiCode::InvalidArgument,
             format!(
@@ -124,8 +154,9 @@ struct WebEvents {
 }
 
 fn with_event_queues<R>(
-    body: impl FnOnce(&mut RidAllocator<handle::WebEvents, WebEvents>) -> R,
-) -> R {
+    body: impl FnOnce(&mut RidAllocator<handle::WebEvents, WebEvents>) -> Result<R, FfiError>,
+) -> Result<R, FfiError> {
+    bind()?;
     let mut guard = EVENT_QUEUES
         .lock()
         .expect("web event queue registry poisoned: a panic escaped a registry body");
@@ -159,14 +190,14 @@ fn push_event<T: EventPayload>(
 
 /// Creates a platform instance's event queue, which the page's events are pushed onto and polled from.
 #[buckminster_export(ret_names(queue))]
-fn web_events_create() -> Rid<handle::WebEvents> {
+fn web_events_create() -> Result<Rid<handle::WebEvents>, FfiError> {
     with_event_queues(|queues| {
-        queues.insert(WebEvents {
+        Ok(queues.insert(WebEvents {
             events: EventQueue::new(),
             modifier_keys_held: ModifierKeysHeld::default(),
             keys_held: HeldInWindows::default(),
             mouse: MouseTracker::default(),
-        })
+        }))
     })
 }
 
@@ -646,7 +677,7 @@ mod tests {
 
     #[buckminster_test_support::test]
     fn pushed_events_poll_as_windowing_records_in_order() {
-        let queue = web_events_create();
+        let queue = web_events_create().expect("create");
         let window = Rid::<Window>::from_raw(7);
         web_event_resized(queue, window, 640, 360).expect("resized");
         web_event_focus_changed(queue, window, true).expect("focus");
@@ -693,7 +724,7 @@ mod tests {
     // The page's encoding (host.js takeEvents) against the parser: each kind's fields in their order, an escaped key, and the modifiers' bit order.
     #[buckminster_test_support::test]
     fn pushed_records_translate_as_the_event_functions_do() {
-        let queue = web_events_create();
+        let queue = web_events_create().expect("create");
         web_events_push(
             queue,
             "resized\t7\t640\t360\nfocus\t7\t1\nkey\t7\tShiftLeft\tShift\t1\t0\t1\t0\t0\t0\nkey\t7\tBackslash\t%C3%A9%09\t1\t1\t0\t1\t1\t1\n",
@@ -743,13 +774,13 @@ mod tests {
             assert_eq!(remaining, 0);
             buf[..written as usize].to_vec()
         };
-        let pushed = web_events_create();
+        let pushed = web_events_create().expect("create");
         web_events_push(
             pushed,
             "mouse\t7\t10.5\t20\t100\t50\t200\t100\t2\t2\t1\t0\t0\t1\ncrossed\t7\t1\nwheel\t7\t10.5\t20\t100\t50\t200\t100\t3\t-6\t1\t1\t0\t0\t1\nmouse\t7\t11\t21\t100\t50\t200\t100\t2\t0\t1\t0\t0\t1\ncancel\t7\n",
         )
         .expect("push");
-        let called = web_events_create();
+        let called = web_events_create().expect("create");
         web_event_mouse(
             called, window, 10.5, 20.0, 100.0, 50.0, 200, 100, 2, 2, modifiers,
         )
@@ -773,7 +804,7 @@ mod tests {
 
     #[buckminster_test_support::test]
     fn a_malformed_record_fails_the_push_naming_what_is_wrong() {
-        let queue = web_events_create();
+        let queue = web_events_create().expect("create");
         for (records, says) in [
             ("bogus\t7", "unknown kind 'bogus'"),
             ("focus\t7", "missing field focused"),
@@ -795,8 +826,8 @@ mod tests {
 
     #[buckminster_test_support::test]
     fn queues_are_separate_and_stale_after_destroy() {
-        let first = web_events_create();
-        let second = web_events_create();
+        let first = web_events_create().expect("create");
+        let second = web_events_create().expect("create");
         web_event_focus_changed(first, Rid::from_raw(1), false).expect("push");
         let mut buf = [0u8; 256];
         assert_eq!(web_events_poll(second, &mut buf).expect("poll"), (0, 0));
@@ -810,7 +841,7 @@ mod tests {
     // Browsers report a modifier per modifier, not per key: releasing one of two held Shifts reads as Shift gone.
     #[buckminster_test_support::test]
     fn held_modifier_keys_correct_the_browsers_flags_until_focus_changes() {
-        let queue = web_events_create();
+        let queue = web_events_create().expect("create");
         let window = Rid::<Window>::from_raw(7);
         let shift = Flags::from(KeyModifiers::Shift);
         web_event_key(queue, window, "ShiftLeft", "Shift", true, false, shift).expect("key");
@@ -874,7 +905,7 @@ mod tests {
 
     #[buckminster_test_support::test]
     fn focus_loss_releases_the_windows_held_keys_first() {
-        let queue = web_events_create();
+        let queue = web_events_create().expect("create");
         let (first, second) = (Rid::<Window>::from_raw(1), Rid::<Window>::from_raw(2));
         let shift = Flags::from(KeyModifiers::Shift);
         web_event_key(queue, first, "KeyW", "w", true, false, Flags::empty()).expect("key");
@@ -982,7 +1013,7 @@ mod tests {
 
     #[buckminster_test_support::test]
     fn mouse_reports_scale_to_device_pixels_and_name_their_button_changes() {
-        let queue = web_events_create();
+        let queue = web_events_create().expect("create");
         let window = Rid::<Window>::from_raw(1);
         web_event_mouse_crossed(queue, window, true).expect("crossed");
         mouse(queue, 50.25, 10.0, -1, 0);
@@ -1022,7 +1053,7 @@ mod tests {
 
     #[buckminster_test_support::test]
     fn a_button_down_without_its_press_here_is_no_press() {
-        let queue = web_events_create();
+        let queue = web_events_create().expect("create");
         let window = Rid::<Window>::from_raw(1);
         // Dragged in from elsewhere on the page with the main button down, then released over the canvas.
         web_event_mouse_crossed(queue, window, true).expect("crossed");
@@ -1053,7 +1084,7 @@ mod tests {
 
     #[buckminster_test_support::test]
     fn a_cancel_or_focus_loss_releases_the_held_buttons() {
-        let queue = web_events_create();
+        let queue = web_events_create().expect("create");
         let window = Rid::<Window>::from_raw(1);
         web_event_mouse_crossed(queue, window, true).expect("crossed");
         mouse(queue, 5.0, 5.0, 0, 1);
@@ -1105,7 +1136,7 @@ mod tests {
 
     #[buckminster_test_support::test]
     fn a_wheel_turn_is_reported_where_the_mouse_is_or_else_where_it_says() {
-        let queue = web_events_create();
+        let queue = web_events_create().expect("create");
         let window = Rid::<Window>::from_raw(1);
         let wheel = |x: f64, y: f64| {
             web_event_mouse_wheel(

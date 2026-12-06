@@ -60,9 +60,6 @@ def run(args: list[str]) -> None:
         print(f"Error: {error}")
         sys.exit(1)
     handler = functools.partial(_HandlerIsolated if variant.isolated else _Handler, directory=page)
-    if variant.threads:
-        # Built as asked, but not yet runnable; said up front rather than left for the page to show.
-        print("Warning: a threaded web build doesn't run yet: .NET runs the engine on a Web Worker, which the web host doesn't support (PLAN.md, threads on web). The page will fail to start.")
     try:
         server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
     except OSError as error:

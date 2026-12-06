@@ -181,7 +181,6 @@ impl TextureEntry {
         ctx: TextureCtx<'_>,
         surface: Rid<handle::Surface>,
     ) -> Result<Option<TextureEntry>, FfiError> {
-        let gpu = ctx.device.live();
         let entry = ctx.surfaces.try_get_mut(surface).map_err(|why| {
             FfiError::new(
                 FfiCode::InvalidArgument,
@@ -191,7 +190,7 @@ impl TextureEntry {
                 ),
             )
         })?;
-        entry.acquire(surface, gpu)
+        entry.acquire(surface, ctx.device)
     }
 
     /// The width in pixels.

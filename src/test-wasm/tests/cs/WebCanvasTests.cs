@@ -161,4 +161,70 @@ public class WebCanvasTests
         window.Destroy();
         await RenderTest.Settle(context, demesne);
     }
+
+    // A threaded build hands a window's canvas to the render thread an event-loop turn after the window is made, so a surface made in that turn has no canvas yet: it still answers and checks as any surface does, and skips frames until the canvas arrives. Single-threaded, the canvas never leaves the page, and the first frame comes at once.
+    [Test]
+    public async Task ASurfaceMadeWithItsWindow_PresentsOnceItsCanvasArrives()
+    {
+        await HostWeb.ImportHostScript();
+        ModuleWindow moduleWindow = new ModuleWindow();
+        using EngineScope scope = new EngineScope([new ModulePlatformWeb(), new ModuleEvents(), moduleWindow]);
+        using Demesne demesne = new Demesne();
+        Engine.PumpEvents();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        Window window = moduleWindow.CreateWindow("late canvas", 64, 32);
+        RenderSurface surface = context.CreateSurface(window)!;
+        Assert.That(surface.PreferredFormat, Is.AnyOf(RenderTextureFormat.Rgba8UnormSrgb, RenderTextureFormat.Bgra8UnormSrgb));
+        Assert.Throws<InvalidOperationException>(() => surface.Configure(new RenderSurfaceConfiguration { Format = RenderTextureFormat.R8Unorm, Usage = RenderTextureUsage.RenderAttachment, Width = 64, Height = 32 }), "a format no canvas offers is refused at Configure, canvas or no canvas");
+        surface.Configure(new RenderSurfaceConfiguration { Format = surface.PreferredFormat, Usage = RenderTextureUsage.RenderAttachment, Width = window.Width, Height = window.Height });
+        RenderTexture? frame = null;
+        await RenderTest.PumpUntil(context, () => (frame = surface.GetCurrentTexture()) != null, "the surface's canvas never arrived");
+        Assert.That(frame!.Width, Is.EqualTo(64), "the arrived surface took the stored configuration");
+        RenderTextureView view = frame.CreateView();
+        Clear(context.Device, view);
+        surface.Present();
+        view.Destroy();
+        frame.Destroy();
+        surface.Destroy();
+        window.Destroy();
+        await RenderTest.Settle(context, demesne);
+    }
+
+    // On a threaded build the canvas is still on its way when the window goes; arriving for no window, it is dropped without a word.
+    [Test]
+    public async Task AWindowDestroyedBeforeItsCanvasArrives_ReportsNothing()
+    {
+        await HostWeb.ImportHostScript();
+        ModuleWindow moduleWindow = new ModuleWindow();
+        using EngineScope scope = new EngineScope([new ModulePlatformWeb(), new ModuleEvents(), moduleWindow]);
+        Engine.PumpEvents();
+        moduleWindow.CreateWindow("gone at once", 16, 16).Destroy();
+        await WebPage.Import();
+        await WebPage.Frames();
+        Engine.PumpEvents();
+    }
+
+    // The web platform is bound to the thread that used it first, the one the page hands canvases to.
+    [Test]
+    [RequiresMultithreading]
+    public async Task ThePlatform_CalledFromAnotherThread_IsRefused()
+    {
+        await HostWeb.ImportHostScript();
+        ModuleWindow moduleWindow = new ModuleWindow();
+        using EngineScope scope = new EngineScope([new ModulePlatformWeb(), new ModuleEvents(), moduleWindow]);
+        Engine.PumpEvents();
+        InvalidOperationException? refused = await Task.Run(() =>
+        {
+            try
+            {
+                moduleWindow.CreateWindow("wrong thread", 16, 16);
+                return null;
+            }
+            catch (InvalidOperationException exception)
+            {
+                return exception;
+            }
+        });
+        Assert.That(refused, Is.Not.Null, "a window made from another thread is refused");
+    }
 }

@@ -42,7 +42,7 @@ impl SurfaceSource {
         window: impl HasWindowHandle + HasDisplayHandle + Send + 'static,
     ) -> Option<SurfaceSource>;
 
-    /// The page canvas a CSS selector names (e.g. "#buckminster-window-1"), for the web host. Not raw-window-handle's WebCanvas, which identifies canvases the wasm-bindgen way and carries no selector, the one thing the web provider takes. Fails on a selector holding a NUL byte, which the provider would cut short.
+    /// The page canvas a CSS selector names (e.g. "#buckminster-window-1"), for the web host. Not raw-window-handle's WebCanvas, which identifies canvases the wasm-bindgen way and carries no selector, the one thing the web provider takes. A canvas the page hands to a worker reaches it an event-loop turn after the window is made, so the surface may be made before its canvas has arrived, and is then created when it does. Fails on a selector holding a NUL byte, which the provider would cut short.
     #[cfg(target_os = "emscripten")]
     pub fn canvas(selector: &str) -> Result<SurfaceSource, FfiError>;
 }

@@ -12,7 +12,7 @@ use buckminster_webgpu_sys::webgpu as wg;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 
 use crate::handle;
-use crate::render::{DeviceCtx, Gpu};
+use crate::render::DeviceCtx;
 use crate::resource::TextureEntry;
 use crate::vocab::{
     RenderSurfaceConfiguration, RenderTextureFormat, no_label, texture_usage_to_wgpu,
@@ -66,7 +66,7 @@ impl SurfaceSource {
         })
     }
 
-    /// The page canvas a CSS selector names (e.g. "#buckminster-window-1"), for the web host. Not raw-window-handle's WebCanvas, which identifies canvases the wasm-bindgen way and carries no selector, the one thing the web provider takes. Fails on a selector holding a NUL byte, which the provider would cut short.
+    /// The page canvas a CSS selector names (e.g. "#buckminster-window-1"), for the web host. Not raw-window-handle's WebCanvas, which identifies canvases the wasm-bindgen way and carries no selector, the one thing the web provider takes. A canvas the page hands to a worker reaches it an event-loop turn after the window is made, so the surface may be made before its canvas has arrived, and is then created when it does. Fails on a selector holding a NUL byte, which the provider would cut short.
     #[cfg(target_os = "emscripten")]
     pub fn canvas(selector: &str) -> Result<SurfaceSource, FfiError> {
         let selector = std::ffi::CString::new(selector).map_err(|_| {
@@ -160,8 +160,44 @@ enum SurfaceConfig {
     },
 }
 
+#[cfg(target_os = "emscripten")]
+unsafe extern "C" {
+    // src/rll/js/library_buckminster_rll.js.
+    fn buckminster_rll_canvas_found(selector: *const std::ffi::c_char) -> bool;
+}
+
+// Whether the canvas `selector` names is reachable from this thread, the condition for making its surface.
+#[cfg(target_os = "emscripten")]
+fn canvas_found(selector: &std::ffi::CStr) -> bool {
+    unsafe { buckminster_rll_canvas_found(selector.as_ptr()) }
+}
+
+#[cfg(target_os = "emscripten")]
+fn canvas_surface(instance: wg::WGPUInstance, selector: &std::ffi::CStr) -> wg::WGPUSurface {
+    use buckminster_webgpu_sys::emscripten as em;
+    let mut chained = em::WGPUEmscriptenSurfaceSourceCanvasHTMLSelector {
+        chain: wg::WGPUChainedStruct {
+            next: ptr::null_mut(),
+            sType: em::WGPUSType_EmscriptenSurfaceSourceCanvasHTMLSelector,
+        },
+        selector: wg::WGPUStringView {
+            data: selector.as_ptr(),
+            length: selector.to_bytes().len(),
+        },
+    };
+    let descriptor = wg::WGPUSurfaceDescriptor {
+        nextInChain: &raw mut chained.chain,
+        label: no_label(),
+    };
+    unsafe { wg::wgpuInstanceCreateSurface(instance, &descriptor) }
+}
+
 pub(crate) struct SurfaceEntry {
+    // Null exactly while `pending` holds a selector.
     surface: wg::WGPUSurface,
+    // A canvas surface's selector while its canvas hasn't reached this thread (SurfaceSource::canvas): the surface is created when it arrives, at the first acquire after, and configured with the configuration the entry stored meanwhile; until then acquires skip their frames. Capabilities don't wait for it (`capabilities`).
+    #[cfg(target_os = "emscripten")]
+    pending: Option<std::ffi::CString>,
     config: SurfaceConfig,
     frame: Frame,
     // A presented frame's texture still alive at the next acquire is reported once per surface: it leaks every frame, so once is the signal and more is noise.
@@ -276,7 +312,57 @@ unsafe fn configure_raw(
 }
 
 impl SurfaceEntry {
-    // The surface's native formats in its preference order and the usages it supports, or why it has none: capabilities.formats is provider-allocated, and freeMembers runs on every path.
+    // Makes a pending canvas's surface if its canvas has arrived, configured as the entry is; false while it hasn't.
+    #[cfg(target_os = "emscripten")]
+    fn arrive(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+        call: &str,
+    ) -> Result<bool, FfiError> {
+        let Some(selector) = &self.pending else {
+            return Ok(true);
+        };
+        if !canvas_found(selector) {
+            return Ok(false);
+        }
+        let created = canvas_surface(ctx.instance, selector);
+        if created.is_null() {
+            return Err(FfiError::new(
+                FfiCode::External,
+                format!(
+                    "{call}: surface {:#x}'s canvas {:?} arrived, but wgpuInstanceCreateSurface returned null for it",
+                    surface.raw(),
+                    selector
+                ),
+            ));
+        }
+        self.surface = created;
+        self.pending = None;
+        if let SurfaceConfig::Configured {
+            format,
+            base,
+            usage,
+            width,
+            height,
+        } = self.config
+        {
+            unsafe {
+                configure_raw(
+                    self.surface,
+                    ctx.live().device,
+                    base,
+                    stored_view_format(format, base),
+                    usage,
+                    width,
+                    height,
+                )
+            };
+        }
+        Ok(true)
+    }
+
+    // The surface's native formats in its preference order and the usages it supports, or why it has none: capabilities.formats is provider-allocated, and freeMembers runs on every path. A pending canvas asks with its null surface, which emdawnwebgpu never reads: it answers every canvas alike, from the browser's preferred canvas format (docs/wasm-toolchain.md checklist, emdawnwebgpu bumps).
     fn capabilities(
         &self,
         adapter: wg::WGPUAdapter,
@@ -352,9 +438,10 @@ impl SurfaceEntry {
     pub(crate) fn acquire(
         &mut self,
         surface: Rid<handle::Surface>,
-        gpu: Gpu,
+        ctx: DeviceCtx,
     ) -> Result<Option<TextureEntry>, FfiError> {
         const CALL: &str = "render_surface_get_current_texture";
+        let gpu = ctx.live();
         let abandoned = self.frame_settle(surface, CALL)?;
         let (format, base, usage, width, height) = match self.config {
             SurfaceConfig::NeverConfigured => {
@@ -375,6 +462,11 @@ impl SurfaceEntry {
         };
         let vocabulary_format = RenderTextureFormat::from_wgpu(format)
             .expect("Configure accepts only vocabulary formats");
+        // A canvas still on its way skips the frame, the one a new window on a threaded web build costs.
+        #[cfg(target_os = "emscripten")]
+        if !self.arrive(surface, ctx, CALL)? {
+            return Ok(None);
+        }
         if abandoned {
             // A canvas hands out a fresh texture each turn whatever happened to the last, so only a native swapchain needs recreating.
             #[cfg(not(target_os = "emscripten"))]
@@ -515,22 +607,17 @@ impl SurfaceEntry {
                 }
                 #[cfg(target_os = "emscripten")]
                 SurfaceSourceKind::Canvas { selector } => {
-                    use buckminster_webgpu_sys::emscripten as em;
-                    let mut chained = em::WGPUEmscriptenSurfaceSourceCanvasHTMLSelector {
-                        chain: wg::WGPUChainedStruct {
-                            next: ptr::null_mut(),
-                            sType: em::WGPUSType_EmscriptenSurfaceSourceCanvasHTMLSelector,
-                        },
-                        selector: wg::WGPUStringView {
-                            data: selector.as_ptr(),
-                            length: selector.as_bytes().len(),
-                        },
-                    };
-                    let descriptor = wg::WGPUSurfaceDescriptor {
-                        nextInChain: &raw mut chained.chain,
-                        label: descriptor_label,
-                    };
-                    wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
+                    if !canvas_found(&selector) {
+                        return Some(SurfaceEntry {
+                            surface: ptr::null_mut(),
+                            pending: Some(selector),
+                            config: SurfaceConfig::NeverConfigured,
+                            frame: Frame::None,
+                            frame_leak_reported: false,
+                            _window: window,
+                        });
+                    }
+                    canvas_surface(ctx.instance, &selector)
                 }
             }
         };
@@ -543,6 +630,8 @@ impl SurfaceEntry {
         }
         Some(SurfaceEntry {
             surface,
+            #[cfg(target_os = "emscripten")]
+            pending: None,
             config: SurfaceConfig::NeverConfigured,
             frame: Frame::None,
             frame_leak_reported: false,
@@ -579,7 +668,10 @@ impl SurfaceEntry {
         // Recreating or dropping the swapchain below recovers an abandoned frame, so the record clears only once one of them ran: a configure refused first still owes the recovery.
         self.frame_settle(surface, CALL)?;
         if configuration.width == 0 || configuration.height == 0 {
-            unsafe { wg::wgpuSurfaceUnconfigure(self.surface) };
+            // A pending canvas has nothing configured yet; its arrival applies the stored configuration.
+            if !self.surface.is_null() {
+                unsafe { wg::wgpuSurfaceUnconfigure(self.surface) };
+            }
             self.config = SurfaceConfig::ZeroSized;
             self.frame = Frame::None;
             return Ok(());
@@ -609,17 +701,20 @@ impl SurfaceEntry {
                 ),
             ));
         }
-        unsafe {
-            configure_raw(
-                self.surface,
-                gpu.device,
-                base,
-                view_format,
-                usage,
-                configuration.width,
-                configuration.height,
-            )
-        };
+        // A pending canvas gets this configuration when it arrives.
+        if !self.surface.is_null() {
+            unsafe {
+                configure_raw(
+                    self.surface,
+                    gpu.device,
+                    base,
+                    view_format,
+                    usage,
+                    configuration.width,
+                    configuration.height,
+                )
+            };
+        }
         self.config = SurfaceConfig::Configured {
             format,
             base,

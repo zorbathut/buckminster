@@ -61,8 +61,8 @@ export function takeEvents(platform) {
     return events.map((event) => [event.kind, event.window, ...recordFields[event.kind].map((name) => encodeField(event[name]))].join('\t')).join('\n');
 }
 
-// A window's canvas, put in the page, returning its element id: a backing store of width x height device pixels, the unit Window.Width/Height use on every host, shown by default at that size in CSS pixels divided by the device pixel ratio, so it is sharp on high-DPI screens. Its size afterwards is whatever the page shows it at, reported as resizes; the backing store is the render surface's to set (its Configure), never the host's, so a page's CSS must give the canvas a definite size: an auto-sized canvas takes its size from the backing store, which a window reconfigured on every resize would then grow without end.
-export function createCanvas(width, height) {
+// A window's canvas, put in the page, returning its element id: a backing store of width x height device pixels, the unit Window.Width/Height use on every host, shown by default at that size in CSS pixels divided by the device pixel ratio, so it is sharp on high-DPI screens. Its size afterwards is whatever the page shows it at, reported as resizes; the backing store is the render surface's to set (its Configure), never the host's, so a page's CSS must give the canvas a definite size: an auto-sized canvas takes its size from the backing store, which a window reconfigured on every resize would then grow without end. `thread` is the emscripten thread the platform runs on when that is a worker, which the canvas is handed to (library_buckminster_host_web.js transferCanvas), or 0 when it is this page's thread, which keeps the canvas; set up before the handover, since the page can't size or draw a canvas it has handed over.
+export function createCanvas(width, height, thread) {
     installDefaultStyle();
     const canvas = document.createElement('canvas');
     const id = `buckminster-window-${nextCanvas}`;
@@ -77,6 +77,9 @@ export function createCanvas(width, height) {
     // Focusable, so key events reach it and a press focuses it; keys go to the focused canvas, as they go to the focused window on desktop.
     canvas.tabIndex = 0;
     document.body.appendChild(canvas);
+    if (thread !== 0) {
+        globalThis.buckminsterHostWeb.transferCanvas(id, thread);
+    }
     return id;
 }
 
