@@ -91,11 +91,11 @@ pub fn with_demesne<R>(
     body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,
 ) -> Result<R, FfiError>;
 
-/// Creates a demesne and returns its handle.
+/// Creates a demesne owned by the calling thread, the only thread that may use it, and returns its handle.
 #[buckminster_export(ret_names(demesne))]
 pub fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError>;
 
-/// Destroys a demesne, waiting out any in-flight demesne-scoped call first. Works on poisoned demesnes too.
+/// Destroys a demesne, from the thread that created it. Works on poisoned demesnes too.
 #[buckminster_export]
 pub fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError>;
 ```

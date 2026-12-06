@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using Buckminster;
 using Buckminster.Ffi;
 using NUnit.Framework;
@@ -35,6 +36,27 @@ public class DemesneLifecycleTests
         NativeMethods.buckminster_demesne_create(out ulong raw);
         Native.DemesneDestroy(new RidDemesne(raw));
         Assert.That(NativeMethods.buckminster_demesne_destroy(raw), Is.EqualTo(FfiCode.InvalidArgument));
+    }
+
+    // Every host holds a demesne to the thread that created it, a body-running call and destroy alike, and says so by name; the refused calls leave it working for its owner. Blocks on the other thread rather than awaiting it, since an await would resume this test on a thread-pool thread, not the owner (TestTurn).
+    [Test]
+    [RequiresMultithreading]
+    public void CallsFromAnotherThread_AreRefused()
+    {
+        NativeMethods.buckminster_demesne_create(out ulong demesne);
+        (FfiCode body, string? bodyMessage, FfiCode destroy, string? destroyMessage) = Task.Run(() =>
+        {
+            FfiCode bodyCode = NativeMethods.buckminster_test_probe_fail_next(demesne, 0);
+            string? bodyText = NativeMethods.LastErrorMessage();
+            FfiCode destroyCode = NativeMethods.buckminster_demesne_destroy(demesne);
+            return (bodyCode, bodyText, destroyCode, NativeMethods.LastErrorMessage());
+        }).GetAwaiter().GetResult();
+        Assert.That(body, Is.EqualTo(FfiCode.InvalidArgument));
+        Assert.That(destroy, Is.EqualTo(FfiCode.InvalidArgument));
+        Assert.That(bodyMessage, Is.Not.Empty);
+        Assert.That(destroyMessage, Is.Not.Empty);
+        Assert.That(NativeMethods.buckminster_test_probe_fail_next(demesne, 0), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_destroy(demesne), Is.EqualTo(FfiCode.Ok));
     }
 
     [Test]

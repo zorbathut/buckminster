@@ -36,29 +36,30 @@ public class AsyncTestExecutorTests
             trail.Add("teardown");
         }
 
+        // A real yield, not TestTurn's, which natively completes at once: the executor is tested across an actual suspension. Nothing here touches a demesne, so resuming on another thread is harmless.
         public async Task Passes()
         {
             trail.Add("body before yield");
-            await TestTurn.Next();
+            await Task.Yield();
             trail.Add("body after yield");
         }
 
         public async Task FailsAnAssert()
         {
-            await TestTurn.Next();
+            await Task.Yield();
             Assert.That(1, Is.EqualTo(2));
         }
 
         // What EngineScope.Dispose and EngineScopeAfterEachTest do: record into the current result without throwing.
         public async Task RecordsAFailure()
         {
-            await TestTurn.Next();
+            await Task.Yield();
             TestExecutionContext.CurrentContext.CurrentResult.RecordAssertion(AssertionStatus.Failed, "recorded after a yield");
         }
 
         public async Task Ignores()
         {
-            await TestTurn.Next();
+            await Task.Yield();
             Assert.Ignore("not today");
         }
     }

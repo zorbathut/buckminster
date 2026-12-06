@@ -3,7 +3,7 @@ using Buckminster.Ffi;
 
 namespace Buckminster;
 
-// The multi-instantiable unit of render residency; simulation is not a demesne concern. The render layer hangs its per-demesne state (device, resources, surfaces) off it. Threading (PLAN.md): one demesne's calls are externally synchronized; different demesnes may run concurrently on different threads. The composition owns its demesne setup for now: whichever module renders creates one.
+// The multi-instantiable unit of render residency; simulation is not a demesne concern. The render layer hangs its per-demesne state (device, resources, surfaces) off it. Threading (ARCHITECTURE.md): a demesne is used only from the thread that created it, which the native side enforces on every host, refusing any other thread by name; different demesnes may run concurrently on their own threads. The composition owns its demesne setup for now: whichever module renders creates one.
 public sealed class Demesne : IDisposable
 {
     // Backing field for Current; ThreadStatic can't ride an auto-property.

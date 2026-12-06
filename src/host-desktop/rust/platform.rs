@@ -1,6 +1,6 @@
 //! The desktop platform layer: winit in pump mode behind flat buckminster_platform_*/buckminster_window_* exports (host territory, which keeps windowing symbols out of the wasm builds). Events buffer on core's event wire (buckminster_core::event) and C# pulls them via bulk poll; no Rust->C# callback fires from here, which keeps callback rule 4 honest against winit's dispatch reentrancy.
 //!
-//! A process singleton (one event loop, one event buffer) and thread-bound: the first platform call claims its thread and every later call must come from it, because winit's EventLoop is !Send. Stricter than the engine's general threading model; ARCHITECTURE.md's threading section carries the contract.
+//! A process singleton (one event loop, one event buffer) and thread-bound: the first platform call claims its thread and every later call must come from it, because winit's EventLoop is !Send. One thread for the whole process, where demesnes are bound one each to their own creating threads; ARCHITECTURE.md's threading section carries the contract.
 //!
 //! Event loop and window creation failures (no display server, a window the OS refuses) and a dead loop are the windowing layer's and report as External with a descriptive message: nothing here ever asks the loop to exit, so an exited loop is winit's or the OS's doing. A wrong-thread call is the caller's, InvalidArgument. Neither is a fallback signal: a host that wants to fall back headless programmatically needs a capability query (future work), not error-code probing.
 

@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - Toolchains install into the checkout's `.tools/`, which `global.json` prefers (needs a .NET 10 or newer `dotnet`).
 - The desktop host is a library, and the demo moved to `demo/usergame`.
 - `Demesne::render` is replaced by `Demesne::state`.
+- A demesne may only be used from the thread that created it (`Demesne`).
 - `buckminster_last_error_message` takes a length out-param and passes embedded NULs through unescaped.
 - `RenderSurface.Clear` is removed, and `RenderSurface.Configure` takes a `RenderSurfaceConfiguration`.
 - Module types moved out of `Buckminster` into their topics' namespaces: `Buckminster.Rll`, `Buckminster.Os` and `Buckminster.Input`.

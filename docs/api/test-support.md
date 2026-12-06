@@ -75,7 +75,7 @@ public static class RunnerWasm
     public static Task<(int, string)> Run(Assembly assembly, bool hasGpu, bool hasPage);
 }
 
-/// How a test waits for work that completes on a later event-loop turn (WebGPU init, buffer maps, error-scope pops): await TestTurn.Next() between pumps. In the browser and on Node it yields to the JS event loop, which is the only way those completions arrive; natively it is a plain yield. A test that awaits this is an async test, which the wasm runner runs itself (see AsyncTestSubset).
+/// How a test waits for work that completes on a later event-loop turn (WebGPU init, buffer maps, error-scope pops): await TestTurn.Next() between pumps. In the browser and on Node it yields to the JS event loop, which is the only way those completions arrive, and the test resumes on its own thread; natively nothing needs the yield, so there it completes at once and the test carries on where it is. A test that awaits this is an async test, which the wasm runner runs itself (see AsyncTestSubset).
 public static class TestTurn
 {
     public static Task Next();
