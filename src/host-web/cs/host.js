@@ -34,11 +34,31 @@ export function createPlatform() {
     return { queue: [], canvases: new Map() };
 }
 
-// Takes every event queued since the last take, oldest first. Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels), 'focus' (focused), 'key' (code, key, pressed, repeat, shift, control, alt, meta), 'mouse' (a position, button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel'. A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last reported (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for.
+// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels), 'focus' (focused), 'key' (code, key, pressed, repeat, and the modifiers), 'mouse' (a position, button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel'. A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last reported (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, code and key percent-encoded.
+const recordFields = {
+    resized: ['width', 'height'],
+    focus: ['focused'],
+    key: ['code', 'key', 'pressed', 'repeat', 'shift', 'control', 'alt', 'meta'],
+    mouse: ['x', 'y', 'cssWidth', 'cssHeight', 'deviceWidth', 'deviceHeight', 'button', 'buttons', 'shift', 'control', 'alt', 'meta'],
+    crossed: ['over'],
+    wheel: ['x', 'y', 'cssWidth', 'cssHeight', 'deviceWidth', 'deviceHeight', 'deltaX', 'deltaY', 'deltaMode', 'shift', 'control', 'alt', 'meta'],
+    cancel: [],
+};
+
+function encodeField(value) {
+    if (typeof value === 'boolean') {
+        return value ? '1' : '0';
+    }
+    if (typeof value === 'string') {
+        return encodeURIComponent(value);
+    }
+    return String(value);
+}
+
 export function takeEvents(platform) {
     const events = platform.queue;
     platform.queue = [];
-    return events;
+    return events.map((event) => [event.kind, event.window, ...recordFields[event.kind].map((name) => encodeField(event[name]))].join('\t')).join('\n');
 }
 
 // A window's canvas, put in the page, returning its element id: a backing store of width x height device pixels, the unit Window.Width/Height use on every host, shown by default at that size in CSS pixels divided by the device pixel ratio, so it is sharp on high-DPI screens. Its size afterwards is whatever the page shows it at, reported as resizes; the backing store is the render surface's to set (its Configure), never the host's, so a page's CSS must give the canvas a definite size: an auto-sized canvas takes its size from the backing store, which a window reconfigured on every resize would then grow without end.

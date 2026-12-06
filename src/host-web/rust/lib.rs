@@ -191,8 +191,180 @@ fn web_events_poll(queue: Rid<handle::WebEvents>, buf: &mut [u8]) -> Result<(u32
     with_event_queue(queue, "web events poll", |queue| queue.events.poll(buf))
 }
 
-/// Queues a window's resize to `width` x `height` device pixels.
+/// Queues one pump's page events, as host.js `takeEvents` encodes them: a record per line, its fields split by tabs, the kind first, then the window's handle in decimal and the kind's own fields in this order:
+///
+/// - `resized`: width, height (device pixels)
+/// - `focus`: focused
+/// - `key`: code, key, pressed, repeat, then the modifiers
+/// - `mouse`: x, y, css_width, css_height, device_width, device_height, button, buttons, then the modifiers
+/// - `crossed`: over
+/// - `wheel`: x, y, css_width, css_height, device_width, device_height, delta_x, delta_y, delta_mode, then the modifiers
+/// - `cancel`: nothing more
+///
+/// Booleans are `0` or `1`, numbers are JS's own decimal form, `code` and `key` are percent-encoded (`encodeURIComponent`), since a key can be any character, and the modifiers are four booleans: shift, control, alt, meta. Each record is translated as the matching `web_event_*` function below describes. The page wrote every record, so a malformed one is an engine bug and fails the push, queueing nothing after it.
 #[buckminster_export]
+fn web_events_push(queue: Rid<handle::WebEvents>, records: &str) -> Result<(), FfiError> {
+    for record in records.split('\n').filter(|record| !record.is_empty()) {
+        push_record(queue, record)?;
+    }
+    Ok(())
+}
+
+fn push_record(queue: Rid<handle::WebEvents>, record: &str) -> Result<(), FfiError> {
+    let mut fields = Fields {
+        record,
+        parts: record.split('\t'),
+    };
+    let kind = fields.text_raw("kind")?;
+    let window = Rid::<Window>::from_raw(fields.parse::<u64>("window")?);
+    match kind {
+        "resized" => web_event_resized(
+            queue,
+            window,
+            fields.parse("width")?,
+            fields.parse("height")?,
+        ),
+        "focus" => web_event_focus_changed(queue, window, fields.bool("focused")?),
+        "key" => {
+            let code = fields.text("code")?;
+            let key = fields.text("key")?;
+            web_event_key(
+                queue,
+                window,
+                &code,
+                &key,
+                fields.bool("pressed")?,
+                fields.bool("repeat")?,
+                fields.modifiers()?,
+            )
+        }
+        "mouse" => web_event_mouse(
+            queue,
+            window,
+            fields.parse("x")?,
+            fields.parse("y")?,
+            fields.parse("css_width")?,
+            fields.parse("css_height")?,
+            fields.parse("device_width")?,
+            fields.parse("device_height")?,
+            fields.parse("button")?,
+            fields.parse("buttons")?,
+            fields.modifiers()?,
+        ),
+        "crossed" => web_event_mouse_crossed(queue, window, fields.bool("over")?),
+        "wheel" => web_event_mouse_wheel(
+            queue,
+            window,
+            fields.parse("x")?,
+            fields.parse("y")?,
+            fields.parse("css_width")?,
+            fields.parse("css_height")?,
+            fields.parse("device_width")?,
+            fields.parse("device_height")?,
+            fields.parse("delta_x")?,
+            fields.parse("delta_y")?,
+            fields.parse("delta_mode")?,
+            fields.modifiers()?,
+        ),
+        "cancel" => web_event_mouse_cancel(queue, window),
+        _ => Err(fields.error(format!("unknown kind '{kind}'"))),
+    }?;
+    fields.finish()
+}
+
+// One record's fields, read in order, each failure naming the field and the record.
+struct Fields<'a> {
+    record: &'a str,
+    parts: std::str::Split<'a, char>,
+}
+
+impl<'a> Fields<'a> {
+    fn error(&self, what: String) -> FfiError {
+        FfiError::new(
+            FfiCode::InvalidArgument,
+            format!(
+                "web events push: {what} in page event record {:?}",
+                self.record
+            ),
+        )
+    }
+
+    fn text_raw(&mut self, name: &str) -> Result<&'a str, FfiError> {
+        match self.parts.next() {
+            Some(field) => Ok(field),
+            None => Err(self.error(format!("missing field {name}"))),
+        }
+    }
+
+    fn parse<T: std::str::FromStr>(&mut self, name: &str) -> Result<T, FfiError> {
+        let field = self.text_raw(name)?;
+        field.parse().map_err(|_| {
+            self.error(format!(
+                "field {name} is {field:?}, not a {}",
+                std::any::type_name::<T>()
+            ))
+        })
+    }
+
+    fn bool(&mut self, name: &str) -> Result<bool, FfiError> {
+        match self.text_raw(name)? {
+            "0" => Ok(false),
+            "1" => Ok(true),
+            field => Err(self.error(format!("field {name} is {field:?}, not 0 or 1"))),
+        }
+    }
+
+    fn text(&mut self, name: &str) -> Result<String, FfiError> {
+        let field = self.text_raw(name)?;
+        percent_decode(field).ok_or_else(|| {
+            self.error(format!(
+                "field {name} is {field:?}, not percent-encoded UTF-8"
+            ))
+        })
+    }
+
+    fn modifiers(&mut self) -> Result<Flags<KeyModifiers>, FfiError> {
+        let mut held = Flags::empty();
+        for (name, bit) in [
+            ("shift", KeyModifiers::Shift),
+            ("control", KeyModifiers::Control),
+            ("alt", KeyModifiers::Alt),
+            ("meta", KeyModifiers::Meta),
+        ] {
+            if self.bool(name)? {
+                held |= bit;
+            }
+        }
+        Ok(held)
+    }
+
+    fn finish(mut self) -> Result<(), FfiError> {
+        match self.parts.next() {
+            None => Ok(()),
+            Some(extra) => Err(self.error(format!("unexpected field {extra:?} after the last"))),
+        }
+    }
+}
+
+// encodeURIComponent's inverse: %XX escapes are UTF-8 bytes. None for a broken escape or bytes that aren't UTF-8.
+fn percent_decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'%' {
+            let hex = text.get(at + 1..at + 3)?;
+            decoded.push(u8::from_str_radix(hex, 16).ok()?);
+            at += 3;
+        } else {
+            decoded.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8(decoded).ok()
+}
+
+/// Queues a window's resize to `width` x `height` device pixels.
 fn web_event_resized(
     queue: Rid<handle::WebEvents>,
     window: Rid<Window>,
@@ -211,7 +383,6 @@ fn web_event_resized(
 }
 
 /// Queues a window's focus gain or loss. A loss first releases every key and mouse button still down in the window, with no modifiers, as X11 reports focus-out releases.
-#[buckminster_export]
 fn web_event_focus_changed(
     queue: Rid<handle::WebEvents>,
     window: Rid<Window>,
@@ -240,7 +411,6 @@ fn web_event_focus_changed(
 }
 
 /// Queues a key going down or up in a window. `code` is the DOM event's `code`, a W3C UI Events code, which names the key in KeyCode's vocabulary; one KeyCode doesn't name is Unidentified, as on desktop. `key` is the DOM event's `key`, which says whether the key is a modifier, and `modifiers` the event's own modifier flags, which the queue's held modifier keys correct to the set once the event has applied (buckminster_input::modifiers).
-#[buckminster_export]
 fn web_event_key(
     queue: Rid<handle::WebEvents>,
     window: Rid<Window>,
@@ -344,7 +514,6 @@ fn wheel_notches(delta_x: f64, delta_y: f64, delta_mode: u32) -> Result<(f32, f3
 /// Queues a page mouse report in a window: the mouse at (`x`, `y`), positioned as `device_position` describes, and `button` (the DOM's: the button whose press or release this is, -1 for none) changed to whether `buttons` (the DOM mask of buttons down) holds it. A button pressed or released while another is held arrives on a pointermove, which is why every report can carry a change. The mask says nothing more: a button already down when the mouse came in, or still down after its window let it go, is no press. `modifiers` are the event's own flags, reported as they are.
 // The page's raw report, field for field: a struct for it would be a mirrored type with one producer.
 #[allow(clippy::too_many_arguments)]
-#[buckminster_export]
 fn web_event_mouse(
     queue: Rid<handle::WebEvents>,
     window: Rid<Window>,
@@ -378,7 +547,6 @@ fn web_event_mouse(
 }
 
 /// Queues the mouse entering (`over`) or leaving a window's canvas.
-#[buckminster_export]
 fn web_event_mouse_crossed(
     queue: Rid<handle::WebEvents>,
     window: Rid<Window>,
@@ -391,7 +559,6 @@ fn web_event_mouse_crossed(
 
 /// Queues a wheel turn in a window: the DOM event's `delta_x`, `delta_y` in its `delta_mode` (see `wheel_notches`), at the mouse's last reported position, as desktop's are; the event's own position, as `web_event_mouse` takes one, counts only before there is one, since it is in whole CSS pixels, coarser than the pointer events'.
 #[allow(clippy::too_many_arguments)]
-#[buckminster_export]
 fn web_event_mouse_wheel(
     queue: Rid<handle::WebEvents>,
     window: Rid<Window>,
@@ -421,7 +588,6 @@ fn web_event_mouse_wheel(
 }
 
 /// Queues the browser giving up on a window's mouse buttons (pointercancel, or pointer capture lost with buttons down): every button still held there is released.
-#[buckminster_export]
 fn web_event_mouse_cancel(
     queue: Rid<handle::WebEvents>,
     window: Rid<Window>,
@@ -521,6 +687,109 @@ mod tests {
         let unknown: EventKey = payload(records[3]);
         assert_eq!(unknown.keycode, KeyCode::Unidentified);
         assert!(!unknown.pressed && unknown.repeat);
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    // The page's encoding (host.js takeEvents) against the parser: each kind's fields in their order, an escaped key, and the modifiers' bit order.
+    #[buckminster_test_support::test]
+    fn pushed_records_translate_as_the_event_functions_do() {
+        let queue = web_events_create();
+        web_events_push(
+            queue,
+            "resized\t7\t640\t360\nfocus\t7\t1\nkey\t7\tShiftLeft\tShift\t1\t0\t1\t0\t0\t0\nkey\t7\tBackslash\t%C3%A9%09\t1\t1\t0\t1\t1\t1\n",
+        )
+        .expect("push");
+        let mut buf = [0u8; 1024];
+        let (written, remaining) = web_events_poll(queue, &mut buf).expect("poll");
+        assert_eq!(remaining, 0);
+        let mut records = Vec::new();
+        let mut at = 0;
+        while at < written as usize {
+            let (_, size) = header(&buf[at..]);
+            records.push(&buf[at..at + 12 + size]);
+            at += 12 + size;
+        }
+        assert_eq!(records.len(), 4);
+        let resized: EventWindowResized = payload(records[0]);
+        assert_eq!(
+            (resized.window.raw(), resized.width, resized.height),
+            (7, 640, 360)
+        );
+        let focus: EventWindowFocusChanged = payload(records[1]);
+        assert!(focus.focused);
+        let shift: EventKey = payload(records[2]);
+        assert_eq!(
+            (shift.keycode, shift.pressed, shift.repeat),
+            (KeyCode::ShiftLeft, true, false)
+        );
+        assert_eq!(shift.modifiers, Flags::from(KeyModifiers::Shift));
+        let other: EventKey = payload(records[3]);
+        assert_eq!((other.keycode, other.repeat), (KeyCode::Backslash, true));
+        assert_eq!(
+            other.modifiers,
+            Flags::from(KeyModifiers::Control) | KeyModifiers::Alt | KeyModifiers::Meta
+        );
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    // Every kind's field order against the page's (host.js recordFields), the mouse kinds included: each record pushed through the string matches the same event pushed through its function.
+    #[buckminster_test_support::test]
+    fn every_kind_pushes_as_its_event_function_does() {
+        let window = Rid::<Window>::from_raw(7);
+        let modifiers = Flags::from(KeyModifiers::Shift) | KeyModifiers::Meta;
+        let poll = |queue: Rid<handle::WebEvents>| {
+            let mut buf = [0u8; 4096];
+            let (written, remaining) = web_events_poll(queue, &mut buf).expect("poll");
+            assert_eq!(remaining, 0);
+            buf[..written as usize].to_vec()
+        };
+        let pushed = web_events_create();
+        web_events_push(
+            pushed,
+            "mouse\t7\t10.5\t20\t100\t50\t200\t100\t2\t2\t1\t0\t0\t1\ncrossed\t7\t1\nwheel\t7\t10.5\t20\t100\t50\t200\t100\t3\t-6\t1\t1\t0\t0\t1\nmouse\t7\t11\t21\t100\t50\t200\t100\t2\t0\t1\t0\t0\t1\ncancel\t7\n",
+        )
+        .expect("push");
+        let called = web_events_create();
+        web_event_mouse(
+            called, window, 10.5, 20.0, 100.0, 50.0, 200, 100, 2, 2, modifiers,
+        )
+        .expect("mouse");
+        web_event_mouse_crossed(called, window, true).expect("crossed");
+        web_event_mouse_wheel(
+            called, window, 10.5, 20.0, 100.0, 50.0, 200, 100, 3.0, -6.0, 1, modifiers,
+        )
+        .expect("wheel");
+        web_event_mouse(
+            called, window, 11.0, 21.0, 100.0, 50.0, 200, 100, 2, 0, modifiers,
+        )
+        .expect("mouse");
+        web_event_mouse_cancel(called, window).expect("cancel");
+        let from_string = poll(pushed);
+        assert!(!from_string.is_empty());
+        assert_eq!(from_string, poll(called));
+        web_events_destroy(pushed).expect("destroy");
+        web_events_destroy(called).expect("destroy");
+    }
+
+    #[buckminster_test_support::test]
+    fn a_malformed_record_fails_the_push_naming_what_is_wrong() {
+        let queue = web_events_create();
+        for (records, says) in [
+            ("bogus\t7", "unknown kind 'bogus'"),
+            ("focus\t7", "missing field focused"),
+            ("focus\t7\t2", "not 0 or 1"),
+            ("focus\t7\t1\t1", "unexpected field"),
+            ("resized\t7\t-1\t1", "field width"),
+            ("key\t7\tKeyA\t%ZZ\t1\t0\t0\t0\t0\t0", "not percent-encoded"),
+        ] {
+            let error = web_events_push(queue, records).expect_err(records);
+            assert_eq!(error.code, FfiCode::InvalidArgument);
+            assert!(
+                error.message.contains(says),
+                "{records:?}: {}",
+                error.message
+            );
+        }
         web_events_destroy(queue).expect("destroy");
     }
 

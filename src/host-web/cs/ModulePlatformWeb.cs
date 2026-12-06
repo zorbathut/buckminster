@@ -50,75 +50,15 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
     {
     }
 
+    // What the page queued since the last pump, onto the Rust queue in one call, which translates it. A record for a window destroyed since goes on like any other, for ModuleWindow to drop.
     void IPlatformEventSource.Pump()
     {
-        foreach (JSObject record in TakeEvents(page!))
-        {
-            using (record)
-            {
-                Push(record);
-            }
-        }
+        Native.WebEventsPush(events, TakeEvents(page!));
     }
 
     (uint Written, uint Remaining) IPlatformEventSource.Poll(Span<byte> buffer)
     {
         return Native.WebEventsPoll(events, buffer);
-    }
-
-    // One page event record (host.js takeEvents) onto the Rust queue, which translates it. A record for a window destroyed since goes on like any other, for ModuleWindow to drop.
-    private void Push(JSObject record)
-    {
-        RidWindow window = new RidWindow(ulong.Parse(record.GetPropertyAsString("window")!, CultureInfo.InvariantCulture));
-        string kind = record.GetPropertyAsString("kind")!;
-        switch (kind)
-        {
-            case "resized":
-                Native.WebEventResized(events, window, (uint)record.GetPropertyAsInt32("width"), (uint)record.GetPropertyAsInt32("height"));
-                break;
-            case "focus":
-                Native.WebEventFocusChanged(events, window, record.GetPropertyAsBoolean("focused"));
-                break;
-            case "key":
-                Native.WebEventKey(events, window, record.GetPropertyAsString("code")!, record.GetPropertyAsString("key")!, record.GetPropertyAsBoolean("pressed"), record.GetPropertyAsBoolean("repeat"), Modifiers(record));
-                break;
-            case "mouse":
-                Native.WebEventMouse(events, window, record.GetPropertyAsDouble("x"), record.GetPropertyAsDouble("y"), record.GetPropertyAsDouble("cssWidth"), record.GetPropertyAsDouble("cssHeight"), (uint)record.GetPropertyAsInt32("deviceWidth"), (uint)record.GetPropertyAsInt32("deviceHeight"), record.GetPropertyAsInt32("button"), (uint)record.GetPropertyAsInt32("buttons"), Modifiers(record));
-                break;
-            case "crossed":
-                Native.WebEventMouseCrossed(events, window, record.GetPropertyAsBoolean("over"));
-                break;
-            case "wheel":
-                Native.WebEventMouseWheel(events, window, record.GetPropertyAsDouble("x"), record.GetPropertyAsDouble("y"), record.GetPropertyAsDouble("cssWidth"), record.GetPropertyAsDouble("cssHeight"), (uint)record.GetPropertyAsInt32("deviceWidth"), (uint)record.GetPropertyAsInt32("deviceHeight"), record.GetPropertyAsDouble("deltaX"), record.GetPropertyAsDouble("deltaY"), (uint)record.GetPropertyAsInt32("deltaMode"), Modifiers(record));
-                break;
-            case "cancel":
-                Native.WebEventMouseCancel(events, window);
-                break;
-            default:
-                throw FfiCall.Fault($"host.js queued a page event of unknown kind '{kind}'");
-        }
-    }
-
-    private static KeyModifiers Modifiers(JSObject record)
-    {
-        KeyModifiers held = default;
-        if (record.GetPropertyAsBoolean("shift"))
-        {
-            held |= KeyModifiers.Shift;
-        }
-        if (record.GetPropertyAsBoolean("control"))
-        {
-            held |= KeyModifiers.Control;
-        }
-        if (record.GetPropertyAsBoolean("alt"))
-        {
-            held |= KeyModifiers.Alt;
-        }
-        if (record.GetPropertyAsBoolean("meta"))
-        {
-            held |= KeyModifiers.Meta;
-        }
-        return held;
     }
 
     RidWindow IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
@@ -153,8 +93,7 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
     private static partial JSObject CreatePlatform();
 
     [JSImport("takeEvents", JsModule)]
-    [return: JSMarshalAs<JSType.Array<JSType.Object>>]
-    private static partial JSObject[] TakeEvents(JSObject platform);
+    private static partial string TakeEvents(JSObject platform);
 
     [JSImport("createCanvas", JsModule)]
     private static partial string CreateCanvas(int width, int height);
