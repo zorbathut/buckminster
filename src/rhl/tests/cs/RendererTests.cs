@@ -301,7 +301,7 @@ public class RendererTests
         await RenderTest.Settle(context, demesne);
     }
 
-    // An RHL object collected without Dispose hands its GPU objects to the renderer, which releases them at its next Pump, quietly: the demesne's teardown then finds nothing leaked. In the browser, finalizers run on a later event-loop turn rather than in WaitForPendingFinalizers, so the wait spans turns.
+    // An RHL object collected without Dispose hands its GPU objects to the renderer, which releases them at its next Pump, quietly: the demesne's teardown then finds nothing leaked. In the browser, finalizers run on a later event-loop turn rather than in WaitForPendingFinalizers, and an AOT build scans wasm memory conservatively, so a dropped object can survive the first collections; the wait collects on every turn until it goes.
     [Test]
     public async Task Collected_UndisposedMesh_IsReleasedWithoutALeakReport()
     {
@@ -311,9 +311,12 @@ public class RendererTests
         {
             using Renderer renderer = new Renderer(context);
             MakeAndDrop(renderer);
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            await RenderTest.PumpUntil(context, () => renderer.ReleasesQueued >= 2, "the collected mesh's finalizer never queued its buffers");
+            await RenderTest.PumpUntil(context, () =>
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                return renderer.ReleasesQueued >= 2;
+            }, "the collected mesh's finalizer never queued its buffers");
             Assert.That(renderer.ReleasesQueued, Is.EqualTo(2), "the collected mesh's vertex and index buffers");
             renderer.Pump();
             Assert.That(renderer.ReleasesQueued, Is.EqualTo(0));
