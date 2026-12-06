@@ -34,7 +34,7 @@ What the engine is ultimately for, in priority order, and so what picks the next
 3. **A Planet Crafter-like game**: first-person 3D survival and terraforming.
 4. **Ports of `../godot-demo-projects`**, as checkpoints along the way.
 
-Order from here: a threaded-wasm spike, then UI (scope to be discussed with the owner first), then **`compat_godot`**, a module that helps port Godot games. It starts with Godot's value types and may later carry Godot's Control widgets, ported or compiled from Godot's MIT source, with the bare part of the node system they need. The full node system isn't planned (a `compat_unity` might follow some day). Buckminster's own UI is never shaped to make `compat_godot` easier.
+Order from here: UI (M13 onward; the threaded-wasm spike is done), then **`compat_godot`**, a module that helps port Godot games. It starts with Godot's value types and may later carry Godot's Control widgets, ported or compiled from Godot's MIT source, with the bare part of the node system they need. The full node system isn't planned (a `compat_unity` might follow some day). Buckminster's own UI is never shaped to make `compat_godot` easier.
 
 ## Determinism (hard requirement)
 
@@ -234,6 +234,19 @@ Neither host reports the mouse. It comes to both together, through one shared tr
 - **Checked by:** the shared `windowsmoke.MOUSE_STEPS`, on desktop and on the web page at a device pixel ratio of 2, positions included.
 
 Relative motion and pointer lock, cursor control, touch, and polling state (an input facade) are next in line, each additive.**)**
+
+### M13 — Headless UI layout core (owner call, 2026-12-06)
+
+The first UI milestone, after a research pass over Unreal, Godot, Unity, GTK, Qt, the web's layout models, WoW-style anchoring and immediate-mode UIs. The design it follows (width-first pure measure, one node type with layout strategies, scope rules during the pass, layers and popups) is in ARCHITECTURE's `src/ui` entry. It is headless: no paint, text, input or focus.
+
+**Done when:** `src/ui` holds the node tree, the layout pass, and Stack, Grid, Flow, Pin and Scroll containers, tested on native and both wasm hosts.
+
+The UI sequence from here, each milestone adding to M13 rather than reshaping it:
+- M14: 2D drawing on the RHL (clipping and mesh updates included), text (Rust shaping and line-breaking, a text layout, a default wrap width), and paint.
+- M15: hit-testing, input routing, capture, focus and navigation, and user-owned property state.
+- M16: semantics, the web DOM mirror, and text input and IME.
+- M17: styles and basic widgets.
+- M18: a GReact stand-in, and layout observers.
 
 ---
 

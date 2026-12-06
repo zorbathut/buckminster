@@ -226,6 +226,45 @@ public readonly struct LayoutChild
     public DistributionItem WidthItem();
 }
 
+/// Lays children out left to right (start to end), wrapping to a new line when the next one doesn't fit. Each child takes its natural width capped by the line's width; a line is as tall as its tallest child.
+public sealed class LayoutFlow : Layout
+{
+    public LayoutFlow();
+
+    /// The space between children on a line. Finite and non-negative.
+    public float Gap { get; set; }
+
+    /// The space between lines. Finite and non-negative.
+    public float LineGap { get; set; }
+    public Type? SlotType { get; }
+    public override void Arrange(ArrangeContext context, Vector2 size);
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    public override Extent MeasureWidth(MeasureContext context);
+}
+
+/// Lays children out in cells given by their SlotGrids. Columns are sized first, from the children's widths; rows then from the children's heights at their cells' widths. A track's rule is Fit (by content), Single), or Single) (content, plus a weighted share of spare space). A child spanning several tracks spreads whatever its size exceeds the tracks' total over the non-fixed tracks it spans, equally.
+public sealed class LayoutGrid : Layout
+{
+    /// A grid with one column per entry of columns.
+    public LayoutGrid(IReadOnlyList<SizeSpec> columns);
+
+    /// The space between columns. Finite and non-negative.
+    public float ColumnGap { get; set; }
+
+    /// The column rules; children may not reach past the last column.
+    public IReadOnlyList<SizeSpec> Columns { get; set; }
+
+    /// The space between rows. Finite and non-negative.
+    public float RowGap { get; set; }
+
+    /// Rules for the first rows; rows past the list, and all rows by default, are Fit.
+    public IReadOnlyList<SizeSpec> Rows { get; set; }
+    public Type? SlotType { get; }
+    public override void Arrange(ArrangeContext context, Vector2 size);
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    public override Extent MeasureWidth(MeasureContext context);
+}
+
 /// What a change to a property makes stale.
 public enum LayoutInvalidation
 {
@@ -249,6 +288,28 @@ public sealed class LayoutPin : Layout
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
     protected internal override void ValidateChildSlot(Node child, ILayoutSlot slot);
+}
+
+/// A vertical scroll viewport over at most one child. The content is laid out at the viewport's width; if it is then taller than the viewport, BarThickness is reserved for a scrollbar and the content is laid out again at the narrower width. That decision is made once per arrange, so a bar can't flicker on and off. The content is placed at -Offset, clamped to the scrollable range.
+public sealed class LayoutScroll : Layout
+{
+    public LayoutScroll();
+
+    /// Whether the last arrange reserved the scrollbar.
+    public bool BarShown { get; }
+
+    /// The width reserved for a vertical scrollbar when the content overflows. Finite and non-negative.
+    public float BarThickness { get; set; }
+
+    /// The content's height in the last arrange.
+    public float ContentHeight { get; }
+
+    /// How far the content is scrolled, from its top. Applied clamped to the scrollable range; the stored value is kept as set.
+    public float Offset { get; set; }
+    public Type? SlotType { get; }
+    public override void Arrange(ArrangeContext context, Vector2 size);
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    public override Extent MeasureWidth(MeasureContext context);
 }
 
 /// Lays children out in a row (Horizontal) or a column (Vertical), Gap apart. Space along the axis is shared by Single}); across it, each child gets the full content size and sits by its own alignment, or fills it if it grows.
@@ -498,6 +559,25 @@ public readonly struct SizeSpec : IEquatable<SizeSpec>
     /// A share of spare space in proportion to weight among growing siblings. Must be finite and positive.
     public static SizeSpec Grow(float weight);
     public override string ToString();
+}
+
+/// Where a child sits in a LayoutGrid: its first row and column, and how many of each it spans (at least 1).
+public sealed class SlotGrid : IEquatable<SlotGrid>, ILayoutSlot
+{
+    /// A cell at row, column spanning rowSpan rows and columnSpan columns.
+    public SlotGrid(int row, int column, int rowSpan = 1, int columnSpan = 1);
+
+    /// The first column.
+    public int Column { get; }
+
+    /// The number of columns covered.
+    public int ColumnSpan { get; }
+
+    /// The first row.
+    public int Row { get; }
+
+    /// The number of rows covered.
+    public int RowSpan { get; }
 }
 
 /// A child's pins within a LayoutPin: up to two per axis. Two pins on an axis fix the child's size on it; one pin positions it at its own size; none puts it at the start.

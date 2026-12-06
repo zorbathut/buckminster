@@ -109,6 +109,8 @@ public enum LayoutInvalidation
 // The one check for authored lengths (gaps, thicknesses): finite and non-negative.
 internal static class Lengths
 {
+    // Slack for fit decisions taken at a measured size: a sum measured in one order and refitted in another, or padding added and taken off again, can differ in the last float bit, which must not wrap a line or show a scrollbar. Far below a pixel.
+    internal const float FitSlack = 0.01f;
 
     internal static float Check(float value, string name)
     {
