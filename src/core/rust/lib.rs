@@ -11,6 +11,7 @@ pub mod handle;
 pub mod logging;
 mod probe;
 pub mod rid;
+pub mod thread;
 
 use ffi::{
     FfiCode, FfiError, Flags, buckminster_enum, buckminster_export, buckminster_struct,

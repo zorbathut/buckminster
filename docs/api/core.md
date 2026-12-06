@@ -23,6 +23,8 @@ pub mod logging;
 
 pub mod rid;
 
+pub mod thread;
+
 /// Permanent test-only trait demonstrating the callback machinery round trip on every target. Internal so it stays out of game-facing C# surface.
 #[buckminster_trait(internal)]
 pub trait CallbackDemo {
@@ -891,6 +893,29 @@ impl<M, P> Drop for RidAllocator<M, P>;
 /// Declares RID handle markers: the ZST plus, in dump builds, the identity the C# emitter names the generated handle type after. Each crate's roster lives in its `handle` module.
 #[macro_export]
 macro_rules! buckminster_handle_markers { /* body elided */ }
+```
+
+### `crate::thread`
+
+> The engine's names for threads, and binding a process-wide piece of state to one of them.
+
+```rust
+/// This thread's engine number, assigned on first ask and never reused: what log records and wrong-thread errors call a thread. A counter rather than std's ThreadId, whose number is unstable.
+pub fn current_thread_id() -> u64;
+
+/// Binds a process-wide piece of state to the first thread that uses it, such as a host's platform layer, whose windows and events live on one thread: a call from any other thread is refused by name instead of quietly reaching state that isn't its.
+pub struct ThreadOwner {
+    /* private fields */
+}
+
+impl ThreadOwner {
+    pub const fn new() -> ThreadOwner;
+
+    /// Claims the state for this thread on the first call; on later ones, succeeds on that thread and refuses any other, with an error naming `what` and both threads.
+    pub fn claim_or_verify(&self, what: &str) -> Result<(), FfiError>;
+}
+
+impl Default for ThreadOwner;
 ```
 
 ## C# -- assembly `Buckminster.Core`

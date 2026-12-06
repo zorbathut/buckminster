@@ -155,26 +155,9 @@ static LOGGER: LoggerBuckminster = LoggerBuckminster;
 static TICK: AtomicU64 = AtomicU64::new(0);
 // First initialization wins: config is last-wins, but the timebase must not move mid-process. Timestamps are process-relative; wall-clock time is not recoverable for a buffered record.
 static EPOCH: OnceLock<Instant> = OnceLock::new();
-// 0 is never assigned; it reads as an unknown thread.
-static THREAD_COUNTER: AtomicU64 = AtomicU64::new(1);
 // Buffer channel only, deliberately: stderr's threshold stays independent. A Vec because lookup is a longest-prefix scan over few entries; the flag keeps the no-overrides path lock-free.
 static CATEGORY_OVERRIDES: RwLock<Vec<(String, i32)>> = RwLock::new(Vec::new());
 static OVERRIDES_PRESENT: AtomicBool = AtomicBool::new(false);
-
-thread_local! {
-    static THREAD_ID: Cell<u64> = const { Cell::new(0) };
-}
-
-fn current_thread_id() -> u64 {
-    THREAD_ID.with(|slot| {
-        let mut id = slot.get();
-        if id == 0 {
-            id = THREAD_COUNTER.fetch_add(1, Ordering::Relaxed);
-            slot.set(id);
-        }
-        id
-    })
-}
 
 /// Mirrors the globals tick counter for log records, updated inside globals' locked bodies so it cannot diverge.
 pub(crate) fn store_tick(value: u64) {
@@ -456,7 +439,7 @@ fn emit_record(
             line,
             tick: TICK.load(Ordering::Relaxed),
             time_micros: time_micros_now(),
-            thread: current_thread_id(),
+            thread: crate::thread::current_thread_id(),
             call_id: crate::ffi::current_call_token(),
             trace,
             message,
@@ -539,7 +522,7 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
             line: 0,
             tick: TICK.load(Ordering::Relaxed),
             time_micros: time_micros_now(),
-            thread: current_thread_id(),
+            thread: crate::thread::current_thread_id(),
             call_id: 0,
             trace: None,
             message: format!("{dropped} log record(s) never reached the log sink: buffer capacity exceeded (stderr may have carried them)"),
@@ -559,7 +542,7 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
         let splice_managed = record.level <= LEVEL_STACKTRACE.load(Ordering::Relaxed)
             && record.call_id != 0
             && record.call_id == crate::ffi::current_call_token()
-            && record.thread == current_thread_id();
+            && record.thread == crate::thread::current_thread_id();
         serialize_record(&record, splice_managed, &trace_text, &mut wire);
         if let Err(error) = sink.write(&wire) {
             let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
@@ -675,7 +658,7 @@ fn log_test_write_malformed(trailing_byte: bool) -> Result<(), FfiError> {
         line: 0,
         tick: TICK.load(Ordering::Relaxed),
         time_micros: time_micros_now(),
-        thread: current_thread_id(),
+        thread: crate::thread::current_thread_id(),
         call_id: 0,
         trace: None,
         message: "malformed record".to_string(),

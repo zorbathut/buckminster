@@ -8,7 +8,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use winit::application::ApplicationHandler;
@@ -22,6 +21,7 @@ use winit::window::{Window, WindowId};
 use buckminster_core::event::EventQueue;
 use buckminster_core::ffi::{FfiCode, FfiError, Flags, buckminster_export};
 use buckminster_core::rid::{Rid, RidAllocator};
+use buckminster_core::thread::ThreadOwner;
 use buckminster_input::keycode::KeyCode;
 use buckminster_input::modifiers::ModifierKeysHeld;
 use buckminster_input::{KeyModifiers, MouseButton};
@@ -46,11 +46,9 @@ macro_rules! winit_mapping {
 
 buckminster_input::keycode_list!(winit_mapping);
 
-// State lives in a thread_local; the atomic owner token makes a wrong-thread call a loud error instead of an invisible second event loop. Tokens are counters because ThreadId::as_u64 is unstable.
-static NEXT_THREAD_TOKEN: AtomicU64 = AtomicU64::new(1);
-static OWNER_TOKEN: AtomicU64 = AtomicU64::new(0);
+// State lives in a thread_local; the owner makes a wrong-thread call a loud error instead of an invisible second event loop.
+static OWNER: ThreadOwner = ThreadOwner::new();
 thread_local! {
-    static THREAD_TOKEN: u64 = NEXT_THREAD_TOKEN.fetch_add(1, Ordering::Relaxed);
     static PLATFORM: RefCell<Option<PlatformState>> = const { RefCell::new(None) };
 }
 
@@ -350,23 +348,11 @@ impl ApplicationHandler for App {
     }
 }
 
-fn claim_or_verify_owner() -> Result<(), FfiError> {
-    let token = THREAD_TOKEN.with(|t| *t);
-    match OWNER_TOKEN.compare_exchange(0, token, Ordering::Relaxed, Ordering::Relaxed) {
-        Ok(_) => Ok(()),
-        Err(owner) if owner == token => Ok(()),
-        Err(_) => Err(FfiError::new(
-            FfiCode::InvalidArgument,
-            "platform windowing is thread-bound: all buckminster_platform_*/buckminster_window_* calls must come from the thread that made the first one",
-        )),
-    }
-}
-
 // The RefCell stays borrowed across the body, so platform exports must never re-enter each other.
 fn with_platform<R>(
     body: impl FnOnce(&mut PlatformState) -> Result<R, FfiError>,
 ) -> Result<R, FfiError> {
-    claim_or_verify_owner()?;
+    OWNER.claim_or_verify("platform windowing (buckminster_platform_*, buckminster_window_*)")?;
     PLATFORM.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
