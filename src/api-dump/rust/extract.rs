@@ -309,8 +309,23 @@ impl Walker<'_> {
                 }
                 Ok(())
             }
+            // An extern block declares foreign functions for its module's own use: private ones are no API. A public item in one would be, and no dumped crate has one, so it is refused rather than dropped.
+            syn::Item::ForeignMod(f) => {
+                let public = f.items.iter().any(|item| match item {
+                    syn::ForeignItem::Fn(x) => is_pub(&x.vis),
+                    syn::ForeignItem::Static(x) => is_pub(&x.vis),
+                    syn::ForeignItem::Type(x) => is_pub(&x.vis),
+                    _ => true,
+                });
+                if reachable && public {
+                    return Err(format!(
+                        "unsupported public item in an extern block in {mod_path}"
+                    ));
+                }
+                Ok(())
+            }
             other => {
-                // Unions, trait aliases, extern blocks, verbatim: none exist in the dumped crates, and erroring beats silently dropping API.
+                // Unions, trait aliases, verbatim: none exist in the dumped crates, and erroring beats silently dropping API.
                 if reachable {
                     return Err(format!(
                         "unsupported module-level item in {mod_path}: {}",
@@ -835,6 +850,19 @@ mod tests {
             module(&dump, "crate::open").items,
             vec!["pub struct Shown;"]
         );
+    }
+
+    #[buckminster_test_support::test]
+    fn private_extern_blocks_are_not_api_and_public_items_in_one_are_refused() {
+        let dump = extract(&[(
+            "lib.rs",
+            "unsafe extern \"C\" { fn hidden(); }\npub fn shown() {}",
+        )])
+        .unwrap();
+        assert_eq!(module(&dump, "crate").items, vec!["pub fn shown();"]);
+        let error = extract(&[("lib.rs", "unsafe extern \"C\" { pub fn exposed(); }")])
+            .expect_err("a public foreign item is refused");
+        assert!(error.contains("extern block"), "{error}");
     }
 
     #[buckminster_test_support::test]
