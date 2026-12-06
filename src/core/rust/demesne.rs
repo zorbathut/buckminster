@@ -196,9 +196,9 @@ pub fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
     Ok(())
 }
 
-// Native-only: thread::spawn fails on single-threaded emscripten. Channel timeouts, never bare waits, so a regression fails instead of hanging.
+// Wherever std can start threads: thread::spawn fails on single-threaded emscripten. Channel timeouts, never bare waits, so a regression fails instead of hanging.
 #[cfg(test)]
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(any(not(target_os = "emscripten"), target_feature = "atomics"))]
 mod tests {
     use std::sync::mpsc;
     use std::thread;

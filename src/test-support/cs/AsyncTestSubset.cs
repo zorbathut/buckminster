@@ -18,6 +18,7 @@ public static class AsyncTestSubset
         typeof(CategoryAttribute).FullName!,
         typeof(RequiresBrowserAttribute).FullName!,
         typeof(RequiresGpuAttribute).FullName!,
+        typeof(RequiresMultithreadingAttribute).FullName!,
         typeof(DescriptionAttribute).FullName!,
         typeof(AsyncStateMachineAttribute).FullName!,
         typeof(System.Diagnostics.DebuggerStepThroughAttribute).FullName!,

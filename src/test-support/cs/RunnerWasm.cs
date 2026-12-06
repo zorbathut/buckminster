@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
+using Buckminster.Ffi;
 using NUnit.Framework.Api;
 using NUnit.Framework.Interfaces;
 using NUnit.Framework.Internal;
@@ -53,7 +55,8 @@ public static class RunnerWasm
         CollectLeaves(loaded, leaves);
         List<ITest> excludedGpu = hasGpu ? new List<ITest>() : leaves.Where(test => InCategory(test, RequiresGpuAttribute.Category)).ToList();
         List<ITest> excludedPage = hasPage ? new List<ITest>() : leaves.Where(test => InCategory(test, RequiresBrowserAttribute.Category)).Except(excludedGpu).ToList();
-        List<ITest> excluded = excludedGpu.Concat(excludedPage).ToList();
+        List<ITest> excludedThreads = ThreadsAvailable(Native.TestThreadsAvailable(), ManagedThreadStarts()) ? new List<ITest>() : leaves.Where(test => InCategory(test, RequiresMultithreadingAttribute.Category)).Except(excludedGpu).Except(excludedPage).ToList();
+        List<ITest> excluded = excludedGpu.Concat(excludedPage).Concat(excludedThreads).ToList();
         List<ITest> asyncTests = leaves.Where(test => test.Method != null && AsyncTestSubset.IsAsyncTest(test.Method.MethodInfo) && !excluded.Contains(test)).OrderBy(test => test.FullName, StringComparer.Ordinal).ToList();
         TestFilter syncFilter = new LeafSetFilter(leaves.Except(asyncTests).Except(excluded).ToHashSet());
         int expectedSync = runner.CountTestCases(syncFilter);
@@ -89,8 +92,38 @@ public static class RunnerWasm
         {
             report.AppendLine($"EXCLUDED {excludedPage.Count} [RequiresBrowser] cases: this host has no page");
         }
+        if (excludedThreads.Count != 0)
+        {
+            report.AppendLine($"EXCLUDED {excludedThreads.Count} [RequiresMultithreading] cases: this build is single-threaded");
+        }
         report.AppendLine($"total: {result.TotalCount + asyncTotals.Total}, passed: {result.PassCount + asyncTotals.Passed}, failed: {result.FailCount + asyncTotals.Failed}, skipped: {result.SkipCount + asyncTotals.Skipped}, inconclusive: {result.InconclusiveCount + asyncTotals.Inconclusive}, warnings: {result.WarningCount + asyncTotals.Warnings}, async: {asyncTotals.Total}");
         return (failures, report.ToString());
+    }
+
+    // Whether this build runs [RequiresMultithreading] tests, asked of the build itself rather than passed in by the host like the GPU and page flags: a wasm build has threads exactly when it is the threaded variant. The tests start Rust threads and managed ones, so both runtimes must agree, and a build where they don't is broken rather than half-threaded. Internal for its tests.
+    internal static bool ThreadsAvailable(bool rust, bool managed)
+    {
+        if (rust != managed)
+        {
+            throw new InvalidOperationException($"this build's runtimes disagree on threads: Rust {(rust ? "can" : "can't")} start them and .NET {(managed ? "can" : "can't")}; the Rust staticlib and the .NET runtime pack must come from the same web build variant (docs/wasm-toolchain.md)");
+        }
+        return rust;
+    }
+
+    // Starts a thread that does nothing and isn't joined: single-threaded wasm refuses the start, and nothing here needs to wait for it.
+    private static bool ManagedThreadStarts()
+    {
+        try
+        {
+#pragma warning disable CA1416 // The analyzer knows only single-threaded browser-wasm, where Start throws; that is the case this catches.
+            new Thread(() => { }).Start();
+#pragma warning restore CA1416
+            return true;
+        }
+        catch (PlatformNotSupportedException)
+        {
+            return false;
+        }
     }
 
     private static void CollectLeaves(ITest test, List<ITest> leaves)

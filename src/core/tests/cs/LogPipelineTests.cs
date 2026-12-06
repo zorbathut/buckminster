@@ -494,20 +494,21 @@ public class LogPipelineTests
     }
 
     [Test]
+    [RequiresMultithreading]
     public void OffThreadRecordsNeverGetAManagedSplice()
     {
-        if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
-        {
-            // std::thread::spawn fails on this emscripten configuration (no thread support).
-            Assert.Pass("no threads on wasm");
-        }
         List<LogRecord> received = new List<LogRecord>();
         using EngineScope engine = CreateEngine(record => received.Add(record));
         engine.Expect(LogLevel.Error, record => record.Category == "buckminster_core::logging");
         Native.LogTestEmitOffThread("from a worker");
         Assert.That(received, Has.Count.EqualTo(1));
         Assert.That(received[0].Message, Is.EqualTo("from a worker"));
-        // The worker's record carries its own native trace but no managed block: the delivery-time managed stack belongs to this call, not the emitter.
+        // No managed block: the delivery-time managed stack belongs to this call, not the emitter. Natively the record carries the worker's own native trace; wasm captures none, so there the record has no trace at all.
+        if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
+        {
+            Assert.That(received[0].Trace, Is.Null);
+            return;
+        }
         Assert.That(received[0].Trace, Is.Not.Null);
         Assert.That(received[0].Trace, Does.Not.Contain("--- managed ---"));
     }

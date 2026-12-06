@@ -10,6 +10,7 @@ import sys
 from collections.abc import Callable
 from typing import TextIO, cast
 
+from lib import buildtargets
 from lib import desktopsmoke
 from lib import projectgen
 from lib import toolchains
@@ -321,6 +322,11 @@ def run(args: list[str]) -> None:
     _banner("rust-wasm-node")
     # Node cells get timeouts because a hung wasm runtime would stall the matrix (and CI) forever; the browser cells are bounded by the CDP driver's own timeout. Default-members only: the dump bin never builds for wasm.
     results.append(("rust-wasm-node", _run_section([tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=src, env=emsdk, timeout=600), None))
+
+    _banner("rust-wasm-node-threads")
+    # Rust's suite on the threaded web variants' std, so the thread tests single-threaded wasm leaves out run on wasm too. Node rather than the browser because only .NET refuses Node with threads; emscripten doesn't. Node can't load a Worker while the test thread blocks on a join, so every thread a test holds at once must find one already loaded: the pool covers the most any test starts together (rid's concurrent claims, 8) with room to spare, and a strict pool makes a test that outgrows it fail at once rather than deadlock. libtest itself runs tests on the main thread under emscripten. The heap grows because each Rust thread takes a 2 MiB stack from it, and emscripten's default 16 MiB runs out at rid's 8 (pthread_create then fails as heap corruption).
+    threads_env, threads_args = buildtargets.threads_cargo(emsdk, tc.cargo, "threads-tests", ["-pthread", "-sPTHREAD_POOL_SIZE=12", "-sPTHREAD_POOL_SIZE_STRICT=2", "-sALLOW_MEMORY_GROWTH=1"])
+    results.append(("rust-wasm-node-threads", _run_section([tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *threads_args], cwd=src, env=threads_env, timeout=900), None))
 
     _banner("rust-wasm-browser")
     ok = True

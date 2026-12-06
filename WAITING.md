@@ -38,10 +38,10 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 ## The threaded web build rebuilds Rust's std on stable
 
 - **Since:** 2026-12-05 (the web build variants).
-- **Waiting on:** either a prebuilt `wasm32-unknown-emscripten` std built with atomics, or `-Zbuild-std` becoming stable. Until then, `build-rust-wasm-threads` (`tools/lib/buildtargets.py`) runs the stable toolchain with `RUSTC_BOOTSTRAP=1`, which unlocks unstable flags and gives no stability promise.
+- **Waiting on:** either a prebuilt `wasm32-unknown-emscripten` std built with atomics, or `-Zbuild-std` becoming stable. Until then, every threaded wasm cargo build (`threads_cargo` in `tools/lib/buildtargets.py`: the staticlib's `build-rust-wasm-threads` and test-all's `rust-wasm-node-threads` cell) runs the stable toolchain with `RUSTC_BOOTSTRAP=1`, which unlocks unstable flags and gives no stability promise.
 - **Check:** on each rustc bump, whether `./tool.bat build build-rust-wasm-threads` still builds, and whether cargo has stabilized `build-std` (the Cargo changelog) or rustup ships an atomics std for the target.
 - **Then:**
-  1. Drop `RUSTC_BOOTSTRAP` from `_build_rust_wasm_threads`.
+  1. Drop `RUSTC_BOOTSTRAP` from `threads_cargo`.
   2. If a prebuilt atomics std exists, drop `-Zbuild-std` and `rust-src` (`src/rust-toolchain.toml`).
   3. Update the threaded row of docs/wasm-toolchain.md's "Web build variants".
 

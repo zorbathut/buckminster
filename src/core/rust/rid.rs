@@ -611,8 +611,8 @@ mod tests {
 
     // Allocators are built from whatever thread reaches them first, so the claim must be thread-safe.
     //
-    // Native-only: thread::spawn fails on single-threaded emscripten, which cannot race this claim anyway.
-    #[cfg(not(target_os = "emscripten"))]
+    // Wherever std can start threads: thread::spawn fails on single-threaded emscripten, which cannot race this claim anyway.
+    #[cfg(any(not(target_os = "emscripten"), target_feature = "atomics"))]
     #[buckminster_test_support::test]
     fn concurrent_claims_are_all_distinct() {
         let claimed: Vec<u32> = std::thread::scope(|scope| {

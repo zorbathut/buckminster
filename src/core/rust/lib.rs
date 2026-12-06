@@ -64,6 +64,16 @@ fn test_fail_with(message: &str) -> Result<(), FfiError> {
     Err(FfiError::new(FfiCode::InvalidArgument, message))
 }
 
+/// Permanent test-only export: whether this build's Rust can start threads. Every native build can; a wasm build only when its std was built with atomics (the threaded web variant), since the prebuilt emscripten std panics on spawn. The test runners gate their thread tests on it.
+#[buckminster_export]
+fn test_threads_available() -> bool {
+    // The Rust tests' thread gates spell the same cfg.
+    cfg!(any(
+        not(target_os = "emscripten"),
+        target_feature = "atomics"
+    ))
+}
+
 /// Permanent test-only export: negates a bool, exercising the infallible bool-as-u8 marshaling that has no production consumer yet.
 #[buckminster_export]
 fn test_bool_negate(flag: bool) -> bool {

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.InteropServices;
 using Buckminster.Ffi;
 using NUnit.Framework;
 using NUnit.Framework.Interfaces;
@@ -108,14 +107,11 @@ public class EngineScopeTests
         Assert.That(status, Is.EqualTo(TestStatus.Passed));
     }
 
+    // The probe emits from a spawned thread; the raw-call case below covers a Rust Error without threads.
     [Test]
+    [RequiresMultithreading]
     public void ARustErrorThrowsThroughTheFfiCall()
     {
-        if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
-        {
-            // The probe emits from a spawned thread, and std::thread::spawn fails on this emscripten configuration; the raw-call case below covers a Rust Error on wasm.
-            Assert.Pass("no threads on wasm");
-        }
         (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
         {
             using EngineScope scope = new EngineScope();
@@ -197,14 +193,11 @@ public class EngineScopeTests
         Assert.That(recorded.Select(result => result.Message), Has.Some.Contains("primary probe").And.Some.Contains("deliberate shutdown failure"));
     }
 
+    // The probe emits from a spawned thread.
     [Test]
+    [RequiresMultithreading]
     public void ErrorsEmittedBetweenScopesFailTheNextScopesConstructionOnce()
     {
-        if (RuntimeInformation.ProcessArchitecture == Architecture.Wasm)
-        {
-            // The probe emits from a spawned thread, and std::thread::spawn fails on this emscripten configuration.
-            Assert.Pass("no threads on wasm");
-        }
         // C# logging between scopes throws, but a Rust record emitted with no engine alive buffers, and the next Initialize delivers it. Both leaked records fail the one construction.
         int constructionsFailed = 0;
         (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>

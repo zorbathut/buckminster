@@ -62,6 +62,13 @@ public sealed class RequiresGpuAttribute : CategoryAttribute
     public RequiresGpuAttribute();
 }
 
+/// Marks a fixture or test that starts threads, managed or Rust. A single-threaded wasm build can start neither, so its runner excludes this category and reports how many it left out; native runs and the threaded web build include it. The runner asks the build rather than its host (RunnerWasm). Not NUnit's [RequiresThread], which runs a test on a thread of its own.
+public sealed class RequiresMultithreadingAttribute : CategoryAttribute
+{
+    public const string Category = "RequiresMultithreading";
+    public RequiresMultithreadingAttribute();
+}
+
 public static class RunnerWasm
 {
     [RequiresUnreferencedCode("NUnit discovery reflects over the whole test assembly; the caller must root it against trimming (TrimmerRootAssembly)")]

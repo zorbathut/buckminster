@@ -84,29 +84,38 @@ def _build_rust_wasm() -> int:
     return 0
 
 
-# The threaded web variants' Rust staticlib (tools/lib/webvariant.py): the same crate built for shared memory, which needs a std built with atomics, and Rust ships only a prebuilt std without them, so std is rebuilt here (-Zbuild-std, which stable rustc allows under RUSTC_BOOTSTRAP; WAITING.md). Its own target dir keeps it apart from the default build's artifacts, and the archive keeps the DllImport-matching name in a dir of its own, where src/WasmLink.props links it for a threaded build.
+# The threaded web variants' Rust staticlib (tools/lib/webvariant.py): the same crate built for shared memory, whose archive keeps the DllImport-matching name in a dir of its own, where src/WasmLink.props links it for a threaded build.
 def _build_rust_wasm_threads() -> int:
-    target_dir = os.path.join(util.repo_root(), "src", "target", "threads")
-    env = dict(os.environ)
-    env["RUSTC_BOOTSTRAP"] = "1"
-    build_dir = _threads_build_dir(env)
-    if build_dir is not None:
-        env["CARGO_BUILD_BUILD_DIR"] = build_dir
-    # Replaces any configured rustflags for this one build; the workspace configures none.
-    env["RUSTFLAGS"] = "-C target-feature=+atomics,+bulk-memory,+mutable-globals"
-    command = [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", "buckminster-wasm-root", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib", "-Zbuild-std=std,panic_unwind", "--target-dir", target_dir]
+    env, args = threads_cargo(dict(os.environ), _tool_env("BUCKMINSTER_CARGO"), "threads", [])
+    command = [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", "buckminster-wasm-root", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib", *args]
     print("Executing: RUSTC_BOOTSTRAP=1 RUSTFLAGS='" + env["RUSTFLAGS"] + "' " + " ".join(command))
     code = subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env).returncode
     if code != 0:
         return code
-    out_dir = os.path.join(target_dir, "wasm32-unknown-emscripten", "debug")
+    out_dir = os.path.join(threads_target_dir("threads"), "wasm32-unknown-emscripten", "debug")
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
     return 0
 
 
-# A configured cargo build dir (build.build-dir, which keeps intermediates out of target/) would be shared with the default build, and the threaded build's flags invalidate the host artifacts there, so each build recompiled the other's proc-macros. The threaded build gets a sibling of it instead; with none configured, its own target dir already holds its intermediates apart.
-def _threads_build_dir(env: dict[str, str]) -> str | None:
-    command = [_tool_env("BUCKMINSTER_CARGO"), "-Zunstable-options", "config", "get", "build.build-dir", "--format", "json-value"]
+# The cargo setup of a threaded wasm build: Rust ships only a prebuilt std without atomics, so std is rebuilt (-Zbuild-std, which stable rustc allows under RUSTC_BOOTSTRAP; WAITING.md) with the shared-memory features. Each kind of build gets target and build dirs named for it, since a std built with atomics can't mix with the default build's artifacts, and the Rust threads test cell (tools/test-all.py) links with flags of its own, which cargo fingerprints, so sharing dirs with the staticlib would rebuild each from scratch whenever the other ran. Returns the environment and the extra cargo arguments.
+def threads_cargo(env: dict[str, str], cargo: str, dir_name: str, link_args: list[str]) -> tuple[dict[str, str], list[str]]:
+    env = dict(env)
+    env["RUSTC_BOOTSTRAP"] = "1"
+    build_dir = _threads_build_dir(env, cargo, dir_name)
+    if build_dir is not None:
+        env["CARGO_BUILD_BUILD_DIR"] = build_dir
+    # Replaces any configured rustflags for these builds; the workspace configures none.
+    env["RUSTFLAGS"] = " ".join(["-C target-feature=+atomics,+bulk-memory,+mutable-globals", *(f"-C link-arg={arg}" for arg in link_args)])
+    return env, ["-Zbuild-std=std,panic_unwind", "--target-dir", threads_target_dir(dir_name)]
+
+
+def threads_target_dir(dir_name: str) -> str:
+    return os.path.join(util.repo_root(), "src", "target", dir_name)
+
+
+# A configured cargo build dir (build.build-dir, which keeps intermediates out of target/) would be shared with the default build, and the threaded build's flags invalidate the host artifacts there, so each build recompiled the other's proc-macros. A threaded build gets a sibling of it instead, suffixed with its dir name; with none configured, its own target dir already holds its intermediates apart.
+def _threads_build_dir(env: dict[str, str], cargo: str, dir_name: str) -> str | None:
+    command = [cargo, "-Zunstable-options", "config", "get", "build.build-dir", "--format", "json-value"]
     result = subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env, capture_output=True, text=True)
     if result.returncode != 0:
         if "is not set" in result.stderr:
@@ -115,7 +124,7 @@ def _threads_build_dir(env: dict[str, str]) -> str | None:
     configured = json.loads(result.stdout)
     if not isinstance(configured, str):
         raise RuntimeError(f"cargo reported build.build-dir as {configured!r}, not a path")
-    return configured.rstrip("/\\") + "-threads"
+    return configured.rstrip("/\\") + "-" + dir_name
 
 
 # The web WebGPU provider, staged where src/WasmLink.props links it (module doc in emdawnwebgpu.py), plain for the default build and compiled for shared memory for the threaded variants. Fast when nothing changed: the stamp decides.
