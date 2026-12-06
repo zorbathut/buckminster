@@ -110,11 +110,34 @@ class CrateNamespaces(unittest.TestCase):
                 self.assertEqual(_usings_of(emitted), ["System.Runtime.InteropServices"])
 
 
-class TraitFence(unittest.TestCase):
-    def test_a_trait_outside_core_is_a_gen_error_naming_the_reason(self) -> None:
-        with self.assertRaises(ffigen.GenError) as caught:
-            ffigen._require_core("buckminster-windowing", "Clash", "trait")
-        self.assertIn("CallbackTable", str(caught.exception))
+class TraitPlacement(unittest.TestCase):
+    def _trait(self, crate: str, public: bool) -> ffigen.Trait:
+        method = ffigen.Method(name="invoke", docs=(), params=(), returns=(ffigen.Ret(name="value", ty=_i32()),), raw_params=(ffigen.RawParam(name="out_value", kind="mut_ptr_scalar", scalar="i32"),))
+        return ffigen.Trait(name="Probe", crate=crate, docs=(), public=public, vtable="ProbeVtable", methods=(method,))
+
+    def test_a_modules_trait_lands_in_its_own_namespaces_and_reaches_cores_plumbing_by_using(self) -> None:
+        mirrors = ffigen._Mirrors(structs={}, enums={}, descriptors={})
+        for public, interface_namespace in ((False, "Buckminster.Host.Web.Ffi"), (True, "Buckminster.Host.Web")):
+            with self.subTest(public=public):
+                trait = self._trait("buckminster-host-web", public)
+                self.assertIn(f"namespace {interface_namespace};", ffigen._emit_trait_interface(trait, mirrors))
+                thunks = ffigen._emit_trait_thunks(trait, mirrors)
+                self.assertIn("namespace Buckminster.Host.Web.Ffi;", thunks)
+                self.assertIn("Buckminster.Ffi", _usings_of(thunks))
+
+    def test_a_bool_return_crosses_as_one_byte(self) -> None:
+        method = ffigen.Method(name="frame", docs=(), params=(), returns=(ffigen.Ret(name="value", ty=ffigen.TypeRef(kind="scalar", scalar="bool")),), raw_params=(ffigen.RawParam(name="out_value", kind="mut_ptr_scalar", scalar="u8"),))
+        trait = ffigen.Trait(name="Probe", crate="buckminster-core", docs=(), public=False, vtable="ProbeVtable", methods=(method,))
+        mirrors = ffigen._Mirrors(structs={}, enums={}, descriptors={})
+        self.assertIn("bool Frame();", ffigen._emit_trait_interface(trait, mirrors))
+        thunks = ffigen._emit_trait_thunks(trait, mirrors)
+        self.assertIn("byte* out_value", thunks)
+        self.assertIn("*out_value = __target.Frame() ? (byte)1 : (byte)0;", thunks)
+
+    def test_cores_trait_needs_no_using_for_its_own_plumbing(self) -> None:
+        thunks = ffigen._emit_trait_thunks(self._trait("buckminster-core", False), ffigen._Mirrors(structs={}, enums={}, descriptors={}))
+        self.assertIn("namespace Buckminster.Ffi;", thunks)
+        self.assertNotIn("Buckminster.Ffi", _usings_of(thunks))
 
 
 def _handle_holder(crate: str, handle_crate: str, public: bool) -> ffigen.Struct:
@@ -249,7 +272,7 @@ class GeneratedNamesNeverClashWithUserNames(unittest.TestCase):
         params = tuple(ffigen.Param(name=name, ty=_i32()) for name in ("userdata", "target", "exception", "out_value"))
         raw = tuple(ffigen.RawParam(name=param.name, kind="scalar", scalar="i32") for param in params) + (ffigen.RawParam(name="out_value", kind="mut_ptr_scalar", scalar="i32"),)
         method = ffigen.Method(name="invoke", docs=(), params=params, returns=(ffigen.Ret(name="value", ty=_i32()),), raw_params=raw)
-        trait = ffigen.Trait(name="Clash", docs=(), public=False, vtable="ClashVtable", methods=(method,))
+        trait = ffigen.Trait(name="Clash", crate="buckminster-core", docs=(), public=False, vtable="ClashVtable", methods=(method,))
         mirrors = ffigen._Mirrors(structs={}, enums={}, descriptors={})
         thunk_params, _, _, _, _ = ffigen._thunk_pieces(trait, method, mirrors)
         names = [_declared(declaration) for declaration in thunk_params]

@@ -19,6 +19,26 @@ public struct CallbackDemoVtable
     public ulong Userdata;
 }
 
+/// Where a generated trait thunk's catch puts its exception before returning nonzero, for the FFI call that invoked the callback to rethrow. Binding-facing: generated bindings call it, in any module, and nothing else should.
+public static class CallbackExceptionStash
+{
+    /// Holds exception for this thread's enclosing FFI call to rethrow.
+    public static void Stash(Exception exception);
+}
+
+/// The userdata registry of generated trait thunks: a callback is an [UnmanagedCallersOnly] static plus a u64 key registered here, which the static resolves to its target object. Binding-facing: generated bindings call it, in any module, and nothing else should.
+public static class CallbackTable
+{
+    /// The target registered under key; a key that isn't registered is an engine bug and throws.
+    public static object Get(ulong key);
+
+    /// Registers a callback's target and returns its key, never 0.
+    public static ulong Register(object target);
+
+    /// Forgets the target registered under key; a key that isn't registered is an engine bug and throws.
+    public static void Unregister(ulong key);
+}
+
 /// binding-facing access to a demesne.
 public static class DemesneFfi
 {

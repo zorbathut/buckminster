@@ -2,8 +2,9 @@ using System.Collections.Generic;
 
 namespace Buckminster.Ffi;
 
-// Userdata registry for FFI callbacks: a callback is an [UnmanagedCallersOnly] static plus a u64 key registered here, which the static resolves to its target object. Process-wide because the thunk arrives with only the key, so the resolver must be reachable from static context. Locked because different demesnes may run concurrently on different threads (PLAN.md); the critical sections are tiny.
-internal static class CallbackTable
+/// <summary>The userdata registry of generated trait thunks: a callback is an [UnmanagedCallersOnly] static plus a u64 key registered here, which the static resolves to its target object. Binding-facing: generated bindings call it, in any module, and nothing else should.</summary>
+// Process-wide because the thunk arrives with only the key, so the resolver must be reachable from static context. Locked because different demesnes may run concurrently on different threads (ARCHITECTURE.md); the critical sections are tiny.
+public static class CallbackTable
 {
     private static readonly object Gate = new object();
     private static readonly Dictionary<ulong, object> Targets = new Dictionary<ulong, object>();
@@ -11,7 +12,8 @@ internal static class CallbackTable
     // Starts at 1 so key 0 (what a zeroed struct or forgotten field produces) is never valid and Get catches it loudly.
     private static ulong nextKey = 1;
 
-    internal static ulong Register(object target)
+    /// <summary>Registers a callback's target and returns its key, never 0.</summary>
+    public static ulong Register(object target)
     {
         lock (Gate)
         {
@@ -23,7 +25,8 @@ internal static class CallbackTable
         }
     }
 
-    internal static object Get(ulong key)
+    /// <summary>The target registered under key; a key that isn't registered is an engine bug and throws.</summary>
+    public static object Get(ulong key)
     {
         lock (Gate)
         {
@@ -36,7 +39,8 @@ internal static class CallbackTable
         }
     }
 
-    internal static void Unregister(ulong key)
+    /// <summary>Forgets the target registered under key; a key that isn't registered is an engine bug and throws.</summary>
+    public static void Unregister(ulong key)
     {
         lock (Gate)
         {

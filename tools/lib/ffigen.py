@@ -37,7 +37,7 @@ class _CrateInfo:
         return f"{self.namespace}.Ffi"
 
 
-# Keyed on CARGO_PKG_NAME. An exporting crate absent here is a loud GenError, never a silent merge into another crate's files. Generated code reaches other assemblies only through their public surface (core's binding-facing API, FfiCall and FfiCode, and other crates' binding-facing mirrors and handles), so onboarding a crate needs no InternalsVisibleTo. Trait definitions are fenced to core (_require_core); mirrors may live in any mapped crate.
+# Keyed on CARGO_PKG_NAME. An exporting crate absent here is a loud GenError, never a silent merge into another crate's files. Generated code reaches other assemblies only through their public surface (core's binding-facing API, FfiCall and FfiCode, CallbackTable and CallbackExceptionStash for trait thunks, and other crates' binding-facing mirrors and handles), so onboarding a crate needs no InternalsVisibleTo. Mirrors and traits may live in any mapped crate.
 _CRATES = {
     _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), namespace="Buckminster", tests_dir=("src", "core", "tests", "cs", "Generated")),
     "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Desktop", tests_dir=None),
@@ -240,6 +240,7 @@ class Method:
 @dataclass(frozen=True)
 class Trait:
     name: str
+    crate: str
     docs: tuple[str, ...]
     public: bool
     vtable: str
@@ -377,12 +378,6 @@ def _crate_of(data: dict[str, object], where: str) -> str:
     return crate
 
 
-# Trait definitions are fenced to core: the generated thunks call core-internal CallbackTable/CallbackExceptionStash and hardcode its namespace.
-def _require_core(crate: str, where: str, what: str) -> None:
-    if crate != _CORE_CRATE:
-        raise GenError(f"{where}: {what} definitions outside {_CORE_CRATE} aren't supported: their thunks call core's CallbackTable and CallbackExceptionStash, which the public binding-facing API doesn't include yet; that design lands with the first consumer")
-
-
 def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum], list[Trait], list[ObjectBinding], list[Root], list[Descriptor]]:
     with open(dump_path, encoding="utf-8") as handle:
         parsed: object = json.load(handle)
@@ -445,7 +440,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
     traits: list[Trait] = []
     for data in _expect_list(root, "traits", "dump"):
         name = _expect_str(data, "name", "trait")
-        _require_core(_crate_of(data, name), name, "trait")
+        trait_crate = _crate_of(data, name)
         methods: list[Method] = []
         for entry in _expect_list(data, "methods", name):
             method_name = f"{name}.{_expect_str(entry, 'name', name)}"
@@ -460,7 +455,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
                 kind, scalar, mirror = _parse_raw_type(_expect_obj(raw, "ty", method_name), method_name)
                 method_raws.append(RawParam(name=_expect_str(raw, "name", method_name), kind=kind, scalar=scalar, mirror_name=mirror))
             methods.append(Method(name=_expect_str(entry, "name", name), docs=_expect_str_list(entry, "docs", method_name), params=tuple(method_params), returns=tuple(method_returns), raw_params=tuple(method_raws)))
-        traits.append(Trait(name=name, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), vtable=_expect_str(data, "vtable", name), methods=tuple(methods)))
+        traits.append(Trait(name=name, crate=trait_crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), vtable=_expect_str(data, "vtable", name), methods=tuple(methods)))
 
     objects: list[ObjectBinding] = []
     for data in _expect_list(root, "objects", "dump"):
@@ -2033,13 +2028,19 @@ def _thunk_pieces(trait: Trait, method: Method, mirrors: _Mirrors) -> tuple[list
         ret = next(iter(method.returns))
         if ret.ty.kind != "scalar":
             raise GenError(f"{where}: trait-method return shape '{ret.ty.kind}' has no consumer yet")
-        if ret.ty.scalar in ("bool", "usize"):
-            raise GenError(f"{where}: {ret.ty.scalar} trait-method returns have no consumer yet; their emission lands with their first consumer")
+        if ret.ty.scalar == "usize":
+            raise GenError(f"{where}: usize trait-method returns have no consumer yet; their emission lands with their first consumer")
         head = take("out_value", "mut_ptr_scalar", expected_scalar=_expected_raw_scalar(ret.ty.scalar))
         raw_cs = _raw_scalar_cs(head.scalar, where)
         thunk_params.append(f"{raw_cs}* {head.name}")
-        interface_return = raw_cs
-        invoke_statement = f"*{head.name} = __target.{_pascal(method.name)}({', '.join(call_args)});"
+        call = f"__target.{_pascal(method.name)}({', '.join(call_args)})"
+        if ret.ty.scalar == "bool":
+            # Bool crosses as one byte, 0 or 1, as an export's does; the proxy reads nonzero as true.
+            interface_return = "bool"
+            invoke_statement = f"*{head.name} = {call} ? (byte)1 : (byte)0;"
+        else:
+            interface_return = raw_cs
+            invoke_statement = f"*{head.name} = {call};"
 
     if raw:
         raise GenError(f"{where}: raw signature has {len(raw)} unconsumed params starting at '{raw[0].name}' (macro/emitter derivation drift)")
@@ -2066,13 +2067,24 @@ def _interface_params(trait: Trait, method: Method, mirrors: _Mirrors) -> list[s
     return declarations
 
 
+# The namespaces of the mirrors a trait's methods name, which its generated files need in scope.
+def _trait_mirror_namespaces(trait: Trait, mirrors: _Mirrors) -> set[str]:
+    types = [param.ty for method in trait.methods for param in method.params] + [ret.ty for method in trait.methods for ret in method.returns]
+    return {mirrors.namespace_of(ty.mirror_name, trait.name) for ty in types if ty.kind == "mirror"}
+
+
 def _emit_trait_interface(trait: Trait, mirrors: _Mirrors) -> str:
-    # Traits are core's (_require_core): public ones go in core's namespace, internal ones with the plumbing.
-    namespace = _namespace_of(_CORE_CRATE, trait.public)
+    # A public trait goes in its crate's game-facing namespace, an internal one with the plumbing.
+    namespace = _namespace_of(trait.crate, trait.public)
     visibility = "public" if trait.public else "internal"
     lines = [_HEADER]
+    used = _trait_mirror_namespaces(trait, mirrors)
     if any(param.ty.kind == "slice_in" for method in trait.methods for param in method.params):
-        lines.append("using System;")
+        used.add("System")
+    usings = _system_first(_usings(namespace, used))
+    for using in usings:
+        lines.append(f"using {using};")
+    if usings:
         lines.append("")
     lines.append(f"namespace {namespace};")
     lines.append("")
@@ -2092,14 +2104,16 @@ def _emit_trait_interface(trait: Trait, mirrors: _Mirrors) -> str:
 
 
 def _emit_trait_thunks(trait: Trait, mirrors: _Mirrors) -> str:
-    lines = [_HEADER]
-    lines.append("using System;")
-    lines.append("using System.Diagnostics;")
-    lines.append("using System.Runtime.InteropServices;")
+    namespace = _CRATES[trait.crate].ffi_namespace
+    # CallbackTable and CallbackExceptionStash are core's binding-facing API; the interface sits in the crate's own namespaces.
+    used = {"System", "System.Diagnostics", "System.Runtime.InteropServices", _CORE_FFI_NAMESPACE, _namespace_of(trait.crate, trait.public)} | _trait_mirror_namespaces(trait, mirrors)
     if any(param.ty.kind == "str" for method in trait.methods for param in method.params):
-        lines.append("using System.Text;")
+        used.add("System.Text")
+    lines = [_HEADER]
+    for using in _system_first(_usings(namespace, used)):
+        lines.append(f"using {using};")
     lines.append("")
-    lines.append(f"namespace {_CORE_FFI_NAMESPACE};")
+    lines.append(f"namespace {namespace};")
     lines.append("")
     lines.append(f"// Bridges a C# I{trait.name} implementation into the {trait.vtable} Rust consumes: the canonical thunk shape (no exception escapes -- failures stash and return nonzero), CallbackTable registration, and a release thunk that unregisters (invoked by the Rust proxy's Drop: deterministic lifetime, no GC timing).")
     lines.append("[StackTraceHidden]")
@@ -2219,8 +2233,8 @@ def generate(dump_path: str, repo_root: str) -> int:
             for enum in enums:
                 if enum.crate == crate:
                     _add_file(code_files, f"{enum.name}.g.cs", _emit_enum(enum))
-            if crate == _CORE_CRATE:
-                for trait in traits:
+            for trait in traits:
+                if trait.crate == crate:
                     _add_file(code_files, f"I{trait.name}.g.cs", _emit_trait_interface(trait, mirrors))
                     _add_file(code_files, f"{trait.name}Thunks.g.cs", _emit_trait_thunks(trait, mirrors))
             _write_owned_dir(os.path.join(repo_root, *info.out_dir), code_files)

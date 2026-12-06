@@ -12,7 +12,7 @@ All notable changes to this project will be documented in this file.
 - Mouse input (`Window.MouseButton`).
 - Web build options for release and AOT (`./tool.bat serve --release --aot`).
 - Binding-facing and host-facing APIs (`Buckminster.Ffi`, `Buckminster.Host`, `buckminster_core::thread`), for modules and hosts built outside the engine.
-- Binding generation for more Rust shapes (`buckminster_roots!`, `#[buckminster_descriptor]`).
+- Binding generation for more Rust shapes (`buckminster_roots!`, `#[buckminster_descriptor]`, `#[buckminster_trait]` in any module).
 - Testing: deterministic frame stepping (`EngineScope.IterateWithElapsed`), GPU-, browser- and multithreaded-only fixtures (`[RequiresGpu]`, `[RequiresBrowser]`, `[RequiresMultithreading]`), and the render tests and demo web page checked in the browser.
 - Tooling: automatic installation of missing system packages and toolchains (`./tool.bat provision`), and remote test runs on ilmarinen (`build/test_remote.py`).
 
