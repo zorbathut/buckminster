@@ -5,27 +5,55 @@
         <WasmEnableExceptionHandling>true</WasmEnableExceptionHandling>
         <!-- The runtime the m2n checker (tools/lib/wasmnative.py) and the pinvoke rules of docs/wasm-toolchain.md are about. Mono is the WebAssembly SDK's default today; pinned because CoreCLR-on-wasm is coming and a band bump could flip the default. -->
         <UseMonoRuntime>true</UseMonoRuntime>
-        <!-- buckminster.a, not cargo's libbuckminster_wasm_root.a: DllImport("buckminster") only resolves to statically-linked code when it matches a linked file's name, lib prefix included; an unmatched name silently becomes a wasm import that fails at runtime. build-rust-wasm copies the archive to this name. -->
-        <BuckminsterWasmStaticLib>$(MSBuildThisFileDirectory)target/wasm32-unknown-emscripten/debug/buckminster.a</BuckminsterWasmStaticLib>
-        <!-- The web WebGPU provider, staged by build-emdawnwebgpu (tools/lib/emdawnwebgpu.py): Dawn's webgpu.cpp precompiled, and the JS libraries that implement the rest of webgpu.h over the browser's WebGPU. Forward slashes even on Windows: the dir is spliced into EmccExtraLDFlags below, and emcc reads its response file with POSIX quoting, which drops backslashes (D:\a\src\ arrives as D:asrc). -->
-        <BuckminsterEmdawnwebgpuDir>$(MSBuildThisFileDirectory.Replace('\', '/'))target/emdawnwebgpu/</BuckminsterEmdawnwebgpuDir>
+        <!-- The web build variant's two switches (tools/lib/webvariant.py passes them, from the serve and test-all flags). Everything else that differs between variants derives from them below, so a variant is never half-applied. -->
+        <BuckminsterWebAot Condition="'$(BuckminsterWebAot)' == ''">false</BuckminsterWebAot>
+        <BuckminsterWebThreads Condition="'$(BuckminsterWebThreads)' == ''">false</BuckminsterWebThreads>
+        <!-- buckminster.a, not cargo's libbuckminster_wasm_root.a: DllImport("buckminster") only resolves to statically-linked code when it matches a linked file's name, lib prefix included; an unmatched name silently becomes a wasm import that fails at runtime. build-rust-wasm copies the archive to this name, and build-rust-wasm-threads its shared-memory build to the same name in a dir of its own. -->
+        <BuckminsterWasmStaticLib Condition="'$(BuckminsterWebThreads)' != 'true'">$(MSBuildThisFileDirectory)target/wasm32-unknown-emscripten/debug/buckminster.a</BuckminsterWasmStaticLib>
+        <BuckminsterWasmStaticLib Condition="'$(BuckminsterWebThreads)' == 'true'">$(MSBuildThisFileDirectory)target/threads/wasm32-unknown-emscripten/debug/buckminster.a</BuckminsterWasmStaticLib>
+        <!-- The web WebGPU provider, staged by build-emdawnwebgpu (tools/lib/emdawnwebgpu.py): Dawn's webgpu.cpp precompiled, and the JS libraries that implement the rest of webgpu.h over the browser's WebGPU. A threaded link needs it compiled for shared memory (wasm-ld refuses a webgpu.o built without atomics), staged apart by build-emdawnwebgpu-threads. Forward slashes even on Windows: the dir is spliced into EmccExtraLDFlags below, and emcc reads its response file with POSIX quoting, which drops backslashes (D:\a\src\ arrives as D:asrc). -->
+        <BuckminsterEmdawnwebgpuDir Condition="'$(BuckminsterWebThreads)' != 'true'">$(MSBuildThisFileDirectory.Replace('\', '/'))target/emdawnwebgpu/</BuckminsterEmdawnwebgpuDir>
+        <BuckminsterEmdawnwebgpuDir Condition="'$(BuckminsterWebThreads)' == 'true'">$(MSBuildThisFileDirectory.Replace('\', '/'))target/emdawnwebgpu-threads/</BuckminsterEmdawnwebgpuDir>
         <!-- .NET links with the new (exnref) wasm exceptions, while Rust's prebuilt std and our crates emit the legacy ones; browsers refuse a module mixing the two ("module uses a mix of legacy and new exception handling instructions"; Node tolerates it). Binaryen's pass rewrites the legacy instructions in the final module. It runs inside emcc's own wasm-opt invocation during the link, so no setting may skip that one (docs/wasm-toolchain.md); the SDK's separate post-link wasm-opt pass is another invocation, skipped in Debug below.
 
              Then emdawnwebgpu's JS libraries, in the order its port file requires (library_webgpu.js after the generated tables it reads). -->
         <EmccExtraLDFlags>$(EmccExtraLDFlags) -sBINARYEN_EXTRA_PASSES=--translate-to-exnref --js-library=$(BuckminsterEmdawnwebgpuDir)library_webgpu_enum_tables.js --js-library=$(BuckminsterEmdawnwebgpuDir)library_webgpu_generated_struct_info.js --js-library=$(BuckminsterEmdawnwebgpuDir)library_webgpu_generated_sig_info.js --js-library=$(BuckminsterEmdawnwebgpuDir)library_webgpu.js</EmccExtraLDFlags>
-        <!-- Debug links keep function names, so a browser's wasm stack frames read as functions rather than `$func<N>`, and drop DWARF, which is about 20 MB a module and serves only a DevTools DWARF extension. Every link already gets the names section (the runtime pack's emcc-link.rsp passes `profiling-funcs`); what loses it is the SDK's post-link wasm-opt pass, which publishes run without `-g`. So WasmNativeStrip=false skips that pass (not emcc's in-link wasm-opt, which must run, above), and WasmNativeDebugSymbols=false leaves `-g` off. Defaults only: a project may set either in its Project.props, and wasmnative.publish refuses a Debug publish whose served module has no function names (docs/wasm-toolchain.md "Browser hosting: what the browser cells need"). -->
-        <WasmNativeDebugSymbols Condition="'$(WasmNativeDebugSymbols)' == '' and '$(Configuration)' == 'Debug'">false</WasmNativeDebugSymbols>
-        <WasmNativeStrip Condition="'$(WasmNativeStrip)' == '' and '$(Configuration)' == 'Debug'">false</WasmNativeStrip>
+        <!-- Every link keeps function names, so a browser's wasm stack frames read as functions rather than `$func<N>`, and drop DWARF, which is about 20 MB a module and serves only a DevTools DWARF extension. Every link already gets the names section (the runtime pack's emcc-link.rsp passes `profiling-funcs`); what loses it is the SDK's post-link wasm-opt pass, which publishes run without `-g`. So WasmNativeStrip=false skips that pass (not emcc's in-link wasm-opt, which must run, above), and WasmNativeDebugSymbols=false leaves `-g` off. Release too, for now: a stripped shipping build is still to come, and an AOT build's managed stacks come from these names (src/core/cs/ManagedStackTrace.cs). Defaults only: a project may set either in its Project.props, and wasmnative.publish refuses a publish whose served module has no function names (docs/wasm-toolchain.md "Browser hosting: what the browser cells need"). -->
+        <WasmNativeDebugSymbols Condition="'$(WasmNativeDebugSymbols)' == ''">false</WasmNativeDebugSymbols>
+        <WasmNativeStrip Condition="'$(WasmNativeStrip)' == ''">false</WasmNativeStrip>
         <!-- Unsafe for the [JSImport]/[JSExport] generators, which emit unsafe code (SYSLIB1075), and the test host's linked test sources (fn-pointer code). -->
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
+    <!-- AOT: the SDK compiles managed code to wasm only for a trimmed release publish (tools/lib/webvariant.py refuses AOT without release). Partial trimming trims only the assemblies marked trim-safe, the framework, so reflection over the engine's and a game's own types keeps working; what reflection needs from the framework is preserved by each host's descriptor (the test host's is src/WasmHostTrim.xml), which grows as the AOT cells find gaps. The trim analyses are off: they flag reflection in assemblies partial trimming never trims, and a missing framework member shows up as a failing AOT cell instead. -->
+    <PropertyGroup Condition="'$(BuckminsterWebAot)' == 'true'">
+        <RunAOTCompilation>true</RunAOTCompilation>
+        <PublishTrimmed>true</PublishTrimmed>
+        <TrimMode>partial</TrimMode>
+        <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+        <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+        <!-- A trimmed release build swaps the framework's exception messages for bare resource keys; the engine's errors quote them. -->
+        <UseSystemResourceKeys>false</UseSystemResourceKeys>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(BuckminsterWebThreads)' == 'true'">
+        <WasmEnableThreads>true</WasmEnableThreads>
+    </PropertyGroup>
+    <!-- The variant switches belong to the executable alone; libraries build the same for every variant, so they get one build per configuration rather than one per variant. An item definition, which covers references added after this import too. -->
+    <ItemDefinitionGroup>
+        <ProjectReference>
+            <GlobalPropertiesToRemove>%(GlobalPropertiesToRemove);BuckminsterWebAot;BuckminsterWebThreads</GlobalPropertiesToRemove>
+        </ProjectReference>
+    </ItemDefinitionGroup>
     <ItemGroup>
         <!-- NativeFileReference does not propagate through ProjectReference (dotnet/runtime #114724), so every wasm executable must carry its own, which is what importing this file does. -->
         <NativeFileReference Include="$(BuckminsterWasmStaticLib)" />
         <NativeFileReference Include="$(BuckminsterEmdawnwebgpuDir)libemdawnwebgpu.a" />
     </ItemGroup>
+    <!-- The backstop for a raw dotnet build or publish refusing threads without AOT, checked on what the SDK will actually do rather than on the switches, so setting the SDK properties directly can't get around it either. webvariant.py refuses it first, by flag name; AOT without release the SDK refuses itself. -->
+    <Target Name="BuckminsterCheckWebVariant" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+        <Error Code="BUCKMINSTERWEB001" Condition="'$(WasmEnableThreads)' == 'true' and '$(RunAOTCompilation)' != 'true'" Text="A threaded wasm build (WasmEnableThreads) must also be AOT-compiled (RunAOTCompilation): interpreted managed code runs many times slower on every thread but one. Build with BuckminsterWebAot=true, or ./tool.bat serve --release --aot --threads." />
+    </Target>
     <Target Name="BuckminsterCheckWasmStaticLib" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
-        <Error Condition="!Exists('$(BuckminsterWasmStaticLib)')" Text="Wasm native library not found at $(BuckminsterWasmStaticLib) -- run './tool.bat build' (or 'cargo rustc -p buckminster-wasm-root --target wasm32-unknown-emscripten --crate-type staticlib' with cwd src/) before building a wasm executable." />
-        <Error Condition="!Exists('$(BuckminsterEmdawnwebgpuDir)libemdawnwebgpu.a') Or !Exists('$(BuckminsterEmdawnwebgpuDir)library_webgpu.js')" Text="The web WebGPU provider is not staged at $(BuckminsterEmdawnwebgpuDir) -- run './tool.bat build' (its build-emdawnwebgpu step stages it) before building a wasm executable." />
+        <Error Condition="!Exists('$(BuckminsterWasmStaticLib)')" Text="Wasm native library not found at $(BuckminsterWasmStaticLib) -- run './tool.bat build' (a threaded build also needs its build-rust-wasm-threads target) before building a wasm executable." />
+        <Error Condition="!Exists('$(BuckminsterEmdawnwebgpuDir)libemdawnwebgpu.a') Or !Exists('$(BuckminsterEmdawnwebgpuDir)library_webgpu.js')" Text="The web WebGPU provider is not staged at $(BuckminsterEmdawnwebgpuDir) -- run './tool.bat build' (its build-emdawnwebgpu step stages it; a threaded build's is build-emdawnwebgpu-threads) before building a wasm executable." />
     </Target>
 </Project>

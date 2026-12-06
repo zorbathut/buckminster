@@ -215,6 +215,15 @@ class Plan(unittest.TestCase):
             self.assertNotIn("web/", layout.files["Project.slnx"])
             self.assertEqual(layout.web_project, os.path.join(project, projectgen.GENERATED_DIR, "web", "Web.csproj"))
 
+    # A web build variant's directories (src/WasmVariant.props) can only be set ahead of the SDK's props, and Project.props defines what the rest of the file names, so the generated project imports them in exactly this order.
+    def test_the_web_executable_imports_the_variant_dirs_before_the_sdk(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            layout = projectgen.plan(self._project(directory, "", library=False), _engine(directory))
+            web = layout.files[os.path.join("web", "Web.csproj")]
+            order = [web.index(marker) for marker in ("WasmVariant.props", 'Project="Sdk.props"', "../Project.props", "src/WasmLink.props", 'Project="Sdk.targets"')]
+            self.assertEqual(order, sorted(order))
+            self.assertTrue(web.lstrip().startswith("<Project>"), "an explicit SDK import, not <Project Sdk=...>")
+
     def test_the_name_is_a_safe_cs_literal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             layout = projectgen.plan(self._project(directory, "", library=False, name='Say &quot;hi&quot; \\o/'), _engine(directory))

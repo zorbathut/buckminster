@@ -1,4 +1,8 @@
-<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+<Project>
+
+    <!-- The SDK is imported explicitly so the web build variant's directories (WasmVariant.props) can be set ahead of its props. -->
+    <Import Project="../../WasmVariant.props" />
+    <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk.WebAssembly" />
 
     <!-- The wasm test host: the engine's C# test suite compiled into one browser-wasm app (WasmHost.props), published once and run by two entry points from the publish output's wwwroot, which (unlike the build output) is a complete, servable bundle: main.mjs under Node (the wasm-desktop target, the matrix's cs-wasm-node cell) and index.html in Chrome (the cs-wasm-browser cell). Shaped like the .NET 11 wasmbrowser template: the WebAssembly SDK implies browser-wasm + Exe, and the placeholder/fingerprint bits wire index.html to the built assets. -->
     <Import Project="../../WasmHost.props" />
@@ -17,5 +21,7 @@
     <ItemGroup>
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
     </ItemGroup>
+
+    <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk.WebAssembly" />
 
 </Project>

@@ -23,12 +23,20 @@ from collections.abc import Generator
 from typing import cast
 
 from lib import util
+from lib import webvariant
 
 
 class _HandlerQuiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         # Per-request logging is noise; failures surface through the captured DOM, not the access log.
         pass
+
+
+class _HandlerQuietIsolated(_HandlerQuiet):
+    def end_headers(self) -> None:
+        for name, value in webvariant.ISOLATION_HEADERS:
+            self.send_header(name, value)
+        super().end_headers()
 
 
 # WebGPU on Chrome's software Vulkan (SwiftShader), the adapter the web goldens are pinned against: no GPU or driver needed, and the same rasterizer everywhere. Lavapipe can't be swapped in (Chrome doesn't adopt an external Vulkan ICD for WebGPU), so the browser cells and the windowed smoke run different software rasterizers, which the goldens' tolerance absorbs.
@@ -238,13 +246,13 @@ def describe_paused(params: dict[str, object]) -> str | None:
 
 
 @contextlib.contextmanager
-def open_page(chrome: str, serve_dir: str, page: str, display: str | None = None, trace_exceptions: bool = False, device_scale: float | None = None) -> Generator[Page, None, None]:
+def open_page(chrome: str, serve_dir: str, page: str, display: str | None = None, trace_exceptions: bool = False, device_scale: float | None = None, isolated: bool = False) -> Generator[Page, None, None]:
     """Serve `serve_dir` over local HTTP and load `page` in Chrome for the block. Headless unless `display` names an X display for a headed browser (see _ChromePipe), whose throwaway profile lives under src/target.
 
-    device_scale as _ChromePipe's. With trace_exceptions, every JS exception the page throws, caught or not, is collected with its stack (_ChromePipe.caught). It finds the exception behind an abort a catch swallowed: a JS exception crossing a Rust frame aborts the run with only `panic in a function that cannot unwind`. Each exception pauses the page for a protocol round trip, which shifts timing, so a timing-dependent failure can hide under it."""
+    device_scale as _ChromePipe's. With isolated, the page is served cross-origin isolated (webvariant.ISOLATION_HEADERS), as a threaded web variant needs. With trace_exceptions, every JS exception the page throws, caught or not, is collected with its stack (_ChromePipe.caught). It finds the exception behind an abort a catch swallowed: a JS exception crossing a Rust frame aborts the run with only `panic in a function that cannot unwind`. Each exception pauses the page for a protocol round trip, which shifts timing, so a timing-dependent failure can hide under it."""
     profile_dir = None if display is None else os.path.join(util.repo_root(), "src", "target", "browser-profiles", f"{os.getpid()}-{time.monotonic_ns()}")
     client = _ChromePipe(chrome, None if display is None or profile_dir is None else (display, profile_dir), device_scale)
-    handler = functools.partial(_HandlerQuiet, directory=serve_dir)
+    handler = functools.partial(_HandlerQuietIsolated if isolated else _HandlerQuiet, directory=serve_dir)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -269,11 +277,11 @@ def open_page(chrome: str, serve_dir: str, page: str, display: str | None = None
             shutil.rmtree(profile_dir, ignore_errors=True)
 
 
-def run_page(chrome: str, serve_dir: str, page: str, display: str | None = None, timeout: float = 300, trace_exceptions: bool = False) -> PageRun:
-    """Load a page of the DOM-sentinel protocol (module doc) and poll until the sentinel appears or `timeout` real seconds pass. trace_exceptions as open_page."""
+def run_page(chrome: str, serve_dir: str, page: str, display: str | None = None, timeout: float = 300, trace_exceptions: bool = False, isolated: bool = False) -> PageRun:
+    """Load a page of the DOM-sentinel protocol (module doc) and poll until the sentinel appears or `timeout` real seconds pass. trace_exceptions and isolated as open_page."""
     text = ""
     code: int | None = None
-    with open_page(chrome, serve_dir, page, display, trace_exceptions) as loaded:
+    with open_page(chrome, serve_dir, page, display, trace_exceptions, isolated=isolated) as loaded:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             raw = loaded.evaluate("(document.getElementById('out') || {}).textContent || ''")

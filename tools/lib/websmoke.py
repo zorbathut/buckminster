@@ -91,14 +91,14 @@ class Outcome:
     reasons: list[str]
 
 
-def run(chrome: str, page_dir: str, dump_dir: str) -> Outcome:
-    """Loads the page and drives it: the first passing frame, the key steps, a resize and its passing frame. A step that never completes ends the drive with its reason (the last frame checked is dumped into dump_dir)."""
+def run(chrome: str, page_dir: str, dump_dir: str, isolated: bool) -> Outcome:
+    """Loads the page and drives it: the first passing frame, the key steps, a resize and its passing frame. A step that never completes ends the drive with its reason (the last frame checked is dumped into dump_dir). isolated as wasmbrowser.open_page: a threaded web variant's page needs it."""
     missing = [f"{prerequisite.name} is missing ({prerequisite.purpose}); ./tool.bat test-all offers to install it" for prerequisite in windowsmoke.PREREQUISITES if prerequisite.name == "xdotool" and not prerequisite.present()]
     if missing:
         return Outcome(console=[], reasons=missing)
     os.makedirs(dump_dir, exist_ok=True)
     with windowsmoke.xvfb(os.path.join(dump_dir, "xvfb.log")) as display:
-        with wasmbrowser.open_page(chrome, page_dir, "index.html", display, device_scale=DEVICE_SCALE) as page:
+        with wasmbrowser.open_page(chrome, page_dir, "index.html", display, device_scale=DEVICE_SCALE, isolated=isolated) as page:
             env = dict(os.environ)
             env["DISPLAY"] = display
             expected: list[str] = []

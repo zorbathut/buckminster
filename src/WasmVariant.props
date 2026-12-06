@@ -1,0 +1,14 @@
+<Project>
+    <!-- A web build variant's intermediates and outputs, each in a directory of its own, so variants never share incremental state: a threaded build's AOT output reused by a single-threaded one crashed it at startup, and their restores pick different runtime packs. The directory is named from the variant's own settings, as tools/lib/webvariant.py names it, so it can't disagree with what is built in it. Imported by each wasm executable ahead of the SDK's props, the only place these paths can still be set; the default Debug variant keeps the SDK's own layout. -->
+    <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+        <BuckminsterWebVariantName>release</BuckminsterWebVariantName>
+        <BuckminsterWebVariantName Condition="'$(BuckminsterWebAot)' == 'true'">$(BuckminsterWebVariantName)-aot</BuckminsterWebVariantName>
+        <BuckminsterWebVariantName Condition="'$(BuckminsterWebThreads)' == 'true'">$(BuckminsterWebVariantName)-threads</BuckminsterWebVariantName>
+        <BaseIntermediateOutputPath>obj/web-$(BuckminsterWebVariantName)/</BaseIntermediateOutputPath>
+        <BaseOutputPath>bin/web-$(BuckminsterWebVariantName)/</BaseOutputPath>
+    </PropertyGroup>
+    <PropertyGroup>
+        <!-- The SDK leaves only the building variant's own obj/ and bin/ out of the project's source glob, so every variant's generated sources (AssemblyInfo.cs and the like) would compile into every other's. -->
+        <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+    </PropertyGroup>
+</Project>

@@ -14,6 +14,8 @@ import re
 import shutil
 import subprocess
 
+from lib import webvariant
+
 _TABLE_FILE = "wasm_m2n_invoke.g.h"
 _DRIVER_FILE = "driver.o"
 _BINARY_FILE = "dotnet.native.wasm"
@@ -21,10 +23,10 @@ _BINARY_FILE = "dotnet.native.wasm"
 _COOKIE_PATTERN = re.compile(r'\{"(\w+)", wasm_invoke_')
 
 
-def find_checkable_pairs(host_dir: str, kind: str) -> list[str]:
-    """Dirs under host_dir's obj tree holding both the m2n table and the linked binary, for kind "build" or "publish". Globbed rather than hardcoding config/TFM segments, so a TFM bump or -c Release shows up as different paths, never as zero-checked-and-green."""
+def find_checkable_pairs(obj_root: str, kind: str) -> list[str]:
+    """Dirs under one web build variant's intermediates (webvariant.WebVariant.obj_root) holding both the m2n table and the linked binary, for kind "build" or "publish". Scoped to one variant, so a heal never touches another's; globbed below that rather than hardcoding the TFM segment, so a TFM bump shows up as different paths, never as zero-checked-and-green."""
     pairs: list[str] = []
-    for candidate in sorted(glob.glob(os.path.join(host_dir, "obj", "**", "wasm", f"for-{kind}"), recursive=True)):
+    for candidate in sorted(glob.glob(os.path.join(obj_root, "**", "wasm", f"for-{kind}"), recursive=True)):
         if os.path.isfile(os.path.join(candidate, _TABLE_FILE)) and os.path.isfile(os.path.join(candidate, _BINARY_FILE)):
             pairs.append(candidate)
     return pairs
@@ -114,10 +116,10 @@ def find_problems(pair_dir: str) -> list[str]:
     return problems
 
 
-def delete_wasm_obj_dirs(host_dirs: list[str]) -> None:
-    """Removes each host's obj/**/wasm trees entirely, forcing the next build/publish to regenerate and relink from scratch: the glossary's manual fix, mechanized."""
-    for host_dir in host_dirs:
-        for wasm_dir in sorted(glob.glob(os.path.join(host_dir, "obj", "**", "wasm"), recursive=True)):
+def delete_wasm_obj_dirs(obj_roots: list[str]) -> None:
+    """Removes the wasm trees under each variant's intermediates entirely, forcing the next build/publish to regenerate and relink from scratch: the glossary's manual fix, mechanized."""
+    for obj_root in obj_roots:
+        for wasm_dir in sorted(glob.glob(os.path.join(obj_root, "**", "wasm"), recursive=True)):
             print(f"m2n heal: deleting {wasm_dir}")
             shutil.rmtree(wasm_dir)
 
@@ -131,38 +133,66 @@ class PublishError(Exception):
     pass
 
 
-def publish(dotnet: str, csproj: str, out: str, cwd: str) -> str:
-    """Publishes a wasm executable into `out` and returns its servable wwwroot. Wasm cells and pages run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server). Publishing relinks the native runtime, so its for-publish m2n pairs are checked and healed here, as the build heals its for-build ones. Raises PublishError, after dotnet has printed its errors, when the publish fails or staleness survives a forced relink, or when the served module lacks function names."""
-    host_dir = os.path.dirname(csproj)
+# What tells a publish's variant apart in what it serves: the threaded runtime's loader says so (it refuses non-browser hosts with this text), and an AOT publish carries the engine's own methods compiled to wasm, named in the names section every variant keeps (src/WasmLink.props). One exact method's symbol, not a prefix: an interpreted module has native-to-interp stubs named after managed callbacks (wasm_native_to_interp_Buckminster_Core_...), which a prefix could match.
+_THREADED_LOADER_TEXT = b"This build of dotnet is multi-threaded"
+_AOT_ENGINE_SYMBOL = re.compile(rb"(?<!to_interp_)Buckminster_Core_Buckminster_Engine_Initialize_")
+
+
+def find_variant_mismatches(wwwroot: str, variant: webvariant.WebVariant) -> list[str]:
+    """Where a publish's served files contradict the variant it was asked for, human-described; empty when they agree. So a cell can't pass while testing some other variant than its name says."""
+    framework = os.path.join(wwwroot, "_framework")
+    loaders = [path for path in glob.glob(os.path.join(framework, "dotnet.*.js")) if re.fullmatch(r"dotnet\.[a-z0-9]+\.js", os.path.basename(path))]
+    modules = glob.glob(os.path.join(framework, "dotnet.native*.wasm"))
+    if len(loaders) != 1 or len(modules) != 1:
+        return [f"expected one fingerprinted dotnet.js and one dotnet.native*.wasm in {framework}, found {len(loaders)} and {len(modules)}; the publish layout has drifted (tools/lib/wasmnative.py)"]
+    with open(loaders[0], "rb") as handle:
+        threaded = _THREADED_LOADER_TEXT in handle.read()
+    with open(modules[0], "rb") as handle:
+        aot = _AOT_ENGINE_SYMBOL.search(handle.read()) is not None
+    problems: list[str] = []
+    if threaded != variant.threads:
+        problems.append(f"the runtime is {'multi' if threaded else 'single'}-threaded, but the {variant.name} variant is {'' if variant.threads else 'not '}threaded")
+    if aot != variant.aot:
+        problems.append(f"the engine's code is {'' if aot else 'not '}AOT-compiled, but the {variant.name} variant {'is' if variant.aot else 'is not'} AOT")
+    return problems
+
+
+def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.WebVariant) -> str:
+    """Publishes a wasm executable as one web build variant into `out` and returns its servable wwwroot. Wasm cells and pages run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server). Publishing relinks the native runtime, so the variant's for-publish m2n pairs are checked and healed here, as the build heals its for-build ones. Raises PublishError, after dotnet has printed its errors, when the publish fails or staleness survives a forced relink, when the served module lacks function names, or when what was published isn't the variant asked for."""
+    obj_root = variant.obj_root(os.path.dirname(csproj))
     # A fresh dir: publish adds files without removing a previous publish's, and fingerprinted names don't overwrite, so stale assets (two dotnet.<hash>.js) would accumulate.
     shutil.rmtree(out, ignore_errors=True)
-    command = [dotnet, "publish", csproj, "-c", "Debug", "-o", out]
+    command = [dotnet, "publish", csproj, "-c", variant.configuration, *variant.msbuild_properties(), "-o", out]
 
     def run() -> None:
         print("Executing: " + " ".join(command))
         if subprocess.run(command, cwd=cwd).returncode != 0:
-            raise PublishError(f"publishing {csproj} failed (its errors are above)")
+            raise PublishError(f"publishing {csproj} as the {variant.name} web variant failed (its errors are above)")
 
     run()
-    pairs = find_checkable_pairs(host_dir, "publish")
+    pairs = find_checkable_pairs(obj_root, "publish")
     if not pairs:
         # Same floor as the build-side check: zero pairs after a successful publish means the obj layout drifted, never green.
-        raise PublishError("the m2n staleness check found no checkable for-publish pairs after a successful publish; the obj layout has drifted (tools/lib/wasmnative.py)")
+        raise PublishError(f"the m2n staleness check found no checkable for-publish pairs under {obj_root} after a successful publish; the obj layout has drifted (tools/lib/wasmnative.py)")
     stale_pairs = [(pair, problems) for pair in pairs if (problems := find_problems(pair))]
     if stale_pairs:
         for pair, problems in stale_pairs:
             print(f"m2n staleness detected -- {describe_stale(pair, problems)}")
-        delete_wasm_obj_dirs([host_dir])
+        delete_wasm_obj_dirs([obj_root])
         shutil.rmtree(out, ignore_errors=True)
         run()
-        pairs = find_checkable_pairs(host_dir, "publish")
+        pairs = find_checkable_pairs(obj_root, "publish")
         if not pairs or any(find_problems(pair) for pair in pairs):
             raise PublishError("m2n staleness survived a forced full re-publish; this is a real bug, not incremental staleness")
-    # The served copy, which is what a browser's stack frames come from; src/WasmLink.props keeps its names in Debug.
-    served = sorted(glob.glob(os.path.join(out, "wwwroot", "_framework", "dotnet.native*.wasm")))
+    wwwroot = os.path.join(out, "wwwroot")
+    # The served copy, which is what a browser's stack frames come from; src/WasmLink.props keeps its names in every variant.
+    served = sorted(glob.glob(os.path.join(wwwroot, "_framework", "dotnet.native*.wasm")))
     if len(served) != 1:
         raise PublishError(f"expected one dotnet.native*.wasm in the publish of {csproj}, found {len(served)}; the publish layout has drifted (tools/lib/wasmnative.py)")
     with open(served[0], "rb") as module_file:
         if problem := find_missing_function_names(module_file.read()):
-            raise PublishError(f"{served[0]} lacks function names ({problem}), so browser stack frames would read `$func<N>`; a Debug publish keeps them unless the project sets WasmNativeStrip=true or the runtime pack changed (src/WasmLink.props, docs/wasm-toolchain.md)")
-    return os.path.join(out, "wwwroot")
+            raise PublishError(f"{served[0]} lacks function names ({problem}), so browser stack frames would read `$func<N>`; a publish keeps them unless the project sets WasmNativeStrip=true or the runtime pack changed (src/WasmLink.props, docs/wasm-toolchain.md)")
+    mismatches = find_variant_mismatches(wwwroot, variant)
+    if mismatches:
+        raise PublishError(f"the publish of {csproj} isn't the {variant.name} web variant it was asked for: {'; '.join(mismatches)} (src/WasmLink.props, tools/lib/webvariant.py)")
+    return wwwroot

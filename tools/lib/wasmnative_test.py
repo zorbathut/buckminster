@@ -1,8 +1,11 @@
-"""Unit tests for the publish's function-names check over a wasm module."""
+"""Unit tests for the publish's checks: function names in a wasm module, and a publish's identity as a web build variant."""
 
+import os
+import tempfile
 import unittest
 
 from lib import wasmnative
+from lib import webvariant
 
 _HEADER = b"\0asm\x01\0\0\0"
 _TYPE_SECTION = bytes([1, 4, 1, 0x60, 0, 0])
@@ -40,6 +43,36 @@ class FunctionNames(unittest.TestCase):
     def test_a_truncated_module_fails_rather_than_raising(self) -> None:
         module = _HEADER + _custom_section("name", _FUNCTION_NAMES)
         self.assertIsNotNone(wasmnative.find_missing_function_names(module[:-3]))
+
+
+def _publish_tree(root: str, threaded: bool, aot: bool) -> str:
+    """A minimal served tree: the fingerprinted loader beside the runtime's other scripts (which must not be mistaken for it), and the native module."""
+    framework = os.path.join(root, "_framework")
+    os.makedirs(framework)
+    for name, text in (("dotnet.abc123.js", b"loader " + (b"This build of dotnet is multi-threaded" if threaded else b"")), ("dotnet.native.def456.js", b"native"), ("dotnet.runtime.ghi789.js", b"runtime")):
+        with open(os.path.join(framework, name), "wb") as handle:
+            handle.write(text)
+    with open(os.path.join(framework, "dotnet.native.jkl012.wasm"), "wb") as handle:
+        # An interpreted module still names native-to-interp stubs after managed callbacks, which must not read as AOT.
+        handle.write(_HEADER + b"\0wasm_native_to_interp_Buckminster_Core_Buckminster_Engine_Initialize_x\0" + (b"\0Buckminster_Core_Buckminster_Engine_Initialize_Buckminster_EngineConfig\0" if aot else b""))
+    return root
+
+
+class VariantIdentity(unittest.TestCase):
+    def test_each_variant_matches_its_own_publish_and_no_other(self) -> None:
+        variants = [webvariant.from_flags(flags) for flags in ([], ["--release", "--aot"], ["--release", "--aot", "--threads"])]
+        with tempfile.TemporaryDirectory() as temp:
+            for index, published in enumerate(variants):
+                tree = _publish_tree(os.path.join(temp, str(index)), published.threads, published.aot)
+                for asked in variants:
+                    with self.subTest(published=published.name, asked=asked.name):
+                        mismatches = wasmnative.find_variant_mismatches(tree, asked)
+                        self.assertEqual(mismatches == [], asked == published, mismatches)
+
+    def test_a_drifted_layout_is_a_mismatch_not_a_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            os.makedirs(os.path.join(temp, "_framework"))
+            self.assertTrue(wasmnative.find_variant_mismatches(temp, webvariant.DEFAULT))
 
 
 if __name__ == "__main__":

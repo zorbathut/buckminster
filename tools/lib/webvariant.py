@@ -1,0 +1,85 @@
+"""Web build variants: which way a wasm executable (the test host, a project's page) is built and published. One value, validated once; everything that differs between variants (MSBuild configuration and properties, intermediate dirs, the native archives linked, serving headers, Node support, the extra build targets) derives from it, so the tools that build, publish, serve and test a variant can't disagree about one.
+
+The default is today's web build: Debug, interpreted, single-threaded. AOT needs release (the WebAssembly SDK refuses AOT in Debug), and threads need AOT (the interpreter runs all but one thread of concurrent managed work many times slower). docs/wasm-toolchain.md "Web build variants" has the rest."""
+
+import dataclasses
+import os
+
+
+class VariantError(Exception):
+    """A combination of web build flags that can't be built; the message names the flag that's missing."""
+
+
+@dataclasses.dataclass(frozen=True)
+class WebVariant:
+    release: bool
+    aot: bool
+    threads: bool
+
+    def __post_init__(self) -> None:
+        if self.aot and not self.release:
+            raise VariantError("--aot needs --release: the .NET WebAssembly SDK only AOT-compiles release builds")
+        if self.threads and not self.aot:
+            raise VariantError("--threads needs --aot: interpreted managed code runs many times slower on every thread but one")
+
+    @property
+    def name(self) -> str:
+        """The variant's name in directory names and matrix rows: debug, release, release-aot, release-aot-threads."""
+        if not self.release:
+            return "debug"
+        return "-".join(["release"] + (["aot"] if self.aot else []) + (["threads"] if self.threads else []))
+
+    @property
+    def is_default(self) -> bool:
+        """Today's web build, which keeps the SDK's own intermediate layout (obj/Debug), so the build's own wasm link and its m2n check are unaffected by variants."""
+        return self == DEFAULT
+
+    @property
+    def configuration(self) -> str:
+        return "Release" if self.release else "Debug"
+
+    def msbuild_properties(self) -> list[str]:
+        """The publish's -p arguments, beside its configuration: src/WasmLink.props derives the SDK settings from these two switches, and src/WasmVariant.props the variant's directories from them and the configuration. The default variant passes none, so its publish is exactly the build's."""
+        if self.is_default:
+            return []
+        return [f"-p:BuckminsterWebAot={str(self.aot).lower()}", f"-p:BuckminsterWebThreads={str(self.threads).lower()}"]
+
+    def obj_root(self, project_dir: str) -> str:
+        """Where this variant's intermediates live under a wasm executable's project dir: the SDK's obj/<Configuration> for the default, obj/web-<name> for the others, named there by src/WasmVariant.props from the same settings."""
+        if self.is_default:
+            return os.path.join(project_dir, "obj", self.configuration)
+        return os.path.join(project_dir, "obj", f"web-{self.name}")
+
+    @property
+    def isolated(self) -> bool:
+        """Whether its pages must be served cross-origin isolated (ISOLATION_HEADERS), which shared wasm memory requires."""
+        return self.threads
+
+    @property
+    def runs_on_node(self) -> bool:
+        """Whether Node can run it: the threaded .NET runtime refuses non-browser hosts outright."""
+        return not self.threads
+
+    @property
+    def scons_targets(self) -> list[str]:
+        """The build targets this variant needs beyond the default build: the threaded variants link archives built for shared memory."""
+        return ["build-rust-wasm-threads", "build-emdawnwebgpu-threads"] if self.threads else []
+
+
+DEFAULT = WebVariant(release=False, aot=False, threads=False)
+
+# What makes a page cross-origin isolated, which a variant's pages need when WebVariant.isolated says so: whatever serves them sends these.
+ISOLATION_HEADERS = (("Cross-Origin-Opener-Policy", "same-origin"), ("Cross-Origin-Embedder-Policy", "require-corp"))
+
+FLAGS = ("--release", "--aot", "--threads")
+
+
+def from_flags(flags: list[str]) -> WebVariant:
+    """The variant named by command-line flags (any of FLAGS, each at most once). Raises VariantError on an unknown, repeated or unbuildable combination."""
+    unknown = [flag for flag in flags if flag not in FLAGS]
+    if unknown:
+        raise VariantError(f"unknown web build flag(s): {' '.join(unknown)} (known: {' '.join(FLAGS)})")
+    repeated = sorted({flag for flag in flags if flags.count(flag) > 1})
+    if repeated:
+        raise VariantError(f"web build flag(s) given twice: {' '.join(repeated)}")
+    return WebVariant(release="--release" in flags, aot="--aot" in flags, threads="--threads" in flags)

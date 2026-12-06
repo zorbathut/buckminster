@@ -1,5 +1,6 @@
 """SCons target definitions, invoked from the SConstruct shim; all build logic lives here, typed. cargo and MSBuild remain the fine-grained inner build systems; SCons owns the coarse meta-DAG."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ from lib import toolchains
 from lib import util
 from lib import wasmnative
 from lib import webgpubindings
+from lib import webvariant
 
 
 def _tool_env(var: str) -> str:
@@ -82,14 +84,49 @@ def _build_rust_wasm() -> int:
     return 0
 
 
-# The web WebGPU provider, staged where src/WasmLink.props links it (module doc in emdawnwebgpu.py). Fast when nothing changed: the stamp decides.
-def _build_emdawnwebgpu() -> int:
+# The threaded web variants' Rust staticlib (tools/lib/webvariant.py): the same crate built for shared memory, which needs a std built with atomics, and Rust ships only a prebuilt std without them, so std is rebuilt here (-Zbuild-std, which stable rustc allows under RUSTC_BOOTSTRAP; WAITING.md). Its own target dir keeps it apart from the default build's artifacts, and the archive keeps the DllImport-matching name in a dir of its own, where src/WasmLink.props links it for a threaded build.
+def _build_rust_wasm_threads() -> int:
+    target_dir = os.path.join(util.repo_root(), "src", "target", "threads")
+    env = dict(os.environ)
+    env["RUSTC_BOOTSTRAP"] = "1"
+    build_dir = _threads_build_dir(env)
+    if build_dir is not None:
+        env["CARGO_BUILD_BUILD_DIR"] = build_dir
+    # Replaces any configured rustflags for this one build; the workspace configures none.
+    env["RUSTFLAGS"] = "-C target-feature=+atomics,+bulk-memory,+mutable-globals"
+    command = [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", "buckminster-wasm-root", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib", "-Zbuild-std=std,panic_unwind", "--target-dir", target_dir]
+    print("Executing: RUSTC_BOOTSTRAP=1 RUSTFLAGS='" + env["RUSTFLAGS"] + "' " + " ".join(command))
+    code = subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env).returncode
+    if code != 0:
+        return code
+    out_dir = os.path.join(target_dir, "wasm32-unknown-emscripten", "debug")
+    shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
+    return 0
+
+
+# A configured cargo build dir (build.build-dir, which keeps intermediates out of target/) would be shared with the default build, and the threaded build's flags invalidate the host artifacts there, so each build recompiled the other's proc-macros. The threaded build gets a sibling of it instead; with none configured, its own target dir already holds its intermediates apart.
+def _threads_build_dir(env: dict[str, str]) -> str | None:
+    command = [_tool_env("BUCKMINSTER_CARGO"), "-Zunstable-options", "config", "get", "build.build-dir", "--format", "json-value"]
+    result = subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env, capture_output=True, text=True)
+    if result.returncode != 0:
+        if "is not set" in result.stderr:
+            return None
+        raise RuntimeError(f"`{' '.join(command)}` failed (exit {result.returncode}): {result.stderr.strip()}")
+    configured = json.loads(result.stdout)
+    if not isinstance(configured, str):
+        raise RuntimeError(f"cargo reported build.build-dir as {configured!r}, not a path")
+    return configured.rstrip("/\\") + "-threads"
+
+
+# The web WebGPU provider, staged where src/WasmLink.props links it (module doc in emdawnwebgpu.py), plain for the default build and compiled for shared memory for the threaded variants. Fast when nothing changed: the stamp decides.
+def _stage_emdawnwebgpu(dir_name: str, threads: bool) -> int:
     try:
         emdawnwebgpu.stage(
             _tool_env("BUCKMINSTER_EMDAWNWEBGPU"),
             os.path.join(util.repo_root(), "src", "webgpu-sys", "vendor", "webgpu.h"),
-            os.path.join(util.repo_root(), "src", "target", "emdawnwebgpu"),
+            os.path.join(util.repo_root(), "src", "target", dir_name),
             toolchains.emsdk_env(_tool_env("BUCKMINSTER_DOTNET")),
+            threads,
         )
     except emdawnwebgpu.StageError as error:
         print(f"Error: {error}")
@@ -97,14 +134,23 @@ def _build_emdawnwebgpu() -> int:
     return 0
 
 
+def _build_emdawnwebgpu() -> int:
+    return _stage_emdawnwebgpu("emdawnwebgpu", threads=False)
+
+
+def _build_emdawnwebgpu_threads() -> int:
+    return _stage_emdawnwebgpu("emdawnwebgpu-threads", threads=True)
+
+
 _WASM_HOST_DIRS = [os.path.join("src", "test-wasm", "cs")]
 
 
 # The m2n staleness check, self-healing (module doc in wasmnative.py). for-build pairs only: `dotnet build` cannot refresh a for-publish binary, so those would false-alarm; test-all's publish step owns them.
 def _check_and_heal_m2n() -> int:
-    hosts = [os.path.join(util.repo_root(), host) for host in _WASM_HOST_DIRS]
+    # The build links only the default web variant; the others link at publish, where wasmnative.publish checks them.
+    obj_roots = [webvariant.DEFAULT.obj_root(os.path.join(util.repo_root(), host)) for host in _WASM_HOST_DIRS]
     for attempt in range(2):
-        pairs = [pair for host in hosts for pair in wasmnative.find_checkable_pairs(host, "build")]
+        pairs = [pair for obj_root in obj_roots for pair in wasmnative.find_checkable_pairs(obj_root, "build")]
         if not pairs:
             # Zero pairs means the paths drifted (TFM bump, config change), not that all is fine; silent-green is exactly the rot this check exists to prevent. the test host links at build (WasmBuildNative), so it has a for-build pair after every build.
             print("Error: the m2n staleness check found no checkable for-build pairs under the wasm hosts; the obj layout has drifted and the check needs updating (tools/lib/wasmnative.py)")
@@ -117,7 +163,7 @@ def _check_and_heal_m2n() -> int:
         if attempt == 1:
             print("Error: m2n staleness survived a forced full relink; this is not incremental staleness, it is a real bug")
             return 1
-        wasmnative.delete_wasm_obj_dirs([host for host in hosts if any(pair.startswith(host) for pair, _ in stale)])
+        wasmnative.delete_wasm_obj_dirs([obj_root for obj_root in obj_roots if any(pair.startswith(obj_root) for pair, _ in stale)])
         code = _run_in(util.repo_root(), [_tool_env("BUCKMINSTER_DOTNET"), "build", "Buckminster.slnx"])
         if code != 0:
             return code
@@ -173,6 +219,9 @@ def define() -> None:
     rust = sconsfacade.phony("build-rust", _build_rust)
     rust_wasm = sconsfacade.phony("build-rust-wasm", _build_rust_wasm)
     web_provider = sconsfacade.phony("build-emdawnwebgpu", _build_emdawnwebgpu)
+    # The threaded web variants' archives, outside the default build: only a threaded publish links them, and webvariant.WebVariant.scons_targets is how the tools that publish one ask for them.
+    rust_wasm_threads = sconsfacade.phony("build-rust-wasm-threads", _build_rust_wasm_threads)
+    sconsfacade.phony("build-emdawnwebgpu-threads", _build_emdawnwebgpu_threads)
     codegen = sconsfacade.phony("build-codegen", _build_codegen)
     shaders = sconsfacade.phony("build-shaders", _build_shaders)
     dotnet = sconsfacade.phony("build-dotnet", _build_dotnet)
@@ -180,6 +229,8 @@ def define() -> None:
     # dotnet consumes the native library, the wasm staticlib and the codegen output, so all three must run first (alias-member order is no ordering contract, especially under -j). codegen-after-rust only keeps the dump's cargo run off build-rust's target-dir lock. The bindings gate runs before rust so cargo compiles the regenerated bindings.
     sconsfacade.depends(rust, webgpu_bindings)
     sconsfacade.depends(codegen, rust)
+    # Both cargo runs of the Rust staticlibs lock the same workspace (Cargo.lock), so one after the other.
+    sconsfacade.depends(rust_wasm_threads, rust_wasm)
     sconsfacade.depends(dotnet, rust)
     sconsfacade.depends(dotnet, rust_wasm)
     sconsfacade.depends(dotnet, web_provider)

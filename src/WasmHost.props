@@ -2,8 +2,8 @@
     <!-- The wasm test host's build (src/test-wasm): the link every wasm executable shares, plus the engine's test sources and what they need. -->
     <Import Project="$(MSBuildThisFileDirectory)WasmLink.props" />
     <PropertyGroup>
-        <!-- Trimming could drop reflection-reached fixtures (see TrimmerRootAssembly below), and nunit.framework's trim warnings break the build. -->
-        <PublishTrimmed>false</PublishTrimmed>
+        <!-- Trimming could drop reflection-reached fixtures (see TrimmerRootAssembly below), and nunit.framework's trim warnings break the build. An AOT variant must trim (src/WasmLink.props), partially, which leaves those assemblies whole. -->
+        <PublishTrimmed Condition="'$(BuckminsterWebAot)' != 'true'">false</PublishTrimmed>
     </PropertyGroup>
     <ItemGroup>
         <!-- The per-module test sources, compiled into the test host as linked files: ProjectReferences to the MTP exes would drag test-platform assemblies into a wasm bundle they can't run in. Imported-file wildcards expand relative to the declaring file, hence the MSBuildThisFileDirectory anchor. The glob is the wasm half of the test-project autodetect (src/Directory.Build.props) and matches exactly one module level. The General/Tests.Support/Tests.Support.Windowing/Tests.Support.Rll references below exist for these linked sources; Tests.Support also supplies RunnerWasm for the host's Program.cs. -->
@@ -29,6 +29,7 @@
     <ItemGroup>
         <!-- The in-host test suite (RunnerWasm) reaches fixtures only via reflection; trimming one away would silently shrink the suite. -->
         <TrimmerRootAssembly Include="$(AssemblyName)" />
+        <TrimmerRootDescriptor Include="$(MSBuildThisFileDirectory)WasmHostTrim.xml" />
     </ItemGroup>
     <!-- Without this guard the test-source glob would just compile without the generated layout fixtures and silently shrink the wasm suite. -->
     <Target Name="BuckminsterCheckGeneratedTestsWasm" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">

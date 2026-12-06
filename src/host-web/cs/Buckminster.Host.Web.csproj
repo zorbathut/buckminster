@@ -1,6 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk.Razor">
 
-    <!-- The web host as a library: a project's generated web executable references it and calls HostWeb.Start. A plain library like Host.Desktop; the WebAssembly SDK and the native link belong to the executable (src/WasmLink.props). -->
+    <!-- The web host as a library: a project's generated web executable references it and calls HostWeb.Start. A library like Host.Desktop; the WebAssembly SDK and the native link belong to the executable (src/WasmLink.props). The Razor SDK only for its web assets: wwwroot/ ships the runtime-settings initializer every page loads. -->
 
     <ItemGroup>
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />

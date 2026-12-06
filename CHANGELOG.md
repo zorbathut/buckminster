@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - Shaders and shader sets (`.shaderset`).
 - Web window events (`canvas.buckminster-window`).
 - Mouse input (`Window.MouseButton`).
+- Web build options for release and AOT (`./tool.bat serve --release --aot`).
 - Binding-facing and host-facing APIs (`Buckminster.Ffi`, `Buckminster.Host`), for modules and hosts built outside the engine.
 - Binding generation for more Rust shapes (`buckminster_roots!`, `#[buckminster_descriptor]`).
 - Testing: deterministic frame stepping (`EngineScope.IterateWithElapsed`), GPU- and browser-only fixtures (`[RequiresGpu]`, `[RequiresBrowser]`), and the render tests and demo web page checked in the browser.

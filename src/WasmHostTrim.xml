@@ -1,0 +1,19 @@
+<!-- What the wasm test host reaches by reflection in assemblies an AOT variant's partial trimming trims (src/WasmLink.props). NUnit adapts async test methods by finding AsyncStateMachineAttribute by name through the System.Runtime facade and reflecting over the returned task's awaiter; without these, every async test is skipped as "Cannot determine result type". Grow it from the AOT cells' failures. -->
+<linker>
+    <assembly fullname="System.Private.CoreLib">
+        <type fullname="System.Threading.Tasks.Task" preserve="all" />
+        <type fullname="System.Threading.Tasks.Task`1" preserve="all" />
+        <type fullname="System.Threading.Tasks.ValueTask" preserve="all" />
+        <type fullname="System.Threading.Tasks.ValueTask`1" preserve="all" />
+        <type fullname="System.Runtime.CompilerServices.TaskAwaiter" preserve="all" />
+        <type fullname="System.Runtime.CompilerServices.TaskAwaiter`1" preserve="all" />
+        <type fullname="System.Runtime.CompilerServices.ValueTaskAwaiter" preserve="all" />
+        <type fullname="System.Runtime.CompilerServices.ValueTaskAwaiter`1" preserve="all" />
+        <type fullname="System.Runtime.CompilerServices.INotifyCompletion" preserve="all" />
+        <type fullname="System.Runtime.CompilerServices.ICriticalNotifyCompletion" preserve="all" />
+        <type fullname="System.Runtime.CompilerServices.AsyncStateMachineAttribute" preserve="all" />
+    </assembly>
+    <assembly fullname="System.Runtime">
+        <type fullname="System.Runtime.CompilerServices.AsyncStateMachineAttribute" />
+    </assembly>
+</linker>

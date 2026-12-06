@@ -20,6 +20,12 @@ CANVAS_STYPE = ("WGPUSType", "WGPUSType_EmscriptenSurfaceSourceCanvasHTMLSelecto
 
 # Same flags as the port's release build (emdawnwebgpu.port.py: -O2 -DNDEBUG, C++20, no exceptions), plus -g so wasm stack traces name its frames.
 _COMPILE_FLAGS = ["-std=c++20", "-fno-exceptions", "-O2", "-DNDEBUG", "-g"]
+# A threaded link's objects must all be built for shared memory: wasm-ld refuses one compiled without atomics and bulk memory.
+_THREADS_FLAGS = ["-pthread"]
+
+
+def _compile_flags(threads: bool) -> list[str]:
+    return _COMPILE_FLAGS + (_THREADS_FLAGS if threads else [])
 
 
 class StageError(Exception):
@@ -123,19 +129,19 @@ def disagreements(vendored: Header, dawn: Header) -> list[str]:
     return problems
 
 
-def _stamp_text(package: str, compiler_version: str) -> str:
+def _stamp_text(package: str, compiler_version: str, threads: bool) -> str:
     """What the staged output was built from: the package's own files (so a re-provisioned or edited package rebuilds), the compiler (so a workload bump's new Emscripten recompiles) and the compile flags."""
     digest = hashlib.sha256()
     digest.update(compiler_version.encode())
     for relative in [os.path.join("webgpu", "src", "webgpu.cpp"), os.path.join("webgpu", "include", "webgpu", "webgpu.h")] + [os.path.join("webgpu", "src", name) for name in JS_LIBRARIES]:
         with open(os.path.join(package, relative), "rb") as handle:
             digest.update(relative.encode() + b"\0" + handle.read())
-    digest.update(" ".join(_COMPILE_FLAGS).encode())
+    digest.update(" ".join(_compile_flags(threads)).encode())
     return digest.hexdigest()
 
 
-def stage(package: str, vendored_header: str, out_dir: str, em_env: dict[str, str]) -> None:
-    """Check the headers, then compile and stage into out_dir unless its stamp says the staged output came from this exact package. Raises StageError with the reason."""
+def stage(package: str, vendored_header: str, out_dir: str, em_env: dict[str, str], threads: bool) -> None:
+    """Check the headers, then compile and stage into out_dir unless its stamp says the staged output came from this exact package. With threads, compiled for a threaded (shared-memory) link. Raises StageError with the reason."""
     dawn_header = os.path.join(package, "webgpu", "include", "webgpu", "webgpu.h")
     with open(vendored_header, encoding="utf-8") as handle:
         vendored = parse_header(handle.read())
@@ -154,7 +160,7 @@ def stage(package: str, vendored_header: str, out_dir: str, em_env: dict[str, st
     if version.returncode != 0:
         raise StageError(f"`em++ --version` failed (exit {version.returncode}): {version.stderr.strip()}")
     stamp_path = os.path.join(out_dir, "stamp")
-    stamp = _stamp_text(package, version.stdout)
+    stamp = _stamp_text(package, version.stdout, threads)
     if os.path.exists(stamp_path) and all(os.path.exists(os.path.join(out_dir, name)) for name in (ARCHIVE, *JS_LIBRARIES)):
         with open(stamp_path, encoding="utf-8") as handle:
             if handle.read() == stamp:
@@ -163,7 +169,7 @@ def stage(package: str, vendored_header: str, out_dir: str, em_env: dict[str, st
     source = os.path.join(package, "webgpu", "src")
     obj = os.path.join(out_dir, "webgpu.o")
     archive = os.path.join(out_dir, ARCHIVE)
-    for command in ([em_cxx, *_COMPILE_FLAGS, "-isystem", os.path.join(package, "webgpu", "include"), "-c", os.path.join(source, "webgpu.cpp"), "-o", obj], [em_ar, "rcs", archive + ".partial", obj]):
+    for command in ([em_cxx, *_compile_flags(threads), "-isystem", os.path.join(package, "webgpu", "include"), "-c", os.path.join(source, "webgpu.cpp"), "-o", obj], [em_ar, "rcs", archive + ".partial", obj]):
         print("Executing: " + " ".join(command))
         if subprocess.run(command, env=env).returncode != 0:
             raise StageError(f"{os.path.basename(command[0])} failed staging emdawnwebgpu (output above)")
