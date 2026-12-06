@@ -624,6 +624,36 @@ fn log_category_levels_clear() -> Result<(), FfiError> {
     Ok(())
 }
 
+/// The calling thread's JS stack, for the managed half of a log record's trace on web builds whose managed stack walker sees no frames (AOT-compiled code; src/core/cs/ManagedStackTrace.cs): written into `buf` as UTF-8 when it fits, returning its length in bytes: it was written when that is less than `buf`'s, and a caller whose buffer was short asks again with a bigger one. Taken in the calling thread's own JS context, which on a threaded build is a worker, where a JS call from C# would run on the page. Empty, returning 0, where there is no JS.
+#[buckminster_export(ret_names(needed))]
+fn log_js_stack(buf: &mut [u8]) -> u32 {
+    #[cfg(target_os = "emscripten")]
+    {
+        unsafe extern "C" {
+            // Evaluates JS in the calling thread's own context, returning its result as a C string in a buffer of that context's, valid until its next call there; null for a null result.
+            fn emscripten_run_script_string(
+                script: *const std::ffi::c_char,
+            ) -> *const std::ffi::c_char;
+        }
+        // The innermost 10 frames JS keeps by default are the runtime's own interop frames, so the limit is lifted for this one capture and put back, since it is the whole context's. Emscripten's own script runner rather than a JS library of core's, which every wasm link of core, Rust's test binaries included, would have to carry.
+        const SCRIPT: &std::ffi::CStr = c"(() => { const limit = Error.stackTraceLimit; Error.stackTraceLimit = 200; try { return new Error().stack ?? ''; } finally { Error.stackTraceLimit = limit; } })()";
+        let result = unsafe { emscripten_run_script_string(SCRIPT.as_ptr()) };
+        if result.is_null() {
+            return 0;
+        }
+        let stack = unsafe { std::ffi::CStr::from_ptr(result) }.to_bytes();
+        if stack.len() < buf.len() {
+            buf[..stack.len()].copy_from_slice(stack);
+        }
+        stack.len() as u32
+    }
+    #[cfg(not(target_os = "emscripten"))]
+    {
+        let _ = buf;
+        0
+    }
+}
+
 /// Permanent test-only export: logs one Error from a joined worker thread, which must deliver with its native trace but no managed splice.
 #[buckminster_export]
 fn log_test_emit_off_thread(msg: &str) -> Result<(), FfiError> {
