@@ -41,7 +41,8 @@ class _CrateInfo:
 _CRATES = {
     _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), namespace="Buckminster", tests_dir=("src", "core", "tests", "cs", "Generated")),
     "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Desktop", tests_dir=None),
-    "buckminster-host-web": _CrateInfo(out_dir=("src", "host-web", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Web", tests_dir=None),
+    # No test project: host-web's C# runs only in the browser, so its layout tests compile into the wasm test host alone, which takes every src/*/tests/cs (src/WasmHost.props).
+    "buckminster-host-web": _CrateInfo(out_dir=("src", "host-web", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Web", tests_dir=("src", "host-web", "tests", "cs", "Generated")),
     "buckminster-input": _CrateInfo(out_dir=("src", "input", "cs", "Ffi", "Generated"), namespace="Buckminster.Input", tests_dir=("src", "input", "tests", "cs", "Generated")),
     "buckminster-rll": _CrateInfo(out_dir=("src", "rll", "cs", "Ffi", "Generated"), namespace="Buckminster.Rll", tests_dir=("src", "rll", "tests", "cs", "Generated")),
     "buckminster-windowing": _CrateInfo(out_dir=("src", "windowing", "cs", "Ffi", "Generated"), namespace="Buckminster.Os", tests_dir=("src", "windowing", "tests", "cs", "Generated")),

@@ -13,10 +13,10 @@ public static partial class HostWeb
     {
         await ImportHostScript();
         HostBoot.Start(projectName, usergame, new HostWebPlatform());
-        RequestFrames(Frame);
+        FrameLoopWeb.Start(Frame);
     }
 
-    // One engine iteration per animation frame, rendering included, so a frame's canvas is presented when the callback returns (RenderSurface.Present). False stops the frames.
+    // One engine iteration per animation frame, rendering included, so a frame's canvas is presented when the frame returns (RenderSurface.Present). False stops the frames.
     private static bool Frame()
     {
         MainLoop.Iterate();
@@ -42,7 +42,4 @@ public static partial class HostWeb
         stream.CopyTo(bytes);
         return "data:text/javascript;base64," + Convert.ToBase64String(bytes.ToArray());
     }
-
-    [JSImport("requestFrames", ModulePlatformWeb.JsModule)]
-    private static partial void RequestFrames([JSMarshalAs<JSType.Function<JSType.Boolean>>] Func<bool> frame);
 }

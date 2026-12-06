@@ -184,8 +184,8 @@ def _known_failure(variant: webvariant.WebVariant) -> _KnownFailure | None:
             signatures={
                 # A canvas surface's lookup needs the page's document, which a worker lacks; the JS exception aborts as it crosses Rust.
                 "cs-wasm-browser": "panic in a function that cannot unwind",
-                # The engine's synchronous calls into the page are refused from the worker.
-                "cs-web-page": "Cannot call synchronous JS function from inside a synchronous call to a C# method",
+                # The frames run in the worker now, where a canvas surface's lookup fails the same way.
+                "cs-web-page": "panic in a function that cannot unwind",
             })
     return None
 

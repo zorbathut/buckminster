@@ -1,4 +1,4 @@
-// The web host's page side (Buckminster.Host.Web), imported by HostWeb.Start as the module "buckminster-host". Windows are canvases appended to the page; frames come from requestAnimationFrame. Page events are pulled, never pushed: listeners append plain records to their platform's queue, and the platform module takes the queue once per pump (ModulePlatformWeb), so no page event re-enters C#. Records are raw: the platform's Rust half does the translation and keeps the state (held keys, modifiers).
+// The web host's page side (Buckminster.Host.Web), imported by HostWeb.Start as the module "buckminster-host". Windows are canvases appended to the page; frames come from the host's Rust half (src/host-web/rust/frames.rs). Page events are pulled, never pushed: listeners append plain records to their platform's queue, and the platform module takes the queue once per pump (ModulePlatformWeb), so no page event re-enters C#. Records are raw: the platform's Rust half does the translation and keeps the state (held keys, modifiers).
 
 // Element ids are minted here, once per page, because the DOM's id namespace is the page's: platforms created one after another (the wasm test host makes one per test) must never mint the same id. Ids are the host's bookkeeping, not a styling hook: a page styles windows through the buckminster-window class.
 let nextCanvas = 1;
@@ -179,14 +179,4 @@ export function removeCanvas(platform, id) {
 
 export function setTitle(title) {
     document.title = title;
-}
-
-// Calls frame() once per animation frame until it returns false. Rendering inside the animation-frame callback is what makes the browser show the canvas's new frame when the callback returns.
-export function requestFrames(frame) {
-    const step = () => {
-        if (frame()) {
-            requestAnimationFrame(step);
-        }
-    };
-    requestAnimationFrame(step);
 }

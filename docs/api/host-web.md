@@ -11,7 +11,22 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 > buckminster-host-web: the web host's Rust half, linked into the wasm executor (buckminster-wasm-root). A web window is a page canvas: the C# platform module (ModulePlatformWeb) puts the canvas in the page and registers it here under a window handle, and the render surface is made from its CSS selector. Page events come the other way: the platform module takes them from the page each pump and pushes them here, onto its own event queue, where they are translated into the windowing vocabulary and polled as event-wire records, as desktop's are. It compiles natively too, so the FFI dump sees its exports; only surface creation needs the web provider.
 
 ```rust
+pub mod frames;
+
 pub mod handle;
+```
+
+### `crate::frames`
+
+> The web host's frame loop: the browser's animation frames on the thread that starts them, each calling the host's C# frame (HostWeb). It runs in Rust so that on a threaded build the frames fire in the worker that owns the canvases and the render device, which then presents what a frame drew when the frame returns; a page-side loop would have to call C# synchronously across threads, which the threaded runtime refuses.
+
+```rust
+/// One frame of the web host, implemented by the host's C#. A callback from a browser frame has no FFI call around it to rethrow in, so an implementation catches its own exceptions, reports them, and stops the frames instead: an exception reaching the generated thunk is logged here as an engine bug, and its stashed copy is never collected.
+#[buckminster_trait(internal)]
+pub trait WebFrames {
+    /// Runs one frame; false stops the frames.
+    fn frame(&mut self) -> Result<bool, FfiError>;
+}
 ```
 
 ### `crate::handle`

@@ -35,5 +35,6 @@
     <Target Name="BuckminsterCheckGeneratedTestsWasm" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
         <Error Condition="!Exists('$(MSBuildThisFileDirectory)core/tests/cs/Generated/LayoutTests.g.cs')" Text="Generated test sources not found under core/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm test host." />
         <Error Condition="!Exists('$(MSBuildThisFileDirectory)windowing/tests/cs/Generated/LayoutTestsBuckminsterWindowing.g.cs')" Text="Generated test sources not found under windowing/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm test host." />
+        <Error Condition="!Exists('$(MSBuildThisFileDirectory)host-web/tests/cs/Generated/LayoutTestsBuckminsterHostWeb.g.cs')" Text="Generated test sources not found under host-web/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm test host." />
     </Target>
 </Project>
