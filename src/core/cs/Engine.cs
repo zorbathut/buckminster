@@ -390,13 +390,13 @@ public static class Engine
                 // A size disagreement can only be our own producer's bug; fail rather than decode past it.
                 throw new EngineInternalException($"log record decoded {cursor} bytes but the wire carried {record.Length}: producer and consumer disagree on the record layout");
             }
-            // The splice decision is Rust's; C# holds no policy. File info is worth its cost here: the path is level-gated and per-drain cached.
+            // The splice decision is Rust's; C# holds no policy. A capture with file info is worth its cost here: the path is level-gated and per-drain cached.
             string? managed = null;
             if ((flags & FlagSpliceManaged) != 0)
             {
                 if (cachedCallId != callId || cachedManagedStack == null)
                 {
-                    cachedManagedStack = new StackTrace(fNeedFileInfo: true).ToString().TrimEnd();
+                    cachedManagedStack = ManagedStackTrace.Capture();
                     cachedCallId = callId;
                     Engine.ManagedStackCaptures++;
                 }
