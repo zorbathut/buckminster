@@ -19,8 +19,8 @@ def _csproj(references: list[str]) -> str:
     return f'<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>{items}</ItemGroup></Project>'
 
 
-def _package(engine: str, name: str, depends: list[str]) -> None:
-    _write(os.path.join(engine, "src", name, "package.xml"), "<package/>")
+def _package(engine: str, name: str, depends: list[str], auto: bool = False) -> None:
+    _write(os.path.join(engine, "src", name, "package.xml"), '<package auto="true"/>' if auto else "<package/>")
     _write(os.path.join(engine, "src", name, "cs", f"Test.{name}.csproj"), _csproj([f"../../{dependency}/cs/Test.{dependency}.csproj" for dependency in depends]))
 
 
@@ -135,6 +135,8 @@ class Packages(unittest.TestCase):
             "not xml": ("<package", None),
             "wrong root": ("<module/>", None),
             "content": ("<package><depends/></package>", None),
+            "unknown attribute": ('<package glue="true"/>', None),
+            "auto not true": ('<package auto="yes"/>', None),
             "two projects": ("<package/>", "Test.Extra.csproj"),
         }
         for case, (marker, extra) in cases.items():
@@ -149,10 +151,40 @@ class Packages(unittest.TestCase):
                     self.assertIn("package.xml", str(raised.exception))
 
     def test_the_real_engines_packages_resolve(self) -> None:
-        # The engine's own graph: every marker has its one project, every edge lands on a package, and no cycle exists.
+        # The engine's own graph: every marker has its one project, every edge lands on a package, and no cycle exists. Glue packages can't be listed, so every other package is, which brings every glue package in.
         packages = projectgen.load_packages(util.repo_root())
         self.assertTrue(packages)
-        projectgen.package_closure(packages, tuple(packages), "the real tree")
+        listable = tuple(name for name, package in packages.items() if not package.auto)
+        self.assertEqual(sorted(projectgen.package_closure(packages, listable, "the real tree")), sorted(packages))
+
+    def test_a_glue_package_joins_when_everything_it_bridges_is_in(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            _package(engine, "testglue", ["testgeneral", "testwindow"], auto=True)
+            # Glue over glue: it joins once the first glue has.
+            _package(engine, "testglue2", ["testglue", "testcore"], auto=True)
+            packages = projectgen.load_packages(engine)
+            self.assertEqual(projectgen.package_closure(packages, ("testwindow", "testgeneral"), "p.xml"), ["testgeneral", "testcore", "testinput", "testwindow", "testglue", "testglue2"])
+            # One side missing: neither joins.
+            self.assertEqual(projectgen.package_closure(packages, ("testwindow",), "p.xml"), ["testcore", "testinput", "testwindow"])
+
+    def test_glue_bridging_nothing_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            _package(engine, "testglue", [], auto=True)
+            with self.assertRaises(projectgen.ProjectError) as raised:
+                projectgen.load_packages(engine)
+            self.assertIn("testglue", str(raised.exception))
+
+    def test_listing_a_glue_package_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            _package(engine, "testglue", ["testgeneral", "testwindow"], auto=True)
+            packages = projectgen.load_packages(engine)
+            with self.assertRaises(projectgen.ProjectError) as raised:
+                projectgen.package_closure(packages, ("testglue",), "p.xml")
+            self.assertIn("testglue", str(raised.exception))
+            self.assertIn("p.xml", str(raised.exception))
 
 
 class AssemblyName(unittest.TestCase):

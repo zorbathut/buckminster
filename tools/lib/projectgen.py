@@ -41,6 +41,8 @@ class Package:
     project: str
     # Names of the packages its project references, sorted.
     depends: tuple[str, ...]
+    # A glue package (marker `<package auto="true"/>`): never listed, it joins any closure that holds every package it references.
+    auto: bool
 
 
 @dataclass(frozen=True)
@@ -104,15 +106,21 @@ def _project_references(csproj: str) -> list[str]:
 def load_packages(engine_root: str) -> dict[str, Package]:
     """Every package in the engine, keyed by name (its module directory's name)."""
     projects: dict[str, str] = {}
+    autos: set[str] = set()
     for marker in sorted(glob.glob(os.path.join(engine_root, "src", "*", "package.xml"))):
         module_dir = os.path.dirname(marker)
         name = os.path.basename(module_dir)
         reader = strictxml.Reader(marker, ProjectError)
         with open(marker, encoding="utf-8") as handle:
             root = reader.parse(handle.read(), "package")
-        reader.refuse_unknown_attributes(root, set())
+        reader.refuse_unknown_attributes(root, {"auto"})
         reader.refuse_text(root)
         reader.refuse_children(root)
+        auto = root.get("auto")
+        if auto is not None:
+            if auto != "true":
+                raise ProjectError(f"{marker}: auto=\"{auto}\" isn't a value; a glue package says auto=\"true\", and any other package leaves it out")
+            autos.add(name)
         csprojs = sorted(glob.glob(os.path.join(module_dir, "cs", "*.csproj")))
         if len(csprojs) != 1:
             raise ProjectError(f"{marker}: a package needs exactly one cs/*.csproj, found {len(csprojs)}")
@@ -125,15 +133,19 @@ def load_packages(engine_root: str) -> dict[str, Package]:
             if reference not in by_project:
                 raise ProjectError(f"{project}: package '{name}' references {reference}, which is not a package's project (packages may depend only on packages)")
             depends.append(by_project[reference])
-        packages[name] = Package(name=name, project=project, depends=tuple(sorted(depends)))
+        if name in autos and not depends:
+            raise ProjectError(f"{project}: glue package '{name}' references no package, so it would join every project; glue bridges the packages it references")
+        packages[name] = Package(name=name, project=project, depends=tuple(sorted(depends)), auto=name in autos)
     return packages
 
 
 def package_closure(packages: dict[str, Package], roots: tuple[str, ...], source: str) -> list[str]:
-    """The roots and everything they depend on, dependencies before dependents, ties broken by name so the order is stable."""
+    """The roots and everything they depend on, then every glue package whose references are all in, repeated until none joins, dependencies before dependents and ties broken by name so the order is stable."""
     for root in roots:
         if root not in packages:
             raise ProjectError(f"{source}: unknown package '{root}' (packages: {', '.join(sorted(packages))})")
+        if packages[root].auto:
+            raise ProjectError(f"{source}: package '{root}' is glue: it joins on its own whenever {', '.join(packages[root].depends)} are all in, so it isn't listed")
     order: list[str] = []
     done: set[str] = set()
     path: list[str] = []
@@ -153,6 +165,15 @@ def package_closure(packages: dict[str, Package], roots: tuple[str, ...], source
 
     for root in sorted(roots):
         visit(root)
+    # Glue joins to a fixed point, since one glue package may bridge another.
+    joined = True
+    while joined:
+        joined = False
+        for name in sorted(packages):
+            package = packages[name]
+            if package.auto and name not in done and all(dependency in done for dependency in package.depends):
+                visit(name)
+                joined = True
     return order
 
 
