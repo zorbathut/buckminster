@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace Buckminster.Ui;
 
-/// <summary>A vertical scroll viewport over at most one child. The content is laid out at the viewport's width; if it is then taller than the viewport, <see cref="BarThickness"/> is reserved for a scrollbar and the content is laid out again at the narrower width. That decision is made once per arrange, so a bar can't flicker on and off. The content is placed at -<see cref="Offset"/>, clamped to the scrollable range.</summary>
+/// <summary>A vertical scroll viewport over at most one child. The content is laid out at the viewport's width; if it is then taller than the viewport, <see cref="BarThickness"/> is reserved for a scrollbar and the content is laid out again at the narrower width. That decision is made once per arrange, so a bar can't flicker on and off. The content is placed at -<see cref="Offset"/>, clamped to the scrollable range, and clipped to the viewport when drawn.</summary>
 public sealed class LayoutScroll : Layout
 {
     private float barThickness;
@@ -44,6 +44,15 @@ public sealed class LayoutScroll : Layout
 
     /// <summary>The content's height in the last arrange.</summary>
     public float ContentHeight { get; private set; }
+
+    /// <inheritdoc/>
+    public override bool ClipsChildren
+    {
+        get
+        {
+            return true;
+        }
+    }
 
     /// <inheritdoc/>
     public override Type? SlotType

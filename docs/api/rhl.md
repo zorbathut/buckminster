@@ -176,6 +176,9 @@ public sealed class Texture : IDisposable
     /// The texture's height in texels.
     public uint Height { get; }
 
+    /// Whether the texture was disposed (or its renderer released it), so nothing can draw it any more.
+    public bool IsDisposed { get; }
+
     /// The texture's width in texels.
     public uint Width { get; }
 

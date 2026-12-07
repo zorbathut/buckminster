@@ -13,6 +13,15 @@ public sealed class Texture : IDisposable
     internal RenderTextureView View { get; }
     internal bool Released { get; private set; }
 
+    /// <summary>Whether the texture was disposed (or its renderer released it), so nothing can draw it any more.</summary>
+    public bool IsDisposed
+    {
+        get
+        {
+            return Released;
+        }
+    }
+
     /// <summary>The texture's width in texels.</summary>
     public uint Width { get; }
 

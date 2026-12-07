@@ -251,6 +251,12 @@ The UI sequence from here, each milestone adding to M13 rather than reshaping it
 - M17: styles and basic widgets.
 - M18: a GReact stand-in, and layout observers.
 
+### M14a — UI paint and 2D drawing (owner call, 2026-12-06)
+
+Nodes paint into retained per-node draw lists (a `Painter` decoration, then the layout's content), and `UiRenderer` draws a root through the RHL in a pass of its own, with per-vertex clipping and one transient mesh per texture run. Needed along the way: transient per-pass meshes in the RHL, shader trees in engine modules (`src/<module>/hlsl/`), and `Color` in General. Design and its accepted limitations are in ARCHITECTURE's `src/ui` entry.
+
+**Done when:** boxes, images and clipped scroll content draw at a fractional scale, pinned by a golden on native and in the browser, with paint's repaint and scope rules tested headless on every host.
+
 ---
 
 ## Consciously deferred

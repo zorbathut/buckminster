@@ -1,0 +1,152 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Buckminster.Rhl;
+
+namespace Buckminster.Ui;
+
+/// <summary>A node's decoration (<see cref="Node.Painter"/>): what it paints behind its content and children, such as a box or a background image. Painters are immutable values, compared by value, so one can be shared by many nodes and setting an equal one changes nothing.</summary>
+public abstract record class Painter
+{
+    /// <summary>Paints into <paramref name="context"/> over the node's whole rectangle, (0, 0) to <paramref name="size"/>, in physical-direction coordinates (x rightward). Like measure, it must change nothing.</summary>
+    public abstract void Paint(PaintContext context, Vector2 size);
+}
+
+/// <summary>A filled box over the whole node, with rounded corners and an inset border.</summary>
+public sealed record class PainterBox : Painter
+{
+    /// <summary>A box of <paramref name="fill"/>, its corners rounded to <paramref name="cornerRadius"/>, with a border <paramref name="borderWidth"/> wide inside its edge in <paramref name="border"/>. Lengths are logical, finite and non-negative.</summary>
+    public PainterBox(Color fill, float cornerRadius, float borderWidth, Color border)
+    {
+        Fill = fill;
+        CornerRadius = Lengths.Check(cornerRadius, nameof(cornerRadius));
+        BorderWidth = Lengths.Check(borderWidth, nameof(borderWidth));
+        Border = border;
+    }
+
+    /// <summary>The colour inside the border.</summary>
+    public Color Fill { get; }
+
+    /// <summary>The corners' radius, capped by half the box's smaller side when drawn.</summary>
+    public float CornerRadius { get; }
+
+    /// <summary>The border's width, inside the box's edge.</summary>
+    public float BorderWidth { get; }
+
+    /// <summary>The border's colour.</summary>
+    public Color Border { get; }
+
+    /// <inheritdoc/>
+    public override void Paint(PaintContext context, Vector2 size)
+    {
+        context.Box(new Rect(Vector2.Zero, size), Fill, CornerRadius, BorderWidth, Border);
+    }
+}
+
+/// <summary>An image stretched over the whole node.</summary>
+public sealed record class PainterImage : Painter
+{
+    /// <summary>The <paramref name="uv"/> region of <paramref name="texture"/> (0 to 1 across the texture), multiplied by <paramref name="tint"/>.</summary>
+    public PainterImage(Texture texture, Rect uv, Color tint)
+    {
+        Texture = texture;
+        Uv = PaintContext.CheckUv(uv, nameof(uv));
+        Tint = tint;
+    }
+
+    /// <summary>The texture drawn.</summary>
+    public Texture Texture { get; }
+
+    /// <summary>The region of the texture drawn, 0 to 1 across it.</summary>
+    public Rect Uv { get; }
+
+    /// <summary>Multiplies the texels.</summary>
+    public Color Tint { get; }
+
+    /// <inheritdoc/>
+    public override void Paint(PaintContext context, Vector2 size)
+    {
+        context.Image(new Rect(Vector2.Zero, size), Texture, Uv, Tint);
+    }
+}
+
+/// <summary>Where a painter or a layout's <see cref="Layout.Paint"/> puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.</summary>
+public sealed class PaintContext
+{
+    private readonly List<DrawCommand> commands;
+    private readonly Vector2 origin;
+    private bool closed;
+
+    internal PaintContext(Node node, List<DrawCommand> commands, Vector2 origin)
+    {
+        Node = node;
+        this.commands = commands;
+        this.origin = origin;
+    }
+
+    /// <summary>The node being painted.</summary>
+    public Node Node { get; }
+
+    /// <summary>A box over <paramref name="rect"/> of <paramref name="fill"/>, its corners rounded to <paramref name="cornerRadius"/>, with a border <paramref name="borderWidth"/> wide inside its edge in <paramref name="border"/>.</summary>
+    public void Box(Rect rect, Color fill, float cornerRadius, float borderWidth, Color border)
+    {
+        CheckOpen();
+        CheckRect(rect);
+        Lengths.Check(cornerRadius, nameof(cornerRadius));
+        Lengths.Check(borderWidth, nameof(borderWidth));
+        commands.Add(new DrawCommand(DrawCommandKind.Box, Offset(rect), fill, border, cornerRadius, borderWidth, null, default));
+    }
+
+    /// <summary>The <paramref name="uv"/> region of <paramref name="texture"/> (0 to 1 across it) stretched over <paramref name="rect"/>, multiplied by <paramref name="tint"/>.</summary>
+    public void Image(Rect rect, Texture texture, Rect uv, Color tint)
+    {
+        CheckOpen();
+        CheckRect(rect);
+        CheckUv(uv, nameof(uv));
+        commands.Add(new DrawCommand(DrawCommandKind.Image, Offset(rect), tint, default, 0, 0, texture, uv));
+    }
+
+    internal void Close()
+    {
+        closed = true;
+    }
+
+    internal static Rect CheckUv(Rect uv, string name)
+    {
+        if (!float.IsFinite(uv.Position.X) || !float.IsFinite(uv.Position.Y) || !float.IsFinite(uv.Size.X) || !float.IsFinite(uv.Size.Y))
+        {
+            throw new ArgumentOutOfRangeException(name, uv, "A UV rectangle must be finite.");
+        }
+        return uv;
+    }
+
+    private Rect Offset(Rect rect)
+    {
+        return rect with { Position = rect.Position + origin };
+    }
+
+    private void CheckOpen()
+    {
+        if (closed)
+        {
+            throw new InvalidOperationException($"UI paint: node {Node.Id}'s paint context was used after its paint call returned.");
+        }
+    }
+
+    private static void CheckRect(Rect rect)
+    {
+        if (!float.IsFinite(rect.Position.X) || !float.IsFinite(rect.Position.Y) || !float.IsFinite(rect.Size.X) || !float.IsFinite(rect.Size.Y) || rect.Size.X < 0 || rect.Size.Y < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(rect), rect, "A paint rectangle must be finite with a non-negative size.");
+        }
+    }
+}
+
+internal enum DrawCommandKind
+{
+    Box,
+    Image,
+}
+
+// One retained draw command, in its node's local logical coordinates. Image commands carry their texture and UV region; a Box's colour is Fill, an Image's tint is Fill.
+internal readonly record struct DrawCommand(DrawCommandKind Kind, Rect Rect, Color Fill, Color Border, float CornerRadius, float BorderWidth, Texture? Texture, Rect Uv);

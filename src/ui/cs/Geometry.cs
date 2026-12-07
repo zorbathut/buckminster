@@ -95,11 +95,13 @@ public enum Direction
     Rtl,
 }
 
-/// <summary>What a change to a property makes stale.</summary>
+/// <summary>What a change to a property makes stale. Each class includes the ones before it: a change that affects placement also repaints.</summary>
 public enum Invalidation
 {
-    /// <summary>Nothing about layout.</summary>
+    /// <summary>Nothing.</summary>
     None,
+    /// <summary>How the node paints, but not where anything is.</summary>
+    Paint,
     /// <summary>Where children are placed, but no node's size.</summary>
     Arrange,
     /// <summary>Measured sizes, and so placement too.</summary>

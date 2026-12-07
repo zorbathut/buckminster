@@ -7,6 +7,7 @@ namespace Buckminster.Ui;
 /// <summary>A node's layout strategy: how it measures itself from its children and where it places them. Widths never depend on heights: a parent asks for a width first, then for the height at the width it chose. A layout instance belongs to at most one node.</summary>
 /// <remarks><para>The framework around every call adds the node's padding, applies its size rule and min/max, mirrors placements for right-to-left content, and caches results; a layout deals in content sizes only.</para>
 /// <para>Measure is pure: it reads the node's own state and its children's measurements and changes nothing, and the framework refuses any change made during it. Arrange must place or skip every child exactly once. It may change its children's non-measure properties, and may realize and release children of its own through <see cref="ArrangeContext"/>; any other change is refused. A layout that fails (a refused change, or any exception) is reported, and its node keeps its last good size with its children unplaced until it is next invalidated, while the rest of the tree lays out normally.</para>
+/// <para>Paint (<see cref="Paint"/>) runs after layout and, like measure, changes nothing.</para>
 /// <para>A layout's settable properties go through <see cref="Set{T}"/> or <see cref="Change"/>, so a change is checked against the rules above before it applies, and marks the node.</para></remarks>
 public abstract class Layout
 {
@@ -32,6 +33,20 @@ public abstract class Layout
 
     /// <summary>Places every child within a content box of <paramref name="size"/>, in logical coordinates (inline start, block start).</summary>
     public abstract void Arrange(ArrangeContext context, Vector2 size);
+
+    /// <summary>Whether the node's children are clipped to its rectangle when drawn, whatever <see cref="Node.ClipChildren"/> says. Scroll viewports clip.</summary>
+    public virtual bool ClipsChildren
+    {
+        get
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Paints the node's content, such as an image or text, into <paramref name="context"/>, within a content box of <paramref name="size"/> whose top-left is (0, 0). Coordinates are physical (x rightward) whatever the content's direction. Runs after layout, only when the node needs repainting; like measure it must change nothing. The default paints nothing.</summary>
+    public virtual void Paint(PaintContext context, Vector2 size)
+    {
+    }
 
     /// <summary>Checks <paramref name="child"/>'s slot when it is set on an attached child, or when a child carrying one is attached; throw to refuse it. The default accepts anything.</summary>
     protected internal virtual void ValidateChildSlot(Node child, ILayoutSlot slot)

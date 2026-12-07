@@ -5,7 +5,7 @@ using System.Numerics;
 namespace Buckminster.Ui;
 
 /// <summary>One UI tree for one surface: its layers, its nodes, and the layout pass. Everything layout keeps lives here or on nodes, so independent roots never interfere.</summary>
-/// <remarks>The caller drives layout with <see cref="UpdateLayout"/>. Layers lay out in order, each layer's root first and then its popups in the order they opened, so a popup can be placed against anything laid out before it.</remarks>
+/// <remarks>The caller drives layout with <see cref="UpdateLayout"/>, then paint with <see cref="Paint"/> (which <see cref="UiRenderer"/> also runs). Layers lay out in order, each layer's root first and then its popups in the order they opened, so a popup can be placed against anything laid out before it.</remarks>
 public sealed class UiRoot
 {
     private readonly List<Layer> layers = new List<Layer>();
@@ -15,7 +15,11 @@ public sealed class UiRoot
     private float scale;
     private Thickness safeArea;
 
-    private readonly record struct Frame(Node Node, ArrangeContext? Arrange);
+    // The last surface/target size mismatch UiRenderer warned about for this root (UiRenderer.Draw), or null while they match.
+    internal (Vector2 Expected, Vector2 Target)? DrawSizeWarned { get; set; }
+
+    // A measure frame has neither an arrange context nor Paint set.
+    private readonly record struct Frame(Node Node, ArrangeContext? Arrange, bool Paint);
 
     /// <summary>Creates an empty tree for a surface of <paramref name="surfaceSize"/> logical units, at <paramref name="scale"/> physical pixels per logical unit.</summary>
     public UiRoot(Vector2 surfaceSize, float scale)
@@ -45,7 +49,7 @@ public sealed class UiRoot
         }
     }
 
-    /// <summary>Physical pixels per logical unit, used by <see cref="Node.SnappedRect"/>. Layout itself doesn't depend on it.</summary>
+    /// <summary>Physical pixels per logical unit, used by <see cref="Node.SnappedRect"/> and when drawing. Layout itself doesn't depend on it; a change repaints every node at the next <see cref="Paint"/>.</summary>
     public float Scale
     {
         get
@@ -124,13 +128,40 @@ public sealed class UiRoot
     public void UpdateLayout()
     {
         CheckIdle(nameof(UpdateLayout));
-        foreach (Layer layer in layers)
+        foreach (Node top in TopsInOrder())
         {
-            layer.Root.SetPosition(Vector2.Zero);
-            layer.Root.ArrangeAt(surfaceSize);
-            foreach (Popup popup in layer.PopupList)
+            if (top.RootInfo!.Popup is Popup popup)
             {
                 PlacePopup(popup);
+            }
+            else
+            {
+                top.SetPosition(Vector2.Zero);
+                top.ArrangeAt(surfaceSize);
+            }
+        }
+    }
+
+    /// <summary>Brings layout up to date (<see cref="UpdateLayout"/>), then repaints every node whose draw list is stale (see <see cref="Node.Painter"/> and <see cref="Layout.Paint"/>). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.</summary>
+    public void Paint()
+    {
+        CheckIdle(nameof(Paint));
+        UpdateLayout();
+        foreach (Node top in TopsInOrder())
+        {
+            top.PaintSubtree();
+        }
+    }
+
+    // Every top-level node in the order layout, paint and drawing visit them: layers bottom first, each layer's root and then its popups in the order they opened.
+    internal IEnumerable<Node> TopsInOrder()
+    {
+        foreach (Layer layer in layers)
+        {
+            yield return layer.Root;
+            foreach (Popup popup in layer.PopupList)
+            {
+                yield return popup.Content;
             }
         }
     }
@@ -182,12 +213,17 @@ public sealed class UiRoot
 
     internal void PushMeasure(Node node)
     {
-        frames.Add(new Frame(node, null));
+        frames.Add(new Frame(node, null, false));
     }
 
     internal void PushArrange(ArrangeContext context)
     {
-        frames.Add(new Frame(context.Node, context));
+        frames.Add(new Frame(context.Node, context, false));
+    }
+
+    internal void PushPaint(Node node)
+    {
+        frames.Add(new Frame(node, null, true));
     }
 
     internal void PopFrame()
@@ -209,6 +245,10 @@ public sealed class UiRoot
             return;
         }
         Frame top = frames[^1];
+        if (top.Paint)
+        {
+            throw new InvalidOperationException($"UI paint: {what} changed on node {target.Id} while node {top.Node.Id} was painting; paint must not change anything.");
+        }
         if (top.Arrange == null)
         {
             throw new InvalidOperationException($"UI layout: {what} changed on node {target.Id} while node {top.Node.Id} ({top.Node.LayoutTypeName}) was measuring; measure must not change anything.");
@@ -236,7 +276,7 @@ public sealed class UiRoot
 
     internal void CheckGeometryRead(Node node)
     {
-        if (frames.Count > 0 && frames[^1].Arrange == null)
+        if (frames.Count > 0 && frames[^1].Arrange == null && !frames[^1].Paint)
         {
             throw new InvalidOperationException($"UI layout: node {node.Id}'s geometry was read while node {frames[^1].Node.Id} was measuring; measure may only use its children's measurements.");
         }
@@ -246,7 +286,7 @@ public sealed class UiRoot
     {
         if (frames.Count > 0)
         {
-            throw new InvalidOperationException($"UI layout: {what} called while node {frames[^1].Node.Id} was laying out.");
+            throw new InvalidOperationException($"UI: {what} called while node {frames[^1].Node.Id} was {(frames[^1].Paint ? "painting" : "laying out")}.");
         }
     }
 
@@ -254,7 +294,7 @@ public sealed class UiRoot
     {
         if (frames.Count > 0 && frames[^1].Arrange == null)
         {
-            throw new InvalidOperationException($"UI layout: {what} called while node {frames[^1].Node.Id} was measuring.");
+            throw new InvalidOperationException($"UI layout: {what} called while node {frames[^1].Node.Id} was {(frames[^1].Paint ? "painting" : "measuring")}.");
         }
     }
 

@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 - Shaders and shader sets (`.shaderset`).
 - Web window events (`canvas.buckminster-window`).
 - Mouse input (`Window.MouseButton`).
-- UI layout (`Buckminster.Ui`).
+- UI layout, paint and drawing (`Buckminster.Ui`).
 - Colours with HDR and wide-gamut range (`Color`).
 - Web build options for release, AOT and threads (`./tool.bat serve --release --aot --threads`).
 - Binding-facing and host-facing APIs (`Buckminster.Ffi`, `Buckminster.Host`, `buckminster_core::thread`), for modules and hosts built outside the engine.

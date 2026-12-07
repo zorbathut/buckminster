@@ -24,6 +24,7 @@
         <!-- Golden and Png, whose bless resolves the source tree through the engine's Buckminster.slnx, so they serve the engine's own render test assemblies only (the wasm test host above among them). -->
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
         <InternalsVisibleTo Include="Buckminster.Tests.Rhl" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Ui" />
     </ItemGroup>
 
 </Project>

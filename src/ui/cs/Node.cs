@@ -59,6 +59,16 @@ public sealed class Node
     private bool hasSize;
     private bool placed;
 
+    // Paint state: the retained draw list, and what it was painted at; a change to either, or paintDirty, repaints.
+    private Painter? painter;
+    private bool clipChildren;
+    private readonly List<DrawCommand> drawList = new List<DrawCommand>();
+    private bool paintDirty = true;
+    private Vector2 paintedSize;
+    private float paintedScale;
+    // Whether the content was left out because the layout had failed; recovering (or failing) at the same size must repaint.
+    private bool paintedFailed;
+
     internal Node(UiRoot root, NodeId id)
     {
         this.root = root;
@@ -152,6 +162,7 @@ public sealed class Node
             {
                 value.Owner = this;
             }
+            paintDirty = true;
             SizingChanged();
         }
     }
@@ -331,7 +342,57 @@ public sealed class Node
             }
             root.CheckMutation(this, Invalidation.Measure, nameof(Padding));
             padding = value;
+            // The content paints inside the padding.
+            paintDirty = true;
             SizingChanged();
+        }
+    }
+
+    // ---------- Paint properties
+
+    /// <summary>The decoration painted behind this node's content and children, or null for none.</summary>
+    public Painter? Painter
+    {
+        get
+        {
+            return painter;
+        }
+        set
+        {
+            if (Equals(painter, value))
+            {
+                return;
+            }
+            root.CheckMutation(this, Invalidation.Paint, nameof(Painter));
+            painter = value;
+            paintDirty = true;
+        }
+    }
+
+    /// <summary>Whether this node's descendants are clipped to its rectangle when drawn. Scroll viewports clip whatever this says (<see cref="Layout.ClipsChildren"/>). Popups, which draw in their own layer, are never clipped by their owner.</summary>
+    public bool ClipChildren
+    {
+        get
+        {
+            return clipChildren;
+        }
+        set
+        {
+            if (clipChildren == value)
+            {
+                return;
+            }
+            // Clips are applied when draws are gathered, every frame, so nothing needs repainting.
+            root.CheckMutation(this, Invalidation.Paint, nameof(ClipChildren));
+            clipChildren = value;
+        }
+    }
+
+    internal bool ClipsDescendants
+    {
+        get
+        {
+            return clipChildren || (layout != null && layout.ClipsChildren);
         }
     }
 
@@ -457,6 +518,11 @@ public sealed class Node
 
     private static void InheritedChanged(Node node, Invalidation invalidation, object property)
     {
+        // An inherited value may be read by the node's own paint, whatever its class.
+        if (invalidation != Invalidation.None)
+        {
+            node.paintDirty = true;
+        }
         if (invalidation == Invalidation.Measure)
         {
             node.SizingChanged();
@@ -621,13 +687,9 @@ public sealed class Node
         get
         {
             root.CheckGeometryRead(this);
-            Vector2 topLeft = AbsolutePosition();
             float scale = root.Scale;
-            float left = Snap(topLeft.X, scale);
-            float top = Snap(topLeft.Y, scale);
-            float right = Snap(topLeft.X + size.X, scale);
-            float bottom = Snap(topLeft.Y + size.Y, scale);
-            return new Rect(new Vector2(left, top), new Vector2(right - left, bottom - top));
+            Vector4 edges = PhysicalEdges() / scale;
+            return new Rect(new Vector2(edges.X, edges.Y), new Vector2(edges.Z - edges.X, edges.W - edges.Y));
         }
     }
 
@@ -670,9 +732,12 @@ public sealed class Node
         return walk;
     }
 
-    private static float Snap(float value, float scale)
+    // This node's edges in physical pixels (left, top, right, bottom), each rounded to the nearest pixel: what it is drawn at, and what SnappedRect reports in logical units.
+    internal Vector4 PhysicalEdges()
     {
-        return MathF.Floor(value * scale + 0.5f) / scale;
+        Vector2 topLeft = AbsolutePosition();
+        float scale = root.Scale;
+        return new Vector4(MathF.Floor(topLeft.X * scale + 0.5f), MathF.Floor(topLeft.Y * scale + 0.5f), MathF.Floor((topLeft.X + size.X) * scale + 0.5f), MathF.Floor((topLeft.Y + size.Y) * scale + 0.5f));
     }
 
     // ---------- Invalidation
@@ -691,8 +756,10 @@ public sealed class Node
         root.CheckMutation(this, invalidation, property);
     }
 
+    // Whatever class, the layout's own paint may read the property.
     internal void LayoutPropertyChanged(Invalidation invalidation)
     {
+        paintDirty = true;
         if (invalidation == Invalidation.Measure)
         {
             MeasureChanged(this, root.FreshStop(this));
@@ -1090,6 +1157,112 @@ public sealed class Node
                 return 1;
             default:
                 throw new ArgumentOutOfRangeException(nameof(align), align, "Unknown alignment.");
+        }
+    }
+
+    // ---------- Paint
+
+    internal IReadOnlyList<DrawCommand> DrawList
+    {
+        get
+        {
+            return drawList;
+        }
+    }
+
+    internal bool IsPlacedSelf
+    {
+        get
+        {
+            return placed;
+        }
+    }
+
+    internal Vector2 Position
+    {
+        get
+        {
+            return position;
+        }
+    }
+
+    internal Vector2 Size
+    {
+        get
+        {
+            return size;
+        }
+    }
+
+    // The children in the order they paint, back to front.
+    internal IReadOnlyList<Node> ChildrenInPaintOrder
+    {
+        get
+        {
+            return children;
+        }
+    }
+
+    // Repaints every placed node in this subtree whose draw list is stale.
+    internal void PaintSubtree()
+    {
+        if (!placed)
+        {
+            return;
+        }
+        PaintIfStale();
+        foreach (Node child in ChildrenInPaintOrder)
+        {
+            child.PaintSubtree();
+        }
+    }
+
+    private void PaintIfStale()
+    {
+        float scale = root.Scale;
+        if (!paintDirty && paintedSize == size && paintedScale == scale && paintedFailed == failed)
+        {
+            return;
+        }
+        // A failure leaves the list empty and the node clean, so it is reported once and retried only when next invalidated.
+        paintDirty = false;
+        paintedSize = size;
+        paintedScale = scale;
+        paintedFailed = failed;
+        drawList.Clear();
+        if (painter == null && layout == null)
+        {
+            return;
+        }
+        root.PushPaint(this);
+        PaintContext? context = null;
+        try
+        {
+            if (painter != null)
+            {
+                context = new PaintContext(this, drawList, Vector2.Zero);
+                painter.Paint(context, size);
+                context.Close();
+            }
+            if (layout != null && !failed)
+            {
+                bool rtl = EffectiveDirection == Direction.Rtl;
+                Vector2 origin = new Vector2(rtl ? padding.End : padding.Start, padding.Top);
+                Vector2 content = new Vector2(Math.Max(0, size.X - padding.Inline), Math.Max(0, size.Y - padding.Block));
+                context = new PaintContext(this, drawList, origin);
+                layout.Paint(context, content);
+                context.Close();
+            }
+        }
+        catch (Exception exception)
+        {
+            context?.Close();
+            drawList.Clear();
+            Log.Error($"UI paint: node {Id} failed to paint ({(painter == null ? "" : painter.GetType().Name + ", ")}{LayoutTypeName}); it draws nothing until it is next invalidated. {exception}", "ui");
+        }
+        finally
+        {
+            root.PopFrame();
         }
     }
 

@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading.Tasks;
+using Buckminster.Rhl;
+using Buckminster.Rll;
+using Buckminster.Ui;
+using NUnit.Framework;
+
+namespace Buckminster.Tests;
+
+// The UI drawn through the RHL, and the paint tests that need a real texture.
+[TestFixture]
+[RequiresGpu]
+public class UiRenderTests
+{
+    private const RenderTextureFormat TargetFormat = RenderTextureFormat.Rgba8UnormSrgb;
+
+    private sealed class Target : IDisposable
+    {
+        public RenderTexture Texture { get; }
+        public RenderTextureView View { get; }
+
+        public Target(RenderDevice device, uint width, uint height)
+        {
+            Texture = device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, Format = TargetFormat, Usage = RenderTextureUsage.RenderAttachment | RenderTextureUsage.CopySrc });
+            View = Texture.CreateView();
+        }
+
+        public void Dispose()
+        {
+            View.Destroy();
+            Texture.Destroy();
+        }
+    }
+
+    // A 4x4 sRGB texture: an opaque 2x2 centre of `centre` inside a ring of `ring` at partial alpha, so linear filtering shows the straight-alpha fringe.
+    private static Texture Ringed(Renderer renderer, byte[] centre, byte[] ring)
+    {
+        byte[] texels = new byte[4 * 4 * 4];
+        for (int y = 0; y < 4; y++)
+        {
+            for (int x = 0; x < 4; x++)
+            {
+                bool inside = x is 1 or 2 && y is 1 or 2;
+                (inside ? centre : ring).CopyTo(texels, (y * 4 + x) * 4);
+            }
+        }
+        return renderer.CreateTexture<byte>(4, 4, RenderTextureFormat.Rgba8UnormSrgb, texels);
+    }
+
+    private static Node Fixed(Node parent, Layout? layout, float width, float height)
+    {
+        Node node = UiTest.Add(parent, layout);
+        node.Width = SizeSpec.Fixed(width);
+        node.Height = SizeSpec.Fixed(height);
+        return node;
+    }
+
+    // A game pass clears the target, then the UI draws over it at scale 1.25: a rounded, bordered, translucent panel holding a filtered image with partial-alpha edges and a scrolled list of coloured rows clipped to its viewport, an outline (a border over a transparent fill), and a popup over the panel's corner. A golden pins the SDF edges and border, the border's blend over a fill of another alpha, the snapped mapping, the clip, the straight-alpha fringe, and that the UI loads what the game drew.
+    [Test]
+    public async Task Panel_Golden()
+    {
+        const float scale = 1.25f;
+        Vector2 surface = new Vector2(64, 48);
+        uint width = (uint)(surface.X * scale);
+        uint height = (uint)(surface.Y * scale);
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, width, height);
+            using UiRenderer ui = new UiRenderer(renderer);
+            using Texture image = Ringed(renderer, [255, 200, 40, 255], [40, 200, 255, 96]);
+
+            UiRoot root = new UiRoot(surface, scale);
+            Layer main = root.AddLayer("main");
+            main.Root.Layout = new LayoutPin();
+            Node panel = UiTest.Add(main.Root, new LayoutStack(Axis.Vertical) { Gap = 2 });
+            panel.Slot = new SlotPin(new[] { new Pin(0, null, 0, 4) }, new[] { new Pin(0, null, 0, 4) });
+            panel.Width = SizeSpec.Fixed(52);
+            panel.Height = SizeSpec.Fixed(38);
+            panel.Padding = new Thickness(4, 4, 4, 4);
+            panel.Painter = new PainterBox(Color.FromSrgb(0x30304AE0), 6, 1.5f, Color.FromSrgb(0xD0D0F0FF));
+            Fixed(panel, new LayoutImage(image), 12, 12);
+            Node list = Fixed(panel, new LayoutScroll { Offset = 5 }, 40, 14);
+            list.Painter = new PainterBox(Color.FromSrgb(0x000000FF), 0, 0, Color.Black);
+            Node rows = UiTest.Add(list, new LayoutStack(Axis.Vertical));
+            uint[] colours = [0xE04040FF, 0x40E040FF, 0x4040E0FF, 0xE0E040FF];
+            foreach (uint colour in colours)
+            {
+                Node row = Fixed(rows, null, 30, 6);
+                row.Painter = new PainterBox(Color.FromSrgb(colour), 2, 0, Color.Black);
+            }
+            // An outline: a border over a transparent fill, whose inner edge must not fringe dark.
+            Node outline = UiTest.Add(main.Root, null);
+            outline.Slot = new SlotPin(new[] { new Pin(0, null, 0, 44) }, new[] { new Pin(0, null, 0, 10) });
+            outline.Width = SizeSpec.Fixed(10);
+            outline.Height = SizeSpec.Fixed(10);
+            outline.Painter = new PainterBox(Color.Transparent, 3, 2, Color.White);
+            Layer popups = root.AddLayer("popups");
+            Node tip = root.CreateNode();
+            tip.Width = SizeSpec.Fixed(14);
+            tip.Height = SizeSpec.Fixed(8);
+            tip.Painter = new PainterBox(Color.FromSrgb(0xFFFFFFC0), 3, 0, Color.Black);
+            popups.Open(tip, panel, new Placement(panel, PlacementSide.Bottom, Align.End, new Vector2(4, -6), false, false));
+
+            using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
+            using (Pass game = renderer.BeginPass(encoder, target.View, TargetFormat, new RenderColor { R = 0.02, G = 0.05, B = 0.1, A = 1.0 }, null, ModeRequest.None))
+            {
+                game.End();
+            }
+            ui.Draw(root, encoder, target.View, TargetFormat, target.Texture.Width, target.Texture.Height);
+            context.Device.Queue.Submit([encoder.Finish()]);
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Golden.Check("ui-panel", pixels, (int)width, (int)height, tolerance: 3, outliersAllowed: 8);
+    }
+
+    [Test]
+    public async Task Batching_ATextureChangeSplitsABatch_AndImagesLandInLocalCoordinates()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Texture first = renderer.CreateTexture<byte>(2, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 0, 0, 255, 0, 255, 0, 255 });
+            using Texture second = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 });
+            UiRoot root = UiTest.Root(200, 200);
+            Node column = UiTest.Layer(root, Axis.Vertical);
+            Node image = UiTest.Add(column, new LayoutImage(first));
+            image.Padding = new Thickness(3, 4, 5, 6);
+            UiTest.Add(column, new LayoutImage(first));
+            Node box = UiTest.Add(column, null);
+            box.Width = SizeSpec.Fixed(10);
+            box.Height = SizeSpec.Fixed(10);
+            box.Painter = new PainterBox(Color.White, 0, 0, Color.White);
+            UiTest.Add(column, null).Painter = new PainterImage(second, new Rect(Vector2.Zero, Vector2.One), Color.White);
+            root.UpdateLayout();
+            root.Paint();
+            Assert.That(image.DrawList.Single().Rect, Is.EqualTo(UiTest.R(3, 4, 2, 1)), "an image's natural size is its texels, and it paints inside the padding");
+            Assert.That(image.DrawList.Single().Texture, Is.SameAs(first));
+            List<UiBatch> batches = UiGeometry.Build(root, root.SurfaceSize);
+            Assert.That(batches.Select(batch => batch.Texture), Is.EqualTo(new Texture?[] { first, null }), "two images of one texture share a batch; the zero-height PainterImage node is culled");
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
+    [Test]
+    public async Task Image_HeightFollowsWidthAtTheTexturesAspect()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Texture wide = renderer.CreateTexture<byte>(4, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[4 * 2 * 4]);
+            UiRoot root = UiTest.Root(200, 200);
+            Node column = UiTest.Layer(root, Axis.Vertical);
+            Node image = UiTest.Add(column, new LayoutImage(wide));
+            image.Width = SizeSpec.Fixed(30);
+            root.UpdateLayout();
+            Assert.That(image.Bounds.Size, Is.EqualTo(new Vector2(30, 15)));
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
+    // One renderer, two roots: one drawn at the wrong size, one at the right size, every frame. The mismatched root warns once, not every frame; once it is drawn at the right size, a new mismatch warns again.
+    [Test]
+    public async Task Draw_IntoATargetOfTheWrongSize_WarnsOncePerRootAndMismatch()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, 20, 20);
+            using UiRenderer ui = new UiRenderer(renderer);
+            UiRoot wrong = UiTest.Root(10, 10);
+            wrong.AddLayer("main");
+            UiRoot right = UiTest.Root(20, 20);
+            right.AddLayer("main");
+            void Frame()
+            {
+                using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
+                ui.Draw(wrong, encoder, target.View, TargetFormat, 20, 20);
+                ui.Draw(right, encoder, target.View, TargetFormat, 20, 20);
+                context.Device.Queue.Submit([encoder.Finish()]);
+            }
+            scope.Expect(LogLevel.Warn, record => record.Category == "ui" && record.Message.Contains("set UiRoot.SurfaceSize"));
+            for (int frame = 0; frame < 3; frame++)
+            {
+                Frame();
+            }
+            wrong.SurfaceSize = new Vector2(20, 20);
+            Frame();
+            wrong.SurfaceSize = new Vector2(10, 10);
+            scope.Expect(LogLevel.Warn, record => record.Category == "ui" && record.Message.Contains("set UiRoot.SurfaceSize"));
+            Frame();
+            Frame();
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
+    // A texture disposed while a node still draws it: that image is skipped with one error, and the rest of the UI draws.
+    [Test]
+    public async Task Draw_ATextureDisposedWhileDrawn_IsSkippedAndReportedOnce()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, 8, 4);
+            using UiRenderer ui = new UiRenderer(renderer);
+            Texture doomed = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 });
+            UiRoot root = UiTest.Root(8, 4);
+            Node row = UiTest.Layer(root, Axis.Horizontal);
+            Node image = UiTest.Add(row, new LayoutImage(doomed));
+            image.Width = SizeSpec.Fixed(4);
+            Node box = UiTest.Add(row, null);
+            box.Width = SizeSpec.Fixed(4);
+            box.Height = SizeSpec.Fixed(4);
+            box.Painter = new PainterBox(Color.Linear(1, 0, 0, 1), 0, 0, Color.Black);
+            void Frame()
+            {
+                using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
+                ui.Draw(root, encoder, target.View, TargetFormat, 8, 4);
+                context.Device.Queue.Submit([encoder.Finish()]);
+            }
+            Frame();
+            doomed.Dispose();
+            scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {image.Id} draws a texture that was disposed"));
+            Frame();
+            Frame();
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Assert.That(pixels.AsSpan(4 * 5, 3).ToArray(), Is.EqualTo(new byte[] { 255, 0, 0 }), "the box beside the dead image still draws");
+    }
+}

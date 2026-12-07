@@ -327,6 +327,99 @@ internal sealed class UiInheritReader : Layout
     }
 }
 
+// Counts the paints of every painter or layout sharing it.
+internal sealed class UiPaintCounter
+{
+    public int Paints { get; set; }
+}
+
+// A box painter that counts its paints; equal when its colour and counter are, so setting an equal one is a no-op.
+internal sealed record class UiCountingPainter(UiPaintCounter Counter, Color Fill) : Painter
+{
+    public override void Paint(PaintContext context, Vector2 size)
+    {
+        Counter.Paints++;
+        context.Box(new Rect(Vector2.Zero, size), Fill, 0, 0, Fill);
+    }
+}
+
+// A fixed-extent leaf that paints a box over its content and counts measures, arranges and paints; OnPaint runs arbitrary code first, for the scope tests. Shade is a paint-class property.
+internal sealed class UiPaintProbe : Layout
+{
+    private readonly Extent width;
+    private readonly ExtentHeight height;
+    private float shade;
+
+    public UiPaintProbe(float width, float height)
+    {
+        this.width = new Extent(width, width);
+        this.height = new ExtentHeight(height, height, null);
+    }
+
+    public Action<PaintContext>? OnPaint { get; set; }
+
+    // Read by Arrange without invalidating anything, so a test can make the layout fail or recover without touching the node.
+    public bool ThrowInArrange { get; set; }
+
+    public int Measures { get; private set; }
+
+    public int Arranges { get; private set; }
+
+    public int Paints { get; private set; }
+
+    public float Shade
+    {
+        get
+        {
+            return shade;
+        }
+        set
+        {
+            Set(ref shade, value, Invalidation.Paint, nameof(Shade));
+        }
+    }
+
+    public override Type? SlotType
+    {
+        get
+        {
+            return null;
+        }
+    }
+
+    public override Extent MeasureWidth(MeasureContext context)
+    {
+        Measures++;
+        return width;
+    }
+
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    {
+        Measures++;
+        return height;
+    }
+
+    public override void Arrange(ArrangeContext context, Vector2 size)
+    {
+        Arranges++;
+        if (ThrowInArrange)
+        {
+            throw new InvalidOperationException("UiPaintProbe told to throw");
+        }
+        for (int index = 0; index < context.ChildCount; index++)
+        {
+            context.Child(index).Skip();
+        }
+    }
+
+    public override void Paint(PaintContext context, Vector2 size)
+    {
+        Paints++;
+        OnPaint?.Invoke(context);
+        context.Box(new Rect(Vector2.Zero, size), Color.Linear(shade, shade, shade, 1), 0, 0, Color.Black);
+    }
+}
+
 internal static class UiTest
 {
     public static UiRoot Root(float width, float height)

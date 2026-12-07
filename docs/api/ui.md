@@ -128,17 +128,20 @@ public sealed class InheritedProperty<T>
     public string Name { get; }
 }
 
-/// What a change to a property makes stale.
+/// What a change to a property makes stale. Each class includes the ones before it: a change that affects placement also repaints.
 public enum Invalidation
 {
-    /// Nothing about layout.
+    /// Nothing.
     None = 0,
 
+    /// How the node paints, but not where anything is.
+    Paint = 1,
+
     /// Where children are placed, but no node's size.
-    Arrange = 1,
+    Arrange = 2,
 
     /// Measured sizes, and so placement too.
-    Measure = 2,
+    Measure = 3,
 }
 
 /// One of a UiRoot's ordered layers (for example HUD, windows, modal, tooltip): a root node the size of the surface, plus popups. Later layers draw over earlier ones; the layers are the game's to choose.
@@ -168,6 +171,9 @@ public abstract class Layout
 {
     protected Layout();
 
+    /// Whether the node's children are clipped to its rectangle when drawn, whatever ClipChildren says. Scroll viewports clip.
+    public bool ClipsChildren { get; }
+
     /// Whether this layout's measured size never depends on its children. If so, changes below the node stop there instead of remeasuring its ancestors.
     public bool MeasuresWithoutChildren { get; }
 
@@ -185,6 +191,9 @@ public abstract class Layout
 
     /// The content's minimum and natural width.
     public abstract Extent MeasureWidth(MeasureContext context);
+
+    /// Paints the node's content, such as an image or text, into context, within a content box of size whose top-left is (0, 0). Coordinates are physical (x rightward) whatever the content's direction. Runs after layout, only when the node needs repainting; like measure it must change nothing. The default paints nothing.
+    public virtual void Paint(PaintContext context, Vector2 size);
 
     /// Sets a property backing field: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with invalidation. property names it in errors.
     protected void Set<T>(ref T field, T value, Invalidation invalidation, string property);
@@ -278,6 +287,28 @@ public sealed class LayoutGrid : Layout
     public override Extent MeasureWidth(MeasureContext context);
 }
 
+/// A leaf showing an image as its content. Its natural width is the texture's width in texels, taken as logical units, and it can shrink to nothing; its height follows its width at the texture's aspect ratio. Children are reported as an error and never placed.
+public sealed class LayoutImage : Layout
+{
+    /// An image of all of texture, untinted.
+    public LayoutImage(Texture texture);
+    public bool MeasuresWithoutChildren { get; }
+    public Type? SlotType { get; }
+
+    /// The texture shown.
+    public Texture Texture { get; set; }
+
+    /// Multiplies the texels. Default white.
+    public Color Tint { get; set; }
+
+    /// The region of the texture shown, 0 to 1 across it. Default all of it.
+    public Rect Uv { get; set; }
+    public override void Arrange(ArrangeContext context, Vector2 size);
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    public override Extent MeasureWidth(MeasureContext context);
+    public override void Paint(PaintContext context, Vector2 size);
+}
+
 /// Places children by pinning points on them to points on the parent or on siblings, WoW/Frames style. The container's own size never depends on its children, so it must not be Fit on either axis. Pins targeting anything but the parent or a sibling, or closing a cycle, are refused when set; a pin left dangling later (its target removed) fails only the children that depend on it, with an error.
 public sealed class LayoutPin : Layout
 {
@@ -290,7 +321,7 @@ public sealed class LayoutPin : Layout
     protected internal override void ValidateChildSlot(Node child, ILayoutSlot slot);
 }
 
-/// A vertical scroll viewport over at most one child. The content is laid out at the viewport's width; if it is then taller than the viewport, BarThickness is reserved for a scrollbar and the content is laid out again at the narrower width. That decision is made once per arrange, so a bar can't flicker on and off. The content is placed at -Offset, clamped to the scrollable range.
+/// A vertical scroll viewport over at most one child. The content is laid out at the viewport's width; if it is then taller than the viewport, BarThickness is reserved for a scrollbar and the content is laid out again at the narrower width. That decision is made once per arrange, so a bar can't flicker on and off. The content is placed at -Offset, clamped to the scrollable range, and clipped to the viewport when drawn.
 public sealed class LayoutScroll : Layout
 {
     public LayoutScroll();
@@ -300,6 +331,7 @@ public sealed class LayoutScroll : Layout
 
     /// The width reserved for a vertical scrollbar when the content overflows. Finite and non-negative.
     public float BarThickness { get; set; }
+    public bool ClipsChildren { get; }
 
     /// The content's height in the last arrange.
     public float ContentHeight { get; }
@@ -366,6 +398,9 @@ public sealed class Node
     /// The children in order, including any the layout realized.
     public IReadOnlyList<Node> Children { get; }
 
+    /// Whether this node's descendants are clipped to its rectangle when drawn. Scroll viewports clip whatever this says (ClipsChildren). Popups, which draw in their own layer, are never clipped by their owner.
+    public bool ClipChildren { get; set; }
+
     /// This node's own inline direction, or Inherit (the default) to take its parent's.
     public Direction Direction { get; set; }
 
@@ -401,6 +436,9 @@ public sealed class Node
 
     /// Space between this node's edges and its content. Each side must be finite and non-negative.
     public Thickness Padding { get; set; }
+
+    /// The decoration painted behind this node's content and children, or null for none.
+    public Painter? Painter { get; set; }
 
     /// The parent, or null for a detached node, a layer root, or a popup's content.
     public Node? Parent { get; }
@@ -449,6 +487,65 @@ public readonly struct NodeId : IEquatable<NodeId>
     public NodeId(int Value);
     public int Value { get; set; }
     public override string ToString();
+}
+
+/// Where a painter or a layout's Vector2) puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.
+public sealed class PaintContext
+{
+    /// The node being painted.
+    public Node Node { get; }
+
+    /// A box over rect of fill, its corners rounded to cornerRadius, with a border borderWidth wide inside its edge in border.
+    public void Box(Rect rect, Color fill, float cornerRadius, float borderWidth, Color border);
+
+    /// The uv region of texture (0 to 1 across it) stretched over rect, multiplied by tint.
+    public void Image(Rect rect, Texture texture, Rect uv, Color tint);
+}
+
+/// A node's decoration (Painter): what it paints behind its content and children, such as a box or a background image. Painters are immutable values, compared by value, so one can be shared by many nodes and setting an equal one changes nothing.
+public abstract class Painter : IEquatable<Painter>
+{
+    protected Painter();
+
+    /// Paints into context over the node's whole rectangle, (0, 0) to size, in physical-direction coordinates (x rightward). Like measure, it must change nothing.
+    public abstract void Paint(PaintContext context, Vector2 size);
+}
+
+/// A filled box over the whole node, with rounded corners and an inset border.
+public sealed class PainterBox : Painter, IEquatable<PainterBox>
+{
+    /// A box of fill, its corners rounded to cornerRadius, with a border borderWidth wide inside its edge in border. Lengths are logical, finite and non-negative.
+    public PainterBox(Color fill, float cornerRadius, float borderWidth, Color border);
+
+    /// The border's colour.
+    public Color Border { get; }
+
+    /// The border's width, inside the box's edge.
+    public float BorderWidth { get; }
+
+    /// The corners' radius, capped by half the box's smaller side when drawn.
+    public float CornerRadius { get; }
+
+    /// The colour inside the border.
+    public Color Fill { get; }
+    public override void Paint(PaintContext context, Vector2 size);
+}
+
+/// An image stretched over the whole node.
+public sealed class PainterImage : Painter, IEquatable<PainterImage>
+{
+    /// The uv region of texture (0 to 1 across the texture), multiplied by tint.
+    public PainterImage(Texture texture, Rect uv, Color tint);
+
+    /// The texture drawn.
+    public Texture Texture { get; }
+
+    /// Multiplies the texels.
+    public Color Tint { get; }
+
+    /// The region of the texture drawn, 0 to 1 across it.
+    public Rect Uv { get; }
+    public override void Paint(PaintContext context, Vector2 size);
 }
 
 /// One pin on one axis: the point at fraction Mine along the child (0 its start, 1 its end) sits at fraction Theirs along Target, plus Offset. A null target means the parent's content box. Fractions on the inline axis are logical, so they mirror in right-to-left content.
@@ -615,6 +712,19 @@ public readonly struct Thickness : IEquatable<Thickness>
     public float Top { get; set; }
 }
 
+/// Draws UiRoots with an RHL Renderer. Each UInt32) is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Dispose it before its renderer: that releases its own GPU objects and every image material it made.
+public sealed class UiRenderer : IDisposable
+{
+    /// A UI renderer drawing with renderer.
+    public UiRenderer(Renderer renderer);
+
+    /// Releases the UI renderer's GPU objects: its own, and the material it made for each image texture.
+    public void Dispose();
+
+    /// Brings root's layout and paint up to date (Paint), then draws it over target, a view in format of a surface width by height pixels, recorded into encoder as a pass of its own; the caller submits the encoder. The surface should be the root's: SurfaceSize times Scale. A mismatch is warned about once per root and size, since it means a resize the root wasn't told about.
+    public void Draw(UiRoot root, RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, uint width, uint height);
+}
+
 /// One UI tree for one surface: its layers, its nodes, and the layout pass. Everything layout keeps lives here or on nodes, so independent roots never interfere.
 public sealed class UiRoot
 {
@@ -627,7 +737,7 @@ public sealed class UiRoot
     /// Insets from the surface's edges that popups are kept within when clamped (notches, TV overscan). Unlike layout thicknesses these are physical: Start is the left edge and End the right, whatever the content's direction. Each side must be finite and non-negative.
     public Thickness SafeArea { get; set; }
 
-    /// Physical pixels per logical unit, used by SnappedRect. Layout itself doesn't depend on it.
+    /// Physical pixels per logical unit, used by SnappedRect and when drawing. Layout itself doesn't depend on it; a change repaints every node at the next Paint.
     public float Scale { get; set; }
 
     /// The surface's size in logical units; every layer's root takes it.
@@ -638,6 +748,9 @@ public sealed class UiRoot
 
     /// Creates a detached node of this tree.
     public Node CreateNode();
+
+    /// Brings layout up to date (UpdateLayout), then repaints every node whose draw list is stale (see Painter and Vector2)). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.
+    public void Paint();
 
     /// Lays out everything that changed since the last call. Refused from inside a layout.
     public void UpdateLayout();
