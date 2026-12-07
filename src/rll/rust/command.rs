@@ -369,13 +369,46 @@ pub(crate) fn render_queue_write_texture(
     size: RenderExtent3D<'_>,
 ) -> Result<(), FfiError> {
     // Resolved first: a live texture implies Ready.
-    let raw = resolve(
+    let entry = resolve(
         ctx.textures,
         destination.texture,
         "render_queue_write_texture",
         "texture",
-    )?
-    .texture;
+    )?;
+    let raw = entry.texture;
+    // Checked here rather than left to WebGPU, whose validation errors reach the browser host only later: every host refuses a short write at the call.
+    if let Some(texel) = entry.texel_format().texel_bytes() {
+        let row = u64::from(size.width) * u64::from(texel);
+        let rows = u64::from(size.height) * u64::from(size.depth_or_array_layers);
+        let stride = data_layout.bytes_per_row.map_or(row, u64::from);
+        if rows > 0 && stride < row {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "render_queue_write_texture: rows of {} texels need {row} bytes each, but bytes_per_row is {stride}",
+                    size.width
+                ),
+            ));
+        }
+        let needed = if rows == 0 {
+            0
+        } else {
+            data_layout.offset + stride * (rows - 1) + row
+        };
+        if (data.len() as u64) < needed {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "render_queue_write_texture: a {}x{}x{} write needs {needed} bytes from offset {}, but data holds {}",
+                    size.width,
+                    size.height,
+                    size.depth_or_array_layers,
+                    data_layout.offset,
+                    data.len()
+                ),
+            ));
+        }
+    }
     let gpu = ctx.device.live();
     let origin = destination.origin;
     let raw_destination = wg::WGPUTexelCopyTextureInfo {

@@ -100,6 +100,10 @@ impl Drop for TextureEntry {
 }
 
 impl TextureEntry {
+    pub(crate) fn texel_format(&self) -> RenderTextureFormat {
+        self.format
+    }
+
     pub(crate) fn new(
         texture: wg::WGPUTexture,
         width: u32,

@@ -159,6 +159,26 @@ public class RenderBindingTests
         }
     }
 
+    // A write short of its region, or with rows narrower than their texels, is refused at the call on every host; WebGPU's own validation would reach the browser only later.
+    [Test]
+    public async Task WriteTexture_TooFewBytes_IsRefusedAtTheCall()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
+        {
+            using RenderTexture image = device.CreateTexture(new RenderTextureDescriptor { Width = 2, Height = 2, Format = RenderTextureFormat.Rgba8Unorm, Usage = RenderTextureUsage.TextureBinding | RenderTextureUsage.CopyDst });
+            RenderTexelCopyTextureInfo destination = new RenderTexelCopyTextureInfo { Texture = image, Origin = new RenderOrigin3D() };
+            RenderExtent3D whole = new RenderExtent3D { Width = 2, Height = 2 };
+            InvalidOperationException shortData = Assert.Throws<InvalidOperationException>(() => device.Queue.WriteTexture(destination, new byte[15], new RenderTexelCopyBufferLayout { BytesPerRow = 8 }, whole))!;
+            Assert.That(shortData.Message, Does.Contain("needs 16 bytes"));
+            Assert.Throws<InvalidOperationException>(() => device.Queue.WriteTexture(destination, new byte[16], new RenderTexelCopyBufferLayout { BytesPerRow = 4 }, whole));
+            device.Queue.WriteTexture(destination, new byte[16], new RenderTexelCopyBufferLayout { BytesPerRow = 8 }, whole);
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
     // A 3x2 texture uploaded with a padded row stride, then one texel overwritten at a non-zero origin, sampled nearest across a 6x4 target: each texel covers 2x2 pixels, row 0 on top.
     [Test]
     public async Task WriteTexture_SampledNearest_LandsEachTexelInPlace()

@@ -153,6 +153,25 @@ pub enum RenderTextureFormat {
 }
 
 impl RenderTextureFormat {
+    /// Bytes per texel of an uncompressed color format, the unit a texture write's rows are measured in; None for depth, stencil and block-compressed formats, whose writes WebGPU's validation alone checks.
+    pub(crate) fn texel_bytes(self) -> Option<u32> {
+        use RenderTextureFormat::*;
+        match self {
+            R8Unorm | R8Snorm | R8Uint | R8Sint => Some(1),
+            R16Unorm | R16Snorm | R16Uint | R16Sint | R16Float | Rg8Unorm | Rg8Snorm | Rg8Uint
+            | Rg8Sint => Some(2),
+            R32Float | R32Uint | R32Sint | Rg16Unorm | Rg16Snorm | Rg16Uint | Rg16Sint
+            | Rg16Float | Rgba8Unorm | Rgba8UnormSrgb | Rgba8Snorm | Rgba8Uint | Rgba8Sint
+            | Bgra8Unorm | Bgra8UnormSrgb | Rgb10a2Uint | Rgb10a2Unorm | Rg11b10Ufloat
+            | Rgb9e5Ufloat => Some(4),
+            Rg32Float | Rg32Uint | Rg32Sint | Rgba16Unorm | Rgba16Snorm | Rgba16Uint
+            | Rgba16Sint | Rgba16Float => Some(8),
+            Rgba32Float | Rgba32Uint | Rgba32Sint => Some(16),
+            // Every other format is depth, stencil or block-compressed; the test over ALL pins that against the variant names.
+            _ => None,
+        }
+    }
+
     /// Which clear value a color attachment of this format takes.
     pub(crate) fn clear_kind(self) -> ClearKind {
         use RenderTextureFormat::*;
@@ -1143,6 +1162,38 @@ mod tests {
             RenderBlendOperation,
             RenderBlendFactor
         );
+    }
+
+    // The texel sizes are hand-listed, so the variant names pin them: channels from the prefix (R, Rg, Rgba or Bgra) times each channel's bits, with the packed formats at 4 bytes and depth, stencil and compressed formats unsized.
+    #[buckminster_test_support::test]
+    fn texel_bytes_follow_the_format_names() {
+        for format in RenderTextureFormat::ALL {
+            let name = format!("{format:?}");
+            let packed = ["Rgb10a2", "Rg11b10", "Rgb9e5"];
+            let expected = if name.starts_with("Depth")
+                || name.starts_with("Stencil")
+                || name.starts_with("Bc")
+                || name.starts_with("Etc")
+                || name.starts_with("Eac")
+                || name.starts_with("Astc")
+            {
+                None
+            } else if packed.iter().any(|prefix| name.starts_with(prefix)) {
+                Some(4)
+            } else {
+                let letters: String = name.chars().take_while(|c| c.is_alphabetic()).collect();
+                let channels = letters.to_lowercase().len() as u32;
+                let digits: String = name[letters.len()..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                let bits: u32 = digits
+                    .parse()
+                    .expect("an uncompressed format names its bits");
+                Some(channels * bits / 8)
+            };
+            assert_eq!(format.texel_bytes(), expected, "{name}");
+        }
     }
 
     // The clear kinds are hand-listed, so the variant names pin them: a format named *Uint or *Sint takes that integer clear, every other one a float clear.
