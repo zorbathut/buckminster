@@ -6,6 +6,8 @@
         <InternalsVisibleTo Include="Buckminster.Tests.Support.Rll" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <!-- Color, the clear value of colour attachments. -->
+        <ProjectReference Include="../../general/cs/Buckminster.General.csproj" />
         <!-- Surfaces are made for windows: CreateSurface takes a Window and reaches its platform. -->
         <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
     </ItemGroup>

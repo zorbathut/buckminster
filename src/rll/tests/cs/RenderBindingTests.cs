@@ -94,7 +94,7 @@ public class RenderBindingTests
         RenderCommandEncoder encoder = device.CreateCommandEncoder();
         RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
         {
-            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = new RenderColor { A = 1.0 } }],
+            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = Color.Linear(0f, 0f, 0f, 1.0f) }],
             DepthStencilAttachment = depth == null ? null : new RenderPassDepthStencilAttachment { View = depth, DepthLoadOp = RenderLoadOp.Clear, DepthStoreOp = RenderStoreOp.Discard },
         });
         draw(pass);

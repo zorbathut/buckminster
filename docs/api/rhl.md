@@ -124,8 +124,8 @@ public sealed class Renderer : IDisposable
     /// A renderer for a context whose initialization is Ready.
     public Renderer(RenderContext context);
 
-    /// Begins a pass drawing into `target`, a view in `format`, recorded into the caller's `encoder` when the pass's End is called: draws are recorded in the order they're made, and the caller then finishes and submits the encoder as it would for any RLL work. `clear` clears the target first (null loads what it holds); `depth` is cleared to 1 and tested against. `modes` picks each draw's shader from its material's set. One pass is open at a time.
-    public Pass BeginPass(RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, RenderColor? clear, DepthTarget? depth, ModeRequest modes);
+    /// Begins a pass drawing into `target`, a view in `format`, recorded into the caller's `encoder` when the pass's End is called: draws are recorded in the order they're made, and the caller then finishes and submits the encoder as it would for any RLL work. `clear` clears the target first, written as given (null loads what it holds); the engine's colour targets hold premultiplied colour, so a translucent clear should be premultiplied (Premultiply); `depth` is cleared to 1 and tested against. `modes` picks each draw's shader from its material's set. One pass is open at a time.
+    public Pass BeginPass(RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, Color? clear, DepthTarget? depth, ModeRequest modes);
 
     /// A depth target for passes to test and write depth against, cleared to the far plane (1) at each pass's start.
     public DepthTarget CreateDepthTarget(uint width, uint height);

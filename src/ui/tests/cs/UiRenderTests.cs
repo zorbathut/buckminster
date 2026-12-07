@@ -110,7 +110,7 @@ public class UiRenderTests
             popups.Open(tip, panel, new Placement(panel, PlacementSide.Bottom, Align.End, new Vector2(4, -6), false, false));
 
             using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
-            using (Pass game = renderer.BeginPass(encoder, target.View, TargetFormat, new RenderColor { R = 0.02, G = 0.05, B = 0.1, A = 1.0 }, null, ModeRequest.None))
+            using (Pass game = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Linear(0.02f, 0.05f, 0.1f, 1.0f), null, ModeRequest.None))
             {
                 game.End();
             }

@@ -32,7 +32,7 @@ public class WebCanvasTests
         RenderCommandEncoder encoder = device.CreateCommandEncoder();
         RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
         {
-            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = new RenderColor { R = 0.25, G = 0.55, B = 0.35, A = 1.0 } }],
+            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = Color.Linear(0.25f, 0.55f, 0.35f, 1.0f) }],
         });
         pass.End();
         device.Queue.Submit([encoder.Finish()]);

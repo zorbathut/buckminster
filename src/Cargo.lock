@@ -223,6 +223,7 @@ name = "buckminster-rll"
 version = "0.0.0-dev"
 dependencies = [
  "buckminster-core",
+ "buckminster-general",
  "buckminster-test-support",
  "buckminster-webgpu-sys",
  "log",

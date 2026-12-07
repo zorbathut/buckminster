@@ -79,7 +79,7 @@ internal sealed class ModuleWindowDefault : IModule, IModuleRender
         using RenderCommandEncoder encoder = device.CreateCommandEncoder();
         using RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
         {
-            ColorAttachments = [new RenderPassColorAttachment { View = frame.View, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = new RenderColor { A = 1.0 } }],
+            ColorAttachments = [new RenderPassColorAttachment { View = frame.View, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = Color.Linear(0f, 0f, 0f, 1.0f) }],
         });
         pass.End();
         device.Queue.Submit([encoder.Finish()]);

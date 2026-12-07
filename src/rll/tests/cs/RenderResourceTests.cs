@@ -18,7 +18,7 @@ public class RenderResourceTests
     }
 
     // Records one pass into the target, clearing it, with `draw` recording into the pass, and submits it.
-    private static void Render(RenderDevice device, RenderTexture target, RenderColor clear, Action<RenderPassEncoder> draw)
+    private static void Render(RenderDevice device, RenderTexture target, Color clear, Action<RenderPassEncoder> draw)
     {
         RenderTextureView view = target.CreateView();
         RenderCommandEncoder encoder = device.CreateCommandEncoder();
@@ -41,12 +41,46 @@ public class RenderResourceTests
         RenderDevice device = context.Device;
         // 6 wide keeps bytesPerRow off the 256-aligned stride, covering the readback repack.
         RenderTexture texture = Target(device, 6, 4);
-        Render(device, texture, new RenderColor { R = 0.0, G = 1.0, B = 0.5, A = 1.0 }, pass => { });
+        Render(device, texture, Color.Linear(0.0f, 1.0f, 0.5f, 1.0f), pass => { });
         byte[] pixels = await RenderTest.ReadRgba8(context, demesne, texture);
         texture.Destroy();
         await RenderTest.Settle(context, demesne);
         // Linear 0.5 encodes to 187.5 or so, which legitimately rounds either way per driver; 0 and 1 convert exactly.
         Golden.Check("clear-color", pixels, 6, 4, tolerance: 1);
+    }
+
+    // An integer target clears through its integer clear value, through the C# arena and back: 2^24 + 1 is the first unsigned integer f32 can't hold, so it pins that no float path is involved.
+    [Test]
+    public async Task IntegerClear_RoundTripsExactly_AndAColorClearOnItIsRefused()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
+        RenderTexture texture = device.CreateTexture(new RenderTextureDescriptor { Width = 2, Height = 2, Format = RenderTextureFormat.R32Uint, Usage = RenderTextureUsage.RenderAttachment | RenderTextureUsage.CopySrc });
+        RenderTextureView view = texture.CreateView();
+        RenderCommandEncoder refusedEncoder = device.CreateCommandEncoder();
+        InvalidOperationException refused = Assert.Throws<InvalidOperationException>(() => refusedEncoder.BeginRenderPass(new RenderPassDescriptor
+        {
+            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = Color.Black }],
+        }))!;
+        Assert.That(refused.Message, Does.Contain("color_attachments[0]").And.Contain("clear_value_uint"));
+        refusedEncoder.Destroy();
+        RenderCommandEncoder encoder = device.CreateCommandEncoder();
+        RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
+        {
+            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValueUint = new Vector4U(16_777_217, 0, 0, 0) }],
+        });
+        pass.End();
+        device.Queue.Submit([encoder.Finish()]);
+        view.Destroy();
+        byte[] texels = await RenderTest.ReadRgba8(context, demesne, texture);
+        texture.Destroy();
+        await RenderTest.Settle(context, demesne);
+        for (int at = 0; at < texels.Length; at += 4)
+        {
+            Assert.That(BitConverter.ToUInt32(texels, at), Is.EqualTo(16_777_217u));
+        }
     }
 
     [Test]
@@ -88,7 +122,7 @@ public class RenderResourceTests
             Fragment = new RenderFragmentState { Module = module, EntryPoint = ShaderTriangle.FsMain, Targets = [new RenderColorTargetState { Format = RenderTextureFormat.Rgba8UnormSrgb }] },
         });
         RenderTexture texture = Target(device, 32, 32);
-        Render(device, texture, new RenderColor { A = 1.0 }, pass =>
+        Render(device, texture, Color.Linear(0f, 0f, 0f, 1.0f), pass =>
         {
             pass.SetPipeline(pipeline);
             pass.SetVertexBuffer(0, buffer);
@@ -143,7 +177,7 @@ public class RenderResourceTests
         RenderCommandEncoder encoder = device.CreateCommandEncoder();
         RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
         {
-            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store }],
+            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = Color.Transparent }],
         });
         RenderCommandBuffer? finished = null;
         await RenderTest.ExpectRejected(scope, context, demesne, "render_command_buffer_finish", () => finished = encoder.Finish());
@@ -185,7 +219,7 @@ public class RenderResourceTests
         RenderCommandEncoder encoder = device.CreateCommandEncoder();
         RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
         {
-            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store }],
+            ColorAttachments = [new RenderPassColorAttachment { View = view, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = Color.Transparent }],
         });
         pass.Destroy();
         Assert.That(Assert.Throws<InvalidOperationException>(() => pass.End())!.Message, Does.Contain("destroyed"));

@@ -11,9 +11,9 @@ namespace Buckminster.Usergame.Demo;
 internal sealed class ModuleDemoSurface : IModule, IModuleRender
 {
     // tools/lib/windowsmoke.py's CLEAR_COLOR_LINEAR repeats this color, and the windowed smoke fails when the two disagree.
-    private const double ClearRed = 0.25;
-    private const double ClearGreen = 0.55;
-    private const double ClearBlue = 0.35;
+    private const float ClearRed = 0.25f;
+    private const float ClearGreen = 0.55f;
+    private const float ClearBlue = 0.35f;
 
     // Everything drawn stays inside a 0.8 half-extent in normalized device coordinates, which windowsmoke.py's CONTENT_EXTENT repeats: outside it the window is clear color, the cube covers its center, and the quads lie on the ring (windowsmoke.py's RING_RADIUS repeats QuadRingRadius). The sizes below keep to it on a square or landscape window, and Render shrinks everything on a portrait one.
     private const int QuadCount = 12;
@@ -119,7 +119,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         float fit = MathF.Min(1f, aspect);
         // Every frame object in a using, so an exception mid-frame releases them all; each Dispose is a no-op once its normal end (End, Finish, Present) ran.
         using RenderCommandEncoder encoder = device.CreateCommandEncoder();
-        using (Pass pass = renderer.BeginPass(encoder, frame.View, frame.Format, new RenderColor { R = ClearRed, G = ClearGreen, B = ClearBlue, A = 1.0 }, depth, ModeRequest.None))
+        using (Pass pass = renderer.BeginPass(encoder, frame.View, frame.Format, Color.Linear(ClearRed, ClearGreen, ClearBlue, 1.0f), depth, ModeRequest.None))
         {
             Matrix4x4 model = Matrix4x4.CreateScale(0.7f * fit) * Matrix4x4.CreateRotationY(angle) * Matrix4x4.CreateRotationX(angle * 0.6f);
             Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(0f, 0f, 3f), Vector3.Zero, Vector3.UnitY);

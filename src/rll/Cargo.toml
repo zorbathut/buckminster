@@ -11,10 +11,12 @@ crate-type = ["rlib"]
 
 [features]
 # The #[cfg(feature = "ffi-dump")] the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch.
-ffi-dump = ["buckminster-core/ffi-dump"]
+ffi-dump = ["buckminster-core/ffi-dump", "buckminster-general/ffi-dump"]
 
 [dependencies]
 buckminster-core = { path = "../core" }
+# Color, the clear value of colour attachments.
+buckminster-general = { path = "../general" }
 # Must stay direct: cargo hands DEP_ metadata to direct dependents only, and build.rs needs DEP_WGPU_NATIVE_LIBDIR.
 buckminster-webgpu-sys = { path = "../webgpu-sys" }
 # Under the fail-soft convention the log record is the error report.

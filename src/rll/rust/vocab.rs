@@ -5,6 +5,8 @@ use std::marker::PhantomData;
 use buckminster_core::ffi::desc::DescList;
 use buckminster_core::ffi::{Flags, buckminster_descriptor, buckminster_enum};
 use buckminster_core::rid::Rid;
+use buckminster_general::Color;
+use buckminster_general::vector::{Vector4I, Vector4U};
 use buckminster_webgpu_sys::webgpu as wg;
 
 use crate::handle;
@@ -30,6 +32,15 @@ macro_rules! wgpu_vocabulary {
             }
         }
     };
+}
+
+/// Which clear value a color attachment of a format takes: the view of the clear color its texels are read through (Vulkan's VkClearColorValue union).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ClearKind {
+    /// Float, unorm and snorm formats (and depth ones, which never reach a color attachment's clear).
+    Float,
+    Uint,
+    Sint,
 }
 
 /// A texture's texel format: every format webgpu.h declares. Some need a device feature the RLL doesn't request yet (the compressed families, Depth32FloatStencil8, the 16-bit norm formats), so a texture in one fails validation.
@@ -139,6 +150,21 @@ pub enum RenderTextureFormat {
     Astc12x10UnormSrgb = 99,
     Astc12x12Unorm = 100,
     Astc12x12UnormSrgb = 101,
+}
+
+impl RenderTextureFormat {
+    /// Which clear value a color attachment of this format takes.
+    pub(crate) fn clear_kind(self) -> ClearKind {
+        use RenderTextureFormat::*;
+        match self {
+            R8Uint | R16Uint | Rg8Uint | R32Uint | Rg16Uint | Rgba8Uint | Rgb10a2Uint
+            | Rg32Uint | Rgba16Uint | Rgba32Uint => ClearKind::Uint,
+            R8Sint | R16Sint | Rg8Sint | R32Sint | Rg16Sint | Rgba8Sint | Rg32Sint | Rgba16Sint
+            | Rgba32Sint => ClearKind::Sint,
+            // Every other format is float, unorm, snorm or depth; the test over ALL pins that against the variant names.
+            _ => ClearKind::Float,
+        }
+    }
 }
 
 wgpu_vocabulary! {
@@ -731,21 +757,6 @@ pub struct RenderVertexAttribute<'a> {
     pub lifetime: PhantomData<&'a ()>,
 }
 
-/// A color, each channel linear and unclamped.
-#[buckminster_descriptor(public)]
-#[derive(Clone, Copy)]
-pub struct RenderColor<'a> {
-    #[buckminster(default = 0.0)]
-    pub r: f64,
-    #[buckminster(default = 0.0)]
-    pub g: f64,
-    #[buckminster(default = 0.0)]
-    pub b: f64,
-    #[buckminster(default = 0.0)]
-    pub a: f64,
-    pub lifetime: PhantomData<&'a ()>,
-}
-
 /// A buffer to create.
 #[buckminster_descriptor(public)]
 #[derive(Clone, Copy)]
@@ -863,15 +874,20 @@ pub struct RenderPipelineDescriptor<'a> {
     pub fragment: Option<RenderFragmentState<'a>>,
 }
 
-/// One color attachment of a render pass.
+/// One color attachment of a render pass. A Clear load takes exactly one clear value, the one for the target's format kind, as Vulkan's clear color does: `clear_value` for float, unorm and snorm formats, `clear_value_uint` for `*Uint` and `clear_value_sint` for `*Sint`. A Load takes none.
 #[buckminster_descriptor(public)]
 #[derive(Clone, Copy)]
 pub struct RenderPassColorAttachment<'a> {
     pub view: Rid<handle::TextureView>,
     pub load_op: RenderLoadOp,
     pub store_op: RenderStoreOp,
-    /// The color a Clear load writes.
-    pub clear_value: RenderColor<'a>,
+    /// The color a Clear load writes into a float, unorm or snorm target, as given: it is the target's data, so in a premultiplied target a translucent clear is premultiplied.
+    pub clear_value: Option<Color>,
+    /// The values a Clear load writes into a `*Uint` target.
+    pub clear_value_uint: Option<Vector4U>,
+    /// The values a Clear load writes into a `*Sint` target.
+    pub clear_value_sint: Option<Vector4I>,
+    pub lifetime: PhantomData<&'a ()>,
 }
 
 /// The depth attachment of a render pass. Its format must have no stencil aspect (not Stencil8, Depth24PlusStencil8 or Depth32FloatStencil8), since stencil is not supported yet.
@@ -1127,5 +1143,21 @@ mod tests {
             RenderBlendOperation,
             RenderBlendFactor
         );
+    }
+
+    // The clear kinds are hand-listed, so the variant names pin them: a format named *Uint or *Sint takes that integer clear, every other one a float clear.
+    #[buckminster_test_support::test]
+    fn clear_kinds_follow_the_format_names() {
+        for format in RenderTextureFormat::ALL {
+            let name = format!("{format:?}");
+            let expected = if name.ends_with("Uint") {
+                ClearKind::Uint
+            } else if name.ends_with("Sint") {
+                ClearKind::Sint
+            } else {
+                ClearKind::Float
+            };
+            assert_eq!(format.clear_kind(), expected, "{name}");
+        }
     }
 }

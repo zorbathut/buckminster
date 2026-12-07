@@ -73,7 +73,7 @@ public class RendererTests
     private static void Render(Renderer renderer, RenderDevice device, Target target, DepthTarget? depth, ModeRequest modes, Action<Pass> draw, bool clear = true)
     {
         using RenderCommandEncoder encoder = device.CreateCommandEncoder();
-        using (Pass pass = renderer.BeginPass(encoder, target.View, TargetFormat, clear ? new RenderColor { A = 1.0 } : null, depth, modes))
+        using (Pass pass = renderer.BeginPass(encoder, target.View, TargetFormat, clear ? Color.Linear(0f, 0f, 0f, 1.0f) : null, depth, modes))
         {
             draw(pass);
             pass.End();
@@ -312,7 +312,7 @@ public class RendererTests
             material.Set("tint", Vector4.One);
             Matrix4x4 whole = PixelRect(0, 0, width, height, width, height);
             using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
-            using (Pass first = renderer.BeginPass(encoder, target.View, TargetFormat, new RenderColor { A = 1.0 }, null, ModeRequest.None))
+            using (Pass first = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Linear(0f, 0f, 0f, 1.0f), null, ModeRequest.None))
             {
                 new Drawable(TransientQuad(first, 0f, 0f, 0.5f, 1f, false), material).Draw(first, new ShaderSetQuad.DrawParameters { Transform = whole, DrawTint = new Vector4(1f, 0f, 0f, 1f) });
                 first.End();
@@ -408,7 +408,7 @@ public class RendererTests
             material.SetTint(Color.Linear(1f, 1f, 1f, 0.5f).Premultiply().ToVector4());
             using Mesh quad = UnitQuad(renderer);
             using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
-            using (Pass pass = renderer.BeginPass(encoder, target.View, TargetFormat, new RenderColor { B = 1.0, A = 1.0 }, null, ModeRequest.None))
+            using (Pass pass = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Linear(0f, 0f, 1.0f, 1.0f), null, ModeRequest.None))
             {
                 new Drawable(quad, material).Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(0, 0, 4, 4, 4, 4), DrawTint = Vector4.One });
                 pass.End();
@@ -475,7 +475,7 @@ public class RendererTests
             straight.SetTint(new Vector4(1f, 0f, 0f, 0.5f));
             using Mesh quad = UnitQuad(renderer);
             using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
-            using (Pass pass = renderer.BeginPass(encoder, target.View, TargetFormat, new RenderColor { B = 1.0, A = 1.0 }, null, ModeRequest.None))
+            using (Pass pass = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Linear(0f, 0f, 1.0f, 1.0f), null, ModeRequest.None))
             {
                 new Drawable(quad, premultiplied).Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(0, 0, 4, 4, 8, 4), DrawTint = Vector4.One });
                 new Drawable(quad, straight).Draw(pass, new ShaderSetStraight.DrawParameters { Transform = PixelRect(4, 0, 4, 4, 8, 4), DrawTint = Vector4.One });
@@ -631,7 +631,7 @@ public class RendererTests
             {
                 try
                 {
-                    using Pass pass = renderer.BeginPass(encoder, target.View, TargetFormat, new RenderColor { G = 1.0, A = 1.0 }, null, ModeRequest.None);
+                    using Pass pass = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Linear(0f, 1.0f, 0f, 1.0f), null, ModeRequest.None);
                     drawable.Draw(pass);
                     throw new InvalidOperationException("mid-pass");
                 }

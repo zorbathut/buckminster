@@ -12,7 +12,7 @@ public sealed class Pass : IDisposable
     private readonly RenderCommandEncoder encoder;
     private readonly RenderTextureView target;
     private readonly RenderTextureFormat format;
-    private readonly RenderColor? clear;
+    private readonly Color? clear;
     private readonly DepthTarget? depth;
     private readonly ModeRequest modes;
     private readonly List<DrawRecord> draws = new List<DrawRecord>();
@@ -26,7 +26,7 @@ public sealed class Pass : IDisposable
     private int indexLength;
     private bool finished;
 
-    internal Pass(Renderer renderer, RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, RenderColor? clear, DepthTarget? depth, ModeRequest modes)
+    internal Pass(Renderer renderer, RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, Color? clear, DepthTarget? depth, ModeRequest modes)
     {
         this.renderer = renderer;
         this.encoder = encoder;
@@ -177,7 +177,7 @@ public sealed class Pass : IDisposable
             }
             using RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
             {
-                ColorAttachments = [new RenderPassColorAttachment { View = target, LoadOp = clear == null ? RenderLoadOp.Load : RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = clear ?? new RenderColor() }],
+                ColorAttachments = [new RenderPassColorAttachment { View = target, LoadOp = clear == null ? RenderLoadOp.Load : RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = clear }],
                 DepthStencilAttachment = depth == null ? null : new RenderPassDepthStencilAttachment { View = depth.View, DepthLoadOp = RenderLoadOp.Clear, DepthStoreOp = RenderStoreOp.Store, DepthClearValue = 1.0f },
             });
             // What's bound, so a draw sets only what changed since the last.

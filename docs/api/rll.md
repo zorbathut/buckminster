@@ -461,21 +461,6 @@ pub struct RenderVertexAttribute<'a> {
     pub lifetime: PhantomData<&'a ()>,
 }
 
-/// A color, each channel linear and unclamped.
-#[buckminster_descriptor(public)]
-#[derive(Clone, Copy)]
-pub struct RenderColor<'a> {
-    #[buckminster(default = 0.0)]
-    pub r: f64,
-    #[buckminster(default = 0.0)]
-    pub g: f64,
-    #[buckminster(default = 0.0)]
-    pub b: f64,
-    #[buckminster(default = 0.0)]
-    pub a: f64,
-    pub lifetime: PhantomData<&'a ()>,
-}
-
 /// A buffer to create.
 #[buckminster_descriptor(public)]
 #[derive(Clone, Copy)]
@@ -593,7 +578,7 @@ pub struct RenderPipelineDescriptor<'a> {
     pub fragment: Option<RenderFragmentState<'a>>,
 }
 
-/// One color attachment of a render pass.
+/// One color attachment of a render pass. A Clear load takes exactly one clear value, the one for the target's format kind, as Vulkan's clear color does: `clear_value` for float, unorm and snorm formats, `clear_value_uint` for `*Uint` and `clear_value_sint` for `*Sint`. A Load takes none.
 #[buckminster_descriptor(public)]
 #[derive(Clone, Copy)]
 pub struct RenderPassColorAttachment<'a> {
@@ -601,8 +586,15 @@ pub struct RenderPassColorAttachment<'a> {
     pub load_op: RenderLoadOp,
     pub store_op: RenderStoreOp,
 
-    /// The color a Clear load writes.
-    pub clear_value: RenderColor<'a>,
+    /// The color a Clear load writes into a float, unorm or snorm target, as given: it is the target's data, so in a premultiplied target a translucent clear is premultiplied.
+    pub clear_value: Option<Color>,
+
+    /// The values a Clear load writes into a `*Uint` target.
+    pub clear_value_uint: Option<Vector4U>,
+
+    /// The values a Clear load writes into a `*Sint` target.
+    pub clear_value_sint: Option<Vector4I>,
+    pub lifetime: PhantomData<&'a ()>,
 }
 
 /// The depth attachment of a render pass. Its format must have no stencil aspect (not Stencil8, Depth24PlusStencil8 or Depth32FloatStencil8), since stencil is not supported yet.
@@ -966,16 +958,6 @@ public enum RenderBufferUsage : uint
     Uniform = 16,
 }
 
-/// A color, each channel linear and unclamped.
-public sealed class RenderColor
-{
-    public RenderColor();
-    public double A { get; set; }
-    public double B { get; set; }
-    public double G { get; set; }
-    public double R { get; set; }
-}
-
 /// One color target a fragment stage writes. Without a blend, writes replace the target's contents. Every channel is written.
 public sealed class RenderColorTargetState
 {
@@ -1172,14 +1154,20 @@ public sealed class RenderOrigin3D
     public uint Z { get; set; }
 }
 
-/// One color attachment of a render pass.
+/// One color attachment of a render pass. A Clear load takes exactly one clear value, the one for the target's format kind, as Vulkan's clear color does: `clear_value` for float, unorm and snorm formats, `clear_value_uint` for `*Uint` and `clear_value_sint` for `*Sint`. A Load takes none.
 public sealed class RenderPassColorAttachment
 {
     [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
     public RenderPassColorAttachment();
 
-    /// The color a Clear load writes.
-    public RenderColor ClearValue { get; set; }
+    /// The color a Clear load writes into a float, unorm or snorm target, as given: it is the target's data, so in a premultiplied target a translucent clear is premultiplied.
+    public Color? ClearValue { get; set; }
+
+    /// The values a Clear load writes into a `*Sint` target.
+    public Vector4I? ClearValueSint { get; set; }
+
+    /// The values a Clear load writes into a `*Uint` target.
+    public Vector4U? ClearValueUint { get; set; }
     public RenderLoadOp LoadOp { get; set; }
     public RenderStoreOp StoreOp { get; set; }
     public RenderTextureView View { get; set; }

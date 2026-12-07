@@ -218,7 +218,7 @@ impl TextureEntry {
         self.format
     }
 
-    /// Starts reading an RGBA8 texture (made with CopySrc usage) back: copies it into a mappable buffer and requests the map. RenderPump completes it; poll ReadbackStatus, then ReadbackTake. One readback per texture at a time. For goldens and tooling, never sim input; WebGPU has no counterpart (it maps buffers instead).
+    /// Starts reading a texture of 4-byte texels (RGBA8, or R32Uint and R32Sint for integer targets; made with CopySrc usage) back: copies it into a mappable buffer and requests the map. RenderPump completes it; poll ReadbackStatus, then ReadbackTake. One readback per texture at a time. For goldens and tooling, never sim input; WebGPU has no counterpart (it maps buffers instead).
     #[object(internal)]
     #[expect(unused_variables)]
     fn readback_start(
@@ -227,15 +227,18 @@ impl TextureEntry {
         ctx: TextureCtx<'_>,
     ) -> Result<(), FfiError> {
         let gpu = ctx.device.live();
-        // The copy moves raw texels, so any other format would come back as wrong bytes rather than an error.
+        // The copy moves raw 4-byte texels, so any other format would come back as wrong bytes rather than an error.
         if !matches!(
             self.format,
-            RenderTextureFormat::Rgba8Unorm | RenderTextureFormat::Rgba8UnormSrgb
+            RenderTextureFormat::Rgba8Unorm
+                | RenderTextureFormat::Rgba8UnormSrgb
+                | RenderTextureFormat::R32Uint
+                | RenderTextureFormat::R32Sint
         ) {
             return Err(FfiError::new(
                 FfiCode::InvalidArgument,
                 format!(
-                    "render_texture_readback_start: the texture is {:?}; readback takes Rgba8Unorm or Rgba8UnormSrgb",
+                    "render_texture_readback_start: the texture is {:?}; readback takes Rgba8Unorm, Rgba8UnormSrgb, R32Uint or R32Sint",
                     self.format
                 ),
             ));
@@ -328,6 +331,8 @@ impl TextureEntry {
 
 pub(crate) struct TextureViewEntry {
     pub(crate) view: wg::WGPUTextureView,
+    // The view's format, which decides the clear value a pass may give it.
+    pub(crate) format: RenderTextureFormat,
 }
 unsafe impl Send for TextureViewEntry {}
 
@@ -368,7 +373,10 @@ impl TextureViewEntry {
             usage: wg::WGPUTextureUsage_None,
         };
         let view = unsafe { wg::wgpuTextureCreateView(found.texture, &descriptor) };
-        Ok(TextureViewEntry { view })
+        Ok(TextureViewEntry {
+            view,
+            format: found.format,
+        })
     }
 
     /// Destroys the view, releasing it now rather than at demesne teardown.
@@ -790,9 +798,11 @@ mod tests {
     };
     use crate::render::{RenderInitStatus, render_init_start, render_pump};
     use crate::vocab::{
-        RenderColor, RenderLoadOp, RenderPassColorAttachment, RenderPassDescriptor, RenderStoreOp,
+        RenderLoadOp, RenderPassColorAttachment, RenderPassDescriptor, RenderStoreOp,
         RenderTextureUsage,
     };
+    use buckminster_general::Color;
+    use buckminster_general::vector::{Vector4I, Vector4U};
 
     fn ok<T>(result: Result<T, FfiError>, what: &str) -> T {
         match result {
@@ -873,12 +883,15 @@ mod tests {
         pixels
     }
 
-    fn color(r: f64, g: f64, b: f64, a: f64) -> RenderColor<'static> {
-        RenderColor {
-            r,
-            g,
-            b,
-            a,
+    // A color attachment cleared to a float color.
+    fn cleared(view: Rid<handle::TextureView>, color: Color) -> RenderPassColorAttachment<'static> {
+        RenderPassColorAttachment {
+            view,
+            load_op: RenderLoadOp::Clear,
+            store_op: RenderStoreOp::Store,
+            clear_value: Some(color),
+            clear_value_uint: None,
+            clear_value_sint: None,
             lifetime: PhantomData,
         }
     }
@@ -896,12 +909,15 @@ mod tests {
             render_command_encoder_create(demesne),
             "encoder create failed",
         );
-        let attachments = [RenderPassColorAttachment {
+        let attachments = [cleared(
             view,
-            load_op: RenderLoadOp::Clear,
-            store_op: RenderStoreOp::Store,
-            clear_value: color(0.5, 0.25, 1.0, 1.0),
-        }];
+            Color {
+                r: 0.5,
+                g: 0.25,
+                b: 1.0,
+                a: 1.0,
+            },
+        )];
         let pass = ok(
             render_pass_encoder_begin(
                 demesne,
@@ -979,12 +995,15 @@ mod tests {
             render_command_encoder_create(demesne),
             "encoder create failed",
         );
-        let attachments = [RenderPassColorAttachment {
+        let attachments = [cleared(
             view,
-            load_op: RenderLoadOp::Clear,
-            store_op: RenderStoreOp::Store,
-            clear_value: color(0.0, 0.0, 0.0, 1.0),
-        }];
+            Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0,
+            },
+        )];
         let pass = ok(
             render_pass_encoder_begin(
                 demesne,
@@ -1099,6 +1118,206 @@ mod tests {
         let error = render_texture_readback_start(demesne, texture)
             .expect_err("a BGRA texture must be refused");
         assert_eq!(error.code, FfiCode::InvalidArgument);
+        ok(demesne_destroy(demesne), "demesne destroy failed");
+    }
+
+    fn attachment(
+        view: Rid<handle::TextureView>,
+        load_op: RenderLoadOp,
+        clear_value: Option<Color>,
+        clear_value_uint: Option<Vector4U>,
+        clear_value_sint: Option<Vector4I>,
+    ) -> RenderPassColorAttachment<'static> {
+        RenderPassColorAttachment {
+            view,
+            load_op,
+            store_op: RenderStoreOp::Store,
+            clear_value,
+            clear_value_uint,
+            clear_value_sint,
+            lifetime: PhantomData,
+        }
+    }
+
+    fn texture_of(
+        demesne: Rid<core_handle::Demesne>,
+        format: RenderTextureFormat,
+        width: u32,
+        height: u32,
+    ) -> Rid<handle::Texture> {
+        ok(
+            render_texture_create(
+                demesne,
+                RenderTextureDescriptor {
+                    width,
+                    height,
+                    format,
+                    usage: Flags::from(RenderTextureUsage::RenderAttachment)
+                        | RenderTextureUsage::CopySrc,
+                    lifetime: PhantomData,
+                },
+            ),
+            "texture create failed",
+        )
+    }
+
+    // Clears a 3x2 integer target through `attachment` (given its view) and reads its texels back.
+    fn clear_and_read(
+        format: RenderTextureFormat,
+        attachment: impl Fn(Rid<handle::TextureView>) -> RenderPassColorAttachment<'static>,
+    ) -> Vec<u8> {
+        let demesne = ready_demesne();
+        let texture = texture_of(demesne, format, 3, 2);
+        let view = ok(
+            render_texture_view_create(demesne, texture),
+            "view create failed",
+        );
+        let encoder = ok(
+            render_command_encoder_create(demesne),
+            "encoder create failed",
+        );
+        let attachments = [attachment(view)];
+        let pass = ok(
+            render_pass_encoder_begin(
+                demesne,
+                encoder,
+                RenderPassDescriptor {
+                    color_attachments: DescList::slice(&attachments),
+                    depth_stencil_attachment: None,
+                },
+            ),
+            "begin failed",
+        );
+        ok(render_pass_encoder_end(demesne, pass), "end failed");
+        let commands = ok(
+            render_command_buffer_finish(demesne, encoder),
+            "finish failed",
+        );
+        ok(render_queue_submit(demesne, &[commands]), "submit failed");
+        let pixels = read_back(demesne, texture, 3, 2);
+        ok(demesne_destroy(demesne), "demesne destroy failed");
+        pixels
+    }
+
+    // Integer targets clear through the integer clear values, exactly: 2^24 + 1 and -(2^24 + 1) are the first integers f32 can't hold, so a path through f32 would land on a neighbour.
+    #[buckminster_test_support::test]
+    fn integer_clears_are_exact() {
+        let uint = clear_and_read(RenderTextureFormat::R32Uint, |view| {
+            attachment(
+                view,
+                RenderLoadOp::Clear,
+                None,
+                Some(Vector4U {
+                    x: 16_777_217,
+                    y: 0,
+                    z: 0,
+                    w: 0,
+                }),
+                None,
+            )
+        });
+        for texel in uint.chunks_exact(4) {
+            assert_eq!(
+                u32::from_le_bytes(texel.try_into().expect("4 bytes")),
+                16_777_217
+            );
+        }
+        let sint = clear_and_read(RenderTextureFormat::R32Sint, |view| {
+            attachment(
+                view,
+                RenderLoadOp::Clear,
+                None,
+                None,
+                Some(Vector4I {
+                    x: -16_777_217,
+                    y: 0,
+                    z: 0,
+                    w: 0,
+                }),
+            )
+        });
+        for texel in sint.chunks_exact(4) {
+            assert_eq!(
+                i32::from_le_bytes(texel.try_into().expect("4 bytes")),
+                -16_777_217
+            );
+        }
+    }
+
+    // Each clear the target couldn't use is refused, naming the attachment, rather than ignored or misread.
+    #[buckminster_test_support::test]
+    fn clears_the_target_cant_use_are_refused() {
+        let demesne = ready_demesne();
+        let float_view = ok(
+            render_texture_view_create(
+                demesne,
+                texture_of(demesne, RenderTextureFormat::Rgba8Unorm, 2, 2),
+            ),
+            "view create failed",
+        );
+        let uint_view = ok(
+            render_texture_view_create(
+                demesne,
+                texture_of(demesne, RenderTextureFormat::R32Uint, 2, 2),
+            ),
+            "view create failed",
+        );
+        let black = Color {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 1.0,
+        };
+        let ones = Vector4U {
+            x: 1,
+            y: 1,
+            z: 1,
+            w: 1,
+        };
+        let cases = [
+            (
+                "a Clear with no clear value",
+                attachment(float_view, RenderLoadOp::Clear, None, None, None),
+                "a Clear load needs clear_value",
+            ),
+            (
+                "an integer clear on a float target",
+                attachment(float_view, RenderLoadOp::Clear, None, Some(ones), None),
+                "clear_value_uint given, but the target's format takes clear_value",
+            ),
+            (
+                "a color clear on an integer target",
+                attachment(uint_view, RenderLoadOp::Clear, Some(black), None, None),
+                "clear_value given, but the target's format takes clear_value_uint",
+            ),
+            (
+                "a clear with a Load",
+                attachment(float_view, RenderLoadOp::Load, Some(black), None, None),
+                "clear_value given with a Load, which clears nothing",
+            ),
+        ];
+        for (label, case, expected) in cases {
+            let encoder = ok(
+                render_command_encoder_create(demesne),
+                "encoder create failed",
+            );
+            let attachments = [case];
+            let error = render_pass_encoder_begin(
+                demesne,
+                encoder,
+                RenderPassDescriptor {
+                    color_attachments: DescList::slice(&attachments),
+                    depth_stencil_attachment: None,
+                },
+            )
+            .expect_err(label);
+            assert_eq!(error.code, FfiCode::InvalidArgument, "{label}");
+            assert!(
+                error.message.contains("color_attachments[0]") && error.message.contains(expected),
+                "{label}: {}",
+                error.message
+            );
+        }
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 

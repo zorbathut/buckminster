@@ -76,8 +76,8 @@ public sealed class Renderer : IDisposable
         return Mesh.Create(this, vertices, layout, indices, RenderIndexFormat.Uint32);
     }
 
-    /// <summary>Begins a pass drawing into `target`, a view in `format`, recorded into the caller's `encoder` when the pass's End is called: draws are recorded in the order they're made, and the caller then finishes and submits the encoder as it would for any RLL work. `clear` clears the target first (null loads what it holds); `depth` is cleared to 1 and tested against. `modes` picks each draw's shader from its material's set. One pass is open at a time.</summary>
-    public Pass BeginPass(RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, RenderColor? clear, DepthTarget? depth, ModeRequest modes)
+    /// <summary>Begins a pass drawing into `target`, a view in `format`, recorded into the caller's `encoder` when the pass's End is called: draws are recorded in the order they're made, and the caller then finishes and submits the encoder as it would for any RLL work. `clear` clears the target first, written as given (null loads what it holds); the engine's colour targets hold premultiplied colour, so a translucent clear should be premultiplied (<see cref="Color.Premultiply"/>); `depth` is cleared to 1 and tested against. `modes` picks each draw's shader from its material's set. One pass is open at a time.</summary>
+    public Pass BeginPass(RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, Color? clear, DepthTarget? depth, ModeRequest modes)
     {
         CheckUsable();
         if (passOpen)

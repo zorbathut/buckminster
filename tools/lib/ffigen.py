@@ -59,7 +59,7 @@ _ASSEMBLY_REFS: dict[str, set[str]] = {
     "buckminster-host-desktop": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
     "buckminster-host-web": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
     "buckminster-input": {_CORE_CRATE},
-    "buckminster-rll": {_CORE_CRATE},
+    "buckminster-rll": {_CORE_CRATE, "buckminster-general"},
     "buckminster-windowing": {_CORE_CRATE, "buckminster-input"},
 }
 

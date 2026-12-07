@@ -2,7 +2,7 @@
 
 use std::ptr;
 
-use buckminster_core::ffi::{FfiError, buckminster_export, buckminster_object};
+use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export, buckminster_object};
 use buckminster_core::rid::Rid;
 use buckminster_webgpu_sys::webgpu as wg;
 
@@ -10,8 +10,8 @@ use crate::handle;
 use crate::render::{DeviceCtx, PassCtx, QueueCtx, resolve};
 use crate::render::{RenderDevice, RenderQueue};
 use crate::vocab::{
-    RenderExtent3D, RenderIndexFormat, RenderPassDescriptor, RenderTexelCopyBufferLayout,
-    RenderTexelCopyTextureInfo, no_label,
+    ClearKind, RenderExtent3D, RenderIndexFormat, RenderLoadOp, RenderPassColorAttachment,
+    RenderPassDescriptor, RenderTexelCopyBufferLayout, RenderTexelCopyTextureInfo, no_label,
 };
 
 pub(crate) struct CommandEncoderEntry {
@@ -103,9 +103,16 @@ impl RenderPassEncoderEntry {
         let attachments = descriptor
             .color_attachments
             .iter()
-            .map(|attachment| {
-                let view = resolve(ctx.views, attachment.view, CALL, "texture view")?.view;
-                let clear = attachment.clear_value;
+            .enumerate()
+            .map(|(index, attachment)| {
+                let view = resolve(ctx.views, attachment.view, CALL, "texture view")?;
+                let clear = clear_color(&attachment, view.format.clear_kind()).map_err(|why| {
+                    FfiError::new(
+                        FfiCode::InvalidArgument,
+                        format!("{CALL}: color_attachments[{index}]: {why}"),
+                    )
+                })?;
+                let view = view.view;
                 Ok(wg::WGPURenderPassColorAttachment {
                     nextInChain: ptr::null_mut(),
                     view,
@@ -113,12 +120,7 @@ impl RenderPassEncoderEntry {
                     resolveTarget: ptr::null_mut(),
                     loadOp: attachment.load_op.to_wgpu(),
                     storeOp: attachment.store_op.to_wgpu(),
-                    clearValue: wg::WGPUColor {
-                        r: clear.r,
-                        g: clear.g,
-                        b: clear.b,
-                        a: clear.a,
-                    },
+                    clearValue: clear,
                 })
             })
             .collect::<Result<Vec<_>, FfiError>>()?;
@@ -408,4 +410,77 @@ pub(crate) fn render_queue_write_texture(
         )
     };
     Ok(())
+}
+
+/// The clear a color attachment writes, widened to WebGPU's doubles (exact for every u32 and i32): a Clear load takes exactly the clear value for its format's kind, and a Load takes none, so a clear that would be ignored or misread is refused rather than guessed at.
+fn clear_color(
+    attachment: &RenderPassColorAttachment<'_>,
+    kind: ClearKind,
+) -> Result<wg::WGPUColor, String> {
+    let given = [
+        (
+            ClearKind::Float,
+            attachment.clear_value.is_some(),
+            "clear_value",
+        ),
+        (
+            ClearKind::Uint,
+            attachment.clear_value_uint.is_some(),
+            "clear_value_uint",
+        ),
+        (
+            ClearKind::Sint,
+            attachment.clear_value_sint.is_some(),
+            "clear_value_sint",
+        ),
+    ];
+    if attachment.load_op != RenderLoadOp::Clear {
+        if let Some((_, _, name)) = given.iter().find(|(_, present, _)| *present) {
+            return Err(format!(
+                "{name} given with a {:?}, which clears nothing",
+                attachment.load_op
+            ));
+        }
+        return Ok(wg::WGPUColor {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+        });
+    }
+    let (_, _, expected) = given
+        .iter()
+        .find(|(given_kind, _, _)| *given_kind == kind)
+        .expect("every kind has a field");
+    if let Some((_, _, name)) = given
+        .iter()
+        .find(|(given_kind, present, _)| *present && *given_kind != kind)
+    {
+        return Err(format!(
+            "{name} given, but the target's format takes {expected}"
+        ));
+    }
+    match kind {
+        ClearKind::Float => attachment.clear_value.map(|color| wg::WGPUColor {
+            r: color.r.into(),
+            g: color.g.into(),
+            b: color.b.into(),
+            a: color.a.into(),
+        }),
+        ClearKind::Uint => attachment.clear_value_uint.map(|clear| wg::WGPUColor {
+            r: clear.x.into(),
+            g: clear.y.into(),
+            b: clear.z.into(),
+            a: clear.w.into(),
+        }),
+        ClearKind::Sint => attachment.clear_value_sint.map(|clear| wg::WGPUColor {
+            r: clear.x.into(),
+            g: clear.y.into(),
+            b: clear.z.into(),
+            a: clear.w.into(),
+        }),
+    }
+    .ok_or_else(|| {
+        format!("a Clear load needs {expected}, the clear value for the target's format")
+    })
 }
