@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import unittest
 from typing import Any
 
@@ -188,3 +189,15 @@ class Document(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class VocabularyAgreesWithTheLoader(unittest.TestCase):
+    # The RHL checks documents against its own copy of the render-state vocabularies (src/rhl/cs/ShaderSetDocument.cs), since C# can't import this module; this pins the two together.
+    def test_blends_and_depths_match_the_rhl(self) -> None:
+        source_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "rhl", "cs", "ShaderSetDocument.cs")
+        with open(source_path, encoding="utf-8") as handle:
+            source = handle.read()
+        for name, expected in (("Blends", shaderset.BLENDS), ("Depths", shaderset.DEPTHS)):
+            match = re.search(rf"string\[\] {name} = \[([^\]]*)\];", source)
+            self.assertIsNotNone(match, f"ShaderSetDocument.{name} not found")
+            assert match is not None
+            self.assertEqual(tuple(re.findall(r'"([^"]*)"', match.group(1))), expected)

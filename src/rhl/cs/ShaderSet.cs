@@ -160,7 +160,7 @@ public sealed class ShaderSet
         };
     }
 
-    private static RenderBlendState? BlendState(string blend)
+    internal static RenderBlendState? BlendState(string blend)
     {
         return blend switch
         {
