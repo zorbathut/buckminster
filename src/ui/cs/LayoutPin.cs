@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 
 namespace Buckminster.Ui;
 
@@ -130,7 +129,7 @@ public sealed class LayoutPin : Layout
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2 size)
+    public override void Arrange(ArrangeContext context, Vector2F size)
     {
         int count = context.ChildCount;
         Span[] inline = new Span[count];

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 
 namespace Buckminster.Ui;
 
@@ -137,7 +136,7 @@ public sealed class LayoutGrid : Layout
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2 size)
+    public override void Arrange(ArrangeContext context, Vector2F size)
     {
         float[] columnSizes = Distribute(ColumnTracks(context.ChildCount, context.Child), size.X, columnGap);
         float[] rowSizes = Distribute(RowTracks(context.ChildCount, context.Child, columnSizes), size.Y, rowGap);

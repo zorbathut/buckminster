@@ -54,8 +54,8 @@ public sealed class Node
     // Arrange state: arrangeDirty means this node's own arrange must run; spine means some descendant's must.
     private bool arrangeDirty = true;
     private bool spine;
-    private Vector2 position;
-    private Vector2 size;
+    private Vector2F position;
+    private Vector2F size;
     private bool hasSize;
     private bool placed;
 
@@ -64,7 +64,7 @@ public sealed class Node
     private bool clipChildren;
     private readonly List<DrawCommand> drawList = new List<DrawCommand>();
     private bool paintDirty = true;
-    private Vector2 paintedSize;
+    private Vector2F paintedSize;
     private float paintedScale;
     // Whether the content was left out because the layout had failed; recovering (or failing) at the same size must repaint.
     private bool paintedFailed;
@@ -689,7 +689,7 @@ public sealed class Node
             root.CheckGeometryRead(this);
             float scale = root.Scale;
             Vector4 edges = PhysicalEdges() / scale;
-            return new Rect(new Vector2(edges.X, edges.Y), new Vector2(edges.Z - edges.X, edges.W - edges.Y));
+            return new Rect(new Vector2F(edges.X, edges.Y), new Vector2F(edges.Z - edges.X, edges.W - edges.Y));
         }
     }
 
@@ -712,9 +712,9 @@ public sealed class Node
         }
     }
 
-    internal Vector2 AbsolutePosition()
+    internal Vector2F AbsolutePosition()
     {
-        Vector2 sum = Vector2.Zero;
+        Vector2F sum = Vector2F.Zero;
         for (Node? walk = this; walk != null; walk = walk.parent)
         {
             sum += walk.position;
@@ -735,7 +735,7 @@ public sealed class Node
     // This node's edges in physical pixels (left, top, right, bottom), each rounded to the nearest pixel: what it is drawn at, and what SnappedRect reports in logical units.
     internal Vector4 PhysicalEdges()
     {
-        Vector2 topLeft = AbsolutePosition();
+        Vector2F topLeft = AbsolutePosition();
         float scale = root.Scale;
         return new Vector4(MathF.Floor(topLeft.X * scale + 0.5f), MathF.Floor(topLeft.Y * scale + 0.5f), MathF.Floor((topLeft.X + size.X) * scale + 0.5f), MathF.Floor((topLeft.Y + size.Y) * scale + 0.5f));
     }
@@ -1028,7 +1028,7 @@ public sealed class Node
 
     // ---------- Arrange
 
-    internal void SetPosition(Vector2 value)
+    internal void SetPosition(Vector2F value)
     {
         position = value;
     }
@@ -1038,7 +1038,7 @@ public sealed class Node
         placed = false;
     }
 
-    internal void ArrangeAt(Vector2 newSize)
+    internal void ArrangeAt(Vector2F newSize)
     {
         bool sizeChanged = !hasSize || newSize != size;
         size = newSize;
@@ -1078,7 +1078,7 @@ public sealed class Node
             }
             return;
         }
-        Vector2 content = new Vector2(Math.Max(0, size.X - padding.Inline), Math.Max(0, size.Y - padding.Block));
+        Vector2F content = new Vector2F(Math.Max(0, size.X - padding.Inline), Math.Max(0, size.Y - padding.Block));
         ArrangeContext context = new ArrangeContext(this);
         bool ok = false;
         root.PushArrange(context);
@@ -1140,8 +1140,8 @@ public sealed class Node
                 block = slotRect.BlockStart + (slotRect.Height - childHeight) * AlignFactor(child.alignBlock);
             }
             float x = rtl ? physicalStart + content.X - inline - childWidth : physicalStart + inline;
-            child.position = new Vector2(x, padding.Top + block);
-            child.ArrangeAt(new Vector2(childWidth, childHeight));
+            child.position = new Vector2F(x, padding.Top + block);
+            child.ArrangeAt(new Vector2F(childWidth, childHeight));
         }
     }
 
@@ -1178,7 +1178,7 @@ public sealed class Node
         }
     }
 
-    internal Vector2 Position
+    internal Vector2F Position
     {
         get
         {
@@ -1186,7 +1186,7 @@ public sealed class Node
         }
     }
 
-    internal Vector2 Size
+    internal Vector2F Size
     {
         get
         {
@@ -1240,15 +1240,15 @@ public sealed class Node
         {
             if (painter != null)
             {
-                context = new PaintContext(this, drawList, Vector2.Zero);
+                context = new PaintContext(this, drawList, Vector2F.Zero);
                 painter.Paint(context, size);
                 context.Close();
             }
             if (layout != null && !failed)
             {
                 bool rtl = EffectiveDirection == Direction.Rtl;
-                Vector2 origin = new Vector2(rtl ? padding.End : padding.Start, padding.Top);
-                Vector2 content = new Vector2(Math.Max(0, size.X - padding.Inline), Math.Max(0, size.Y - padding.Block));
+                Vector2F origin = new Vector2F(rtl ? padding.End : padding.Start, padding.Top);
+                Vector2F content = new Vector2F(Math.Max(0, size.X - padding.Inline), Math.Max(0, size.Y - padding.Block));
                 context = new PaintContext(this, drawList, origin);
                 layout.Paint(context, content);
                 context.Close();

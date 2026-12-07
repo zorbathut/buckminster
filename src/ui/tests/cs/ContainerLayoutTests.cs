@@ -1,5 +1,4 @@
 using System;
-using System.Numerics;
 using Buckminster.Ui;
 using NUnit.Framework;
 
@@ -60,7 +59,7 @@ public class UiGridTests
         below.Slot = new SlotGrid(1, 0);
         root.UpdateLayout();
         // 100 wide across both columns, the text wraps to two lines.
-        Assert.That(text.Bounds.Size, Is.EqualTo(new Vector2(100, 40)));
+        Assert.That(text.Bounds.Size, Is.EqualTo(new Vector2F(100, 40)));
         Assert.That(below.Bounds.Position.Y, Is.EqualTo(40));
     }
 
@@ -98,9 +97,9 @@ public class UiFlowTests
             items[i] = UiTest.Add(flow, new UiBox(0, 40, 0, 10));
         }
         root.UpdateLayout();
-        Assert.That(flow.Bounds.Size, Is.EqualTo(new Vector2(100, 25)));
-        Assert.That(items[1].Bounds.Position, Is.EqualTo(new Vector2(50, 0)));
-        Assert.That(items[2].Bounds.Position, Is.EqualTo(new Vector2(0, 15)));
+        Assert.That(flow.Bounds.Size, Is.EqualTo(new Vector2F(100, 25)));
+        Assert.That(items[1].Bounds.Position, Is.EqualTo(new Vector2F(50, 0)));
+        Assert.That(items[2].Bounds.Position, Is.EqualTo(new Vector2F(0, 15)));
     }
 
     [Test]
@@ -112,7 +111,7 @@ public class UiFlowTests
         flow.Width = SizeSpec.Grow(1);
         Node text = UiTest.Add(flow, new UiMonoText("aaaa bbbb cccc"));
         root.UpdateLayout();
-        Assert.That(text.Bounds.Size, Is.EqualTo(new Vector2(100, 40)));
+        Assert.That(text.Bounds.Size, Is.EqualTo(new Vector2F(100, 40)));
         Assert.That(flow.Bounds.Size.Y, Is.EqualTo(40));
     }
 }
@@ -140,7 +139,7 @@ public class UiScrollTests
         root.UpdateLayout();
         // Two lines at the full 100: it fits, so no bar, even though it would need three at the narrower width.
         Assert.That(layout.BarShown, Is.False);
-        Assert.That(text.Bounds.Size, Is.EqualTo(new Vector2(100, 40)));
+        Assert.That(text.Bounds.Size, Is.EqualTo(new Vector2F(100, 40)));
     }
 
     [Test]

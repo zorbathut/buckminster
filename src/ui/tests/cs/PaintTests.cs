@@ -10,7 +10,7 @@ namespace Buckminster.Tests;
 // A painter that throws, for the failure tests.
 internal sealed record class UiThrowingPainter : Painter
 {
-    public override void Paint(PaintContext context, Vector2 size)
+    public override void Paint(PaintContext context, Vector2F size)
     {
         throw new InvalidOperationException("UiThrowingPainter always throws");
     }
@@ -49,7 +49,7 @@ public class UiPaintTests
     // A quad's rect in physical pixels: left, top, right, bottom.
     private static Vector4 Edges(VertexUi vertex)
     {
-        Vector2 center = vertex.Position - vertex.Local;
+        Vector2F center = vertex.Position - vertex.Local;
         return new Vector4(center.X - vertex.HalfSize.X, center.Y - vertex.HalfSize.Y, center.X + vertex.HalfSize.X, center.Y + vertex.HalfSize.Y);
     }
 
@@ -95,7 +95,7 @@ public class UiPaintTests
         second.Root.Layout = new LayoutStack(Axis.Vertical);
         second.Root.Painter = new UiCountingPainter(counter, Red(6));
         Node popup = UiTest.Leaf(root, new UiPaintProbe(10, 10) { Shade = 8 });
-        root.Layers[0].Open(popup, x, new Placement(x, PlacementSide.Bottom, Align.Start, Vector2.Zero, false, false));
+        root.Layers[0].Open(popup, x, new Placement(x, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         float[] reds = Quads(Gather(root)).Select(vertex => vertex.Fill.R).ToArray();
         Assert.That(reds, Is.EqualTo(new float[] { 1, 3, 2, 4, 5, 8, 6 }));
     }
@@ -171,10 +171,10 @@ public class UiPaintTests
         Gather(root);
         node.Padding = new Thickness(1, 2, 3, 4);
         Gather(root);
-        Assert.That(node.DrawList.Single().Rect.Position, Is.EqualTo(new Vector2(1, 2)));
+        Assert.That(node.DrawList.Single().Rect.Position, Is.EqualTo(new Vector2F(1, 2)));
         group.Direction = Direction.Rtl;
         Gather(root);
-        Assert.That(node.DrawList.Single().Rect.Position, Is.EqualTo(new Vector2(3, 2)), "an ancestor's direction mirrors the padding the content paints inside");
+        Assert.That(node.DrawList.Single().Rect.Position, Is.EqualTo(new Vector2F(3, 2)), "an ancestor's direction mirrors the padding the content paints inside");
         node.Layout = new UiPaintProbe(10, 10) { Shade = 0.5f };
         Gather(root);
         Assert.That(node.DrawList.Single().Fill.R, Is.EqualTo(0.5f), "a new layout paints its own content");
@@ -388,14 +388,14 @@ public class UiPaintTests
         scroll.Height = SizeSpec.Fixed(30);
         Node button = Probe(scroll, 40, 20, 1);
         Layer popups = root.AddLayer("popups");
-        popups.Open(UiTest.Leaf(root, new UiPaintProbe(80, 80) { Shade = 2 }), button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2.Zero, false, false));
+        popups.Open(UiTest.Leaf(root, new UiPaintProbe(80, 80) { Shade = 2 }), button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         Assert.That(QuadOf(Gather(root), 2).Clip, Is.EqualTo(new Vector4(0, 0, 200, 200)));
     }
 
     [Test]
     public void Snapping_AtAFractionalScale_BoxesLandOnPixelEdges_AndSiblingsShareThem()
     {
-        UiRoot root = new UiRoot(new Vector2(100, 20), 1.25f);
+        UiRoot root = new UiRoot(new Vector2F(100, 20), 1.25f);
         Node row = UiTest.Layer(root, Axis.Horizontal);
         Probe(row, 10.3f, 10, 1);
         Probe(row, 10.3f, 10, 2);

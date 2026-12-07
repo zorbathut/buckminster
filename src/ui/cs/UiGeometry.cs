@@ -11,16 +11,16 @@ namespace Buckminster.Ui;
 [StructLayout(LayoutKind.Sequential)]
 internal struct VertexUi
 {
-    public Vector2 Position;
-    public Vector2 Local;
-    public Vector2 HalfSize;
-    public Vector2 Uv;
+    public Vector2F Position;
+    public Vector2F Local;
+    public Vector2F HalfSize;
+    public Vector2F Uv;
     public Color Fill;
     public Color Border;
     // Left, top, right, bottom.
     public Vector4 Clip;
     // Corner radius, border width.
-    public Vector2 Shape;
+    public Vector2F Shape;
 
     public static VertexLayout CreateLayout()
     {
@@ -57,7 +57,7 @@ internal static class UiGeometry
     // Quads extend a pixel past their rect on every side, so the shader's anti-aliased edge isn't cut off.
     private const float AntiAliasMargin = 1;
 
-    public static List<UiBatch> Build(UiRoot root, Vector2 targetPixels)
+    public static List<UiBatch> Build(UiRoot root, Vector2F targetPixels)
     {
         List<UiBatch> batches = new List<UiBatch>();
         Vector4 target = new Vector4(0, 0, targetPixels.X, targetPixels.Y);
@@ -75,11 +75,11 @@ internal static class UiGeometry
             return;
         }
         float scale = node.Root.Scale;
-        Vector2 size = node.Size;
+        Vector2F size = node.Size;
         Vector4 edges = node.PhysicalEdges();
         (float left, float top, float right, float bottom) = (edges.X, edges.Y, edges.Z, edges.W);
-        Vector2 origin = new Vector2(left, top);
-        Vector2 perUnit = new Vector2(size.X > 0 ? (right - left) / size.X : scale, size.Y > 0 ? (bottom - top) / size.Y : scale);
+        Vector2F origin = new Vector2F(left, top);
+        Vector2F perUnit = new Vector2F(size.X > 0 ? (right - left) / size.X : scale, size.Y > 0 ? (bottom - top) / size.Y : scale);
         foreach (DrawCommand command in node.DrawList)
         {
             if (command.Texture != null && command.Texture.IsDisposed)
@@ -103,40 +103,40 @@ internal static class UiGeometry
         }
     }
 
-    private static void Emit(DrawCommand command, Vector2 origin, Vector2 perUnit, float scale, Vector4 clip, List<UiBatch> batches)
+    private static void Emit(DrawCommand command, Vector2F origin, Vector2F perUnit, float scale, Vector4 clip, List<UiBatch> batches)
     {
-        Vector2 min = origin + command.Rect.Position * perUnit;
-        Vector2 max = origin + (command.Rect.Position + command.Rect.Size) * perUnit;
+        Vector2F min = origin + command.Rect.Position * perUnit;
+        Vector2F max = origin + (command.Rect.Position + command.Rect.Size) * perUnit;
         if (max.X <= min.X || max.Y <= min.Y)
         {
             return;
         }
-        Vector2 quadMin = min - new Vector2(AntiAliasMargin);
-        Vector2 quadMax = max + new Vector2(AntiAliasMargin);
+        Vector2F quadMin = min - Vector2F.One * AntiAliasMargin;
+        Vector2F quadMax = max + Vector2F.One * AntiAliasMargin;
         if (quadMax.X <= clip.X || quadMin.X >= clip.Z || quadMax.Y <= clip.Y || quadMin.Y >= clip.W)
         {
             return;
         }
         UiBatch batch = BatchFor(command.Texture, batches);
-        Vector2 center = (min + max) / 2;
-        Vector2 halfSize = (max - min) / 2;
+        Vector2F center = (min + max) / 2;
+        Vector2F halfSize = (max - min) / 2;
         Color fill = command.Fill.Premultiply();
         Color border = command.Kind == DrawCommandKind.Box ? command.Border.Premultiply() : fill;
-        Vector2 shape = new Vector2(command.CornerRadius * scale, command.BorderWidth * scale);
+        Vector2F shape = new Vector2F(command.CornerRadius * scale, command.BorderWidth * scale);
         uint first = (uint)batch.Vertices.Count;
         for (int corner = 0; corner < 4; corner++)
         {
-            Vector2 position = new Vector2((corner & 1) == 0 ? quadMin.X : quadMax.X, (corner & 2) == 0 ? quadMin.Y : quadMax.Y);
-            Vector2 uv;
+            Vector2F position = new Vector2F((corner & 1) == 0 ? quadMin.X : quadMax.X, (corner & 2) == 0 ? quadMin.Y : quadMax.Y);
+            Vector2F uv;
             if (command.Kind == DrawCommandKind.Image)
             {
                 // Extrapolated over the margin, so the texture stays put under the rect.
-                Vector2 along = (position - min) / (max - min);
+                Vector2F along = (position - min) / (max - min);
                 uv = command.Uv.Position + along * command.Uv.Size;
             }
             else
             {
-                uv = new Vector2(0.5f, 0.5f);
+                uv = new Vector2F(0.5f, 0.5f);
             }
             batch.Vertices.Add(new VertexUi { Position = position, Local = position - center, HalfSize = halfSize, Uv = uv, Fill = fill, Border = border, Clip = clip, Shape = shape });
         }

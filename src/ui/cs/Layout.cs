@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 
 namespace Buckminster.Ui;
 
@@ -32,7 +31,7 @@ public abstract class Layout
     public abstract ExtentHeight MeasureHeight(MeasureContext context, float width);
 
     /// <summary>Places every child within a content box of <paramref name="size"/>, in logical coordinates (inline start, block start).</summary>
-    public abstract void Arrange(ArrangeContext context, Vector2 size);
+    public abstract void Arrange(ArrangeContext context, Vector2F size);
 
     /// <summary>Whether the node's children are clipped to its rectangle when drawn, whatever <see cref="Node.ClipChildren"/> says. Scroll viewports clip.</summary>
     public virtual bool ClipsChildren
@@ -44,7 +43,7 @@ public abstract class Layout
     }
 
     /// <summary>Paints the node's content, such as an image or text, into <paramref name="context"/>, within a content box of <paramref name="size"/> whose top-left is (0, 0). Coordinates are physical (x rightward) whatever the content's direction. Runs after layout, only when the node needs repainting; like measure it must change nothing. The default paints nothing.</summary>
-    public virtual void Paint(PaintContext context, Vector2 size)
+    public virtual void Paint(PaintContext context, Vector2F size)
     {
     }
 

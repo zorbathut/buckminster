@@ -181,7 +181,7 @@ public abstract class Layout
     public Type? SlotType { get; }
 
     /// Places every child within a content box of size, in logical coordinates (inline start, block start).
-    public abstract void Arrange(ArrangeContext context, Vector2 size);
+    public abstract void Arrange(ArrangeContext context, Vector2F size);
 
     /// For changes String) can't express: checks the change, runs apply, and marks the node with invalidation. The caller skips equal values itself.
     protected void Change(string property, Invalidation invalidation, Action apply);
@@ -193,7 +193,7 @@ public abstract class Layout
     public abstract Extent MeasureWidth(MeasureContext context);
 
     /// Paints the node's content, such as an image or text, into context, within a content box of size whose top-left is (0, 0). Coordinates are physical (x rightward) whatever the content's direction. Runs after layout, only when the node needs repainting; like measure it must change nothing. The default paints nothing.
-    public virtual void Paint(PaintContext context, Vector2 size);
+    public virtual void Paint(PaintContext context, Vector2F size);
 
     /// Sets a property backing field: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with invalidation. property names it in errors.
     protected void Set<T>(ref T field, T value, Invalidation invalidation, string property);
@@ -259,7 +259,7 @@ public sealed class LayoutFlow : Layout
     /// The space between lines. Finite and non-negative.
     public float LineGap { get; set; }
     public Type? SlotType { get; }
-    public override void Arrange(ArrangeContext context, Vector2 size);
+    public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
 }
@@ -282,7 +282,7 @@ public sealed class LayoutGrid : Layout
     /// Rules for the first rows; rows past the list, and all rows by default, are Fit.
     public IReadOnlyList<SizeSpec> Rows { get; set; }
     public Type? SlotType { get; }
-    public override void Arrange(ArrangeContext context, Vector2 size);
+    public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
 }
@@ -303,10 +303,10 @@ public sealed class LayoutImage : Layout
 
     /// The region of the texture shown, 0 to 1 across it. Default all of it.
     public Rect Uv { get; set; }
-    public override void Arrange(ArrangeContext context, Vector2 size);
+    public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
-    public override void Paint(PaintContext context, Vector2 size);
+    public override void Paint(PaintContext context, Vector2F size);
 }
 
 /// Places children by pinning points on them to points on the parent or on siblings, WoW/Frames style. The container's own size never depends on its children, so it must not be Fit on either axis. Pins targeting anything but the parent or a sibling, or closing a cycle, are refused when set; a pin left dangling later (its target removed) fails only the children that depend on it, with an error.
@@ -315,7 +315,7 @@ public sealed class LayoutPin : Layout
     public LayoutPin();
     public bool MeasuresWithoutChildren { get; }
     public Type? SlotType { get; }
-    public override void Arrange(ArrangeContext context, Vector2 size);
+    public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
     protected internal override void ValidateChildSlot(Node child, ILayoutSlot slot);
@@ -339,7 +339,7 @@ public sealed class LayoutScroll : Layout
     /// How far the content is scrolled, from its top. Applied clamped to the scrollable range; the stored value is kept as set.
     public float Offset { get; set; }
     public Type? SlotType { get; }
-    public override void Arrange(ArrangeContext context, Vector2 size);
+    public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
 }
@@ -356,7 +356,7 @@ public sealed class LayoutStack : Layout
     /// The space between adjacent children. Finite and non-negative.
     public float Gap { get; set; }
     public Type? SlotType { get; }
-    public override void Arrange(ArrangeContext context, Vector2 size);
+    public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
 }
@@ -489,7 +489,7 @@ public readonly struct NodeId : IEquatable<NodeId>
     public override string ToString();
 }
 
-/// Where a painter or a layout's Vector2) puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.
+/// Where a painter or a layout's Vector2F) puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.
 public sealed class PaintContext
 {
     /// The node being painted.
@@ -508,7 +508,7 @@ public abstract class Painter : IEquatable<Painter>
     protected Painter();
 
     /// Paints into context over the node's whole rectangle, (0, 0) to size, in physical-direction coordinates (x rightward). Like measure, it must change nothing.
-    public abstract void Paint(PaintContext context, Vector2 size);
+    public abstract void Paint(PaintContext context, Vector2F size);
 }
 
 /// A filled box over the whole node, with rounded corners and an inset border.
@@ -528,7 +528,7 @@ public sealed class PainterBox : Painter, IEquatable<PainterBox>
 
     /// The colour inside the border.
     public Color Fill { get; }
-    public override void Paint(PaintContext context, Vector2 size);
+    public override void Paint(PaintContext context, Vector2F size);
 }
 
 /// An image stretched over the whole node.
@@ -545,7 +545,7 @@ public sealed class PainterImage : Painter, IEquatable<PainterImage>
 
     /// The region of the texture drawn, 0 to 1 across it.
     public Rect Uv { get; }
-    public override void Paint(PaintContext context, Vector2 size);
+    public override void Paint(PaintContext context, Vector2F size);
 }
 
 /// One pin on one axis: the point at fraction Mine along the child (0 its start, 1 its end) sits at fraction Theirs along Target, plus Offset. A null target means the parent's content box. Fractions on the inline axis are logical, so they mirror in right-to-left content.
@@ -563,11 +563,11 @@ public readonly struct Pin : IEquatable<Pin>
 public readonly struct Placement : IEquatable<Placement>
 {
     /// Where a popup goes: on Side of Target, aligned along that side by Align. Offset is the gap from the target and a shift along it: for Top and Bottom, y is the gap and x shifts inline (toward the target's end); for Start and End, x is the gap and y shifts down. With Flip, it moves to the opposite side when that overflows the safe area less; with Clamp, it is then pushed inside the safe area.
-    public Placement(Node Target, PlacementSide Side, Align Align, Vector2 Offset, bool Flip, bool Clamp);
+    public Placement(Node Target, PlacementSide Side, Align Align, Vector2F Offset, bool Flip, bool Clamp);
     public Align Align { get; set; }
     public bool Clamp { get; set; }
     public bool Flip { get; set; }
-    public Vector2 Offset { get; set; }
+    public Vector2F Offset { get; set; }
     public PlacementSide Side { get; set; }
     public Node Target { get; set; }
 }
@@ -608,18 +608,18 @@ public sealed class Popup
 public readonly struct Rect : IEquatable<Rect>
 {
     /// An axis-aligned rectangle in logical UI units: Position is its top-left corner, Size its extent.
-    public Rect(Vector2 Position, Vector2 Size);
+    public Rect(Vector2F Position, Vector2F Size);
 
     /// The y coordinate of the bottom edge.
     public float Bottom { get; }
 
     /// The x coordinate of the left edge.
     public float Left { get; }
-    public Vector2 Position { get; set; }
+    public Vector2F Position { get; set; }
 
     /// The x coordinate of the right edge.
     public float Right { get; }
-    public Vector2 Size { get; set; }
+    public Vector2F Size { get; set; }
 
     /// The y coordinate of the top edge.
     public float Top { get; }
@@ -729,7 +729,7 @@ public sealed class UiRenderer : IDisposable
 public sealed class UiRoot
 {
     /// Creates an empty tree for a surface of surfaceSize logical units, at scale physical pixels per logical unit.
-    public UiRoot(Vector2 surfaceSize, float scale);
+    public UiRoot(Vector2F surfaceSize, float scale);
 
     /// The layers, bottom first.
     public IReadOnlyList<Layer> Layers { get; }
@@ -741,7 +741,7 @@ public sealed class UiRoot
     public float Scale { get; set; }
 
     /// The surface's size in logical units; every layer's root takes it.
-    public Vector2 SurfaceSize { get; set; }
+    public Vector2F SurfaceSize { get; set; }
 
     /// Adds a layer on top of the existing ones. Names are for diagnostics and must be unique.
     public Layer AddLayer(string name);
@@ -749,7 +749,7 @@ public sealed class UiRoot
     /// Creates a detached node of this tree.
     public Node CreateNode();
 
-    /// Brings layout up to date (UpdateLayout), then repaints every node whose draw list is stale (see Painter and Vector2)). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.
+    /// Brings layout up to date (UpdateLayout), then repaints every node whose draw list is stale (see Painter and Vector2F)). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.
     public void Paint();
 
     /// Lays out everything that changed since the last call. Refused from inside a layout.

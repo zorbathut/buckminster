@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Numerics;
 using System.Threading.Tasks;
 using Buckminster.Rhl;
 using Buckminster.Rll;
@@ -64,7 +63,7 @@ public class UiRenderTests
     public async Task Panel_Golden()
     {
         const float scale = 1.25f;
-        Vector2 surface = new Vector2(64, 48);
+        Vector2F surface = new Vector2F(64, 48);
         uint width = (uint)(surface.X * scale);
         uint height = (uint)(surface.Y * scale);
         using EngineScope scope = new EngineScope();
@@ -107,7 +106,7 @@ public class UiRenderTests
             tip.Width = SizeSpec.Fixed(14);
             tip.Height = SizeSpec.Fixed(8);
             tip.Painter = new PainterBox(Color.FromSrgb(0xFFFFFFC0), 3, 0, Color.Black);
-            popups.Open(tip, panel, new Placement(panel, PlacementSide.Bottom, Align.End, new Vector2(4, -6), false, false));
+            popups.Open(tip, panel, new Placement(panel, PlacementSide.Bottom, Align.End, new Vector2F(4, -6), false, false));
 
             using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
             using (Pass game = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Linear(0.02f, 0.05f, 0.1f, 1.0f), null, ModeRequest.None))
@@ -141,7 +140,7 @@ public class UiRenderTests
             box.Width = SizeSpec.Fixed(10);
             box.Height = SizeSpec.Fixed(10);
             box.Painter = new PainterBox(Color.White, 0, 0, Color.White);
-            UiTest.Add(column, null).Painter = new PainterImage(second, new Rect(Vector2.Zero, Vector2.One), Color.White);
+            UiTest.Add(column, null).Painter = new PainterImage(second, new Rect(Vector2F.Zero, Vector2F.One), Color.White);
             root.UpdateLayout();
             root.Paint();
             Assert.That(image.DrawList.Single().Rect, Is.EqualTo(UiTest.R(3, 4, 2, 1)), "an image's natural size is its texels, and it paints inside the padding");
@@ -163,7 +162,7 @@ public class UiRenderTests
             using Texture straight = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 0, 0, 128 }, TextureContents.ColorStraight);
             using Texture data = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8Unorm, new byte[] { 1, 2, 3, 4 }, TextureContents.Data);
             using Texture colour = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 0, 0, 255 }, TextureContents.ColorPremultiplied);
-            Rect all = new Rect(Vector2.Zero, Vector2.One);
+            Rect all = new Rect(Vector2F.Zero, Vector2F.One);
             foreach (Texture wrong in new[] { straight, data })
             {
                 ArgumentException refused = Assert.Throws<ArgumentException>(() => new LayoutImage(wrong))!;
@@ -189,7 +188,7 @@ public class UiRenderTests
             Node image = UiTest.Add(column, new LayoutImage(wide));
             image.Width = SizeSpec.Fixed(30);
             root.UpdateLayout();
-            Assert.That(image.Bounds.Size, Is.EqualTo(new Vector2(30, 15)));
+            Assert.That(image.Bounds.Size, Is.EqualTo(new Vector2F(30, 15)));
         }
         await RenderTest.Settle(context, demesne);
     }
@@ -221,9 +220,9 @@ public class UiRenderTests
             {
                 Frame();
             }
-            wrong.SurfaceSize = new Vector2(20, 20);
+            wrong.SurfaceSize = new Vector2F(20, 20);
             Frame();
-            wrong.SurfaceSize = new Vector2(10, 10);
+            wrong.SurfaceSize = new Vector2F(10, 10);
             scope.Expect(LogLevel.Warn, record => record.Category == "ui" && record.Message.Contains("set UiRoot.SurfaceSize"));
             Frame();
             Frame();

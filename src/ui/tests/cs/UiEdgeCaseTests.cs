@@ -1,5 +1,4 @@
 using System;
-using System.Numerics;
 using Buckminster.Ui;
 using NUnit.Framework;
 
@@ -16,7 +15,7 @@ public class UiRootEdgeTests
         Node fill = UiTest.Add(row, new UiBox(0, 10, 0, 10));
         fill.Width = SizeSpec.Grow(1);
         root.UpdateLayout();
-        root.SurfaceSize = new Vector2(500, 100);
+        root.SurfaceSize = new Vector2F(500, 100);
         root.UpdateLayout();
         Assert.That(fill.Bounds.Size.X, Is.EqualTo(500));
     }
@@ -71,7 +70,7 @@ public class UiPopupEdgeTests
         Node page = UiTest.Layer(root, Axis.Vertical);
         Node button = UiTest.Add(page, new UiBox(0, 50, 0, 20));
         Layer popups = root.AddLayer("popup");
-        Placement below = new Placement(button, PlacementSide.Bottom, Align.Start, Vector2.Zero, false, false);
+        Placement below = new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false);
         Popup first = popups.Open(UiTest.Leaf(root, new UiBox(0, 10, 0, 10)), button, below);
         Popup second = popups.Open(UiTest.Leaf(root, new UiBox(0, 10, 0, 10)), button, below);
         Assert.Throws<InvalidOperationException>(() => first.Placement = below with { Target = second.Content });
@@ -90,7 +89,7 @@ public class UiPopupEdgeTests
         Node menu = UiTest.Leaf(root, new LayoutStack(Axis.Horizontal));
         menu.Width = SizeSpec.Fixed(100);
         Node item = UiTest.Add(menu, new UiBox(0, 30, 0, 10));
-        popups.Open(menu, button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2.Zero, false, false));
+        popups.Open(menu, button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         root.UpdateLayout();
         Assert.That(menu.EffectiveDirection, Is.EqualTo(Direction.Rtl));
         Assert.That(item.Bounds.Position.X, Is.EqualTo(70));

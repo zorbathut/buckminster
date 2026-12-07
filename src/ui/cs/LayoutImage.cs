@@ -1,5 +1,4 @@
 using System;
-using System.Numerics;
 using Buckminster.Rhl;
 
 namespace Buckminster.Ui;
@@ -8,7 +7,7 @@ namespace Buckminster.Ui;
 public sealed class LayoutImage : Layout
 {
     private Texture texture;
-    private Rect uv = new Rect(Vector2.Zero, Vector2.One);
+    private Rect uv = new Rect(Vector2F.Zero, Vector2F.One);
     private Color tint = Color.White;
 
     /// <summary>An image of all of <paramref name="texture"/>, untinted. The texture must hold premultiplied colour (<see cref="TextureContents.ColorPremultiplied"/>).</summary>
@@ -88,7 +87,7 @@ public sealed class LayoutImage : Layout
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2 size)
+    public override void Arrange(ArrangeContext context, Vector2F size)
     {
         if (context.ChildCount > 0)
         {
@@ -101,8 +100,8 @@ public sealed class LayoutImage : Layout
     }
 
     /// <inheritdoc/>
-    public override void Paint(PaintContext context, Vector2 size)
+    public override void Paint(PaintContext context, Vector2F size)
     {
-        context.Image(new Rect(Vector2.Zero, size), texture, uv, tint);
+        context.Image(new Rect(Vector2F.Zero, size), texture, uv, tint);
     }
 }

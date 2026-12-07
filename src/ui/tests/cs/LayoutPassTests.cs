@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 using Buckminster.Ui;
 using NUnit.Framework;
 
@@ -349,7 +348,7 @@ public class UiSnappingTests
     [Test]
     public void SnappedEdges_LandOnPixels_AndSiblingsShareEdges()
     {
-        UiRoot root = new UiRoot(new Vector2(300, 100), 1.25f);
+        UiRoot root = new UiRoot(new Vector2F(300, 100), 1.25f);
         Node row = UiTest.Layer(root, Axis.Horizontal);
         Node a = UiTest.Add(row, new UiBox(0, 10.3f, 0, 10.3f));
         Node b = UiTest.Add(row, new UiBox(0, 10.3f, 0, 10.3f));
@@ -366,7 +365,7 @@ public class UiSnappingTests
     [Test]
     public void SubPixelParentMove_SnapsTheUnchangedChildAtItsNewPosition()
     {
-        UiRoot root = new UiRoot(new Vector2(300, 100), 1.25f);
+        UiRoot root = new UiRoot(new Vector2F(300, 100), 1.25f);
         Node row = UiTest.Layer(root, Axis.Horizontal);
         UiBox lead = new UiBox(0, 10.3f, 0, 10);
         UiTest.Add(row, lead);
@@ -402,7 +401,7 @@ public class UiPopupTests
 
     private static Placement Below(Node target)
     {
-        return new Placement(target, PlacementSide.Bottom, Align.Start, Vector2.Zero, true, true);
+        return new Placement(target, PlacementSide.Bottom, Align.Start, Vector2F.Zero, true, true);
     }
 
     [Test]
@@ -420,7 +419,7 @@ public class UiPopupTests
         (UiRoot root, Node button, Layer popups) = Setup(10, 80);
         Popup popup = popups.Open(Content(root), button, Below(button));
         root.UpdateLayout();
-        Assert.That(popup.Content.AbsoluteRect.Position, Is.EqualTo(new Vector2(10, 40)));
+        Assert.That(popup.Content.AbsoluteRect.Position, Is.EqualTo(new Vector2F(10, 40)));
     }
 
     [Test]
@@ -438,9 +437,9 @@ public class UiPopupTests
     {
         (UiRoot root, Node button, Layer popups) = Setup(10, 10);
         Popup menu = popups.Open(Content(root), button, Below(button));
-        Popup submenu = popups.Open(Content(root), menu.Content, new Placement(menu.Content, PlacementSide.End, Align.Start, Vector2.Zero, false, false));
+        Popup submenu = popups.Open(Content(root), menu.Content, new Placement(menu.Content, PlacementSide.End, Align.Start, Vector2F.Zero, false, false));
         root.UpdateLayout();
-        Assert.That(submenu.Content.AbsoluteRect.Position, Is.EqualTo(new Vector2(90, 30)));
+        Assert.That(submenu.Content.AbsoluteRect.Position, Is.EqualTo(new Vector2F(90, 30)));
     }
 
     [Test]

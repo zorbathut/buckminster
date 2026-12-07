@@ -1,9 +1,7 @@
-using System.Numerics;
-
 namespace Buckminster.Ui;
 
 /// <summary>An axis-aligned rectangle in logical UI units: <see cref="Position"/> is its top-left corner, <see cref="Size"/> its extent.</summary>
-public readonly record struct Rect(Vector2 Position, Vector2 Size)
+public readonly record struct Rect(Vector2F Position, Vector2F Size)
 {
     /// <summary>The x coordinate of the left edge.</summary>
     public float Left

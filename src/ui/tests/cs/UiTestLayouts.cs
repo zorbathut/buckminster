@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 using Buckminster.Ui;
 
 namespace Buckminster.Tests;
@@ -49,7 +48,7 @@ internal sealed class UiMonoText : Layout
         return new ExtentHeight(lines * LineHeight, lines * LineHeight, 16);
     }
 
-    public override void Arrange(ArrangeContext context, Vector2 size)
+    public override void Arrange(ArrangeContext context, Vector2F size)
     {
     }
 
@@ -132,7 +131,7 @@ internal sealed class UiBox : Layout
         return height;
     }
 
-    public override void Arrange(ArrangeContext context, Vector2 size)
+    public override void Arrange(ArrangeContext context, Vector2F size)
     {
         ArrangeCalls++;
     }
@@ -166,7 +165,7 @@ internal sealed class UiProbeLayout : Layout
         return new ExtentHeight(10, 10, null);
     }
 
-    public override void Arrange(ArrangeContext context, Vector2 size)
+    public override void Arrange(ArrangeContext context, Vector2F size)
     {
         OnArrange?.Invoke(context);
         if (PlaceChildren)
@@ -233,7 +232,7 @@ internal sealed class UiVirtualList : Layout
         return new ExtentHeight(0, Count * RowHeight, null);
     }
 
-    public override void Arrange(ArrangeContext context, Vector2 size)
+    public override void Arrange(ArrangeContext context, Vector2F size)
     {
         int first = Math.Max(0, (int)MathF.Floor(offset / RowHeight));
         int last = Math.Min(Count - 1, (int)MathF.Floor((offset + size.Y) / RowHeight));
@@ -322,7 +321,7 @@ internal sealed class UiInheritReader : Layout
         return new ExtentHeight(10, 10, null);
     }
 
-    public override void Arrange(ArrangeContext context, Vector2 size)
+    public override void Arrange(ArrangeContext context, Vector2F size)
     {
     }
 }
@@ -336,10 +335,10 @@ internal sealed class UiPaintCounter
 // A box painter that counts its paints; equal when its colour and counter are, so setting an equal one is a no-op.
 internal sealed record class UiCountingPainter(UiPaintCounter Counter, Color Fill) : Painter
 {
-    public override void Paint(PaintContext context, Vector2 size)
+    public override void Paint(PaintContext context, Vector2F size)
     {
         Counter.Paints++;
-        context.Box(new Rect(Vector2.Zero, size), Fill, 0, 0, Fill);
+        context.Box(new Rect(Vector2F.Zero, size), Fill, 0, 0, Fill);
     }
 }
 
@@ -399,7 +398,7 @@ internal sealed class UiPaintProbe : Layout
         return height;
     }
 
-    public override void Arrange(ArrangeContext context, Vector2 size)
+    public override void Arrange(ArrangeContext context, Vector2F size)
     {
         Arranges++;
         if (ThrowInArrange)
@@ -412,11 +411,11 @@ internal sealed class UiPaintProbe : Layout
         }
     }
 
-    public override void Paint(PaintContext context, Vector2 size)
+    public override void Paint(PaintContext context, Vector2F size)
     {
         Paints++;
         OnPaint?.Invoke(context);
-        context.Box(new Rect(Vector2.Zero, size), Color.Linear(shade, shade, shade, 1), 0, 0, Color.Black);
+        context.Box(new Rect(Vector2F.Zero, size), Color.Linear(shade, shade, shade, 1), 0, 0, Color.Black);
     }
 }
 
@@ -424,7 +423,7 @@ internal static class UiTest
 {
     public static UiRoot Root(float width, float height)
     {
-        return new UiRoot(new Vector2(width, height), 1);
+        return new UiRoot(new Vector2F(width, height), 1);
     }
 
     // A layer whose root is a stack along `axis`.
@@ -452,6 +451,6 @@ internal static class UiTest
 
     public static Rect R(float x, float y, float width, float height)
     {
-        return new Rect(new Vector2(x, y), new Vector2(width, height));
+        return new Rect(new Vector2F(x, y), new Vector2F(width, height));
     }
 }

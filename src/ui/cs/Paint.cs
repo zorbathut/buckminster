@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 using Buckminster.Rhl;
 
 namespace Buckminster.Ui;
@@ -9,7 +8,7 @@ namespace Buckminster.Ui;
 public abstract record class Painter
 {
     /// <summary>Paints into <paramref name="context"/> over the node's whole rectangle, (0, 0) to <paramref name="size"/>, in physical-direction coordinates (x rightward). Like measure, it must change nothing.</summary>
-    public abstract void Paint(PaintContext context, Vector2 size);
+    public abstract void Paint(PaintContext context, Vector2F size);
 }
 
 /// <summary>A filled box over the whole node, with rounded corners and an inset border.</summary>
@@ -37,9 +36,9 @@ public sealed record class PainterBox : Painter
     public Color Border { get; }
 
     /// <inheritdoc/>
-    public override void Paint(PaintContext context, Vector2 size)
+    public override void Paint(PaintContext context, Vector2F size)
     {
-        context.Box(new Rect(Vector2.Zero, size), Fill, CornerRadius, BorderWidth, Border);
+        context.Box(new Rect(Vector2F.Zero, size), Fill, CornerRadius, BorderWidth, Border);
     }
 }
 
@@ -64,9 +63,9 @@ public sealed record class PainterImage : Painter
     public Color Tint { get; }
 
     /// <inheritdoc/>
-    public override void Paint(PaintContext context, Vector2 size)
+    public override void Paint(PaintContext context, Vector2F size)
     {
-        context.Image(new Rect(Vector2.Zero, size), Texture, Uv, Tint);
+        context.Image(new Rect(Vector2F.Zero, size), Texture, Uv, Tint);
     }
 }
 
@@ -74,10 +73,10 @@ public sealed record class PainterImage : Painter
 public sealed class PaintContext
 {
     private readonly List<DrawCommand> commands;
-    private readonly Vector2 origin;
+    private readonly Vector2F origin;
     private bool closed;
 
-    internal PaintContext(Node node, List<DrawCommand> commands, Vector2 origin)
+    internal PaintContext(Node node, List<DrawCommand> commands, Vector2F origin)
     {
         Node = node;
         this.commands = commands;

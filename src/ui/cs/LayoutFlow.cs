@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 
 namespace Buckminster.Ui;
 
@@ -79,7 +78,7 @@ public sealed class LayoutFlow : Layout
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2 size)
+    public override void Arrange(ArrangeContext context, Vector2F size)
     {
         List<Line> lines = Lines(context.ChildCount, context.Child, size.X);
         float block = 0;

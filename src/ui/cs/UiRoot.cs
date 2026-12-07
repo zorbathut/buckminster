@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 
 namespace Buckminster.Ui;
 
@@ -11,18 +10,18 @@ public sealed class UiRoot
     private readonly List<Layer> layers = new List<Layer>();
     private readonly List<Frame> frames = new List<Frame>();
     private int nextNodeId = 1;
-    private Vector2 surfaceSize;
+    private Vector2F surfaceSize;
     private float scale;
     private Thickness safeArea;
 
     // The last surface/target size mismatch UiRenderer warned about for this root (UiRenderer.Draw), or null while they match.
-    internal (Vector2 Expected, Vector2 Target)? DrawSizeWarned { get; set; }
+    internal (Vector2F Expected, Vector2F Target)? DrawSizeWarned { get; set; }
 
     // A measure frame has neither an arrange context nor Paint set.
     private readonly record struct Frame(Node Node, ArrangeContext? Arrange, bool Paint);
 
     /// <summary>Creates an empty tree for a surface of <paramref name="surfaceSize"/> logical units, at <paramref name="scale"/> physical pixels per logical unit.</summary>
-    public UiRoot(Vector2 surfaceSize, float scale)
+    public UiRoot(Vector2F surfaceSize, float scale)
     {
         CheckSurface(surfaceSize);
         CheckScale(scale);
@@ -31,7 +30,7 @@ public sealed class UiRoot
     }
 
     /// <summary>The surface's size in logical units; every layer's root takes it.</summary>
-    public Vector2 SurfaceSize
+    public Vector2F SurfaceSize
     {
         get
         {
@@ -136,7 +135,7 @@ public sealed class UiRoot
             }
             else
             {
-                top.SetPosition(Vector2.Zero);
+                top.SetPosition(Vector2F.Zero);
                 top.ArrangeAt(surfaceSize);
             }
         }
@@ -187,13 +186,13 @@ public sealed class UiRoot
         }
 
         Rect anchor = new Rect(target.AbsolutePosition(), target.Bounds.Size);
-        Rect safe = new Rect(new Vector2(safeArea.Start, safeArea.Top), new Vector2(Math.Max(0, surfaceSize.X - safeArea.Inline), Math.Max(0, surfaceSize.Y - safeArea.Block)));
+        Rect safe = new Rect(new Vector2F(safeArea.Start, safeArea.Top), new Vector2F(Math.Max(0, surfaceSize.X - safeArea.Inline), Math.Max(0, surfaceSize.Y - safeArea.Block)));
         float width = content.WidthIn(safe.Size.X);
         float height = content.HeightIn(width, safe.Size.Y);
         bool rtl = target.EffectiveDirection == Direction.Rtl;
-        Vector2 at = PlacementGeometry.Place(anchor, new Vector2(width, height), placement, rtl, safe);
+        Vector2F at = PlacementGeometry.Place(anchor, new Vector2F(width, height), placement, rtl, safe);
         content.SetPosition(at);
-        content.ArrangeAt(new Vector2(width, height));
+        content.ArrangeAt(new Vector2F(width, height));
     }
 
     internal static bool IsEarlier(RootInfo info, Popup popup)
@@ -298,7 +297,7 @@ public sealed class UiRoot
         }
     }
 
-    private static void CheckSurface(Vector2 value)
+    private static void CheckSurface(Vector2F value)
     {
         if (!float.IsFinite(value.X) || !float.IsFinite(value.Y) || value.X < 0 || value.Y < 0)
         {

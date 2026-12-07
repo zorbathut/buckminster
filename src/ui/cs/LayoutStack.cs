@@ -1,5 +1,4 @@
 using System;
-using System.Numerics;
 
 namespace Buckminster.Ui;
 
@@ -108,7 +107,7 @@ public sealed class LayoutStack : Layout
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2 size)
+    public override void Arrange(ArrangeContext context, Vector2F size)
     {
         int count = context.ChildCount;
         float[] sizes = new float[count];

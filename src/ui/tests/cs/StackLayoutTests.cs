@@ -75,7 +75,7 @@ public class UiStackTests
         node.Width = SizeSpec.Fixed(30);
         node.Height = SizeSpec.Fixed(40);
         root.UpdateLayout();
-        Assert.That(node.Bounds.Size, Is.EqualTo(new System.Numerics.Vector2(30, 40)));
+        Assert.That(node.Bounds.Size, Is.EqualTo(new Vector2F(30, 40)));
     }
 
     [Test]

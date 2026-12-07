@@ -1,5 +1,4 @@
 using System;
-using System.Numerics;
 
 namespace Buckminster.Ui;
 
@@ -89,7 +88,7 @@ public sealed class LayoutScroll : Layout
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2 size)
+    public override void Arrange(ArrangeContext context, Vector2F size)
     {
         if (context.ChildCount == 0)
         {

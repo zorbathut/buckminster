@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 
 namespace Buckminster.Ui;
 
@@ -153,19 +152,19 @@ public enum PlacementSide
 }
 
 /// <summary>Where a popup goes: on <see cref="Side"/> of <see cref="Target"/>, aligned along that side by <see cref="Align"/>. <see cref="Offset"/> is the gap from the target and a shift along it: for Top and Bottom, y is the gap and x shifts inline (toward the target's end); for Start and End, x is the gap and y shifts down. With <see cref="Flip"/>, it moves to the opposite side when that overflows the safe area less; with <see cref="Clamp"/>, it is then pushed inside the safe area.</summary>
-public readonly record struct Placement(Node Target, PlacementSide Side, Align Align, Vector2 Offset, bool Flip, bool Clamp);
+public readonly record struct Placement(Node Target, PlacementSide Side, Align Align, Vector2F Offset, bool Flip, bool Clamp);
 
 internal static class PlacementGeometry
 {
     // Positions a popup of `size` against `anchor` (both in surface coordinates), returning its top-left corner.
-    internal static Vector2 Place(Rect anchor, Vector2 size, Placement placement, bool rtl, Rect safe)
+    internal static Vector2F Place(Rect anchor, Vector2F size, Placement placement, bool rtl, Rect safe)
     {
         PlacementSide side = Physical(placement.Side, rtl);
-        Vector2 at = At(anchor, size, side, placement.Align, rtl, placement.Offset);
+        Vector2F at = At(anchor, size, side, placement.Align, rtl, placement.Offset);
         if (placement.Flip)
         {
             PlacementSide opposite = Opposite(side);
-            Vector2 flipped = At(anchor, size, opposite, placement.Align, rtl, placement.Offset);
+            Vector2F flipped = At(anchor, size, opposite, placement.Align, rtl, placement.Offset);
             if (Overflow(flipped, size, safe) < Overflow(at, size, safe))
             {
                 at = flipped;
@@ -173,7 +172,7 @@ internal static class PlacementGeometry
         }
         if (placement.Clamp)
         {
-            at = new Vector2(ClampInto(at.X, size.X, safe.Left, safe.Right), ClampInto(at.Y, size.Y, safe.Top, safe.Bottom));
+            at = new Vector2F(ClampInto(at.X, size.X, safe.Left, safe.Right), ClampInto(at.Y, size.Y, safe.Top, safe.Bottom));
         }
         return at;
     }
@@ -210,19 +209,19 @@ internal static class PlacementGeometry
     }
 
     // side is physical here; offset follows Placement's convention.
-    private static Vector2 At(Rect anchor, Vector2 size, PlacementSide side, Align align, bool rtl, Vector2 offset)
+    private static Vector2F At(Rect anchor, Vector2F size, PlacementSide side, Align align, bool rtl, Vector2F offset)
     {
         float shiftX = rtl ? -offset.X : offset.X;
         switch (side)
         {
             case PlacementSide.Top:
-                return new Vector2(AlongX(anchor, size.X, align, rtl) + shiftX, anchor.Top - size.Y - offset.Y);
+                return new Vector2F(AlongX(anchor, size.X, align, rtl) + shiftX, anchor.Top - size.Y - offset.Y);
             case PlacementSide.Bottom:
-                return new Vector2(AlongX(anchor, size.X, align, rtl) + shiftX, anchor.Bottom + offset.Y);
+                return new Vector2F(AlongX(anchor, size.X, align, rtl) + shiftX, anchor.Bottom + offset.Y);
             case PlacementSide.Start:
-                return new Vector2(anchor.Left - size.X - offset.X, AlongY(anchor, size.Y, align) + offset.Y);
+                return new Vector2F(anchor.Left - size.X - offset.X, AlongY(anchor, size.Y, align) + offset.Y);
             case PlacementSide.End:
-                return new Vector2(anchor.Right + offset.X, AlongY(anchor, size.Y, align) + offset.Y);
+                return new Vector2F(anchor.Right + offset.X, AlongY(anchor, size.Y, align) + offset.Y);
             default:
                 throw new ArgumentOutOfRangeException(nameof(side), side, "Unknown placement side.");
         }
@@ -259,7 +258,7 @@ internal static class PlacementGeometry
         }
     }
 
-    private static float Overflow(Vector2 at, Vector2 size, Rect safe)
+    private static float Overflow(Vector2F at, Vector2F size, Rect safe)
     {
         return Math.Max(0, safe.Left - at.X) + Math.Max(0, at.X + size.X - safe.Right) + Math.Max(0, safe.Top - at.Y) + Math.Max(0, at.Y + size.Y - safe.Bottom);
     }

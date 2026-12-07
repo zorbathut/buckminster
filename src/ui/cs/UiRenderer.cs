@@ -37,7 +37,7 @@ public sealed class UiRenderer : IDisposable
             throw new ObjectDisposedException(nameof(UiRenderer));
         }
         root.Paint();
-        Vector2 pixels = new Vector2(width, height);
+        Vector2F pixels = new Vector2F(width, height);
         CheckSize(root, pixels);
         List<UiBatch> batches = UiGeometry.Build(root, pixels);
         ShaderSetUi.DrawParameters parameters = new ShaderSetUi.DrawParameters { Viewport = new Vector4(2f / pixels.X, -2f / pixels.Y, -1f, 1f) };
@@ -79,9 +79,9 @@ public sealed class UiRenderer : IDisposable
         });
     }
 
-    private void CheckSize(UiRoot root, Vector2 pixels)
+    private void CheckSize(UiRoot root, Vector2F pixels)
     {
-        Vector2 expected = root.SurfaceSize * root.Scale;
+        Vector2F expected = root.SurfaceSize * root.Scale;
         if (MathF.Abs(expected.X - pixels.X) < 1 && MathF.Abs(expected.Y - pixels.Y) < 1)
         {
             root.DrawSizeWarned = null;
