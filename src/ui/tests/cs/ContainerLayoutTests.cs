@@ -159,10 +159,10 @@ public class UiScrollTests
     {
         (UiRoot root, Node scroll, LayoutScroll layout) = Setup(30);
         Node text = UiTest.Add(scroll, new UiMonoText("aaaa bbbb cccc"));
-        layout.Offset = 10;
+        layout.Offset.Value = 10;
         root.UpdateLayout();
         Assert.That(text.Bounds.Min.Y, Is.EqualTo(-10));
-        layout.Offset = 1000;
+        layout.Offset.Value = 1000;
         root.UpdateLayout();
         Assert.That(text.Bounds.Min.Y, Is.EqualTo(-30));
     }

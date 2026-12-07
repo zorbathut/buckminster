@@ -6,7 +6,18 @@ namespace Buckminster.Ui;
 public sealed class LayoutScroll : Layout
 {
     private float barThickness;
-    private float offset;
+
+    public LayoutScroll()
+    {
+        Offset = new UserValue<float>(0, () => null, value =>
+        {
+            if (!float.IsFinite(value))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "A scroll offset must be finite.");
+            }
+            return value;
+        }, apply => Change(nameof(Offset), Invalidation.Arrange, apply));
+    }
 
     /// <summary>The width reserved for a vertical scrollbar when the content overflows. Finite and non-negative.</summary>
     public float BarThickness
@@ -21,22 +32,8 @@ public sealed class LayoutScroll : Layout
         }
     }
 
-    /// <summary>How far the content is scrolled, from its top. Applied clamped to the scrollable range; the stored value is kept as set.</summary>
-    public float Offset
-    {
-        get
-        {
-            return offset;
-        }
-        set
-        {
-            if (!float.IsFinite(value))
-            {
-                throw new ArgumentOutOfRangeException(nameof(value), value, "A scroll offset must be finite.");
-            }
-            Set(ref offset, value, Invalidation.Arrange, nameof(Offset));
-        }
-    }
+    /// <summary>How far the content is scrolled, from its top, which the user changes by scrolling and the app may set too. Applied clamped to the scrollable range; the stored value is kept as set.</summary>
+    public UserValue<float> Offset { get; }
 
     /// <summary>Whether the last arrange reserved the scrollbar.</summary>
     public bool BarShown { get; private set; }
@@ -108,7 +105,7 @@ public sealed class LayoutScroll : Layout
         }
         BarShown = bar;
         ContentHeight = height;
-        float scrolled = Math.Clamp(offset, 0, Math.Max(0, height - size.Y));
+        float scrolled = Math.Clamp(Offset.Value, 0, Math.Max(0, height - size.Y));
         content.PlaceExact(0, -scrolled, width, Math.Max(height, size.Y));
     }
 

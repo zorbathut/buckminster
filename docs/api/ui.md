@@ -336,8 +336,8 @@ public sealed class LayoutScroll : Layout
     /// The content's height in the last arrange.
     public float ContentHeight { get; }
 
-    /// How far the content is scrolled, from its top. Applied clamped to the scrollable range; the stored value is kept as set.
-    public float Offset { get; set; }
+    /// How far the content is scrolled, from its top, which the user changes by scrolling and the app may set too. Applied clamped to the scrollable range; the stored value is kept as set.
+    public UserValue<float> Offset { get; }
     public Type? SlotType { get; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
@@ -770,5 +770,64 @@ public sealed class UiRoot
 
     /// Lays out everything that changed since the last call. Refused from inside a layout.
     public void UpdateLayout();
+}
+
+/// A value both the user (by interacting) and the app can change, such as a scroll offset or a slider's position. The two never trample each other:
+public sealed class UserValue<T>
+{
+    /// A value starting at initial. clock gives the owner's input clock (null when it has none, as when its root is attached to no input context; a held write then applies at once). check validates every value either party writes, at the write, returning it (or a normalized form) or throwing to refuse it. commit runs the action that shows a new value, so the owner applies it under its own invalidation and scope checks; it must run it, or throw to refuse, which leaves the value as it was.
+    public UserValue(T initial, Func<double?> clock, Func<T, T> check, Action<Action> commit);
+
+    /// The shown value changed, by either party.
+    public Action<T, ValueOrigin>? Changed { get; set; }
+
+    /// An interaction ended with the user keeping its value (Commit): the drag's final value, for an app that acts once per drag.
+    public Action<T>? Committed { get; set; }
+
+    /// Whether user changes wait for the app to echo them. Default false.
+    public bool Controlled { get; set; }
+
+    /// Whether an interaction (a drag) is under way.
+    public bool IsInteracting { get; }
+
+    /// Whether a user proposal is waiting for the app's echo.
+    public bool IsPending { get; }
+
+    /// How long a pending proposal waits for its echo before a different app write wins, in seconds. Default 1; finite and non-negative.
+    public double PendingTimeout { get; set; }
+
+    /// The user changed the value (uncontrolled), or asks for it (controlled), with the change's revision, which an app that round-trips it passes back to Int32) or Int32). Fires for every step of a drag.
+    public Action<T, int>? UserChanged { get; set; }
+
+    /// The value shown. Writing it is the app's channel.
+    public T Value { get; set; }
+
+    /// Starts an interaction (a drag): app writes are held until it ends, and Cancel returns to the value at this point.
+    public void Begin();
+
+    /// Ends the interaction, withdrawing the user's input: the value returns to where it began (as a user change), unless the app wrote during it, whose write then applies.
+    public void Cancel();
+
+    /// Ends the interaction, keeping what the user did; a held app write then applies, unless a proposal is still waiting for its echo.
+    public void Commit();
+
+    /// The user changes the value to value: for input behaviours and widgets, never the app.
+    public void Propose(T value);
+
+    /// The app refuses the user change with rejected's revision: the value returns to the app's (its latest write, if one was held).
+    public void Reject(int rejected);
+
+    /// The app's echo of the user change with echoed's revision: it ends the pending state at value. An echo of an older revision is a late one, dropped.
+    public void SetEcho(T value, int echoed);
+}
+
+/// Who changed a UserValue`1.
+public enum ValueOrigin
+{
+    /// The app wrote Value.
+    App = 0,
+
+    /// The user changed it by interacting.
+    User = 1,
 }
 ```

@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 - Shaders and shader sets (`.shaderset`).
 - Web window events (`canvas.buckminster-window`).
 - Mouse input (`Window.MouseButton`).
-- UI layout, paint and drawing (`Buckminster.Ui`).
+- UI layout, paint and drawing, with user-owned values (`Buckminster.Ui`, `UserValue`).
 - Text: shaping, line breaking and drawing, with a bundled default font (`Buckminster.Text`, `LayoutText`).
 - Key releases the platform synthesized on focus loss are marked (`KeyEventData.Cancelled`).
 - Colours with HDR and wide-gamut range (`Color`).

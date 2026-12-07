@@ -87,7 +87,7 @@ public class UiRenderTests
             panel.Padding = new Thickness(4, 4, 4, 4);
             panel.Painter = new PainterBox(Color.FromSrgb(0x30304AE0), 6, 1.5f, Color.FromSrgb(0xD0D0F0FF));
             Fixed(panel, new LayoutImage(image), 12, 12);
-            Node list = Fixed(panel, new LayoutScroll { Offset = 5 }, 40, 14);
+            Node list = Fixed(panel, new LayoutScroll { Offset = { Value = 5 } }, 40, 14);
             list.Painter = new PainterBox(Color.FromSrgb(0x000000FF), 0, 0, Color.Black);
             Node rows = UiTest.Add(list, new LayoutStack(Axis.Vertical));
             uint[] colours = [0xE04040FF, 0x40E040FF, 0x4040E0FF, 0xE0E040FF];
