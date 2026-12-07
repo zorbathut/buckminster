@@ -9,6 +9,44 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster`
 
 ```csharp
+/// A colour: linear RGB on sRGB (Rec.709) primaries with straight alpha, as four floats. Values are unbounded in the scRGB convention: a channel above 1 is brighter than reference white (HDR), and a negative channel is a colour outside the sRGB gamut, so wide-gamut and HDR colours are exact. Build one with Single) or Byte), which say which space the numbers are in.
+public readonly struct Color : IEquatable<Color>
+{
+    /// Alpha (coverage), 0 to 1; not premultiplied into the other channels.
+    public float A { get; }
+
+    /// Blue, linear.
+    public float B { get; }
+
+    /// Opaque black.
+    public static Color Black { get; }
+
+    /// Green, linear.
+    public float G { get; }
+
+    /// Red, linear.
+    public float R { get; }
+
+    /// Fully transparent.
+    public static Color Transparent { get; }
+
+    /// Opaque reference white.
+    public static Color White { get; }
+
+    /// A colour from 8-bit sRGB-encoded channels, as a colour picker or a hex code gives them; alpha is linear coverage, as in CSS.
+    public static Color FromSrgb(byte r, byte g, byte b, byte a);
+
+    /// A colour from a hex code 0xRRGGBBAA of sRGB-encoded channels.
+    public static Color FromSrgb(uint rgba);
+
+    /// A colour from linear channels, unclamped: values above 1 and below 0 are kept (see the type). Alpha must be within 0 to 1, and every value finite.
+    public static Color Linear(float r, float g, float b, float a);
+    public override string ToString();
+
+    /// This colour with alpha a, which must be within 0 to 1.
+    public Color WithAlpha(float a);
+}
+
 public sealed class RngStream
 {
     public RngStream(ulong seed);
