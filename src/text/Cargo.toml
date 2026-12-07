@@ -1,0 +1,28 @@
+[package]
+name = "buckminster-text"
+version.workspace = true
+edition = "2024"
+license = "MIT"
+
+# Language subdirs inside src/<module>/, so the crate root is rust/, not cargo's default src/.
+[lib]
+path = "rust/lib.rs"
+crate-type = ["rlib"]
+
+[features]
+# The ffi-dump cfg the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch, forwarded to core's.
+ffi-dump = ["buckminster-core/ffi-dump"]
+
+[dependencies]
+buckminster-core = { path = "../core" }
+log = "0.4"
+# Shaping (HarfRust), bidi and line breaking (ICU4X). Default features off: `system` would enumerate the OS's fonts, which makes hosts render differently and doesn't exist on wasm; `complex-scripts` (dictionary breaking for Thai, Lao, Khmer) is left for when a game needs it.
+parley = { version = "0.14", default-features = false, features = ["std"] }
+# Glyph outlines, from the same read-fonts parley shapes with.
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
+# Rasterizes outlines to coverage masks.
+zeno = { version = "0.3", default-features = false, features = ["eval", "std"] }
+
+[dev-dependencies]
+# Every test runs under the strict test logger (#[buckminster_test_support::test]).
+buckminster-test-support = { path = "../test-support" }

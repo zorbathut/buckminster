@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 - Web window events (`canvas.buckminster-window`).
 - Mouse input (`Window.MouseButton`).
 - UI layout, paint and drawing (`Buckminster.Ui`).
+- Text: shaping, line breaking and drawing, with a bundled default font (`Buckminster.Text`).
 - Colours with HDR and wide-gamut range (`Color`).
 - Vector and rect types with arithmetic (`Vector2F`, `Rect2F` and their siblings).
 - Web build options for release, AOT and threads (`./tool.bat serve --release --aot --threads`).

@@ -32,6 +32,7 @@ _MODULES: dict[str, _ModuleInfo] = {
     "host-web": _ModuleInfo(crate="buckminster-host-web", assemblies=("Buckminster.Host.Web",)),
     "rhl": _ModuleInfo(crate=None, assemblies=("Buckminster.Rhl",)),
     "rll": _ModuleInfo(crate="buckminster-rll", assemblies=("Buckminster.Rll",)),
+    "text": _ModuleInfo(crate="buckminster-text", assemblies=("Buckminster.Text",)),
     "test-support": _ModuleInfo(crate=None, assemblies=("Buckminster.Tests.Support",)),
     "test-support-windowing": _ModuleInfo(crate=None, assemblies=("Buckminster.Tests.Support.Windowing",)),
     "ui": _ModuleInfo(crate=None, assemblies=("Buckminster.Ui",)),
@@ -42,6 +43,7 @@ _MODULES: dict[str, _ModuleInfo] = {
 _SKIPPED_ASSEMBLIES: dict[str, str] = {
     "Buckminster.ApiDump": "the dump tool itself; no engine API",
     "Buckminster.Tests.Support.Rll": "the engine's render test harness; its types are all internal, since it leans on the RLL's internal FFI",
+    "Buckminster.Tests.Support.Text": "the engine's text test harness (its test fonts); its types are all internal",
     "Buckminster.Tests.Wasm": "the wasm test host: a wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal",
 }
 

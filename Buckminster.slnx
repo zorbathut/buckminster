@@ -4,6 +4,7 @@
     <Project Path="src/test-support/cs/Buckminster.Tests.Support.csproj" />
     <Project Path="src/test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
     <Project Path="src/test-support-rll/cs/Buckminster.Tests.Support.Rll.csproj" />
+    <Project Path="src/test-support-text/cs/Buckminster.Tests.Support.Text.csproj" />
     <Project Path="src/core/tests/cs/Buckminster.Tests.Core.csproj" />
     <Project Path="src/general/tests/cs/Buckminster.Tests.General.csproj" />
     <Project Path="src/input/cs/Buckminster.Input.csproj" />
@@ -14,6 +15,8 @@
     <Project Path="src/rll/tests/cs/Buckminster.Tests.Rll.csproj" />
     <Project Path="src/rhl/cs/Buckminster.Rhl.csproj" />
     <Project Path="src/rhl/tests/cs/Buckminster.Tests.Rhl.csproj" />
+    <Project Path="src/text/cs/Buckminster.Text.csproj" />
+    <Project Path="src/text/tests/cs/Buckminster.Tests.Text.csproj" />
     <Project Path="src/ui/cs/Buckminster.Ui.csproj" />
     <Project Path="src/ui/tests/cs/Buckminster.Tests.Ui.csproj" />
     <Project Path="src/host-desktop/cs/Buckminster.Host.Desktop.csproj" />

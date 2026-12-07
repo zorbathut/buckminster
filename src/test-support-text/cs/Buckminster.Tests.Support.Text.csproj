@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The text test harness: the fonts tests register (TestFonts). Deliberately not at a path ending in tests/cs (that would trip the test-project autodetect in src/Directory.Build.props). Its own assembly, as each module's test support is, because the text module's fonts serve other modules' tests too (the UI's text golden). -->
+
+    <ItemGroup>
+        <!-- The text module's test fonts (src/text/tests/fonts), named by their repo-relative path; embedded because the wasm test host has no source tree to read them from. -->
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../text/tests/fonts/*.ttf" LogicalName="$([MSBuild]::MakeRelative('$(BuckminsterSourceRoot)', '%(FullPath)').Replace('\', '/'))" WithCulture="false" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- Internal, serving the engine's own test assemblies. The wasm test host is listed because the test sources are compiled into its assembly. -->
+        <InternalsVisibleTo Include="Buckminster.Tests.Text" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Ui" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
+    </ItemGroup>
+
+</Project>

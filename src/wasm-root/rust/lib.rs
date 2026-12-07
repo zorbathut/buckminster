@@ -5,4 +5,5 @@ use buckminster_general as _;
 use buckminster_host_web as _;
 use buckminster_input as _;
 use buckminster_rll as _;
+use buckminster_text as _;
 use buckminster_windowing as _;

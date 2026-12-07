@@ -5,6 +5,7 @@ use buckminster_core as _;
 use buckminster_general as _;
 use buckminster_input as _;
 use buckminster_rll as _;
+use buckminster_text as _;
 use buckminster_windowing as _;
 
 mod platform;

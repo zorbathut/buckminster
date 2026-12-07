@@ -68,6 +68,12 @@ const CRATES: &[(&str, Disposition)] = &[
         },
     ),
     (
+        "text",
+        Disposition::Dump {
+            package: "buckminster-text",
+        },
+    ),
+    (
         "shader-compile",
         Disposition::Skip {
             reason: "tool bin, no library API",

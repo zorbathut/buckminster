@@ -353,6 +353,20 @@ public readonly struct RidTextureView : IEquatable<RidTextureView>
 }
 ```
 
+## C# -- assembly `Buckminster.Text`
+
+### namespace `Buckminster.Text.Ffi`
+
+```csharp
+/// An opaque handle to a Rust-side FontLibrary. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.
+public readonly struct RidFontLibrary : IEquatable<RidFontLibrary>
+{
+    /// An opaque handle to a Rust-side FontLibrary. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.
+    public RidFontLibrary(ulong Raw);
+    public ulong Raw { get; set; }
+}
+```
+
 ## C# -- assembly `Buckminster.Windowing`
 
 ### namespace `Buckminster.Os.Ffi`

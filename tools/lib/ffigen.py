@@ -50,6 +50,7 @@ _CRATES = {
     "buckminster-host-web": _CrateInfo(out_dir=("src", "host-web", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Web", tests_dir=("src", "host-web", "tests", "cs", "Generated")),
     "buckminster-input": _CrateInfo(out_dir=("src", "input", "cs", "Ffi", "Generated"), namespace="Buckminster.Input", tests_dir=("src", "input", "tests", "cs", "Generated")),
     "buckminster-rll": _CrateInfo(out_dir=("src", "rll", "cs", "Ffi", "Generated"), namespace="Buckminster.Rll", tests_dir=("src", "rll", "tests", "cs", "Generated")),
+    "buckminster-text": _CrateInfo(out_dir=("src", "text", "cs", "Ffi", "Generated"), namespace="Buckminster.Text", tests_dir=("src", "text", "tests", "cs", "Generated")),
     "buckminster-windowing": _CrateInfo(out_dir=("src", "windowing", "cs", "Ffi", "Generated"), namespace="Buckminster.Os", tests_dir=("src", "windowing", "tests", "cs", "Generated")),
 }
 
@@ -61,6 +62,7 @@ _ASSEMBLY_REFS: dict[str, set[str]] = {
     "buckminster-host-web": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
     "buckminster-input": {_CORE_CRATE},
     "buckminster-rll": {_CORE_CRATE, "buckminster-general"},
+    "buckminster-text": {_CORE_CRATE},
     "buckminster-windowing": {_CORE_CRATE, "buckminster-input"},
 }
 

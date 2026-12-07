@@ -18,6 +18,7 @@ buckminster-host-web = { path = "../host-web", features = ["ffi-dump"] }
 buckminster-general = { path = "../general", features = ["ffi-dump"] }
 buckminster-input = { path = "../input", features = ["ffi-dump"] }
 buckminster-rll = { path = "../rll", features = ["ffi-dump"] }
+buckminster-text = { path = "../text", features = ["ffi-dump"] }
 buckminster-windowing = { path = "../windowing", features = ["ffi-dump"] }
 # Direct despite arriving through rll: build.rs needs DEP_WGPU_NATIVE_LIBDIR for the wgpu-native rpath, and cargo hands DEP_ metadata to direct dependents only.
 buckminster-webgpu-sys = { path = "../webgpu-sys" }
