@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 using Buckminster.Ffi;
 using Buckminster.Host;
 using Buckminster.Input;
@@ -127,7 +126,7 @@ public sealed class ModuleWindow : IModule
     {
         if (Resolve(e.Window, out IWindowController? controller))
         {
-            controller.RaiseMouseMoved(new MouseMoveEventData(new Vector2(e.X, e.Y), e.Modifiers));
+            controller.RaiseMouseMoved(new MouseMoveEventData(new Vector2F(e.X, e.Y), e.Modifiers));
         }
     }
 
@@ -135,7 +134,7 @@ public sealed class ModuleWindow : IModule
     {
         if (Resolve(e.Window, out IWindowController? controller))
         {
-            controller.RaiseMouseButton(new MouseButtonEventData(e.Button, e.Pressed, new Vector2(e.X, e.Y), e.Modifiers));
+            controller.RaiseMouseButton(new MouseButtonEventData(e.Button, e.Pressed, new Vector2F(e.X, e.Y), e.Modifiers));
         }
     }
 
@@ -143,7 +142,7 @@ public sealed class ModuleWindow : IModule
     {
         if (Resolve(e.Window, out IWindowController? controller))
         {
-            controller.RaiseMouseWheel(new MouseWheelEventData(new Vector2(e.DeltaX, e.DeltaY), new Vector2(e.X, e.Y), e.Modifiers));
+            controller.RaiseMouseWheel(new MouseWheelEventData(new Vector2F(e.DeltaX, e.DeltaY), new Vector2F(e.X, e.Y), e.Modifiers));
         }
     }
 

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 using Buckminster.Ffi;
 using Buckminster.Host;
 using Buckminster.Input;
@@ -136,9 +135,9 @@ public class ModuleWindowTests
         harness.PushFocusChanged(window, true);
         harness.PushCloseRequested(window);
         harness.PushMouseInsideChanged(window, true);
-        harness.PushMouseMoved(window, new MouseMoveEventData(new Vector2(1, 2), KeyModifiers.None));
-        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Left, pressed: true, new Vector2(1, 2), KeyModifiers.None));
-        harness.PushMouseWheel(window, new MouseWheelEventData(new Vector2(0, 1), new Vector2(1, 2), KeyModifiers.None));
+        harness.PushMouseMoved(window, new MouseMoveEventData(new Vector2F(1, 2), KeyModifiers.None));
+        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Left, pressed: true, new Vector2F(1, 2), KeyModifiers.None));
+        harness.PushMouseWheel(window, new MouseWheelEventData(new Vector2F(0, 1), new Vector2F(1, 2), KeyModifiers.None));
         window.Destroy();
         harness.PumpEvents();
         Assert.That(journal, Is.Empty);
@@ -261,10 +260,10 @@ public class ModuleWindowTests
         other.MouseButton += (w, button) => journal.Add("other:button");
 
         harness.PushMouseInsideChanged(window, true);
-        harness.PushMouseMoved(window, new MouseMoveEventData(new Vector2(10.5f, 20), KeyModifiers.Shift));
-        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Right, pressed: true, new Vector2(10.5f, 20), KeyModifiers.Control));
-        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Right, pressed: false, new Vector2(-3, 400), KeyModifiers.None));
-        harness.PushMouseWheel(window, new MouseWheelEventData(new Vector2(-1, 0.25f), new Vector2(7, 8), KeyModifiers.Alt));
+        harness.PushMouseMoved(window, new MouseMoveEventData(new Vector2F(10.5f, 20), KeyModifiers.Shift));
+        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Right, pressed: true, new Vector2F(10.5f, 20), KeyModifiers.Control));
+        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Right, pressed: false, new Vector2F(-3, 400), KeyModifiers.None));
+        harness.PushMouseWheel(window, new MouseWheelEventData(new Vector2F(-1, 0.25f), new Vector2F(7, 8), KeyModifiers.Alt));
         harness.PushMouseInsideChanged(window, false);
         harness.PumpEvents();
 

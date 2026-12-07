@@ -5,6 +5,7 @@
         <InternalsVisibleTo Include="Buckminster.Tests.Input" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <ProjectReference Include="../../general/cs/Buckminster.General.csproj" />
     </ItemGroup>
 
 </Project>

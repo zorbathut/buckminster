@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.Numerics;
 using Buckminster.Input;
 using Buckminster.Os;
 
@@ -62,7 +61,7 @@ public sealed class ModuleDemoWindowed : IModule
     {
     }
 
-    private static string Format(Vector2 value)
+    private static string Format(Vector2F value)
     {
         return string.Create(CultureInfo.InvariantCulture, $"{value.X},{value.Y}");
     }

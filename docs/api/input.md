@@ -327,33 +327,33 @@ public enum MouseButton : uint
 /// A mouse button going down or up. Every press gets exactly one release, in the window it went down in: a window losing focus, or the browser cancelling the pointer, releases what's still held, with no modifiers.
 public readonly struct MouseButtonEventData
 {
-    public MouseButtonEventData(MouseButton button, bool pressed, Vector2 position, KeyModifiers modifiers);
+    public MouseButtonEventData(MouseButton button, bool pressed, Vector2F position, KeyModifiers modifiers);
     public MouseButton Button { get; }
     public KeyModifiers Modifiers { get; }
 
     /// Where the mouse was: device pixels from the window's client-area top-left, as a move reports it.
-    public Vector2 Position { get; }
+    public Vector2F Position { get; }
     public bool Pressed { get; }
 }
 
 /// Where the mouse moved to: device pixels from the window's client-area top-left, the unit Window.Width and Window.Height use. It is outside the window only while a button pressed in it is held.
 public readonly struct MouseMoveEventData
 {
-    public MouseMoveEventData(Vector2 position, KeyModifiers modifiers);
+    public MouseMoveEventData(Vector2F position, KeyModifiers modifiers);
 
     /// The modifier keys held, as the platform reports them.
     public KeyModifiers Modifiers { get; }
-    public Vector2 Position { get; }
+    public Vector2F Position { get; }
 }
 
 /// A mouse wheel turn, in notches (a fraction for a smooth-scrolling device). A positive Delta.Y is the wheel rolled away from the user, and a positive Delta.X a tilt to the right.
 public readonly struct MouseWheelEventData
 {
-    public MouseWheelEventData(Vector2 delta, Vector2 position, KeyModifiers modifiers);
-    public Vector2 Delta { get; }
+    public MouseWheelEventData(Vector2F delta, Vector2F position, KeyModifiers modifiers);
+    public Vector2F Delta { get; }
     public KeyModifiers Modifiers { get; }
 
     /// Where the mouse was: device pixels from the window's client-area top-left, as a move reports it.
-    public Vector2 Position { get; }
+    public Vector2F Position { get; }
 }
 ```
