@@ -4,7 +4,7 @@ using Buckminster.Os;
 
 namespace Buckminster.Ui;
 
-/// <summary>Feeds a window's input to a surface of a <see cref="UiInput"/>, and raises its own events for what the UI didn't use. Once a window is bridged, the game reads its input from these events, never from the window's own, which also deliver what the UI used. Positions need no converting: the window's device pixels are the surface's pixels. Keys pass straight to <see cref="UnusedKey"/> for now: the UI doesn't route keys yet.</summary>
+/// <summary>Feeds a window's input to a surface of a <see cref="UiInput"/>, and raises its own events for what the UI didn't use. Once a window is bridged, the game reads its input from these events, never from the window's own, which also deliver what the UI used. Positions need no converting: the window's device pixels are the surface's pixels. Keys go to the context's primary user (<see cref="UiInput.Key"/>).</summary>
 public sealed class UiWindowInput : IDisposable
 {
     private bool disposed;
@@ -40,7 +40,7 @@ public sealed class UiWindowInput : IDisposable
     /// <summary>The mouse entering or leaving the window, passed on as it is: hover is the UI's, but where the mouse is stays the game's to know too.</summary>
     public event Action<Window, bool>? MouseInsideChanged;
 
-    /// <summary>A key the UI didn't use.</summary>
+    /// <summary>A key the UI didn't use. A key-down the UI didn't take is the game's until its release, whatever takes focus meanwhile.</summary>
     public event Action<Window, KeyEventData>? UnusedKey;
 
     /// <summary>Stops forwarding the window's input.</summary>
@@ -93,6 +93,9 @@ public sealed class UiWindowInput : IDisposable
 
     private void OnKey(Window window, KeyEventData key)
     {
-        UnusedKey?.Invoke(window, key);
+        if (Input.Key(Input.PrimaryUser, key) == InputResult.Unused)
+        {
+            UnusedKey?.Invoke(window, key);
+        }
     }
 }

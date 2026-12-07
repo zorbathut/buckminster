@@ -84,6 +84,36 @@ public abstract class InputBehavior
     public virtual void Left(Pointer pointer)
     {
     }
+
+    /// <summary>A key, on its way down from the outermost node to the focused one, before any <see cref="Key"/>.</summary>
+    public virtual void PreviewKey(KeyInput key)
+    {
+    }
+
+    /// <summary>A key, on its way up from the focused node; call <see cref="KeyInput.Use"/> to take it. A behaviour that took a key's press hears its repeats and release here too.</summary>
+    public virtual void Key(KeyInput key)
+    {
+    }
+
+    /// <summary>A navigation action, on its way down from the outermost node to the focused one.</summary>
+    public virtual void PreviewNavigate(NavInput nav)
+    {
+    }
+
+    /// <summary>A navigation action, on its way up from the focused node; call <see cref="NavInput.Use"/> to take it (a slider taking Left and Right). A behaviour that took its press hears its repeats and release here too.</summary>
+    public virtual void Navigate(NavInput nav)
+    {
+    }
+
+    /// <summary>This node gained or lost a user's focus.</summary>
+    public virtual void FocusChanged(FocusChange change)
+    {
+    }
+
+    /// <summary>Navigation found nothing to go to inside this focus scope, whose edge rule kept focus where it was: the place for a bump sound, or for handing focus elsewhere.</summary>
+    public virtual void NavigationFailed(NavFailure failure)
+    {
+    }
 }
 
 /// <summary>A behaviour made of replaceable delegates, for an app or a reactive layer to reassign as often as it likes: each is read when the event arrives, so an interaction always reaches the current one.</summary>
@@ -104,6 +134,18 @@ public sealed class InputSlots : InputBehavior
     public Action<Pointer>? Entering { get; set; }
 
     public Action<Pointer>? Leaving { get; set; }
+
+    public Action<KeyInput>? PreviewKeying { get; set; }
+
+    public Action<KeyInput>? Keying { get; set; }
+
+    public Action<NavInput>? PreviewNavigating { get; set; }
+
+    public Action<NavInput>? Navigating { get; set; }
+
+    public Action<FocusChange>? FocusChanging { get; set; }
+
+    public Action<NavFailure>? NavigationFailing { get; set; }
 
     /// <inheritdoc/>
     public override void PreviewPress(PointerPress press)
@@ -153,6 +195,41 @@ public sealed class InputSlots : InputBehavior
         Leaving?.Invoke(pointer);
     }
 
+    /// <inheritdoc/>
+    public override void PreviewKey(KeyInput key)
+    {
+        PreviewKeying?.Invoke(key);
+    }
+
+    /// <inheritdoc/>
+    public override void Key(KeyInput key)
+    {
+        Keying?.Invoke(key);
+    }
+
+    /// <inheritdoc/>
+    public override void PreviewNavigate(NavInput nav)
+    {
+        PreviewNavigating?.Invoke(nav);
+    }
+
+    /// <inheritdoc/>
+    public override void Navigate(NavInput nav)
+    {
+        Navigating?.Invoke(nav);
+    }
+
+    /// <inheritdoc/>
+    public override void FocusChanged(FocusChange change)
+    {
+        FocusChanging?.Invoke(change);
+    }
+
+    /// <inheritdoc/>
+    public override void NavigationFailed(NavFailure failure)
+    {
+        NavigationFailing?.Invoke(failure);
+    }
 }
 
 /// <summary>A button going down with no interaction under way: the start of one. Seen by each behaviour on the hit path in turn, each with its own copy.</summary>

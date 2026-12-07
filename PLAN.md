@@ -248,7 +248,7 @@ The first UI milestone, after a research pass over Unreal, Godot, Unity, GTK, Qt
 The UI sequence from here, each milestone adding to M13 rather than reshaping it:
 - M14a: paint (retained per-node draw lists) and 2D drawing on the RHL, with clipping and pass-scoped transient meshes.
 - M14b: text (Rust shaping and line-breaking, a text layout, a default wrap width), planned on its own after a spike over the candidate crates (owner call, 2026-12-06: one chunk at a time). **(Done 2026-12-07:** Parley, skrifa and zeno in a new `src/text` module, Inter as the default font, `LayoutText` and a glyph atlas in the UI; ARCHITECTURE's `src/text` and `src/ui` entries.**)**
-- M15: hit-testing, input routing, capture, focus and navigation, and user-owned property state.
+- M15: hit-testing, input routing, capture, focus and navigation, and user-owned property state. **(Done 2026-12-07:** after a research pass over the web, native toolkits, game engines and immediate-mode UIs; `UiInput`, a context above roots with per-press ownership shared with the game, a negotiated pointer arena, focus scopes and spatial navigation, `UserValue`, and the `ui-windowing` glue package; ARCHITECTURE's `src/ui` entry.**)**
 - M16: semantics, the web DOM mirror, and text input and IME.
 - M17: styles and basic widgets.
 - M18: a GReact stand-in, and layout observers.

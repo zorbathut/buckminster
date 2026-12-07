@@ -24,6 +24,22 @@ public sealed class Layer
     /// <summary>The layer's position among its root's layers, bottom first.</summary>
     public int Index { get; }
 
+    /// <summary>Whether navigation (keys, a gamepad) works in this layer: its focus scope then holds a user's focus whenever it has anything focusable. Off by default, so a HUD's buttons never take the arrows or Space from the game; a press can still focus a <see cref="Focusable.NavigationAndPress"/> node in it, which then takes keys.</summary>
+    public bool Navigation
+    {
+        get
+        {
+            return navigation;
+        }
+        set
+        {
+            root.CheckIdle(nameof(Navigation));
+            navigation = value;
+        }
+    }
+
+    private bool navigation;
+
     /// <summary>The layer's root node, which always takes the whole surface whatever its own size rules say.</summary>
     public Node Root { get; }
 

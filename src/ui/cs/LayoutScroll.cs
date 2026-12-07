@@ -11,6 +11,8 @@ public sealed class LayoutScroll : Layout
 
     private float barThickness;
     private float wheelStep = 48;
+    // The offset the content was last placed at, which reveal needs while a newer offset waits for the next arrange.
+    private float placedOffset;
     private float viewportHeight;
     private readonly ScrollBehavior behavior;
 
@@ -169,7 +171,25 @@ public sealed class LayoutScroll : Layout
         ContentHeight = height;
         viewportHeight = size.Y;
         float scrolled = Math.Clamp(Offset.Value, 0, Math.Max(0, height - size.Y));
+        placedOffset = scrolled;
         content.PlaceExact(0, -scrolled, width, Math.Max(height, size.Y));
+    }
+
+    /// <inheritdoc/>
+    public override Vector2F Reveal(Rect2F rect)
+    {
+        // The rect is where the content was last placed; if the offset changed since (several moves between layouts), it is where the content now will be.
+        float moved = placedOffset - AppliedOffset;
+        rect = new Rect2F(rect.Min + new Vector2F(0, moved), rect.Max + new Vector2F(0, moved));
+        // The viewport's content box is the node less its padding; a rect above it scrolls up to its top, one below scrolls down to its bottom, and one taller than the viewport shows its top.
+        float top = Owner?.Padding.Top ?? 0;
+        float delta = rect.Min.Y < top || rect.Size.Y > viewportHeight ? rect.Min.Y - top : rect.Max.Y > top + viewportHeight ? rect.Max.Y - (top + viewportHeight) : 0;
+        if (delta != 0)
+        {
+            ScrollBy(delta);
+        }
+        // How far the content will sit from where it was last placed.
+        return new Vector2F(0, placedOffset - AppliedOffset);
     }
 
     private sealed class ScrollBehavior : InputBehavior

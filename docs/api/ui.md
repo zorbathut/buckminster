@@ -107,6 +107,26 @@ public readonly struct ExtentHeight : IEquatable<ExtentHeight>
     public float Natural { get; set; }
 }
 
+/// A node gaining or losing a user's focus.
+public sealed class FocusChange
+{
+    public bool Gained { get; }
+    public Node Node { get; }
+    public UiUser User { get; }
+}
+
+/// Whether a node can take focus, and how. Default None.
+public enum Focusable
+{
+    None = 0,
+
+    /// Navigation (keys, a gamepad) and code can focus it; a pointer press can't, so clicking a button never takes the keyboard from the game.
+    Navigation = 1,
+
+    /// A pointer press focuses it too: a text field.
+    NavigationAndPress = 2,
+}
+
 /// How a node takes part in hit-testing; see Hit.
 public enum HitMode
 {
@@ -165,14 +185,32 @@ public abstract class InputBehavior
     /// A pointer started hovering this node. Enter and leave reach the behaviours attached when hover changes, enabled or not; IsHovered is the state itself.
     public virtual void Entered(Pointer pointer);
 
+    /// This node gained or lost a user's focus.
+    public virtual void FocusChanged(FocusChange change);
+
+    /// A key, on its way up from the focused node; call Use to take it. A behaviour that took a key's press hears its repeats and release here too.
+    public virtual void Key(KeyInput key);
+
     /// A pointer stopped hovering this node.
     public virtual void Left(Pointer pointer);
 
     /// The pointer moved: during an interaction this behaviour takes part in, or otherwise while its node is on the pointer's hit path.
     public virtual void Moved(PointerMotion motion);
 
+    /// A navigation action, on its way up from the focused node; call Use to take it (a slider taking Left and Right). A behaviour that took its press hears its repeats and release here too.
+    public virtual void Navigate(NavInput nav);
+
+    /// Navigation found nothing to go to inside this focus scope, whose edge rule kept focus where it was: the place for a bump sound, or for handing focus elsewhere.
+    public virtual void NavigationFailed(NavFailure failure);
+
     /// A press on the hit path, on its way up from the target. Call Track or Claim to take part in the interaction it starts.
     public virtual void Press(PointerPress press);
+
+    /// A key, on its way down from the outermost node to the focused one, before any KeyInput).
+    public virtual void PreviewKey(KeyInput key);
+
+    /// A navigation action, on its way down from the outermost node to the focused one.
+    public virtual void PreviewNavigate(NavInput nav);
 
     /// A press on the hit path, on its way down from the outermost node, before any PointerPress). Claiming here takes the interaction before descendants see it.
     public virtual void PreviewPress(PointerPress press);
@@ -201,17 +239,29 @@ public sealed class InputSlots : InputBehavior
     public Action<PointerButtonChange>? ButtonChanging { get; set; }
     public Action<PointerEnd>? Ending { get; set; }
     public Action<Pointer>? Entering { get; set; }
+    public Action<FocusChange>? FocusChanging { get; set; }
+    public Action<KeyInput>? Keying { get; set; }
     public Action<Pointer>? Leaving { get; set; }
     public Action<PointerMotion>? Moving { get; set; }
+    public Action<NavInput>? Navigating { get; set; }
+    public Action<NavFailure>? NavigationFailing { get; set; }
     public Action<PointerPress>? Pressed { get; set; }
+    public Action<KeyInput>? PreviewKeying { get; set; }
+    public Action<NavInput>? PreviewNavigating { get; set; }
     public Action<PointerPress>? PreviewPressed { get; set; }
     public Action<WheelTurn>? Wheeled { get; set; }
     public override void ButtonChanged(PointerButtonChange change);
     public override void Ended(PointerEnd end);
     public override void Entered(Pointer pointer);
+    public override void FocusChanged(FocusChange change);
+    public override void Key(KeyInput key);
     public override void Left(Pointer pointer);
     public override void Moved(PointerMotion motion);
+    public override void Navigate(NavInput nav);
+    public override void NavigationFailed(NavFailure failure);
     public override void Press(PointerPress press);
+    public override void PreviewKey(KeyInput key);
+    public override void PreviewNavigate(NavInput nav);
     public override void PreviewPress(PointerPress press);
     public override void Wheel(WheelTurn turn);
 }
@@ -232,6 +282,30 @@ public enum Invalidation
     Measure = 3,
 }
 
+/// A user's table from keys to navigation actions, consulted for a key nothing focused used. Starts with the arrows, Tab and Shift+Tab, Enter, Space and Escape; gamepad buttons join the same table when the engine has gamepad input.
+public sealed class KeyBindings
+{
+    public bool Remove(KeyCode key, KeyModifiers modifiers);
+
+    /// Binds key held with exactly modifiers to action, replacing any binding it had.
+    public void Set(KeyCode key, KeyModifiers modifiers, NavAction action);
+    public bool TryGet(KeyCode key, KeyModifiers modifiers, out NavAction action);
+}
+
+/// A key, routed from the focused node up, preview first from the outermost node in.
+public sealed class KeyInput
+{
+    public bool IsUsed { get; }
+    public KeyEventData Key { get; }
+
+    /// The node whose behaviour this is for.
+    public Node Node { get; }
+    public UiUser User { get; }
+
+    /// Takes the key: nothing further hears it, its repeats and release come to this behaviour alone, and the key bindings never see it.
+    public void Use();
+}
+
 /// One of a UiRoot's ordered layers (for example HUD, windows, modal, tooltip): a root node the size of the surface, plus popups. Later layers draw over earlier ones; the layers are the game's to choose.
 public sealed class Layer
 {
@@ -240,6 +314,9 @@ public sealed class Layer
 
     /// The layer's name, for diagnostics.
     public string Name { get; }
+
+    /// Whether navigation (keys, a gamepad) works in this layer: its focus scope then holds a user's focus whenever it has anything focusable. Off by default, so a HUD's buttons never take the arrows or Space from the game; a press can still focus a NavigationAndPress node in it, which then takes keys.
+    public bool Navigation { get; set; }
 
     /// The open popups, in the order they opened.
     public IReadOnlyList<Popup> Popups { get; }
@@ -285,6 +362,9 @@ public abstract class Layout
 
     /// Paints the node's content, such as an image or text, into context, within a content box of size whose top-left is (0, 0). Coordinates are physical (x rightward) whatever the content's direction. Runs after layout, only when the node needs repainting; like measure it must change nothing. The default paints nothing.
     public virtual void Paint(PaintContext context, Vector2F size);
+
+    /// Brings rect (in this node's logical coordinates, from its top-left) into view, when focus moves to something inside it: a scroll view scrolls. Returns how far the content moved, so enclosing layouts reveal where it will be. The default does nothing.
+    public virtual Vector2F Reveal(Rect2F rect);
 
     /// Sets a property backing field: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with invalidation. property names it in errors.
     protected void Set<T>(ref T field, T value, Invalidation invalidation, string property);
@@ -442,6 +522,7 @@ public sealed class LayoutScroll : Layout
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
+    public override Vector2F Reveal(Rect2F rect);
 }
 
 /// Lays children out in a row (Horizontal) or a column (Vertical), Gap apart. Space along the axis is shared by Single}); across it, each child gets the full content size and sits by its own alignment, or fills it if it grows.
@@ -514,6 +595,88 @@ public readonly struct MeasureContext
     public T GetInherited<T>(InheritedProperty<T> property);
 }
 
+/// What a key, a gamepad button or anything else the game binds asks of the focused UI.
+public enum NavAction
+{
+    Up = 0,
+    Down = 1,
+    Left = 2,
+    Right = 3,
+
+    /// The next focusable in tree order (Tab).
+    Next = 4,
+
+    /// The previous focusable in tree order (Shift+Tab).
+    Previous = 5,
+
+    /// Activate what has focus (Enter, Space, a gamepad's confirm button). Activates on release.
+    Accept = 6,
+
+    /// Go back or close (Escape, a gamepad's cancel button). Activates on release.
+    Back = 7,
+}
+
+/// What directional or sequential navigation does at the edge of a focus scope. Default Stop.
+public enum NavEdge
+{
+    /// Focus stays; the scope hears NavFailure).
+    Stop = 0,
+
+    /// Focus wraps to the far side of the scope.
+    Wrap = 1,
+
+    /// The search goes on in the enclosing scope.
+    Exit = 2,
+}
+
+/// Navigation that found nowhere to go: nothing in Action's direction inside Scope, whose edge rule kept focus where it was.
+public sealed class NavFailure
+{
+    public NavAction Action { get; }
+
+    /// The innermost scope the move started in, which hears the failure.
+    public Node Scope { get; }
+    public UiUser User { get; }
+}
+
+/// A navigation action, routed from the focused node up like a key. A behaviour that uses its press hears its repeats and release; Accept and Back activate on a release that isn't cancelled.
+public sealed class NavInput
+{
+    public NavAction Action { get; }
+
+    /// A release the user didn't make (focus loss): don't activate.
+    public bool Cancelled { get; }
+    public bool IsUsed { get; }
+
+    /// The node whose behaviour this is for.
+    public Node Node { get; }
+    public NavPhase Phase { get; }
+    public UiUser User { get; }
+
+    /// Takes the action: nothing further hears it, and no default (moving focus) runs.
+    public void Use();
+}
+
+/// An authored override of where navigation in one direction goes from a node: Auto (the default, a spatial search), Node) a node, or Block.
+public readonly struct NavNeighbor : IEquatable<NavNeighbor>
+{
+    public static NavNeighbor Auto { get; }
+    public static NavNeighbor Block { get; }
+    public bool Blocked { get; }
+    public Node? Target { get; }
+    public static NavNeighbor To(Node target);
+}
+
+/// Where a held navigation input is.
+public enum NavPhase
+{
+    Pressed = 0,
+
+    /// Held: an auto-repeat. Moves focus again; never activates.
+    Repeat = 1,
+    Released = 2,
+}
+
 /// An element of the retained UI tree. There is one node type: behaviour attaches as a Layout strategy, and widgets are compositions of nodes. Nodes are created by CreateNode and belong to that root for life.
 public sealed class Node
 {
@@ -538,6 +701,9 @@ public sealed class Node
     /// Whether this node's descendants are clipped to its rectangle when drawn. Scroll viewports clip whatever this says (ClipsChildren). Popups, which draw in their own layer, are never clipped by their owner.
     public bool ClipChildren { get; set; }
 
+    /// Where focus goes when it enters this scope (by navigation, or coming back to it) with nothing remembered: a descendant, or null (the default) for the first focusable in tree order. One that isn't a descendant is reported and ignored.
+    public Node? DefaultFocus { get; set; }
+
     /// This node's own inline direction, or Inherit (the default) to take its parent's.
     public Direction Direction { get; set; }
 
@@ -546,6 +712,12 @@ public sealed class Node
 
     /// This node's own enabled switch; default true. A node is enabled (IsEnabled) only if it and every ancestor (through a popup's owner, for popup content) are: a disabled subtree still blocks the pointer where its Hit says, but none of its behaviours hears anything.
     public bool Enabled { get; set; }
+
+    /// Whether this node is a focus scope: navigation searches inside it first, it remembers each user's last focus inside it, and NavEdge says what happens at its edge. Layer roots and popup content are scopes whatever this says.
+    public bool FocusScope { get; set; }
+
+    /// Whether this node can take focus, and whether a pointer press gives it focus. Default None.
+    public Focusable Focusable { get; set; }
 
     /// The height rule. Default Fit.
     public SizeSpec Height { get; set; }
@@ -589,6 +761,9 @@ public sealed class Node
     /// While this node is placed, everything painted beneath it on its surface is inert: no pointer reaches it, and a pointer anywhere outside this node's subtree (and whatever paints above it) is blocked. Usually set on a popup's content, for a dialog.
     public bool Modal { get; set; }
 
+    /// What navigation does at this scope's edge. Default Stop.
+    public NavEdge NavEdge { get; set; }
+
     /// Space between this node's edges and its content. Each side must be finite and non-negative.
     public Thickness Padding { get; set; }
 
@@ -625,14 +800,26 @@ public sealed class Node
     /// Inserts child, a detached node of the same tree, at index.
     public void Insert(int index, Node child);
 
+    /// Whether user's focus is on this node or inside it (through popup owners).
+    public bool IsFocusWithin(UiUser user);
+
+    /// Whether user's focus is on this node.
+    public bool IsFocused(UiUser user);
+
     /// Moves child to index among this node's children.
     public void Move(Node child, int index);
+
+    /// Where navigation in direction (Up, Down, Left or Right) goes from this node.
+    public NavNeighbor Neighbor(NavAction direction);
 
     /// Removes child, which becomes detached and is out of layout at once. A child the layout realized can only be released by it.
     public void Remove(Node child);
 
     /// Sets property on this node, for it and every descendant that doesn't set its own.
     public void SetInherited<T>(InheritedProperty<T> property, T value);
+
+    /// Overrides where navigation in direction goes from this node; Auto restores the spatial search.
+    public void SetNeighbor(NavAction direction, NavNeighbor neighbor);
 }
 
 /// A node's id: allocated by its UiRoot and never reused within it.
@@ -1008,6 +1195,12 @@ public sealed class UiInput
     /// What position hits on surface, as a press there would see it.
     public HitPath HitTest(UiSurface surface, Vector2F position);
 
+    /// A key went down, repeated or came up for user. A fresh press goes to the focused node's behaviours (preview from the outermost node in, then up from the focused node; with nothing focused, from the topmost navigation scope's root); unused, the user's Bindings may turn it into a NavAction, routed the same way, whose default (directions, Next, Previous) moves focus. Whoever took the press takes its repeats and release, and a press the UI didn't use is the game's until its release, whatever opens meanwhile.
+    public InputResult Key(UiUser user, KeyEventData key);
+
+    /// A navigation action for user from a source other than keys (a gamepad), with its phase: a press is routed like a key's, and its repeats and release follow whoever took the press. cancelled marks a release the user didn't make.
+    public InputResult Navigate(UiUser user, NavAction action, NavPhase phase, bool cancelled);
+
     /// A button went down or up at position. cancelled marks a release the user didn't make (focus loss), which ends the interaction for everyone in it without activating anything.
     public InputResult PointerButton(UiSurface surface, Pointer pointer, MouseButton button, bool pressed, bool cancelled, Vector2F position, KeyModifiers modifiers);
 
@@ -1078,11 +1271,23 @@ public sealed class UiSurface
 /// One person using the UI: a local player. The context makes the first (PrimaryUser), which owns the mouse.
 public sealed class UiUser
 {
+    /// This user's keys to navigation actions.
+    public KeyBindings Bindings { get; }
+
+    /// Whether this user's focus should be shown: set by keys and navigation, cleared by a pointer press or a pointer moving a little. Styles draw the focus ring only while it is.
+    public bool FocusVisible { get; }
+
+    /// The node this user's keys and navigation go to; null for none. Input repairs it at every call: a focused node that leaves, is disabled or goes under a modal loses focus, and a navigation layer with anything focusable always holds it (its scope's remembered node, then its DefaultFocus, then its first focusable).
+    public Node? Focused { get; }
+
     /// 0 for the primary user, then in the order users were added.
     public int Index { get; }
 
     /// A new pointer of this user's: a touch contact, a pen, or a second mouse.
     public Pointer AddPointer(PointerKind kind);
+
+    /// Moves this user's focus to node, or clears it (null). The node must be placed in a root attached to this context, enabled, focusable and not under a modal. Called from a behaviour, it applies when the input call is done.
+    public void Focus(Node? node);
 }
 
 /// A value both the user (by interacting) and the app can change, such as a scroll offset or a slider's position. The two never trample each other:

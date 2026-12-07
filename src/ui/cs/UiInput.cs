@@ -56,6 +56,41 @@ public sealed class UiUser
         return input.MintPointer(this, kind);
     }
 
+    /// <summary>The node this user's keys and navigation go to; null for none. Input repairs it at every call: a focused node that leaves, is disabled or goes under a modal loses focus, and a navigation layer with anything focusable always holds it (its scope's remembered node, then its <see cref="Node.DefaultFocus"/>, then its first focusable).</summary>
+    public Node? Focused { get; internal set; }
+
+    /// <summary>Whether this user's focus should be shown: set by keys and navigation, cleared by a pointer press or a pointer moving a little. Styles draw the focus ring only while it is.</summary>
+    public bool FocusVisible { get; internal set; }
+
+    /// <summary>This user's keys to navigation actions.</summary>
+    public KeyBindings Bindings { get; } = new KeyBindings();
+
+    /// <summary>Moves this user's focus to <paramref name="node"/>, or clears it (null). The node must be placed in a root attached to this context, enabled, focusable and not under a modal. Called from a behaviour, it applies when the input call is done.</summary>
+    public void Focus(Node? node)
+    {
+        input.RequestFocus(this, node);
+    }
+
+    // Each scope's last focus, for coming back to it.
+    internal Dictionary<Node, Node> Remembered { get; } = new Dictionary<Node, Node>();
+
+    // Who took each key and navigation action still held.
+    internal Dictionary<KeyCode, UiInput.KeyOwner> KeyOwners { get; } = new Dictionary<KeyCode, UiInput.KeyOwner>();
+
+    internal Dictionary<NavAction, UiInput.NavOwner> NavOwners { get; } = new Dictionary<NavAction, UiInput.NavOwner>();
+
+    // The preferred position across a run of moves along one axis, and the node it was last true for.
+    internal float PreferredCross { get; set; }
+
+    internal bool PreferredVertical { get; set; }
+
+    internal Node? PreferredFor { get; set; }
+
+    // Where a pointer was when focus was last shown, for hiding it once the pointer moves on.
+    internal Vector2F? FocusShownAt { get; set; }
+
+    // Where to come back to if the focused node can't keep focus: its scopes inside out, and after popup content its opener (tried as a node) and the opener's scopes.
+    internal List<(Node Place, bool Opener)> FocusTrail { get; } = new List<(Node, bool)>();
 }
 
 /// <summary>Something input arrives on in pixels: a window, or a render target. Roots attached to it are hit in reverse attach order (the last attached is topmost), each drawn from the surface's top-left.</summary>
@@ -107,7 +142,7 @@ public sealed class HitPath
 }
 
 /// <summary>The input context for a set of UI roots: its users and their pointers, the interactions under way, and hover. Input arrives through its calls, synchronously, against the roots' current arranged geometry, and each says whether the UI used the event; whatever it didn't use belongs to the game. Ownership is per press: a press the UI didn't take is the game's until its last button comes up, whatever it passes over. The wheel isn't a press: it goes by where it is, whatever press is under way. App code (behaviours) runs only inside these calls, never during layout, paint or drawing. Nothing is static, so contexts never interfere; a root is in one context at a time.</summary>
-public sealed class UiInput
+public sealed partial class UiInput
 {
     // A second press on the same target within this long and this close (logical units, at the target's root scale) counts as a multi-click.
     internal const double ClickTime = 0.5;
@@ -240,6 +275,7 @@ public sealed class UiInput
             Validate(pointer, state);
             state.Surface = surface;
             state.Position = position;
+            PointerUsed(pointer, position, press: false);
             HitPath path = Hit(surface, position);
             RefreshHover(pointer, state, path);
             Flush();
@@ -385,6 +421,7 @@ public sealed class UiInput
         // Open popups hear a press outside them first, wherever it landed: on the UI, the game or a modal's backdrop.
         if (!OutsidePressGoesOn(surface, pointer, path))
         {
+            PointerUsed(pointer, position, press: true);
             state.LastClickNode = null;
             state.Sequence = new Sequence(SequenceOwner.Ui, button, new List<Node>());
             RefreshHover(pointer, state, path);
@@ -392,6 +429,8 @@ public sealed class UiInput
         }
         if (path.Result != InputResult.Used)
         {
+            PointerUsed(pointer, position, press: true);
+            PressFocus(pointer, path, ui: false);
             state.LastClickNode = null;
             state.Sequence = new Sequence(path.Result == InputResult.Blocked ? SequenceOwner.Blocked : SequenceOwner.Game, button, new List<Node>());
             RefreshHover(pointer, state, path);
@@ -412,6 +451,8 @@ public sealed class UiInput
             DispatchPress(dispatch, path.Nodes[index], preview: false);
         }
         dispatch.Done = true;
+        PointerUsed(pointer, position, press: true);
+        PressFocus(pointer, path, ui: true);
         // Who joined is now known, so the pressed state can show.
         RefreshHover(pointer, state, Hit(surface, position));
         return InputResult.Used;
@@ -925,13 +966,30 @@ public sealed class UiInput
         modalities.Clear();
         try
         {
+            EnsureFocus();
             T result = step();
-            Flush();
+            // Callbacks may ask for focus or change the tree, which may call for more callbacks: settle until nothing is left.
+            for (int round = 0; ; round++)
+            {
+                ApplyFocusRequests();
+                EnsureFocus();
+                if (pending.Count == 0)
+                {
+                    break;
+                }
+                if (round == SettleRounds)
+                {
+                    Log.Error($"UI input: focus callbacks kept asking for more after {SettleRounds} rounds; the rest wait for the next input call.", "ui");
+                    break;
+                }
+                Flush();
+            }
             return result;
         }
         catch
         {
             pending.Clear();
+            focusRequests.Clear();
             throw;
         }
         finally

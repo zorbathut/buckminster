@@ -46,6 +46,11 @@ public sealed class Node
     private bool enabled = true;
     private bool modal;
     private readonly BehaviorList behaviors = new BehaviorList();
+    private Focusable focusable;
+    private bool focusScope;
+    private NavEdge navEdge;
+    private Node? defaultFocus;
+    private Dictionary<NavAction, NavNeighbor>? neighbors;
 
     // Measure caches, cleared by any measure-class change; results of a failing layout fall back to its last good content size.
     private bool widthValid;
@@ -774,6 +779,129 @@ public sealed class Node
 
     // The layout's behaviour, as it was when the layout was set.
     internal InputBehavior? LayoutBehavior { get; private set; }
+
+    /// <summary>Whether this node can take focus, and whether a pointer press gives it focus. Default <see cref="Ui.Focusable.None"/>.</summary>
+    public Focusable Focusable
+    {
+        get
+        {
+            return focusable;
+        }
+        set
+        {
+            if (!Enum.IsDefined(value))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Not a Focusable.");
+            }
+            if (focusable == value)
+            {
+                return;
+            }
+            root.CheckMutation(this, Invalidation.None, nameof(Focusable));
+            focusable = value;
+        }
+    }
+
+    /// <summary>Whether this node is a focus scope: navigation searches inside it first, it remembers each user's last focus inside it, and <see cref="NavEdge"/> says what happens at its edge. Layer roots and popup content are scopes whatever this says.</summary>
+    public bool FocusScope
+    {
+        get
+        {
+            return focusScope;
+        }
+        set
+        {
+            if (focusScope == value)
+            {
+                return;
+            }
+            root.CheckMutation(this, Invalidation.None, nameof(FocusScope));
+            focusScope = value;
+        }
+    }
+
+    /// <summary>What navigation does at this scope's edge. Default <see cref="Ui.NavEdge.Stop"/>.</summary>
+    public NavEdge NavEdge
+    {
+        get
+        {
+            return navEdge;
+        }
+        set
+        {
+            if (!Enum.IsDefined(value))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Not a NavEdge.");
+            }
+            if (navEdge == value)
+            {
+                return;
+            }
+            root.CheckMutation(this, Invalidation.None, nameof(NavEdge));
+            navEdge = value;
+        }
+    }
+
+    /// <summary>Where focus goes when it enters this scope (by navigation, or coming back to it) with nothing remembered: a descendant, or null (the default) for the first focusable in tree order. One that isn't a descendant is reported and ignored.</summary>
+    public Node? DefaultFocus
+    {
+        get
+        {
+            return defaultFocus;
+        }
+        set
+        {
+            if (defaultFocus == value)
+            {
+                return;
+            }
+            root.CheckMutation(this, Invalidation.None, nameof(DefaultFocus));
+            defaultFocus = value;
+        }
+    }
+
+    /// <summary>Where navigation in <paramref name="direction"/> (Up, Down, Left or Right) goes from this node.</summary>
+    public NavNeighbor Neighbor(NavAction direction)
+    {
+        CheckDirection(direction);
+        return neighbors != null && neighbors.TryGetValue(direction, out NavNeighbor neighbor) ? neighbor : NavNeighbor.Auto;
+    }
+
+    /// <summary>Overrides where navigation in <paramref name="direction"/> goes from this node; <see cref="NavNeighbor.Auto"/> restores the spatial search.</summary>
+    public void SetNeighbor(NavAction direction, NavNeighbor neighbor)
+    {
+        CheckDirection(direction);
+        root.CheckMutation(this, Invalidation.None, nameof(SetNeighbor));
+        neighbors ??= new Dictionary<NavAction, NavNeighbor>();
+        neighbors[direction] = neighbor;
+    }
+
+    /// <summary>Whether <paramref name="user"/>'s focus is on this node.</summary>
+    public bool IsFocused(UiUser user)
+    {
+        return user.Focused == this;
+    }
+
+    /// <summary>Whether <paramref name="user"/>'s focus is on this node or inside it (through popup owners).</summary>
+    public bool IsFocusWithin(UiUser user)
+    {
+        for (Node? walk = user.Focused; walk != null; walk = walk.InputParent)
+        {
+            if (walk == this)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void CheckDirection(NavAction direction)
+    {
+        if (direction != NavAction.Up && direction != NavAction.Down && direction != NavAction.Left && direction != NavAction.Right)
+        {
+            throw new ArgumentOutOfRangeException(nameof(direction), direction, "A neighbour is for Up, Down, Left or Right.");
+        }
+    }
 
     // How many pointers hover this node, and press it; kept by UiInput, which repaints the node when either changes.
     internal int HoverCount { get; set; }

@@ -51,6 +51,12 @@ public abstract class Layout
         }
     }
 
+    /// <summary>Brings <paramref name="rect"/> (in this node's logical coordinates, from its top-left) into view, when focus moves to something inside it: a scroll view scrolls. Returns how far the content moved, so enclosing layouts reveal where it will be. The default does nothing.</summary>
+    public virtual Vector2F Reveal(Rect2F rect)
+    {
+        return Vector2F.Zero;
+    }
+
     /// <summary>Paints the node's content, such as an image or text, into <paramref name="context"/>, within a content box of <paramref name="size"/> whose top-left is (0, 0). Coordinates are physical (x rightward) whatever the content's direction. Runs after layout, only when the node needs repainting; like measure it must change nothing. The default paints nothing.</summary>
     public virtual void Paint(PaintContext context, Vector2F size)
     {
