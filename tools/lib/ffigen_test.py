@@ -483,6 +483,34 @@ def _tint(extended: bool, public: bool, type_id: str | None, bool_field: bool, c
     return {"crate_name": "buckminster-core", "name": "Tint", "docs": [], "public": public, "extended": extended, "closed": closed, "type_id": type_id, "fields": fields}
 
 
+class StructOutBuffers(unittest.TestCase):
+    # An &mut [T] of a mirrored struct: Rust fills it, so it crosses as a pointer and capacity, and the wrapper takes a Span<T>.
+    def _export(self, crate: str) -> tuple[ffigen.Export, ffigen._Mirrors]:
+        glyph = ffigen.Struct(name="Glyph", crate=crate, docs=(), public=False, type_id=None, fields=(ffigen.Field(name="id", ty=ffigen.TypeRef(kind="scalar", scalar="u32"), docs=()),), extended=False, closed=False)
+        out = ffigen.TypeRef(kind="slice_out", elem=ffigen.TypeRef(kind="mirror", mirror_name="Glyph"))
+        export = ffigen.Export(name="fill", symbol="buckminster_fill", crate="buckminster-core", docs=(), public=False, params=(ffigen.Param(name="glyphs", ty=out),), returns=(), raw_params=(ffigen.RawParam(name="glyphs_ptr", kind="mut_ptr_mirror", mirror_name="Glyph"), ffigen.RawParam(name="glyphs_cap", kind="scalar", scalar="usize")))
+        return export, ffigen._Mirrors(structs={"Glyph": glyph}, enums={}, descriptors={})
+
+    def test_a_struct_out_buffer_is_a_pointer_and_capacity_and_a_span(self) -> None:
+        export, mirrors = self._export("buckminster-core")
+        self.assertEqual(ffigen._import_params(export, mirrors), ["Glyph* glyphs_ptr", "nuint glyphs_cap"])
+        wrappers = ffigen._emit_native_wrappers("buckminster-core", [export], mirrors)
+        self.assertIn("Span<Glyph> glyphs", wrappers)
+        self.assertIn("fixed (Glyph* glyphs_ptr = glyphs)", wrappers)
+
+    def test_a_struct_out_buffer_holding_anything_but_numbers_is_refused(self) -> None:
+        # Rust gets the caller's memory unvalidated, so a bool (or enum, or handle) field could hold an invalid value.
+        export, mirrors = self._export("buckminster-core")
+        flagged = dataclasses.replace(mirrors.struct("Glyph", "test"), fields=(ffigen.Field(name="visible", ty=ffigen.TypeRef(kind="scalar", scalar="bool"), docs=()),))
+        with self.assertRaisesRegex(ffigen.GenError, "field glyphs\\[\\]\\.visible"):
+            ffigen._import_params(export, ffigen._Mirrors(structs={"Glyph": flagged}, enums={}, descriptors={}))
+
+    def test_a_struct_out_buffer_of_another_assemblys_struct_is_refused(self) -> None:
+        export, mirrors = self._export("buckminster-input")
+        with self.assertRaisesRegex(ffigen.GenError, "crosses by pointer as Glyph"):
+            ffigen._import_params(export, mirrors)
+
+
 class ExtendedStructs(unittest.TestCase):
     def test_an_extended_struct_is_an_immutable_partial_record_with_a_constructor_private_only_when_closed(self) -> None:
         tint = ffigen.Struct(name="Tint", crate="buckminster-core", docs=(), public=True, type_id=None, fields=(ffigen.Field(name="r", ty=ffigen.TypeRef(kind="scalar", scalar="f32"), docs=()), ffigen.Field(name="green_level", ty=ffigen.TypeRef(kind="scalar", scalar="f32"), docs=())), extended=True, closed=True)

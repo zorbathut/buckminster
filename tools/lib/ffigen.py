@@ -684,9 +684,26 @@ def _elem_cs(elem: "TypeRef | None", mirrors: "_Mirrors", where: str) -> str:
             raise GenError(f"{where}: bool slices are outside the vocabulary")
         return _scalar_cs(elem.scalar, where)
     if elem.kind == "mirror":
-        # In the Rust macro's vocabulary, but with no consumer, so no emitter line exists.
-        raise GenError(f"{where}: mirror-element slices have no converted consumer yet; their emission lands with their first consumer")
+        # Out buffers of structs are emitted by their arms (_is_struct_elem); an input slice of structs would need element-wise validation, which has no consumer yet.
+        raise GenError(f"{where}: an input slice of mirrored structs (&[T]) has no converted consumer yet; out buffers (&mut [T]) are supported")
     raise GenError(f"{where}: unsupported slice element kind '{elem.kind}'")
+
+
+def _is_struct_elem(elem: "TypeRef | None", mirrors: "_Mirrors") -> bool:
+    """True when a slice's element is a mirrored struct: in the vocabulary only as an out buffer (`&mut [T]`). Rust receives the caller's memory as `&mut [T]` unvalidated, so T must be valid for every bit pattern: numbers only, at any depth, and anything else is a GenError."""
+    return elem is not None and elem.kind == "mirror" and not mirrors.is_enum(elem.mirror_name)
+
+
+def _check_any_bits_valid(struct: Struct, mirrors: "_Mirrors", where: str, path: str) -> None:
+    """Raises unless every bit pattern is a valid struct: numeric scalars, and structs of them, only. A bool, enum or handle field has invalid values a Rust body could read from an out buffer's uninitialized caller memory."""
+    for field in struct.fields:
+        field_path = f"{path}.{field.name}"
+        if field.ty.kind == "scalar" and field.ty.scalar != "bool":
+            continue
+        if field.ty.kind == "mirror" and not mirrors.is_enum(field.ty.mirror_name):
+            _check_any_bits_valid(mirrors.struct(field.ty.mirror_name, where), mirrors, where, field_path)
+            continue
+        raise GenError(f"{where}: an out buffer of {struct.name} would hand Rust caller memory with field {field_path} unvalidated, and not every bit pattern is a valid {field.ty.kind}; out buffers of structs hold numbers only (a bool, enum or handle field can't be in one)")
 
 
 def _foreign_in_layout(struct: Struct, crate: str, mirrors: _Mirrors, path: str) -> str | None:
@@ -752,6 +769,16 @@ def _import_params(export: Export, mirrors: _Mirrors) -> list[str]:
             length = take(f"{param.name}_len", "scalar", expected_scalar="usize")
             declarations.append(f"byte* {ptr.name}")
             declarations.append(f"nuint {length.name}")
+        elif param.ty.kind == "slice_out" and _is_struct_elem(param.ty.elem, mirrors):
+            # An out buffer of structs Rust fills: memory to be written, so never validated, but it crosses by pointer like any struct.
+            elem = param.ty.elem
+            assert elem is not None
+            head = take(f"{param.name}_ptr", "mut_ptr_mirror", expected_mirror=elem.mirror_name)
+            capacity = take(f"{param.name}_cap", "scalar", expected_scalar="usize")
+            struct = _struct_by_pointer(export, param.name, head.mirror_name, mirrors)
+            _check_any_bits_valid(struct, mirrors, export.symbol, f"{param.name}[]")
+            declarations.append(f"{struct.name}* {head.name}")
+            declarations.append(f"nuint {capacity.name}")
         elif param.ty.kind == "slice_out":
             elem = param.ty.elem
             elem_cs = _elem_cs(elem, mirrors, export.symbol)
@@ -849,7 +876,7 @@ def _wrapper(export: Export, mirrors: _Mirrors) -> list[str]:
             arguments.append(f"{param.name}_ptr")
             arguments.append(f"(nuint)__{param.name}_bytes.Length")
         elif param.ty.kind == "slice_out":
-            elem_cs = _elem_cs(param.ty.elem, mirrors, export.symbol)
+            elem_cs = mirrors.struct(param.ty.elem.mirror_name, export.symbol).name if param.ty.elem is not None and _is_struct_elem(param.ty.elem, mirrors) else _elem_cs(param.ty.elem, mirrors, export.symbol)
             params.append(f"Span<{elem_cs}> {name}")
             pins.append((f"{elem_cs}* {param.name}_ptr", name))
             arguments.append(f"{param.name}_ptr")
