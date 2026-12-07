@@ -9,10 +9,10 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster`
 
 ```csharp
-/// A colour: linear RGB on sRGB (Rec.709) primaries with straight alpha, as four floats. Values are unbounded in the scRGB convention: a channel above 1 is brighter than reference white (HDR), and a negative channel is a colour outside the sRGB gamut, so wide-gamut and HDR colours are exact. Build one with Single) or Byte), which say which space the numbers are in.
+/// A colour: linear RGBA on sRGB (Rec.709) primaries, as four finite floats. Values are unbounded in the scRGB convention: a channel above 1 is brighter than reference white (HDR), and a negative channel is a colour outside the sRGB gamut, so wide-gamut and HDR colours are exact; alpha is unbounded too, for data targets. Whether alpha is straight or premultiplied is up to the API taking the colour, which says which it expects; Premultiply converts. Build one with Single) or Byte), which say which space the numbers are in.
 public readonly struct Color : IEquatable<Color>
 {
-    /// Alpha (coverage), 0 to 1; not premultiplied into the other channels (see Premultiplied).
+    /// Alpha: coverage from 0 to 1 for colour, anything for data.
     public float A { get; }
 
     /// Blue, linear.
@@ -39,20 +39,23 @@ public readonly struct Color : IEquatable<Color>
     /// A colour from a hex code 0xRRGGBBAA of sRGB-encoded channels.
     public static Color FromSrgb(uint rgba);
 
-    /// A colour from linear channels, unclamped: values above 1 and below 0 are kept (see the type). Alpha must be within 0 to 1, and every value finite.
+    /// A colour from linear channels, unclamped: values above 1 and below 0 are kept (see the type). Every value must be finite.
     public static Color Linear(float r, float g, float b, float a);
 
     /// The sRGB transfer function's encode (IEC 61966-2-1): a linear channel to its encoded value. Defined from 0 to 1 only (not the extended curve for scRGB values outside it); anything else is refused.
     public static float LinearToSrgb(float linear);
 
-    /// This colour as GPU data, which the engine keeps premultiplied: (R·A, G·A, B·A, A), unclamped. Every consumer that hands a colour to the GPU (vertex colours, colour uniforms, clear colours) converts through this.
-    public Vector4 Premultiplied();
+    /// This colour with its channels multiplied by its alpha, (R·A, G·A, B·A, A), unclamped: the form the engine's own GPU data takes. Nothing records that it was applied, so apply it once.
+    public Color Premultiply();
 
     /// The sRGB transfer function's decode (IEC 61966-2-1): an encoded channel to its linear value. Defined from 0 to 1 only (not the extended curve for scRGB values outside it); anything else is refused.
     public static float SrgbToLinear(float encoded);
     public override string ToString();
 
-    /// This colour with alpha a, which must be within 0 to 1.
+    /// The channels as a vector (R, G, B, A), for APIs that take colours as vectors, such as shader-set parameters.
+    public Vector4 ToVector4();
+
+    /// This colour with alpha a, which must be finite.
     public Color WithAlpha(float a);
 }
 

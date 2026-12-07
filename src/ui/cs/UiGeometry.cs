@@ -15,8 +15,8 @@ internal struct VertexUi
     public Vector2 Local;
     public Vector2 HalfSize;
     public Vector2 Uv;
-    public Vector4 Fill;
-    public Vector4 Border;
+    public Color Fill;
+    public Color Border;
     // Left, top, right, bottom.
     public Vector4 Clip;
     // Corner radius, border width.
@@ -120,8 +120,8 @@ internal static class UiGeometry
         UiBatch batch = BatchFor(command.Texture, batches);
         Vector2 center = (min + max) / 2;
         Vector2 halfSize = (max - min) / 2;
-        Vector4 fill = command.Fill.Premultiplied();
-        Vector4 border = command.Kind == DrawCommandKind.Box ? command.Border.Premultiplied() : fill;
+        Color fill = command.Fill.Premultiply();
+        Color border = command.Kind == DrawCommandKind.Box ? command.Border.Premultiply() : fill;
         Vector2 shape = new Vector2(command.CornerRadius * scale, command.BorderWidth * scale);
         uint first = (uint)batch.Vertices.Count;
         for (int corner = 0; corner < 4; corner++)

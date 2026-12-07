@@ -120,7 +120,7 @@ public class RendererTests
             using Mesh quad = UnitQuad(renderer);
             Drawable[] drawables = [new Drawable(quad, grayMaterial), new Drawable(quad, greenMaterial)];
             // Premultiplied, as colour GPU data is.
-            Vector4[] tints = [Color.Linear(1f, 0f, 0f, 0.5f).Premultiplied(), Color.Linear(0f, 0f, 1f, 1f).Premultiplied(), Color.Linear(1f, 1f, 1f, 0.5f).Premultiplied(), Color.Linear(1f, 1f, 0f, 1f).Premultiplied()];
+            Vector4[] tints = [Color.Linear(1f, 0f, 0f, 0.5f).Premultiply().ToVector4(), Color.Linear(0f, 0f, 1f, 1f).Premultiply().ToVector4(), Color.Linear(1f, 1f, 1f, 0.5f).Premultiply().ToVector4(), Color.Linear(1f, 1f, 0f, 1f).Premultiply().ToVector4()];
             // A fixed LCG rather than System.Random, whose sequence a runtime update may change.
             uint state = 12345;
             uint Next(uint bound)
@@ -405,7 +405,7 @@ public class RendererTests
             using ShaderSetQuad.Material material = new ShaderSetQuad.Material(renderer);
             material.SetImage(texture);
             material.SetImageSampler(sampler);
-            material.SetTint(Color.Linear(1f, 1f, 1f, 0.5f).Premultiplied());
+            material.SetTint(Color.Linear(1f, 1f, 1f, 0.5f).Premultiply().ToVector4());
             using Mesh quad = UnitQuad(renderer);
             using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
             using (Pass pass = renderer.BeginPass(encoder, target.View, TargetFormat, new RenderColor { B = 1.0, A = 1.0 }, null, ModeRequest.None))
@@ -469,7 +469,7 @@ public class RendererTests
             using ShaderSetStraight.Material straight = new ShaderSetStraight.Material(renderer);
             premultiplied.SetImage(white);
             premultiplied.SetImageSampler(sampler);
-            premultiplied.SetTint(Color.Linear(1f, 0f, 0f, 0.5f).Premultiplied());
+            premultiplied.SetTint(Color.Linear(1f, 0f, 0f, 0.5f).Premultiply().ToVector4());
             straight.SetImage(white);
             straight.SetImageSampler(sampler);
             straight.SetTint(new Vector4(1f, 0f, 0f, 0.5f));

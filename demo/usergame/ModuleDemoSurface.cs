@@ -133,7 +133,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
                 float half = QuadHalfSize * fit;
                 Vector2 center = new Vector2(radius * MathF.Cos(around) / aspect, radius * MathF.Sin(around));
                 Matrix4x4 transform = Matrix4x4.CreateScale(2f * half / aspect, 2f * half, 1f) * Matrix4x4.CreateTranslation(center.X - half / aspect, center.Y - half, 0f);
-                Vector4 tint = Color.Linear(0.5f + 0.5f * MathF.Cos(around), 0.5f + 0.5f * MathF.Cos(around + 2.1f), 0.5f + 0.5f * MathF.Cos(around + 4.2f), 0.75f).Premultiplied();
+                Vector4 tint = Color.Linear(0.5f + 0.5f * MathF.Cos(around), 0.5f + 0.5f * MathF.Cos(around + 2.1f), 0.5f + 0.5f * MathF.Cos(around + 4.2f), 0.75f).Premultiply().ToVector4();
                 quads.Draw(pass, new ShaderSetQuad.DrawParameters { Transform = transform, DrawTint = tint });
             }
             pass.End();

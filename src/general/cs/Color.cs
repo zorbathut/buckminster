@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace Buckminster;
 
-/// <summary>A colour: linear RGB on sRGB (Rec.709) primaries with straight alpha, as four floats. Values are unbounded in the scRGB convention: a channel above 1 is brighter than reference white (HDR), and a negative channel is a colour outside the sRGB gamut, so wide-gamut and HDR colours are exact. Build one with <see cref="Linear"/> or <see cref="FromSrgb(byte, byte, byte, byte)"/>, which say which space the numbers are in.</summary>
+/// <summary>A colour: linear RGBA on sRGB (Rec.709) primaries, as four finite floats. Values are unbounded in the scRGB convention: a channel above 1 is brighter than reference white (HDR), and a negative channel is a colour outside the sRGB gamut, so wide-gamut and HDR colours are exact; alpha is unbounded too, for data targets. Whether alpha is straight or premultiplied is up to the API taking the colour, which says which it expects; <see cref="Premultiply"/> converts. Build one with <see cref="Linear"/> or <see cref="FromSrgb(byte, byte, byte, byte)"/>, which say which space the numbers are in.</summary>
 public readonly record struct Color
 {
     private Color(float r, float g, float b, float a)
@@ -23,7 +23,7 @@ public readonly record struct Color
     /// <summary>Blue, linear.</summary>
     public float B { get; }
 
-    /// <summary>Alpha (coverage), 0 to 1; not premultiplied into the other channels (see <see cref="Premultiplied"/>).</summary>
+    /// <summary>Alpha: coverage from 0 to 1 for colour, anything for data.</summary>
     public float A { get; }
 
     /// <summary>Opaque black.</summary>
@@ -53,16 +53,13 @@ public readonly record struct Color
         }
     }
 
-    /// <summary>A colour from linear channels, unclamped: values above 1 and below 0 are kept (see the type). Alpha must be within 0 to 1, and every value finite.</summary>
+    /// <summary>A colour from linear channels, unclamped: values above 1 and below 0 are kept (see the type). Every value must be finite.</summary>
     public static Color Linear(float r, float g, float b, float a)
     {
         CheckFinite(r, nameof(r));
         CheckFinite(g, nameof(g));
         CheckFinite(b, nameof(b));
-        if (!(a >= 0 && a <= 1))
-        {
-            throw new ArgumentOutOfRangeException(nameof(a), a, "Alpha must be within 0 to 1.");
-        }
+        CheckFinite(a, nameof(a));
         return new Color(r, g, b, a);
     }
 
@@ -78,13 +75,20 @@ public readonly record struct Color
         return FromSrgb((byte)(rgba >> 24), (byte)(rgba >> 16), (byte)(rgba >> 8), (byte)rgba);
     }
 
-    /// <summary>This colour as GPU data, which the engine keeps premultiplied: (R·A, G·A, B·A, A), unclamped. Every consumer that hands a colour to the GPU (vertex colours, colour uniforms, clear colours) converts through this.</summary>
-    public Vector4 Premultiplied()
+    /// <summary>This colour with its channels multiplied by its alpha, (R·A, G·A, B·A, A), unclamped: the form the engine's own GPU data takes. Nothing records that it was applied, so apply it once.</summary>
+    public Color Premultiply()
     {
-        return new Vector4(R * A, G * A, B * A, A);
+        // Through Linear, so a product that overflows to infinity is refused rather than kept.
+        return Linear(R * A, G * A, B * A, A);
     }
 
-    /// <summary>This colour with alpha <paramref name="a"/>, which must be within 0 to 1.</summary>
+    /// <summary>The channels as a vector (R, G, B, A), for APIs that take colours as vectors, such as shader-set parameters.</summary>
+    public Vector4 ToVector4()
+    {
+        return new Vector4(R, G, B, A);
+    }
+
+    /// <summary>This colour with alpha <paramref name="a"/>, which must be finite.</summary>
     public Color WithAlpha(float a)
     {
         return Linear(R, G, B, a);

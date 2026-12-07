@@ -42,19 +42,32 @@ public class ColorTests
     }
 
     [Test]
-    public void Linear_RefusesNonFiniteChannelsAndAlphaOutsideUnit()
+    public void Linear_RefusesNonFiniteChannels()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => Color.Linear(float.NaN, 0, 0, 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => Color.Linear(0, float.PositiveInfinity, 0, 1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Color.Linear(0, 0, 0, 1.5f));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Color.Linear(0, 0, 0, -0.1f));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Color.Linear(0, 0, float.NegativeInfinity, 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => Color.Linear(0, 0, 0, float.NaN));
     }
 
+    // Alpha is data on data targets (a G-buffer's alpha of -1, say), so it is unbounded like the other channels.
     [Test]
-    public void Premultiplied_ScalesColourByAlpha_KeepingHdrAndNegativeChannels()
+    public void Linear_KeepsAlphaOutsideUnit()
     {
-        Assert.That(Color.Linear(4f, -0.5f, 1f, 0.5f).Premultiplied(), Is.EqualTo(new Vector4(2f, -0.25f, 0.5f, 0.5f)));
+        Assert.That(Color.Linear(0, 0, 0, -1).A, Is.EqualTo(-1f));
+        Assert.That(Color.Linear(0, 0, 0, 5).A, Is.EqualTo(5f));
+    }
+
+    [Test]
+    public void Premultiply_ScalesColourByAlpha_KeepingHdrAndNegativeChannels()
+    {
+        Assert.That(Color.Linear(4f, -0.5f, 1f, 0.5f).Premultiply(), Is.EqualTo(Color.Linear(2f, -0.25f, 0.5f, 0.5f)));
+    }
+
+    [Test]
+    public void Premultiply_RefusesAProductThatOverflows()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Color.Linear(3e38f, 0, 0, 3e38f).Premultiply());
     }
 
     [Test]

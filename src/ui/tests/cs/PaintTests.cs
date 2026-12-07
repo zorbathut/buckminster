@@ -43,7 +43,7 @@ public class UiPaintTests
     // The quad whose fill's red channel is `red`.
     private static VertexUi QuadOf(List<UiBatch> batches, float red)
     {
-        return Quads(batches).Single(vertex => vertex.Fill.X == red);
+        return Quads(batches).Single(vertex => vertex.Fill.R == red);
     }
 
     // A quad's rect in physical pixels: left, top, right, bottom.
@@ -96,7 +96,7 @@ public class UiPaintTests
         second.Root.Painter = new UiCountingPainter(counter, Red(6));
         Node popup = UiTest.Leaf(root, new UiPaintProbe(10, 10) { Shade = 8 });
         root.Layers[0].Open(popup, x, new Placement(x, PlacementSide.Bottom, Align.Start, Vector2.Zero, false, false));
-        float[] reds = Quads(Gather(root)).Select(vertex => vertex.Fill.X).ToArray();
+        float[] reds = Quads(Gather(root)).Select(vertex => vertex.Fill.R).ToArray();
         Assert.That(reds, Is.EqualTo(new float[] { 1, 3, 2, 4, 5, 8, 6 }));
     }
 
@@ -112,11 +112,11 @@ public class UiPaintTests
         Node detached = root.CreateNode();
         detached.Painter = new UiCountingPainter(counter, Red(2));
         Node removed = Probe(column, 10, 10, 3);
-        Assert.That(Quads(Gather(root)).Select(vertex => vertex.Fill.X), Does.Contain(3f));
+        Assert.That(Quads(Gather(root)).Select(vertex => vertex.Fill.R), Does.Contain(3f));
         column.Remove(removed);
         List<UiBatch> batches = Gather(root);
         Assert.That(counter.Paints, Is.Zero);
-        Assert.That(Quads(batches).Select(vertex => vertex.Fill.X), Is.Empty);
+        Assert.That(Quads(batches).Select(vertex => vertex.Fill.R), Is.Empty);
     }
 
     [Test]
@@ -372,7 +372,7 @@ public class UiPaintTests
         empty.Height = SizeSpec.Fixed(0);
         empty.ClipChildren = true;
         Probe(empty, 10, 10, 3);
-        float[] reds = Quads(Gather(root)).Select(vertex => vertex.Fill.X).ToArray();
+        float[] reds = Quads(Gather(root)).Select(vertex => vertex.Fill.R).ToArray();
         Assert.That(reds, Does.Contain(1f));
         Assert.That(reds, Does.Not.Contain(2f), "a command wholly outside its clip is culled");
         Assert.That(reds, Does.Not.Contain(3f), "children of an empty clip are skipped");
@@ -416,8 +416,8 @@ public class UiPaintTests
         node.Height = SizeSpec.Fixed(10);
         node.Painter = new PainterBox(Color.Linear(4, -0.5f, 1, 0.5f), 0, 0, Color.Linear(1, 1, 1, 0.25f));
         VertexUi vertex = Quads(Gather(root)).Single();
-        Assert.That(vertex.Fill, Is.EqualTo(new Vector4(2, -0.25f, 0.5f, 0.5f)));
-        Assert.That(vertex.Border, Is.EqualTo(new Vector4(0.25f, 0.25f, 0.25f, 0.25f)));
+        Assert.That(vertex.Fill, Is.EqualTo(Color.Linear(2, -0.25f, 0.5f, 0.5f)));
+        Assert.That(vertex.Border, Is.EqualTo(Color.Linear(0.25f, 0.25f, 0.25f, 0.25f)));
     }
 
     [Test]
