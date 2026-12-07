@@ -34,7 +34,9 @@ What the engine is ultimately for, in priority order, and so what picks the next
 3. **A Planet Crafter-like game**: first-person 3D survival and terraforming.
 4. **Ports of `../godot-demo-projects`**, as checkpoints along the way.
 
-Order from here: UI (M13 onward; the threaded-wasm spike is done), then **`compat_godot`**, a module that helps port Godot games. It starts with Godot's value types and may later carry Godot's Control widgets, ported or compiled from Godot's MIT source, with the bare part of the node system they need. The full node system isn't planned (a `compat_unity` might follow some day). Buckminster's own UI is never shaped to make `compat_godot` easier.
+Order from here: UI (M13 onward; the threaded-wasm spike is done), then pixel-exact canvases on every platform (below), then **`compat_godot`**, a module that helps port Godot games. It starts with Godot's value types and may later carry Godot's Control widgets, ported or compiled from Godot's MIT source, with the bare part of the node system they need. The full node system isn't planned (a `compat_unity` might follow some day). Buckminster's own UI is never shaped to make `compat_godot` easier.
+
+**Pixel-exact canvases (owner call, 2026-12-06), straight after the UI sequence:** every host's render surface is one texel per physical display pixel, including under per-monitor scaling (a window dragged between monitors of different scale, a browser zoom or a `devicePixelRatio` change), and the display scale reaches C# so `UiRoot.Scale` can follow it.
 
 ## Determinism (hard requirement)
 
@@ -242,7 +244,8 @@ The first UI milestone, after a research pass over Unreal, Godot, Unity, GTK, Qt
 **Done when:** `src/ui` holds the node tree, the layout pass, and Stack, Grid, Flow, Pin and Scroll containers, tested on native and both wasm hosts.
 
 The UI sequence from here, each milestone adding to M13 rather than reshaping it:
-- M14: 2D drawing on the RHL (clipping and mesh updates included), text (Rust shaping and line-breaking, a text layout, a default wrap width), and paint.
+- M14a: paint (retained per-node draw lists) and 2D drawing on the RHL, with clipping and pass-scoped transient meshes.
+- M14b: text (Rust shaping and line-breaking, a text layout, a default wrap width), planned on its own after a spike over the candidate crates (owner call, 2026-12-06: one chunk at a time).
 - M15: hit-testing, input routing, capture, focus and navigation, and user-owned property state.
 - M16: semantics, the web DOM mirror, and text input and IME.
 - M17: styles and basic widgets.
