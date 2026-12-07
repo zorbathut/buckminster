@@ -235,6 +235,127 @@ public class RendererTests
         Assert.That(Pixel(pixels, width, 6, 2), Is.EqualTo(new byte[] { 0, 0, 255 }));
     }
 
+    // A quad's two triangles over (x0, y0)-(x1, y1) in the unit square, as transient data drawn with the unit-square-to-target transform; three triangles' worth of indices for the first, so the next mesh's 16-bit indices start unaligned unless the arena pads them.
+    private static Mesh TransientQuad(Pass pass, float x0, float y0, float x1, float y1, bool oddIndexCount)
+    {
+        QuadVertex[] vertices = [new QuadVertex(x0, y0), new QuadVertex(x1, y0), new QuadVertex(x0, y1), new QuadVertex(x1, y1)];
+        ushort[] indices = oddIndexCount ? [0, 2, 1, 1, 2, 3, 3, 3, 3] : [0, 2, 1, 1, 2, 3];
+        return pass.CreateMeshTransient<QuadVertex>(vertices, QuadLayout, indices);
+    }
+
+    // Transient meshes of one pass share its arenas, each at its own offset, and draw interleaved with a regular mesh.
+    [Test]
+    public async Task MeshTransient_ManyInOnePass_EachLandsBesideARegularMesh()
+    {
+        const uint width = 16;
+        const uint height = 4;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, width, height);
+            ShaderSet set = renderer.LoadShaderSet(ShaderSetQuad.Document);
+            using Texture white = White(renderer);
+            using Sampler sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            using Material material = set.CreateMaterial();
+            material.SetTexture("image", white);
+            material.SetSampler("imageSampler", sampler);
+            material.Set("tint", Vector4.One);
+            using Mesh quad = UnitQuad(renderer);
+            Matrix4x4 whole = PixelRect(0, 0, width, height, width, height);
+            Vector4[] colors = [new Vector4(1f, 0f, 0f, 1f), new Vector4(0f, 1f, 0f, 1f), new Vector4(0f, 0f, 1f, 1f), new Vector4(1f, 1f, 0f, 1f)];
+            Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+            {
+                for (int index = 0; index < 4; index++)
+                {
+                    Mesh mesh = TransientQuad(pass, index / 4f, 0f, (index + 1) / 4f, 1f, index % 2 == 0);
+                    new Drawable(mesh, material).Draw(pass, new ShaderSetQuad.DrawParameters { Transform = whole, DrawTint = colors[index] });
+                    if (index == 1)
+                    {
+                        // The regular mesh over the first quarter's top row, between transient draws.
+                        new Drawable(quad, material).Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(0, 0, 4, 1, width, height), DrawTint = Vector4.One });
+                    }
+                }
+            });
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Assert.That(Pixel(pixels, width, 1, 0), Is.EqualTo(new byte[] { 255, 255, 255 }), "the regular mesh");
+        Assert.That(Pixel(pixels, width, 1, 2), Is.EqualTo(new byte[] { 255, 0, 0 }));
+        Assert.That(Pixel(pixels, width, 5, 2), Is.EqualTo(new byte[] { 0, 255, 0 }));
+        Assert.That(Pixel(pixels, width, 9, 2), Is.EqualTo(new byte[] { 0, 0, 255 }));
+        Assert.That(Pixel(pixels, width, 13, 2), Is.EqualTo(new byte[] { 255, 255, 0 }));
+    }
+
+    // Queue writes all run before the submit, so each pass's transient data must live in buffers of its own: two passes in one encoder, one submit, each drawing its own data.
+    [Test]
+    public async Task MeshTransient_TwoPassesOneSubmit_EachDrawsItsOwnData()
+    {
+        const uint width = 8;
+        const uint height = 4;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, width, height);
+            ShaderSet set = renderer.LoadShaderSet(ShaderSetQuad.Document);
+            using Texture white = White(renderer);
+            using Sampler sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            using Material material = set.CreateMaterial();
+            material.SetTexture("image", white);
+            material.SetSampler("imageSampler", sampler);
+            material.Set("tint", Vector4.One);
+            Matrix4x4 whole = PixelRect(0, 0, width, height, width, height);
+            using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
+            using (Pass first = renderer.BeginPass(encoder, target.View, TargetFormat, new RenderColor { A = 1.0 }, null, ModeRequest.None))
+            {
+                new Drawable(TransientQuad(first, 0f, 0f, 0.5f, 1f, false), material).Draw(first, new ShaderSetQuad.DrawParameters { Transform = whole, DrawTint = new Vector4(1f, 0f, 0f, 1f) });
+                first.End();
+            }
+            using (Pass second = renderer.BeginPass(encoder, target.View, TargetFormat, null, null, ModeRequest.None))
+            {
+                new Drawable(TransientQuad(second, 0.5f, 0f, 1f, 1f, false), material).Draw(second, new ShaderSetQuad.DrawParameters { Transform = whole, DrawTint = new Vector4(0f, 1f, 0f, 1f) });
+                second.End();
+            }
+            context.Device.Queue.Submit([encoder.Finish()]);
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Assert.That(Pixel(pixels, width, 1, 1), Is.EqualTo(new byte[] { 255, 0, 0 }));
+        Assert.That(Pixel(pixels, width, 6, 1), Is.EqualTo(new byte[] { 0, 255, 0 }));
+    }
+
+    [Test]
+    public async Task MeshTransient_DrawnInAnotherPassOrAfterEnd_Throws()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, 4, 4);
+            ShaderSet set = renderer.LoadShaderSet(ShaderSetQuad.Document);
+            using Material material = set.CreateMaterial();
+            using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
+            Mesh mesh;
+            using (Pass first = renderer.BeginPass(encoder, target.View, TargetFormat, null, null, ModeRequest.None))
+            {
+                mesh = TransientQuad(first, 0f, 0f, 1f, 1f, false);
+                first.End();
+                Assert.Throws<InvalidOperationException>(() => TransientQuad(first, 0f, 0f, 1f, 1f, false));
+            }
+            using (Pass second = renderer.BeginPass(encoder, target.View, TargetFormat, null, null, ModeRequest.None))
+            {
+                Assert.Throws<InvalidOperationException>(() => new Drawable(mesh, material).Draw(second, new ShaderSetQuad.DrawParameters { Transform = Matrix4x4.Identity, DrawTint = Vector4.One }));
+            }
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
     // A material drawn once keeps a snapshot of its bind group; a texture disposed after that must still be refused, not bound destroyed.
     [Test]
     public async Task Material_TextureDisposedAfterADraw_IsRefusedAtTheNextDraw()

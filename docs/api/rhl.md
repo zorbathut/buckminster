@@ -69,7 +69,7 @@ public sealed class Material : IDisposable
     public void SetTexture(string name, Texture texture);
 }
 
-/// Vertices and the triangle indices into them, with the layout naming each vertex attribute's semantic. Released by Dispose, or once collected (Renderer).
+/// Vertices and the triangle indices into them, with the layout naming each vertex attribute's semantic. Released by Dispose, or once collected (Renderer). A transient mesh, made by a Pass, belongs to that pass instead: it can be drawn only in that pass, and its data goes when the pass ends.
 public sealed class Mesh : IDisposable
 {
     /// How the vertices are laid out.
@@ -105,6 +105,12 @@ public sealed class ModeRequest : IEquatable<ModeRequest>
 /// A render pass of the RHL: draws made into it are kept, in the order made, and recorded into the caller's encoder by End. End ends only the pass; the caller finishes and submits the encoder. Hold it in a using: disposing a pass that was never ended abandons it, recording nothing, so an exception mid-pass leaves no half-drawn pass behind.
 public sealed class Pass : IDisposable
 {
+    /// A mesh valid only in this pass, drawn as triangles by 32-bit indices; see the 16-bit overload.
+    public Mesh CreateMeshTransient<T>(ReadOnlySpan<T> vertices, VertexLayout layout, ReadOnlySpan<uint> indices) where T : unmanaged;
+
+    /// A mesh valid only in this pass, drawn as triangles by 16-bit indices: its data is copied now and uploaded with the pass's other transient meshes when the pass records, then released with the pass, so per-frame geometry needs no buffers of its own: each pass makes one vertex and one index buffer for all its transient meshes. Draw it through a Drawable like any mesh; drawing it in another pass, or after this one ends, throws.
+    public Mesh CreateMeshTransient<T>(ReadOnlySpan<T> vertices, VertexLayout layout, ReadOnlySpan<ushort> indices) where T : unmanaged;
+
     /// Abandons the pass if it was never ended, recording nothing; a no-op after End.
     public void Dispose();
 

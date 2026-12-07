@@ -5,16 +5,24 @@ using Buckminster.Rll;
 
 namespace Buckminster.Rhl;
 
-/// <summary>Vertices and the triangle indices into them, with the layout naming each vertex attribute's semantic. Released by Dispose, or once collected (Renderer).</summary>
+/// <summary>Vertices and the triangle indices into them, with the layout naming each vertex attribute's semantic. Released by Dispose, or once collected (Renderer). A transient mesh, made by a <see cref="Pass"/>, belongs to that pass instead: it can be drawn only in that pass, and its data goes when the pass ends.</summary>
 public sealed class Mesh : IDisposable
 {
 
     internal Renderer Renderer { get; }
-    internal RenderBuffer Vertices { get; }
-    internal RenderBuffer Indices { get; }
+    // Null for a transient mesh, whose data lives in its pass's arenas until the pass records.
+    internal RenderBuffer? Vertices { get; }
+    internal RenderBuffer? Indices { get; }
     internal RenderIndexFormat IndexFormat { get; }
     internal uint IndexCount { get; }
     internal bool Released { get; private set; }
+
+    // A transient mesh's pass, and where its data starts in that pass's arenas (bytes).
+    internal Pass? TransientPass { get; }
+    internal ulong VertexOffset { get; }
+    internal ulong VertexBytes { get; }
+    internal ulong IndexOffset { get; }
+    internal ulong IndexBytes { get; }
 
     /// <summary>How the vertices are laid out.</summary>
     public VertexLayout Layout { get; }
@@ -29,16 +37,24 @@ public sealed class Mesh : IDisposable
         Layout = layout;
     }
 
+    private Mesh(Renderer renderer, Pass pass, ulong vertexOffset, ulong vertexBytes, ulong indexOffset, ulong indexBytes, RenderIndexFormat indexFormat, uint indexCount, VertexLayout layout)
+    {
+        Renderer = renderer;
+        TransientPass = pass;
+        VertexOffset = vertexOffset;
+        VertexBytes = vertexBytes;
+        IndexOffset = indexOffset;
+        IndexBytes = indexBytes;
+        IndexFormat = indexFormat;
+        IndexCount = indexCount;
+        Layout = layout;
+        // Its pass owns its data, so there is nothing for a finalizer to release.
+        GC.SuppressFinalize(this);
+    }
+
     internal static Mesh Create<TVertex, TIndex>(Renderer renderer, ReadOnlySpan<TVertex> vertices, VertexLayout layout, ReadOnlySpan<TIndex> indices, RenderIndexFormat indexFormat) where TVertex : unmanaged where TIndex : unmanaged
     {
-        if (layout.Stride != (uint)Unsafe.SizeOf<TVertex>())
-        {
-            throw new ArgumentException($"the layout's stride is {layout.Stride} bytes, but a {typeof(TVertex).Name} is {Unsafe.SizeOf<TVertex>()}", nameof(layout));
-        }
-        if (vertices.IsEmpty || indices.IsEmpty)
-        {
-            throw new ArgumentException("a mesh needs vertices and indices");
-        }
+        Check(vertices, layout, indices);
         RenderBuffer vertexBuffer = Upload(renderer, vertices, RenderBufferUsage.Vertex);
         RenderBuffer indexBuffer;
         try
@@ -51,6 +67,23 @@ public sealed class Mesh : IDisposable
             throw;
         }
         return new Mesh(renderer, vertexBuffer, indexBuffer, indexFormat, (uint)indices.Length, layout);
+    }
+
+    internal static Mesh CreateTransient<TVertex, TIndex>(Renderer renderer, Pass pass, ReadOnlySpan<TVertex> vertices, VertexLayout layout, ReadOnlySpan<TIndex> indices, RenderIndexFormat indexFormat, ulong vertexOffset, ulong indexOffset) where TVertex : unmanaged where TIndex : unmanaged
+    {
+        return new Mesh(renderer, pass, vertexOffset, (ulong)vertices.Length * (ulong)Unsafe.SizeOf<TVertex>(), indexOffset, (ulong)indices.Length * (ulong)Unsafe.SizeOf<TIndex>(), indexFormat, (uint)indices.Length, layout);
+    }
+
+    internal static void Check<TVertex, TIndex>(ReadOnlySpan<TVertex> vertices, VertexLayout layout, ReadOnlySpan<TIndex> indices) where TVertex : unmanaged where TIndex : unmanaged
+    {
+        if (layout.Stride != (uint)Unsafe.SizeOf<TVertex>())
+        {
+            throw new ArgumentException($"the layout's stride is {layout.Stride} bytes, but a {typeof(TVertex).Name} is {Unsafe.SizeOf<TVertex>()}", nameof(layout));
+        }
+        if (vertices.IsEmpty || indices.IsEmpty)
+        {
+            throw new ArgumentException("a mesh needs vertices and indices");
+        }
     }
 
     private static RenderBuffer Upload<T>(Renderer renderer, ReadOnlySpan<T> data, RenderBufferUsage usage) where T : unmanaged
@@ -90,7 +123,10 @@ public sealed class Mesh : IDisposable
             return;
         }
         Released = true;
-        Renderer.QueueRelease(Vertices);
-        Renderer.QueueRelease(Indices);
+        if (TransientPass == null)
+        {
+            Renderer.QueueRelease(Vertices!);
+            Renderer.QueueRelease(Indices!);
+        }
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Buckminster.Rll;
 
 namespace Buckminster.Rhl;
@@ -18,6 +19,11 @@ public sealed class Pass : IDisposable
     // Every draw's per-draw parameters, each at an offset aligned for a dynamic uniform binding; grown by doubling, and only its first parameterLength bytes are used.
     private byte[] parameters = new byte[Renderer.UniformAlignment * 16];
     private int parameterLength;
+    // Transient meshes' vertex and index data, each mesh's start aligned to 4 bytes (WebGPU's buffer-offset and write granularity); grown by doubling, and only the first *Length bytes are used.
+    private byte[] vertexArena = Array.Empty<byte>();
+    private int vertexLength;
+    private byte[] indexArena = Array.Empty<byte>();
+    private int indexLength;
     private bool finished;
 
     internal Pass(Renderer renderer, RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, RenderColor? clear, DepthTarget? depth, ModeRequest modes)
@@ -29,6 +35,45 @@ public sealed class Pass : IDisposable
         this.clear = clear;
         this.depth = depth;
         this.modes = modes;
+    }
+
+    /// <summary>A mesh valid only in this pass, drawn as triangles by 16-bit indices: its data is copied now and uploaded with the pass's other transient meshes when the pass records, then released with the pass, so per-frame geometry needs no buffers of its own: each pass makes one vertex and one index buffer for all its transient meshes. Draw it through a <see cref="Drawable"/> like any mesh; drawing it in another pass, or after this one ends, throws.</summary>
+    public Mesh CreateMeshTransient<T>(ReadOnlySpan<T> vertices, VertexLayout layout, ReadOnlySpan<ushort> indices) where T : unmanaged
+    {
+        return CreateTransient(vertices, layout, indices, RenderIndexFormat.Uint16);
+    }
+
+    /// <summary>A mesh valid only in this pass, drawn as triangles by 32-bit indices; see the 16-bit overload.</summary>
+    public Mesh CreateMeshTransient<T>(ReadOnlySpan<T> vertices, VertexLayout layout, ReadOnlySpan<uint> indices) where T : unmanaged
+    {
+        return CreateTransient(vertices, layout, indices, RenderIndexFormat.Uint32);
+    }
+
+    private Mesh CreateTransient<TVertex, TIndex>(ReadOnlySpan<TVertex> vertices, VertexLayout layout, ReadOnlySpan<TIndex> indices, RenderIndexFormat indexFormat) where TVertex : unmanaged where TIndex : unmanaged
+    {
+        if (finished)
+        {
+            throw new InvalidOperationException("the pass has ended");
+        }
+        Mesh.Check(vertices, layout, indices);
+        ulong vertexOffset = Append(ref vertexArena, ref vertexLength, MemoryMarshal.AsBytes(vertices));
+        ulong indexOffset = Append(ref indexArena, ref indexLength, MemoryMarshal.AsBytes(indices));
+        return Mesh.CreateTransient(renderer, this, vertices, layout, indices, indexFormat, vertexOffset, indexOffset);
+    }
+
+    private static ulong Append(ref byte[] arena, ref int length, ReadOnlySpan<byte> data)
+    {
+        int start = (length + 3) & ~3;
+        int end = (start + data.Length + 3) & ~3;
+        if (end > arena.Length)
+        {
+            Array.Resize(ref arena, Math.Max(end, Math.Max(1024, arena.Length * 2)));
+        }
+        arena.AsSpan(length, start - length).Clear();
+        data.CopyTo(arena.AsSpan(start));
+        arena.AsSpan(start + data.Length, end - start - data.Length).Clear();
+        length = end;
+        return (ulong)start;
     }
 
     internal void Record(Drawable drawable, ReadOnlySpan<byte> drawParameters)
@@ -43,6 +88,10 @@ public sealed class Pass : IDisposable
         if (set.Renderer != renderer || mesh.Renderer != renderer)
         {
             throw new ArgumentException("the drawable's material or mesh belongs to another renderer than the pass's", nameof(drawable));
+        }
+        if (mesh.TransientPass != null && mesh.TransientPass != this)
+        {
+            throw new InvalidOperationException($"{set.Document.Name}: the drawable's mesh is transient to another pass; a transient mesh can only be drawn in the pass that made it");
         }
         if (material.Released || mesh.Released)
         {
@@ -108,6 +157,8 @@ public sealed class Pass : IDisposable
     private void RecordInto()
     {
         RenderBuffer? parameterBuffer = null;
+        RenderBuffer? vertexBuffer = null;
+        RenderBuffer? indexBuffer = null;
         Dictionary<ShaderSet, RenderBindGroup> drawGroups = new Dictionary<ShaderSet, RenderBindGroup>();
         try
         {
@@ -115,6 +166,14 @@ public sealed class Pass : IDisposable
             {
                 parameterBuffer = renderer.Device.CreateBuffer(new RenderBufferDescriptor { Size = (ulong)parameterLength, Usage = RenderBufferUsage.Uniform | RenderBufferUsage.CopyDst });
                 renderer.Device.Queue.WriteBuffer(parameterBuffer, 0, (ReadOnlySpan<byte>)parameters.AsSpan(0, parameterLength));
+            }
+            // Each pass uploads its own arenas into buffers of its own: queue writes all run before the caller's submit, so passes sharing one buffer would all read the last pass's data.
+            if (vertexLength > 0)
+            {
+                vertexBuffer = renderer.Device.CreateBuffer(new RenderBufferDescriptor { Size = (ulong)vertexLength, Usage = RenderBufferUsage.Vertex | RenderBufferUsage.CopyDst });
+                renderer.Device.Queue.WriteBuffer(vertexBuffer, 0, (ReadOnlySpan<byte>)vertexArena.AsSpan(0, vertexLength));
+                indexBuffer = renderer.Device.CreateBuffer(new RenderBufferDescriptor { Size = (ulong)indexLength, Usage = RenderBufferUsage.Index | RenderBufferUsage.CopyDst });
+                renderer.Device.Queue.WriteBuffer(indexBuffer, 0, (ReadOnlySpan<byte>)indexArena.AsSpan(0, indexLength));
             }
             using RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
             {
@@ -156,8 +215,16 @@ public sealed class Pass : IDisposable
                 }
                 if (!ReferenceEquals(boundMesh, draw.Mesh))
                 {
-                    pass.SetVertexBuffer(0, draw.Mesh.Vertices);
-                    pass.SetIndexBuffer(draw.Mesh.Indices, draw.Mesh.IndexFormat);
+                    if (draw.Mesh.TransientPass != null)
+                    {
+                        pass.SetVertexBuffer(0, vertexBuffer!, draw.Mesh.VertexOffset, draw.Mesh.VertexBytes);
+                        pass.SetIndexBuffer(indexBuffer!, draw.Mesh.IndexFormat, draw.Mesh.IndexOffset, draw.Mesh.IndexBytes);
+                    }
+                    else
+                    {
+                        pass.SetVertexBuffer(0, draw.Mesh.Vertices!);
+                        pass.SetIndexBuffer(draw.Mesh.Indices!, draw.Mesh.IndexFormat);
+                    }
                     boundMesh = draw.Mesh;
                 }
                 pass.DrawIndexed(draw.Mesh.IndexCount);
@@ -172,6 +239,8 @@ public sealed class Pass : IDisposable
                 group.Destroy();
             }
             parameterBuffer?.Destroy();
+            vertexBuffer?.Destroy();
+            indexBuffer?.Destroy();
         }
     }
 
