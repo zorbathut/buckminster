@@ -70,8 +70,6 @@ class DiscoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             _write(os.path.join(directory, "src", "testrender", "tests", "hlsl", "sub", "test-tri.hlsl"), "")
             _write(os.path.join(directory, "src", "testrender", "tests", "hlsl", "common.hlsli"), "")
-            # A module-library hlsl/ dir has no consumer yet, so it is not a tree.
-            _write(os.path.join(directory, "src", "testrender", "hlsl", "lib.hlsl"), "")
             trees = shadergen.discover_engine(directory)
             self.assertEqual(len(trees), 1)
             tree = trees[0]
@@ -79,6 +77,23 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual([os.path.basename(path) for path in tree.includes], ["common.hlsli"])
             self.assertEqual(tree.out_dir, os.path.join(directory, "src", "testrender", "tests", "cs", "Generated.Shaders"))
             self.assertEqual(tree.namespace, "Buckminster.Tests")
+
+    def test_module_hlsl_dir_feeds_its_library_in_the_library_namespace(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _write(os.path.join(directory, "src", "testrender", "hlsl", "lib.hlsl"), "")
+            _write(os.path.join(directory, "src", "testrender", "cs", "Buckminster.TestRender.csproj"), "")
+            _write(os.path.join(directory, "src", "testrender", "tests", "hlsl", "t.hlsl"), "")
+            trees = shadergen.discover_engine(directory)
+            self.assertEqual([tree.out_dir for tree in trees], [os.path.join(directory, "src", "testrender", "cs", "Generated.Shaders"), os.path.join(directory, "src", "testrender", "tests", "cs", "Generated.Shaders")])
+            self.assertEqual([os.path.basename(path) for path in trees[0].sources], ["lib.hlsl"])
+            self.assertEqual(trees[0].namespace, "Buckminster.TestRender")
+            self.assertNotEqual(trees[0].work_dir, trees[1].work_dir)
+
+    def test_module_hlsl_dir_without_a_single_library_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _write(os.path.join(directory, "src", "testrender", "hlsl", "lib.hlsl"), "")
+            with self.assertRaisesRegex(shadergen.ShaderError, "exactly one .csproj"):
+                shadergen.discover_engine(directory)
 
     def test_project_tree_skips_tests_generated_and_build_dirs(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

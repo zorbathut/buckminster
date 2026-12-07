@@ -1,6 +1,6 @@
 """The shader build: HLSL -> DXC -> SPIR-V -> naga -> WGSL, emitted as C# constants. Each `.hlsl` file is one WGSL module whose entry points are its `[shader("...")]` functions (DXC's library profile compiles them all into one SPIR-V module); `.hlsli` files are includes, never compiled on their own. Every compiled file becomes one `internal static class Shader<Stem>` holding `Wgsl` and one constant per entry point, named from naga's output module so the constants match what the provider sees. A `.shaderset` file (tools/lib/shaderset.py) instead becomes an `internal static class ShaderSet<Stem>` holding its document, and the sources it names are emitted only as part of it.
 
-A shader tree is a set of sources plus the owned directory its C# lands in: an engine module's tests/hlsl/ (feeding tests/cs/, ARCHITECTURE.md "Shaders"), or a project's sources outside tests/ and .buckminster/ (feeding the project's library, via projectgen). Trees are rebuilt whole when their stamp -- a hash over every input that can change the output -- differs, and skipped otherwise."""
+A shader tree is a set of sources plus the owned directory its C# lands in: an engine module's hlsl/ (feeding its cs/ library) or tests/hlsl/ (feeding tests/cs/), ARCHITECTURE.md "Shaders", or a project's sources outside tests/ and .buckminster/ (feeding the project's library, via projectgen). Trees are rebuilt whole when their stamp -- a hash over every input that can change the output -- differs, and skipped otherwise."""
 
 import glob
 import hashlib
@@ -89,8 +89,25 @@ def _inputs_under(root: str, skip_dirs: set[str]) -> _Inputs:
 
 
 def discover_engine(repo_root: str) -> list[ShaderTree]:
-    """The engine's shader trees: each src/<module>/tests/hlsl/ dir, compiled into its tests/cs/ project under Generated.Shaders/."""
+    """The engine's shader trees: each src/<module>/hlsl/ dir, compiled into the module's own cs/ library under Generated.Shaders/ in the library's namespace (its csproj's stem), and each src/<module>/tests/hlsl/ dir, compiled into its tests/cs/ project likewise."""
     trees: list[ShaderTree] = []
+    for hlsl_dir in sorted(glob.glob(os.path.join(repo_root, "src", "*", "hlsl"))):
+        module_dir = os.path.dirname(hlsl_dir)
+        module = os.path.basename(module_dir)
+        projects = sorted(glob.glob(os.path.join(module_dir, "cs", "*.csproj")))
+        if len(projects) != 1:
+            raise ShaderError(f"{hlsl_dir}: a module's shader tree compiles into its cs/ library, so src/{module}/cs needs exactly one .csproj (found {len(projects)})")
+        inputs = _inputs_under(hlsl_dir, set())
+        trees.append(ShaderTree(
+            sources=inputs.sources,
+            includes=inputs.includes,
+            shadersets=inputs.shadersets,
+            modes=inputs.modes,
+            out_dir=os.path.join(module_dir, "cs", "Generated.Shaders"),
+            work_dir=os.path.join(repo_root, "src", "target", "shader-work", module, "lib"),
+            namespace=os.path.splitext(os.path.basename(projects[0]))[0],
+            display_root=repo_root,
+        ))
     for hlsl_dir in sorted(glob.glob(os.path.join(repo_root, "src", "*", "tests", "hlsl"))):
         module_tests = os.path.dirname(hlsl_dir)
         inputs = _inputs_under(hlsl_dir, set())

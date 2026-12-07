@@ -7,7 +7,7 @@
     <Target Name="BuckminsterCheckGeneratedFfi" BeforeTargets="AssignTargetPaths" Condition="'$(BuckminsterHasRustHalf)' == 'true' and '$(DesignTimeBuild)' != 'true'">
         <Error Condition="!Exists('$(MSBuildProjectDirectory)/Ffi/Generated/NativeMethods.g.cs')" Text="Generated FFI bindings not found under Ffi/Generated -- run './tool.bat build' (the codegen step emits them) before building the .NET solution. If this is a new Rust-half module, its crate also needs an entry in ffigen's _CRATES table (tools/lib/ffigen.py)." />
     </Target>
-    <!-- Same instruction for shader classes: a test project beside an hlsl/ dir compiles the C# tools/lib/shadergen.py emits into Generated.Shaders, which a clean checkout lacks. -->
+    <!-- Same instruction for shader classes: a project beside an hlsl/ dir (a module library or its tests) compiles the C# tools/lib/shadergen.py emits into Generated.Shaders, which a clean checkout lacks. -->
     <Target Name="BuckminsterCheckGeneratedShaders" BeforeTargets="AssignTargetPaths" Condition="Exists('$(MSBuildProjectDirectory)/../hlsl') and '$(DesignTimeBuild)' != 'true'">
         <Error Condition="!Exists('$(MSBuildProjectDirectory)/Generated.Shaders/shaders.stamp')" Text="Generated shader classes not found under Generated.Shaders -- run './tool.bat build' (its build-shaders step compiles ../hlsl) before building the .NET solution." />
     </Target>
