@@ -6,6 +6,7 @@ use buckminster_core::ffi::meta::{
     MetaDescriptor, MetaEnum, MetaExport, MetaObject, MetaRoot, MetaStruct, MetaTrait,
 };
 // An unreferenced dependency is not linked, and its exports would silently vanish from the dump.
+use buckminster_general as _;
 use buckminster_host_desktop as _;
 use buckminster_host_web as _;
 use buckminster_input as _;
@@ -376,6 +377,27 @@ mod tests {
             .expect("buckminster_test_host_probe present");
         // crate_name routes this export to the host-desktop assembly; a wrong one would silently merge it into core's bindings.
         assert_eq!(probe["crate_name"], "buckminster-host-desktop");
+    }
+
+    #[buckminster_test_support::test]
+    fn dump_marks_general_color_extended() {
+        let value = parsed();
+        let color = value["structs"]
+            .as_array()
+            .expect("structs is an array")
+            .iter()
+            .find(|entry| entry["name"] == "Color")
+            .expect("Color present");
+        assert_eq!(color["crate_name"], "buckminster-general");
+        assert_eq!(color["public"], true);
+        assert_eq!(color["extended"], true);
+        let engine_config = value["structs"]
+            .as_array()
+            .expect("structs is an array")
+            .iter()
+            .find(|entry| entry["name"] == "EngineConfig")
+            .expect("EngineConfig present");
+        assert_eq!(engine_config["extended"], false);
     }
 
     #[buckminster_test_support::test]

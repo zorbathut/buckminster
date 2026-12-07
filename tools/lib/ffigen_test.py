@@ -527,5 +527,12 @@ class ExtendedStructs(unittest.TestCase):
 
 
 
+class BindingFacingNamespacesAreDistinct(unittest.TestCase):
+    # The wasm test host sees every assembly's internals, so two crates' internal plumbing in one namespace would be ambiguous there.
+    def test_every_crate_has_its_own_ffi_namespace(self) -> None:
+        namespaces = [info.ffi_namespace for info in ffigen._CRATES.values()]
+        self.assertEqual(len(namespaces), len(set(namespaces)), namespaces)
+
+
 if __name__ == "__main__":
     unittest.main()

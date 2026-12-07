@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["api-dump", "core", "ffi-dump", "ffi-macros", "host-desktop", "host-web", "input", "rll", "shader-compile", "test-macros", "test-support", "wasm-root", "webgpu-sys", "windowing"]
+members = ["api-dump", "core", "ffi-dump", "ffi-macros", "general", "host-desktop", "host-web", "input", "rll", "shader-compile", "test-macros", "test-support", "wasm-root", "webgpu-sys", "windowing"]
 # Not default members, each added via explicit -p on the cells where it belongs. ffi-dump enables core's ffi-dump feature, which feature unification would otherwise compile into the shipped cdylib/staticlib. host-desktop is native-only (the winit platform layer), and the wasm cells run plain default-member `cargo test`. webgpu-sys, rll and host-web: their native tests link the provisioned wgpu-native, which the wasm cells must never attempt (the browser runs the RLL through the C# suite instead). api-dump is a host-side source-analysis tool; the wasm cells have no business compiling syn/prettyplease. shader-compile is the shader build's host-side naga tool, likewise nothing a wasm cell compiles. wasm-root is the wasm executor root: nothing to test, built only by build-rust-wasm's explicit -p.
-default-members = ["core", "ffi-macros", "input", "test-macros", "test-support", "windowing"]
+default-members = ["core", "ffi-macros", "general", "input", "test-macros", "test-support", "windowing"]
 
 # Unreleased upstream fixes, each pinned to an exact commit so nothing can move it. A patch rather than a dependency in host-desktop, since a git or path dependency would also resolve the crate's dev-dependencies into Cargo.lock; the cost is an unused-patch warning from the trybuild workspaces the compile-fail tests build, which copy this section.
 [patch.crates-io]

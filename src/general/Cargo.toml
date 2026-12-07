@@ -1,0 +1,17 @@
+[package]
+name = "buckminster-general"
+version.workspace = true
+edition = "2024"
+license = "MIT"
+
+# Language subdirs inside src/<module>/, so the crate root is rust/, not cargo's default src/.
+[lib]
+path = "rust/lib.rs"
+crate-type = ["rlib"]
+
+[features]
+# The ffi-dump cfg the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch, forwarded to core's.
+ffi-dump = ["buckminster-core/ffi-dump"]
+
+[dependencies]
+buckminster-core = { path = "../core" }

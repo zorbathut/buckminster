@@ -11,6 +11,7 @@ crate-type = ["rlib"]
 [dependencies]
 buckminster-core = { path = "../core" }
 buckminster-host-web = { path = "../host-web" }
+buckminster-general = { path = "../general" }
 buckminster-input = { path = "../input" }
 buckminster-rll = { path = "../rll" }
 buckminster-windowing = { path = "../windowing" }

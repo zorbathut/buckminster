@@ -3,29 +3,9 @@ using System.Numerics;
 
 namespace Buckminster;
 
-/// <summary>A colour: linear RGBA on sRGB (Rec.709) primaries, as four finite floats. Values are unbounded in the scRGB convention: a channel above 1 is brighter than reference white (HDR), and a negative channel is a colour outside the sRGB gamut, so wide-gamut and HDR colours are exact; alpha is unbounded too, for data targets. Whether alpha is straight or premultiplied is up to the API taking the colour, which says which it expects; <see cref="Premultiply"/> converts. Build one with <see cref="Linear"/> or <see cref="FromSrgb(byte, byte, byte, byte)"/>, which say which space the numbers are in.</summary>
-public readonly record struct Color
+// The hand-written half of the generated Color (its fields, private constructor and type doc come from buckminster_general::Color): the named constructors and helpers, which are how C# builds one besides default (transparent black).
+public readonly partial record struct Color
 {
-    private Color(float r, float g, float b, float a)
-    {
-        R = r;
-        G = g;
-        B = b;
-        A = a;
-    }
-
-    /// <summary>Red, linear.</summary>
-    public float R { get; }
-
-    /// <summary>Green, linear.</summary>
-    public float G { get; }
-
-    /// <summary>Blue, linear.</summary>
-    public float B { get; }
-
-    /// <summary>Alpha: coverage from 0 to 1 for colour, anything for data.</summary>
-    public float A { get; }
-
     /// <summary>Opaque black.</summary>
     public static Color Black
     {

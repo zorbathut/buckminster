@@ -17,6 +17,7 @@ ffi-dump = ["buckminster-core/ffi-dump", "buckminster-rll/ffi-dump", "buckminste
 
 [dependencies]
 buckminster-core = { path = "../core" }
+buckminster-general = { path = "../general" }
 buckminster-input = { path = "../input" }
 buckminster-windowing = { path = "../windowing" }
 # Its render exports must exist in the cdylib C# loads (lib.rs carries the keep-linked reference).

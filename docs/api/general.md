@@ -2,30 +2,56 @@
 
 # general -- public API
 
-Signatures with first doc lines only: bodies, private items, and remaining doc text are elided.
+Signatures with first doc lines only: bodies, private items, and remaining doc text are elided. Macro-generated Rust items appear as their invocation or attribute lines; the public surface they generate is visible in the C# sections.
+
+## Rust -- crate `buckminster-general`
+
+### `crate`
+
+> General's Rust half: value types used across modules that aren't kernel machinery, mirrored into the bindings. `Color` is the first.
+
+```rust
+/// A colour: linear RGBA on sRGB (Rec.709) primaries, as four finite floats. Values are unbounded in the scRGB convention: a channel above 1 is brighter than reference white (HDR), and a negative channel is a colour outside the sRGB gamut, so wide-gamut and HDR colours are exact; alpha is unbounded too, for data targets. Whether alpha is straight or premultiplied is up to the API taking the colour, which says which it expects. Bindings build one only through their named constructors, which say which space the numbers are in.
+#[buckminster_struct(public, extended, closed)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Color {
+    /// Red, linear.
+    pub r: f32,
+
+    /// Green, linear.
+    pub g: f32,
+
+    /// Blue, linear.
+    pub b: f32,
+
+    /// Alpha: coverage from 0 to 1 for colour, anything for data.
+    pub a: f32,
+}
+```
 
 ## C# -- assembly `Buckminster.General`
 
 ### namespace `Buckminster`
 
 ```csharp
-/// A colour: linear RGBA on sRGB (Rec.709) primaries, as four finite floats. Values are unbounded in the scRGB convention: a channel above 1 is brighter than reference white (HDR), and a negative channel is a colour outside the sRGB gamut, so wide-gamut and HDR colours are exact; alpha is unbounded too, for data targets. Whether alpha is straight or premultiplied is up to the API taking the colour, which says which it expects; Premultiply converts. Build one with Single) or Byte), which say which space the numbers are in.
+/// A colour: linear RGBA on sRGB (Rec.709) primaries, as four finite floats. Values are unbounded in the scRGB convention: a channel above 1 is brighter than reference white (HDR), and a negative channel is a colour outside the sRGB gamut, so wide-gamut and HDR colours are exact; alpha is unbounded too, for data targets. Whether alpha is straight or premultiplied is up to the API taking the colour, which says which it expects. Bindings build one only through their named constructors, which say which space the numbers are in.
 public readonly struct Color : IEquatable<Color>
 {
     /// Alpha: coverage from 0 to 1 for colour, anything for data.
-    public float A { get; }
+    public readonly float A;
 
     /// Blue, linear.
-    public float B { get; }
+    public readonly float B;
+
+    /// Green, linear.
+    public readonly float G;
+
+    /// Red, linear.
+    public readonly float R;
 
     /// Opaque black.
     public static Color Black { get; }
-
-    /// Green, linear.
-    public float G { get; }
-
-    /// Red, linear.
-    public float R { get; }
 
     /// Fully transparent.
     public static Color Transparent { get; }

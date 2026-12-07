@@ -30,16 +30,20 @@ class _CrateInfo:
     out_dir: tuple[str, ...]
     namespace: str
     tests_dir: tuple[str, ...] | None
+    # Set only where two crates share a game-facing namespace, since each crate's binding-facing namespace must be its own: the wasm test host sees every assembly's internals, so two internal NativeMethods in one namespace would be ambiguous there.
+    ffi_namespace_override: str | None = None
 
     @property
     def ffi_namespace(self) -> str:
-        """The binding-facing namespace, derived so a crate's two namespaces can't drift apart."""
-        return f"{self.namespace}.Ffi"
+        """The binding-facing namespace, derived from the game-facing one (so the two can't drift apart) unless overridden."""
+        return self.ffi_namespace_override or f"{self.namespace}.Ffi"
 
 
 # Keyed on CARGO_PKG_NAME. An exporting crate absent here is a loud GenError, never a silent merge into another crate's files. Generated code reaches other assemblies only through their public surface (core's binding-facing API, FfiCall and FfiCode, CallbackTable and CallbackExceptionStash for trait thunks, and other crates' binding-facing mirrors and handles), so onboarding a crate needs no InternalsVisibleTo. Mirrors and traits may live in any mapped crate.
 _CRATES = {
     _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), namespace="Buckminster", tests_dir=("src", "core", "tests", "cs", "Generated")),
+    # General's public namespace is core's, Buckminster: both hold the engine's basic types. Its binding-facing namespace is its own.
+    "buckminster-general": _CrateInfo(out_dir=("src", "general", "cs", "Ffi", "Generated"), namespace="Buckminster", tests_dir=("src", "general", "tests", "cs", "Generated"), ffi_namespace_override="Buckminster.General.Ffi"),
     "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Desktop", tests_dir=None),
     # No test project: host-web's C# runs only in the browser, so its layout tests compile into the wasm test host alone, which takes every src/*/tests/cs (src/WasmHost.props).
     "buckminster-host-web": _CrateInfo(out_dir=("src", "host-web", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Web", tests_dir=("src", "host-web", "tests", "cs", "Generated")),
@@ -51,6 +55,7 @@ _CRATES = {
 # Mirrors the csproj ProjectReferences, because an export may only name a RID handle whose owner's assembly its own assembly can see. Growing an edge means also adding the ProjectReference, or the generated code fails the C# build with nothing explaining it.
 _ASSEMBLY_REFS: dict[str, set[str]] = {
     _CORE_CRATE: set(),
+    "buckminster-general": {_CORE_CRATE},
     "buckminster-host-desktop": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
     "buckminster-host-web": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
     "buckminster-input": {_CORE_CRATE},

@@ -1,5 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <!-- Commonly-used managed code outside the minimum core. May reference Core but does no FFI of its own; anything above core may reference it, modules and usergames included. -->
+    <!-- Commonly-used code outside the minimum core: value types and helpers that aren't kernel machinery (Color, RngStream). Its Rust half (src/general/rust) mirrors the types other modules' bindings carry. References Core alone; anything above core may reference it, modules and usergames included. -->
+
+    <ItemGroup>
+        <!-- Tests reach the internals (the wasm test host compiles them under its own identity): the generated layout tests call the internal layout seams. -->
+        <InternalsVisibleTo Include="Buckminster.Tests.General" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
+        <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+    </ItemGroup>
 
 </Project>
