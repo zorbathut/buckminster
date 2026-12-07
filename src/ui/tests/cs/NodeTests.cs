@@ -82,14 +82,14 @@ public class UiTreeTests
         Node c = UiTest.Leaf(root, new UiBox(0, 30, 0, 10));
         row.Insert(0, c);
         root.UpdateLayout();
-        Assert.That(a.Bounds.Position.X, Is.EqualTo(30));
+        Assert.That(a.Bounds.Min.X, Is.EqualTo(30));
         row.Move(c, 2);
         root.UpdateLayout();
-        Assert.That(c.Bounds.Position.X, Is.EqualTo(30));
+        Assert.That(c.Bounds.Min.X, Is.EqualTo(30));
         row.Remove(a);
         root.UpdateLayout();
         Assert.That(a.IsPlaced, Is.False);
-        Assert.That(b.Bounds.Position.X, Is.EqualTo(0));
+        Assert.That(b.Bounds.Min.X, Is.EqualTo(0));
         Assert.That(row.Children, Is.EqualTo(new[] { b, c }));
     }
 
@@ -107,7 +107,7 @@ public class UiTreeTests
         second.Add(moving);
         root.UpdateLayout();
         Assert.That(first.Bounds.Size.X, Is.EqualTo(0));
-        Assert.That(moving.AbsoluteRect.Position.X, Is.EqualTo(50));
+        Assert.That(moving.AbsoluteRect.Min.X, Is.EqualTo(50));
     }
 
     [Test]

@@ -301,8 +301,8 @@ public sealed class LayoutImage : Layout
     /// Multiplies the texels. Default white.
     public Color Tint { get; set; }
 
-    /// The region of the texture shown, 0 to 1 across it. Default all of it.
-    public Rect Uv { get; set; }
+    /// The region of the texture shown, 0 to 1 across it; inverted on an axis (Max below Min), it mirrors the image along that axis. Default all of it.
+    public Rect2F Uv { get; set; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
@@ -384,7 +384,7 @@ public readonly struct MeasureContext
 public sealed class Node
 {
     /// This node's rectangle relative to the surface, as of the last layout. Refused while a layout is measuring.
-    public Rect AbsoluteRect { get; }
+    public Rect2F AbsoluteRect { get; }
 
     /// Where this node sits within its slot on the block axis when it doesn't fill it. Default Start.
     public Align AlignBlock { get; set; }
@@ -393,7 +393,7 @@ public sealed class Node
     public Align AlignInline { get; set; }
 
     /// This node's rectangle relative to its parent's top-left corner, as of the last layout. Refused while a layout is measuring.
-    public Rect Bounds { get; }
+    public Rect2F Bounds { get; }
 
     /// The children in order, including any the layout realized.
     public IReadOnlyList<Node> Children { get; }
@@ -450,7 +450,7 @@ public sealed class Node
     public ILayoutSlot? Slot { get; set; }
 
     /// AbsoluteRect with each edge rounded to the nearest physical pixel at Scale, so adjacent nodes share edges exactly. Still in logical units.
-    public Rect SnappedRect { get; }
+    public Rect2F SnappedRect { get; }
 
     /// The width rule. Default Fit.
     public SizeSpec Width { get; set; }
@@ -496,10 +496,10 @@ public sealed class PaintContext
     public Node Node { get; }
 
     /// A box over rect of fill, its corners rounded to cornerRadius, with a border borderWidth wide inside its edge in border.
-    public void Box(Rect rect, Color fill, float cornerRadius, float borderWidth, Color border);
+    public void Box(Rect2F rect, Color fill, float cornerRadius, float borderWidth, Color border);
 
     /// The uv region of texture (0 to 1 across it) stretched over rect, multiplied by tint. The texture must hold premultiplied colour (ColorPremultiplied).
-    public void Image(Rect rect, Texture texture, Rect uv, Color tint);
+    public void Image(Rect2F rect, Texture texture, Rect2F uv, Color tint);
 }
 
 /// A node's decoration (Painter): what it paints behind its content and children, such as a box or a background image. Painters are immutable values, compared by value, so one can be shared by many nodes and setting an equal one changes nothing.
@@ -535,7 +535,7 @@ public sealed class PainterBox : Painter, IEquatable<PainterBox>
 public sealed class PainterImage : Painter, IEquatable<PainterImage>
 {
     /// The uv region of texture (0 to 1 across the texture), multiplied by tint. The texture must hold premultiplied colour (ColorPremultiplied).
-    public PainterImage(Texture texture, Rect uv, Color tint);
+    public PainterImage(Texture texture, Rect2F uv, Color tint);
 
     /// The texture drawn.
     public Texture Texture { get; }
@@ -543,8 +543,8 @@ public sealed class PainterImage : Painter, IEquatable<PainterImage>
     /// Multiplies the texels.
     public Color Tint { get; }
 
-    /// The region of the texture drawn, 0 to 1 across it.
-    public Rect Uv { get; }
+    /// The region of the texture drawn, 0 to 1 across it; inverted on an axis (Max below Min), it mirrors the image along that axis.
+    public Rect2F Uv { get; }
     public override void Paint(PaintContext context, Vector2F size);
 }
 
@@ -602,27 +602,6 @@ public sealed class Popup
 
     /// How the popup is placed; resolved again on every layout, so it follows its target.
     public Placement Placement { get; set; }
-}
-
-/// An axis-aligned rectangle in logical UI units: Position is its top-left corner, Size its extent.
-public readonly struct Rect : IEquatable<Rect>
-{
-    /// An axis-aligned rectangle in logical UI units: Position is its top-left corner, Size its extent.
-    public Rect(Vector2F Position, Vector2F Size);
-
-    /// The y coordinate of the bottom edge.
-    public float Bottom { get; }
-
-    /// The x coordinate of the left edge.
-    public float Left { get; }
-    public Vector2F Position { get; set; }
-
-    /// The x coordinate of the right edge.
-    public float Right { get; }
-    public Vector2F Size { get; set; }
-
-    /// The y coordinate of the top edge.
-    public float Top { get; }
 }
 
 /// How a node's size on one axis is chosen.

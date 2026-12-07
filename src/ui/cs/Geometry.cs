@@ -1,45 +1,5 @@
 namespace Buckminster.Ui;
 
-/// <summary>An axis-aligned rectangle in logical UI units: <see cref="Position"/> is its top-left corner, <see cref="Size"/> its extent.</summary>
-public readonly record struct Rect(Vector2F Position, Vector2F Size)
-{
-    /// <summary>The x coordinate of the left edge.</summary>
-    public float Left
-    {
-        get
-        {
-            return Position.X;
-        }
-    }
-
-    /// <summary>The y coordinate of the top edge.</summary>
-    public float Top
-    {
-        get
-        {
-            return Position.Y;
-        }
-    }
-
-    /// <summary>The x coordinate of the right edge.</summary>
-    public float Right
-    {
-        get
-        {
-            return Position.X + Size.X;
-        }
-    }
-
-    /// <summary>The y coordinate of the bottom edge.</summary>
-    public float Bottom
-    {
-        get
-        {
-            return Position.Y + Size.Y;
-        }
-    }
-}
-
 /// <summary>Space on each side of a box, in logical UI units. Start and End are the inline edges, which are left and right in left-to-right content and swap in right-to-left content.</summary>
 public readonly record struct Thickness(float Start, float Top, float End, float Bottom)
 {

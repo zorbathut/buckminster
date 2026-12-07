@@ -33,7 +33,7 @@ public class UiStackTests
         root.UpdateLayout();
         Assert.That(a.Bounds.Size.X, Is.EqualTo(50));
         Assert.That(b.Bounds.Size.X, Is.EqualTo(150));
-        Assert.That(c.Bounds.Position.X, Is.EqualTo(200));
+        Assert.That(c.Bounds.Min.X, Is.EqualTo(200));
     }
 
     [Test]

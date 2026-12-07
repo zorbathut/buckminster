@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Numerics;
+using System.Runtime.InteropServices;
+using Buckminster.Rhl;
 using Buckminster.Ui;
 using NUnit.Framework;
 
@@ -13,6 +14,15 @@ internal sealed record class UiThrowingPainter : Painter
     public override void Paint(PaintContext context, Vector2F size)
     {
         throw new InvalidOperationException("UiThrowingPainter always throws");
+    }
+}
+
+// A painter that boxes one given rect, for the rect validation tests.
+internal sealed record class UiRectPainter(Rect2F Rect) : Painter
+{
+    public override void Paint(PaintContext context, Vector2F size)
+    {
+        context.Box(Rect, Color.White, 0, 0, Color.White);
     }
 }
 
@@ -47,10 +57,10 @@ public class UiPaintTests
     }
 
     // A quad's rect in physical pixels: left, top, right, bottom.
-    private static Vector4 Edges(VertexUi vertex)
+    private static Rect2F Edges(VertexUi vertex)
     {
         Vector2F center = vertex.Position - vertex.Local;
-        return new Vector4(center.X - vertex.HalfSize.X, center.Y - vertex.HalfSize.Y, center.X + vertex.HalfSize.X, center.Y + vertex.HalfSize.Y);
+        return new Rect2F(center - vertex.HalfSize, center + vertex.HalfSize);
     }
 
     private static Color Red(float red)
@@ -171,10 +181,10 @@ public class UiPaintTests
         Gather(root);
         node.Padding = new Thickness(1, 2, 3, 4);
         Gather(root);
-        Assert.That(node.DrawList.Single().Rect.Position, Is.EqualTo(new Vector2F(1, 2)));
+        Assert.That(node.DrawList.Single().Rect.Min, Is.EqualTo(new Vector2F(1, 2)));
         group.Direction = Direction.Rtl;
         Gather(root);
-        Assert.That(node.DrawList.Single().Rect.Position, Is.EqualTo(new Vector2F(3, 2)), "an ancestor's direction mirrors the padding the content paints inside");
+        Assert.That(node.DrawList.Single().Rect.Min, Is.EqualTo(new Vector2F(3, 2)), "an ancestor's direction mirrors the padding the content paints inside");
         node.Layout = new UiPaintProbe(10, 10) { Shade = 0.5f };
         Gather(root);
         Assert.That(node.DrawList.Single().Fill.R, Is.EqualTo(0.5f), "a new layout paints its own content");
@@ -339,9 +349,9 @@ public class UiPaintTests
         Probe(column, 10, 10, 9);
         outer.Painter = new PainterBox(Red(11), 0, 0, Red(11));
         List<UiBatch> batches = Gather(root);
-        Assert.That(QuadOf(batches, 7).Clip, Is.EqualTo(new Vector4(0, 0, 60, 50)));
-        Assert.That(QuadOf(batches, 11).Clip, Is.EqualTo(new Vector4(0, 0, 200, 200)), "a node's clip applies to its descendants, not its own paint");
-        Assert.That(QuadOf(batches, 9).Clip, Is.EqualTo(new Vector4(0, 0, 200, 200)), "a sibling after the clipped subtree is clipped only by the target");
+        Assert.That(QuadOf(batches, 7).Clip, Is.EqualTo(new Rect2F(new Vector2F(0, 0), new Vector2F(60, 50))));
+        Assert.That(QuadOf(batches, 11).Clip, Is.EqualTo(new Rect2F(new Vector2F(0, 0), new Vector2F(200, 200))), "a node's clip applies to its descendants, not its own paint");
+        Assert.That(QuadOf(batches, 9).Clip, Is.EqualTo(new Rect2F(new Vector2F(0, 0), new Vector2F(200, 200))), "a sibling after the clipped subtree is clipped only by the target");
         Assert.That(batches, Has.Count.EqualTo(1), "clip changes don't break a batch");
     }
 
@@ -354,7 +364,7 @@ public class UiPaintTests
         scroll.Width = SizeSpec.Fixed(50);
         scroll.Height = SizeSpec.Fixed(30);
         Probe(scroll, 40, 100, 7);
-        Assert.That(QuadOf(Gather(root), 7).Clip, Is.EqualTo(new Vector4(0, 0, 50, 30)));
+        Assert.That(QuadOf(Gather(root), 7).Clip, Is.EqualTo(new Rect2F(new Vector2F(0, 0), new Vector2F(50, 30))));
     }
 
     [Test]
@@ -389,7 +399,7 @@ public class UiPaintTests
         Node button = Probe(scroll, 40, 20, 1);
         Layer popups = root.AddLayer("popups");
         popups.Open(UiTest.Leaf(root, new UiPaintProbe(80, 80) { Shade = 2 }), button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
-        Assert.That(QuadOf(Gather(root), 2).Clip, Is.EqualTo(new Vector4(0, 0, 200, 200)));
+        Assert.That(QuadOf(Gather(root), 2).Clip, Is.EqualTo(new Rect2F(new Vector2F(0, 0), new Vector2F(200, 200))));
     }
 
     [Test]
@@ -400,10 +410,10 @@ public class UiPaintTests
         Probe(row, 10.3f, 10, 1);
         Probe(row, 10.3f, 10, 2);
         List<UiBatch> batches = Gather(root);
-        Vector4 first = Edges(QuadOf(batches, 1));
-        Vector4 second = Edges(QuadOf(batches, 2));
-        Assert.That(first, Is.EqualTo(new Vector4(0, 0, 13, 13)));
-        Assert.That(second, Is.EqualTo(new Vector4(13, 0, 26, 13)));
+        Rect2F first = Edges(QuadOf(batches, 1));
+        Rect2F second = Edges(QuadOf(batches, 2));
+        Assert.That(first, Is.EqualTo(new Rect2F(new Vector2F(0, 0), new Vector2F(13, 13))));
+        Assert.That(second, Is.EqualTo(new Rect2F(new Vector2F(13, 0), new Vector2F(26, 13))));
     }
 
     [Test]
@@ -418,6 +428,37 @@ public class UiPaintTests
         VertexUi vertex = Quads(Gather(root)).Single();
         Assert.That(vertex.Fill, Is.EqualTo(Color.Linear(2, -0.25f, 0.5f, 0.5f)));
         Assert.That(vertex.Border, Is.EqualTo(Color.Linear(0.25f, 0.25f, 0.25f, 0.25f)));
+    }
+
+    [Test]
+    public void Values_AnInvertedPaintRectFailsThePaint_AndAnEmptyOneIsAccepted()
+    {
+        using EngineScope scope = new EngineScope();
+        UiRoot root = UiTest.Root(100, 100);
+        Node column = UiTest.Layer(root, Axis.Vertical);
+        Node inverted = UiTest.Add(column, null);
+        inverted.Width = SizeSpec.Fixed(10);
+        inverted.Height = SizeSpec.Fixed(10);
+        inverted.Painter = new UiRectPainter(new Rect2F(new Vector2F(5, 0), new Vector2F(4, 10)));
+        Node empty = UiTest.Add(column, null);
+        empty.Width = SizeSpec.Fixed(10);
+        empty.Height = SizeSpec.Fixed(10);
+        empty.Painter = new UiRectPainter(new Rect2F(new Vector2F(5, 5), new Vector2F(5, 5)));
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {inverted.Id} failed to paint") && record.Message.Contains(nameof(ArgumentOutOfRangeException)));
+        Gather(root);
+        Assert.That(inverted.DrawList, Is.Empty);
+        Assert.That(empty.DrawList, Has.Count.EqualTo(1), "an empty rect is valid; drawing culls it");
+    }
+
+    // The layout is hand-written against the struct, whose Clip field's order comes from General's Rust Rect2F.
+    [Test]
+    public void Vertex_LayoutMatchesTheStruct()
+    {
+        VertexLayout layout = VertexUi.CreateLayout();
+        string[] fields = typeof(VertexUi).GetFields().Select(field => field.Name).ToArray();
+        Assert.That(layout.Stride, Is.EqualTo(Marshal.SizeOf<VertexUi>()));
+        Assert.That(layout.Elements.Select(element => (int)element.Offset), Is.EqualTo(fields.Select(field => (int)Marshal.OffsetOf<VertexUi>(field))));
+        Assert.That(Marshal.OffsetOf<Rect2F>(nameof(Rect2F.Max)), Is.EqualTo((nint)8), "Clip reads as (min.x, min.y, max.x, max.y)");
     }
 
     [Test]

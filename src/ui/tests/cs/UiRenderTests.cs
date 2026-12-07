@@ -140,13 +140,38 @@ public class UiRenderTests
             box.Width = SizeSpec.Fixed(10);
             box.Height = SizeSpec.Fixed(10);
             box.Painter = new PainterBox(Color.White, 0, 0, Color.White);
-            UiTest.Add(column, null).Painter = new PainterImage(second, new Rect(Vector2F.Zero, Vector2F.One), Color.White);
+            UiTest.Add(column, null).Painter = new PainterImage(second, new Rect2F(Vector2F.Zero, Vector2F.One), Color.White);
             root.UpdateLayout();
             root.Paint();
             Assert.That(image.DrawList.Single().Rect, Is.EqualTo(UiTest.R(3, 4, 2, 1)), "an image's natural size is its texels, and it paints inside the padding");
             Assert.That(image.DrawList.Single().Texture, Is.SameAs(first));
             List<UiBatch> batches = UiGeometry.Build(root, root.SurfaceSize);
             Assert.That(batches.Select(batch => batch.Texture), Is.EqualTo(new Texture?[] { first, null }), "two images of one texture share a batch; the zero-height PainterImage node is culled");
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
+    [Test]
+    public async Task Image_AnInvertedUvRectMirrorsTheImage()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Texture texture = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 }, TextureContents.ColorPremultiplied);
+            UiRoot root = UiTest.Root(100, 100);
+            Node column = UiTest.Layer(root, Axis.Vertical);
+            Node node = UiTest.Add(column, null);
+            node.Width = SizeSpec.Fixed(10);
+            node.Height = SizeSpec.Fixed(10);
+            node.Painter = new PainterImage(texture, new Rect2F(new Vector2F(1, 0), new Vector2F(0, 1)), Color.White);
+            root.Paint();
+            List<VertexUi> vertices = UiGeometry.Build(root, root.SurfaceSize).Single().Vertices;
+            // The quad's corners lie a pixel outside the 10-pixel rect, where UVs extrapolate: U runs from 1.1 at the left to -0.1 at the right.
+            Assert.That(vertices[0].Uv.X, Is.EqualTo(1.1f).Within(1e-5f));
+            Assert.That(vertices[1].Uv.X, Is.EqualTo(-0.1f).Within(1e-5f));
+            Assert.That(vertices[0].Uv.Y, Is.EqualTo(-0.1f).Within(1e-5f));
         }
         await RenderTest.Settle(context, demesne);
     }
@@ -162,7 +187,7 @@ public class UiRenderTests
             using Texture straight = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 0, 0, 128 }, TextureContents.ColorStraight);
             using Texture data = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8Unorm, new byte[] { 1, 2, 3, 4 }, TextureContents.Data);
             using Texture colour = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 0, 0, 255 }, TextureContents.ColorPremultiplied);
-            Rect all = new Rect(Vector2F.Zero, Vector2F.One);
+            Rect2F all = new Rect2F(Vector2F.Zero, Vector2F.One);
             foreach (Texture wrong in new[] { straight, data })
             {
                 ArgumentException refused = Assert.Throws<ArgumentException>(() => new LayoutImage(wrong))!;

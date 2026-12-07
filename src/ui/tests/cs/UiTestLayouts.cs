@@ -338,7 +338,7 @@ internal sealed record class UiCountingPainter(UiPaintCounter Counter, Color Fil
     public override void Paint(PaintContext context, Vector2F size)
     {
         Counter.Paints++;
-        context.Box(new Rect(Vector2F.Zero, size), Fill, 0, 0, Fill);
+        context.Box(new Rect2F(Vector2F.Zero, size), Fill, 0, 0, Fill);
     }
 }
 
@@ -415,7 +415,7 @@ internal sealed class UiPaintProbe : Layout
     {
         Paints++;
         OnPaint?.Invoke(context);
-        context.Box(new Rect(Vector2F.Zero, size), Color.Linear(shade, shade, shade, 1), 0, 0, Color.Black);
+        context.Box(new Rect2F(Vector2F.Zero, size), Color.Linear(shade, shade, shade, 1), 0, 0, Color.Black);
     }
 }
 
@@ -449,8 +449,8 @@ internal static class UiTest
         return node;
     }
 
-    public static Rect R(float x, float y, float width, float height)
+    public static Rect2F R(float x, float y, float width, float height)
     {
-        return new Rect(new Vector2F(x, y), new Vector2F(width, height));
+        return Rect2F.FromMinSize(new Vector2F(x, y), new Vector2F(width, height));
     }
 }

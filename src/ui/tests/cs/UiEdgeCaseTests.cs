@@ -92,9 +92,9 @@ public class UiPopupEdgeTests
         popups.Open(menu, button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         root.UpdateLayout();
         Assert.That(menu.EffectiveDirection, Is.EqualTo(Direction.Rtl));
-        Assert.That(item.Bounds.Position.X, Is.EqualTo(70));
+        Assert.That(item.Bounds.Min.X, Is.EqualTo(70));
         page.Direction = Direction.Ltr;
         root.UpdateLayout();
-        Assert.That(item.Bounds.Position.X, Is.EqualTo(0));
+        Assert.That(item.Bounds.Min.X, Is.EqualTo(0));
     }
 }

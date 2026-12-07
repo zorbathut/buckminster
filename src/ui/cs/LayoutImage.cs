@@ -7,7 +7,7 @@ namespace Buckminster.Ui;
 public sealed class LayoutImage : Layout
 {
     private Texture texture;
-    private Rect uv = new Rect(Vector2F.Zero, Vector2F.One);
+    private Rect2F uv = new Rect2F(Vector2F.Zero, Vector2F.One);
     private Color tint = Color.White;
 
     /// <summary>An image of all of <paramref name="texture"/>, untinted. The texture must hold premultiplied colour (<see cref="TextureContents.ColorPremultiplied"/>).</summary>
@@ -29,8 +29,8 @@ public sealed class LayoutImage : Layout
         }
     }
 
-    /// <summary>The region of the texture shown, 0 to 1 across it. Default all of it.</summary>
-    public Rect Uv
+    /// <summary>The region of the texture shown, 0 to 1 across it; inverted on an axis (Max below Min), it mirrors the image along that axis. Default all of it.</summary>
+    public Rect2F Uv
     {
         get
         {
@@ -102,6 +102,6 @@ public sealed class LayoutImage : Layout
     /// <inheritdoc/>
     public override void Paint(PaintContext context, Vector2F size)
     {
-        context.Image(new Rect(Vector2F.Zero, size), texture, uv, tint);
+        context.Image(new Rect2F(Vector2F.Zero, size), texture, uv, tint);
     }
 }

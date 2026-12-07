@@ -185,10 +185,11 @@ public sealed class UiRoot
             return;
         }
 
-        Rect anchor = new Rect(target.AbsolutePosition(), target.Bounds.Size);
-        Rect safe = new Rect(new Vector2F(safeArea.Start, safeArea.Top), new Vector2F(Math.Max(0, surfaceSize.X - safeArea.Inline), Math.Max(0, surfaceSize.Y - safeArea.Block)));
-        float width = content.WidthIn(safe.Size.X);
-        float height = content.HeightIn(width, safe.Size.Y);
+        Rect2F anchor = target.AbsoluteRect;
+        Vector2F safeSize = new Vector2F(Math.Max(0, surfaceSize.X - safeArea.Inline), Math.Max(0, surfaceSize.Y - safeArea.Block));
+        Rect2F safe = Rect2F.FromMinSize(new Vector2F(safeArea.Start, safeArea.Top), safeSize);
+        float width = content.WidthIn(safeSize.X);
+        float height = content.HeightIn(width, safeSize.Y);
         bool rtl = target.EffectiveDirection == Direction.Rtl;
         Vector2F at = PlacementGeometry.Place(anchor, new Vector2F(width, height), placement, rtl, safe);
         content.SetPosition(at);

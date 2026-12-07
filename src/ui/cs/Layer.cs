@@ -157,7 +157,7 @@ public readonly record struct Placement(Node Target, PlacementSide Side, Align A
 internal static class PlacementGeometry
 {
     // Positions a popup of `size` against `anchor` (both in surface coordinates), returning its top-left corner.
-    internal static Vector2F Place(Rect anchor, Vector2F size, Placement placement, bool rtl, Rect safe)
+    internal static Vector2F Place(Rect2F anchor, Vector2F size, Placement placement, bool rtl, Rect2F safe)
     {
         PlacementSide side = Physical(placement.Side, rtl);
         Vector2F at = At(anchor, size, side, placement.Align, rtl, placement.Offset);
@@ -172,7 +172,7 @@ internal static class PlacementGeometry
         }
         if (placement.Clamp)
         {
-            at = new Vector2F(ClampInto(at.X, size.X, safe.Left, safe.Right), ClampInto(at.Y, size.Y, safe.Top, safe.Bottom));
+            at = new Vector2F(ClampInto(at.X, size.X, safe.Min.X, safe.Max.X), ClampInto(at.Y, size.Y, safe.Min.Y, safe.Max.Y));
         }
         return at;
     }
@@ -209,58 +209,58 @@ internal static class PlacementGeometry
     }
 
     // side is physical here; offset follows Placement's convention.
-    private static Vector2F At(Rect anchor, Vector2F size, PlacementSide side, Align align, bool rtl, Vector2F offset)
+    private static Vector2F At(Rect2F anchor, Vector2F size, PlacementSide side, Align align, bool rtl, Vector2F offset)
     {
         float shiftX = rtl ? -offset.X : offset.X;
         switch (side)
         {
             case PlacementSide.Top:
-                return new Vector2F(AlongX(anchor, size.X, align, rtl) + shiftX, anchor.Top - size.Y - offset.Y);
+                return new Vector2F(AlongX(anchor, size.X, align, rtl) + shiftX, anchor.Min.Y - size.Y - offset.Y);
             case PlacementSide.Bottom:
-                return new Vector2F(AlongX(anchor, size.X, align, rtl) + shiftX, anchor.Bottom + offset.Y);
+                return new Vector2F(AlongX(anchor, size.X, align, rtl) + shiftX, anchor.Max.Y + offset.Y);
             case PlacementSide.Start:
-                return new Vector2F(anchor.Left - size.X - offset.X, AlongY(anchor, size.Y, align) + offset.Y);
+                return new Vector2F(anchor.Min.X - size.X - offset.X, AlongY(anchor, size.Y, align) + offset.Y);
             case PlacementSide.End:
-                return new Vector2F(anchor.Right + offset.X, AlongY(anchor, size.Y, align) + offset.Y);
+                return new Vector2F(anchor.Max.X + offset.X, AlongY(anchor, size.Y, align) + offset.Y);
             default:
                 throw new ArgumentOutOfRangeException(nameof(side), side, "Unknown placement side.");
         }
     }
 
     // Inline alignment along the anchor: Start lines up the starting edges, which is the right edge under RTL.
-    private static float AlongX(Rect anchor, float width, Align align, bool rtl)
+    private static float AlongX(Rect2F anchor, float width, Align align, bool rtl)
     {
         switch (align)
         {
             case Align.Start:
-                return rtl ? anchor.Right - width : anchor.Left;
+                return rtl ? anchor.Max.X - width : anchor.Min.X;
             case Align.Center:
-                return anchor.Left + (anchor.Size.X - width) / 2;
+                return anchor.Min.X + (anchor.Size.X - width) / 2;
             case Align.End:
-                return rtl ? anchor.Left : anchor.Right - width;
+                return rtl ? anchor.Min.X : anchor.Max.X - width;
             default:
                 throw new ArgumentOutOfRangeException(nameof(align), align, "Unknown alignment.");
         }
     }
 
-    private static float AlongY(Rect anchor, float height, Align align)
+    private static float AlongY(Rect2F anchor, float height, Align align)
     {
         switch (align)
         {
             case Align.Start:
-                return anchor.Top;
+                return anchor.Min.Y;
             case Align.Center:
-                return anchor.Top + (anchor.Size.Y - height) / 2;
+                return anchor.Min.Y + (anchor.Size.Y - height) / 2;
             case Align.End:
-                return anchor.Bottom - height;
+                return anchor.Max.Y - height;
             default:
                 throw new ArgumentOutOfRangeException(nameof(align), align, "Unknown alignment.");
         }
     }
 
-    private static float Overflow(Vector2F at, Vector2F size, Rect safe)
+    private static float Overflow(Vector2F at, Vector2F size, Rect2F safe)
     {
-        return Math.Max(0, safe.Left - at.X) + Math.Max(0, at.X + size.X - safe.Right) + Math.Max(0, safe.Top - at.Y) + Math.Max(0, at.Y + size.Y - safe.Bottom);
+        return Math.Max(0, safe.Min.X - at.X) + Math.Max(0, at.X + size.X - safe.Max.X) + Math.Max(0, safe.Min.Y - at.Y) + Math.Max(0, at.Y + size.Y - safe.Max.Y);
     }
 
     private static float ClampInto(float start, float length, float low, float high)

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 using System.Text;
 
 namespace Buckminster.Ui;
@@ -662,34 +661,34 @@ public sealed class Node
     // ---------- Geometry
 
     /// <summary>This node's rectangle relative to its parent's top-left corner, as of the last layout. Refused while a layout is measuring.</summary>
-    public Rect Bounds
+    public Rect2F Bounds
     {
         get
         {
             root.CheckGeometryRead(this);
-            return new Rect(position, size);
+            return Rect2F.FromMinSize(position, size);
         }
     }
 
     /// <summary>This node's rectangle relative to the surface, as of the last layout. Refused while a layout is measuring.</summary>
-    public Rect AbsoluteRect
+    public Rect2F AbsoluteRect
     {
         get
         {
             root.CheckGeometryRead(this);
-            return new Rect(AbsolutePosition(), size);
+            return Rect2F.FromMinSize(AbsolutePosition(), size);
         }
     }
 
     /// <summary><see cref="AbsoluteRect"/> with each edge rounded to the nearest physical pixel at <see cref="UiRoot.Scale"/>, so adjacent nodes share edges exactly. Still in logical units.</summary>
-    public Rect SnappedRect
+    public Rect2F SnappedRect
     {
         get
         {
             root.CheckGeometryRead(this);
             float scale = root.Scale;
-            Vector4 edges = PhysicalEdges() / scale;
-            return new Rect(new Vector2F(edges.X, edges.Y), new Vector2F(edges.Z - edges.X, edges.W - edges.Y));
+            Rect2F edges = PhysicalEdges();
+            return new Rect2F(edges.Min / scale, edges.Max / scale);
         }
     }
 
@@ -732,12 +731,12 @@ public sealed class Node
         return walk;
     }
 
-    // This node's edges in physical pixels (left, top, right, bottom), each rounded to the nearest pixel: what it is drawn at, and what SnappedRect reports in logical units.
-    internal Vector4 PhysicalEdges()
+    // This node's rect in physical pixels, each edge rounded to the nearest pixel: what it is drawn at, and what SnappedRect reports in logical units.
+    internal Rect2F PhysicalEdges()
     {
         Vector2F topLeft = AbsolutePosition();
         float scale = root.Scale;
-        return new Vector4(MathF.Floor(topLeft.X * scale + 0.5f), MathF.Floor(topLeft.Y * scale + 0.5f), MathF.Floor((topLeft.X + size.X) * scale + 0.5f), MathF.Floor((topLeft.Y + size.Y) * scale + 0.5f));
+        return new Rect2F(new Vector2F(MathF.Floor(topLeft.X * scale + 0.5f), MathF.Floor(topLeft.Y * scale + 0.5f)), new Vector2F(MathF.Floor((topLeft.X + size.X) * scale + 0.5f), MathF.Floor((topLeft.Y + size.Y) * scale + 0.5f)));
     }
 
     // ---------- Invalidation

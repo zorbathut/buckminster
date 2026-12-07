@@ -120,7 +120,7 @@ public class UiLayoutScopeTests
         layout.OnArrange = _ => child.AlignInline = Align.End;
         root.UpdateLayout();
         // The probe fills the 300-wide page and gives the 10-wide child all of it; the alignment set during the arrange takes effect in the same pass.
-        Assert.That(child.Bounds.Position.X, Is.EqualTo(290));
+        Assert.That(child.Bounds.Min.X, Is.EqualTo(290));
     }
 
     [Test]
@@ -205,7 +205,7 @@ public class UiLayoutScopeTests
         ExpectFailure(scope, probe, "probe failure");
         root.UpdateLayout();
         Assert.That(probe.Bounds.Size.X, Is.EqualTo(10));
-        Assert.That(sibling.Bounds.Position.Y, Is.EqualTo(probe.Bounds.Size.Y));
+        Assert.That(sibling.Bounds.Min.Y, Is.EqualTo(probe.Bounds.Size.Y));
     }
 
 }
@@ -279,8 +279,8 @@ public class UiDirectionTests
         Node b = UiTest.Add(row, new UiBox(0, 70, 0, 10));
         root.UpdateLayout();
         // Start padding sits on the right in right-to-left content.
-        Assert.That(a.Bounds.Position.X, Is.EqualTo(245));
-        Assert.That(b.Bounds.Position.X, Is.EqualTo(175));
+        Assert.That(a.Bounds.Min.X, Is.EqualTo(245));
+        Assert.That(b.Bounds.Min.X, Is.EqualTo(175));
     }
 
     [Test]
@@ -298,9 +298,9 @@ public class UiDirectionTests
         panel.Slot = new SlotPin(new[] { new Pin(0, null, 0, 0) }, new[] { new Pin(0, null, 0, 50) });
         Node inside = UiTest.Add(panel, new UiBox(0, 20, 0, 10));
         root.UpdateLayout();
-        Assert.That(pinned.Bounds.Position.X, Is.EqualTo(240));
-        Assert.That(panel.Bounds.Position.X, Is.EqualTo(200));
-        Assert.That(inside.Bounds.Position.X, Is.EqualTo(0));
+        Assert.That(pinned.Bounds.Min.X, Is.EqualTo(240));
+        Assert.That(panel.Bounds.Min.X, Is.EqualTo(200));
+        Assert.That(inside.Bounds.Min.X, Is.EqualTo(0));
     }
 
     [Test]
@@ -314,7 +314,7 @@ public class UiDirectionTests
         int calls = box.Calls;
         row.Direction = Direction.Rtl;
         root.UpdateLayout();
-        Assert.That(node.Bounds.Position.X, Is.EqualTo(250));
+        Assert.That(node.Bounds.Min.X, Is.EqualTo(250));
         Assert.That(box.Calls, Is.EqualTo(calls));
     }
 
@@ -353,10 +353,10 @@ public class UiSnappingTests
         Node a = UiTest.Add(row, new UiBox(0, 10.3f, 0, 10.3f));
         Node b = UiTest.Add(row, new UiBox(0, 10.3f, 0, 10.3f));
         root.UpdateLayout();
-        Rect sa = a.SnappedRect;
-        Rect sb = b.SnappedRect;
-        Assert.That(sa.Right, Is.EqualTo(sb.Left));
-        foreach (float edge in new[] { sa.Left, sa.Right, sb.Right, sa.Bottom })
+        Rect2F sa = a.SnappedRect;
+        Rect2F sb = b.SnappedRect;
+        Assert.That(sa.Max.X, Is.EqualTo(sb.Min.X));
+        foreach (float edge in new[] { sa.Min.X, sa.Max.X, sb.Max.X, sa.Max.Y })
         {
             Assert.That(edge * 1.25f, Is.EqualTo(MathF.Round(edge * 1.25f)).Within(1e-4f));
         }
@@ -374,7 +374,7 @@ public class UiSnappingTests
         root.UpdateLayout();
         lead.WidthExtent = new Extent(0, 10.7f);
         root.UpdateLayout();
-        Assert.That(inner.SnappedRect.Left, Is.EqualTo(MathF.Floor(10.7f * 1.25f + 0.5f) / 1.25f));
+        Assert.That(inner.SnappedRect.Min.X, Is.EqualTo(MathF.Floor(10.7f * 1.25f + 0.5f) / 1.25f));
     }
 }
 
@@ -419,7 +419,7 @@ public class UiPopupTests
         (UiRoot root, Node button, Layer popups) = Setup(10, 80);
         Popup popup = popups.Open(Content(root), button, Below(button));
         root.UpdateLayout();
-        Assert.That(popup.Content.AbsoluteRect.Position, Is.EqualTo(new Vector2F(10, 40)));
+        Assert.That(popup.Content.AbsoluteRect.Min, Is.EqualTo(new Vector2F(10, 40)));
     }
 
     [Test]
@@ -429,7 +429,7 @@ public class UiPopupTests
         root.SafeArea = new Thickness(0, 0, 10, 0);
         Popup popup = popups.Open(Content(root), button, Below(button));
         root.UpdateLayout();
-        Assert.That(popup.Content.AbsoluteRect.Position.X, Is.EqualTo(110));
+        Assert.That(popup.Content.AbsoluteRect.Min.X, Is.EqualTo(110));
     }
 
     [Test]
@@ -439,7 +439,7 @@ public class UiPopupTests
         Popup menu = popups.Open(Content(root), button, Below(button));
         Popup submenu = popups.Open(Content(root), menu.Content, new Placement(menu.Content, PlacementSide.End, Align.Start, Vector2F.Zero, false, false));
         root.UpdateLayout();
-        Assert.That(submenu.Content.AbsoluteRect.Position, Is.EqualTo(new Vector2F(90, 30)));
+        Assert.That(submenu.Content.AbsoluteRect.Min, Is.EqualTo(new Vector2F(90, 30)));
     }
 
     [Test]
@@ -458,7 +458,7 @@ public class UiPopupTests
         root.UpdateLayout();
         button.Slot = new SlotPin(new[] { new Pin(0, null, 0, 30) }, new[] { new Pin(0, null, 0, 10) });
         root.UpdateLayout();
-        Assert.That(popup.Content.AbsoluteRect.Position.X, Is.EqualTo(30));
+        Assert.That(popup.Content.AbsoluteRect.Min.X, Is.EqualTo(30));
         root.Layers[0].Root.Remove(button);
         root.UpdateLayout();
         Assert.That(popup.Content.IsPlaced, Is.False);

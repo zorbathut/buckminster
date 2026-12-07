@@ -43,7 +43,7 @@ public class UiGridTests
         root.UpdateLayout();
         // The span needs 100 against 20 + 10 + 20: the other 50 splits evenly, so both columns become 45.
         Assert.That(grid.Bounds.Size.X, Is.EqualTo(100));
-        Assert.That(b.Bounds.Position.X, Is.EqualTo(55));
+        Assert.That(b.Bounds.Min.X, Is.EqualTo(55));
         Assert.That(wide.Bounds, Is.EqualTo(UiTest.R(0, 10, 100, 10)));
     }
 
@@ -60,7 +60,7 @@ public class UiGridTests
         root.UpdateLayout();
         // 100 wide across both columns, the text wraps to two lines.
         Assert.That(text.Bounds.Size, Is.EqualTo(new Vector2F(100, 40)));
-        Assert.That(below.Bounds.Position.Y, Is.EqualTo(40));
+        Assert.That(below.Bounds.Min.Y, Is.EqualTo(40));
     }
 
     [Test]
@@ -98,8 +98,8 @@ public class UiFlowTests
         }
         root.UpdateLayout();
         Assert.That(flow.Bounds.Size, Is.EqualTo(new Vector2F(100, 25)));
-        Assert.That(items[1].Bounds.Position, Is.EqualTo(new Vector2F(50, 0)));
-        Assert.That(items[2].Bounds.Position, Is.EqualTo(new Vector2F(0, 15)));
+        Assert.That(items[1].Bounds.Min, Is.EqualTo(new Vector2F(50, 0)));
+        Assert.That(items[2].Bounds.Min, Is.EqualTo(new Vector2F(0, 15)));
     }
 
     [Test]
@@ -161,10 +161,10 @@ public class UiScrollTests
         Node text = UiTest.Add(scroll, new UiMonoText("aaaa bbbb cccc"));
         layout.Offset = 10;
         root.UpdateLayout();
-        Assert.That(text.Bounds.Position.Y, Is.EqualTo(-10));
+        Assert.That(text.Bounds.Min.Y, Is.EqualTo(-10));
         layout.Offset = 1000;
         root.UpdateLayout();
-        Assert.That(text.Bounds.Position.Y, Is.EqualTo(-30));
+        Assert.That(text.Bounds.Min.Y, Is.EqualTo(-30));
     }
 }
 
@@ -220,7 +220,7 @@ public class UiGridSpanTests
         bottom.Slot = new SlotGrid(1, 1);
         root.UpdateLayout();
         // Rows of 10 each fall 40 short of the span's 60; each gets 20 more.
-        Assert.That(bottom.Bounds.Position.Y, Is.EqualTo(30));
+        Assert.That(bottom.Bounds.Min.Y, Is.EqualTo(30));
         Assert.That(grid.Bounds.Size.Y, Is.EqualTo(60));
     }
 }

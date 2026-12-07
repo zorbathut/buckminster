@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 using System.Runtime.InteropServices;
 using Buckminster.Rhl;
 using Buckminster.Rll;
@@ -17,8 +16,8 @@ internal struct VertexUi
     public Vector2F Uv;
     public Color Fill;
     public Color Border;
-    // Left, top, right, bottom.
-    public Vector4 Clip;
+    // The shader reads it as one float4 (min.x, min.y, max.x, max.y), Rect2F's field order; a test pins the layout.
+    public Rect2F Clip;
     // Corner radius, border width.
     public Vector2F Shape;
 
@@ -60,7 +59,7 @@ internal static class UiGeometry
     public static List<UiBatch> Build(UiRoot root, Vector2F targetPixels)
     {
         List<UiBatch> batches = new List<UiBatch>();
-        Vector4 target = new Vector4(0, 0, targetPixels.X, targetPixels.Y);
+        Rect2F target = new Rect2F(Vector2F.Zero, targetPixels);
         foreach (Node top in root.TopsInOrder())
         {
             Walk(top, target, batches);
@@ -68,7 +67,7 @@ internal static class UiGeometry
         return batches;
     }
 
-    private static void Walk(Node node, Vector4 clip, List<UiBatch> batches)
+    private static void Walk(Node node, Rect2F clip, List<UiBatch> batches)
     {
         if (!node.IsPlacedSelf)
         {
@@ -76,10 +75,10 @@ internal static class UiGeometry
         }
         float scale = node.Root.Scale;
         Vector2F size = node.Size;
-        Vector4 edges = node.PhysicalEdges();
-        (float left, float top, float right, float bottom) = (edges.X, edges.Y, edges.Z, edges.W);
-        Vector2F origin = new Vector2F(left, top);
-        Vector2F perUnit = new Vector2F(size.X > 0 ? (right - left) / size.X : scale, size.Y > 0 ? (bottom - top) / size.Y : scale);
+        Rect2F edges = node.PhysicalEdges();
+        Vector2F origin = edges.Min;
+        Vector2F extent = edges.Size;
+        Vector2F perUnit = new Vector2F(size.X > 0 ? extent.X / size.X : scale, size.Y > 0 ? extent.Y / size.Y : scale);
         foreach (DrawCommand command in node.DrawList)
         {
             if (command.Texture != null && command.Texture.IsDisposed)
@@ -91,8 +90,8 @@ internal static class UiGeometry
         }
         if (node.ClipsDescendants)
         {
-            clip = new Vector4(MathF.Max(clip.X, left), MathF.Max(clip.Y, top), MathF.Min(clip.Z, right), MathF.Min(clip.W, bottom));
-            if (clip.X >= clip.Z || clip.Y >= clip.W)
+            clip = new Rect2F(Vector2F.Max(clip.Min, edges.Min), Vector2F.Min(clip.Max, edges.Max));
+            if (clip.Min.X >= clip.Max.X || clip.Min.Y >= clip.Max.Y)
             {
                 return;
             }
@@ -103,17 +102,17 @@ internal static class UiGeometry
         }
     }
 
-    private static void Emit(DrawCommand command, Vector2F origin, Vector2F perUnit, float scale, Vector4 clip, List<UiBatch> batches)
+    private static void Emit(DrawCommand command, Vector2F origin, Vector2F perUnit, float scale, Rect2F clip, List<UiBatch> batches)
     {
-        Vector2F min = origin + command.Rect.Position * perUnit;
-        Vector2F max = origin + (command.Rect.Position + command.Rect.Size) * perUnit;
+        Vector2F min = origin + command.Rect.Min * perUnit;
+        Vector2F max = origin + command.Rect.Max * perUnit;
         if (max.X <= min.X || max.Y <= min.Y)
         {
             return;
         }
         Vector2F quadMin = min - Vector2F.One * AntiAliasMargin;
         Vector2F quadMax = max + Vector2F.One * AntiAliasMargin;
-        if (quadMax.X <= clip.X || quadMin.X >= clip.Z || quadMax.Y <= clip.Y || quadMin.Y >= clip.W)
+        if (quadMax.X <= clip.Min.X || quadMin.X >= clip.Max.X || quadMax.Y <= clip.Min.Y || quadMin.Y >= clip.Max.Y)
         {
             return;
         }
@@ -132,7 +131,7 @@ internal static class UiGeometry
             {
                 // Extrapolated over the margin, so the texture stays put under the rect.
                 Vector2F along = (position - min) / (max - min);
-                uv = command.Uv.Position + along * command.Uv.Size;
+                uv = command.Uv.Min + along * command.Uv.Size;
             }
             else
             {

@@ -38,7 +38,7 @@ public sealed record class PainterBox : Painter
     /// <inheritdoc/>
     public override void Paint(PaintContext context, Vector2F size)
     {
-        context.Box(new Rect(Vector2F.Zero, size), Fill, CornerRadius, BorderWidth, Border);
+        context.Box(new Rect2F(Vector2F.Zero, size), Fill, CornerRadius, BorderWidth, Border);
     }
 }
 
@@ -46,7 +46,7 @@ public sealed record class PainterBox : Painter
 public sealed record class PainterImage : Painter
 {
     /// <summary>The <paramref name="uv"/> region of <paramref name="texture"/> (0 to 1 across the texture), multiplied by <paramref name="tint"/>. The texture must hold premultiplied colour (<see cref="TextureContents.ColorPremultiplied"/>).</summary>
-    public PainterImage(Texture texture, Rect uv, Color tint)
+    public PainterImage(Texture texture, Rect2F uv, Color tint)
     {
         Texture = PaintContext.CheckImageTexture(texture, nameof(texture));
         Uv = PaintContext.CheckUv(uv, nameof(uv));
@@ -56,8 +56,8 @@ public sealed record class PainterImage : Painter
     /// <summary>The texture drawn.</summary>
     public Texture Texture { get; }
 
-    /// <summary>The region of the texture drawn, 0 to 1 across it.</summary>
-    public Rect Uv { get; }
+    /// <summary>The region of the texture drawn, 0 to 1 across it; inverted on an axis (Max below Min), it mirrors the image along that axis.</summary>
+    public Rect2F Uv { get; }
 
     /// <summary>Multiplies the texels.</summary>
     public Color Tint { get; }
@@ -65,7 +65,7 @@ public sealed record class PainterImage : Painter
     /// <inheritdoc/>
     public override void Paint(PaintContext context, Vector2F size)
     {
-        context.Image(new Rect(Vector2F.Zero, size), Texture, Uv, Tint);
+        context.Image(new Rect2F(Vector2F.Zero, size), Texture, Uv, Tint);
     }
 }
 
@@ -87,7 +87,7 @@ public sealed class PaintContext
     public Node Node { get; }
 
     /// <summary>A box over <paramref name="rect"/> of <paramref name="fill"/>, its corners rounded to <paramref name="cornerRadius"/>, with a border <paramref name="borderWidth"/> wide inside its edge in <paramref name="border"/>.</summary>
-    public void Box(Rect rect, Color fill, float cornerRadius, float borderWidth, Color border)
+    public void Box(Rect2F rect, Color fill, float cornerRadius, float borderWidth, Color border)
     {
         CheckOpen();
         CheckRect(rect);
@@ -97,7 +97,7 @@ public sealed class PaintContext
     }
 
     /// <summary>The <paramref name="uv"/> region of <paramref name="texture"/> (0 to 1 across it) stretched over <paramref name="rect"/>, multiplied by <paramref name="tint"/>. The texture must hold premultiplied colour (<see cref="TextureContents.ColorPremultiplied"/>).</summary>
-    public void Image(Rect rect, Texture texture, Rect uv, Color tint)
+    public void Image(Rect2F rect, Texture texture, Rect2F uv, Color tint)
     {
         CheckOpen();
         CheckRect(rect);
@@ -121,18 +121,19 @@ public sealed class PaintContext
         return texture;
     }
 
-    internal static Rect CheckUv(Rect uv, string name)
+    // A UV rect may be inverted on an axis (Max below Min), which mirrors the image along it.
+    internal static Rect2F CheckUv(Rect2F uv, string name)
     {
-        if (!float.IsFinite(uv.Position.X) || !float.IsFinite(uv.Position.Y) || !float.IsFinite(uv.Size.X) || !float.IsFinite(uv.Size.Y))
+        if (!float.IsFinite(uv.Min.X) || !float.IsFinite(uv.Min.Y) || !float.IsFinite(uv.Max.X) || !float.IsFinite(uv.Max.Y))
         {
             throw new ArgumentOutOfRangeException(name, uv, "A UV rectangle must be finite.");
         }
         return uv;
     }
 
-    private Rect Offset(Rect rect)
+    private Rect2F Offset(Rect2F rect)
     {
-        return rect with { Position = rect.Position + origin };
+        return new Rect2F(rect.Min + origin, rect.Max + origin);
     }
 
     private void CheckOpen()
@@ -143,11 +144,11 @@ public sealed class PaintContext
         }
     }
 
-    private static void CheckRect(Rect rect)
+    private static void CheckRect(Rect2F rect)
     {
-        if (!float.IsFinite(rect.Position.X) || !float.IsFinite(rect.Position.Y) || !float.IsFinite(rect.Size.X) || !float.IsFinite(rect.Size.Y) || rect.Size.X < 0 || rect.Size.Y < 0)
+        if (!float.IsFinite(rect.Min.X) || !float.IsFinite(rect.Min.Y) || !float.IsFinite(rect.Max.X) || !float.IsFinite(rect.Max.Y) || rect.Max.X < rect.Min.X || rect.Max.Y < rect.Min.Y)
         {
-            throw new ArgumentOutOfRangeException(nameof(rect), rect, "A paint rectangle must be finite with a non-negative size.");
+            throw new ArgumentOutOfRangeException(nameof(rect), rect, "A paint rectangle must be finite, with Max at or beyond Min on each axis.");
         }
     }
 }
@@ -159,4 +160,4 @@ internal enum DrawCommandKind
 }
 
 // One retained draw command, in its node's local logical coordinates. Image commands carry their texture and UV region; a Box's colour is Fill, an Image's tint is Fill.
-internal readonly record struct DrawCommand(DrawCommandKind Kind, Rect Rect, Color Fill, Color Border, float CornerRadius, float BorderWidth, Texture? Texture, Rect Uv);
+internal readonly record struct DrawCommand(DrawCommandKind Kind, Rect2F Rect, Color Fill, Color Border, float CornerRadius, float BorderWidth, Texture? Texture, Rect2F Uv);
