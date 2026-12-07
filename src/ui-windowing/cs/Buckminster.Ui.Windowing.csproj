@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <ItemGroup>
+        <ProjectReference Include="../../ui/cs/Buckminster.Ui.csproj" />
+        <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
+    </ItemGroup>
+
+</Project>
