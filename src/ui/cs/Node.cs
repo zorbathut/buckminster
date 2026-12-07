@@ -759,7 +759,12 @@ public sealed class Node
     internal void LayoutPropertyChanged(Invalidation invalidation)
     {
         paintDirty = true;
-        if (invalidation == Invalidation.Measure)
+        if (invalidation == Invalidation.Measure && layout != null && layout.MeasuresWithoutChildren)
+        {
+            // Measuring without children makes this node a boundary for changes below it, not for its layout's own: its size may have changed, so its parent measures again.
+            SizingChanged();
+        }
+        else if (invalidation == Invalidation.Measure)
         {
             MeasureChanged(this, root.FreshStop(this));
         }

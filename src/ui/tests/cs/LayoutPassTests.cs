@@ -46,6 +46,24 @@ public class UiLayoutCacheTests
         Assert.That(sibling.ArrangeCalls, Is.EqualTo(siblingArranges), "the boundary's sibling was arranged again");
     }
 
+    // A layout that measures without its children stops changes from below, not its own: its size may change, so its parent measures again.
+    [Test]
+    public void Invalidation_ALeafsOwnMeasureChangeReachesItsParent()
+    {
+        UiRoot root = UiTest.Root(300, 100);
+        Node row = UiTest.Layer(root, Axis.Horizontal);
+        UiBox box = new UiBox(0, 20, 0, 10) { Leaf = true };
+        Node node = UiTest.Add(row, box);
+        UiBox after = new UiBox(0, 10, 0, 10);
+        Node afterNode = UiTest.Add(row, after);
+        root.UpdateLayout();
+        Assert.That(node.Bounds.Size.X, Is.EqualTo(20));
+        box.WidthExtent = new Extent(0, 50);
+        root.UpdateLayout();
+        Assert.That(node.Bounds.Size.X, Is.EqualTo(50));
+        Assert.That(afterNode.Bounds.Min.X, Is.EqualTo(50), "the row placed its next child after the new width");
+    }
+
     [Test]
     public void HeightCache_StaysCorrectPastItsCapacity()
     {
