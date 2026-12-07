@@ -34,7 +34,7 @@ public class UiPaintTests
     {
         root.UpdateLayout();
         root.Paint();
-        return UiGeometry.Build(root, root.SurfaceSize * root.Scale);
+        return UiGeometry.Build(root, root.SurfaceSize * root.Scale, new GlyphAtlas());
     }
 
     private static List<VertexUi> Quads(List<UiBatch> batches)

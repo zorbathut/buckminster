@@ -1,4 +1,4 @@
-<!-- The UI's one shader: rounded, bordered boxes and images, premultiplied-alpha blended over what the target holds. -->
+<!-- The UI's one shader: rounded, bordered boxes, images and glyphs, premultiplied-alpha blended over what the target holds. -->
 <shaderset format="1">
     <shader vertex="ui.hlsl:vs_main" fragment="ui.hlsl:fs_main" blend="premultiplied" depth="none"/>
 </shaderset>

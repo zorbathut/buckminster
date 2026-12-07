@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Buckminster.Rhl;
 using Buckminster.Rll;
+using Buckminster.Text;
 
 namespace Buckminster.Ui;
 
@@ -18,12 +19,12 @@ internal struct VertexUi
     public Color Border;
     // The shader reads it as one float4 (min.x, min.y, max.x, max.y), Rect2F's field order; a test pins the layout.
     public Rect2F Clip;
-    // Corner radius, border width.
-    public Vector2F Shape;
+    // Corner radius, border width, mode (0 a box or image, 1 a glyph: its texture's red channel is coverage), unused.
+    public Vector4F Shape;
 
     public static VertexLayout CreateLayout()
     {
-        return new VertexLayout(88,
+        return new VertexLayout(96,
         [
             new VertexElement("POSITION", 0, RenderVertexFormat.Float32x2, 0),
             new VertexElement("TEXCOORD", 0, RenderVertexFormat.Float32x2, 8),
@@ -32,20 +33,22 @@ internal struct VertexUi
             new VertexElement("COLOR", 0, RenderVertexFormat.Float32x4, 32),
             new VertexElement("COLOR", 1, RenderVertexFormat.Float32x4, 48),
             new VertexElement("TEXCOORD", 3, RenderVertexFormat.Float32x4, 64),
-            new VertexElement("TEXCOORD", 4, RenderVertexFormat.Float32x2, 80),
+            new VertexElement("TEXCOORD", 4, RenderVertexFormat.Float32x4, 80),
         ]);
     }
 }
 
-// A run of consecutive draw commands that share a texture (null: none, drawn with a white one), drawn as one mesh.
+// A run of consecutive draw commands that share a texture, drawn as one mesh: an image's texture, a glyph atlas page (whose texture the renderer makes), or neither, drawn with a white one.
 internal sealed class UiBatch
 {
-    public UiBatch(Texture? texture)
+    public UiBatch(Texture? texture, AtlasPage? page)
     {
         Texture = texture;
+        Page = page;
     }
 
     public Texture? Texture { get; }
+    public AtlasPage? Page { get; }
     public List<VertexUi> Vertices { get; } = new List<VertexUi>();
     public List<uint> Indices { get; } = new List<uint>();
 }
@@ -56,18 +59,20 @@ internal static class UiGeometry
     // Quads extend a pixel past their rect on every side, so the shader's anti-aliased edge isn't cut off.
     private const float AntiAliasMargin = 1;
 
-    public static List<UiBatch> Build(UiRoot root, Vector2F targetPixels)
+    // Glyphs are rasterized into atlas (a cache fill) as they are first drawn.
+    public static List<UiBatch> Build(UiRoot root, Vector2F targetPixels, GlyphAtlas atlas)
     {
         List<UiBatch> batches = new List<UiBatch>();
         Rect2F target = new Rect2F(Vector2F.Zero, targetPixels);
+        atlas.BeginFrame();
         foreach (Node top in root.TopsInOrder())
         {
-            Walk(top, target, batches);
+            Walk(top, target, atlas, batches);
         }
         return batches;
     }
 
-    private static void Walk(Node node, Rect2F clip, List<UiBatch> batches)
+    private static void Walk(Node node, Rect2F clip, GlyphAtlas atlas, List<UiBatch> batches)
     {
         if (!node.IsPlacedSelf)
         {
@@ -86,6 +91,16 @@ internal static class UiGeometry
                 Log.ErrorOnce($"UI: node {node.Id} draws a texture that was disposed; that image is skipped until the node stops drawing it.", "ui", node);
                 continue;
             }
+            if (command.Glyphs != null)
+            {
+                if (command.Glyphs.Fonts.IsDisposed)
+                {
+                    Log.ErrorOnce($"UI: node {node.Id} draws text from a font library that was disposed; that text is skipped until the node stops drawing it.", "ui", node);
+                    continue;
+                }
+                EmitGlyphs(command, command.Glyphs, origin, perUnit, scale, clip, atlas, batches);
+                continue;
+            }
             Emit(command, origin, perUnit, scale, clip, batches);
         }
         if (node.ClipsDescendants)
@@ -98,7 +113,7 @@ internal static class UiGeometry
         }
         foreach (Node child in node.ChildrenInPaintOrder)
         {
-            Walk(child, clip, batches);
+            Walk(child, clip, atlas, batches);
         }
     }
 
@@ -116,12 +131,12 @@ internal static class UiGeometry
         {
             return;
         }
-        UiBatch batch = BatchFor(command.Texture, batches);
+        UiBatch batch = BatchFor(command.Texture, null, batches);
         Vector2F center = (min + max) / 2;
         Vector2F halfSize = (max - min) / 2;
         Color fill = command.Fill.Premultiply();
         Color border = command.Kind == DrawCommandKind.Box ? command.Border.Premultiply() : fill;
-        Vector2F shape = new Vector2F(command.CornerRadius * scale, command.BorderWidth * scale);
+        Vector4F shape = new Vector4F(command.CornerRadius * scale, command.BorderWidth * scale, 0, 0);
         uint first = (uint)batch.Vertices.Count;
         for (int corner = 0; corner < 4; corner++)
         {
@@ -142,13 +157,55 @@ internal static class UiGeometry
         batch.Indices.AddRange([first, first + 2, first + 1, first + 1, first + 2, first + 3]);
     }
 
-    private static UiBatch BatchFor(Texture? texture, List<UiBatch> batches)
+    // Each glyph's mask is drawn 1:1 in physical pixels at the run's size times the scale. Its origin maps through perUnit like any paint coordinate, then x rounds to the nearest quarter pixel (the subpixel offset the mask is rasterized at) and the baseline snaps to a pixel row, so a line's glyphs share one baseline.
+    private static void EmitGlyphs(DrawCommand command, GlyphRun run, Vector2F origin, Vector2F perUnit, float scale, Rect2F clip, GlyphAtlas atlas, List<UiBatch> batches)
     {
-        if (batches.Count > 0 && ReferenceEquals(batches[^1].Texture, texture))
+        float pixelsPerEm = run.Size * scale;
+        Color fill = command.Fill.Premultiply();
+        Vector4F shape = new Vector4F(0, 0, 1, 0);
+        float inversePage = 1f / AtlasPage.Size;
+        foreach (TextGlyph glyph in run.Glyphs)
+        {
+            Vector2F at = origin + (command.Rect.Min + new Vector2F(glyph.X, glyph.Y)) * perUnit;
+            float quarters = MathF.Floor(at.X * 4 + 0.5f);
+            float baseX = MathF.Floor(quarters / 4);
+            uint subpixel = (uint)(quarters - baseX * 4);
+            float baseY = MathF.Floor(at.Y + 0.5f);
+            if (atlas.Find(run.Fonts, glyph, pixelsPerEm, subpixel) is not GlyphSlot slot || slot.Page == null)
+            {
+                continue;
+            }
+            Vector2F min = new Vector2F(baseX + slot.Offset.X, baseY + slot.Offset.Y);
+            Vector2F max = min + new Vector2F(slot.Texels.Size.X, slot.Texels.Size.Y);
+            if (max.X <= clip.Min.X || min.X >= clip.Max.X || max.Y <= clip.Min.Y || min.Y >= clip.Max.Y)
+            {
+                continue;
+            }
+            UiBatch batch = BatchFor(null, slot.Page, batches);
+            Vector2F center = (min + max) / 2;
+            Vector2F halfSize = (max - min) / 2;
+            Vector2F uvMin = new Vector2F(slot.Texels.Min.X, slot.Texels.Min.Y) * inversePage;
+            Vector2F uvMax = new Vector2F(slot.Texels.Max.X, slot.Texels.Max.Y) * inversePage;
+            uint first = (uint)batch.Vertices.Count;
+            for (int corner = 0; corner < 4; corner++)
+            {
+                bool right = (corner & 1) != 0;
+                bool bottom = (corner & 2) != 0;
+                Vector2F position = new Vector2F(right ? max.X : min.X, bottom ? max.Y : min.Y);
+                Vector2F uv = new Vector2F(right ? uvMax.X : uvMin.X, bottom ? uvMax.Y : uvMin.Y);
+                batch.Vertices.Add(new VertexUi { Position = position, Local = position - center, HalfSize = halfSize, Uv = uv, Fill = fill, Border = fill, Clip = clip, Shape = shape });
+            }
+            batch.Indices.AddRange([first, first + 2, first + 1, first + 1, first + 2, first + 3]);
+        }
+    }
+
+    private static UiBatch BatchFor(Texture? texture, AtlasPage? page, List<UiBatch> batches)
+    {
+        if (batches.Count > 0 && ReferenceEquals(batches[^1].Texture, texture) && ReferenceEquals(batches[^1].Page, page))
         {
             return batches[^1];
         }
-        UiBatch batch = new UiBatch(texture);
+        UiBatch batch = new UiBatch(texture, page);
         batches.Add(batch);
         return batch;
     }

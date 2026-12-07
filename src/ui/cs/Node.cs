@@ -831,6 +831,15 @@ public sealed class Node
         }
     }
 
+    // Whether the width measurement is cached: false once a measure-class change cleared it. For the invalidation tests.
+    internal bool IsWidthMeasured
+    {
+        get
+        {
+            return widthValid;
+        }
+    }
+
     private void ClearMeasure()
     {
         failed = false;

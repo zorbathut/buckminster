@@ -8,7 +8,7 @@ using Buckminster.Rll;
 
 namespace Buckminster.Ui;
 
-/// <summary>Draws <see cref="UiRoot"/>s with an RHL <see cref="Renderer"/>. Each <see cref="Draw"/> is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Dispose it before its renderer: that releases its own GPU objects and every image material it made.</summary>
+/// <summary>Draws <see cref="UiRoot"/>s with an RHL <see cref="Renderer"/>. Each <see cref="Draw"/> is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Dispose it before its renderer: that releases its own GPU objects and every image material it made. Like everything that draws, it runs on its renderer's demesne thread, and it rasterizes text there into its glyph atlas, calling each text's FontLibrary, which other threads may be using too.</summary>
 public sealed class UiRenderer : IDisposable
 {
     private readonly Renderer renderer;
@@ -18,6 +18,7 @@ public sealed class UiRenderer : IDisposable
     private readonly ShaderSetUi.Material whiteMaterial;
     // One material per image texture; weak, so the cache never keeps a texture (or its material) alive.
     private readonly ConditionalWeakTable<Texture, ShaderSetUi.Material> materials = new ConditionalWeakTable<Texture, ShaderSetUi.Material>();
+    private readonly GlyphAtlas atlas = new GlyphAtlas();
     private bool disposed;
 
     /// <summary>A UI renderer drawing with <paramref name="renderer"/>.</summary>
@@ -39,13 +40,15 @@ public sealed class UiRenderer : IDisposable
         root.Paint();
         Vector2F pixels = new Vector2F(width, height);
         CheckSize(root, pixels);
-        List<UiBatch> batches = UiGeometry.Build(root, pixels);
+        List<UiBatch> batches = UiGeometry.Build(root, pixels, atlas);
+        UploadAtlas();
         ShaderSetUi.DrawParameters parameters = new ShaderSetUi.DrawParameters { Viewport = new Vector4(2f / pixels.X, -2f / pixels.Y, -1f, 1f) };
         using Pass pass = renderer.BeginPass(encoder, target, format, null, null, ModeRequest.None);
         foreach (UiBatch batch in batches)
         {
             Mesh mesh = pass.CreateMeshTransient<VertexUi>(CollectionsMarshal.AsSpan(batch.Vertices), layout, CollectionsMarshal.AsSpan(batch.Indices));
-            ShaderSetUi.Material material = batch.Texture == null ? whiteMaterial : MaterialFor(batch.Texture);
+            Texture? texture = batch.Page != null ? batch.Page.Texture : batch.Texture;
+            ShaderSetUi.Material material = texture == null ? whiteMaterial : MaterialFor(texture);
             new Drawable(mesh, material).Draw(pass, parameters);
         }
         pass.End();
@@ -64,8 +67,40 @@ public sealed class UiRenderer : IDisposable
             entry.Value.Dispose();
         }
         materials.Clear();
+        foreach (AtlasPage page in atlas.Pages)
+        {
+            page.Texture?.Dispose();
+        }
+        foreach (AtlasPage page in atlas.TakeRetired())
+        {
+            page.Texture?.Dispose();
+        }
         sampler.Dispose();
         white.Dispose();
+    }
+
+    // Gives each atlas page its texture and writes the glyphs placed on it since, and releases the pages a reset dropped. The draws already recorded against a dropped page keep its texture alive until they are done.
+    private void UploadAtlas()
+    {
+        foreach (AtlasPage page in atlas.TakeRetired())
+        {
+            if (page.Texture != null && materials.TryGetValue(page.Texture, out ShaderSetUi.Material? material))
+            {
+                material.Dispose();
+                materials.Remove(page.Texture);
+            }
+            page.Texture?.Dispose();
+        }
+        foreach (AtlasPage page in atlas.Pages)
+        {
+            // Coverage is data, not colour, so the atlas is linear unorm rather than sRGB.
+            page.Texture ??= renderer.CreateTexture<byte>(AtlasPage.Size, AtlasPage.Size, RenderTextureFormat.R8Unorm, new byte[AtlasPage.Size * AtlasPage.Size], TextureContents.Data);
+            foreach ((Rect2U region, byte[] texels) in page.Pending)
+            {
+                page.Texture.Write<byte>(region, texels);
+            }
+            page.Pending.Clear();
+        }
     }
 
     private ShaderSetUi.Material MaterialFor(Texture texture)

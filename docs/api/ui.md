@@ -361,6 +361,40 @@ public sealed class LayoutStack : Layout
     public override Extent MeasureWidth(MeasureContext context);
 }
 
+/// A leaf showing a paragraph of text: shaped, broken into lines at the width it is given, and aligned. Its minimum width is its widest word, and its natural width the unwrapped text, capped at WrapWidth ems so a long paragraph asks for a readable measure rather than one line. Its height follows from the width, and its baseline is its first line's. Characters are set in the first of Families that covers them, then the library's default font. Children are reported as an error and never placed.
+public sealed class LayoutText : Layout
+{
+    /// A paragraph of text set in family, whose library lays it out.
+    public LayoutText(string text, FontFamily family);
+
+    /// Where lines sit across the text's width. Start and End follow the node's direction. Default Start.
+    public TextAlign Align { get; set; }
+
+    /// The text's colour (straight alpha). Default black.
+    public Color Color { get; set; }
+
+    /// The families the text is set in, in fallback order; all from one library. At least one.
+    public IReadOnlyList<FontFamily> Families { get; set; }
+    public bool MeasuresWithoutChildren { get; }
+
+    /// The text's size in logical units (an em). Default 16.
+    public float Size { get; set; }
+    public Type? SlotType { get; }
+
+    /// The text shown.
+    public string Text { get; set; }
+
+    /// The font weight, 1 to 1000 (400 regular, 700 bold), from a variable font's axis or the registered face nearest it. Default 400.
+    public float Weight { get; set; }
+
+    /// The widest the text asks to be, in ems of Size: its natural width is its unwrapped width capped here (but never below its widest word). Null asks for the whole text on one line. Default 35.
+    public float? WrapWidth { get; set; }
+    public override void Arrange(ArrangeContext context, Vector2F size);
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    public override Extent MeasureWidth(MeasureContext context);
+    public override void Paint(PaintContext context, Vector2F size);
+}
+
 /// What a layout sees while measuring: its node's children, as measure-only proxies, and the node's inherited values.
 public readonly struct MeasureContext
 {
@@ -497,6 +531,9 @@ public sealed class PaintContext
 
     /// A box over rect of fill, its corners rounded to cornerRadius, with a border borderWidth wide inside its edge in border.
     public void Box(Rect2F rect, Color fill, float cornerRadius, float borderWidth, Color border);
+
+    /// Glyphs laid out by fonts at size logical units (by FontLibrary.Glyphs), each positioned from origin, in color. They are rasterized when drawn, at the UI's scale, so they stay crisp at any scale.
+    public void Glyphs(Vector2F origin, FontLibrary fonts, float size, TextGlyph[] glyphs, Color color);
 
     /// The uv region of texture (0 to 1 across it) stretched over rect, multiplied by tint. The texture must hold premultiplied colour (ColorPremultiplied).
     public void Image(Rect2F rect, Texture texture, Rect2F uv, Color tint);
@@ -691,7 +728,7 @@ public readonly struct Thickness : IEquatable<Thickness>
     public float Top { get; set; }
 }
 
-/// Draws UiRoots with an RHL Renderer. Each UInt32) is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Dispose it before its renderer: that releases its own GPU objects and every image material it made.
+/// Draws UiRoots with an RHL Renderer. Each UInt32) is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Dispose it before its renderer: that releases its own GPU objects and every image material it made. Like everything that draws, it runs on its renderer's demesne thread, and it rasterizes text there into its glyph atlas, calling each text's FontLibrary, which other threads may be using too.
 public sealed class UiRenderer : IDisposable
 {
     /// A UI renderer drawing with renderer.

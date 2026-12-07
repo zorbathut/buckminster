@@ -4,6 +4,7 @@
 
     <ItemGroup>
         <ProjectReference Include="../../../test-support-rll/cs/Buckminster.Tests.Support.Rll.csproj" />
+        <ProjectReference Include="../../../test-support-text/cs/Buckminster.Tests.Support.Text.csproj" />
     </ItemGroup>
 
 </Project>

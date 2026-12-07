@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Buckminster.Rhl;
+using Buckminster.Text;
 
 namespace Buckminster.Ui;
 
@@ -93,7 +94,7 @@ public sealed class PaintContext
         CheckRect(rect);
         Lengths.Check(cornerRadius, nameof(cornerRadius));
         Lengths.Check(borderWidth, nameof(borderWidth));
-        commands.Add(new DrawCommand(DrawCommandKind.Box, Offset(rect), fill, border, cornerRadius, borderWidth, null, default));
+        commands.Add(new DrawCommand(DrawCommandKind.Box, Offset(rect), fill, border, cornerRadius, borderWidth, null, default, null));
     }
 
     /// <summary>The <paramref name="uv"/> region of <paramref name="texture"/> (0 to 1 across it) stretched over <paramref name="rect"/>, multiplied by <paramref name="tint"/>. The texture must hold premultiplied colour (<see cref="TextureContents.ColorPremultiplied"/>).</summary>
@@ -103,7 +104,24 @@ public sealed class PaintContext
         CheckRect(rect);
         CheckUv(uv, nameof(uv));
         CheckImageTexture(texture, nameof(texture));
-        commands.Add(new DrawCommand(DrawCommandKind.Image, Offset(rect), tint, default, 0, 0, texture, uv));
+        commands.Add(new DrawCommand(DrawCommandKind.Image, Offset(rect), tint, default, 0, 0, texture, uv, null));
+    }
+
+    /// <summary>Glyphs laid out by <paramref name="fonts"/> at <paramref name="size"/> logical units (by <c>FontLibrary.Glyphs</c>), each positioned from <paramref name="origin"/>, in <paramref name="color"/>. They are rasterized when drawn, at the UI's scale, so they stay crisp at any scale.</summary>
+    public void Glyphs(Vector2F origin, FontLibrary fonts, float size, TextGlyph[] glyphs, Color color)
+    {
+        CheckOpen();
+        if (!float.IsFinite(origin.X) || !float.IsFinite(origin.Y))
+        {
+            throw new ArgumentOutOfRangeException(nameof(origin), origin, "A glyph origin must be finite.");
+        }
+        if (!float.IsFinite(size) || size <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(size), size, "A text size must be finite and positive.");
+        }
+        Vector2F at = origin + this.origin;
+        // Copied, since the command is retained and the caller's array isn't ours.
+        commands.Add(new DrawCommand(DrawCommandKind.Glyphs, new Rect2F(at, at), color, default, 0, 0, null, default, new GlyphRun(fonts, size, (TextGlyph[])glyphs.Clone())));
     }
 
     internal void Close()
@@ -157,7 +175,11 @@ internal enum DrawCommandKind
 {
     Box,
     Image,
+    Glyphs,
 }
 
-// One retained draw command, in its node's local logical coordinates. Image commands carry their texture and UV region; a Box's colour is Fill, an Image's tint is Fill.
-internal readonly record struct DrawCommand(DrawCommandKind Kind, Rect2F Rect, Color Fill, Color Border, float CornerRadius, float BorderWidth, Texture? Texture, Rect2F Uv);
+// One retained draw command, in its node's local logical coordinates. Image commands carry their texture and UV region; Glyphs commands their run, positioned from Rect.Min (an empty rect); a Box's colour is Fill, an Image's tint is Fill, and so is a run's colour.
+internal readonly record struct DrawCommand(DrawCommandKind Kind, Rect2F Rect, Color Fill, Color Border, float CornerRadius, float BorderWidth, Texture? Texture, Rect2F Uv, GlyphRun? Glyphs);
+
+// Glyphs as a font library laid them out: no atlas positions, which are the renderer's and change when its atlas resets.
+internal sealed record class GlyphRun(FontLibrary Fonts, float Size, TextGlyph[] Glyphs);

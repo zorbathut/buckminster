@@ -1,4 +1,4 @@
-// UI boxes and images (src/ui/cs/UiGeometry.cs builds the vertices). Each quad carries its whole command: a rounded rect's coverage and border come from a signed distance to it, and the clip from the pixel's position, so neither needs geometry of its own nor breaks a batch. A box samples a white texel; an image samples its texture over the same shape with no rounding or border.
+// UI boxes, images and glyphs (src/ui/cs/UiGeometry.cs builds the vertices). Each quad carries its whole command: a rounded rect's coverage and border come from a signed distance to it, and the clip from the pixel's position, so neither needs geometry of its own nor breaks a batch. A box samples a white texel; an image samples its texture over the same shape with no rounding or border.
 
 cbuffer Draw : register(b0, space1)
 {
@@ -18,7 +18,7 @@ struct VertexInput
     float4 fill : COLOR0;
     float4 border : COLOR1;
     float4 clip : TEXCOORD3;
-    float2 shape : TEXCOORD4;
+    float4 shape : TEXCOORD4;
 };
 
 struct VertexOutput
@@ -31,7 +31,7 @@ struct VertexOutput
     nointerpolation float4 fill : COLOR0;
     nointerpolation float4 border : COLOR1;
     nointerpolation float4 clip : TEXCOORD4;
-    nointerpolation float2 shape : TEXCOORD5;
+    nointerpolation float4 shape : TEXCOORD5;
 };
 
 [shader("vertex")]
@@ -61,7 +61,14 @@ float4 fs_main(VertexOutput input) : SV_Target0
     // The border is the band within shape.y of the edge.
     float borderMix = input.shape.y > 0.0 ? saturate(distance + input.shape.y + 0.5) : 0.0;
     // Colours and texels are premultiplied, so mixing and scaling them is plain arithmetic: a border over a fill of another alpha doesn't fringe, and coverage scales every channel.
-    float4 color = lerp(input.fill, input.border, borderMix) * image.Sample(imageSampler, input.uv);
+    float4 texel = image.Sample(imageSampler, input.uv);
+    float4 color = lerp(input.fill, input.border, borderMix) * texel;
+    // A glyph (shape.z = 1) is its colour times the atlas's coverage, drawn 1:1 over its quad, which is exactly its mask.
+    if (input.shape.z > 0.5)
+    {
+        color = input.fill * texel.r;
+        coverage = 1.0;
+    }
     // Clip edges are on pixel boundaries, so a pixel centre is wholly in or out.
     float2 inside = min(input.pixel - input.clip.xy, input.clip.zw - input.pixel);
     return color * (coverage * saturate(min(inside.x, inside.y) + 0.5));

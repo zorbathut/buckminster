@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Buckminster.Rhl;
 using Buckminster.Rll;
+using Buckminster.Text;
 using Buckminster.Ui;
 using NUnit.Framework;
 
@@ -121,6 +122,48 @@ public class UiRenderTests
         Golden.Check("ui-panel", pixels, (int)width, (int)height, tolerance: 3, outliersAllowed: 8);
     }
 
+    // Text at scale 1.25 over a game-cleared target: a paragraph wrapped in a padded panel, centred, and a right-to-left Hebrew line from a registered fallback font. A golden pins shaping, wrapping, alignment, bidi, the glyph masks at the scaled size and their baseline snapping, the same on every host since the fonts are bundled.
+    [Test]
+    public async Task Text_Golden()
+    {
+        const float scale = 1.25f;
+        Vector2F surface = new Vector2F(160, 72);
+        uint width = (uint)(surface.X * scale);
+        uint height = (uint)(surface.Y * scale);
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, width, height);
+            using UiRenderer ui = new UiRenderer(renderer);
+            using FontLibrary fonts = new FontLibrary();
+            FontFamily hebrew = fonts.Register(TestFonts.Hebrew);
+
+            UiRoot root = new UiRoot(surface, scale);
+            Node column = UiTest.Layer(root, Axis.Vertical);
+            column.Padding = new Thickness(4, 4, 4, 4);
+            Node panel = UiTest.Add(column, new LayoutText("Text wraps inside its panel and centres each line.", fonts.Default) { Size = 12, Align = TextAlign.Center, Color = Color.White });
+            panel.Padding = new Thickness(3, 2, 3, 2);
+            panel.Painter = new PainterBox(Color.FromSrgb(0x30304AFF), 3, 0, Color.Black);
+            Node line = UiTest.Add(column, new LayoutText("שלום עולם", hebrew) { Size = 14, Weight = 700, Color = Color.FromSrgb(0xFFD040FF) });
+            line.Direction = Direction.Rtl;
+            line.Width = SizeSpec.Fixed(152);
+
+            using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
+            using (Pass game = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Linear(0.02f, 0.05f, 0.1f, 1.0f), null, ModeRequest.None))
+            {
+                game.End();
+            }
+            ui.Draw(root, encoder, target.View, TargetFormat, target.Texture.Width, target.Texture.Height);
+            context.Device.Queue.Submit([encoder.Finish()]);
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Golden.Check("ui-text", pixels, (int)width, (int)height, tolerance: 3);
+    }
+
     [Test]
     public async Task Batching_ATextureChangeSplitsABatch_AndImagesLandInLocalCoordinates()
     {
@@ -145,7 +188,7 @@ public class UiRenderTests
             root.Paint();
             Assert.That(image.DrawList.Single().Rect, Is.EqualTo(UiTest.R(3, 4, 2, 1)), "an image's natural size is its texels, and it paints inside the padding");
             Assert.That(image.DrawList.Single().Texture, Is.SameAs(first));
-            List<UiBatch> batches = UiGeometry.Build(root, root.SurfaceSize);
+            List<UiBatch> batches = UiGeometry.Build(root, root.SurfaceSize, new GlyphAtlas());
             Assert.That(batches.Select(batch => batch.Texture), Is.EqualTo(new Texture?[] { first, null }), "two images of one texture share a batch; the zero-height PainterImage node is culled");
         }
         await RenderTest.Settle(context, demesne);
@@ -167,7 +210,7 @@ public class UiRenderTests
             node.Height = SizeSpec.Fixed(10);
             node.Painter = new PainterImage(texture, new Rect2F(new Vector2F(1, 0), new Vector2F(0, 1)), Color.White);
             root.Paint();
-            List<VertexUi> vertices = UiGeometry.Build(root, root.SurfaceSize).Single().Vertices;
+            List<VertexUi> vertices = UiGeometry.Build(root, root.SurfaceSize, new GlyphAtlas()).Single().Vertices;
             // The quad's corners lie a pixel outside the 10-pixel rect, where UVs extrapolate: U runs from 1.1 at the left to -0.1 at the right.
             Assert.That(vertices[0].Uv.X, Is.EqualTo(1.1f).Within(1e-5f));
             Assert.That(vertices[1].Uv.X, Is.EqualTo(-0.1f).Within(1e-5f));
