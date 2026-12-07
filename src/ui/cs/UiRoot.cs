@@ -197,7 +197,7 @@ public sealed class UiRoot
     }
 
     // Measure is read-only. An arrange may change its own fresh (realized this arrange) subtrees freely, and its children's properties that don't change their measure; anything else would invalidate a result already handed upward.
-    internal void CheckMutation(Node target, LayoutInvalidation invalidation, string what)
+    internal void CheckMutation(Node target, Invalidation invalidation, string what)
     {
         if (frames.Count == 0)
         {
@@ -217,7 +217,7 @@ public sealed class UiRoot
         {
             return;
         }
-        if (invalidation != LayoutInvalidation.Measure && target.Parent == top.Node)
+        if (invalidation != Invalidation.Measure && target.Parent == top.Node)
         {
             return;
         }

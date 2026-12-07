@@ -39,7 +39,7 @@ public abstract class Layout
     }
 
     /// <summary>Sets a property backing field: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with <paramref name="invalidation"/>. <paramref name="property"/> names it in errors.</summary>
-    protected void Set<T>(ref T field, T value, LayoutInvalidation invalidation, string property)
+    protected void Set<T>(ref T field, T value, Invalidation invalidation, string property)
     {
         if (EqualityComparer<T>.Default.Equals(field, value))
         {
@@ -51,7 +51,7 @@ public abstract class Layout
     }
 
     /// <summary>For changes <see cref="Set{T}"/> can't express: checks the change, runs <paramref name="apply"/>, and marks the node with <paramref name="invalidation"/>. The caller skips equal values itself.</summary>
-    protected void Change(string property, LayoutInvalidation invalidation, Action apply)
+    protected void Change(string property, Invalidation invalidation, Action apply)
     {
         Owner?.LayoutPropertyChecking(property, invalidation);
         apply();
@@ -68,7 +68,7 @@ public interface ILayoutSlot
 public sealed class InheritedProperty<T>
 {
     /// <summary>Declares an inherited value: <paramref name="name"/> appears in errors, <paramref name="defaultValue"/> applies where no ancestor sets it.</summary>
-    public InheritedProperty(string name, T defaultValue, LayoutInvalidation invalidation)
+    public InheritedProperty(string name, T defaultValue, Invalidation invalidation)
     {
         Name = name;
         DefaultValue = defaultValue;
@@ -82,5 +82,5 @@ public sealed class InheritedProperty<T>
     public T DefaultValue { get; }
 
     /// <summary>What a change makes stale on the nodes that inherit it. Only measure-class values can be read while measuring.</summary>
-    public LayoutInvalidation Invalidation { get; }
+    public Invalidation Invalidation { get; }
 }

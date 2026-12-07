@@ -96,7 +96,7 @@ public enum Direction
 }
 
 /// <summary>What a change to a property makes stale.</summary>
-public enum LayoutInvalidation
+public enum Invalidation
 {
     /// <summary>Nothing about layout.</summary>
     None,

@@ -19,7 +19,7 @@ public sealed class LayoutFlow : Layout
         }
         set
         {
-            Set(ref gap, Lengths.Check(value, nameof(Gap)), LayoutInvalidation.Measure, nameof(Gap));
+            Set(ref gap, Lengths.Check(value, nameof(Gap)), Invalidation.Measure, nameof(Gap));
         }
     }
 
@@ -32,7 +32,7 @@ public sealed class LayoutFlow : Layout
         }
         set
         {
-            Set(ref lineGap, Lengths.Check(value, nameof(LineGap)), LayoutInvalidation.Measure, nameof(LineGap));
+            Set(ref lineGap, Lengths.Check(value, nameof(LineGap)), Invalidation.Measure, nameof(LineGap));
         }
     }
 

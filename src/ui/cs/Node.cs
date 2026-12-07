@@ -21,7 +21,7 @@ public sealed class Node
 {
     private const int HeightCacheSize = 4;
 
-    internal static readonly InheritedProperty<Direction> DirectionProperty = new InheritedProperty<Direction>("Direction", Direction.Ltr, LayoutInvalidation.Arrange);
+    internal static readonly InheritedProperty<Direction> DirectionProperty = new InheritedProperty<Direction>("Direction", Direction.Ltr, Invalidation.Arrange);
 
     private readonly UiRoot root;
     private readonly List<Node> children = new List<Node>();
@@ -138,7 +138,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, LayoutInvalidation.Measure, nameof(Layout));
+            root.CheckMutation(this, Invalidation.Measure, nameof(Layout));
             if (value != null && value.Owner != null)
             {
                 throw new InvalidOperationException($"UI layout: a {value.GetType().Name} is already attached to node {value.Owner.Id}; a layout belongs to one node.");
@@ -169,7 +169,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, LayoutInvalidation.Measure, nameof(Slot));
+            root.CheckMutation(this, Invalidation.Measure, nameof(Slot));
             CheckNotLayerRoot(nameof(Slot));
             if (value != null && parent?.layout != null)
             {
@@ -193,7 +193,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, LayoutInvalidation.Measure, nameof(Width));
+            root.CheckMutation(this, Invalidation.Measure, nameof(Width));
             CheckNotLayerRoot(nameof(Width));
             width = value;
             SizingChanged();
@@ -213,7 +213,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, LayoutInvalidation.Measure, nameof(Height));
+            root.CheckMutation(this, Invalidation.Measure, nameof(Height));
             CheckNotLayerRoot(nameof(Height));
             height = value;
             SizingChanged();
@@ -285,7 +285,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, LayoutInvalidation.Arrange, nameof(AlignInline));
+            root.CheckMutation(this, Invalidation.Arrange, nameof(AlignInline));
             CheckNotLayerRoot(nameof(AlignInline));
             alignInline = value;
             PlacementChanged();
@@ -305,7 +305,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, LayoutInvalidation.Arrange, nameof(AlignBlock));
+            root.CheckMutation(this, Invalidation.Arrange, nameof(AlignBlock));
             CheckNotLayerRoot(nameof(AlignBlock));
             alignBlock = value;
             PlacementChanged();
@@ -329,7 +329,7 @@ public sealed class Node
             {
                 throw new ArgumentOutOfRangeException(nameof(value), value, "Padding must be finite and non-negative on every side.");
             }
-            root.CheckMutation(this, LayoutInvalidation.Measure, nameof(Padding));
+            root.CheckMutation(this, Invalidation.Measure, nameof(Padding));
             padding = value;
             SizingChanged();
         }
@@ -418,7 +418,7 @@ public sealed class Node
     }
 
     // Popup content inherits through its owner, outside the parent chain, so it is reached separately.
-    private void InheritedChangedWithPopups(LayoutInvalidation invalidation, object property)
+    private void InheritedChangedWithPopups(Invalidation invalidation, object property)
     {
         InheritedChanged(this, invalidation, property);
         foreach (Layer layer in root.Layers)
@@ -455,13 +455,13 @@ public sealed class Node
         return node.inheritedLocal != null && node.inheritedLocal.ContainsKey(property);
     }
 
-    private static void InheritedChanged(Node node, LayoutInvalidation invalidation, object property)
+    private static void InheritedChanged(Node node, Invalidation invalidation, object property)
     {
-        if (invalidation == LayoutInvalidation.Measure)
+        if (invalidation == Invalidation.Measure)
         {
             node.SizingChanged();
         }
-        else if (invalidation == LayoutInvalidation.Arrange)
+        else if (invalidation == Invalidation.Arrange)
         {
             node.MarkArrangeDirty();
         }
@@ -485,7 +485,7 @@ public sealed class Node
     /// <summary>Inserts <paramref name="child"/>, a detached node of the same tree, at <paramref name="index"/>.</summary>
     public void Insert(int index, Node child)
     {
-        root.CheckMutation(this, LayoutInvalidation.Measure, "Add");
+        root.CheckMutation(this, Invalidation.Measure, "Add");
         CheckAttachable(child);
         if (index < 0 || index > children.Count)
         {
@@ -512,7 +512,7 @@ public sealed class Node
     /// <summary>Removes <paramref name="child"/>, which becomes detached and is out of layout at once. A child the layout realized can only be released by it.</summary>
     public void Remove(Node child)
     {
-        root.CheckMutation(this, LayoutInvalidation.Measure, "Remove");
+        root.CheckMutation(this, Invalidation.Measure, "Remove");
         if (child.parent != this)
         {
             throw new InvalidOperationException($"UI tree: node {child.Id} isn't a child of node {Id}.");
@@ -530,7 +530,7 @@ public sealed class Node
     /// <summary>Moves <paramref name="child"/> to <paramref name="index"/> among this node's children.</summary>
     public void Move(Node child, int index)
     {
-        root.CheckMutation(this, LayoutInvalidation.Measure, "Move");
+        root.CheckMutation(this, Invalidation.Measure, "Move");
         if (child.parent != this)
         {
             throw new InvalidOperationException($"UI tree: node {child.Id} isn't a child of node {Id}.");
@@ -686,18 +686,18 @@ public sealed class Node
     }
 
     // A layout property change, checked before the layout applies it.
-    internal void LayoutPropertyChecking(string property, LayoutInvalidation invalidation)
+    internal void LayoutPropertyChecking(string property, Invalidation invalidation)
     {
         root.CheckMutation(this, invalidation, property);
     }
 
-    internal void LayoutPropertyChanged(LayoutInvalidation invalidation)
+    internal void LayoutPropertyChanged(Invalidation invalidation)
     {
-        if (invalidation == LayoutInvalidation.Measure)
+        if (invalidation == Invalidation.Measure)
         {
             MeasureChanged(this, root.FreshStop(this));
         }
-        else if (invalidation == LayoutInvalidation.Arrange)
+        else if (invalidation == Invalidation.Arrange)
         {
             MarkArrangeDirty();
         }
@@ -1131,7 +1131,7 @@ public sealed class Node
 
     private void SetBound(ref float field, float value, string name)
     {
-        root.CheckMutation(this, LayoutInvalidation.Measure, name);
+        root.CheckMutation(this, Invalidation.Measure, name);
         CheckNotLayerRoot(name);
         field = value;
         SizingChanged();

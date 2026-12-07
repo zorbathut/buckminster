@@ -63,7 +63,7 @@ public sealed class LayoutGrid : Layout
             SizeSpec[] copy = CopyTracks(value, nameof(value));
             if (!copy.AsSpan().SequenceEqual(columns))
             {
-                Change(nameof(Columns), LayoutInvalidation.Measure, () => columns = copy);
+                Change(nameof(Columns), Invalidation.Measure, () => columns = copy);
             }
         }
     }
@@ -80,7 +80,7 @@ public sealed class LayoutGrid : Layout
             SizeSpec[] copy = CopyTracks(value, nameof(value));
             if (!copy.AsSpan().SequenceEqual(rows))
             {
-                Change(nameof(Rows), LayoutInvalidation.Measure, () => rows = copy);
+                Change(nameof(Rows), Invalidation.Measure, () => rows = copy);
             }
         }
     }
@@ -94,7 +94,7 @@ public sealed class LayoutGrid : Layout
         }
         set
         {
-            Set(ref columnGap, Lengths.Check(value, nameof(ColumnGap)), LayoutInvalidation.Measure, nameof(ColumnGap));
+            Set(ref columnGap, Lengths.Check(value, nameof(ColumnGap)), Invalidation.Measure, nameof(ColumnGap));
         }
     }
 
@@ -107,7 +107,7 @@ public sealed class LayoutGrid : Layout
         }
         set
         {
-            Set(ref rowGap, Lengths.Check(value, nameof(RowGap)), LayoutInvalidation.Measure, nameof(RowGap));
+            Set(ref rowGap, Lengths.Check(value, nameof(RowGap)), Invalidation.Measure, nameof(RowGap));
         }
     }
 

@@ -18,7 +18,7 @@ public sealed class LayoutScroll : Layout
         }
         set
         {
-            Set(ref barThickness, Lengths.Check(value, nameof(BarThickness)), LayoutInvalidation.Measure, nameof(BarThickness));
+            Set(ref barThickness, Lengths.Check(value, nameof(BarThickness)), Invalidation.Measure, nameof(BarThickness));
         }
     }
 
@@ -35,7 +35,7 @@ public sealed class LayoutScroll : Layout
             {
                 throw new ArgumentOutOfRangeException(nameof(value), value, "A scroll offset must be finite.");
             }
-            Set(ref offset, value, LayoutInvalidation.Arrange, nameof(Offset));
+            Set(ref offset, value, Invalidation.Arrange, nameof(Offset));
         }
     }
 

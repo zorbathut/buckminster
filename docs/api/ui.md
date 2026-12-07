@@ -116,16 +116,29 @@ public interface ILayoutSlot
 public sealed class InheritedProperty<T>
 {
     /// Declares an inherited value: name appears in errors, defaultValue applies where no ancestor sets it.
-    public InheritedProperty(string name, T defaultValue, LayoutInvalidation invalidation);
+    public InheritedProperty(string name, T defaultValue, Invalidation invalidation);
 
     /// The value where no ancestor sets one.
     public T DefaultValue { get; }
 
     /// What a change makes stale on the nodes that inherit it. Only measure-class values can be read while measuring.
-    public LayoutInvalidation Invalidation { get; }
+    public Invalidation Invalidation { get; }
 
     /// The name used in errors.
     public string Name { get; }
+}
+
+/// What a change to a property makes stale.
+public enum Invalidation
+{
+    /// Nothing about layout.
+    None = 0,
+
+    /// Where children are placed, but no node's size.
+    Arrange = 1,
+
+    /// Measured sizes, and so placement too.
+    Measure = 2,
 }
 
 /// One of a UiRoot's ordered layers (for example HUD, windows, modal, tooltip): a root node the size of the surface, plus popups. Later layers draw over earlier ones; the layers are the game's to choose.
@@ -165,7 +178,7 @@ public abstract class Layout
     public abstract void Arrange(ArrangeContext context, Vector2 size);
 
     /// For changes String) can't express: checks the change, runs apply, and marks the node with invalidation. The caller skips equal values itself.
-    protected void Change(string property, LayoutInvalidation invalidation, Action apply);
+    protected void Change(string property, Invalidation invalidation, Action apply);
 
     /// The content's minimum and natural height at content width width.
     public abstract ExtentHeight MeasureHeight(MeasureContext context, float width);
@@ -174,7 +187,7 @@ public abstract class Layout
     public abstract Extent MeasureWidth(MeasureContext context);
 
     /// Sets a property backing field: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with invalidation. property names it in errors.
-    protected void Set<T>(ref T field, T value, LayoutInvalidation invalidation, string property);
+    protected void Set<T>(ref T field, T value, Invalidation invalidation, string property);
 
     /// Checks child's slot when it is set on an attached child, or when a child carrying one is attached; throw to refuse it. The default accepts anything.
     protected internal virtual void ValidateChildSlot(Node child, ILayoutSlot slot);
@@ -263,19 +276,6 @@ public sealed class LayoutGrid : Layout
     public override void Arrange(ArrangeContext context, Vector2 size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
-}
-
-/// What a change to a property makes stale.
-public enum LayoutInvalidation
-{
-    /// Nothing about layout.
-    None = 0,
-
-    /// Where children are placed, but no node's size.
-    Arrange = 1,
-
-    /// Measured sizes, and so placement too.
-    Measure = 2,
 }
 
 /// Places children by pinning points on them to points on the parent or on siblings, WoW/Frames style. The container's own size never depends on its children, so it must not be Fit on either axis. Pins targeting anything but the parent or a sibling, or closing a cycle, are refused when set; a pin left dangling later (its target removed) fails only the children that depend on it, with an error.

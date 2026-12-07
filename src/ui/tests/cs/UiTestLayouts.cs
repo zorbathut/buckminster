@@ -108,7 +108,7 @@ internal sealed class UiBox : Layout
         }
         set
         {
-            Set(ref width, value, LayoutInvalidation.Measure, nameof(WidthExtent));
+            Set(ref width, value, Invalidation.Measure, nameof(WidthExtent));
         }
     }
 
@@ -211,7 +211,7 @@ internal sealed class UiVirtualList : Layout
         }
         set
         {
-            Set(ref offset, value, LayoutInvalidation.Arrange, nameof(Offset));
+            Set(ref offset, value, Invalidation.Arrange, nameof(Offset));
         }
     }
 

@@ -24,7 +24,7 @@ public sealed class LayoutStack : Layout
         }
         set
         {
-            Set(ref axis, value, LayoutInvalidation.Measure, nameof(Axis));
+            Set(ref axis, value, Invalidation.Measure, nameof(Axis));
         }
     }
 
@@ -37,7 +37,7 @@ public sealed class LayoutStack : Layout
         }
         set
         {
-            Set(ref gap, Lengths.Check(value, nameof(Gap)), LayoutInvalidation.Measure, nameof(Gap));
+            Set(ref gap, Lengths.Check(value, nameof(Gap)), Invalidation.Measure, nameof(Gap));
         }
     }
 

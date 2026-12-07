@@ -151,7 +151,7 @@ public class UiLayoutScopeTests
     public void MeasureReadingANonMeasureInheritedValue_IsReported()
     {
         using EngineScope scope = new EngineScope();
-        InheritedProperty<float> arrangeClass = new InheritedProperty<float>("UiTestArrangeValue", 10, LayoutInvalidation.Arrange);
+        InheritedProperty<float> arrangeClass = new InheritedProperty<float>("UiTestArrangeValue", 10, Invalidation.Arrange);
         UiRoot root = UiTest.Root(100, 100);
         Node page = UiTest.Layer(root, Axis.Vertical);
         Node reader = UiTest.Add(page, new UiInheritReader(arrangeClass));
@@ -322,7 +322,7 @@ public class UiDirectionTests
     [Test]
     public void MeasureClassInheritedValue_RemeasuresExactlyItsInheritors()
     {
-        InheritedProperty<float> property = new InheritedProperty<float>("UiTestWidth", 10, LayoutInvalidation.Measure);
+        InheritedProperty<float> property = new InheritedProperty<float>("UiTestWidth", 10, Invalidation.Measure);
         UiRoot root = UiTest.Root(300, 300);
         Node column = UiTest.Layer(root, Axis.Vertical);
         column.SetInherited(property, 100f);

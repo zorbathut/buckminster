@@ -49,7 +49,7 @@ public readonly struct MeasureContext
     /// <summary>The measuring node's value of an inherited property, which must be measure-class: a change to any other kind wouldn't remeasure the nodes that read it.</summary>
     public T GetInherited<T>(InheritedProperty<T> property)
     {
-        if (property.Invalidation != LayoutInvalidation.Measure)
+        if (property.Invalidation != Invalidation.Measure)
         {
             throw new InvalidOperationException($"UI layout: {property.Name} isn't measure-class, so measure can't depend on it.");
         }
