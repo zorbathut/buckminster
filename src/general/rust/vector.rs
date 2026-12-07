@@ -1,4 +1,4 @@
-//! The vector and rect families, `Vector{2,3,4}{F,D,I,U}` and `Rect{2,3}{F,D,I,U}`: F is f32, D f64, I i32 and U u32. Plain structs for now; bindings emit them as immutable value types with component constructors, and arithmetic comes as it's needed.
+//! The vector and rect families, `Vector{2,3,4}{F,D,I,U}` and `Rect{2,3}{F,D,I,U}`: F is f32, D f64, I i32 and U u32. Plain data in Rust; bindings emit them as immutable value types with component constructors, and the C# arithmetic is generated from vectorgen's op table (tools/lib/vectorgen.py), so Rust arithmetic, when added, follows its semantics (integer ops wrap).
 
 use buckminster_core::ffi::buckminster_struct;
 

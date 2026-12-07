@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from lib import dumpjson
 from lib import owneddir
+from lib import vectorgen
 
 
 class GenError(Exception):
@@ -2222,6 +2223,8 @@ def generate(dump_path: str, repo_root: str) -> int:
         exports_by_key: dict[tuple[str, str], Export] = {(export.crate, export.name): export for export in exports}
         _validate_objects(objects, exports_by_key)
 
+        family = vectorgen.members(structs)
+
         # Native symbols share one flat namespace in the linked executor, so a cross-crate duplicate is a link-time trap.
         symbols: dict[str, str] = {}
         for export in exports:
@@ -2266,6 +2269,9 @@ def generate(dump_path: str, repo_root: str) -> int:
                     _add_file(code_files, f"{root.name}.g.cs", _emit_root_class(root, roots_by_key, on_roots.get(key, []), exports_on_roots.get(key, []), classes, mirrors))
             for struct in crate_structs:
                 _add_file(code_files, f"{struct.name}.g.cs", _emit_struct(struct, mirrors))
+                member = family.get(struct.name)
+                if member is not None:
+                    _add_file(code_files, f"{struct.name}.Ops.g.cs", vectorgen.emit_cs(member, _namespace_of(struct.crate, struct.public)))
             for descriptor in descriptors:
                 if descriptor.crate == crate:
                     _add_file(code_files, f"{descriptor.name}.g.cs", _emit_descriptor(descriptor, classes, mirrors))
@@ -2287,6 +2293,6 @@ def generate(dump_path: str, repo_root: str) -> int:
                     _add_file(test_files, f"{_layout_tests_class(crate)}.g.cs", _emit_layout_tests(crate, layouts))
                 _write_owned_dir(os.path.join(repo_root, *info.tests_dir), test_files)
         return 0
-    except (GenError, dumpjson.SchemaError, owneddir.OwnedDirError) as error:
+    except (GenError, vectorgen.FamilyError, dumpjson.SchemaError, owneddir.OwnedDirError) as error:
         print(f"Error: ffigen: {error}")
         return 1

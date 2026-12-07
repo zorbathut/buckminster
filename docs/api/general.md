@@ -34,7 +34,7 @@ pub struct Color {
 
 ### `crate::vector`
 
-> The vector and rect families, `Vector{2,3,4}{F,D,I,U}` and `Rect{2,3}{F,D,I,U}`: F is f32, D f64, I i32 and U u32. Plain structs for now; bindings emit them as immutable value types with component constructors, and arithmetic comes as it's needed.
+> The vector and rect families, `Vector{2,3,4}{F,D,I,U}` and `Rect{2,3}{F,D,I,U}`: F is f32, D f64, I i32 and U u32. Plain data in Rust; bindings emit them as immutable value types with component constructors, and the C# arithmetic is generated from vectorgen's op table (tools/lib/vectorgen.py), so Rust arithmetic, when added, follows its semantics (integer ops wrap).
 
 ```rust
 /// A 2-component vector of floats.
@@ -318,6 +318,12 @@ public readonly struct Rect2D : IEquatable<Rect2D>
     /// The low corner, included.
     public readonly Vector2D Min;
     public Rect2D(Vector2D min, Vector2D max);
+
+    /// Max minus Min: the extent on each axis. On an axis where the rect is inverted it is negative, or for an integer kind may wrap.
+    public Vector2D Size { get; }
+
+    /// The rect with corner min and extent size: [min, min + size).
+    public static Rect2D FromMinSize(Vector2D min, Vector2D size);
 }
 
 /// A rectangle of floats, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
@@ -329,6 +335,12 @@ public readonly struct Rect2F : IEquatable<Rect2F>
     /// The low corner, included.
     public readonly Vector2F Min;
     public Rect2F(Vector2F min, Vector2F max);
+
+    /// Max minus Min: the extent on each axis. On an axis where the rect is inverted it is negative, or for an integer kind may wrap.
+    public Vector2F Size { get; }
+
+    /// The rect with corner min and extent size: [min, min + size).
+    public static Rect2F FromMinSize(Vector2F min, Vector2F size);
 }
 
 /// A rectangle of signed 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
@@ -340,6 +352,12 @@ public readonly struct Rect2I : IEquatable<Rect2I>
     /// The low corner, included.
     public readonly Vector2I Min;
     public Rect2I(Vector2I min, Vector2I max);
+
+    /// Max minus Min: the extent on each axis. On an axis where the rect is inverted it is negative, or for an integer kind may wrap.
+    public Vector2I Size { get; }
+
+    /// The rect with corner min and extent size: [min, min + size).
+    public static Rect2I FromMinSize(Vector2I min, Vector2I size);
 }
 
 /// A rectangle of unsigned 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
@@ -351,6 +369,12 @@ public readonly struct Rect2U : IEquatable<Rect2U>
     /// The low corner, included.
     public readonly Vector2U Min;
     public Rect2U(Vector2U min, Vector2U max);
+
+    /// Max minus Min: the extent on each axis. On an axis where the rect is inverted it is negative, or for an integer kind may wrap.
+    public Vector2U Size { get; }
+
+    /// The rect with corner min and extent size: [min, min + size).
+    public static Rect2U FromMinSize(Vector2U min, Vector2U size);
 }
 
 /// An axis-aligned box of doubles, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
@@ -362,6 +386,12 @@ public readonly struct Rect3D : IEquatable<Rect3D>
     /// The low corner, included.
     public readonly Vector3D Min;
     public Rect3D(Vector3D min, Vector3D max);
+
+    /// Max minus Min: the extent on each axis. On an axis where the rect is inverted it is negative, or for an integer kind may wrap.
+    public Vector3D Size { get; }
+
+    /// The rect with corner min and extent size: [min, min + size).
+    public static Rect3D FromMinSize(Vector3D min, Vector3D size);
 }
 
 /// An axis-aligned box of floats, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
@@ -373,6 +403,12 @@ public readonly struct Rect3F : IEquatable<Rect3F>
     /// The low corner, included.
     public readonly Vector3F Min;
     public Rect3F(Vector3F min, Vector3F max);
+
+    /// Max minus Min: the extent on each axis. On an axis where the rect is inverted it is negative, or for an integer kind may wrap.
+    public Vector3F Size { get; }
+
+    /// The rect with corner min and extent size: [min, min + size).
+    public static Rect3F FromMinSize(Vector3F min, Vector3F size);
 }
 
 /// An axis-aligned box of signed 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
@@ -384,6 +420,12 @@ public readonly struct Rect3I : IEquatable<Rect3I>
     /// The low corner, included.
     public readonly Vector3I Min;
     public Rect3I(Vector3I min, Vector3I max);
+
+    /// Max minus Min: the extent on each axis. On an axis where the rect is inverted it is negative, or for an integer kind may wrap.
+    public Vector3I Size { get; }
+
+    /// The rect with corner min and extent size: [min, min + size).
+    public static Rect3I FromMinSize(Vector3I min, Vector3I size);
 }
 
 /// An axis-aligned box of unsigned 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
@@ -395,6 +437,12 @@ public readonly struct Rect3U : IEquatable<Rect3U>
     /// The low corner, included.
     public readonly Vector3U Min;
     public Rect3U(Vector3U min, Vector3U max);
+
+    /// Max minus Min: the extent on each axis. On an axis where the rect is inverted it is negative, or for an integer kind may wrap.
+    public Vector3U Size { get; }
+
+    /// The rect with corner min and extent size: [min, min + size).
+    public static Rect3U FromMinSize(Vector3U min, Vector3U size);
 }
 
 public sealed class RngStream
@@ -412,6 +460,48 @@ public readonly struct Vector2D : IEquatable<Vector2D>
     public readonly double X;
     public readonly double Y;
     public Vector2D(double x, double y);
+
+    /// Every component one.
+    public static Vector2D One { get; }
+
+    /// One along X, zero along the others.
+    public static Vector2D UnitX { get; }
+
+    /// One along Y, zero along the others.
+    public static Vector2D UnitY { get; }
+
+    /// Every component zero.
+    public static Vector2D Zero { get; }
+
+    /// The componentwise maximum; a NaN component gives NaN.
+    public static Vector2D Max(Vector2D a, Vector2D b);
+
+    /// The componentwise minimum; a NaN component gives NaN.
+    public static Vector2D Min(Vector2D a, Vector2D b);
+
+    /// The componentwise sum.
+    public static Vector2D operator +(Vector2D a, Vector2D b);
+
+    /// The componentwise quotient.
+    public static Vector2D operator /(Vector2D a, Vector2D b);
+
+    /// Every component divided by a scalar.
+    public static Vector2D operator /(Vector2D a, double s);
+
+    /// The componentwise product.
+    public static Vector2D operator *(Vector2D a, Vector2D b);
+
+    /// Every component times a scalar.
+    public static Vector2D operator *(Vector2D a, double s);
+
+    /// A scalar times every component.
+    public static Vector2D operator *(double s, Vector2D a);
+
+    /// The componentwise difference.
+    public static Vector2D operator -(Vector2D a, Vector2D b);
+
+    /// Every component negated.
+    public static Vector2D operator -(Vector2D a);
 }
 
 /// A 2-component vector of floats.
@@ -420,6 +510,48 @@ public readonly struct Vector2F : IEquatable<Vector2F>
     public readonly float X;
     public readonly float Y;
     public Vector2F(float x, float y);
+
+    /// Every component one.
+    public static Vector2F One { get; }
+
+    /// One along X, zero along the others.
+    public static Vector2F UnitX { get; }
+
+    /// One along Y, zero along the others.
+    public static Vector2F UnitY { get; }
+
+    /// Every component zero.
+    public static Vector2F Zero { get; }
+
+    /// The componentwise maximum; a NaN component gives NaN.
+    public static Vector2F Max(Vector2F a, Vector2F b);
+
+    /// The componentwise minimum; a NaN component gives NaN.
+    public static Vector2F Min(Vector2F a, Vector2F b);
+
+    /// The componentwise sum.
+    public static Vector2F operator +(Vector2F a, Vector2F b);
+
+    /// The componentwise quotient.
+    public static Vector2F operator /(Vector2F a, Vector2F b);
+
+    /// Every component divided by a scalar.
+    public static Vector2F operator /(Vector2F a, float s);
+
+    /// The componentwise product.
+    public static Vector2F operator *(Vector2F a, Vector2F b);
+
+    /// Every component times a scalar.
+    public static Vector2F operator *(Vector2F a, float s);
+
+    /// A scalar times every component.
+    public static Vector2F operator *(float s, Vector2F a);
+
+    /// The componentwise difference.
+    public static Vector2F operator -(Vector2F a, Vector2F b);
+
+    /// Every component negated.
+    public static Vector2F operator -(Vector2F a);
 }
 
 /// A 2-component vector of signed 32-bit integers.
@@ -428,6 +560,48 @@ public readonly struct Vector2I : IEquatable<Vector2I>
     public readonly int X;
     public readonly int Y;
     public Vector2I(int x, int y);
+
+    /// Every component one.
+    public static Vector2I One { get; }
+
+    /// One along X, zero along the others.
+    public static Vector2I UnitX { get; }
+
+    /// One along Y, zero along the others.
+    public static Vector2I UnitY { get; }
+
+    /// Every component zero.
+    public static Vector2I Zero { get; }
+
+    /// The componentwise maximum; a NaN component gives NaN.
+    public static Vector2I Max(Vector2I a, Vector2I b);
+
+    /// The componentwise minimum; a NaN component gives NaN.
+    public static Vector2I Min(Vector2I a, Vector2I b);
+
+    /// The componentwise sum.
+    public static Vector2I operator +(Vector2I a, Vector2I b);
+
+    /// The componentwise quotient.
+    public static Vector2I operator /(Vector2I a, Vector2I b);
+
+    /// Every component divided by a scalar.
+    public static Vector2I operator /(Vector2I a, int s);
+
+    /// The componentwise product.
+    public static Vector2I operator *(Vector2I a, Vector2I b);
+
+    /// Every component times a scalar.
+    public static Vector2I operator *(Vector2I a, int s);
+
+    /// A scalar times every component.
+    public static Vector2I operator *(int s, Vector2I a);
+
+    /// The componentwise difference.
+    public static Vector2I operator -(Vector2I a, Vector2I b);
+
+    /// Every component negated.
+    public static Vector2I operator -(Vector2I a);
 }
 
 /// A 2-component vector of unsigned 32-bit integers.
@@ -436,6 +610,45 @@ public readonly struct Vector2U : IEquatable<Vector2U>
     public readonly uint X;
     public readonly uint Y;
     public Vector2U(uint x, uint y);
+
+    /// Every component one.
+    public static Vector2U One { get; }
+
+    /// One along X, zero along the others.
+    public static Vector2U UnitX { get; }
+
+    /// One along Y, zero along the others.
+    public static Vector2U UnitY { get; }
+
+    /// Every component zero.
+    public static Vector2U Zero { get; }
+
+    /// The componentwise maximum; a NaN component gives NaN.
+    public static Vector2U Max(Vector2U a, Vector2U b);
+
+    /// The componentwise minimum; a NaN component gives NaN.
+    public static Vector2U Min(Vector2U a, Vector2U b);
+
+    /// The componentwise sum.
+    public static Vector2U operator +(Vector2U a, Vector2U b);
+
+    /// The componentwise quotient.
+    public static Vector2U operator /(Vector2U a, Vector2U b);
+
+    /// Every component divided by a scalar.
+    public static Vector2U operator /(Vector2U a, uint s);
+
+    /// The componentwise product.
+    public static Vector2U operator *(Vector2U a, Vector2U b);
+
+    /// Every component times a scalar.
+    public static Vector2U operator *(Vector2U a, uint s);
+
+    /// A scalar times every component.
+    public static Vector2U operator *(uint s, Vector2U a);
+
+    /// The componentwise difference.
+    public static Vector2U operator -(Vector2U a, Vector2U b);
 }
 
 /// A 3-component vector of doubles.
@@ -445,6 +658,51 @@ public readonly struct Vector3D : IEquatable<Vector3D>
     public readonly double Y;
     public readonly double Z;
     public Vector3D(double x, double y, double z);
+
+    /// Every component one.
+    public static Vector3D One { get; }
+
+    /// One along X, zero along the others.
+    public static Vector3D UnitX { get; }
+
+    /// One along Y, zero along the others.
+    public static Vector3D UnitY { get; }
+
+    /// One along Z, zero along the others.
+    public static Vector3D UnitZ { get; }
+
+    /// Every component zero.
+    public static Vector3D Zero { get; }
+
+    /// The componentwise maximum; a NaN component gives NaN.
+    public static Vector3D Max(Vector3D a, Vector3D b);
+
+    /// The componentwise minimum; a NaN component gives NaN.
+    public static Vector3D Min(Vector3D a, Vector3D b);
+
+    /// The componentwise sum.
+    public static Vector3D operator +(Vector3D a, Vector3D b);
+
+    /// The componentwise quotient.
+    public static Vector3D operator /(Vector3D a, Vector3D b);
+
+    /// Every component divided by a scalar.
+    public static Vector3D operator /(Vector3D a, double s);
+
+    /// The componentwise product.
+    public static Vector3D operator *(Vector3D a, Vector3D b);
+
+    /// Every component times a scalar.
+    public static Vector3D operator *(Vector3D a, double s);
+
+    /// A scalar times every component.
+    public static Vector3D operator *(double s, Vector3D a);
+
+    /// The componentwise difference.
+    public static Vector3D operator -(Vector3D a, Vector3D b);
+
+    /// Every component negated.
+    public static Vector3D operator -(Vector3D a);
 }
 
 /// A 3-component vector of floats.
@@ -454,6 +712,51 @@ public readonly struct Vector3F : IEquatable<Vector3F>
     public readonly float Y;
     public readonly float Z;
     public Vector3F(float x, float y, float z);
+
+    /// Every component one.
+    public static Vector3F One { get; }
+
+    /// One along X, zero along the others.
+    public static Vector3F UnitX { get; }
+
+    /// One along Y, zero along the others.
+    public static Vector3F UnitY { get; }
+
+    /// One along Z, zero along the others.
+    public static Vector3F UnitZ { get; }
+
+    /// Every component zero.
+    public static Vector3F Zero { get; }
+
+    /// The componentwise maximum; a NaN component gives NaN.
+    public static Vector3F Max(Vector3F a, Vector3F b);
+
+    /// The componentwise minimum; a NaN component gives NaN.
+    public static Vector3F Min(Vector3F a, Vector3F b);
+
+    /// The componentwise sum.
+    public static Vector3F operator +(Vector3F a, Vector3F b);
+
+    /// The componentwise quotient.
+    public static Vector3F operator /(Vector3F a, Vector3F b);
+
+    /// Every component divided by a scalar.
+    public static Vector3F operator /(Vector3F a, float s);
+
+    /// The componentwise product.
+    public static Vector3F operator *(Vector3F a, Vector3F b);
+
+    /// Every component times a scalar.
+    public static Vector3F operator *(Vector3F a, float s);
+
+    /// A scalar times every component.
+    public static Vector3F operator *(float s, Vector3F a);
+
+    /// The componentwise difference.
+    public static Vector3F operator -(Vector3F a, Vector3F b);
+
+    /// Every component negated.
+    public static Vector3F operator -(Vector3F a);
 }
 
 /// A 3-component vector of signed 32-bit integers.
@@ -463,6 +766,51 @@ public readonly struct Vector3I : IEquatable<Vector3I>
     public readonly int Y;
     public readonly int Z;
     public Vector3I(int x, int y, int z);
+
+    /// Every component one.
+    public static Vector3I One { get; }
+
+    /// One along X, zero along the others.
+    public static Vector3I UnitX { get; }
+
+    /// One along Y, zero along the others.
+    public static Vector3I UnitY { get; }
+
+    /// One along Z, zero along the others.
+    public static Vector3I UnitZ { get; }
+
+    /// Every component zero.
+    public static Vector3I Zero { get; }
+
+    /// The componentwise maximum; a NaN component gives NaN.
+    public static Vector3I Max(Vector3I a, Vector3I b);
+
+    /// The componentwise minimum; a NaN component gives NaN.
+    public static Vector3I Min(Vector3I a, Vector3I b);
+
+    /// The componentwise sum.
+    public static Vector3I operator +(Vector3I a, Vector3I b);
+
+    /// The componentwise quotient.
+    public static Vector3I operator /(Vector3I a, Vector3I b);
+
+    /// Every component divided by a scalar.
+    public static Vector3I operator /(Vector3I a, int s);
+
+    /// The componentwise product.
+    public static Vector3I operator *(Vector3I a, Vector3I b);
+
+    /// Every component times a scalar.
+    public static Vector3I operator *(Vector3I a, int s);
+
+    /// A scalar times every component.
+    public static Vector3I operator *(int s, Vector3I a);
+
+    /// The componentwise difference.
+    public static Vector3I operator -(Vector3I a, Vector3I b);
+
+    /// Every component negated.
+    public static Vector3I operator -(Vector3I a);
 }
 
 /// A 3-component vector of unsigned 32-bit integers.
@@ -472,6 +820,48 @@ public readonly struct Vector3U : IEquatable<Vector3U>
     public readonly uint Y;
     public readonly uint Z;
     public Vector3U(uint x, uint y, uint z);
+
+    /// Every component one.
+    public static Vector3U One { get; }
+
+    /// One along X, zero along the others.
+    public static Vector3U UnitX { get; }
+
+    /// One along Y, zero along the others.
+    public static Vector3U UnitY { get; }
+
+    /// One along Z, zero along the others.
+    public static Vector3U UnitZ { get; }
+
+    /// Every component zero.
+    public static Vector3U Zero { get; }
+
+    /// The componentwise maximum; a NaN component gives NaN.
+    public static Vector3U Max(Vector3U a, Vector3U b);
+
+    /// The componentwise minimum; a NaN component gives NaN.
+    public static Vector3U Min(Vector3U a, Vector3U b);
+
+    /// The componentwise sum.
+    public static Vector3U operator +(Vector3U a, Vector3U b);
+
+    /// The componentwise quotient.
+    public static Vector3U operator /(Vector3U a, Vector3U b);
+
+    /// Every component divided by a scalar.
+    public static Vector3U operator /(Vector3U a, uint s);
+
+    /// The componentwise product.
+    public static Vector3U operator *(Vector3U a, Vector3U b);
+
+    /// Every component times a scalar.
+    public static Vector3U operator *(Vector3U a, uint s);
+
+    /// A scalar times every component.
+    public static Vector3U operator *(uint s, Vector3U a);
+
+    /// The componentwise difference.
+    public static Vector3U operator -(Vector3U a, Vector3U b);
 }
 
 /// A 4-component vector of doubles.
@@ -482,6 +872,54 @@ public readonly struct Vector4D : IEquatable<Vector4D>
     public readonly double Y;
     public readonly double Z;
     public Vector4D(double x, double y, double z, double w);
+
+    /// Every component one.
+    public static Vector4D One { get; }
+
+    /// One along W, zero along the others.
+    public static Vector4D UnitW { get; }
+
+    /// One along X, zero along the others.
+    public static Vector4D UnitX { get; }
+
+    /// One along Y, zero along the others.
+    public static Vector4D UnitY { get; }
+
+    /// One along Z, zero along the others.
+    public static Vector4D UnitZ { get; }
+
+    /// Every component zero.
+    public static Vector4D Zero { get; }
+
+    /// The componentwise maximum; a NaN component gives NaN.
+    public static Vector4D Max(Vector4D a, Vector4D b);
+
+    /// The componentwise minimum; a NaN component gives NaN.
+    public static Vector4D Min(Vector4D a, Vector4D b);
+
+    /// The componentwise sum.
+    public static Vector4D operator +(Vector4D a, Vector4D b);
+
+    /// The componentwise quotient.
+    public static Vector4D operator /(Vector4D a, Vector4D b);
+
+    /// Every component divided by a scalar.
+    public static Vector4D operator /(Vector4D a, double s);
+
+    /// The componentwise product.
+    public static Vector4D operator *(Vector4D a, Vector4D b);
+
+    /// Every component times a scalar.
+    public static Vector4D operator *(Vector4D a, double s);
+
+    /// A scalar times every component.
+    public static Vector4D operator *(double s, Vector4D a);
+
+    /// The componentwise difference.
+    public static Vector4D operator -(Vector4D a, Vector4D b);
+
+    /// Every component negated.
+    public static Vector4D operator -(Vector4D a);
 }
 
 /// A 4-component vector of floats.
@@ -492,6 +930,54 @@ public readonly struct Vector4F : IEquatable<Vector4F>
     public readonly float Y;
     public readonly float Z;
     public Vector4F(float x, float y, float z, float w);
+
+    /// Every component one.
+    public static Vector4F One { get; }
+
+    /// One along W, zero along the others.
+    public static Vector4F UnitW { get; }
+
+    /// One along X, zero along the others.
+    public static Vector4F UnitX { get; }
+
+    /// One along Y, zero along the others.
+    public static Vector4F UnitY { get; }
+
+    /// One along Z, zero along the others.
+    public static Vector4F UnitZ { get; }
+
+    /// Every component zero.
+    public static Vector4F Zero { get; }
+
+    /// The componentwise maximum; a NaN component gives NaN.
+    public static Vector4F Max(Vector4F a, Vector4F b);
+
+    /// The componentwise minimum; a NaN component gives NaN.
+    public static Vector4F Min(Vector4F a, Vector4F b);
+
+    /// The componentwise sum.
+    public static Vector4F operator +(Vector4F a, Vector4F b);
+
+    /// The componentwise quotient.
+    public static Vector4F operator /(Vector4F a, Vector4F b);
+
+    /// Every component divided by a scalar.
+    public static Vector4F operator /(Vector4F a, float s);
+
+    /// The componentwise product.
+    public static Vector4F operator *(Vector4F a, Vector4F b);
+
+    /// Every component times a scalar.
+    public static Vector4F operator *(Vector4F a, float s);
+
+    /// A scalar times every component.
+    public static Vector4F operator *(float s, Vector4F a);
+
+    /// The componentwise difference.
+    public static Vector4F operator -(Vector4F a, Vector4F b);
+
+    /// Every component negated.
+    public static Vector4F operator -(Vector4F a);
 }
 
 /// A 4-component vector of signed 32-bit integers.
@@ -502,6 +988,54 @@ public readonly struct Vector4I : IEquatable<Vector4I>
     public readonly int Y;
     public readonly int Z;
     public Vector4I(int x, int y, int z, int w);
+
+    /// Every component one.
+    public static Vector4I One { get; }
+
+    /// One along W, zero along the others.
+    public static Vector4I UnitW { get; }
+
+    /// One along X, zero along the others.
+    public static Vector4I UnitX { get; }
+
+    /// One along Y, zero along the others.
+    public static Vector4I UnitY { get; }
+
+    /// One along Z, zero along the others.
+    public static Vector4I UnitZ { get; }
+
+    /// Every component zero.
+    public static Vector4I Zero { get; }
+
+    /// The componentwise maximum; a NaN component gives NaN.
+    public static Vector4I Max(Vector4I a, Vector4I b);
+
+    /// The componentwise minimum; a NaN component gives NaN.
+    public static Vector4I Min(Vector4I a, Vector4I b);
+
+    /// The componentwise sum.
+    public static Vector4I operator +(Vector4I a, Vector4I b);
+
+    /// The componentwise quotient.
+    public static Vector4I operator /(Vector4I a, Vector4I b);
+
+    /// Every component divided by a scalar.
+    public static Vector4I operator /(Vector4I a, int s);
+
+    /// The componentwise product.
+    public static Vector4I operator *(Vector4I a, Vector4I b);
+
+    /// Every component times a scalar.
+    public static Vector4I operator *(Vector4I a, int s);
+
+    /// A scalar times every component.
+    public static Vector4I operator *(int s, Vector4I a);
+
+    /// The componentwise difference.
+    public static Vector4I operator -(Vector4I a, Vector4I b);
+
+    /// Every component negated.
+    public static Vector4I operator -(Vector4I a);
 }
 
 /// A 4-component vector of unsigned 32-bit integers.
@@ -512,5 +1046,50 @@ public readonly struct Vector4U : IEquatable<Vector4U>
     public readonly uint Y;
     public readonly uint Z;
     public Vector4U(uint x, uint y, uint z, uint w);
+
+    /// Every component one.
+    public static Vector4U One { get; }
+
+    /// One along W, zero along the others.
+    public static Vector4U UnitW { get; }
+
+    /// One along X, zero along the others.
+    public static Vector4U UnitX { get; }
+
+    /// One along Y, zero along the others.
+    public static Vector4U UnitY { get; }
+
+    /// One along Z, zero along the others.
+    public static Vector4U UnitZ { get; }
+
+    /// Every component zero.
+    public static Vector4U Zero { get; }
+
+    /// The componentwise maximum; a NaN component gives NaN.
+    public static Vector4U Max(Vector4U a, Vector4U b);
+
+    /// The componentwise minimum; a NaN component gives NaN.
+    public static Vector4U Min(Vector4U a, Vector4U b);
+
+    /// The componentwise sum.
+    public static Vector4U operator +(Vector4U a, Vector4U b);
+
+    /// The componentwise quotient.
+    public static Vector4U operator /(Vector4U a, Vector4U b);
+
+    /// Every component divided by a scalar.
+    public static Vector4U operator /(Vector4U a, uint s);
+
+    /// The componentwise product.
+    public static Vector4U operator *(Vector4U a, Vector4U b);
+
+    /// Every component times a scalar.
+    public static Vector4U operator *(Vector4U a, uint s);
+
+    /// A scalar times every component.
+    public static Vector4U operator *(uint s, Vector4U a);
+
+    /// The componentwise difference.
+    public static Vector4U operator -(Vector4U a, Vector4U b);
 }
 ```

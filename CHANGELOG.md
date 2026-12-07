@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 - Mouse input (`Window.MouseButton`).
 - UI layout, paint and drawing (`Buckminster.Ui`).
 - Colours with HDR and wide-gamut range (`Color`).
+- Vector and rect types with arithmetic (`Vector2F`, `Rect2F` and their siblings).
 - Web build options for release, AOT and threads (`./tool.bat serve --release --aot --threads`).
 - Binding-facing and host-facing APIs (`Buckminster.Ffi`, `Buckminster.Host`, `buckminster_core::thread`), for modules and hosts built outside the engine.
 - Binding generation for more Rust shapes (`buckminster_roots!`, `#[buckminster_descriptor]`, `#[buckminster_struct(extended)]`, `#[buckminster_trait]` in any module).
