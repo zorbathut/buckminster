@@ -1,4 +1,6 @@
-//! General's Rust half: value types used across modules that aren't kernel machinery, mirrored into the bindings. `Color` is the first.
+//! General's Rust half: value types used across modules that aren't kernel machinery, mirrored into the bindings: `Color`, and the vector and rect families (`vector.rs`).
+
+pub mod vector;
 
 use buckminster_core::ffi::buckminster_struct;
 

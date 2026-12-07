@@ -8,9 +8,11 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ### `crate`
 
-> General's Rust half: value types used across modules that aren't kernel machinery, mirrored into the bindings. `Color` is the first.
+> General's Rust half: value types used across modules that aren't kernel machinery, mirrored into the bindings: `Color`, and the vector and rect families (`vector.rs`).
 
 ```rust
+pub mod vector;
+
 /// A colour: linear RGBA on sRGB (Rec.709) primaries, as four finite floats. Values are unbounded in the scRGB convention: a channel above 1 is brighter than reference white (HDR), and a negative channel is a colour outside the sRGB gamut, so wide-gamut and HDR colours are exact; alpha is unbounded too, for data targets. Whether alpha is straight or premultiplied is up to the API taking the colour, which says which it expects. Bindings build one only through their named constructors, which say which space the numbers are in.
 #[buckminster_struct(public, extended, closed)]
 #[repr(C)]
@@ -27,6 +29,228 @@ pub struct Color {
 
     /// Alpha: coverage from 0 to 1 for colour, anything for data.
     pub a: f32,
+}
+```
+
+### `crate::vector`
+
+> The vector and rect families, `Vector{2,3,4}{F,D,I,U}` and `Rect{2,3}{F,D,I,U}`: F is f32, D f64, I i32 and U u32. Plain structs for now; bindings emit them as immutable value types with component constructors, and arithmetic comes as it's needed.
+
+```rust
+/// A 2-component vector of floats.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vector2F {
+    pub x: f32,
+    pub y: f32,
+}
+
+/// A 2-component vector of doubles.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vector2D {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// A 2-component vector of signed 32-bit integers.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Vector2I {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// A 2-component vector of unsigned 32-bit integers.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Vector2U {
+    pub x: u32,
+    pub y: u32,
+}
+
+/// A 3-component vector of floats.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vector3F {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+/// A 3-component vector of doubles.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vector3D {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+/// A 3-component vector of signed 32-bit integers.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Vector3I {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+}
+
+/// A 3-component vector of unsigned 32-bit integers.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Vector3U {
+    pub x: u32,
+    pub y: u32,
+    pub z: u32,
+}
+
+/// A 4-component vector of floats.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vector4F {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub w: f32,
+}
+
+/// A 4-component vector of doubles.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vector4D {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub w: f64,
+}
+
+/// A 4-component vector of signed 32-bit integers.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Vector4I {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub w: i32,
+}
+
+/// A 4-component vector of unsigned 32-bit integers.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Vector4U {
+    pub x: u32,
+    pub y: u32,
+    pub z: u32,
+    pub w: u32,
+}
+
+/// A rectangle of floats, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect2F {
+    /// The low corner, included.
+    pub min: Vector2F,
+
+    /// The high corner, excluded.
+    pub max: Vector2F,
+}
+
+/// A rectangle of doubles, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect2D {
+    /// The low corner, included.
+    pub min: Vector2D,
+
+    /// The high corner, excluded.
+    pub max: Vector2D,
+}
+
+/// A rectangle of signed 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Rect2I {
+    /// The low corner, included.
+    pub min: Vector2I,
+
+    /// The high corner, excluded.
+    pub max: Vector2I,
+}
+
+/// A rectangle of unsigned 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Rect2U {
+    /// The low corner, included.
+    pub min: Vector2U,
+
+    /// The high corner, excluded.
+    pub max: Vector2U,
+}
+
+/// An axis-aligned box of floats, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect3F {
+    /// The low corner, included.
+    pub min: Vector3F,
+
+    /// The high corner, excluded.
+    pub max: Vector3F,
+}
+
+/// An axis-aligned box of doubles, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect3D {
+    /// The low corner, included.
+    pub min: Vector3D,
+
+    /// The high corner, excluded.
+    pub max: Vector3D,
+}
+
+/// An axis-aligned box of signed 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Rect3I {
+    /// The low corner, included.
+    pub min: Vector3I,
+
+    /// The high corner, excluded.
+    pub max: Vector3I,
+}
+
+/// An axis-aligned box of unsigned 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Rect3U {
+    /// The low corner, included.
+    pub min: Vector3U,
+
+    /// The high corner, excluded.
+    pub max: Vector3U,
 }
 ```
 
@@ -85,6 +309,94 @@ public readonly struct Color : IEquatable<Color>
     public Color WithAlpha(float a);
 }
 
+/// A rectangle of doubles, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+public readonly struct Rect2D : IEquatable<Rect2D>
+{
+    /// The high corner, excluded.
+    public readonly Vector2D Max;
+
+    /// The low corner, included.
+    public readonly Vector2D Min;
+    public Rect2D(Vector2D min, Vector2D max);
+}
+
+/// A rectangle of floats, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+public readonly struct Rect2F : IEquatable<Rect2F>
+{
+    /// The high corner, excluded.
+    public readonly Vector2F Max;
+
+    /// The low corner, included.
+    public readonly Vector2F Min;
+    public Rect2F(Vector2F min, Vector2F max);
+}
+
+/// A rectangle of signed 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+public readonly struct Rect2I : IEquatable<Rect2I>
+{
+    /// The high corner, excluded.
+    public readonly Vector2I Max;
+
+    /// The low corner, included.
+    public readonly Vector2I Min;
+    public Rect2I(Vector2I min, Vector2I max);
+}
+
+/// A rectangle of unsigned 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+public readonly struct Rect2U : IEquatable<Rect2U>
+{
+    /// The high corner, excluded.
+    public readonly Vector2U Max;
+
+    /// The low corner, included.
+    public readonly Vector2U Min;
+    public Rect2U(Vector2U min, Vector2U max);
+}
+
+/// An axis-aligned box of doubles, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+public readonly struct Rect3D : IEquatable<Rect3D>
+{
+    /// The high corner, excluded.
+    public readonly Vector3D Max;
+
+    /// The low corner, included.
+    public readonly Vector3D Min;
+    public Rect3D(Vector3D min, Vector3D max);
+}
+
+/// An axis-aligned box of floats, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+public readonly struct Rect3F : IEquatable<Rect3F>
+{
+    /// The high corner, excluded.
+    public readonly Vector3F Max;
+
+    /// The low corner, included.
+    public readonly Vector3F Min;
+    public Rect3F(Vector3F min, Vector3F max);
+}
+
+/// An axis-aligned box of signed 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+public readonly struct Rect3I : IEquatable<Rect3I>
+{
+    /// The high corner, excluded.
+    public readonly Vector3I Max;
+
+    /// The low corner, included.
+    public readonly Vector3I Min;
+    public Rect3I(Vector3I min, Vector3I max);
+}
+
+/// An axis-aligned box of unsigned 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
+public readonly struct Rect3U : IEquatable<Rect3U>
+{
+    /// The high corner, excluded.
+    public readonly Vector3U Max;
+
+    /// The low corner, included.
+    public readonly Vector3U Min;
+    public Rect3U(Vector3U min, Vector3U max);
+}
+
 public sealed class RngStream
 {
     public RngStream(ulong seed);
@@ -92,5 +404,113 @@ public sealed class RngStream
     public double NextDouble();
     public uint NextUInt32();
     public ulong NextUInt64();
+}
+
+/// A 2-component vector of doubles.
+public readonly struct Vector2D : IEquatable<Vector2D>
+{
+    public readonly double X;
+    public readonly double Y;
+    public Vector2D(double x, double y);
+}
+
+/// A 2-component vector of floats.
+public readonly struct Vector2F : IEquatable<Vector2F>
+{
+    public readonly float X;
+    public readonly float Y;
+    public Vector2F(float x, float y);
+}
+
+/// A 2-component vector of signed 32-bit integers.
+public readonly struct Vector2I : IEquatable<Vector2I>
+{
+    public readonly int X;
+    public readonly int Y;
+    public Vector2I(int x, int y);
+}
+
+/// A 2-component vector of unsigned 32-bit integers.
+public readonly struct Vector2U : IEquatable<Vector2U>
+{
+    public readonly uint X;
+    public readonly uint Y;
+    public Vector2U(uint x, uint y);
+}
+
+/// A 3-component vector of doubles.
+public readonly struct Vector3D : IEquatable<Vector3D>
+{
+    public readonly double X;
+    public readonly double Y;
+    public readonly double Z;
+    public Vector3D(double x, double y, double z);
+}
+
+/// A 3-component vector of floats.
+public readonly struct Vector3F : IEquatable<Vector3F>
+{
+    public readonly float X;
+    public readonly float Y;
+    public readonly float Z;
+    public Vector3F(float x, float y, float z);
+}
+
+/// A 3-component vector of signed 32-bit integers.
+public readonly struct Vector3I : IEquatable<Vector3I>
+{
+    public readonly int X;
+    public readonly int Y;
+    public readonly int Z;
+    public Vector3I(int x, int y, int z);
+}
+
+/// A 3-component vector of unsigned 32-bit integers.
+public readonly struct Vector3U : IEquatable<Vector3U>
+{
+    public readonly uint X;
+    public readonly uint Y;
+    public readonly uint Z;
+    public Vector3U(uint x, uint y, uint z);
+}
+
+/// A 4-component vector of doubles.
+public readonly struct Vector4D : IEquatable<Vector4D>
+{
+    public readonly double W;
+    public readonly double X;
+    public readonly double Y;
+    public readonly double Z;
+    public Vector4D(double x, double y, double z, double w);
+}
+
+/// A 4-component vector of floats.
+public readonly struct Vector4F : IEquatable<Vector4F>
+{
+    public readonly float W;
+    public readonly float X;
+    public readonly float Y;
+    public readonly float Z;
+    public Vector4F(float x, float y, float z, float w);
+}
+
+/// A 4-component vector of signed 32-bit integers.
+public readonly struct Vector4I : IEquatable<Vector4I>
+{
+    public readonly int W;
+    public readonly int X;
+    public readonly int Y;
+    public readonly int Z;
+    public Vector4I(int x, int y, int z, int w);
+}
+
+/// A 4-component vector of unsigned 32-bit integers.
+public readonly struct Vector4U : IEquatable<Vector4U>
+{
+    public readonly uint W;
+    public readonly uint X;
+    public readonly uint Y;
+    public readonly uint Z;
+    public Vector4U(uint x, uint y, uint z, uint w);
 }
 ```
