@@ -42,6 +42,15 @@ public abstract class Layout
         }
     }
 
+    /// <summary>The layout's own input behaviour (a scroll view's wheel and drag), which runs before the node's <see cref="Node.Behaviors"/>; null for none, the default. Read once, when the layout is set on its node.</summary>
+    public virtual InputBehavior? Behavior
+    {
+        get
+        {
+            return null;
+        }
+    }
+
     /// <summary>Paints the node's content, such as an image or text, into <paramref name="context"/>, within a content box of <paramref name="size"/> whose top-left is (0, 0). Coordinates are physical (x rightward) whatever the content's direction. Runs after layout, only when the node needs repainting; like measure it must change nothing. The default paints nothing.</summary>
     public virtual void Paint(PaintContext context, Vector2F size)
     {

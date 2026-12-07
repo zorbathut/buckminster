@@ -465,3 +465,38 @@ internal static class UiTest
         return Rect2F.FromMinSize(new Vector2F(x, y), new Vector2F(width, height));
     }
 }
+
+// Where a UiPlaceLayout puts a child: exactly this rectangle, in the parent's content box.
+internal sealed record UiPlaceSlot(Rect2F Rect) : ILayoutSlot;
+
+// Places each child exactly at its UiPlaceSlot, so input tests can lay out overlapping and nested rectangles directly; its own size is the slot it gets.
+internal sealed class UiPlaceLayout : Layout
+{
+    public override Type? SlotType
+    {
+        get
+        {
+            return typeof(UiPlaceSlot);
+        }
+    }
+
+    public override Extent MeasureWidth(MeasureContext context)
+    {
+        return new Extent(0, 0);
+    }
+
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    {
+        return new ExtentHeight(0, 0, null);
+    }
+
+    public override void Arrange(ArrangeContext context, Vector2F size)
+    {
+        for (int i = 0; i < context.ChildCount; i++)
+        {
+            LayoutChild child = context.Child(i);
+            Rect2F rect = child.Slot<UiPlaceSlot>().Rect;
+            child.PlaceExact(rect.Min.X, rect.Min.Y, rect.Size.X, rect.Size.Y);
+        }
+    }
+}

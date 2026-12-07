@@ -38,7 +38,7 @@ public sealed class UserValue<T>
     // Who made the shown value's latest change, for the Changed report a transaction makes at its end.
     private ValueOrigin lastOrigin;
 
-    /// <summary>A value starting at <paramref name="initial"/>. <paramref name="clock"/> gives the owner's input clock (null when it has none, as when its root is attached to no input context; a held write then applies at once). <paramref name="check"/> validates every value either party writes, at the write, returning it (or a normalized form) or throwing to refuse it. <paramref name="commit"/> runs the action that shows a new value, so the owner applies it under its own invalidation and scope checks; it must run it, or throw to refuse, which leaves the value as it was.</summary>
+    /// <summary>A value starting at <paramref name="initial"/>. <paramref name="clock"/> gives the owner's input clock (null when it has none, as when its root is attached to no <see cref="UiInput"/>; a held write then applies at once). <paramref name="check"/> validates every value either party writes, at the write, returning it (or a normalized form) or throwing to refuse it. <paramref name="commit"/> runs the action that shows a new value, so the owner applies it under its own invalidation and scope checks; it must run it, or throw to refuse, which leaves the value as it was.</summary>
     public UserValue(T initial, Func<double?> clock, Func<T, T> check, Action<Action> commit)
     {
         this.clock = clock;

@@ -17,6 +17,9 @@ public sealed class UiRoot
     // The last surface/target size mismatch UiRenderer warned about for this root (UiRenderer.Draw), or null while they match.
     internal (Vector2F Expected, Vector2F Target)? DrawSizeWarned { get; set; }
 
+    // The input context this root is attached to, if any: its nodes' hover state is that context's alone.
+    internal UiInput? Input { get; set; }
+
     // A measure frame has neither an arrange context nor Paint set.
     private readonly record struct Frame(Node Node, ArrangeContext? Arrange, bool Paint);
 

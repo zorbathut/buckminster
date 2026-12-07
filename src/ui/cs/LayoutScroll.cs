@@ -1,15 +1,23 @@
 using System;
+using System.Collections.Generic;
 
 namespace Buckminster.Ui;
 
 /// <summary>A vertical scroll viewport over at most one child. The content is laid out at the viewport's width; if it is then taller than the viewport, <see cref="BarThickness"/> is reserved for a scrollbar and the content is laid out again at the narrower width. That decision is made once per arrange, so a bar can't flicker on and off. The content is placed at -<see cref="Offset"/>, clamped to the scrollable range, and clipped to the viewport when drawn.</summary>
 public sealed class LayoutScroll : Layout
 {
+    // A touch or pen drag scrolls once it has moved this far (logical units), so a tap on content still reaches it.
+    internal const float DragSlop = 8;
+
     private float barThickness;
+    private float wheelStep = 48;
+    private float viewportHeight;
+    private readonly ScrollBehavior behavior;
 
     public LayoutScroll()
     {
-        Offset = new UserValue<float>(0, () => null, value =>
+        behavior = new ScrollBehavior(this);
+        Offset = new UserValue<float>(0, () => Owner?.Root.Input?.Time, value =>
         {
             if (!float.IsFinite(value))
             {
@@ -34,6 +42,59 @@ public sealed class LayoutScroll : Layout
 
     /// <summary>How far the content is scrolled, from its top, which the user changes by scrolling and the app may set too. Applied clamped to the scrollable range; the stored value is kept as set.</summary>
     public UserValue<float> Offset { get; }
+
+    /// <summary>How far one wheel notch scrolls, in logical units. Finite and non-negative; default 48 (three lines of 16-unit text).</summary>
+    public float WheelStep
+    {
+        get
+        {
+            return wheelStep;
+        }
+        set
+        {
+            Set(ref wheelStep, Lengths.Check(value, nameof(WheelStep)), Invalidation.None, nameof(WheelStep));
+        }
+    }
+
+    /// <summary>The offset the content is placed at: <see cref="Offset"/> clamped to the scrollable range of the last arrange.</summary>
+    public float AppliedOffset
+    {
+        get
+        {
+            return Math.Clamp(Offset.Value, 0, MaxOffset);
+        }
+    }
+
+    /// <summary>Scrolling: the wheel over the viewport, and dragging with touch or a pen. A mouse drag never scrolls, so dragging an item out of a scrolling list is never taken from it.</summary>
+    public override InputBehavior? Behavior
+    {
+        get
+        {
+            return behavior;
+        }
+    }
+
+    private float MaxOffset
+    {
+        get
+        {
+            return Math.Max(0, ContentHeight - viewportHeight);
+        }
+    }
+
+    // Scrolls by `delta` from where the content is, within the range; false when it is already at that end.
+    private bool ScrollBy(float delta)
+    {
+        float from = AppliedOffset;
+        float to = Math.Clamp(from + delta, 0, MaxOffset);
+        if (to == from)
+        {
+            return false;
+        }
+        // A user change, from where the content is shown (clamped), so an app offset past the end doesn't swallow the first notches.
+        Offset.Propose(to);
+        return true;
+    }
 
     /// <summary>Whether the last arrange reserved the scrollbar.</summary>
     public bool BarShown { get; private set; }
@@ -91,6 +152,7 @@ public sealed class LayoutScroll : Layout
         {
             BarShown = false;
             ContentHeight = 0;
+            viewportHeight = size.Y;
             return;
         }
         CheckSingle(context.ChildCount);
@@ -105,8 +167,65 @@ public sealed class LayoutScroll : Layout
         }
         BarShown = bar;
         ContentHeight = height;
+        viewportHeight = size.Y;
         float scrolled = Math.Clamp(Offset.Value, 0, Math.Max(0, height - size.Y));
         content.PlaceExact(0, -scrolled, width, Math.Max(height, size.Y));
+    }
+
+    private sealed class ScrollBehavior : InputBehavior
+    {
+        private readonly LayoutScroll scroll;
+        // Each touch or pen drag in progress, by pointer: where it last was, and whether it has passed the slop and claimed.
+        private readonly Dictionary<Pointer, (Vector2F From, bool Dragging)> drags = new Dictionary<Pointer, (Vector2F, bool)>();
+
+        public ScrollBehavior(LayoutScroll scroll)
+        {
+            this.scroll = scroll;
+        }
+
+        public override void Wheel(WheelTurn turn)
+        {
+            // A positive Y rolls away from the user, which scrolls back toward the top.
+            if (turn.Delta.Y != 0 && scroll.ScrollBy(-turn.Delta.Y * scroll.wheelStep))
+            {
+                turn.Use();
+            }
+        }
+
+        public override void Press(PointerPress press)
+        {
+            if (press.Pointer.Kind == PointerKind.Mouse)
+            {
+                return;
+            }
+            drags[press.Pointer] = (press.LocalPosition, false);
+            press.Track();
+        }
+
+        public override void Moved(PointerMotion motion)
+        {
+            if (!motion.Interaction || motion.Node == null || !drags.TryGetValue(motion.Pointer, out (Vector2F From, bool Dragging) drag))
+            {
+                return;
+            }
+            Vector2F at = motion.LocalPosition;
+            if (!drag.Dragging)
+            {
+                if (MathF.Abs(at.Y - drag.From.Y) < DragSlop)
+                {
+                    return;
+                }
+                motion.Claim();
+            }
+            // The content follows the finger.
+            scroll.ScrollBy(drag.From.Y - at.Y);
+            drags[motion.Pointer] = (at, true);
+        }
+
+        public override void Ended(PointerEnd end)
+        {
+            drags.Remove(end.Pointer);
+        }
     }
 
     private static void CheckSingle(int count)

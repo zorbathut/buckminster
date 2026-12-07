@@ -8,6 +8,7 @@
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
         <ProjectReference Include="../../general/cs/Buckminster.General.csproj" />
+        <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />
         <ProjectReference Include="../../rhl/cs/Buckminster.Rhl.csproj" />
         <ProjectReference Include="../../text/cs/Buckminster.Text.csproj" />
     </ItemGroup>

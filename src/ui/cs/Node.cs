@@ -40,6 +40,13 @@ public sealed class Node
     private Thickness padding;
     private Dictionary<object, object?>? inheritedLocal;
 
+    // Input: hit participation, the enabled switch and modality, and the attached behaviours.
+    private static readonly EnabledMarker EnabledKey = new EnabledMarker();
+    private HitMode hit;
+    private bool enabled = true;
+    private bool modal;
+    private readonly BehaviorList behaviors = new BehaviorList();
+
     // Measure caches, cleared by any measure-class change; results of a failing layout fall back to its last good content size.
     private bool widthValid;
     private Extent widthCache;
@@ -157,6 +164,8 @@ public sealed class Node
                 layout.Owner = null;
             }
             layout = value;
+            // Read once: it is the participant input keeps track of, so it must not change under an interaction.
+            LayoutBehavior = value?.Behavior;
             if (value != null)
             {
                 value.Owner = this;
@@ -656,6 +665,153 @@ public sealed class Node
                 throw new InvalidOperationException($"UI tree: node {child.Id} can't be added under its own descendant {Id}.");
             }
         }
+    }
+
+    // ---------- Input
+
+    /// <summary>Whether a pointer can hit this node: <see cref="HitMode.Children"/> (the default) tests its children but never the node itself, <see cref="HitMode.Self"/> makes it a target that blocks whatever is beneath, and <see cref="HitMode.None"/> skips the whole subtree. Independent of paint and of <see cref="Enabled"/>; input reaches every ancestor of a target whatever theirs says.</summary>
+    public HitMode Hit
+    {
+        get
+        {
+            return hit;
+        }
+        set
+        {
+            if (!Enum.IsDefined(value))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Not a HitMode.");
+            }
+            if (hit == value)
+            {
+                return;
+            }
+            root.CheckMutation(this, Invalidation.None, nameof(Hit));
+            hit = value;
+        }
+    }
+
+    /// <summary>This node's own enabled switch; default true. A node is enabled (<see cref="IsEnabled"/>) only if it and every ancestor (through a popup's owner, for popup content) are: a disabled subtree still blocks the pointer where its <see cref="Hit"/> says, but none of its behaviours hears anything.</summary>
+    public bool Enabled
+    {
+        get
+        {
+            return enabled;
+        }
+        set
+        {
+            if (enabled == value)
+            {
+                return;
+            }
+            root.CheckMutation(this, Invalidation.Paint, nameof(Enabled));
+            enabled = value;
+            // Paint may show the disabled state, so the subtree and any popups it owns repaint.
+            InheritedChangedWithPopups(Invalidation.Paint, EnabledKey);
+        }
+    }
+
+    /// <summary>Whether this node and every ancestor are <see cref="Enabled"/>.</summary>
+    public bool IsEnabled
+    {
+        get
+        {
+            for (Node? walk = this; walk != null; walk = walk.InheritsFrom)
+            {
+                if (!walk.enabled)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    /// <summary>While this node is placed, everything painted beneath it on its surface is inert: no pointer reaches it, and a pointer anywhere outside this node's subtree (and whatever paints above it) is blocked. Usually set on a popup's content, for a dialog.</summary>
+    public bool Modal
+    {
+        get
+        {
+            return modal;
+        }
+        set
+        {
+            if (modal == value)
+            {
+                return;
+            }
+            root.CheckMutation(this, Invalidation.None, nameof(Modal));
+            modal = value;
+        }
+    }
+
+    /// <summary>The input behaviours attached to this node, each its own participant, run in list order after the layout's own (<see cref="Layout.Behavior"/>). Null is refused. Removing a behaviour ends any interaction it is in (<see cref="PointerEndReason.Removed"/>).</summary>
+    public IList<InputBehavior> Behaviors
+    {
+        get
+        {
+            return behaviors;
+        }
+    }
+
+    /// <summary>Whether a pointer is over this node, as input last resolved it: it is on the pointer's hit path, and no pointer interaction owned by something else is under way.</summary>
+    public bool IsHovered
+    {
+        get
+        {
+            return HoverCount > 0;
+        }
+    }
+
+    /// <summary>Whether a pointer interaction this node takes part in is under way with its pointer over the node.</summary>
+    public bool IsPressed
+    {
+        get
+        {
+            return PressCount > 0;
+        }
+    }
+
+    // The layout's behaviour, as it was when the layout was set.
+    internal InputBehavior? LayoutBehavior { get; private set; }
+
+    // How many pointers hover this node, and press it; kept by UiInput, which repaints the node when either changes.
+    internal int HoverCount { get; set; }
+
+    internal int PressCount { get; set; }
+
+    // The node input bubbles to after this one: its parent, or for popup content, the popup's owner.
+    internal Node? InputParent
+    {
+        get
+        {
+            return InheritsFrom;
+        }
+    }
+
+    internal void InputStateChanged()
+    {
+        paintDirty = true;
+    }
+
+    private sealed class BehaviorList : System.Collections.ObjectModel.Collection<InputBehavior>
+    {
+        protected override void InsertItem(int index, InputBehavior item)
+        {
+            ArgumentNullException.ThrowIfNull(item);
+            base.InsertItem(index, item);
+        }
+
+        protected override void SetItem(int index, InputBehavior item)
+        {
+            ArgumentNullException.ThrowIfNull(item);
+            base.SetItem(index, item);
+        }
+    }
+
+    // The key Enabled's repaint walk passes as its property: no node sets it, so the walk reaches every descendant.
+    private sealed class EnabledMarker
+    {
     }
 
     // ---------- Geometry

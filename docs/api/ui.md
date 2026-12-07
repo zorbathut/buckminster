@@ -107,6 +107,29 @@ public readonly struct ExtentHeight : IEquatable<ExtentHeight>
     public float Natural { get; set; }
 }
 
+/// How a node takes part in hit-testing; see Hit.
+public enum HitMode
+{
+    /// Not a target itself, but its children are tested. The default, so layout and decoration never swallow the pointer.
+    Children = 0,
+
+    /// A target where it is drawn, blocking whatever is beneath.
+    Self = 1,
+
+    /// The node and its whole subtree are skipped.
+    None = 2,
+}
+
+/// Where a point lands: the node it hits (Target) and the nodes input bubbles through from there, target first, continuing from popup content to the popup's owner and stopping at anything under a modal.
+public sealed class HitPath
+{
+    public IReadOnlyList<Node> Nodes { get; }
+
+    /// Used when a node was hit, Blocked when a modal node blocks the point, and Unused when nothing is there.
+    public InputResult Result { get; }
+    public Node? Target { get; }
+}
+
 /// Marks a type as per-child parameters for a particular container, carried on the child as Slot. Slots are compared by value, so they should be immutable records.
 public interface ILayoutSlot
 {
@@ -126,6 +149,71 @@ public sealed class InheritedProperty<T>
 
     /// The name used in errors.
     public string Name { get; }
+}
+
+/// Input behaviour attached to a node (Behaviors, or a layout's own Behavior). Every override is optional. A behaviour hears input only while its node is in the tree, IsEnabled and not under a modal (enter and leave excepted), and only inside UiInput's calls, never during layout, paint or drawing. One that throws is logged and treated as not having used the event, and leaves any interaction it was part of without hearing its end.
+public abstract class InputBehavior
+{
+    protected InputBehavior();
+
+    /// Another button went down or up during an interaction this behaviour takes part in.
+    public virtual void ButtonChanged(PointerButtonChange change);
+
+    /// The interaction this behaviour took part in ended for it, exactly once.
+    public virtual void Ended(PointerEnd end);
+
+    /// A pointer started hovering this node. Enter and leave reach the behaviours attached when hover changes, enabled or not; IsHovered is the state itself.
+    public virtual void Entered(Pointer pointer);
+
+    /// A pointer stopped hovering this node.
+    public virtual void Left(Pointer pointer);
+
+    /// The pointer moved: during an interaction this behaviour takes part in, or otherwise while its node is on the pointer's hit path.
+    public virtual void Moved(PointerMotion motion);
+
+    /// A press on the hit path, on its way up from the target. Call Track or Claim to take part in the interaction it starts.
+    public virtual void Press(PointerPress press);
+
+    /// A press on the hit path, on its way down from the outermost node, before any PointerPress). Claiming here takes the interaction before descendants see it.
+    public virtual void PreviewPress(PointerPress press);
+
+    /// The wheel turned over this node's subtree; call Use to stop it going further up.
+    public virtual void Wheel(WheelTurn turn);
+}
+
+/// Whether the UI used an input event. What it didn't use is the game's.
+public enum InputResult
+{
+    /// Nothing in the UI took it: the game's.
+    Unused = 0,
+
+    /// The UI took it.
+    Used = 1,
+
+    /// A modal node took it: it landed outside the modal and what paints above it.
+    Blocked = 2,
+}
+
+/// A behaviour made of replaceable delegates, for an app or a reactive layer to reassign as often as it likes: each is read when the event arrives, so an interaction always reaches the current one.
+public sealed class InputSlots : InputBehavior
+{
+    public InputSlots();
+    public Action<PointerButtonChange>? ButtonChanging { get; set; }
+    public Action<PointerEnd>? Ending { get; set; }
+    public Action<Pointer>? Entering { get; set; }
+    public Action<Pointer>? Leaving { get; set; }
+    public Action<PointerMotion>? Moving { get; set; }
+    public Action<PointerPress>? Pressed { get; set; }
+    public Action<PointerPress>? PreviewPressed { get; set; }
+    public Action<WheelTurn>? Wheeled { get; set; }
+    public override void ButtonChanged(PointerButtonChange change);
+    public override void Ended(PointerEnd end);
+    public override void Entered(Pointer pointer);
+    public override void Left(Pointer pointer);
+    public override void Moved(PointerMotion motion);
+    public override void Press(PointerPress press);
+    public override void PreviewPress(PointerPress press);
+    public override void Wheel(WheelTurn turn);
 }
 
 /// What a change to a property makes stale. Each class includes the ones before it: a change that affects placement also repaints.
@@ -170,6 +258,9 @@ public sealed class Layer
 public abstract class Layout
 {
     protected Layout();
+
+    /// The layout's own input behaviour (a scroll view's wheel and drag), which runs before the node's Behaviors; null for none, the default. Read once, when the layout is set on its node.
+    public InputBehavior? Behavior { get; }
 
     /// Whether the node's children are clipped to its rectangle when drawn, whatever ClipChildren says. Scroll viewports clip.
     public bool ClipsChildren { get; }
@@ -326,11 +417,17 @@ public sealed class LayoutScroll : Layout
 {
     public LayoutScroll();
 
+    /// The offset the content is placed at: Offset clamped to the scrollable range of the last arrange.
+    public float AppliedOffset { get; }
+
     /// Whether the last arrange reserved the scrollbar.
     public bool BarShown { get; }
 
     /// The width reserved for a vertical scrollbar when the content overflows. Finite and non-negative.
     public float BarThickness { get; set; }
+
+    /// Scrolling: the wheel over the viewport, and dragging with touch or a pen. A mouse drag never scrolls, so dragging an item out of a scrolling list is never taken from it.
+    public InputBehavior? Behavior { get; }
     public bool ClipsChildren { get; }
 
     /// The content's height in the last arrange.
@@ -339,6 +436,9 @@ public sealed class LayoutScroll : Layout
     /// How far the content is scrolled, from its top, which the user changes by scrolling and the app may set too. Applied clamped to the scrollable range; the stored value is kept as set.
     public UserValue<float> Offset { get; }
     public Type? SlotType { get; }
+
+    /// How far one wheel notch scrolls, in logical units. Finite and non-negative; default 48 (three lines of 16-unit text).
+    public float WheelStep { get; set; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
@@ -426,6 +526,9 @@ public sealed class Node
     /// Where this node sits within its slot on the inline axis when it doesn't fill it. Default Start.
     public Align AlignInline { get; set; }
 
+    /// The input behaviours attached to this node, each its own participant, run in list order after the layout's own (Behavior). Null is refused. Removing a behaviour ends any interaction it is in (Removed).
+    public IList<InputBehavior> Behaviors { get; }
+
     /// This node's rectangle relative to its parent's top-left corner, as of the last layout. Refused while a layout is measuring.
     public Rect2F Bounds { get; }
 
@@ -441,14 +544,29 @@ public sealed class Node
     /// The inline direction this node lays out in: its own, or the nearest ancestor's, or left to right.
     public Direction EffectiveDirection { get; }
 
+    /// This node's own enabled switch; default true. A node is enabled (IsEnabled) only if it and every ancestor (through a popup's owner, for popup content) are: a disabled subtree still blocks the pointer where its Hit says, but none of its behaviours hears anything.
+    public bool Enabled { get; set; }
+
     /// The height rule. Default Fit.
     public SizeSpec Height { get; set; }
+
+    /// Whether a pointer can hit this node: Children (the default) tests its children but never the node itself, Self makes it a target that blocks whatever is beneath, and None skips the whole subtree. Independent of paint and of Enabled; input reaches every ancestor of a target whatever theirs says.
+    public HitMode Hit { get; set; }
 
     /// This node's id, unique within its root.
     public NodeId Id { get; }
 
+    /// Whether this node and every ancestor are Enabled.
+    public bool IsEnabled { get; }
+
+    /// Whether a pointer is over this node, as input last resolved it: it is on the pointer's hit path, and no pointer interaction owned by something else is under way.
+    public bool IsHovered { get; }
+
     /// Whether this node and all its ancestors were placed by the last layout, so its rectangles are current.
     public bool IsPlaced { get; }
+
+    /// Whether a pointer interaction this node takes part in is under way with its pointer over the node.
+    public bool IsPressed { get; }
 
     /// Whether this node was added by its parent's layout (Node)) rather than through the tree API.
     public bool IsRealized { get; }
@@ -467,6 +585,9 @@ public sealed class Node
 
     /// The smallest width this node takes, padding included. Default 0.
     public float MinWidth { get; set; }
+
+    /// While this node is placed, everything painted beneath it on its surface is inert: no pointer reaches it, and a pointer anywhere outside this node's subtree (and whatever paints above it) is blocked. Usually set on a popup's content, for a dialog.
+    public bool Modal { get; set; }
 
     /// Space between this node's edges and its content. Each side must be finite and non-negative.
     public Thickness Padding { get; set; }
@@ -625,6 +746,137 @@ public enum PlacementSide
     End = 3,
 }
 
+/// One pointing device, belonging to one user for its whole life. Interactions and hover are per pointer.
+public sealed class Pointer
+{
+    /// Unique within its UiInput.
+    public int Id { get; }
+    public PointerKind Kind { get; }
+    public UiUser User { get; }
+    public override string ToString();
+}
+
+/// Another button changing during an interaction.
+public sealed class PointerButtonChange
+{
+    public MouseButton Button { get; }
+
+    /// A release the user didn't make.
+    public bool Cancelled { get; }
+    public KeyModifiers Modifiers { get; }
+    public Pointer Pointer { get; }
+    public bool Pressed { get; }
+}
+
+/// An interaction a behaviour claimed. Its events go to the claiming behaviour while that behaviour is on its node and the node is in the tree. A capture that OutlivesNode keeps going when either leaves (a dragged item whose source was rebuilt), delivering to Fallback instead; any other ends with Removed.
+public sealed class PointerCapture
+{
+    /// Hears the interaction's moves, buttons and end once its node or behaviour has gone, for a capture that outlives it; usually an InputSlots. Null hears nothing.
+    public InputBehavior? Fallback { get; set; }
+
+    /// The node that claimed.
+    public Node Node { get; }
+
+    /// Whether the interaction survives its node or behaviour leaving. Default false.
+    public bool OutlivesNode { get; set; }
+    public Pointer Pointer { get; }
+}
+
+/// An interaction ending for one participant.
+public sealed class PointerEnd
+{
+    /// Whether the pointer was over Node at the end (on its hit path). A button activates on a Released end that is inside.
+    public bool Inside { get; }
+
+    /// The participant's node; null once an OutlivesNode capture's node has gone.
+    public Node? Node { get; }
+    public Pointer Pointer { get; }
+
+    /// The pointer's last position, in surface pixels.
+    public Vector2F Position { get; }
+    public PointerEndReason Reason { get; }
+}
+
+/// Why a pointer interaction ended for one participant.
+public enum PointerEndReason
+{
+    /// Every button came up, and this participant won the interaction.
+    Released = 0,
+
+    /// Another participant claimed the interaction, or it ended with no claim and another tracker won.
+    Claimed = 1,
+
+    /// The participant's node left the tree.
+    Removed = 2,
+
+    /// The participant's node was disabled.
+    Disabled = 3,
+
+    /// A modal node opened over the participant's node.
+    Inert = 4,
+
+    /// The platform took the pointer away: a release the user didn't make (focus loss, a cancelled pointer).
+    PointerCancelled = 5,
+}
+
+/// What kind of device a pointer is.
+public enum PointerKind
+{
+    Mouse = 0,
+    Touch = 1,
+    Pen = 2,
+}
+
+/// The pointer moving.
+public sealed class PointerMotion
+{
+    /// True when this is a move within an interaction the behaviour takes part in; false for a move merely over its node.
+    public bool Interaction { get; }
+
+    /// In Node's logical coordinates from the top-left it is drawn at; surface pixels once the node has gone.
+    public Vector2F LocalPosition { get; }
+    public KeyModifiers Modifiers { get; }
+
+    /// The node whose behaviour this is for; null once an OutlivesNode capture's node has gone.
+    public Node? Node { get; }
+    public Pointer Pointer { get; }
+
+    /// Surface pixels.
+    public Vector2F Position { get; }
+
+    /// Takes the interaction this tracking behaviour is part of (a drag passing its slop): every other participant ends with Claimed. Refused outside an interaction, and once something has claimed it.
+    public PointerCapture Claim();
+}
+
+/// A button going down with no interaction under way: the start of one. Seen by each behaviour on the hit path in turn, each with its own copy.
+public sealed class PointerPress
+{
+    public MouseButton Button { get; }
+
+    /// 1 for a single press; 2, 3 and on for presses on the same target in quick succession, close together.
+    public int ClickCount { get; }
+
+    /// Where the pointer is in Node's logical coordinates, from the top-left it is drawn at.
+    public Vector2F LocalPosition { get; }
+    public KeyModifiers Modifiers { get; }
+
+    /// The node whose behaviour this copy is for.
+    public Node Node { get; }
+    public Pointer Pointer { get; }
+
+    /// Where the pointer is, in surface pixels.
+    public Vector2F Position { get; }
+
+    /// The node the press hit.
+    public Node Target { get; }
+
+    /// Takes the interaction outright: every other participant ends with Claimed, and no later behaviour sees this press. Only during the press's own dispatch.
+    public PointerCapture Claim();
+
+    /// Takes part in the interaction: this behaviour hears its moves, other buttons and its end. If nothing claims it by the release, the tracker nearest the target wins it (on one node, the one that joined first). Only during the press's own dispatch.
+    public void Track();
+}
+
 /// An open popup: content mounted in a layer, placed against a target node laid out earlier, and logically owned by Owner.
 public sealed class Popup
 {
@@ -633,6 +885,9 @@ public sealed class Popup
 
     /// The layer it's open in.
     public Layer Layer { get; }
+
+    /// Hears a press whose hit path doesn't pass through this popup's content (a click outside a menu), before the press goes anywhere, topmost popup first. Return true to let the press go on to what it hit, false to take it. Usually closes the popup. Null, the default, hears nothing.
+    public Func<Pointer, bool>? OutsidePress { get; set; }
 
     /// The node the popup logically belongs to.
     public Node Owner { get; }
@@ -728,6 +983,47 @@ public readonly struct Thickness : IEquatable<Thickness>
     public float Top { get; set; }
 }
 
+/// The input context for a set of UI roots: its users and their pointers, the interactions under way, and hover. Input arrives through its calls, synchronously, against the roots' current arranged geometry, and each says whether the UI used the event; whatever it didn't use belongs to the game. Ownership is per press: a press the UI didn't take is the game's until its last button comes up, whatever it passes over. The wheel isn't a press: it goes by where it is, whatever press is under way. App code (behaviours) runs only inside these calls, never during layout, paint or drawing. Nothing is static, so contexts never interfere; a root is in one context at a time.
+public sealed class UiInput
+{
+    /// A context with one user, who owns the mouse.
+    public UiInput();
+
+    /// The system mouse, the primary user's.
+    public Pointer Mouse { get; }
+    public UiUser PrimaryUser { get; }
+
+    /// The context's clock, in seconds, as Double) last set it.
+    public double Time { get; }
+    public IReadOnlyList<UiUser> Users { get; }
+    public UiSurface AddSurface();
+    public UiUser AddUser();
+
+    /// Puts root on surface, above every root attached before it. A root is on one surface of one context at a time, since its nodes' hover state is that context's.
+    public void Attach(UiSurface surface, UiRoot root);
+
+    /// Takes root off surface: its nodes stop being hovered, and interactions on them end at the next call.
+    public void Detach(UiSurface surface, UiRoot root);
+
+    /// What position hits on surface, as a press there would see it.
+    public HitPath HitTest(UiSurface surface, Vector2F position);
+
+    /// A button went down or up at position. cancelled marks a release the user didn't make (focus loss), which ends the interaction for everyone in it without activating anything.
+    public InputResult PointerButton(UiSurface surface, Pointer pointer, MouseButton button, bool pressed, bool cancelled, Vector2F position, KeyModifiers modifiers);
+
+    /// The pointer left surface (the mouse left the window, a finger lifted): nothing is hovered by it until it moves again. An interaction under way carries on.
+    public void PointerExited(UiSurface surface, Pointer pointer);
+
+    /// The pointer moved to position, in surface's pixels.
+    public InputResult PointerMove(UiSurface surface, Pointer pointer, Vector2F position, KeyModifiers modifiers);
+
+    /// Advances the clock to time seconds, then brings hover up to date with the current geometry (so it follows a scene that moved under a still pointer) and ends what can't go on (an interaction whose node left, was disabled, or went under a modal). Call once a frame, after the frame's layout and before drawing, so hover matches what is drawn.
+    public void Update(double time);
+
+    /// The wheel turned delta notches over position: it bubbles up the hit path until a behaviour uses it (a scroll view that can still scroll that way). Over the UI it is the UI's whether or not anything used it, so a list's end never scrolls the world behind it.
+    public InputResult Wheel(UiSurface surface, Pointer pointer, Vector2F delta, Vector2F position, KeyModifiers modifiers);
+}
+
 /// Draws UiRoots with an RHL Renderer. Each UInt32) is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Dispose it before its renderer: that releases its own GPU objects and every image material it made. Like everything that draws, it runs on its renderer's demesne thread, and it rasterizes text there into its glyph atlas, calling each text's FontLibrary, which other threads may be using too.
 public sealed class UiRenderer : IDisposable
 {
@@ -772,10 +1068,27 @@ public sealed class UiRoot
     public void UpdateLayout();
 }
 
+/// Something input arrives on in pixels: a window, or a render target. Roots attached to it are hit in reverse attach order (the last attached is topmost), each drawn from the surface's top-left.
+public sealed class UiSurface
+{
+    public UiSurface();
+    public IReadOnlyList<UiRoot> Roots { get; }
+}
+
+/// One person using the UI: a local player. The context makes the first (PrimaryUser), which owns the mouse.
+public sealed class UiUser
+{
+    /// 0 for the primary user, then in the order users were added.
+    public int Index { get; }
+
+    /// A new pointer of this user's: a touch contact, a pen, or a second mouse.
+    public Pointer AddPointer(PointerKind kind);
+}
+
 /// A value both the user (by interacting) and the app can change, such as a scroll offset or a slider's position. The two never trample each other:
 public sealed class UserValue<T>
 {
-    /// A value starting at initial. clock gives the owner's input clock (null when it has none, as when its root is attached to no input context; a held write then applies at once). check validates every value either party writes, at the write, returning it (or a normalized form) or throwing to refuse it. commit runs the action that shows a new value, so the owner applies it under its own invalidation and scope checks; it must run it, or throw to refuse, which leaves the value as it was.
+    /// A value starting at initial. clock gives the owner's input clock (null when it has none, as when its root is attached to no UiInput; a held write then applies at once). check validates every value either party writes, at the write, returning it (or a normalized form) or throwing to refuse it. commit runs the action that shows a new value, so the owner applies it under its own invalidation and scope checks; it must run it, or throw to refuse, which leaves the value as it was.
     public UserValue(T initial, Func<double?> clock, Func<T, T> check, Action<Action> commit);
 
     /// The shown value changed, by either party.
@@ -829,5 +1142,24 @@ public enum ValueOrigin
 
     /// The user changed it by interacting.
     User = 1,
+}
+
+/// A wheel turn over the hit path, bubbling up from the target until something uses it.
+public sealed class WheelTurn
+{
+    /// Notches, as MouseWheelEventData counts them: a positive Y rolls away from the user.
+    public Vector2F Delta { get; }
+    public bool IsUsed { get; }
+    public KeyModifiers Modifiers { get; }
+
+    /// The node whose behaviour this is for.
+    public Node Node { get; }
+    public Pointer Pointer { get; }
+
+    /// Surface pixels.
+    public Vector2F Position { get; }
+
+    /// Stops the turn here: no behaviour further up sees it.
+    public void Use();
 }
 ```

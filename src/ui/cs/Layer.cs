@@ -136,6 +136,9 @@ public sealed class Popup
             placement = value;
         }
     }
+
+    /// <summary>Hears a press whose hit path doesn't pass through this popup's content (a click outside a menu), before the press goes anywhere, topmost popup first. Return true to let the press go on to what it hit, false to take it. Usually closes the popup. Null, the default, hears nothing.</summary>
+    public Func<Pointer, bool>? OutsidePress { get; set; }
 }
 
 /// <summary>Which side of its target a popup goes on. Start and End are logical, following the target's direction.</summary>
