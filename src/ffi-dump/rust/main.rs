@@ -502,6 +502,8 @@ mod tests {
             name: "EventSame",
             docs: &[],
             public: false,
+            extended: false,
+            closed: false,
             type_id: Some(7),
             fields: &[],
         };
@@ -510,6 +512,8 @@ mod tests {
             name: "EventOther",
             docs: &[],
             public: false,
+            extended: false,
+            closed: false,
             type_id: Some(7),
             fields: &[],
         };

@@ -1,0 +1,5 @@
+error: #[buckminster_struct(closed)] requires `extended`: a closed struct is built only through API its bindings add by hand
+ --> tests/compile_fail/struct_closed_without_extended.rs:6:12
+  |
+6 | pub struct Tint {
+  |            ^^^^

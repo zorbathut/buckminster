@@ -1,0 +1,5 @@
+error: #[buckminster_struct(extended)] can't be an `event` payload, which its producer builds directly
+ --> tests/compile_fail/struct_extended_event.rs:6:12
+  |
+6 | pub struct EventTint {
+  |            ^^^^^^^^^

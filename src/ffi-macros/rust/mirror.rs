@@ -46,8 +46,27 @@ pub fn layout_export(struct_name: &Ident, field_names: &[Ident]) -> TokenStream 
 }
 
 pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    let args = shared::parse_args(attr, &["public", "event"])?;
+    let args = shared::parse_args(attr, &["public", "event", "extended", "closed"])?;
     let item: ItemStruct = syn::parse2(item)?;
+    // An extended struct is a game-facing immutable value type a binding may add API to: an internal one has no audience, an event payload is built by its producer, and a bool field is a settable property over a byte, which an immutable type can't hold.
+    if args.extended && !args.public {
+        return Err(syn::Error::new_spanned(
+            &item.ident,
+            "#[buckminster_struct(extended)] requires `public`: an extended struct is game-facing API its bindings add to",
+        ));
+    }
+    if args.closed && !args.extended {
+        return Err(syn::Error::new_spanned(
+            &item.ident,
+            "#[buckminster_struct(closed)] requires `extended`: a closed struct is built only through API its bindings add by hand",
+        ));
+    }
+    if args.extended && args.event {
+        return Err(syn::Error::new_spanned(
+            &item.ident,
+            "#[buckminster_struct(extended)] can't be an `event` payload, which its producer builds directly",
+        ));
+    }
     if !shared::has_repr(&item.attrs, "C") {
         return Err(syn::Error::new_spanned(
             &item.ident,
@@ -87,6 +106,12 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
             .expect("named fields have idents")
             .to_string();
         let field_docs = shared::docs_tokens(&shared::doc_lines(&field.attrs));
+        if args.extended && matches!(Scalar::from_type(&field.ty), Some(Scalar::Bool)) {
+            return Err(syn::Error::new_spanned(
+                &field.ty,
+                "#[buckminster_struct(extended)] can't hold a bool field, which bindings mirror as a settable property",
+            ));
+        }
         if let Some(marker) = shared::rid_field_marker(&field.ty)? {
             let field_ident = &field.ident;
             // The dump records a core handle, so a type merely spelled Rid must fail right here, not wherever the wire walk happens to disagree.
@@ -162,6 +187,8 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
                 )
                 .is_ok_and(|paths| paths.iter().any(|path| path.is_ident("Copy")))
     });
+    let extended = args.extended;
+    let closed = args.closed;
     let desc_field = if derives_copy {
         quote! {
             unsafe impl<'a> ::buckminster_core::ffi::desc::DescField<'a> for #name {
@@ -206,6 +233,8 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
                 name: #name_str,
                 docs: #docs,
                 public: #public,
+                extended: #extended,
+                closed: #closed,
                 type_id: #type_id_meta,
                 fields: &[#(#meta_fields),*],
             }

@@ -1,0 +1,5 @@
+error: #[buckminster_struct(extended)] can't hold a bool field, which bindings mirror as a settable property
+ --> tests/compile_fail/struct_extended_bool.rs:8:18
+  |
+8 |     pub visible: bool,
+  |                  ^^^^

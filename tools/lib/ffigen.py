@@ -227,6 +227,10 @@ class Struct:
     # The EventTypeId hex string for event types, copied verbatim from the dump; None for plain mirrors.
     type_id: str | None
     fields: tuple[Field, ...]
+    # #[buckminster_struct(extended)]: emitted as an immutable value type (a readonly partial record struct with a component constructor) that a hand-written half may add API to.
+    extended: bool
+    # #[buckminster_struct(extended, closed)]: the component constructor is private, so only hand-written API builds one.
+    closed: bool
 
 
 @dataclass(frozen=True)
@@ -422,7 +426,14 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
         fields: list[Field] = []
         for field in _expect_list(data, "fields", name):
             fields.append(Field(name=_expect_str(field, "name", name), ty=_parse_type(_expect_obj(field, "ty", name), name), docs=_expect_str_list(field, "docs", name)))
-        structs.append(Struct(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), type_id=type_id, fields=tuple(fields)))
+        extended = _expect_bool(data, "extended", name)
+        closed = _expect_bool(data, "closed", name)
+        # The macro refuses these shapes; a dump that has one anyway didn't come from it.
+        if extended and (not _expect_bool(data, "public", name) or type_id is not None or any(_is_bool(field) for field in fields)):
+            raise GenError(f"{name}: an extended struct must be public, not an event payload, and hold no bool field")
+        if closed and not extended:
+            raise GenError(f"{name}: a closed struct must be extended")
+        structs.append(Struct(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), type_id=type_id, fields=tuple(fields), extended=extended, closed=closed))
 
     enums: list[Enum] = []
     for data in _expect_list(root, "enums", "dump"):
@@ -1154,6 +1165,21 @@ def _validator_lines(struct: Struct, checked_fields: list[_CheckedField]) -> lis
     return lines
 
 
+def _extended_members(struct: Struct, mirrors: _Mirrors) -> list[str]:
+    lines: list[str] = []
+    for field in struct.fields:
+        lines.extend(_doc_lines(field.docs, "    "))
+        lines.append(f"    public readonly {_field_cs_type(field, struct, mirrors)} {_pascal(field.name)};")
+        lines.append("")
+    parameters = ", ".join(f"{_field_cs_type(field, struct, mirrors)} {_camel(field.name)}" for field in struct.fields)
+    lines.append(f"    {'private' if struct.closed else 'public'} {struct.name}({parameters})")
+    lines.append("    {")
+    for field in struct.fields:
+        lines.append(f"        {_pascal(field.name)} = {_camel(field.name)};")
+    lines.append("    }")
+    return lines
+
+
 def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
     # A non-public mirror is the binding-facing API: public too, but in the crate's FFI namespace, so any module can name it while games don't see it.
     namespace = _namespace_of(struct.crate, struct.public)
@@ -1180,6 +1206,13 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
     lines.append("[StructLayout(LayoutKind.Sequential)]")
     # The registration contract's members never perturb the sequential layout. Fully qualified so it resolves identically from every namespace generated code is declared in.
     interface = " : Buckminster.Ffi.IEventPayload" if struct.type_id is not None else ""
+    if struct.extended:
+        # An immutable value type: a record for value equality over the fields, readonly fields, and a component constructor, private when closed so every public way to build one is hand-written API.
+        lines.append(f"public readonly partial record struct {struct.name}")
+        lines.append("{")
+        lines.extend(_extended_members(struct, mirrors))
+        lines.append("}")
+        return "\n".join(lines) + "\n"
     lines.append(f"public struct {struct.name}{interface}")
     lines.append("{")
     if struct.type_id is not None:
@@ -2212,7 +2245,7 @@ def generate(dump_path: str, repo_root: str) -> int:
             crate_structs = [struct for struct in structs if struct.crate == crate]
             # Each descriptor's wire node has a Rust layout seam too; for the layout imports and tests it is a struct whose members are its fields (bools are already bytes on the wire).
             # Each layout is paired with the namespace the struct is declared in: a mirror where its publicity puts it, a wire node beside its descriptor.
-            layouts = [(struct, _namespace_of(struct.crate, struct.public)) for struct in crate_structs] + [(Struct(name=f"{descriptor.name}Wire", crate=crate, docs=(), public=False, type_id=None, fields=tuple(Field(name=field.name, ty=TypeRef(kind="scalar", scalar="u8"), docs=()) for field in descriptor.fields)), _namespace_of(descriptor.crate, descriptor.public)) for descriptor in descriptors if descriptor.crate == crate]
+            layouts = [(struct, _namespace_of(struct.crate, struct.public)) for struct in crate_structs] + [(Struct(name=f"{descriptor.name}Wire", crate=crate, docs=(), public=False, type_id=None, fields=tuple(Field(name=field.name, ty=TypeRef(kind="scalar", scalar="u8"), docs=()) for field in descriptor.fields), extended=False, closed=False), _namespace_of(descriptor.crate, descriptor.public)) for descriptor in descriptors if descriptor.crate == crate]
             layout_structs = [struct for struct, _ in layouts]
             code_files: dict[str, str] = {}
             _add_file(code_files, "NativeMethods.g.cs", _emit_native_methods(crate, crate_exports, layout_structs, mirrors))

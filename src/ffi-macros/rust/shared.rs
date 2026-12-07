@@ -441,6 +441,9 @@ pub struct MacroArgs {
     pub public: bool,
     pub internal: bool,
     pub event: bool,
+    // #[buckminster_struct(extended)]: bindings emit the struct as an immutable value type a hand-written half can add API to; `closed` also makes its constructor private.
+    pub extended: bool,
+    pub closed: bool,
     pub flags: bool,
     pub ret_names: Option<Vec<Ident>>,
     // #[buckminster_export(on = Root, name = member)]: the root the export surfaces on, and its member name.
@@ -485,6 +488,8 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
         public: false,
         internal: false,
         event: false,
+        extended: false,
+        closed: false,
         flags: false,
         ret_names: None,
         on: None,
@@ -508,6 +513,12 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
             }
             Meta::Path(path) if allowed.contains(&"event") && path.is_ident("event") => {
                 args.event = true;
+            }
+            Meta::Path(path) if allowed.contains(&"extended") && path.is_ident("extended") => {
+                args.extended = true;
+            }
+            Meta::Path(path) if allowed.contains(&"closed") && path.is_ident("closed") => {
+                args.closed = true;
             }
             Meta::Path(path) if allowed.contains(&"flags") && path.is_ident("flags") => {
                 args.flags = true;

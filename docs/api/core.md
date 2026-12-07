@@ -580,6 +580,12 @@ pub struct MetaStruct {
     pub docs: &'static [&'static str],
     pub public: bool,
 
+    /// #[buckminster_struct(extended)]: bindings emit the struct as an immutable value type (read-only fields, a component constructor) that a hand-written half may add API to.
+    pub extended: bool,
+
+    /// #[buckminster_struct(extended, closed)]: the component constructor is private too, so only hand-written API builds one.
+    pub closed: bool,
+
     /// Some for #[buckminster_struct(event)] types. Serialized as a hex string because ids exceed 2^53 and a double-parsing consumer would silently corrupt them.
     #[serde(serialize_with = "serialize_type_id")]
     pub type_id: Option<u64>,
