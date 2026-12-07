@@ -413,7 +413,7 @@ fn web_event_resized(
     )
 }
 
-/// Queues a window's focus gain or loss. A loss first releases every key and mouse button still down in the window, with no modifiers, as X11 reports focus-out releases.
+/// Queues a window's focus gain or loss. A loss first releases every key and mouse button still down in the window, cancelled and with no modifiers, as X11 reports focus-out releases.
 fn web_event_focus_changed(
     queue: Rid<handle::WebEvents>,
     window: Rid<Window>,
@@ -429,6 +429,7 @@ fn web_event_focus_changed(
                     keycode,
                     pressed: false,
                     repeat: false,
+                    cancelled: true,
                     modifiers: Flags::empty(),
                 });
             }
@@ -470,6 +471,7 @@ fn web_event_key(
             keycode,
             pressed,
             repeat,
+            cancelled: false,
             modifiers,
         });
     })

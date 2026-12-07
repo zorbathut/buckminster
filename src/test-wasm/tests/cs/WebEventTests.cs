@@ -77,7 +77,7 @@ public class WebEventTests
         {
             Window = moduleWindow.CreateWindow("event test", width, height);
             Canvas = WebPage.LastCanvasId();
-            Window.Key += (_, key) => Events.Add($"key {key.Code} {(key.Pressed ? "down" : "up")}{(key.Repeat ? " repeat" : "")} modifiers={key.Modifiers}");
+            Window.Key += (_, key) => Events.Add($"key {key.Code} {(key.Pressed ? "down" : "up")}{(key.Repeat ? " repeat" : "")}{(key.Cancelled ? " cancelled" : "")} modifiers={key.Modifiers}");
             Window.FocusChanged += (_, focused) => Events.Add($"focus {focused}");
             Window.Resized += window => Events.Add($"resized {window.Width}x{window.Height}");
             Engine.PumpEvents();
@@ -233,8 +233,8 @@ public class WebEventTests
         {
             "key KeyW down modifiers=None",
             "key ShiftLeft down modifiers=Shift",
-            "key KeyW up modifiers=None",
-            "key ShiftLeft up modifiers=None",
+            "key KeyW up cancelled modifiers=None",
+            "key ShiftLeft up cancelled modifiers=None",
             "focus False",
             "focus True",
         }));

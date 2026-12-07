@@ -383,6 +383,9 @@ public struct EventKey : IEventPayload
     public RidWindow Window;
     public static ulong BuckminsterTypeId { get; }
 
+    /// True for a release the user didn't make: one reported because the window lost focus with the key down. Input that acts on a release (a button's click) should treat it as a cancel.
+    public bool Cancelled { get; set; }
+
     /// True when the key went down, false when it came up.
     public bool Pressed { get; set; }
 
@@ -393,7 +396,7 @@ public struct EventKey : IEventPayload
     public void BuckminsterValidate();
 }
 
-/// A mouse button went down or up. Every press gets exactly one release, in the window it went down in: a window losing focus, or the browser cancelling the pointer, releases what's still held, with no modifiers.
+/// A mouse button went down or up. Every press gets exactly one release, in the window it went down in: a window losing focus, or the browser cancelling the pointer, releases what's still held, marked `cancelled` and with no modifiers.
 public struct EventMouseButton : IEventPayload
 {
     /// Validated on decode like `EventKey`'s keycode.
@@ -405,6 +408,9 @@ public struct EventMouseButton : IEventPayload
     public float X;
     public float Y;
     public static ulong BuckminsterTypeId { get; }
+
+    /// True for a release the user didn't make (focus loss, a cancelled pointer). Input that acts on a release (a button's click) should treat it as a cancel.
+    public bool Cancelled { get; set; }
 
     /// True when the button went down, false when it came up.
     public bool Pressed { get; set; }

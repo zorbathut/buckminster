@@ -118,7 +118,7 @@ public sealed class ModuleWindow : IModule
     {
         if (Resolve(e.Window, out IWindowController? controller))
         {
-            controller.RaiseKey(new KeyEventData(e.Keycode, e.Pressed, e.Repeat, e.Modifiers));
+            controller.RaiseKey(new KeyEventData(e.Keycode, e.Pressed, e.Repeat, e.Cancelled, e.Modifiers));
         }
     }
 
@@ -134,7 +134,7 @@ public sealed class ModuleWindow : IModule
     {
         if (Resolve(e.Window, out IWindowController? controller))
         {
-            controller.RaiseMouseButton(new MouseButtonEventData(e.Button, e.Pressed, new Vector2F(e.X, e.Y), e.Modifiers));
+            controller.RaiseMouseButton(new MouseButtonEventData(e.Button, e.Pressed, e.Cancelled, new Vector2F(e.X, e.Y), e.Modifiers));
         }
     }
 

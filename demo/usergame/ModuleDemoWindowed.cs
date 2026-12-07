@@ -38,14 +38,14 @@ public sealed class ModuleDemoWindowed : IModule
         };
         window.Key += (w, key) =>
         {
-            Log.Info($"ModuleDemoWindowed: key {key.Code} {(key.Pressed ? "down" : "up")}{(key.Repeat ? " (repeat)" : "")} modifiers={key.Modifiers}");
+            Log.Info($"ModuleDemoWindowed: key {key.Code} {(key.Pressed ? "down" : "up")}{(key.Repeat ? " (repeat)" : "")}{(key.Cancelled ? " (cancelled)" : "")} modifiers={key.Modifiers}");
             if (key.Code == KeyCode.Escape && key.Pressed)
             {
                 Finish(w);
             }
         };
         window.MouseInsideChanged += (w, inside) => Log.Info($"ModuleDemoWindowed: mouse {(inside ? "inside" : "outside")}");
-        window.MouseButton += (w, button) => Log.Info($"ModuleDemoWindowed: mouse {button.Button} {(button.Pressed ? "down" : "up")} at {Format(button.Position)} modifiers={button.Modifiers}");
+        window.MouseButton += (w, button) => Log.Info($"ModuleDemoWindowed: mouse {button.Button} {(button.Pressed ? "down" : "up")}{(button.Cancelled ? " (cancelled)" : "")} at {Format(button.Position)} modifiers={button.Modifiers}");
         window.MouseWheel += (w, wheel) => Log.Info($"ModuleDemoWindowed: mouse wheel {Format(wheel.Delta)} at {Format(wheel.Position)} modifiers={wheel.Modifiers}");
     }
 

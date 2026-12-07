@@ -286,7 +286,11 @@ impl ApplicationHandler for App {
                 // Replaced wholesale, never merged, which is what makes it self-correcting.
                 self.modifiers = modifier_set(modifiers.state());
             }
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
                 let keycode = match event.physical_key {
                     PhysicalKey::Code(code) => keycode_from_winit(code),
                     PhysicalKey::Unidentified(_) => KeyCode::Unidentified,
@@ -303,6 +307,8 @@ impl ApplicationHandler for App {
                     keycode,
                     pressed,
                     repeat: event.repeat,
+                    // winit synthesizes a release for each held key when focus leaves (X11, Windows): the user never let go.
+                    cancelled: is_synthetic && !pressed,
                     modifiers,
                 });
             }

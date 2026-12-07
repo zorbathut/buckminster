@@ -95,12 +95,13 @@ public class ModuleWindowTests
         List<string> journal = new List<string>();
         // The window's own size has already updated when the event fires.
         window.Resized += w => journal.Add($"resized:{w.Width}x{w.Height}");
-        window.Key += (w, key) => journal.Add($"key:{key.Code}:{(key.Pressed ? "down" : "up")}:{(key.Repeat ? "repeat" : "fresh")}:{(int)key.Modifiers}");
+        window.Key += (w, key) => journal.Add($"key:{key.Code}:{(key.Pressed ? "down" : "up")}:{(key.Repeat ? "repeat" : "fresh")}:{(key.Cancelled ? "cancelled" : "real")}:{(int)key.Modifiers}");
         window.FocusChanged += (w, focused) => journal.Add($"focus:{focused}");
         window.CloseRequested += w => journal.Add("close-requested");
 
         harness.PushResized(window, 800, 600);
-        harness.PushKey(window, new KeyEventData(KeyCode.Escape, pressed: true, repeat: false, KeyModifiers.Control));
+        harness.PushKey(window, new KeyEventData(KeyCode.Escape, pressed: true, repeat: false, cancelled: false, KeyModifiers.Control));
+        harness.PushKey(window, new KeyEventData(KeyCode.Escape, pressed: false, repeat: false, cancelled: true, KeyModifiers.None));
         harness.PushFocusChanged(window, true);
         harness.PushCloseRequested(window);
         // An event for a window nobody knows: dropped with a debug line, never a throw.
@@ -109,7 +110,7 @@ public class ModuleWindowTests
         Assert.That(journal, Is.Empty);
         harness.PumpEvents();
 
-        Assert.That(journal, Is.EqualTo(new[] { "resized:800x600", "key:Escape:down:fresh:2", "focus:True", "close-requested" }));
+        Assert.That(journal, Is.EqualTo(new[] { "resized:800x600", "key:Escape:down:fresh:real:2", "key:Escape:up:fresh:cancelled:0", "focus:True", "close-requested" }));
         Assert.That(window.Width, Is.EqualTo(800u));
         Assert.That(window.Height, Is.EqualTo(600u));
     }
@@ -131,12 +132,12 @@ public class ModuleWindowTests
         window.MouseWheel += (w, wheel) => journal.Add("mouse-wheel");
         window.MouseInsideChanged += (w, inside) => journal.Add("mouse-inside");
         harness.PushResized(window, 800, 600);
-        harness.PushKey(window, new KeyEventData(KeyCode.Space, pressed: true, repeat: false, KeyModifiers.None));
+        harness.PushKey(window, new KeyEventData(KeyCode.Space, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
         harness.PushFocusChanged(window, true);
         harness.PushCloseRequested(window);
         harness.PushMouseInsideChanged(window, true);
         harness.PushMouseMoved(window, new MouseMoveEventData(new Vector2F(1, 2), KeyModifiers.None));
-        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Left, pressed: true, new Vector2F(1, 2), KeyModifiers.None));
+        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Left, pressed: true, cancelled: false, new Vector2F(1, 2), KeyModifiers.None));
         harness.PushMouseWheel(window, new MouseWheelEventData(new Vector2F(0, 1), new Vector2F(1, 2), KeyModifiers.None));
         window.Destroy();
         harness.PumpEvents();
@@ -152,7 +153,7 @@ public class ModuleWindowTests
         };
         second.Key += (w, key) => journal.Add("second:key");
         harness.PushCloseRequested(second);
-        harness.PushKey(second, new KeyEventData(KeyCode.Space, pressed: true, repeat: false, KeyModifiers.None));
+        harness.PushKey(second, new KeyEventData(KeyCode.Space, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
         harness.PumpEvents();
         Assert.That(journal, Is.EqualTo(new[] { "second:close-requested" }));
     }
@@ -255,19 +256,21 @@ public class ModuleWindowTests
         List<string> journal = new List<string>();
         window.MouseInsideChanged += (w, inside) => journal.Add($"inside:{inside}");
         window.MouseMoved += (w, move) => journal.Add($"move:{move.Position.X},{move.Position.Y}:{(int)move.Modifiers}");
-        window.MouseButton += (w, button) => journal.Add($"button:{button.Button}:{(button.Pressed ? "down" : "up")}:{button.Position.X},{button.Position.Y}:{(int)button.Modifiers}");
+        window.MouseButton += (w, button) => journal.Add($"button:{button.Button}:{(button.Pressed ? "down" : "up")}{(button.Cancelled ? ":cancelled" : "")}:{button.Position.X},{button.Position.Y}:{(int)button.Modifiers}");
         window.MouseWheel += (w, wheel) => journal.Add($"wheel:{wheel.Delta.X},{wheel.Delta.Y}:{wheel.Position.X},{wheel.Position.Y}:{(int)wheel.Modifiers}");
         other.MouseButton += (w, button) => journal.Add("other:button");
 
         harness.PushMouseInsideChanged(window, true);
         harness.PushMouseMoved(window, new MouseMoveEventData(new Vector2F(10.5f, 20), KeyModifiers.Shift));
-        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Right, pressed: true, new Vector2F(10.5f, 20), KeyModifiers.Control));
-        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Right, pressed: false, new Vector2F(-3, 400), KeyModifiers.None));
+        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Right, pressed: true, cancelled: false, new Vector2F(10.5f, 20), KeyModifiers.Control));
+        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Right, pressed: false, cancelled: false, new Vector2F(-3, 400), KeyModifiers.None));
+        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Left, pressed: true, cancelled: false, new Vector2F(1, 1), KeyModifiers.None));
+        harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Left, pressed: false, cancelled: true, new Vector2F(1, 1), KeyModifiers.None));
         harness.PushMouseWheel(window, new MouseWheelEventData(new Vector2F(-1, 0.25f), new Vector2F(7, 8), KeyModifiers.Alt));
         harness.PushMouseInsideChanged(window, false);
         harness.PumpEvents();
 
-        Assert.That(journal, Is.EqualTo(new[] { "inside:True", "move:10.5,20:1", "button:Right:down:10.5,20:2", "button:Right:up:-3,400:0", "wheel:-1,0.25:7,8:4", "inside:False" }));
+        Assert.That(journal, Is.EqualTo(new[] { "inside:True", "move:10.5,20:1", "button:Right:down:10.5,20:2", "button:Right:up:-3,400:0", "button:Left:down:1,1:0", "button:Left:up:cancelled:1,1:0", "wheel:-1,0.25:7,8:4", "inside:False" }));
     }
 
     [Test]

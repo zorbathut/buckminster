@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 - Mouse input (`Window.MouseButton`).
 - UI layout, paint and drawing (`Buckminster.Ui`).
 - Text: shaping, line breaking and drawing, with a bundled default font (`Buckminster.Text`, `LayoutText`).
+- Key releases the platform synthesized on focus loss are marked (`KeyEventData.Cancelled`).
 - Colours with HDR and wide-gamut range (`Color`).
 - Vector and rect types with arithmetic (`Vector2F`, `Rect2F` and their siblings).
 - Web build options for release, AOT and threads (`./tool.bat serve --release --aot --threads`).
@@ -31,6 +32,7 @@ All notable changes to this project will be documented in this file.
 - `buckminster_last_error_message` takes a length out-param and passes embedded NULs through unescaped.
 - `RenderSurface.Clear` is removed, and `RenderSurface.Configure` takes a `RenderSurfaceConfiguration`.
 - Module types moved out of `Buckminster` into their topics' namespaces: `Buckminster.Rll`, `Buckminster.Os` and `Buckminster.Input`.
+- `KeyEventData`'s constructor takes `cancelled`.
 
 ### Fixed
 

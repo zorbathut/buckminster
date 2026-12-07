@@ -47,7 +47,7 @@ public class UsergameDemoTests
         Window window = demo.Window!;
         Assert.That(Engine.ExitQueued, Is.False);
 
-        harness.PushKey(window, new KeyEventData(KeyCode.Escape, pressed: true, repeat: false, KeyModifiers.None));
+        harness.PushKey(window, new KeyEventData(KeyCode.Escape, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
         scope.IterateWithElapsed(MainLoop.FixedStep);
         Assert.That(Engine.ExitQueued, Is.True);
         Assert.That(window.IsDestroyed, Is.True);
@@ -78,8 +78,8 @@ public class UsergameDemoTests
         int keysDelivered = 0;
         window.Key += (w, key) => keysDelivered += 1;
 
-        harness.PushKey(window, new KeyEventData(KeyCode.Space, pressed: true, repeat: false, KeyModifiers.None));
-        harness.PushKey(window, new KeyEventData(KeyCode.Escape, pressed: false, repeat: false, KeyModifiers.None));
+        harness.PushKey(window, new KeyEventData(KeyCode.Space, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
+        harness.PushKey(window, new KeyEventData(KeyCode.Escape, pressed: false, repeat: false, cancelled: false, KeyModifiers.None));
         harness.PushResized(window, 800, 600);
         harness.PushFocusChanged(window, false);
         scope.IterateWithElapsed(MainLoop.FixedStep);

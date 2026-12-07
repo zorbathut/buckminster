@@ -49,6 +49,8 @@ pub struct EventKey {
     pub pressed: bool,
     /// True for an OS auto-repeat while the key is held (a flag, not a separate event kind), false for a fresh transition.
     pub repeat: bool,
+    /// True for a release the user didn't make: one reported because the window lost focus with the key down. Input that acts on a release (a button's click) should treat it as a cancel.
+    pub cancelled: bool,
     /// The modifier keys held once this event has applied: a Shift press carries `Shift`, and its release drops it unless the other Shift is still down. Validated on decode like `keycode`: a bit `KeyModifiers` does not declare is loud at the dispatcher.
     pub modifiers: Flags<KeyModifiers>,
 }
@@ -65,7 +67,7 @@ pub struct EventMouseMoved {
     pub modifiers: Flags<KeyModifiers>,
 }
 
-/// A mouse button went down or up. Every press gets exactly one release, in the window it went down in: a window losing focus, or the browser cancelling the pointer, releases what's still held, with no modifiers.
+/// A mouse button went down or up. Every press gets exactly one release, in the window it went down in: a window losing focus, or the browser cancelling the pointer, releases what's still held, marked `cancelled` and with no modifiers.
 #[buckminster_struct(event)]
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -75,6 +77,8 @@ pub struct EventMouseButton {
     pub button: MouseButton,
     /// True when the button went down, false when it came up.
     pub pressed: bool,
+    /// True for a release the user didn't make (focus loss, a cancelled pointer). Input that acts on a release (a button's click) should treat it as a cancel.
+    pub cancelled: bool,
     /// Where the mouse was, as `EventMouseMoved` reports it.
     pub x: f32,
     pub y: f32,

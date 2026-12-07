@@ -287,7 +287,10 @@ public enum KeyCode : uint
 
 public readonly struct KeyEventData
 {
-    public KeyEventData(KeyCode code, bool pressed, bool repeat, KeyModifiers modifiers);
+    public KeyEventData(KeyCode code, bool pressed, bool repeat, bool cancelled, KeyModifiers modifiers);
+
+    /// True for a release the user didn't make: one reported because the window lost focus with the key down. Input that acts on a release should treat it as a cancel.
+    public bool Cancelled { get; }
     public KeyCode Code { get; }
 
     /// The modifier keys held once this event has applied: a Shift press carries Shift, and its release drops it unless the other Shift is still down.
@@ -324,11 +327,14 @@ public enum MouseButton : uint
     Forward = 5,
 }
 
-/// A mouse button going down or up. Every press gets exactly one release, in the window it went down in: a window losing focus, or the browser cancelling the pointer, releases what's still held, with no modifiers.
+/// A mouse button going down or up. Every press gets exactly one release, in the window it went down in: a window losing focus, or the browser cancelling the pointer, releases what's still held, marked Cancelled and with no modifiers.
 public readonly struct MouseButtonEventData
 {
-    public MouseButtonEventData(MouseButton button, bool pressed, Vector2F position, KeyModifiers modifiers);
+    public MouseButtonEventData(MouseButton button, bool pressed, bool cancelled, Vector2F position, KeyModifiers modifiers);
     public MouseButton Button { get; }
+
+    /// True for a release the user didn't make (focus loss, a cancelled pointer). Input that acts on a release, such as a button's click, should treat it as a cancel.
+    public bool Cancelled { get; }
     public KeyModifiers Modifiers { get; }
 
     /// Where the mouse was: device pixels from the window's client-area top-left, as a move reports it.

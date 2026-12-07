@@ -106,6 +106,7 @@ impl<B: PartialEq> MouseTracker<B> {
             window,
             button,
             pressed,
+            cancelled: false,
             x,
             y,
             modifiers,
@@ -142,7 +143,7 @@ impl<B: PartialEq> MouseTracker<B> {
         });
     }
 
-    /// Releases every button still held in `window`, at its last position with no modifiers: the platform will never report their releases (the window lost focus, or the browser cancelled the pointer).
+    /// Releases every button still held in `window`, cancelled, at its last position with no modifiers: the platform will never report their releases (the window lost focus, or the browser cancelled the pointer).
     pub fn release_all(&mut self, events: &mut EventQueue, window: Rid<Window>) {
         let released = self.held.release_window(window);
         if released.is_empty() {
@@ -158,6 +159,7 @@ impl<B: PartialEq> MouseTracker<B> {
                 window,
                 button,
                 pressed: false,
+                cancelled: true,
                 x,
                 y,
                 modifiers: Flags::empty(),
@@ -237,12 +239,13 @@ mod tests {
             let e: EventMouseButton = read(payload);
             let state = if e.pressed { "down" } else { "up" };
             format!(
-                "{} {:?} {state} {} {} {}",
+                "{} {:?} {state} {} {} {}{}",
                 e.window.raw(),
                 e.button,
                 e.x,
                 e.y,
-                e.modifiers.bits()
+                e.modifiers.bits(),
+                if e.cancelled { " cancelled" } else { "" }
             )
         } else if type_id == EventMouseWheel::TYPE_ID.raw() {
             let e: EventMouseWheel = read(payload);
@@ -408,7 +411,11 @@ mod tests {
         mouse.release_all(&mut events, window(1));
         assert_eq!(
             lines(&mut events),
-            vec!["1 Left up 10 10 0", "1 Middle up 10 10 0", "1 inside false"]
+            vec![
+                "1 Left up 10 10 0 cancelled",
+                "1 Middle up 10 10 0 cancelled",
+                "1 inside false"
+            ]
         );
         // The platform's own late release pairs with nothing now.
         mouse.button(&mut events, window(1), 1, MouseButton::Left, false, NONE);
