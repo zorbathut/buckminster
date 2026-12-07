@@ -114,11 +114,7 @@ public sealed class Material : IDisposable
     // The bind group a draw records, built from the values as they are now.
     internal RenderBindGroup BindGroup()
     {
-        if (current != null)
-        {
-            return current.Group;
-        }
-        // Every slot is checked before anything is created, so a refusal leaves nothing behind.
+        // Every slot is checked before anything is created, so a refusal leaves nothing behind; checked even when a snapshot exists, since a texture or sampler disposed since it was built would leave the snapshot binding a destroyed object.
         foreach (ShaderSetDocument.ResourceInfo resource in ShaderSet.Document.Resources)
         {
             if (resource.Group != ShaderSet.GroupMaterial)
@@ -135,6 +131,10 @@ public sealed class Material : IDisposable
             {
                 throw new InvalidOperationException($"{ShaderSet.Document.Name}: the material's {resource.Kind} '{resource.Name}' was disposed; set a live one");
             }
+        }
+        if (current != null)
+        {
+            return current.Group;
         }
         RenderBuffer? buffer = null;
         List<RenderBindGroupEntry> entries = new List<RenderBindGroupEntry>();

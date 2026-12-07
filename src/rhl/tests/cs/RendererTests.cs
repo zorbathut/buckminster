@@ -235,6 +235,36 @@ public class RendererTests
         Assert.That(Pixel(pixels, width, 6, 2), Is.EqualTo(new byte[] { 0, 0, 255 }));
     }
 
+    // A material drawn once keeps a snapshot of its bind group; a texture disposed after that must still be refused, not bound destroyed.
+    [Test]
+    public async Task Material_TextureDisposedAfterADraw_IsRefusedAtTheNextDraw()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, 4, 4);
+            ShaderSet set = renderer.LoadShaderSet(ShaderSetQuad.Document);
+            Texture texture = White(renderer);
+            using Sampler sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            using Material material = set.CreateMaterial();
+            material.SetTexture("image", texture);
+            material.SetSampler("imageSampler", sampler);
+            using Mesh quad = UnitQuad(renderer);
+            Drawable drawable = new Drawable(quad, material);
+            ShaderSetQuad.DrawParameters parameters = new ShaderSetQuad.DrawParameters { Transform = Matrix4x4.Identity, DrawTint = Vector4.One };
+            Render(renderer, context.Device, target, null, ModeRequest.None, pass => drawable.Draw(pass, parameters));
+            texture.Dispose();
+            Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+            {
+                InvalidOperationException refused = Assert.Throws<InvalidOperationException>(() => drawable.Draw(pass, parameters))!;
+                Assert.That(refused.Message, Does.Contain("'image' was disposed"));
+            });
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
     // The pass's modes pick each draw's shader; a set with no qualifying shader logs one error however often it's drawn, and draws nothing.
     [Test]
     public async Task Modes_PickTheShader_AndAnUnservedRequestErrsOnceAndSkips()
