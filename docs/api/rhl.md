@@ -139,8 +139,8 @@ public sealed class Renderer : IDisposable
     /// A sampler: how shaders filter a texture and address outside it.
     public Sampler CreateSampler(RenderFilterMode filter, RenderAddressMode address);
 
-    /// A texture shaders can sample, holding `texels`: tightly packed rows of the format's texels, width by height.
-    public Texture CreateTexture<T>(uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels) where T : unmanaged;
+    /// A texture shaders can sample, holding `texels`: tightly packed rows of the format's texels, width by height. `contents` declares what they hold, which consumers may check (colour is premultiplied by convention; Texels converts straight colour before upload).
+    public Texture CreateTexture<T>(uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels, TextureContents contents) where T : unmanaged;
 
     /// Releases the shader sets with their pipelines and layouts, and everything queued for release. RHL objects still alive keep their GPU objects until the demesne tears down, which reports them as leaks.
     public void Dispose();
@@ -167,9 +167,19 @@ public sealed class ShaderSet
     public Material CreateMaterial();
 }
 
+/// Conversions of texel data on the CPU, before upload.
+public static class Texels
+{
+    /// Premultiplies straight-alpha RGBA8 texels whose colour is sRGB-encoded (Rgba8UnormSrgb), in place, so they can be created as ColorPremultiplied. Each channel becomes the largest encoded byte whose linear value doesn't exceed the channel's linear value times alpha: multiplied in linear, not in the encoding, and rounded down so a premultiplied colour never exceeds its alpha.
+    public static void PremultiplyRgba8Srgb(Span<byte> texels);
+}
+
 /// A texture materials sample. Released by Dispose, or once collected (Renderer).
 public sealed class Texture : IDisposable
 {
+    /// What the texels hold, as declared when it was created.
+    public TextureContents Contents { get; }
+
     /// The texture's texel format.
     public RenderTextureFormat Format { get; }
 
@@ -185,6 +195,19 @@ public sealed class Texture : IDisposable
     /// Hands the texture's GPU objects to its renderer for release.
     public void Dispose();
     protected override void Finalize();
+}
+
+/// What a texture's texels hold. The engine keeps colour premultiplied (ARCHITECTURE "Color"), so colour textures are ColorPremultiplied unless a shader set that blends straight alpha is fed them; consumers that need one kind (the UI's images) refuse the others. The declaration never converts anything: Texels converts straight texels before upload.
+public enum TextureContents
+{
+    /// Colour with alpha premultiplied into it: the engine's default.
+    ColorPremultiplied = 0,
+
+    /// Colour with straight alpha, for shader sets that blend straight.
+    ColorStraight = 1,
+
+    /// Not colour: masks, coverage, normals, lookups.
+    Data = 2,
 }
 
 /// One attribute of a vertex: the HLSL semantic it feeds (name and index, as HLSL reads them: POSITION 0, TEXCOORD 1), its format, and its byte offset in the vertex.

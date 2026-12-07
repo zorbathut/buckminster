@@ -1,4 +1,4 @@
-<!-- The demo's quads, alpha-blended over the clear color. -->
+<!-- The demo's quads, premultiplied-alpha blended over the clear color. -->
 <shaderset format="1">
-    <shader vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"/>
+    <shader vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="premultiplied" depth="none"/>
 </shaderset>

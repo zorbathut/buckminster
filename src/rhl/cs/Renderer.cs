@@ -41,11 +41,11 @@ public sealed class Renderer : IDisposable
         return set;
     }
 
-    /// <summary>A texture shaders can sample, holding `texels`: tightly packed rows of the format's texels, width by height.</summary>
-    public Texture CreateTexture<T>(uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels) where T : unmanaged
+    /// <summary>A texture shaders can sample, holding `texels`: tightly packed rows of the format's texels, width by height. `contents` declares what they hold, which consumers may check (colour is premultiplied by convention; <see cref="Texels"/> converts straight colour before upload).</summary>
+    public Texture CreateTexture<T>(uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels, TextureContents contents) where T : unmanaged
     {
         CheckUsable();
-        return Texture.CreateSampled(this, width, height, format, texels);
+        return Texture.CreateSampled(this, width, height, format, texels, contents);
     }
 
     /// <summary>A depth target for passes to test and write depth against, cleared to the far plane (1) at each pass's start.</summary>

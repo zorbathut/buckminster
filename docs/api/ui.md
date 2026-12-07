@@ -290,12 +290,12 @@ public sealed class LayoutGrid : Layout
 /// A leaf showing an image as its content. Its natural width is the texture's width in texels, taken as logical units, and it can shrink to nothing; its height follows its width at the texture's aspect ratio. Children are reported as an error and never placed.
 public sealed class LayoutImage : Layout
 {
-    /// An image of all of texture, untinted.
+    /// An image of all of texture, untinted. The texture must hold premultiplied colour (ColorPremultiplied).
     public LayoutImage(Texture texture);
     public bool MeasuresWithoutChildren { get; }
     public Type? SlotType { get; }
 
-    /// The texture shown.
+    /// The texture shown, which must hold premultiplied colour.
     public Texture Texture { get; set; }
 
     /// Multiplies the texels. Default white.
@@ -498,7 +498,7 @@ public sealed class PaintContext
     /// A box over rect of fill, its corners rounded to cornerRadius, with a border borderWidth wide inside its edge in border.
     public void Box(Rect rect, Color fill, float cornerRadius, float borderWidth, Color border);
 
-    /// The uv region of texture (0 to 1 across it) stretched over rect, multiplied by tint.
+    /// The uv region of texture (0 to 1 across it) stretched over rect, multiplied by tint. The texture must hold premultiplied colour (ColorPremultiplied).
     public void Image(Rect rect, Texture texture, Rect uv, Color tint);
 }
 
@@ -534,7 +534,7 @@ public sealed class PainterBox : Painter, IEquatable<PainterBox>
 /// An image stretched over the whole node.
 public sealed class PainterImage : Painter, IEquatable<PainterImage>
 {
-    /// The uv region of texture (0 to 1 across the texture), multiplied by tint.
+    /// The uv region of texture (0 to 1 across the texture), multiplied by tint. The texture must hold premultiplied colour (ColorPremultiplied).
     public PainterImage(Texture texture, Rect uv, Color tint);
 
     /// The texture drawn.

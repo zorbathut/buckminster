@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 
 namespace Buckminster;
 
@@ -22,7 +23,7 @@ public readonly record struct Color
     /// <summary>Blue, linear.</summary>
     public float B { get; }
 
-    /// <summary>Alpha (coverage), 0 to 1; not premultiplied into the other channels.</summary>
+    /// <summary>Alpha (coverage), 0 to 1; not premultiplied into the other channels (see <see cref="Premultiplied"/>).</summary>
     public float A { get; }
 
     /// <summary>Opaque black.</summary>
@@ -77,10 +78,24 @@ public readonly record struct Color
         return FromSrgb((byte)(rgba >> 24), (byte)(rgba >> 16), (byte)(rgba >> 8), (byte)rgba);
     }
 
+    /// <summary>This colour as GPU data, which the engine keeps premultiplied: (R·A, G·A, B·A, A), unclamped. Every consumer that hands a colour to the GPU (vertex colours, colour uniforms, clear colours) converts through this.</summary>
+    public Vector4 Premultiplied()
+    {
+        return new Vector4(R * A, G * A, B * A, A);
+    }
+
     /// <summary>This colour with alpha <paramref name="a"/>, which must be within 0 to 1.</summary>
     public Color WithAlpha(float a)
     {
         return Linear(R, G, B, a);
+    }
+
+    private static void CheckUnit(float value, string name)
+    {
+        if (!(value >= 0 && value <= 1))
+        {
+            throw new ArgumentOutOfRangeException(name, value, "The sRGB transfer functions are defined from 0 to 1.");
+        }
     }
 
     private static void CheckFinite(float channel, string name)
@@ -91,14 +106,26 @@ public readonly record struct Color
         }
     }
 
-    // The sRGB transfer function's decode (IEC 61966-2-1).
-    private static float SrgbToLinear(float encoded)
+    /// <summary>The sRGB transfer function's decode (IEC 61966-2-1): an encoded channel to its linear value. Defined from 0 to 1 only (not the extended curve for scRGB values outside it); anything else is refused.</summary>
+    public static float SrgbToLinear(float encoded)
     {
+        CheckUnit(encoded, nameof(encoded));
         if (encoded <= 0.04045f)
         {
             return encoded / 12.92f;
         }
         return MathF.Pow((encoded + 0.055f) / 1.055f, 2.4f);
+    }
+
+    /// <summary>The sRGB transfer function's encode (IEC 61966-2-1): a linear channel to its encoded value. Defined from 0 to 1 only (not the extended curve for scRGB values outside it); anything else is refused.</summary>
+    public static float LinearToSrgb(float linear)
+    {
+        CheckUnit(linear, nameof(linear));
+        if (linear <= 0.0031308f)
+        {
+            return linear * 12.92f;
+        }
+        return 1.055f * MathF.Pow(linear, 1f / 2.4f) - 0.055f;
     }
 
     /// <inheritdoc/>

@@ -46,10 +46,10 @@ public sealed record class PainterBox : Painter
 /// <summary>An image stretched over the whole node.</summary>
 public sealed record class PainterImage : Painter
 {
-    /// <summary>The <paramref name="uv"/> region of <paramref name="texture"/> (0 to 1 across the texture), multiplied by <paramref name="tint"/>.</summary>
+    /// <summary>The <paramref name="uv"/> region of <paramref name="texture"/> (0 to 1 across the texture), multiplied by <paramref name="tint"/>. The texture must hold premultiplied colour (<see cref="TextureContents.ColorPremultiplied"/>).</summary>
     public PainterImage(Texture texture, Rect uv, Color tint)
     {
-        Texture = texture;
+        Texture = PaintContext.CheckImageTexture(texture, nameof(texture));
         Uv = PaintContext.CheckUv(uv, nameof(uv));
         Tint = tint;
     }
@@ -97,18 +97,29 @@ public sealed class PaintContext
         commands.Add(new DrawCommand(DrawCommandKind.Box, Offset(rect), fill, border, cornerRadius, borderWidth, null, default));
     }
 
-    /// <summary>The <paramref name="uv"/> region of <paramref name="texture"/> (0 to 1 across it) stretched over <paramref name="rect"/>, multiplied by <paramref name="tint"/>.</summary>
+    /// <summary>The <paramref name="uv"/> region of <paramref name="texture"/> (0 to 1 across it) stretched over <paramref name="rect"/>, multiplied by <paramref name="tint"/>. The texture must hold premultiplied colour (<see cref="TextureContents.ColorPremultiplied"/>).</summary>
     public void Image(Rect rect, Texture texture, Rect uv, Color tint)
     {
         CheckOpen();
         CheckRect(rect);
         CheckUv(uv, nameof(uv));
+        CheckImageTexture(texture, nameof(texture));
         commands.Add(new DrawCommand(DrawCommandKind.Image, Offset(rect), tint, default, 0, 0, texture, uv));
     }
 
     internal void Close()
     {
         closed = true;
+    }
+
+    // The UI blends premultiplied colour, so an image must be premultiplied colour; anything else would draw wrong without a word.
+    internal static Texture CheckImageTexture(Texture texture, string name)
+    {
+        if (texture.Contents != TextureContents.ColorPremultiplied)
+        {
+            throw new ArgumentException($"UI images draw premultiplied colour, but this texture was created as {texture.Contents}; premultiply straight sRGB texels with Texels.PremultiplyRgba8Srgb and create it as ColorPremultiplied.", name);
+        }
+        return texture;
     }
 
     internal static Rect CheckUv(Rect uv, string name)

@@ -165,8 +165,14 @@ public sealed class ShaderSet
         return blend switch
         {
             "none" => null,
+            // The engine's default: the shader returns premultiplied color, so color adds over the destination as it is; alpha accumulates toward opaque.
+            "premultiplied" => new RenderBlendState
+            {
+                Color = new RenderBlendComponent { Operation = RenderBlendOperation.Add, SrcFactor = RenderBlendFactor.One, DstFactor = RenderBlendFactor.OneMinusSrcAlpha },
+                Alpha = new RenderBlendComponent { Operation = RenderBlendOperation.Add, SrcFactor = RenderBlendFactor.One, DstFactor = RenderBlendFactor.OneMinusSrcAlpha },
+            },
             // Straight (not premultiplied) alpha: color by the source's alpha, and alpha accumulating toward opaque.
-            "alpha" => new RenderBlendState
+            "straight" => new RenderBlendState
             {
                 Color = new RenderBlendComponent { Operation = RenderBlendOperation.Add, SrcFactor = RenderBlendFactor.SrcAlpha, DstFactor = RenderBlendFactor.OneMinusSrcAlpha },
                 Alpha = new RenderBlendComponent { Operation = RenderBlendOperation.Add, SrcFactor = RenderBlendFactor.One, DstFactor = RenderBlendFactor.OneMinusSrcAlpha },

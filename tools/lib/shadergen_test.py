@@ -248,7 +248,7 @@ class ShaderSetBuildTests(unittest.TestCase):
             fakes = _Fakes()
             fixture.build(fakes)
             self.assertFalse(fixture.build(fakes))
-            _write(os.path.join(fixture.project, "tri.shaderset"), _SET.replace('blend="none" depth="none"/></shaderset>', 'blend="alpha" depth="none"/></shaderset>'))
+            _write(os.path.join(fixture.project, "tri.shaderset"), _SET.replace('blend="none" depth="none"/></shaderset>', 'blend="straight" depth="none"/></shaderset>'))
             self.assertTrue(fixture.build(fakes), "editing a shader set must rebuild")
             _write(os.path.join(fixture.project, "shadermodes.xml"), _MODES.replace("</shadermodes>", '<mode name="shadow"/></shadermodes>'))
             self.assertTrue(fixture.build(fakes), "editing shadermodes.xml must rebuild")

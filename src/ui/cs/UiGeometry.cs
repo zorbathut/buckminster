@@ -7,7 +7,7 @@ using Buckminster.Rll;
 
 namespace Buckminster.Ui;
 
-// One vertex of the UI shader set (src/ui/hlsl/ui.hlsl), in physical pixels of the target, y down. Every vertex of a quad carries the whole command (its rect's half size and the pixel's offset from the rect's centre, its colours and shape), so the fragment shader computes a rounded box's coverage and border from a signed distance, and its clip from the pixel's position.
+// One vertex of the UI shader set (src/ui/hlsl/ui.hlsl), in physical pixels of the target, y down; colours are premultiplied. Every vertex of a quad carries the whole command (its rect's half size and the pixel's offset from the rect's centre, its colours and shape), so the fragment shader computes a rounded box's coverage and border from a signed distance, and its clip from the pixel's position.
 [StructLayout(LayoutKind.Sequential)]
 internal struct VertexUi
 {
@@ -120,8 +120,8 @@ internal static class UiGeometry
         UiBatch batch = BatchFor(command.Texture, batches);
         Vector2 center = (min + max) / 2;
         Vector2 halfSize = (max - min) / 2;
-        Vector4 fill = ToVector(command.Fill);
-        Vector4 border = command.Kind == DrawCommandKind.Box ? ToVector(command.Border) : fill;
+        Vector4 fill = command.Fill.Premultiplied();
+        Vector4 border = command.Kind == DrawCommandKind.Box ? command.Border.Premultiplied() : fill;
         Vector2 shape = new Vector2(command.CornerRadius * scale, command.BorderWidth * scale);
         uint first = (uint)batch.Vertices.Count;
         for (int corner = 0; corner < 4; corner++)
@@ -152,10 +152,5 @@ internal static class UiGeometry
         UiBatch batch = new UiBatch(texture);
         batches.Add(batch);
         return batch;
-    }
-
-    private static Vector4 ToVector(Color color)
-    {
-        return new Vector4(color.R, color.G, color.B, color.A);
     }
 }

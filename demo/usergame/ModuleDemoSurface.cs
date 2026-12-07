@@ -133,7 +133,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
                 float half = QuadHalfSize * fit;
                 Vector2 center = new Vector2(radius * MathF.Cos(around) / aspect, radius * MathF.Sin(around));
                 Matrix4x4 transform = Matrix4x4.CreateScale(2f * half / aspect, 2f * half, 1f) * Matrix4x4.CreateTranslation(center.X - half / aspect, center.Y - half, 0f);
-                Vector4 tint = new Vector4(0.5f + 0.5f * MathF.Cos(around), 0.5f + 0.5f * MathF.Cos(around + 2.1f), 0.5f + 0.5f * MathF.Cos(around + 4.2f), 0.75f);
+                Vector4 tint = Color.Linear(0.5f + 0.5f * MathF.Cos(around), 0.5f + 0.5f * MathF.Cos(around + 2.1f), 0.5f + 0.5f * MathF.Cos(around + 4.2f), 0.75f).Premultiplied();
                 quads.Draw(pass, new ShaderSetQuad.DrawParameters { Transform = transform, DrawTint = tint });
             }
             pass.End();
@@ -191,7 +191,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         renderer = new Renderer(context);
         Configure(window);
         // A 2x2 checker, white and a light gray, sRGB-encoded as color textures are.
-        checker = renderer.CreateTexture<byte>(2, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255, 200, 200, 200, 255, 200, 200, 200, 255, 255, 255, 255, 255 });
+        checker = renderer.CreateTexture<byte>(2, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255, 200, 200, 200, 255, 200, 200, 200, 255, 255, 255, 255, 255 }, TextureContents.ColorPremultiplied);
         sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
         quadMaterial = new ShaderSetQuad.Material(renderer);
         quadMaterial.SetImage(checker);

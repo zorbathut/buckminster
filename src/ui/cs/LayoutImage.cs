@@ -11,13 +11,13 @@ public sealed class LayoutImage : Layout
     private Rect uv = new Rect(Vector2.Zero, Vector2.One);
     private Color tint = Color.White;
 
-    /// <summary>An image of all of <paramref name="texture"/>, untinted.</summary>
+    /// <summary>An image of all of <paramref name="texture"/>, untinted. The texture must hold premultiplied colour (<see cref="TextureContents.ColorPremultiplied"/>).</summary>
     public LayoutImage(Texture texture)
     {
-        this.texture = texture;
+        this.texture = PaintContext.CheckImageTexture(texture, nameof(texture));
     }
 
-    /// <summary>The texture shown.</summary>
+    /// <summary>The texture shown, which must hold premultiplied colour.</summary>
     public Texture Texture
     {
         get
@@ -26,7 +26,7 @@ public sealed class LayoutImage : Layout
         }
         set
         {
-            Set(ref texture, value, Invalidation.Measure, nameof(Texture));
+            Set(ref texture, PaintContext.CheckImageTexture(value, nameof(Texture)), Invalidation.Measure, nameof(Texture));
         }
     }
 

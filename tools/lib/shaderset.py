@@ -13,7 +13,7 @@ SHADERSET_FORMAT = "1"
 MODES_FORMAT = "1"
 MODES_FILE = "shadermodes.xml"
 SHADERSET_SUFFIX = ".shaderset"
-BLENDS = ("none", "alpha")
+BLENDS = ("none", "premultiplied", "straight")
 DEPTHS = ("none", "test", "test-write")
 
 _MODE_NAME = re.compile(r"[a-z][a-z0-9_]*")

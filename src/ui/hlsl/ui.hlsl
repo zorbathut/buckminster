@@ -50,11 +50,6 @@ VertexOutput vs_main(VertexInput input)
     return output;
 }
 
-float4 Premultiply(float4 color)
-{
-    return float4(color.rgb * color.a, color.a);
-}
-
 [shader("pixel")]
 float4 fs_main(VertexOutput input) : SV_Target0
 {
@@ -65,11 +60,9 @@ float4 fs_main(VertexOutput input) : SV_Target0
     float coverage = saturate(0.5 - distance);
     // The border is the band within shape.y of the edge.
     float borderMix = input.shape.y > 0.0 ? saturate(distance + input.shape.y + 0.5) : 0.0;
-    // Mixed premultiplied, so a border over a fill of another alpha (an outline over a transparent fill) doesn't fringe toward the fill's colour; the blend state takes straight alpha, so it's divided back out.
-    float4 mixed = lerp(Premultiply(input.fill), Premultiply(input.border), borderMix) * Premultiply(image.Sample(imageSampler, input.uv));
+    // Colours and texels are premultiplied, so mixing and scaling them is plain arithmetic: a border over a fill of another alpha doesn't fringe, and coverage scales every channel.
+    float4 color = lerp(input.fill, input.border, borderMix) * image.Sample(imageSampler, input.uv);
     // Clip edges are on pixel boundaries, so a pixel centre is wholly in or out.
     float2 inside = min(input.pixel - input.clip.xy, input.clip.zw - input.pixel);
-    float alpha = mixed.a * coverage * saturate(min(inside.x, inside.y) + 0.5);
-    float3 straight = mixed.a > 0.0 ? mixed.rgb / mixed.a : float3(0.0, 0.0, 0.0);
-    return float4(straight, alpha);
+    return color * (coverage * saturate(min(inside.x, inside.y) + 0.5));
 }

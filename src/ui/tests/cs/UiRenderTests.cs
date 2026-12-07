@@ -35,7 +35,7 @@ public class UiRenderTests
         }
     }
 
-    // A 4x4 sRGB texture: an opaque 2x2 centre of `centre` inside a ring of `ring` at partial alpha, so linear filtering shows the straight-alpha fringe.
+    // A 4x4 sRGB texture: an opaque 2x2 centre of `centre` inside a ring of `ring` at partial alpha, given straight and premultiplied for upload, so linear filtering weighs the opaque centre against the translucent ring by coverage.
     private static Texture Ringed(Renderer renderer, byte[] centre, byte[] ring)
     {
         byte[] texels = new byte[4 * 4 * 4];
@@ -47,7 +47,8 @@ public class UiRenderTests
                 (inside ? centre : ring).CopyTo(texels, (y * 4 + x) * 4);
             }
         }
-        return renderer.CreateTexture<byte>(4, 4, RenderTextureFormat.Rgba8UnormSrgb, texels);
+        Texels.PremultiplyRgba8Srgb(texels);
+        return renderer.CreateTexture<byte>(4, 4, RenderTextureFormat.Rgba8UnormSrgb, texels, TextureContents.ColorPremultiplied);
     }
 
     private static Node Fixed(Node parent, Layout? layout, float width, float height)
@@ -58,7 +59,7 @@ public class UiRenderTests
         return node;
     }
 
-    // A game pass clears the target, then the UI draws over it at scale 1.25: a rounded, bordered, translucent panel holding a filtered image with partial-alpha edges and a scrolled list of coloured rows clipped to its viewport, an outline (a border over a transparent fill), and a popup over the panel's corner. A golden pins the SDF edges and border, the border's blend over a fill of another alpha, the snapped mapping, the clip, the straight-alpha fringe, and that the UI loads what the game drew.
+    // A game pass clears the target, then the UI draws over it at scale 1.25: a rounded, bordered, translucent panel holding a filtered image with partial-alpha edges and a scrolled list of coloured rows clipped to its viewport, an outline (a border over a transparent fill), and a popup over the panel's corner. A golden pins the SDF edges and border, the border's blend over a fill of another alpha, the snapped mapping, the clip, the premultiplied image's filtering between opaque and translucent texels, and that the UI loads what the game drew.
     [Test]
     public async Task Panel_Golden()
     {
@@ -129,8 +130,8 @@ public class UiRenderTests
         RenderContext context = await RenderTest.ReadyContext(demesne);
         {
             using Renderer renderer = new Renderer(context);
-            using Texture first = renderer.CreateTexture<byte>(2, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 0, 0, 255, 0, 255, 0, 255 });
-            using Texture second = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 });
+            using Texture first = renderer.CreateTexture<byte>(2, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 0, 0, 255, 0, 255, 0, 255 }, TextureContents.ColorPremultiplied);
+            using Texture second = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 }, TextureContents.ColorPremultiplied);
             UiRoot root = UiTest.Root(200, 200);
             Node column = UiTest.Layer(root, Axis.Vertical);
             Node image = UiTest.Add(column, new LayoutImage(first));
@@ -152,6 +153,29 @@ public class UiRenderTests
     }
 
     [Test]
+    public async Task Image_TexturesNotOfPremultipliedColour_AreRefused()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Texture straight = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 0, 0, 128 }, TextureContents.ColorStraight);
+            using Texture data = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8Unorm, new byte[] { 1, 2, 3, 4 }, TextureContents.Data);
+            using Texture colour = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 0, 0, 255 }, TextureContents.ColorPremultiplied);
+            Rect all = new Rect(Vector2.Zero, Vector2.One);
+            foreach (Texture wrong in new[] { straight, data })
+            {
+                ArgumentException refused = Assert.Throws<ArgumentException>(() => new LayoutImage(wrong))!;
+                Assert.That(refused.Message, Does.Contain(nameof(Texels.PremultiplyRgba8Srgb)));
+                Assert.Throws<ArgumentException>(() => new PainterImage(wrong, all, Color.White));
+                Assert.Throws<ArgumentException>(() => new LayoutImage(colour).Texture = wrong);
+            }
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
+    [Test]
     public async Task Image_HeightFollowsWidthAtTheTexturesAspect()
     {
         using EngineScope scope = new EngineScope();
@@ -159,7 +183,7 @@ public class UiRenderTests
         RenderContext context = await RenderTest.ReadyContext(demesne);
         {
             using Renderer renderer = new Renderer(context);
-            using Texture wide = renderer.CreateTexture<byte>(4, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[4 * 2 * 4]);
+            using Texture wide = renderer.CreateTexture<byte>(4, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[4 * 2 * 4], TextureContents.ColorPremultiplied);
             UiRoot root = UiTest.Root(200, 200);
             Node column = UiTest.Layer(root, Axis.Vertical);
             Node image = UiTest.Add(column, new LayoutImage(wide));
@@ -219,7 +243,7 @@ public class UiRenderTests
             using Renderer renderer = new Renderer(context);
             using Target target = new Target(context.Device, 8, 4);
             using UiRenderer ui = new UiRenderer(renderer);
-            Texture doomed = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 });
+            Texture doomed = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 }, TextureContents.ColorPremultiplied);
             UiRoot root = UiTest.Root(8, 4);
             Node row = UiTest.Layer(root, Axis.Horizontal);
             Node image = UiTest.Add(row, new LayoutImage(doomed));

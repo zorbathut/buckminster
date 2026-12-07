@@ -31,8 +31,12 @@ public sealed class Texture : IDisposable
     /// <summary>The texture's texel format.</summary>
     public RenderTextureFormat Format { get; }
 
-    private Texture(Renderer renderer, RenderTexture texture)
+    /// <summary>What the texels hold, as declared when it was created.</summary>
+    public TextureContents Contents { get; }
+
+    private Texture(Renderer renderer, RenderTexture texture, TextureContents contents)
     {
+        Contents = contents;
         this.renderer = renderer;
         GpuTexture = texture;
         View = texture.CreateView();
@@ -41,7 +45,7 @@ public sealed class Texture : IDisposable
         Format = texture.Format;
     }
 
-    internal static Texture CreateSampled<T>(Renderer renderer, uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels) where T : unmanaged
+    internal static Texture CreateSampled<T>(Renderer renderer, uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels, TextureContents contents) where T : unmanaged
     {
         ulong bytes = (ulong)texels.Length * (ulong)Unsafe.SizeOf<T>();
         if (width == 0 || height == 0)
@@ -54,7 +58,7 @@ public sealed class Texture : IDisposable
         }
         RenderTexture texture = renderer.Device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, Format = format, Usage = RenderTextureUsage.TextureBinding | RenderTextureUsage.CopyDst });
         renderer.Device.Queue.WriteTexture(new RenderTexelCopyTextureInfo { Texture = texture, MipLevel = 0, Origin = new RenderOrigin3D() }, texels, new RenderTexelCopyBufferLayout { BytesPerRow = (uint)(bytes / height), RowsPerImage = height }, new RenderExtent3D { Width = width, Height = height, DepthOrArrayLayers = 1 });
-        return new Texture(renderer, texture);
+        return new Texture(renderer, texture, contents);
     }
 
     /// <summary>Hands the texture's GPU objects to its renderer for release.</summary>
@@ -79,4 +83,15 @@ public sealed class Texture : IDisposable
         renderer.QueueRelease(View);
         renderer.QueueRelease(GpuTexture);
     }
+}
+
+/// <summary>What a texture's texels hold. The engine keeps colour premultiplied (ARCHITECTURE "Color"), so colour textures are <see cref="ColorPremultiplied"/> unless a shader set that blends straight alpha is fed them; consumers that need one kind (the UI's images) refuse the others. The declaration never converts anything: <see cref="Texels"/> converts straight texels before upload.</summary>
+public enum TextureContents
+{
+    /// <summary>Colour with alpha premultiplied into it: the engine's default.</summary>
+    ColorPremultiplied,
+    /// <summary>Colour with straight alpha, for shader sets that blend straight.</summary>
+    ColorStraight,
+    /// <summary>Not colour: masks, coverage, normals, lookups.</summary>
+    Data,
 }

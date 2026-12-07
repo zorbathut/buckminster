@@ -24,7 +24,7 @@ def _set_xml(*shaders: str) -> str:
     return f'<shaderset format="1">{"".join(shaders)}</shaderset>'
 
 
-_PLAIN = 'vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"'
+_PLAIN = 'vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="premultiplied" depth="none"'
 
 
 def _parse(text: str, modes: tuple[str, ...] = ("lowdetail", "shadow")) -> shaderset.ShaderSet:
@@ -105,14 +105,15 @@ class ParseShaderSet(unittest.TestCase):
             "mode listed twice": (_set_xml(_shader('modes="shadow shadow" ' + _PLAIN)), "twice"),
             "unknown attribute": (_set_xml(_shader('cull="back" ' + _PLAIN)), "cull"),
             "unknown element": ('<shaderset format="1"><pass/></shaderset>', "<pass>"),
-            "stage without entry": (_set_xml(_shader('vertex="quad.hlsl" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"')), "file.hlsl:entry_point"),
-            "backslash path": (_set_xml(_shader('vertex="sub\\other.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"')), "forward slashes"),
-            "absolute path": (_set_xml(_shader(f'vertex="{_QUAD}:vs_main" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"')), "forward slashes"),
-            "stage file outside the tree": (_set_xml(_shader('vertex="../elsewhere.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"')), "not a .hlsl source"),
+            "stage without entry": (_set_xml(_shader('vertex="quad.hlsl" fragment="quad.hlsl:fs_main" blend="premultiplied" depth="none"')), "file.hlsl:entry_point"),
+            "backslash path": (_set_xml(_shader('vertex="sub\\other.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="premultiplied" depth="none"')), "forward slashes"),
+            "absolute path": (_set_xml(_shader(f'vertex="{_QUAD}:vs_main" fragment="quad.hlsl:fs_main" blend="premultiplied" depth="none"')), "forward slashes"),
+            "stage file outside the tree": (_set_xml(_shader('vertex="../elsewhere.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="premultiplied" depth="none"')), "not a .hlsl source"),
             "bad define": (_set_xml(_shader('vertex-defines="2FAST" ' + _PLAIN)), "2FAST"),
             "define twice": (_set_xml(_shader('vertex-defines="A A=1" ' + _PLAIN)), "'A' twice"),
             "unknown blend": (_set_xml(_shader('vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="additive" depth="none"')), "additive"),
-            "unknown depth": (_set_xml(_shader('vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="alpha" depth="always"')), "always"),
+            "unknown depth": (_set_xml(_shader('vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="premultiplied" depth="always"')), "always"),
+            "retired blend alpha": (_set_xml(_shader('vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"')), "none, premultiplied, straight"),
             "missing blend": (_set_xml(_shader('vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" depth="none"')), "'blend'"),
             "no shaders": (_set_xml(), "no shaders"),
         }
@@ -126,7 +127,7 @@ class ParseShaderSet(unittest.TestCase):
 
 class Document(unittest.TestCase):
     def test_modules_are_shared_per_file_and_defines(self) -> None:
-        text = _set_xml(_shader(_PLAIN), _shader('modes="lowdetail" fragment-defines="LOW" vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"'))
+        text = _set_xml(_shader(_PLAIN), _shader('modes="lowdetail" fragment-defines="LOW" vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="premultiplied" depth="none"'))
         document = _document(text, {(_QUAD, ()): _module(wgsl="plain"), (_QUAD, ("LOW",)): _module(wgsl="low")})
         self.assertEqual(document["modules"], ["plain", "low"])
         self.assertEqual([(shader["vertex"]["module"], shader["fragment"]["module"]) for shader in document["shaders"]], [(0, 0), (0, 1)])
@@ -137,7 +138,7 @@ class Document(unittest.TestCase):
         self.assertEqual((document["name"], document["vocabulary"]), ("test.shaderset", ["lowdetail", "shadow"]))
         self.assertEqual(document["shaders"], [{
             "modes": ["shadow"],
-            "blend": "alpha",
+            "blend": "premultiplied",
             "depth": "none",
             "vertex": {"module": 0, "entry": "vs_main"},
             "fragment": {"module": 0, "entry": "fs_main"},
@@ -146,12 +147,12 @@ class Document(unittest.TestCase):
         }])
 
     def test_refusals_name_the_set_shader_and_what_is_wrong(self) -> None:
-        low = _set_xml(_shader(_PLAIN), _shader('modes="lowdetail" fragment-defines="LOW" vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"'))
-        low_vertex = _set_xml(_shader(_PLAIN), _shader('modes="lowdetail" vertex-defines="LOW" vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"'))
+        low = _set_xml(_shader(_PLAIN), _shader('modes="lowdetail" fragment-defines="LOW" vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="premultiplied" depth="none"'))
+        low_vertex = _set_xml(_shader(_PLAIN), _shader('modes="lowdetail" vertex-defines="LOW" vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="premultiplied" depth="none"'))
         retyped = _resource("Material", 0, 0, "uniform", size=16, members=[_member("tint", 0, 12, "vec3<f32>")])
         cases: dict[str, tuple[str, dict[shaderset.Unit, shaderreflect.Compiled], str]] = {
-            "missing entry point": (_set_xml(_shader('vertex="quad.hlsl:vs_other" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"')), {(_QUAD, ()): _module()}, "vs_other"),
-            "entry point of the wrong stage": (_set_xml(_shader('vertex="quad.hlsl:fs_main" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"')), {(_QUAD, ()): _module()}, "fragment entry point"),
+            "missing entry point": (_set_xml(_shader('vertex="quad.hlsl:vs_other" fragment="quad.hlsl:fs_main" blend="premultiplied" depth="none"')), {(_QUAD, ()): _module()}, "vs_other"),
+            "entry point of the wrong stage": (_set_xml(_shader('vertex="quad.hlsl:fs_main" fragment="quad.hlsl:fs_main" blend="premultiplied" depth="none"')), {(_QUAD, ()): _module()}, "fragment entry point"),
             "a parameter differing between variants": (low, {(_QUAD, ()): _module(), (_QUAD, ("LOW",)): _module(resources=(retyped, _DRAW))}, "declared differently"),
             "an input type differing between variants": (low_vertex, {(_QUAD, ()): _module(), (_QUAD, ("LOW",)): _module(inputs=(shaderreflect.VertexInput("POSITION", 0, 0, "vec2<f32>"),))}, "POSITION0"),
             "two names on one binding": (low, {(_QUAD, ()): _module(), (_QUAD, ("LOW",)): _module(resources=(_resource("Params", 0, 0, "uniform", size=16, members=[]),))}, "both bind"),
@@ -172,7 +173,7 @@ class Document(unittest.TestCase):
                 self.assertIn("test.shaderset: shader", str(raised.exception))
 
     def test_a_space_holds_one_cbuffer_across_the_whole_set(self) -> None:
-        low = _set_xml(_shader(_PLAIN), _shader('modes="lowdetail" fragment-defines="LOW" vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="alpha" depth="none"'))
+        low = _set_xml(_shader(_PLAIN), _shader('modes="lowdetail" fragment-defines="LOW" vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="premultiplied" depth="none"'))
         other = _resource("MaterialLow", 0, 1, "uniform", size=16, members=[])
         both = _module(resources=(_MATERIAL, other))
         cases: dict[str, dict[shaderset.Unit, shaderreflect.Compiled]] = {
@@ -189,6 +190,7 @@ class Document(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
 
 class VocabularyAgreesWithTheLoader(unittest.TestCase):
     # The RHL checks documents against its own copy of the render-state vocabularies (src/rhl/cs/ShaderSetDocument.cs), since C# can't import this module; this pins the two together.

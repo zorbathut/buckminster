@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using NUnit.Framework;
 
 namespace Buckminster.Tests;
@@ -48,5 +49,21 @@ public class ColorTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Color.Linear(0, 0, 0, 1.5f));
         Assert.Throws<ArgumentOutOfRangeException>(() => Color.Linear(0, 0, 0, -0.1f));
         Assert.Throws<ArgumentOutOfRangeException>(() => Color.Linear(0, 0, 0, float.NaN));
+    }
+
+    [Test]
+    public void Premultiplied_ScalesColourByAlpha_KeepingHdrAndNegativeChannels()
+    {
+        Assert.That(Color.Linear(4f, -0.5f, 1f, 0.5f).Premultiplied(), Is.EqualTo(new Vector4(2f, -0.25f, 0.5f, 0.5f)));
+    }
+
+    [Test]
+    public void TransferFunctions_RoundTripEveryByte()
+    {
+        for (int value = 0; value < 256; value++)
+        {
+            float encoded = value / 255f;
+            Assert.That(MathF.Round(Color.LinearToSrgb(Color.SrgbToLinear(encoded)) * 255f), Is.EqualTo(value));
+        }
     }
 }

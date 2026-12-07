@@ -24,7 +24,7 @@ public sealed class UiRenderer : IDisposable
     public UiRenderer(Renderer renderer)
     {
         this.renderer = renderer;
-        white = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255 });
+        white = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255 }, TextureContents.ColorPremultiplied);
         sampler = renderer.CreateSampler(RenderFilterMode.Linear, RenderAddressMode.ClampToEdge);
         whiteMaterial = MaterialFor(white);
     }

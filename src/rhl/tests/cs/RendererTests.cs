@@ -89,7 +89,7 @@ public class RendererTests
 
     private static Texture White(Renderer renderer)
     {
-        return renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255 });
+        return renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255 }, TextureContents.ColorPremultiplied);
     }
 
     // A few hundred textured, tinted, alpha-blended quads from two materials in one pass, overlapping, so a golden pins each draw's place, texture, tints and the draw order.
@@ -105,8 +105,8 @@ public class RendererTests
             using Renderer renderer = new Renderer(context);
             using Target target = new Target(context.Device, size, size);
             // A 2x2 checker each: white and gray, white and green. sRGB-encoded texels, as color textures are.
-            using Texture gray = renderer.CreateTexture<byte>(2, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255, 128, 128, 128, 255, 128, 128, 128, 255, 255, 255, 255, 255 });
-            using Texture green = renderer.CreateTexture<byte>(2, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255, 0, 255, 0, 255, 0, 255, 0, 255, 255, 255, 255, 255 });
+            using Texture gray = renderer.CreateTexture<byte>(2, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255, 128, 128, 128, 255, 128, 128, 128, 255, 255, 255, 255, 255 }, TextureContents.ColorPremultiplied);
+            using Texture green = renderer.CreateTexture<byte>(2, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255, 0, 255, 0, 255, 0, 255, 0, 255, 255, 255, 255, 255 }, TextureContents.ColorPremultiplied);
             using Sampler nearest = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
             // Through the generated typed accessors.
             using ShaderSetQuad.Material grayMaterial = new ShaderSetQuad.Material(renderer);
@@ -119,7 +119,8 @@ public class RendererTests
             greenMaterial.SetTint(new Vector4(1f, 0.5f, 1f, 1f));
             using Mesh quad = UnitQuad(renderer);
             Drawable[] drawables = [new Drawable(quad, grayMaterial), new Drawable(quad, greenMaterial)];
-            Vector4[] tints = [new Vector4(1f, 0f, 0f, 0.5f), new Vector4(0f, 0f, 1f, 1f), new Vector4(1f, 1f, 1f, 0.5f), new Vector4(1f, 1f, 0f, 1f)];
+            // Premultiplied, as colour GPU data is.
+            Vector4[] tints = [Color.Linear(1f, 0f, 0f, 0.5f).Premultiplied(), Color.Linear(0f, 0f, 1f, 1f).Premultiplied(), Color.Linear(1f, 1f, 1f, 0.5f).Premultiplied(), Color.Linear(1f, 1f, 0f, 1f).Premultiplied()];
             // A fixed LCG rather than System.Random, whose sequence a runtime update may change.
             uint state = 12345;
             uint Next(uint bound)
@@ -384,6 +385,112 @@ public class RendererTests
             });
         }
         await RenderTest.Settle(context, demesne);
+    }
+
+    // A translucent texel (straight red at alpha 128, premultiplied for upload to byte 187, linear 0.4969) times a translucent premultiplied tint (white at 0.5), over opaque blue: colour GPU data is premultiplied and the shader only multiplies, so red is 0.4969 · 0.5 over blue kept at 0.75. Premultiplying twice anywhere would land near half that red.
+    [Test]
+    public async Task Blend_PremultipliedTexelTimesPremultipliedTint_LandsOnTheHandComputedPixel()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, 4, 4);
+            byte[] texel = [255, 0, 0, 128];
+            Texels.PremultiplyRgba8Srgb(texel);
+            using Texture texture = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, texel, TextureContents.ColorPremultiplied);
+            using Sampler sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            using ShaderSetQuad.Material material = new ShaderSetQuad.Material(renderer);
+            material.SetImage(texture);
+            material.SetImageSampler(sampler);
+            material.SetTint(Color.Linear(1f, 1f, 1f, 0.5f).Premultiplied());
+            using Mesh quad = UnitQuad(renderer);
+            using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
+            using (Pass pass = renderer.BeginPass(encoder, target.View, TargetFormat, new RenderColor { B = 1.0, A = 1.0 }, null, ModeRequest.None))
+            {
+                new Drawable(quad, material).Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(0, 0, 4, 4, 4, 4), DrawTint = Vector4.One });
+                pass.End();
+            }
+            context.Device.Queue.Submit([encoder.Finish()]);
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        byte[] pixel = Pixel(pixels, 4, 1, 1);
+        Assert.That((int)pixel[0], Is.InRange(136, 138), "red: linear 0.2485, encoded 137");
+        Assert.That((int)pixel[1], Is.Zero);
+        Assert.That((int)pixel[2], Is.InRange(224, 226), "blue: linear 0.75, encoded");
+    }
+
+    // The dark fringe premultiplied alpha exists to prevent: opaque red beside a fully transparent texel, filtered linearly over black. Premultiplied, a pixel a quarter of the way across blends 0.75 red at alpha 0.75, landing at 0.75 red; filtering straight texels would drag the colour toward the transparent texel's black, landing at 0.5625.
+    [Test]
+    public async Task Blend_FilteredBesideATransparentTexel_HasNoDarkFringe()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, 4, 1);
+            using Texture texture = renderer.CreateTexture<byte>(2, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 0, 0, 255, 0, 0, 0, 0 }, TextureContents.ColorPremultiplied);
+            using Sampler linear = renderer.CreateSampler(RenderFilterMode.Linear, RenderAddressMode.ClampToEdge);
+            using ShaderSetQuad.Material material = new ShaderSetQuad.Material(renderer);
+            material.SetImage(texture);
+            material.SetImageSampler(linear);
+            material.SetTint(Vector4.One);
+            using Mesh quad = UnitQuad(renderer);
+            Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+            {
+                new Drawable(quad, material).Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(0, 0, 4, 1, 4, 1), DrawTint = Vector4.One });
+            });
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Assert.That((int)Pixel(pixels, 4, 1, 0)[0], Is.InRange(224, 226), "linear 0.75, not straight filtering's 0.5625 (198)");
+        Assert.That((int)Pixel(pixels, 4, 2, 0)[0], Is.InRange(136, 138), "linear 0.25, not straight filtering's 0.0625 (70)");
+    }
+
+    // The same half-transparent red over blue, as straight colour through a straight set and as premultiplied colour through a premultiplied one, lands on the same pixel: the two blend modes' factors.
+    [Test]
+    public async Task Blend_StraightAndPremultiplied_AgreeOnEquivalentColour()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, 8, 4);
+            using Texture white = White(renderer);
+            using Sampler sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            using ShaderSetQuad.Material premultiplied = new ShaderSetQuad.Material(renderer);
+            using ShaderSetStraight.Material straight = new ShaderSetStraight.Material(renderer);
+            premultiplied.SetImage(white);
+            premultiplied.SetImageSampler(sampler);
+            premultiplied.SetTint(Color.Linear(1f, 0f, 0f, 0.5f).Premultiplied());
+            straight.SetImage(white);
+            straight.SetImageSampler(sampler);
+            straight.SetTint(new Vector4(1f, 0f, 0f, 0.5f));
+            using Mesh quad = UnitQuad(renderer);
+            using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
+            using (Pass pass = renderer.BeginPass(encoder, target.View, TargetFormat, new RenderColor { B = 1.0, A = 1.0 }, null, ModeRequest.None))
+            {
+                new Drawable(quad, premultiplied).Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(0, 0, 4, 4, 8, 4), DrawTint = Vector4.One });
+                new Drawable(quad, straight).Draw(pass, new ShaderSetStraight.DrawParameters { Transform = PixelRect(4, 0, 4, 4, 8, 4), DrawTint = Vector4.One });
+                pass.End();
+            }
+            context.Device.Queue.Submit([encoder.Finish()]);
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        // Linear 0.5 encodes to 187.5, which rasterizers round either way.
+        byte[] pixel = Pixel(pixels, 8, 1, 1);
+        Assert.That((int)pixel[0], Is.InRange(187, 188));
+        Assert.That((int)pixel[1], Is.Zero);
+        Assert.That((int)pixel[2], Is.InRange(187, 188));
+        Assert.That(Pixel(pixels, 8, 5, 1), Is.EqualTo(pixel), "both blend modes land on the same pixel");
     }
 
     // The pass's modes pick each draw's shader; a set with no qualifying shader logs one error however often it's drawn, and draws nothing.

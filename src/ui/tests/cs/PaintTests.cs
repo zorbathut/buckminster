@@ -407,15 +407,17 @@ public class UiPaintTests
     }
 
     [Test]
-    public void Values_ColoursReachTheVerticesUnclamped()
+    public void Values_ColoursReachTheVerticesPremultipliedAndUnclamped()
     {
         UiRoot root = UiTest.Root(100, 100);
         Node column = UiTest.Layer(root, Axis.Vertical);
         Node node = UiTest.Add(column, null);
         node.Width = SizeSpec.Fixed(10);
         node.Height = SizeSpec.Fixed(10);
-        node.Painter = new PainterBox(Color.Linear(4, -0.5f, 1, 1), 0, 0, Color.Black);
-        Assert.That(Quads(Gather(root)).Single().Fill, Is.EqualTo(new Vector4(4, -0.5f, 1, 1)));
+        node.Painter = new PainterBox(Color.Linear(4, -0.5f, 1, 0.5f), 0, 0, Color.Linear(1, 1, 1, 0.25f));
+        VertexUi vertex = Quads(Gather(root)).Single();
+        Assert.That(vertex.Fill, Is.EqualTo(new Vector4(2, -0.25f, 0.5f, 0.5f)));
+        Assert.That(vertex.Border, Is.EqualTo(new Vector4(0.25f, 0.25f, 0.25f, 0.25f)));
     }
 
     [Test]

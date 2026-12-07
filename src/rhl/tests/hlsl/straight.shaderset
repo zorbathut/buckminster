@@ -1,0 +1,4 @@
+<!-- The quad shader blended straight, beside quad.shaderset's premultiplied: the blend tests compare the two. -->
+<shaderset format="1">
+    <shader vertex="quad.hlsl:vs_main" fragment="quad.hlsl:fs_main" blend="straight" depth="none"/>
+</shaderset>

@@ -99,7 +99,7 @@ internal sealed class ShaderSetDocument
     }
 
     // The render-state vocabularies tools/lib/shaderset.py writes (BLENDS, DEPTHS), checked here so a document from a newer build fails at load rather than at its first draw.
-    internal static readonly string[] Blends = ["none", "alpha"];
+    internal static readonly string[] Blends = ["none", "premultiplied", "straight"];
     internal static readonly string[] Depths = ["none", "test", "test-write"];
 
     private static ResourceInfo ParseResource(JsonElement resource)
