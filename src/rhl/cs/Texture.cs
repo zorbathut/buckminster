@@ -61,6 +61,23 @@ public sealed class Texture : IDisposable
         return new Texture(renderer, texture, contents);
     }
 
+    /// <summary>Replaces the texels in <paramref name="region"/> with <paramref name="texels"/>, tightly packed rows of the format's texels. The write is queued: it lands before the next submit, so a draw already recorded but not yet submitted that samples this region sees the new texels.</summary>
+    public void Write<T>(Rect2U region, ReadOnlySpan<T> texels) where T : unmanaged
+    {
+        ObjectDisposedException.ThrowIf(Released, this);
+        if (region.Max.X > Width || region.Max.Y > Height || region.Max.X <= region.Min.X || region.Max.Y <= region.Min.Y)
+        {
+            throw new ArgumentOutOfRangeException(nameof(region), region, $"a write region must be non-empty and inside the {Width}x{Height} texture");
+        }
+        Vector2U size = region.Size;
+        ulong bytes = (ulong)texels.Length * (ulong)Unsafe.SizeOf<T>();
+        if (bytes % size.Y != 0 || bytes / size.Y % size.X != 0)
+        {
+            throw new ArgumentException($"{bytes} bytes of texels don't divide into {size.Y} rows of {size.X} texels", nameof(texels));
+        }
+        renderer.Device.Queue.WriteTexture(new RenderTexelCopyTextureInfo { Texture = GpuTexture, MipLevel = 0, Origin = new RenderOrigin3D { X = region.Min.X, Y = region.Min.Y } }, texels, new RenderTexelCopyBufferLayout { BytesPerRow = (uint)(bytes / size.Y), RowsPerImage = size.Y }, new RenderExtent3D { Width = size.X, Height = size.Y, DepthOrArrayLayers = 1 });
+    }
+
     /// <summary>Hands the texture's GPU objects to its renderer for release.</summary>
     public void Dispose()
     {

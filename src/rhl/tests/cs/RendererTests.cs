@@ -145,6 +145,48 @@ public class RendererTests
         Golden.Check("quads", pixels, (int)size, (int)size, tolerance: 2);
     }
 
+    // A write into part of a texture replaces exactly that region: a 2x2 white texture with its top-right texel rewritten red, drawn over a 4x4 target with nearest sampling, so each texel covers a 2x2 block.
+    [Test]
+    public async Task Texture_WriteReplacesARegion()
+    {
+        const uint size = 4;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, size, size);
+            using Texture texture = renderer.CreateTexture<byte>(2, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255 }, TextureContents.ColorPremultiplied);
+            texture.Write<byte>(new Rect2U(new Vector2U(1, 0), new Vector2U(2, 1)), new byte[] { 255, 0, 0, 255 });
+            Assert.Throws<ArgumentOutOfRangeException>(() => texture.Write<byte>(new Rect2U(new Vector2U(1, 1), new Vector2U(3, 2)), new byte[8]));
+            // Short of a texel: refused at the call on every host, rather than by WebGPU validation that reaches the browser only later.
+            Assert.Throws<InvalidOperationException>(() => texture.Write<byte>(new Rect2U(new Vector2U(0, 0), new Vector2U(1, 1)), new byte[3]));
+            using Sampler nearest = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            using ShaderSetQuad.Material material = new ShaderSetQuad.Material(renderer);
+            material.SetImage(texture);
+            material.SetImageSampler(nearest);
+            material.SetTint(new Vector4(1f, 1f, 1f, 1f));
+            using Mesh quad = UnitQuad(renderer);
+            Drawable drawable = new Drawable(quad, material);
+            Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+            {
+                drawable.Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(0, 0, size, size, size, size), DrawTint = new Vector4(1f, 1f, 1f, 1f) });
+            });
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        // The quad's UV origin is its top-left corner, so the texture lands upright.
+        byte[] red = [255, 0, 0];
+        byte[] white = [255, 255, 255];
+        byte[][] expected = [white, red, white, white];
+        uint[][] probes = [[0, 0], [3, 0], [0, 3], [3, 3]];
+        for (int index = 0; index < probes.Length; index++)
+        {
+            Assert.That(Pixel(pixels, size, probes[index][0], probes[index][1]), Is.EqualTo(expected[index]), $"pixel ({probes[index][0]}, {probes[index][1]})");
+        }
+    }
+
     // A cube turned toward the camera under a perspective projection, its faces in solid colors, drawn with the depth test, so a golden pins the transform's convention and that near faces hide far ones.
     [Test]
     public async Task Cube_Golden()

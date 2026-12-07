@@ -195,6 +195,9 @@ public sealed class Texture : IDisposable
     /// Hands the texture's GPU objects to its renderer for release.
     public void Dispose();
     protected override void Finalize();
+
+    /// Replaces the texels in region with texels, tightly packed rows of the format's texels. The write is queued: it lands before the next submit, so a draw already recorded but not yet submitted that samples this region sees the new texels.
+    public void Write<T>(Rect2U region, ReadOnlySpan<T> texels) where T : unmanaged;
 }
 
 /// What a texture's texels hold. The engine keeps colour premultiplied (ARCHITECTURE "Color"), so colour textures are ColorPremultiplied unless a shader set that blends straight alpha is fed them; consumers that need one kind (the UI's images) refuse the others. The declaration never converts anything: Texels converts straight texels before upload.
