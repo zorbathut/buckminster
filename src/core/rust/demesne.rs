@@ -1,16 +1,13 @@
 //! Demesne lifecycle across the FFI: the multi-instantiable unit of render residency (the render layer's device, resources and surfaces hang off it). Simulation is not a demesne concern. Handles are real RIDs, so stale and reused-slot handles fail loudly.
 
 use std::any::{Any, TypeId};
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, LazyLock, Mutex};
 
-use crate::ffi::{FfiCode, FfiError, buckminster_export, panic_message};
+use crate::ffi::{FfiCode, FfiError, buckminster_export};
 use crate::handle;
-use crate::rid::{Rid, RidAllocator, RidError};
+use crate::registry::{Affinity, RootRegistry};
+use crate::rid::Rid;
 
 pub struct Demesne {
-    // Set by a caught panic: every later op returns Poisoned except destroy, which must keep working because explicit destroy is the teardown-ordering guarantee.
-    pub poisoned: bool,
     // Module crates' per-demesne state (the render layer's device and resources, core's FFI probes), at most one value per type, in insertion order. Type-erased because core cannot depend on the modules that downcast it; Send because the registry holding every demesne is shared across threads. A Vec, never a map, so teardown order (reverse insertion, see Drop) is a property of call order rather than of hashing.
     states: Vec<(TypeId, Box<dyn Any + Send>)>,
     #[cfg(test)]
@@ -20,7 +17,6 @@ pub struct Demesne {
 impl Demesne {
     fn new() -> Demesne {
         Demesne {
-            poisoned: false,
             states: Vec::new(),
             #[cfg(test)]
             drop_probe: None,
@@ -79,142 +75,34 @@ impl Drop for Demesne {
     }
 }
 
-// A demesne and the thread that created it, the only thread that may drive it (with_demesne). The demesne is an Arc<Mutex<_>> so the registry lock covers only the Arc clone and each body runs under its own demesne's mutex, letting different demesnes run concurrently on their own threads; only the owner ever clones it.
-struct Entry {
-    // The creating thread, as log records number threads (thread::current_thread_id).
-    owner: u64,
-    demesne: Arc<Mutex<Demesne>>,
-}
-
-// Statics never drop, so the allocator's leak report can't fire here.
-//
-// LazyLock because RidAllocator::new claims an allocator id at runtime, so it is not const.
-static DEMESNES: LazyLock<Mutex<RidAllocator<handle::Demesne, Entry>>> =
-    LazyLock::new(|| Mutex::new(RidAllocator::new("core::demesnes")));
-
 // Every host holds a demesne to its creating thread, though only the web needs it (a WebGPU device can't leave the JS context that made it), so a game that would break on the web breaks on desktop first.
-fn wrong_thread_error(rid: Rid<handle::Demesne>, owner: u64) -> FfiError {
-    let raw = rid.raw();
-    let caller = crate::thread::current_thread_id();
-    FfiError::new(
-        FfiCode::InvalidArgument,
-        format!(
-            "demesne {raw:#x} was created on thread {owner} and is called here from thread {caller}: a demesne is driven only by the thread that created it, on every platform, since on the web its render device can't leave that thread. [PLACEHOLDER-COPY: On desktop this rule could be relaxed; if you need that, contact the Buckminster developers.]"
-        ),
-    )
-}
+static DEMESNES: RootRegistry<handle::Demesne, Demesne> = RootRegistry::new(
+    "demesne",
+    Affinity::Pinned {
+        why: "since on the web its render device can't leave that thread. [PLACEHOLDER-COPY: On desktop this rule could be relaxed; if you need that, contact the Buckminster developers.]",
+    },
+    "core::demesnes",
+);
 
-fn invalid_handle_error(rid: Rid<handle::Demesne>, why: RidError) -> FfiError {
-    let raw = rid.raw();
-    FfiError::new(
-        FfiCode::InvalidArgument,
-        format!("invalid demesne handle {raw:#x}: {why}"),
-    )
-}
-
-fn stale_handle_error(rid: Rid<handle::Demesne>) -> FfiError {
-    let raw = rid.raw();
-    FfiError::new(
-        FfiCode::InvalidArgument,
-        format!("invalid demesne handle {raw:#x}: stale, destroyed, or never created"),
-    )
-}
-
-// Every demesne-scoped export goes through here, which is what makes the owner-thread rule hold for every export without each remembering it. Locking is two-phase: the DEMESNES lock is held only to resolve the RID, check the caller is the owner and clone the Arc, and the body runs under the demesne's own mutex. Invariant: the registry guard is never held while acquiring a demesne mutex (here and in destroy), which is what makes demesne_create safe to call from a body. A body must never lock a second demesne: two threads doing so crosswise is an ABBA deadlock, so cross-demesne calls stay banned until something brings an ordering rule.
-//
-// The body must not call into C# (callback rule 4) or re-enter this demesne's exports: the mutex is not reentrant, and every export's exit-drain may invoke the log sink. Exports that take no demesne lock (demesne_create, globals, logging) are safe from a body. So render work that calls out to C# happens before the lock or after release.
-//
-// catch_unwind runs inside the lock scope so a panic never unwinds through the MutexGuard and poisons the mutex; it marks the demesne poisoned and reports Panic instead.
-//
-// Global lock nestings, all safe because the RID allocator-id registry is a leaf (nothing is called under its lock; keep it that way): under the DEMESNES guard, destroy formats a mismatch RidError through it; under a demesne mutex, bodies construct RidAllocators (the RLL's child registries) and format RidErrors through it.
-//
-// The lock() expects fire if a panic escaped this containment. Allocator-id exhaustion in the LazyLock initializer reaches the same state by poisoning the LazyLock: every later deref panics into guard's outer catch_unwind and returns Panic. Degraded but loud, and it can't deadlock or alias state.
+/// Runs body on a demesne: every demesne-scoped export goes through here, so the owner-thread rule, re-entry refusal and panic poisoning hold for each (RootRegistry::with). Under a demesne's mutex, bodies construct RidAllocators (the RLL's child registries) and format RidErrors through the allocator-id registry, which is a leaf.
 pub fn with_demesne<R>(
     rid: Rid<handle::Demesne>,
     body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,
 ) -> Result<R, FfiError> {
-    let cell = {
-        let demesnes = DEMESNES
-            .lock()
-            .expect("DEMESNES mutex poisoned: a panic escaped the demesne-scoped containment");
-        match demesnes.get(rid) {
-            Some(entry) if entry.owner != crate::thread::current_thread_id() => {
-                return Err(wrong_thread_error(rid, entry.owner));
-            }
-            Some(entry) => Arc::clone(&entry.demesne),
-            None => return Err(stale_handle_error(rid)),
-        }
-    };
-    // Only the owner thread locks it, so a held lock can only be this thread's own body calling back into its demesne, which would deadlock: refused instead.
-    let mut demesne = match cell.try_lock() {
-        Ok(guard) => guard,
-        Err(std::sync::TryLockError::WouldBlock) => {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "demesne {:#x} was called from inside one of its own calls; a demesne's calls must not re-enter it",
-                    rid.raw()
-                ),
-            ));
-        }
-        Err(std::sync::TryLockError::Poisoned(_)) => {
-            panic!("demesne mutex poisoned: a panic escaped the demesne-scoped containment")
-        }
-    };
-    if demesne.poisoned {
-        return Err(FfiError::new(
-            FfiCode::Poisoned,
-            "demesne is poisoned by an earlier panic; its state is suspect -- destroy it",
-        ));
-    }
-    match catch_unwind(AssertUnwindSafe(|| body(&mut demesne))) {
-        Ok(result) => result,
-        Err(payload) => {
-            demesne.poisoned = true;
-            Err(FfiError::new(FfiCode::Panic, panic_message(&payload)))
-        }
-    }
+    DEMESNES.with(rid, body)
 }
 
 /// Creates a demesne owned by the calling thread, the only thread that may use it, and returns its handle.
 #[buckminster_export(ret_names(demesne))]
 pub fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError> {
-    let rid = DEMESNES
-        .lock()
-        .expect("DEMESNES mutex poisoned: a panic escaped the demesne-scoped containment")
-        .insert(Entry {
-            owner: crate::thread::current_thread_id(),
-            demesne: Arc::new(Mutex::new(Demesne::new())),
-        });
-    Ok(rid)
+    Ok(DEMESNES.insert(Demesne::new()))
 }
 
 /// Destroys a demesne, from the thread that created it. Works on poisoned demesnes too.
 #[buckminster_export]
 pub fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
-    // Not with_demesne: destroy must work on poisoned demesnes, and remove gives the detailed RidError. The owner is checked before removing, so a wrong-thread destroy leaves the demesne working.
-    let entry = {
-        let mut demesnes = DEMESNES
-            .lock()
-            .expect("DEMESNES mutex poisoned: a panic escaped the demesne-scoped containment");
-        if let Some(entry) = demesnes.get(demesne)
-            && entry.owner != crate::thread::current_thread_id()
-        {
-            return Err(wrong_thread_error(demesne, entry.owner));
-        }
-        match demesnes.remove(demesne) {
-            Ok(entry) => entry,
-            Err(why) => return Err(invalid_handle_error(demesne, why)),
-        }
-    };
-    // Only the owner thread clones the Arc, inside with_demesne, and this is that thread outside any body (a body destroying its own demesne would re-enter it, which callback rule 4 bans): so no clone survives, and the payload drops here, on the destroying thread, which render teardown ordering relies on.
-    let mutex = Arc::try_unwrap(entry.demesne).unwrap_or_else(|_| panic!("demesne {:#x} is still in use while its owner thread destroys it: a body re-entered demesne_destroy", demesne.raw()));
-    drop(
-        mutex
-            .into_inner()
-            .expect("demesne mutex poisoned: a panic escaped the demesne-scoped containment"),
-    );
-    Ok(())
+    // The payload drops here, on the destroying thread, which render teardown ordering relies on.
+    DEMESNES.remove(demesne)
 }
 
 // Wherever std can start threads: thread::spawn fails on single-threaded emscripten. Channel timeouts, never bare waits, so a regression fails instead of hanging.
@@ -224,6 +112,9 @@ mod tests {
     use std::sync::mpsc;
     use std::thread;
     use std::time::Duration;
+
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::{Arc, Mutex};
 
     use super::*;
 
@@ -372,10 +263,7 @@ mod tests {
         let (probe_tx, probe_rx) = mpsc::channel();
         let mut probed = Demesne::new();
         probed.drop_probe = Some(probe_tx);
-        let rid = DEMESNES.lock().unwrap().insert(Entry {
-            owner: crate::thread::current_thread_id(),
-            demesne: Arc::new(Mutex::new(probed)),
-        });
+        let rid = DEMESNES.insert(probed);
         ok(demesne_destroy(rid), "destroy failed");
         let drop_thread = probe_rx
             .recv_timeout(STEP_TIMEOUT)

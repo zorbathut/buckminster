@@ -21,6 +21,8 @@ pub mod handle;
 
 pub mod logging;
 
+pub mod registry;
+
 pub mod rid;
 
 pub mod thread;
@@ -69,7 +71,6 @@ pub struct EventTestNested {
 
 ```rust
 pub struct Demesne {
-    pub poisoned: bool,
     /* private fields */
 }
 
@@ -86,6 +87,7 @@ impl Demesne {
 
 impl Drop for Demesne;
 
+/// Runs body on a demesne: every demesne-scoped export goes through here, so the owner-thread rule, re-entry refusal and panic poisoning hold for each (RootRegistry::with). Under a demesne's mutex, bodies construct RidAllocators (the RLL's child registries) and format RidErrors through the allocator-id registry, which is a leaf.
 pub fn with_demesne<R>(
     rid: Rid<handle::Demesne>,
     body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,
@@ -817,6 +819,47 @@ pub fn configure(
 
 /// The exit-drain, called by ffi::guard at the tail of every export: delivers buffered records to the sink before the call's result, even on failure. Ok(()) when there is nothing to do.
 pub fn drain_at_exit() -> Result<(), FfiError>;
+```
+
+### `crate::registry`
+
+> Root objects across the FFI: a registry of RID-addressed values, each with per-instance panic poisoning and refused re-entry, and an affinity its kind declares. A demesne is pinned to the thread that created it; a font library is shared by every thread. Any module's hand-written root binding (a root that isn't a demesne child) uses one.
+
+```rust
+/// Which threads may use a kind's values.
+pub enum Affinity {
+    /// Only the thread that created a value may call it or destroy it, with `why` appended to the refusal. For state that can't leave its thread (a WebGPU device can't leave the JS context that made it).
+    Pinned { why: &'static str },
+
+    /// Any thread may call or destroy a value; calls on one value take turns.
+    Shared,
+}
+
+/// A process-wide registry of root values of one kind. It lives in a `static`, so it never drops and its allocator never reports leaks: a value nobody destroys lives until the process exits.
+pub struct RootRegistry<M, T> {
+    /* private fields */
+}
+
+impl<M, T> RootRegistry<M, T> {
+    pub const fn new(
+        kind: &'static str,
+        affinity: Affinity,
+        allocator_name: &'static str,
+    ) -> RootRegistry<M, T>;
+
+    /// Registers a value, owned by the calling thread where the kind is pinned, and returns its handle.
+    pub fn insert(&self, value: T) -> Rid<M>;
+
+    /// Runs body on the value, which is what makes the kind's thread rule, re-entry refusal and poisoning hold for every export without each remembering them. A shared value's calls from several threads take turns on its lock.
+    pub fn with<R>(
+        &self,
+        rid: Rid<M>,
+        body: impl FnOnce(&mut T) -> Result<R, FfiError>,
+    ) -> Result<R, FfiError>;
+
+    /// Removes a value, from its owner thread where the kind is pinned. Works on poisoned values too. A pinned value drops here, on its own thread; a shared value drops once a call another thread has in flight finishes, on that thread.
+    pub fn remove(&self, rid: Rid<M>) -> Result<(), FfiError>;
+}
 ```
 
 ### `crate::rid`

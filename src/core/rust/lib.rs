@@ -10,6 +10,7 @@ mod globals;
 pub mod handle;
 pub mod logging;
 mod probe;
+pub mod registry;
 pub mod rid;
 pub mod thread;
 
