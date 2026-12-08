@@ -62,6 +62,34 @@ impl<K: PartialEq, V> HeldInWindows<K, V> {
     }
 }
 
+/// Key presses a host drops because the IME took them (a key typed into a composition is the composition's, never the game's), and the releases that pair with them: a dropped press drops exactly its own release, whatever the key reads as by then, and a release whose press was delivered is always delivered, so a game key held into a composition still comes up. Keyed by the platform's own key identity, as `HeldInWindows` is.
+pub struct DroppedKeys<K>(HeldInWindows<K, ()>);
+
+impl<K> Default for DroppedKeys<K> {
+    fn default() -> DroppedKeys<K> {
+        DroppedKeys(HeldInWindows::default())
+    }
+}
+
+impl<K: PartialEq> DroppedKeys<K> {
+    /// Whether a key event in `window` reaches the engine: false for a press the IME took (`taken`), and for the release of a press dropped that way.
+    pub fn deliver(&mut self, window: Rid<Window>, key: K, pressed: bool, taken: bool) -> bool {
+        if pressed {
+            if taken {
+                self.0.press(window, key, ());
+                return false;
+            }
+            return true;
+        }
+        self.0.release(window, &key).is_none()
+    }
+
+    /// Forgets `window`'s dropped presses, at a focus change: their releases may never come, and must not swallow a later real one.
+    pub fn forget_window(&mut self, window: Rid<Window>) {
+        self.0.release_window(window);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,5 +127,37 @@ mod tests {
         assert_eq!(held.release_window(first), vec![("w", ()), ("shift", ())]);
         assert!(!held.is_held(first, &"w"));
         assert!(held.is_held(second, &"q"));
+    }
+
+    #[buckminster_test_support::test]
+    fn a_dropped_press_drops_only_its_own_release() {
+        let window = Rid::<Window>::from_raw(1);
+        let mut dropped = DroppedKeys::default();
+        // W held for walking, then the IME takes A.
+        assert!(dropped.deliver(window, "w", true, false));
+        assert!(!dropped.deliver(window, "a", true, true));
+        // W comes up mid-composition: its press was delivered, so its release is.
+        assert!(dropped.deliver(window, "w", false, false));
+        assert!(
+            !dropped.deliver(window, "a", false, false),
+            "A's release follows its dropped press"
+        );
+        assert!(
+            dropped.deliver(window, "a", false, false),
+            "an unpaired release passes through"
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_focus_change_forgets_dropped_presses() {
+        let window = Rid::<Window>::from_raw(1);
+        let mut dropped = DroppedKeys::default();
+        assert!(!dropped.deliver(window, "a", true, true));
+        dropped.forget_window(window);
+        assert!(dropped.deliver(window, "a", true, false));
+        assert!(
+            dropped.deliver(window, "a", false, false),
+            "the real release isn't swallowed"
+        );
     }
 }

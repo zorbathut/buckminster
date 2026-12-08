@@ -38,7 +38,7 @@ public sealed class ModuleDemoWindowed : IModule
         };
         window.Key += (w, key) =>
         {
-            Log.Info($"ModuleDemoWindowed: key {key.Code} {(key.Pressed ? "down" : "up")}{(key.Repeat ? " (repeat)" : "")}{(key.Cancelled ? " (cancelled)" : "")} modifiers={key.Modifiers}");
+            Log.Info($"ModuleDemoWindowed: key {key.Code} {(key.Pressed ? "down" : "up")}{(key.Repeat ? " (repeat)" : "")}{(key.Cancelled ? " (cancelled)" : "")}{(key.Character.Value != 0 ? $" char={key.Character}" : "")} modifiers={key.Modifiers}");
             if (key.Code == KeyCode.Escape && key.Pressed)
             {
                 Finish(w);

@@ -62,6 +62,9 @@ crate::keycode_list! { /* generated items elided */ }
 > The modifier set a key event carries, as `EventKey` defines it: the modifier keys held once the event has applied. Platforms report their own modifier state, from before the event (X11) or after it, and per modifier rather than per key, so releasing one of two held Shifts reads as Shift released. Every host's platform layer runs its key events through [`ModifierKeysHeld`] so the hosts agree by construction.
 
 ```rust
+/// Whether a modifier set makes a key a command (Ctrl+Z, Cmd+C) rather than typing: Control without Alt (Control with Alt is Windows' AltGr, which types) or Meta. The one rule for it: typed text is dropped under it (`buckminster_windowing::text`), C#'s `KeyEventData.IsCommand` and the web page's `printable` mirror it, and tests pin each copy to the same cases.
+pub fn is_command(modifiers: Flags<KeyModifiers>) -> bool;
+
 /// The modifier keys down right now, by physical key (`K`, the platform's own key identity, so a key the platform can't name still pairs its press with its release), each with the bit it set at press: releasing one Shift while the other is down must keep Shift. Clear it on every focus change: releases made while unfocused never arrive.
 pub struct ModifierKeysHeld<K>(/* private fields */);
 
@@ -287,16 +290,25 @@ public enum KeyCode : uint
 
 public readonly struct KeyEventData
 {
-    public KeyEventData(KeyCode code, bool pressed, bool repeat, bool cancelled, KeyModifiers modifiers);
+    public KeyEventData(KeyCode code, Rune character, bool pressed, bool repeat, bool cancelled, KeyModifiers modifiers);
 
     /// True for a release the user didn't make: one reported because the window lost focus with the key down. Input that acts on a release should treat it as a cancel.
     public bool Cancelled { get; }
+
+    /// The character the key types under the active layout with no modifiers held, or U+0000 for a key that types none (Enter, an arrow, a modifier). Match shortcuts through ShortcutCode; game bindings stay on Code. On the web only Shift is undone, so a shifted symbol reads as itself and a character AltGr or Option made reads as U+0000.
+    public Rune Character { get; }
     public KeyCode Code { get; }
+
+    /// Whether the modifiers make this key a command (Ctrl+Z, Cmd+C) rather than typing: Control without Alt (Control with Alt is Windows' AltGr, which types) or Meta. The same rule decides which keys' text the platform drops (buckminster_input::modifiers::is_command).
+    public bool IsCommand { get; }
 
     /// The modifier keys held once this event has applied: a Shift press carries Shift, and its release drops it unless the other Shift is still down.
     public KeyModifiers Modifiers { get; }
     public bool Pressed { get; }
     public bool Repeat { get; }
+
+    /// The key a shortcut such as Ctrl+Z matches: for a key typing an ASCII letter or digit, the key that types it on a US layout, so Ctrl+Z follows the Z on AZERTY; for any other key, Russian's Я included, its physical Code, so shortcuts still work on layouts without Latin letters.
+    public KeyCode ShortcutCode { get; }
 }
 
 /// The modifier keys, one bit each. Left and right are not distinguished here; the modifier's own key event's `KeyCode` does that.

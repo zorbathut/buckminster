@@ -404,6 +404,9 @@ public readonly struct RidFontLibrary : IEquatable<RidFontLibrary>
 /// A physical key went down or up in the focused window.
 public struct EventKey : IEventPayload
 {
+    /// The character the key types under the active layout with no modifiers held, as a Unicode scalar value, or 0 for a key that types none (Enter, an arrow, a modifier). Shortcuts match on it, so Ctrl+Z follows the Z wherever the layout puts it; game bindings stay on `keycode`. The web undoes only Shift and Caps Lock, so there a shifted symbol reads as itself and a character AltGr or Option made reads as 0.
+    public uint Character;
+
     /// The physical key. Validated on decode: a discriminant the Rust `KeyCode` list does not declare is rejected by the generated C# validator, loudly at the dispatcher, never a garbage enum in a handler.
     public KeyCode Keycode;
 

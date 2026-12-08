@@ -11,17 +11,17 @@ internal static class UiFocusRig
 {
     public static InputResult Down(this UiInputRig rig, KeyCode code, KeyModifiers modifiers = KeyModifiers.None, UiUser? user = null)
     {
-        return rig.Input.Key(user ?? rig.Input.PrimaryUser, new KeyEventData(code, pressed: true, repeat: false, cancelled: false, modifiers));
+        return rig.Input.Key(user ?? rig.Input.PrimaryUser, new KeyEventData(code, default, pressed: true, repeat: false, cancelled: false, modifiers));
     }
 
     public static InputResult Repeat(this UiInputRig rig, KeyCode code, UiUser? user = null)
     {
-        return rig.Input.Key(user ?? rig.Input.PrimaryUser, new KeyEventData(code, pressed: true, repeat: true, cancelled: false, KeyModifiers.None));
+        return rig.Input.Key(user ?? rig.Input.PrimaryUser, new KeyEventData(code, default, pressed: true, repeat: true, cancelled: false, KeyModifiers.None));
     }
 
     public static InputResult Up(this UiInputRig rig, KeyCode code, bool cancelled = false, UiUser? user = null)
     {
-        return rig.Input.Key(user ?? rig.Input.PrimaryUser, new KeyEventData(code, pressed: false, repeat: false, cancelled, KeyModifiers.None));
+        return rig.Input.Key(user ?? rig.Input.PrimaryUser, new KeyEventData(code, default, pressed: false, repeat: false, cancelled, KeyModifiers.None));
     }
 
     public static InputResult Tap(this UiInputRig rig, KeyCode code, KeyModifiers modifiers = KeyModifiers.None)

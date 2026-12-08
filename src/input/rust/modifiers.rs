@@ -4,6 +4,12 @@ use buckminster_core::ffi::Flags;
 
 use crate::KeyModifiers;
 
+/// Whether a modifier set makes a key a command (Ctrl+Z, Cmd+C) rather than typing: Control without Alt (Control with Alt is Windows' AltGr, which types) or Meta. The one rule for it: typed text is dropped under it (`buckminster_windowing::text`), C#'s `KeyEventData.IsCommand` and the web page's `printable` mirror it, and tests pin each copy to the same cases.
+pub fn is_command(modifiers: Flags<KeyModifiers>) -> bool {
+    modifiers.contains(KeyModifiers::Meta)
+        || (modifiers.contains(KeyModifiers::Control) && !modifiers.contains(KeyModifiers::Alt))
+}
+
 /// The modifier keys down right now, by physical key (`K`, the platform's own key identity, so a key the platform can't name still pairs its press with its release), each with the bit it set at press: releasing one Shift while the other is down must keep Shift. Clear it on every focus change: releases made while unfocused never arrive.
 pub struct ModifierKeysHeld<K>(Vec<(K, KeyModifiers)>);
 
@@ -74,6 +80,25 @@ mod tests {
         pressed: bool,
     ) -> Flags<KeyModifiers> {
         held.modifiers_for_event(reported, code, bit, pressed)
+    }
+
+    #[buckminster_test_support::test]
+    fn commands_are_control_without_alt_or_meta() {
+        let set = |bits: &[KeyModifiers]| bits.iter().fold(Flags::empty(), |all, &bit| all | bit);
+        assert!(!is_command(set(&[])));
+        assert!(!is_command(set(&[KeyModifiers::Shift])));
+        assert!(is_command(set(&[KeyModifiers::Control])));
+        assert!(is_command(set(&[
+            KeyModifiers::Control,
+            KeyModifiers::Shift
+        ])));
+        assert!(
+            !is_command(set(&[KeyModifiers::Control, KeyModifiers::Alt])),
+            "AltGr types"
+        );
+        assert!(!is_command(set(&[KeyModifiers::Alt])));
+        assert!(is_command(set(&[KeyModifiers::Meta])));
+        assert!(is_command(set(&[KeyModifiers::Meta, KeyModifiers::Alt])));
     }
 
     #[buckminster_test_support::test]

@@ -51,12 +51,12 @@ class Judge(unittest.TestCase):
         self.assertEqual(windowsmoke.judge(0, _clean_stdout(["focus lost", "resized to 640x360"]), "", windowsmoke.STEPS), [])
 
     def test_a_missing_line_fails(self) -> None:
-        stdout = _clean_stdout().replace(_demo_line("key KeyB up modifiers=Control") + "\n", "")
+        stdout = _clean_stdout().replace(_demo_line("key KeyB up char=b modifiers=Control") + "\n", "")
         self.assertEqual(len(windowsmoke.judge(0, stdout, "", windowsmoke.STEPS)), 1)
 
     def test_key_lines_out_of_order_fail(self) -> None:
-        down = _demo_line("key KeyA down modifiers=None")
-        up = _demo_line("key KeyA up modifiers=None")
+        down = _demo_line("key KeyA down char=a modifiers=None")
+        up = _demo_line("key KeyA up char=a modifiers=None")
         stdout = _clean_stdout().replace(f"{down}\n{up}", f"{up}\n{down}", 1)
         self.assertEqual(len(windowsmoke.judge(0, stdout, "", windowsmoke.STEPS)), 1)
 
@@ -64,7 +64,7 @@ class Judge(unittest.TestCase):
         self.assertEqual(len(windowsmoke.judge(0, _clean_stdout(["key KeyZ down modifiers=None"]), "", windowsmoke.STEPS)), 1)
 
     def test_a_wrong_modifier_set_fails(self) -> None:
-        stdout = _clean_stdout().replace("key KeyA down modifiers=Shift", "key KeyA down modifiers=None")
+        stdout = _clean_stdout().replace("key KeyA down char=a modifiers=Shift", "key KeyA down char=a modifiers=None")
         self.assertEqual(len(windowsmoke.judge(0, stdout, "", windowsmoke.STEPS)), 1)
 
     def test_stderr_fails(self) -> None:

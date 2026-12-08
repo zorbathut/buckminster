@@ -25,6 +25,7 @@ use buckminster_core::thread::ThreadOwner;
 use buckminster_input::keycode::KeyCode;
 use buckminster_input::modifiers::ModifierKeysHeld;
 use buckminster_input::{KeyModifiers, MouseButton};
+use buckminster_windowing::held::DroppedKeys;
 use buckminster_windowing::{
     EventKey, EventWindowCloseRequested, EventWindowFocusChanged, EventWindowResized,
 };
@@ -116,6 +117,7 @@ struct App {
     // Process-wide like `modifiers`. Cleared on every focus change, gain included: releases made while unfocused never arrive, nor does focus loss for a destroyed window, and on gain X11 re-presses every held key synthetically.
     modifier_keys_held: ModifierKeysHeld<PhysicalKey>,
     mouse: MouseTracker<winit::event::MouseButton>,
+    ime_keys: DroppedKeys<PhysicalKey>,
 }
 
 impl App {
@@ -131,6 +133,7 @@ impl App {
             modifiers: Flags::empty(),
             modifier_keys_held: ModifierKeysHeld::default(),
             mouse: MouseTracker::default(),
+            ime_keys: DroppedKeys::default(),
         }
     }
 }
@@ -173,6 +176,18 @@ fn wheel_notches(delta: MouseScrollDelta, scale_factor: f64) -> (f32, f32) {
             (0.0 - (position.x / scale_factor) as f32) / PIXELS_PER_NOTCH,
             (position.y / scale_factor) as f32 / PIXELS_PER_NOTCH,
         ),
+    }
+}
+
+/// The character a key types with no modifiers held, as EventKey carries it: 0 unless the layout gives the key exactly one character, a printable one.
+fn key_character(unmodified: &Key) -> u32 {
+    let Key::Character(text) = unmodified else {
+        return 0;
+    };
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (Some(only), None) if !only.is_control() => only as u32,
+        _ => 0,
     }
 }
 
@@ -277,6 +292,7 @@ impl ApplicationHandler for App {
                     self.mouse.release_all(&mut self.events, rid);
                 }
                 self.modifier_keys_held.clear();
+                self.ime_keys.forget_window(rid);
                 self.events.push(&EventWindowFocusChanged {
                     window: rid,
                     focused,
@@ -296,6 +312,15 @@ impl ApplicationHandler for App {
                     PhysicalKey::Unidentified(_) => KeyCode::Unidentified,
                 };
                 let pressed = event.state == ElementState::Pressed;
+                // Windows reports a key the IME takes as Process; the other platforms never deliver one.
+                let taken = event.logical_key == Key::Named(NamedKey::Process);
+                if !self
+                    .ime_keys
+                    .deliver(rid, event.physical_key, pressed, taken)
+                {
+                    return;
+                }
+                let character = key_character(&event.key_without_modifiers());
                 let modifiers = self.modifier_keys_held.modifiers_for_event(
                     self.modifiers,
                     event.physical_key,
@@ -305,6 +330,7 @@ impl ApplicationHandler for App {
                 self.events.push(&EventKey {
                     window: rid,
                     keycode,
+                    character,
                     pressed,
                     repeat: event.repeat,
                     // winit synthesizes a release for each held key when focus leaves (X11, Windows): the user never let go.
@@ -549,6 +575,23 @@ fn window_render_surface_create(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[buckminster_test_support::test]
+    fn key_characters_are_one_printable_character_or_none() {
+        assert_eq!(key_character(&Key::Character("z".into())), 'z' as u32);
+        assert_eq!(key_character(&Key::Character("я".into())), 'я' as u32);
+        assert_eq!(key_character(&Key::Named(NamedKey::Enter)), 0);
+        assert_eq!(
+            key_character(&Key::Character("\u{7f}".into())),
+            0,
+            "a control character types nothing"
+        );
+        assert_eq!(
+            key_character(&Key::Character("ab".into())),
+            0,
+            "a key typing several characters has no one character"
+        );
+    }
 
     #[buckminster_test_support::test]
     fn modifier_state_maps_each_key_to_its_own_bit() {

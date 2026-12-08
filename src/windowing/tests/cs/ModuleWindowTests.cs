@@ -100,8 +100,8 @@ public class ModuleWindowTests
         window.CloseRequested += w => journal.Add("close-requested");
 
         harness.PushResized(window, 800, 600);
-        harness.PushKey(window, new KeyEventData(KeyCode.Escape, pressed: true, repeat: false, cancelled: false, KeyModifiers.Control));
-        harness.PushKey(window, new KeyEventData(KeyCode.Escape, pressed: false, repeat: false, cancelled: true, KeyModifiers.None));
+        harness.PushKey(window, new KeyEventData(KeyCode.Escape, default, pressed: true, repeat: false, cancelled: false, KeyModifiers.Control));
+        harness.PushKey(window, new KeyEventData(KeyCode.Escape, default, pressed: false, repeat: false, cancelled: true, KeyModifiers.None));
         harness.PushFocusChanged(window, true);
         harness.PushCloseRequested(window);
         // An event for a window nobody knows: dropped with a debug line, never a throw.
@@ -132,7 +132,7 @@ public class ModuleWindowTests
         window.MouseWheel += (w, wheel) => journal.Add("mouse-wheel");
         window.MouseInsideChanged += (w, inside) => journal.Add("mouse-inside");
         harness.PushResized(window, 800, 600);
-        harness.PushKey(window, new KeyEventData(KeyCode.Space, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
+        harness.PushKey(window, new KeyEventData(KeyCode.Space, default, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
         harness.PushFocusChanged(window, true);
         harness.PushCloseRequested(window);
         harness.PushMouseInsideChanged(window, true);
@@ -153,7 +153,7 @@ public class ModuleWindowTests
         };
         second.Key += (w, key) => journal.Add("second:key");
         harness.PushCloseRequested(second);
-        harness.PushKey(second, new KeyEventData(KeyCode.Space, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
+        harness.PushKey(second, new KeyEventData(KeyCode.Space, default, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
         harness.PumpEvents();
         Assert.That(journal, Is.EqualTo(new[] { "second:close-requested" }));
     }

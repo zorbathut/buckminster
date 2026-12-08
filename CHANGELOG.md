@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 - Mouse input (`Window.MouseButton`).
 - UI layout, paint, drawing, and input with focus and keyboard or gamepad navigation (`Buckminster.Ui`, `UiInput`, `UiWindowInput`, `UserValue`).
 - Text: shaping, line breaking and drawing, with a bundled default font (`Buckminster.Text`, `LayoutText`).
+- Keys report the character the layout types on them, for shortcuts that follow the layout (`KeyEventData.Character`, `KeyEventData.ShortcutCode`).
 - Key releases the platform synthesized on focus loss are marked (`KeyEventData.Cancelled`).
 - Colours with HDR and wide-gamut range (`Color`).
 - Vector and rect types with arithmetic (`Vector2F`, `Rect2F` and their siblings).
@@ -32,7 +33,7 @@ All notable changes to this project will be documented in this file.
 - `buckminster_last_error_message` takes a length out-param and passes embedded NULs through unescaped.
 - `RenderSurface.Clear` is removed, and `RenderSurface.Configure` takes a `RenderSurfaceConfiguration`.
 - Module types moved out of `Buckminster` into their topics' namespaces: `Buckminster.Rll`, `Buckminster.Os` and `Buckminster.Input`.
-- `KeyEventData`'s constructor takes `cancelled`.
+- `KeyEventData`'s constructor takes `character` and `cancelled`.
 - `EventQueue::drain_into` returns its counts directly, and a record too big for the buffer stays queued with its header written (`EventDrainError` is removed).
 
 ### Fixed

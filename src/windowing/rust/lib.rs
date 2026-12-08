@@ -45,6 +45,8 @@ pub struct EventKey {
     pub window: Rid<handle::Window>,
     /// The physical key. Validated on decode: a discriminant the Rust `KeyCode` list does not declare is rejected by the generated C# validator, loudly at the dispatcher, never a garbage enum in a handler.
     pub keycode: KeyCode,
+    /// The character the key types under the active layout with no modifiers held, as a Unicode scalar value, or 0 for a key that types none (Enter, an arrow, a modifier). Shortcuts match on it, so Ctrl+Z follows the Z wherever the layout puts it; game bindings stay on `keycode`. The web undoes only Shift and Caps Lock, so there a shifted symbol reads as itself and a character AltGr or Option made reads as 0.
+    pub character: u32,
     /// True when the key went down, false when it came up.
     pub pressed: bool,
     /// True for an OS auto-repeat while the key is held (a flag, not a separate event kind), false for a fresh transition.

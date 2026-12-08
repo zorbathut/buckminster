@@ -43,7 +43,7 @@ public class UiWindowInputTests
         harness.PushMouseMoved(window, new MouseMoveEventData(new Vector2F(10, 20), KeyModifiers.None));
         harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Left, pressed: false, cancelled: false, new Vector2F(10, 20), KeyModifiers.None));
         harness.PushMouseWheel(window, new MouseWheelEventData(new Vector2F(0, 1), new Vector2F(10, 150), KeyModifiers.None));
-        harness.PushKey(window, new KeyEventData(KeyCode.KeyW, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
+        harness.PushKey(window, new KeyEventData(KeyCode.KeyW, default, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
         harness.PumpEvents();
         Assert.That(game, Is.EqualTo(new[] { "button down at 100", "move at 20", "button up at 20", "wheel at 150", "key KeyW" }));
 

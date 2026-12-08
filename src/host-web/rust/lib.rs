@@ -148,7 +148,7 @@ struct WebEvents {
     // By DOM `code`, which names even a key KeyCode doesn't. Cleared on every focus change, as desktop's is.
     modifier_keys_held: ModifierKeysHeld<String>,
     // Every key down, by DOM `code`: a canvas losing focus gets no key-up for them, so focus loss releases them, as winit's synthesized releases do on desktop. A window destroyed with keys down leaves its entries until the queue goes, bounded by the keys on a keyboard.
-    keys_held: HeldInWindows<String, KeyCode>,
+    keys_held: HeldInWindows<String, (KeyCode, u32)>,
     // Buttons by their DOM `button` number. A window destroyed with buttons down leaves its state until the queue goes, as its keys do.
     mouse: MouseTracker<i32>,
 }
@@ -423,10 +423,11 @@ fn web_event_focus_changed(
         if !focused {
             // Buttons too: under pointer capture their releases still arrive, but desktop's don't, so they are released here as there, and the late ones pair with nothing.
             queue.mouse.release_all(&mut queue.events, window);
-            for (_, keycode) in queue.keys_held.release_window(window) {
+            for (_, (keycode, character)) in queue.keys_held.release_window(window) {
                 queue.events.push(&EventKey {
                     window,
                     keycode,
+                    character,
                     pressed: false,
                     repeat: false,
                     cancelled: true,
@@ -454,9 +455,12 @@ fn web_event_key(
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web event key", |queue| {
         let keycode = KeyCode::from_name(code).unwrap_or(KeyCode::Unidentified);
+        let character = key_character(key, modifiers);
         // A repeat, or the release of a key that went down before focus came, records nothing and is still reported.
         if pressed {
-            queue.keys_held.press(window, code.to_string(), keycode);
+            queue
+                .keys_held
+                .press(window, code.to_string(), (keycode, character));
         } else {
             queue.keys_held.release(window, &code.to_string());
         }
@@ -469,12 +473,30 @@ fn web_event_key(
         queue.events.push(&EventKey {
             window,
             keycode,
+            character,
             pressed,
             repeat,
             cancelled: false,
             modifiers,
         });
     })
+}
+
+/// The character a key types with no modifiers held, as EventKey carries it, from the DOM's `key`, which has the modifiers applied: Shift and Caps Lock are undone for a letter, and a character typed with Alt (AltGr on Windows, Option on macOS) reads as 0, since what the key types without it is unknown here. A key whose `key` isn't one printable character (Enter, `Dead`) types none.
+fn key_character(key: &str, modifiers: Flags<KeyModifiers>) -> u32 {
+    let mut chars = key.chars();
+    let (Some(only), None) = (chars.next(), chars.next()) else {
+        return 0;
+    };
+    if only.is_control() || modifiers.contains(KeyModifiers::Alt) {
+        return 0;
+    }
+    // Lowercased whatever Shift says, since Caps Lock uppercases a letter too.
+    let mut lower = only.to_lowercase();
+    if let (Some(unshifted), None) = (lower.next(), lower.next()) {
+        return unshifted as u32;
+    }
+    only as u32
 }
 
 /// Lines a line-measured DOM wheel delta counts to a notch: the scroll amount Windows and GTK default to, which browsers report line deltas in. A guess where the user changed it.
@@ -653,6 +675,34 @@ fn modifier_bit(code: &str, key: &str) -> Option<KeyModifiers> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The same keys desktop's key_character pins, read from the DOM's `key`: the hosts agree where the web can know the answer.
+    #[buckminster_test_support::test]
+    fn key_characters_undo_shift_and_name_no_character_for_other_keys() {
+        let none = Flags::empty();
+        assert_eq!(key_character("z", none), 'z' as u32);
+        assert_eq!(
+            key_character("Z", Flags::from(KeyModifiers::Shift)),
+            'z' as u32
+        );
+        assert_eq!(key_character("я", none), 'я' as u32);
+        assert_eq!(
+            key_character("Я", Flags::from(KeyModifiers::Shift)),
+            'я' as u32
+        );
+        assert_eq!(
+            key_character("z", Flags::from(KeyModifiers::Control)),
+            'z' as u32,
+            "Control changes nothing the DOM reports"
+        );
+        assert_eq!(
+            key_character("@", Flags::from(KeyModifiers::Alt)),
+            0,
+            "AltGr's level is unknown here"
+        );
+        assert_eq!(key_character("Enter", none), 0);
+        assert_eq!(key_character("Dead", none), 0);
+    }
 
     #[buckminster_test_support::test]
     fn element_ids_must_be_plain_selectors() {

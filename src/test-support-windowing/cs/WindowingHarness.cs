@@ -64,7 +64,7 @@ public sealed class WindowingHarness
 
     public void PushKey(Window window, KeyEventData key)
     {
-        Platform.Source.Push(new EventKey { Window = window.NativeRid, Keycode = key.Code, Pressed = key.Pressed, Repeat = key.Repeat, Cancelled = key.Cancelled, Modifiers = key.Modifiers });
+        Platform.Source.Push(new EventKey { Window = window.NativeRid, Keycode = key.Code, Character = (uint)key.Character.Value, Pressed = key.Pressed, Repeat = key.Repeat, Cancelled = key.Cancelled, Modifiers = key.Modifiers });
     }
 
     public void PushMouseMoved(Window window, MouseMoveEventData move)

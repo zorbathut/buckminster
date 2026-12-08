@@ -60,12 +60,13 @@ class Step:
 
 # The key steps, shared with the web page smoke (websmoke), which drives the same keys into a browser: the hosts must agree on what a key reports. Keys go through XTEST to the focused window, never `key --window`, which falls back to XSendEvent: synthetic events whose modifier state xdotool makes up.
 KEY_STEPS = [
-    Step(["key", "a"], ["key KeyA down modifiers=None", "key KeyA up modifiers=None"], None),
+    # A key's character stays its own under Shift and Control.
+    Step(["key", "a"], ["key KeyA down char=a modifiers=None", "key KeyA up char=a modifiers=None"], None),
     Step(["keydown", "Shift_L"], ["key ShiftLeft down modifiers=Shift"], None),
-    Step(["key", "a"], ["key KeyA down modifiers=Shift", "key KeyA up modifiers=Shift"], None),
+    Step(["key", "a"], ["key KeyA down char=a modifiers=Shift", "key KeyA up char=a modifiers=Shift"], None),
     Step(["keyup", "Shift_L"], ["key ShiftLeft up modifiers=None"], None),
     Step(["keydown", "Control_L"], ["key ControlLeft down modifiers=Control"], None),
-    Step(["key", "b"], ["key KeyB down modifiers=Control", "key KeyB up modifiers=Control"], None),
+    Step(["key", "b"], ["key KeyB down char=b modifiers=Control", "key KeyB up char=b modifiers=Control"], None),
     Step(["keyup", "Control_L"], ["key ControlLeft up modifiers=None"], None),
     Step(["keydown", "Shift_L"], ["key ShiftLeft down modifiers=Shift"], None),
     Step(["keydown", "Shift_R"], ["key ShiftRight down modifiers=Shift"], None),

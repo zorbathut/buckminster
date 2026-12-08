@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Buckminster.Ffi;
 using Buckminster.Host;
 using Buckminster.Input;
@@ -118,7 +119,7 @@ public sealed class ModuleWindow : IModule
     {
         if (Resolve(e.Window, out IWindowController? controller))
         {
-            controller.RaiseKey(new KeyEventData(e.Keycode, e.Pressed, e.Repeat, e.Cancelled, e.Modifiers));
+            controller.RaiseKey(new KeyEventData(e.Keycode, new Rune(e.Character), e.Pressed, e.Repeat, e.Cancelled, e.Modifiers));
         }
     }
 

@@ -56,6 +56,9 @@ pub struct EventKey {
     /// The physical key. Validated on decode: a discriminant the Rust `KeyCode` list does not declare is rejected by the generated C# validator, loudly at the dispatcher, never a garbage enum in a handler.
     pub keycode: KeyCode,
 
+    /// The character the key types under the active layout with no modifiers held, as a Unicode scalar value, or 0 for a key that types none (Enter, an arrow, a modifier). Shortcuts match on it, so Ctrl+Z follows the Z wherever the layout puts it; game bindings stay on `keycode`. The web undoes only Shift and Caps Lock, so there a shifted symbol reads as itself and a character AltGr or Option made reads as 0.
+    pub character: u32,
+
     /// True when the key went down, false when it came up.
     pub pressed: bool,
 
@@ -162,6 +165,25 @@ impl<K: PartialEq, V> HeldInWindows<K, V> {
 
     /// Releases everything held in `window`, returning it in press order. Everything held elsewhere stays.
     pub fn release_window(&mut self, window: Rid<Window>) -> Vec<(K, V)>;
+}
+
+/// Key presses a host drops because the IME took them (a key typed into a composition is the composition's, never the game's), and the releases that pair with them: a dropped press drops exactly its own release, whatever the key reads as by then, and a release whose press was delivered is always delivered, so a game key held into a composition still comes up. Keyed by the platform's own key identity, as `HeldInWindows` is.
+pub struct DroppedKeys<K>(/* private fields */);
+
+impl<K> Default for DroppedKeys<K>;
+
+impl<K: PartialEq> DroppedKeys<K> {
+    /// Whether a key event in `window` reaches the engine: false for a press the IME took (`taken`), and for the release of a press dropped that way.
+    pub fn deliver(
+        &mut self,
+        window: Rid<Window>,
+        key: K,
+        pressed: bool,
+        taken: bool,
+    ) -> bool;
+
+    /// Forgets `window`'s dropped presses, at a focus change: their releases may never come, and must not swallow a later real one.
+    pub fn forget_window(&mut self, window: Rid<Window>);
 }
 ```
 

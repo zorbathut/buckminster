@@ -37,7 +37,7 @@ public sealed partial class UiInput
                 user.KeyOwners.Remove(key.Code);
             }
             // A fresh press of a key still held (a lost release, a platform repeating it) is that press's repeat.
-            KeyEventData follow = key.Pressed ? new KeyEventData(key.Code, true, true, false, key.Modifiers) : key;
+            KeyEventData follow = key.Pressed ? new KeyEventData(key.Code, key.Character, true, true, false, key.Modifiers) : key;
             return KeyFollow(user, follow, owner);
         });
     }
