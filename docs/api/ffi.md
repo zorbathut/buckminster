@@ -282,6 +282,123 @@ public struct WebFramesVtable
 }
 ```
 
+## C# -- assembly `Buckminster.Input`
+
+### namespace `Buckminster.Input.Ffi`
+
+```csharp
+/// One node, whole: an update replaces a listed node entirely. Strings are empty when absent.
+public sealed class SemanticNodeDesc
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public SemanticNodeDesc();
+    public IReadOnlyList<SemanticAction> Actions { get; set; }
+
+    /// The children, in reading and navigation order.
+    public IReadOnlyList<ulong> Children { get; set; }
+
+    /// The node clips its descendants to its bounds.
+    public bool ClipsChildren { get; set; }
+    public string Description { get; set; }
+    public bool Disabled { get; set; }
+    public bool? Expanded { get; set; }
+    public float Height { get; set; }
+
+    /// Unique within the window's tree, and never reused by it.
+    public ulong Id { get; set; }
+
+    /// The accessible name.
+    public string Label { get; set; }
+
+    /// A heading's level, from 1; 0 for none.
+    public uint Level { get; set; }
+    public SemanticRangeDesc? Range { get; set; }
+    public SemanticRole Role { get; set; }
+    public bool Selected { get; set; }
+    public SemanticSelectionDesc? Selection { get; set; }
+
+    /// An author's identifier for tests and automation, unique among its siblings.
+    public string TestId { get; set; }
+    public SemanticToggled? Toggled { get; set; }
+
+    /// The text of a Label or a text field, or a range's value as text.
+    public string Value { get; set; }
+    public float Width { get; set; }
+
+    /// The node's top-left relative to its semantic parent's, and its size, in physical pixels.
+    public float X { get; set; }
+    public float Y { get; set; }
+}
+
+/// The arena node of SemanticNodeDesc, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct SemanticNodeDescWire
+{
+    /// Encodes a SemanticNodeDesc into the arena, appending everything it references and returning its node.
+    public static SemanticNodeDescWire Encode(SemanticNodeDesc value, FfiArena arena);
+}
+
+/// A range's current value and bounds.
+public sealed class SemanticRangeDesc
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public SemanticRangeDesc();
+    public double Max { get; set; }
+    public double Min { get; set; }
+
+    /// The amount Increment and Decrement move by; 0 for none.
+    public double Step { get; set; }
+    public double Value { get; set; }
+}
+
+/// The arena node of SemanticRangeDesc, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct SemanticRangeDescWire
+{
+    /// Encodes a SemanticRangeDesc into the arena, appending everything it references and returning its node.
+    public static SemanticRangeDescWire Encode(SemanticRangeDesc value, FfiArena arena);
+}
+
+/// A text field's selection, in UTF-16 code units of its value; a caret when anchor and focus are equal.
+public sealed class SemanticSelectionDesc
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public SemanticSelectionDesc();
+    public uint Anchor { get; set; }
+    public uint Focus { get; set; }
+}
+
+/// The arena node of SemanticSelectionDesc, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct SemanticSelectionDescWire
+{
+    /// Encodes a SemanticSelectionDesc into the arena, appending everything it references and returning its node.
+    public static SemanticSelectionDescWire Encode(SemanticSelectionDesc value, FfiArena arena);
+}
+
+/// A change to a window's semantics tree, in AccessKit's shape: each listed node replaces its old self whole, a node is removed by listing its parent without it (never by listing it or its descendants), and the focus comes with every update. The first update after activation lists the whole tree.
+public sealed class SemanticUpdate
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public SemanticUpdate();
+
+    /// The node with the keyboard focus, or the root.
+    public ulong Focus { get; set; }
+
+    /// The focus is on the first, or last, focusable node of the topmost navigation scope, so Previous, or Next, would leave it; the web lets Tab leave the canvas then.
+    public bool FocusFirst { get; set; }
+    public bool FocusLast { get; set; }
+    public IReadOnlyList<SemanticNodeDesc> Nodes { get; set; }
+
+    /// The tree's root, a Window node.
+    public ulong Root { get; set; }
+}
+
+/// The arena node of SemanticUpdate, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct SemanticUpdateWire
+{
+    /// Encodes a SemanticUpdate into the arena, appending everything it references and returning its node.
+    public static SemanticUpdateWire Encode(SemanticUpdate value, FfiArena arena);
+}
+```
+
 ## C# -- assembly `Buckminster.Rll`
 
 ### namespace `Buckminster.Rll.Ffi`

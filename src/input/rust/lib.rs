@@ -1,7 +1,8 @@
-//! The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`), the mouse's (`MouseButton`) and text input's (`TextInsertKind`, `TextDeleteDirection`). Payloads of input that addresses no window (gamepad) belong here too. Window-addressed payloads such as `EventKey` live in windowing, which resolves their target window; they carry this crate's vocabulary.
+//! The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`), the mouse's (`MouseButton`), text input's (`TextInsertKind`, `TextDeleteDirection`), and the semantics a UI exchanges with its platform (`semantics`). Payloads of input that addresses no window (gamepad) belong here too. Window-addressed payloads such as `EventKey` live in windowing, which resolves their target window; they carry this crate's vocabulary.
 
 pub mod keycode;
 pub mod modifiers;
+pub mod semantics;
 
 use buckminster_core::ffi::buckminster_enum;
 
