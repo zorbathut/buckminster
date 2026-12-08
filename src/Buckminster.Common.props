@@ -5,5 +5,8 @@
         <BuckminsterNUnitVersion>4.6.1</BuckminsterNUnitVersion>
         <!-- A project builds in more than one tree (a web variant's, a tool publish's lane), and the SDK leaves only the building tree's own obj/ and bin/ out of the source glob, so every other tree's generated sources (AssemblyInfo.cs and the like) would compile in. -->
         <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+        <!-- No git commit in the assemblies (the informational version's +<sha>) or their PDBs (SourceLink): a stamp makes every commit, amend and rebase recompile every assembly and redo the web AOT compile, and every remote test run is a commit of its own. Release builds should stamp it again (owner call, 2026-12-08), from whatever builds them once one exists. See PLAN.md "Release builds". -->
+        <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+        <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
     </PropertyGroup>
 </Project>

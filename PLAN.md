@@ -38,6 +38,12 @@ Order from here: UI (M13 onward; the threaded-wasm spike is done), then pixel-ex
 
 **Licence notices (owner call, 2026-12-07), after the UI sequence:** solve the copyright-licence problem for games built on the engine. Inter (SIL OFL 1.1) is compiled into every binary, and every Rust crate and NuGet package the engine links carries its own licence (MIT, Apache-2.0, OFL, Unicode for ICU4X data), whose text must ship with a game; today nothing collects or ships any of them. The tooling should gather every shipped dependency's licence from the real build (the cargo lockfile, the NuGet closure, bundled fonts) and put the notices in each publish output, desktop and web, refusing a dependency whose licence it can't identify.
 
+**Release builds (not scheduled):** there is no release or deploy build yet; every build is a dev build, tuned for rebuild speed and diagnosis. Whatever builds releases must undo the dev-only choices below, each made on purpose for dev builds:
+- **Stamp the git commit** into assemblies and PDBs again (owner call, 2026-12-08). Dev builds leave it out (`src/Buckminster.Common.props`), since a stamp makes every commit rebuild every assembly and redo the web AOT compile.
+- **Precompress web assets.** The tool's publishes pass `CompressionEnabled=false` (`tools/lib/wasmnative.py`), since nothing they serve reads the `.br`/`.gz` siblings; a content-negotiating host wants them.
+- **Strip the wasm module.** Every link keeps function names and skips the SDK's post-link wasm-opt pass (`WasmNativeStrip=false` in `src/WasmLink.props`), Release included, so browser and AOT stacks name their frames.
+- **Ship the licence notices** (the item above).
+
 **Pixel-exact canvases (owner call, 2026-12-06), straight after the UI sequence:** every host's render surface is one texel per physical display pixel, including under per-monitor scaling (a window dragged between monitors of different scale, a browser zoom or a `devicePixelRatio` change), and the display scale reaches C# so `UiRoot.Scale` can follow it.
 
 ## Determinism (hard requirement)

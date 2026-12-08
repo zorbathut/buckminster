@@ -44,6 +44,7 @@ All notable changes to this project will be documented in this file.
 - Binding generation refuses an export too wide for the wasm interpreter's native calls.
 - `./tool.bat test-all` runs its sections concurrently and times each.
 - Faster web publishes in `./tool.bat serve` and `test-all`.
+- Builds no longer rebuild everything after each commit: assemblies don't record the git commit.
 
 ### Fixed
 
