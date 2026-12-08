@@ -34,7 +34,7 @@ export function createPlatform() {
     return { queue: [], canvases: new Map() };
 }
 
-// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel'. A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last reported (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
+// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel', 'semantics' (active), 'action' (node, a mirrored node's id as a decimal string, action, number, text). A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last reported (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
 const recordFields = {
     resized: ['width', 'height'],
     focus: ['focused'],
@@ -46,6 +46,8 @@ const recordFields = {
     crossed: ['over'],
     wheel: ['x', 'y', 'cssWidth', 'cssHeight', 'deviceWidth', 'deviceHeight', 'deltaX', 'deltaY', 'deltaMode', 'shift', 'control', 'alt', 'meta'],
     cancel: [],
+    semantics: ['active'],
+    action: ['node', 'action', 'number', 'text'],
 };
 
 function encodeField(value) {
@@ -113,9 +115,16 @@ export function attachWindow(platform, id, handle) {
     agent.style.cssText = 'position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; margin: 0; resize: none; overflow: hidden; white-space: pre; pointer-events: none;';
     document.body.appendChild(agent);
     const text = { agent, state: null, composing: false, compositionSession: '0' };
+    // The window's accessibility mirror (applySemantics): made on the first update, and always on, since a page can't tell whether a screen reader runs.
+    const mirror = { container: null, elements: new Map(), records: new Map(), root: null, focus: null, focusFirst: false, focusLast: false, following: false };
     let focused = false;
+    // The window is focused while its canvas, its textarea or any element of its mirror is.
+    const ownsFocus = () => {
+        const active = document.activeElement;
+        return active === canvas || active === agent || (mirror.container !== null && mirror.container.contains(active));
+    };
     const focusChanged = () => {
-        const now = document.activeElement === canvas || document.activeElement === agent;
+        const now = ownsFocus();
         if (now !== focused) {
             focused = now;
             queue({ kind: 'focus', focused: now });
@@ -138,8 +147,15 @@ export function attachWindow(platform, id, handle) {
     const pasteChord = (event) => {
         return event.code === 'KeyV' && !event.altKey && (navigator.platform.startsWith('Mac') ? event.metaKey : event.ctrlKey);
     };
-    // On the canvas, every key's default action is blocked (Godot's choice): the game gets arrows, Space and Tab without the page scrolling or moving focus, at the cost of the browser shortcuts a page may block (F5, Ctrl+R). A printable key's text is reported too, as desktop reports a key's text: typing that starts a session arrives before the textarea has focus.
+    // Tab, or Shift+Tab, when Next, or Previous, would find nothing in the topmost navigation scope (the engine pushed that with the focus): the browser takes it, so focus can leave the window for the rest of the page rather than being trapped in it. Seen neither by the engine nor, after the browser moves focus away, at its release.
+    const tabLeaves = (event) => {
+        return mirror.container !== null && event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey && (event.shiftKey ? mirror.focusFirst : mirror.focusLast);
+    };
+    // On the canvas, every key's default action is blocked (Godot's choice): the game gets arrows, Space and Tab without the page scrolling or moving focus, at the cost of the browser shortcuts a page may block (F5, Ctrl+R). A printable key's text is reported too, as desktop reports a key's text: typing that starts a session arrives before the textarea has focus. The mirror's elements keep the same policy.
     const onCanvasKey = (pressed) => (event) => {
+        if (event.target === agent || (pressed && tabLeaves(event))) {
+            return;
+        }
         event.preventDefault();
         queueKey(event, pressed, false);
         if (pressed && printable(event)) {
@@ -151,6 +167,9 @@ export function attachWindow(platform, id, handle) {
     // On the textarea, a key the IME is composing with is its own (reported, marked, and dropped beyond); a printable key, a dead key and the paste chord do their default, whose text comes back as input events; everything else is blocked and reported, as on the canvas.
     const onAgentKey = (pressed) => (event) => {
         const composing = event.isComposing || event.keyCode === 229 || text.composing;
+        if (!composing && pressed && tabLeaves(event)) {
+            return;
+        }
         if (!composing && !printable(event) && !pasteChord(event) && event.key !== 'Dead') {
             event.preventDefault();
         }
@@ -192,9 +211,41 @@ export function attachWindow(platform, id, handle) {
     });
     canvas.addEventListener('focus', focusChanged);
     agent.addEventListener('focus', focusChanged);
-    // Focus moving between the canvas and the textarea passes through neither, so the change is judged once the move is over.
+    // Focus moving between the canvas, the textarea and the mirror passes through none of them, so the change is judged once the move is over.
     canvas.addEventListener('blur', () => setTimeout(focusChanged, 0));
     agent.addEventListener('blur', () => setTimeout(focusChanged, 0));
+    // The mirror's events, once it exists: its keys as the canvas's, assistive tech moving focus to an element (not the engine's own focus following, which `following` marks), and activating one.
+    const attachMirror = (container) => {
+        container.addEventListener('keydown', onCanvasKey(true));
+        container.addEventListener('keyup', onCanvasKey(false));
+        container.addEventListener('focusin', (event) => {
+            focusChanged();
+            const node = event.target.dataset ? event.target.dataset.node : undefined;
+            if (!mirror.following && node !== undefined && node !== mirror.focus) {
+                queue({ kind: 'action', node, action: 'focus', number: 0, text: '' });
+            }
+        });
+        container.addEventListener('focusout', () => setTimeout(focusChanged, 0));
+        container.addEventListener('click', (event) => {
+            const element = event.target.closest('[data-node]');
+            if (element === null || element === container) {
+                return;
+            }
+            const actions = mirror.records.get(element.dataset.node)?.actions || [];
+            const action = actions.includes('click') ? 'click' : (actions.includes('focus') ? 'focus' : null);
+            if (action !== null) {
+                queue({ kind: 'action', node: element.dataset.node, action, number: 0, text: '' });
+            }
+        });
+    };
+    // Where DOM focus belongs while the window has it: the textarea while a field is editing, else the mirror's element for the engine's focus, else the canvas.
+    const focusTarget = () => {
+        if (text.state) {
+            return agent;
+        }
+        const element = mirror.focus !== null ? mirror.elements.get(mirror.focus) : undefined;
+        return element !== undefined && element.hasAttribute('tabindex') ? element : canvas;
+    };
     // The mouse, as the pointer events of a mouse or a pen; touch is not reported (desktop doesn't either). Every default is blocked here too: text selection, middle-click autoscroll, the context menu and page scrolling.
     // The content box, measured once per DOM event, and the position of one sample in it.
     const contentBox = () => {
@@ -232,8 +283,8 @@ export function attachWindow(platform, id, handle) {
             return;
         }
         event.preventDefault();
-        // Blocking the default blocks the focus a press gives, so it is given here (to the textarea while a field is editing, so the press doesn't end the IME's session); and the canvas keeps the pointer until the last button is up, as a desktop window does.
-        (text.state ? agent : canvas).focus({ preventScroll: true });
+        // Blocking the default blocks the focus a press gives, so it is given here (to the textarea while a field is editing, so the press doesn't end the IME's session, and to the mirror's element for the engine's focus, so assistive tech doesn't lose its place); and the canvas keeps the pointer until the last button is up, as a desktop window does.
+        focusTarget().focus({ preventScroll: true });
         canvas.setPointerCapture(event.pointerId);
         onMouse(event);
     });
@@ -270,14 +321,18 @@ export function attachWindow(platform, id, handle) {
     canvas.addEventListener('contextmenu', (event) => {
         event.preventDefault();
     });
-    platform.canvases.set(id, { observer, text, canvas, contentBox, size: () => reported });
+    platform.canvases.set(id, { observer, text, canvas, contentBox, size: () => reported, mirror, attachMirror, focusTarget, ownsFocus });
     canvas.focus({ preventScroll: true });
+    queue({ kind: 'semantics', active: true });
 }
 
 export function removeCanvas(platform, id) {
     const entry = platform.canvases.get(id);
     entry.observer.disconnect();
     entry.text.agent.remove();
+    if (entry.mirror.container !== null) {
+        entry.mirror.container.remove();
+    }
     platform.canvases.delete(id);
     document.getElementById(id).remove();
 }
@@ -296,8 +351,9 @@ export function setTextInput(platform, id, active, session, value, selectionStar
     }
     if (!active) {
         text.state = null;
+        rehost(entry);
         if (document.activeElement === agent) {
-            entry.canvas.focus({ preventScroll: true });
+            entry.focusTarget().focus({ preventScroll: true });
         }
         return;
     }
@@ -314,8 +370,264 @@ export function setTextInput(platform, id, active, session, value, selectionStar
     agent.style.left = `${box.left + caretX * scaleX}px`;
     agent.style.top = `${box.top + caretY * scaleY}px`;
     agent.style.height = `${Math.max(1, caretHeight * scaleY)}px`;
-    if (document.activeElement === entry.canvas) {
+    rehost(entry);
+    if (entry.ownsFocus() && document.activeElement !== agent) {
         agent.focus({ preventScroll: true });
+    }
+}
+
+// Where the textarea lives: inside the mirror's element for the field being edited, so assistive tech finds the editor where the field is, or beside the canvas. One element either way, so editing has one code path. Moving a focused element blurs it, so it is focused again straight after, before the window's focus check runs.
+function rehost(entry) {
+    const agent = entry.text.agent;
+    const mirror = entry.mirror;
+    const field = entry.text.state && mirror.focus !== null ? mirror.elements.get(mirror.focus) : undefined;
+    const host = field !== undefined && mirror.records.get(mirror.focus)?.role === 'textbox' ? field : document.body;
+    if (agent.parentElement === host) {
+        tabStop(entry);
+        return;
+    }
+    const hadFocus = document.activeElement === agent;
+    host.appendChild(agent);
+    if (hadFocus) {
+        agent.focus({ preventScroll: true });
+    }
+    if (host === document.body) {
+        agent.removeAttribute('aria-label');
+        agent.removeAttribute('aria-multiline');
+    }
+    for (const [node, element] of mirror.elements) {
+        const record = mirror.records.get(node);
+        if (record !== undefined && record.role === 'textbox') {
+            describeTextbox(element, record, agent);
+        }
+    }
+    tabStop(entry);
+}
+
+// A text field's element: a textbox showing the field's text, or, while it hosts the textarea, a plain box around it, the textarea being the textbox, with the field's name.
+// One element of the window is in the page's tab order, so Tab from the page enters where the engine's focus is: that focus's element (or the textarea editing it), or the canvas when nothing has focus. The canvas leaves the order while the mirror holds the focus, as it is hidden from assistive tech then.
+function tabStop(entry) {
+    const target = entry.focusTarget();
+    entry.canvas.tabIndex = target === entry.canvas ? 0 : -1;
+    for (const element of entry.mirror.elements.values()) {
+        if (element.hasAttribute('tabindex')) {
+            element.tabIndex = element === target ? 0 : -1;
+        }
+    }
+    entry.text.agent.tabIndex = target === entry.text.agent ? 0 : -1;
+}
+
+function describeTextbox(element, record, agent) {
+    for (const child of [...element.childNodes]) {
+        if (child.nodeType === Node.TEXT_NODE) {
+            child.remove();
+        }
+    }
+    if (agent.parentElement === element) {
+        element.setAttribute('role', 'none');
+        element.removeAttribute('aria-multiline');
+        setAttribute(agent, 'aria-label', record.label);
+        agent.setAttribute('aria-multiline', String(record.multiline));
+        return;
+    }
+    element.setAttribute('aria-multiline', String(record.multiline));
+    element.setAttribute('role', 'textbox');
+    element.prepend(document.createTextNode(record.value));
+}
+
+function setAttribute(element, name, value) {
+    if (value === '' || value === null || value === undefined) {
+        element.removeAttribute(name);
+    } else {
+        element.setAttribute(name, String(value));
+    }
+}
+
+// One mirrored node's record, as web_semantics_encode (src/host-web/rust/semantics.rs) writes it.
+function parseNode(fields) {
+    const [id, role, multiline, label, description, value, testId, hasRange, rangeValue, min, max, step, toggled, expanded, selected, disabled, level, actions, clips, x, y, width, height, children] = fields;
+    return {
+        id,
+        role,
+        multiline: multiline === '1',
+        label: decodeURIComponent(label),
+        description: decodeURIComponent(description),
+        value: decodeURIComponent(value),
+        testId: decodeURIComponent(testId),
+        range: hasRange === '1' ? { value: Number(rangeValue), min: Number(min), max: Number(max), step: Number(step) } : null,
+        toggled,
+        expanded,
+        selected: selected === '1',
+        disabled: disabled === '1',
+        level: Number(level),
+        actions: actions === '' ? [] : actions.split(','),
+        clips: clips === '1',
+        x: Number(x),
+        y: Number(y),
+        width: Number(width),
+        height: Number(height),
+        children: children === '' ? [] : children.split(','),
+    };
+}
+
+// A node's element, as its record says: its ARIA role and states, and its box, from its parent's top-left, in CSS pixels.
+function describe(element, record, scale, isRoot) {
+    element.dataset.node = record.id;
+    if (!isRoot && record.role !== 'textbox') {
+        setAttribute(element, 'role', record.role);
+    }
+    setAttribute(element, 'aria-label', record.role === '' && !isRoot ? '' : record.label);
+    setAttribute(element, 'aria-description', record.description);
+    setAttribute(element, 'aria-valuenow', record.range ? record.range.value : '');
+    setAttribute(element, 'aria-valuemin', record.range ? record.range.min : '');
+    setAttribute(element, 'aria-valuemax', record.range ? record.range.max : '');
+    setAttribute(element, 'aria-valuetext', record.range ? record.value : '');
+    setAttribute(element, 'aria-checked', record.toggled);
+    setAttribute(element, 'aria-expanded', record.expanded === '' ? '' : String(record.expanded === '1'));
+    setAttribute(element, 'aria-selected', record.selected ? 'true' : '');
+    setAttribute(element, 'aria-disabled', record.disabled ? 'true' : '');
+    setAttribute(element, 'aria-level', record.level > 0 ? record.level : '');
+    setAttribute(element, 'data-testid', record.testId);
+    if (record.actions.includes('focus')) {
+        element.tabIndex = -1;
+    } else {
+        element.removeAttribute('tabindex');
+    }
+    // Static text reads as its text; anything else carries none of its own, whatever it was before.
+    for (const child of [...element.childNodes]) {
+        if (child.nodeType === Node.TEXT_NODE) {
+            child.remove();
+        }
+    }
+    if (record.role === '' && !isRoot && record.children.length === 0) {
+        element.prepend(document.createTextNode(record.value));
+    }
+    if (!isRoot) {
+        element.style.cssText = `position: absolute; left: ${record.x * scale}px; top: ${record.y * scale}px; width: ${record.width * scale}px; height: ${record.height * scale}px; margin: 0; padding: 0; overflow: ${record.clips ? 'hidden' : 'visible'};`;
+    }
+}
+
+// A change to a window's semantics, from the engine (Window semantics, web_semantics_encode's form): each listed node replaces its old self, a node leaves when its parent is listed without it (with everything beneath it), and the focus comes with every update. The mirror is a tree of elements beside the canvas, one per node, nested as the nodes are and placed over what they show, carrying ARIA roles and states; the canvas is hidden from assistive tech meanwhile. DOM focus follows the engine's focus while the window has focus, and assistive tech moving it, or activating an element, is reported back.
+export function applySemantics(platform, id, update) {
+    const entry = platform.canvases.get(id);
+    const mirror = entry.mirror;
+    // Read before anything moves: removing a focused element drops focus to the page for a moment.
+    const hadFocus = entry.ownsFocus();
+    const lines = update.split('\n');
+    const [kind, root, focus, focusFirst, focusLast] = lines[0].split('\t');
+    if (kind !== 'update') {
+        throw new Error(`semantics: not an update: ${lines[0]}`);
+    }
+    if (mirror.container === null) {
+        const container = document.createElement('div');
+        container.className = 'buckminster-semantics';
+        entry.canvas.after(container);
+        entry.canvas.setAttribute('aria-hidden', 'true');
+        mirror.container = container;
+        entry.attachMirror(container);
+    }
+    if (mirror.root !== root) {
+        mirror.root = root;
+        mirror.elements.set(root, mirror.container);
+    }
+    const box = entry.contentBox();
+    const [deviceWidth] = entry.size();
+    const scale = deviceWidth > 0 ? box.cssWidth / deviceWidth : 1;
+    const listed = [];
+    for (const line of lines.slice(1)) {
+        const fields = line.split('\t');
+        if (fields[0] !== 'node') {
+            throw new Error(`semantics: not a node: ${line}`);
+        }
+        const record = parseNode(fields.slice(1));
+        let element = mirror.elements.get(record.id);
+        if (element === undefined) {
+            element = document.createElement('div');
+            mirror.elements.set(record.id, element);
+        }
+        const old = mirror.records.get(record.id);
+        mirror.records.set(record.id, record);
+        listed.push({ record, element, old });
+    }
+    // What left: children a listed node had and no listed node has now, with everything beneath them.
+    const kept = new Set(listed.flatMap(({ record }) => record.children));
+    const removed = [];
+    for (const { old } of listed) {
+        for (const child of old ? old.children : []) {
+            if (!kept.has(child)) {
+                removed.push(child);
+            }
+        }
+    }
+    while (removed.length > 0) {
+        const gone = removed.pop();
+        // Moved under another listed node, not removed.
+        if (kept.has(gone)) {
+            continue;
+        }
+        const record = mirror.records.get(gone);
+        const element = mirror.elements.get(gone);
+        if (element !== undefined && element.contains(entry.text.agent)) {
+            const hadFocus = document.activeElement === entry.text.agent;
+            document.body.appendChild(entry.text.agent);
+            if (hadFocus) {
+                entry.text.agent.focus({ preventScroll: true });
+            }
+        }
+        if (element !== undefined && element !== mirror.container) {
+            element.remove();
+        }
+        mirror.elements.delete(gone);
+        mirror.records.delete(gone);
+        removed.push(...(record ? record.children : []));
+    }
+    for (const { record, element } of listed) {
+        const isRoot = record.id === root;
+        describe(element, record, scale, isRoot);
+        // In order, moving only what is out of place, so a new sibling never moves (and blurs, ending a composition in) the element holding focus.
+        const wanted = record.children.map((child) => mirror.elements.get(child)).filter((child) => child !== undefined);
+        const active = document.activeElement;
+        for (const child of [...element.children]) {
+            if (child !== entry.text.agent && !wanted.includes(child)) {
+                child.remove();
+            }
+        }
+        let next = element.firstElementChild;
+        for (const child of wanted) {
+            if (next === entry.text.agent) {
+                next = next.nextElementSibling;
+            }
+            if (child === next) {
+                next = next.nextElementSibling;
+            } else {
+                element.insertBefore(child, next);
+            }
+        }
+        if (active !== document.activeElement && active instanceof HTMLElement && active.isConnected) {
+            active.focus({ preventScroll: true });
+        }
+        if (record.role === 'textbox') {
+            describeTextbox(element, record, entry.text.agent);
+        }
+    }
+    // Placed at every update, so a page that scrolled or moved the canvas meanwhile is caught up with.
+    const rootRecord = mirror.records.get(root);
+    if (rootRecord !== undefined) {
+        mirror.container.style.cssText = `position: fixed; left: ${box.left + rootRecord.x * scale}px; top: ${box.top + rootRecord.y * scale}px; width: ${rootRecord.width * scale}px; height: ${rootRecord.height * scale}px; margin: 0; padding: 0; pointer-events: none; opacity: 0; overflow: visible;`;
+    }
+    mirror.focus = focus;
+    mirror.focusFirst = focusFirst === '1';
+    mirror.focusLast = focusLast === '1';
+    rehost(entry);
+    tabStop(entry);
+    // The engine's focus, followed while the window has focus; the focus event it raises is the engine's own, not a request.
+    if (hadFocus) {
+        const target = entry.focusTarget();
+        if (document.activeElement !== target) {
+            mirror.following = true;
+            target.focus({ preventScroll: true });
+            mirror.following = false;
+        }
     }
 }
 

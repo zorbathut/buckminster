@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices.JavaScript;
+using System.Text;
 using Buckminster.Ffi;
 using Buckminster.Host.Web.Ffi;
 using Buckminster.Input;
+using Buckminster.Input.Ffi;
 using Buckminster.Os;
 using Buckminster.Os.Ffi;
 using Buckminster.Rll.Ffi;
@@ -13,8 +15,8 @@ using Native = Buckminster.Host.Web.Ffi.Native;
 
 namespace Buckminster.Host.Web;
 
-// The web platform: windows are page canvases (src/host-web/cs/host.js), registered with this assembly's Rust half (src/host-web/rust/lib.rs) so the RLL can make a surface from a canvas's selector. Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, and the RLL's IPlatformRenderSurfaces capability. Events: each pump takes what the page queued (resizes, focus changes, keys, text, the mouse) and pushes it onto this instance's Rust event queue, which Poll drains as event-wire records. A canvas has no close request.
-internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces, IPlatformClipboard
+// The web platform: windows are page canvases (src/host-web/cs/host.js), registered with this assembly's Rust half (src/host-web/rust/lib.rs) so the RLL can make a surface from a canvas's selector. Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, the RLL's IPlatformRenderSurfaces capability, the clipboard, and assistive tech through the page's accessibility mirror (IPlatformSemantics), which is always on. Events: each pump takes what the page queued (resizes, focus changes, keys, text, the mouse) and pushes it onto this instance's Rust event queue, which Poll drains as event-wire records. A canvas has no close request.
+internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces, IPlatformClipboard, IPlatformSemantics
 {
     internal const string JsModule = "buckminster-host";
 
@@ -94,6 +96,19 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
         SetTextInput(page!, canvases[window], state.HasValue, input.Session.ToString(CultureInfo.InvariantCulture), input.Value ?? "", input.SelectionStart, input.SelectionEnd, input.Caret.Min.X, input.Caret.Min.Y, input.Caret.Max.Y - input.Caret.Min.Y);
     }
 
+    // The update crosses to the page as one string, which this assembly's Rust half writes (web_semantics_encode) so the page's form has one writer.
+    void IPlatformSemantics.PushSemantics(RidWindow window, SemanticUpdate update)
+    {
+        byte[] buffer = new byte[4096];
+        int length = checked((int)Native.WebSemanticsEncode(update, buffer));
+        if (length > buffer.Length)
+        {
+            buffer = new byte[length];
+            Native.WebSemanticsEncode(update, buffer);
+        }
+        ApplySemantics(page!, canvases[window], Encoding.UTF8.GetString(buffer, 0, length));
+    }
+
     void IPlatformClipboard.WriteClipboard(string text)
     {
         WriteClipboard(text);
@@ -129,6 +144,9 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
 
     [JSImport("setTextInput", JsModule)]
     private static partial void SetTextInput(JSObject platform, string id, bool active, string session, string value, int selectionStart, int selectionEnd, double caretX, double caretY, double caretHeight);
+
+    [JSImport("applySemantics", JsModule)]
+    private static partial void ApplySemantics(JSObject platform, string id, string update);
 
     [JSImport("writeClipboard", JsModule)]
     private static partial void WriteClipboard(string text);

@@ -3,6 +3,7 @@
 pub mod frames;
 pub mod handle;
 mod page;
+mod semantics;
 
 use std::sync::Mutex;
 
@@ -18,7 +19,10 @@ use buckminster_windowing::handle::Window;
 use buckminster_windowing::held::{DroppedKeys, HeldInWindows};
 use buckminster_windowing::mouse::{MouseTracker, PIXELS_PER_NOTCH};
 use buckminster_windowing::text::TextNormalizer;
-use buckminster_windowing::{EventKey, EventWindowFocusChanged, EventWindowResized};
+use buckminster_windowing::{
+    EventKey, EventSemanticAction, EventSemanticsActive, EventWindowFocusChanged,
+    EventWindowResized,
+};
 
 struct WebWindow {
     // The canvas's element id, and the selector naming it.
@@ -240,6 +244,8 @@ fn web_events_poll(queue: Rid<handle::WebEvents>, buf: &mut [u8]) -> Result<(u32
 /// - `crossed`: over
 /// - `wheel`: x, y, css_width, css_height, device_width, device_height, delta_x, delta_y, delta_mode, then the modifiers
 /// - `cancel`: nothing more
+/// - `semantics`: active (the page's accessibility mirror is on; it always is, from a window's start)
+/// - `action`: node (its id, decimal), action (`semantics::action_name`'s), number, text (percent-encoded): assistive tech's request of a mirrored node
 ///
 /// Booleans are `0` or `1`, numbers are JS's own decimal form, `code`, `key` and text are percent-encoded (`encodeURIComponent`), since a key can be any character, a session is the text-input session the page last heard of when the record was queued, and the modifiers are four booleans: shift, control, alt, meta. Each record is translated as the matching `web_event_*` function below describes. The page wrote every record, so a malformed one is an engine bug and fails the push, queueing nothing after it.
 #[buckminster_export]
@@ -364,6 +370,32 @@ fn push_record(queue: Rid<handle::WebEvents>, record: &str) -> Result<(), FfiErr
             fields.modifiers()?,
         ),
         "cancel" => web_event_mouse_cancel(queue, window),
+        "semantics" => {
+            let active = fields.bool("active")?;
+            with_event_queue(queue, "web event semantics", |queue| {
+                queue.events.push(&EventSemanticsActive { window, active });
+            })
+        }
+        "action" => {
+            let node = fields.parse("node")?;
+            let name = fields.text_raw("action")?;
+            let Some(action) = semantics::action_named(name) else {
+                return Err(fields.error(format!("unknown action '{name}'")));
+            };
+            let number = fields.parse("number")?;
+            let text = fields.text("text")?;
+            with_event_queue(queue, "web event action", |queue| {
+                queue.events.push_tail(
+                    &EventSemanticAction {
+                        window,
+                        node,
+                        action,
+                        number,
+                    },
+                    text.as_bytes(),
+                );
+            })
+        }
         _ => Err(fields.error(format!("unknown kind '{kind}'"))),
     }?;
     fields.finish()

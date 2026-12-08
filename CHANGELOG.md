@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file.
 - Text: shaping, line breaking and drawing, with a bundled default font (`Buckminster.Text`, `LayoutText`).
 - Text input and IME on every host, with a text field (`LayoutTextField`, `Window.TextInserted`, `Window.SetTextInput`).
 - Clipboard for text (`Window.Clipboard`).
+- Accessibility: UI semantics for screen readers, through AccessKit on desktop and an ARIA mirror on the web, and for tests that find nodes by role and name (`Node.Semantics`, `UiInput.SemanticsOf`, `UiInput.Perform`).
 - Keys report the character the layout types on them, for shortcuts that follow the layout (`KeyEventData.Character`, `KeyEventData.ShortcutCode`).
 - Key releases the platform synthesized on focus loss are marked (`KeyEventData.Cancelled`).
 - Colours with HDR and wide-gamut range (`Color`).

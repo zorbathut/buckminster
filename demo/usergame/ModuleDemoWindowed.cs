@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using Buckminster.Host;
 using Buckminster.Input;
+using Buckminster.Input.Ffi;
 using Buckminster.Os;
 
 namespace Buckminster.Usergame.Demo;
@@ -10,6 +13,8 @@ public sealed class ModuleDemoWindowed : IModule
 {
     private readonly ModuleWindow moduleWindow;
     private ulong textSession;
+    // The node F5 last moved the stand-in semantics tree's focus to (2, 3, then 4).
+    private ulong semanticFocus = 2;
 
     public ModuleDemoWindowed(ModuleWindow moduleWindow)
     {
@@ -54,7 +59,20 @@ public sealed class ModuleDemoWindowed : IModule
             {
                 w.SetTextInput(null);
             }
+            // F4 pushes a stand-in semantics tree (a button and two text fields), and F5 moves its focus on a node, as a UI would push them; the web page smoke checks the page's accessibility mirror against them.
+            if (key.Code == KeyCode.F4 && key.Pressed && !key.Repeat)
+            {
+                semanticFocus = 2;
+                w.Semantics()?.Push(DemoSemantics(full: true));
+            }
+            if (key.Code == KeyCode.F5 && key.Pressed && !key.Repeat)
+            {
+                semanticFocus = Math.Min(semanticFocus + 1, 4);
+                w.Semantics()?.Push(DemoSemantics(full: false));
+            }
         };
+        window.SemanticsRestarted += w => Log.Info($"ModuleDemoWindowed: semantics {(w.SemanticsActive ? "active" : "inactive")}");
+        window.SemanticAction += (w, action) => Log.Info($"ModuleDemoWindowed: semantic {action.Action} on {action.Node}{(action.Text.Length > 0 ? $" '{action.Text}'" : "")}");
         window.TextInserted += (w, text) => Log.Info($"ModuleDemoWindowed: text {text.Kind} '{text.Text}'");
         window.TextPreedit += (w, preedit) => Log.Info($"ModuleDemoWindowed: preedit '{preedit.Text}'");
         window.TextDeleted += (w, delete) => Log.Info($"ModuleDemoWindowed: delete {delete.Direction}");
@@ -73,6 +91,42 @@ public sealed class ModuleDemoWindowed : IModule
 
     public void Tick(double dt)
     {
+    }
+
+    private SemanticUpdate DemoSemantics(bool full)
+    {
+        List<SemanticNodeDesc> nodes = new List<SemanticNodeDesc>();
+        if (full)
+        {
+            nodes.Add(DemoNode(1, SemanticRole.Window, "", 0, 0, 640, 360, [], [2, 3, 4]));
+            nodes.Add(DemoNode(2, SemanticRole.Button, "[demo button]", 20, 20, 120, 40, [SemanticAction.Focus, SemanticAction.Click], []));
+            nodes.Add(DemoNode(3, SemanticRole.TextInput, "[demo field one]", 20, 80, 200, 40, [SemanticAction.Focus, SemanticAction.SetValue], []));
+            nodes.Add(DemoNode(4, SemanticRole.TextInput, "[demo field two]", 20, 140, 200, 40, [SemanticAction.Focus, SemanticAction.SetValue], []));
+        }
+        return new SemanticUpdate { Nodes = nodes, Root = 1, Focus = semanticFocus, FocusFirst = semanticFocus == 2, FocusLast = semanticFocus == 4 };
+    }
+
+    private static SemanticNodeDesc DemoNode(ulong id, SemanticRole role, string label, float x, float y, float width, float height, SemanticAction[] actions, ulong[] children)
+    {
+        return new SemanticNodeDesc
+        {
+            Id = id,
+            Role = role,
+            Label = label,
+            Description = "",
+            Value = "",
+            Selected = false,
+            Disabled = false,
+            Level = 0,
+            TestId = "",
+            Actions = actions,
+            ClipsChildren = false,
+            X = x,
+            Y = y,
+            Width = width,
+            Height = height,
+            Children = children,
+        };
     }
 
     private static string Format(Vector2F value)

@@ -148,6 +148,8 @@ def _drive(page: wasmbrowser.Page, env: dict[str, str], dump_dir: str, expected:
         return
     if not _drive_text(page, env, expected):
         return
+    if not _drive_semantics(page, env, expected):
+        return
     windowsmoke.xdotool(["windowsize", "--sync", wid, str(_RESIZED_SIZE[0]), str(_RESIZED_SIZE[1])], env)
     _resized_and_drawn(page, dump_dir, expected, "resized-frame", first)
 
@@ -242,6 +244,61 @@ def _drive_text(page: wasmbrowser.Page, env: dict[str, str], expected: list[str]
     if "focus lost" in during:
         raise windowsmoke.StepFailed("the window lost focus while its text element held it; the canvas and the textarea are one window as far as focus goes")
     return True
+
+
+# Logged to the page's console by the smoke itself when the semantics steps begin.
+_SEMANTICS_STEPS_MARKER = "buckminster-smoke: semantics steps begin"
+
+_MIRROR = "document.querySelector('.buckminster-semantics')"
+
+
+def _drive_semantics(page: wasmbrowser.Page, env: dict[str, str], expected: list[str]) -> bool:
+    """Drives the page's accessibility mirror, which only the web has, with the demo's stand-in tree (F4 pushes it, F5 moves its focus on): the mirror shows it with ARIA roles and names and hides the canvas; DOM focus follows the engine's; a click and a focus from assistive tech come back as requests; the textarea moves into the focused field's element while text input is on, and from one field to the next, without the window losing focus; and Tab on the last field leaves the window. True when every step's lines arrived."""
+    if "semantics active" not in windowsmoke.demo_events(_console_text(page.console)):
+        raise windowsmoke.StepFailed("the page never reported its accessibility mirror active")
+    page.evaluate(f"console.log({_SEMANTICS_STEPS_MARKER!r}); 0")
+    windowsmoke.xdotool(["key", "F4"], env)
+    expected += ["key F4 down modifiers=None", "key F4 up modifiers=None"]
+    if not _await_events(page, expected):
+        return False
+    button = f"{_MIRROR}?.querySelector('[role=button]')"
+    if not _await(page, lambda: page.evaluate(f"{button}?.getAttribute('aria-label') === '[demo button]' && document.activeElement === {button}") is True):
+        raise windowsmoke.StepFailed(f"the mirror never showed the demo's button with its name and the focus: {page.evaluate(f'{_MIRROR}?.outerHTML ?? null')!r}")
+    if page.evaluate("document.querySelector('canvas.buckminster-window').getAttribute('aria-hidden')") != "true":
+        raise windowsmoke.StepFailed("the canvas isn't hidden from assistive tech while the mirror shows its contents")
+    page.evaluate(f"{button}.click(); 0")
+    expected += ["semantic Click on 2"]
+    if not _await_events(page, expected):
+        return False
+    page.evaluate(f"{_MIRROR}.querySelector('[data-node=\"3\"]').focus(); 0")
+    expected += ["semantic Focus on 3"]
+    if not _await_events(page, expected):
+        return False
+    windowsmoke.xdotool(["key", "F5"], env)
+    windowsmoke.xdotool(["key", "F2"], env)
+    expected += ["key F5 down modifiers=None", "key F5 up modifiers=None", "key F2 down modifiers=None", "key F2 up modifiers=None"]
+    if not _await_events(page, expected):
+        return False
+    hosted = "(node) => document.activeElement?.className === 'buckminster-text-agent' && document.activeElement.parentElement?.dataset.node === node"
+    if not _await(page, lambda: page.evaluate(f"({hosted})('3')") is True):
+        raise windowsmoke.StepFailed("the textarea never moved into the focused field's element when text input turned on")
+    windowsmoke.xdotool(["key", "x"], env)
+    expected += ["key KeyX down char=x modifiers=None", "text Typed 'x'", "key KeyX up char=x modifiers=None"]
+    if not _await_events(page, expected):
+        return False
+    windowsmoke.xdotool(["key", "F5"], env)
+    expected += ["key F5 down modifiers=None", "key F5 up modifiers=None"]
+    if not _await_events(page, expected):
+        return False
+    if not _await(page, lambda: page.evaluate(f"({hosted})('4')") is True):
+        raise windowsmoke.StepFailed("the textarea never followed the focus to the next field")
+    _, _, during = _console_text(page.console).partition(_SEMANTICS_STEPS_MARKER)
+    if "focus lost" in during:
+        raise windowsmoke.StepFailed("the window lost focus while the mirror and the textarea held it")
+    # On the last field, Tab is the browser's: focus leaves the window, and the engine sees no key.
+    windowsmoke.xdotool(["key", "Tab"], env)
+    expected += ["focus lost"]
+    return _await_events(page, expected)
 
 
 def _resized_and_drawn(page: wasmbrowser.Page, dump_dir: str, expected: list[str], name: str, previous: tuple[int, int] | None) -> tuple[int, int]:
