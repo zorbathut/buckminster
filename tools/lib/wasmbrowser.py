@@ -120,8 +120,11 @@ class _ChromePipe:
         while True:
             if time.monotonic() > deadline:
                 # Checked here too: a stream of unsolicited events could otherwise keep the loop fed past the deadline.
-                raise TimeoutError(f"CDP {method} timed out")
-            message = self._read_message(deadline)
+                raise TimeoutError(f"CDP {method} got no response in {timeout:.0f}s")
+            try:
+                message = self._read_message(deadline)
+            except TimeoutError as error:
+                raise TimeoutError(f"CDP {method} got no response in {timeout:.0f}s") from error
             if message.get("id") == message_id:
                 if "error" in message:
                     raise RuntimeError(f"CDP {method} failed: {message['error']}")
@@ -222,9 +225,13 @@ class Page:
         """A DevTools protocol command to the browser rather than the page (Browser.grantPermissions)."""
         return self._client.command(method, params)
 
-    def evaluate(self, expression: str) -> object:
-        """The expression's value, by value (JSON-shaped), or None when it has none."""
-        result = self._client.command("Runtime.evaluate", {"expression": expression, "returnByValue": True}, session=self._session)
+    def evaluate(self, expression: str, timeout: float | None = None) -> object:
+        """The expression's value, by value (JSON-shaped), or None when it has none. `timeout` overrides the client's per-command wait, for a caller with a deadline of its own."""
+        params: dict[str, object] = {"expression": expression, "returnByValue": True}
+        if timeout is None:
+            result = self._client.command("Runtime.evaluate", params, session=self._session)
+        else:
+            result = self._client.command("Runtime.evaluate", params, session=self._session, timeout=timeout)
         return _as_dict(result.get("result")).get("value")
 
     def screenshot_png(self, x: float, y: float, width: float, height: float) -> bytes:
@@ -292,7 +299,8 @@ def run_page(chrome: str, serve_dir: str, page: str, display: str | None = None,
     with open_page(chrome, serve_dir, page, display, trace_exceptions, isolated=isolated) as loaded:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            raw = loaded.evaluate("(document.getElementById('out') || {}).textContent || ''")
+            # The page answers only between the suite's synchronous stretches, which a loaded machine (test-all's concurrent sections) can stretch past the client's usual wait; the run's own deadline is the bound that matters.
+            raw = loaded.evaluate("(document.getElementById('out') || {}).textContent || ''", timeout=max(1.0, deadline - time.monotonic()))
             text = raw if isinstance(raw, str) else ""
             sentinel = re.search(r"BUCKMINSTER-TEST-EXIT:(-?\d+)\s*$", text.strip())
             if sentinel is not None:
