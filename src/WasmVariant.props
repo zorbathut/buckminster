@@ -7,8 +7,4 @@
         <BaseIntermediateOutputPath>obj/web-$(BuckminsterWebVariantName)/</BaseIntermediateOutputPath>
         <BaseOutputPath>bin/web-$(BuckminsterWebVariantName)/</BaseOutputPath>
     </PropertyGroup>
-    <PropertyGroup>
-        <!-- The SDK leaves only the building variant's own obj/ and bin/ out of the project's source glob, so every variant's generated sources (AssemblyInfo.cs and the like) would compile into every other's. -->
-        <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
-    </PropertyGroup>
 </Project>

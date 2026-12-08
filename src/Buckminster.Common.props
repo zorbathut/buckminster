@@ -3,5 +3,7 @@
     <PropertyGroup>
         <TargetFramework>net11.0</TargetFramework>
         <BuckminsterNUnitVersion>4.6.1</BuckminsterNUnitVersion>
+        <!-- A project builds in more than one tree (a web variant's, a tool publish's lane), and the SDK leaves only the building tree's own obj/ and bin/ out of the source glob, so every other tree's generated sources (AssemblyInfo.cs and the like) would compile in. -->
+        <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
     </PropertyGroup>
 </Project>
