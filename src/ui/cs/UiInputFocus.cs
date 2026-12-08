@@ -580,7 +580,14 @@ public sealed partial class UiInput
     // Asks every layout above the node to bring it into view, each told where it will be after the ones inside it moved their content.
     private static void Reveal(Node node)
     {
-        Rect2F rect = node.AbsoluteRect;
+        Reveal(node, new Rect2F(Vector2F.Zero, node.Bounds.Size));
+    }
+
+    // The same for a rect inside the node (a text field's caret), in its logical coordinates from its top-left.
+    internal static void Reveal(Node node, Rect2F local)
+    {
+        Vector2F at = node.AbsolutePosition();
+        Rect2F rect = new Rect2F(at + local.Min, at + local.Max);
         for (Node? ancestor = node.Parent; ancestor != null; ancestor = ancestor.Parent)
         {
             if (ancestor.Layout == null)

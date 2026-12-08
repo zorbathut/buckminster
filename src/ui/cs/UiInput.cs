@@ -65,6 +65,33 @@ public sealed class UiUser
     /// <summary>This user's keys to navigation actions.</summary>
     public KeyBindings Bindings { get; } = new KeyBindings();
 
+    /// <summary>The node this user is editing text in, or null. Editing needs focus, but focus doesn't mean editing: a text field a gamepad user arrows onto is focused, and starts editing on Accept. Input ends a session the user can't go on with (the node lost the user's focus, left, was disabled or went under a modal), keeping the user's work.</summary>
+    public Node? Editing { get; internal set; }
+
+    /// <summary>Whether this user has a text source to edit with: the keyboard a host bridge feeds, which is the primary user's. True for the primary user, false for those added, who can't start editing until an on-screen keyboard exists.</summary>
+    public bool TypesText { get; set; }
+
+    /// <summary>Starts this user editing <paramref name="node"/>, focusing it (ending any other editing this user had, kept). The user must have a text source (<see cref="TypesText"/>), and the node must be able to take focus and not be another user's to edit. A text field calls it itself on a press, Accept, Tab or typing.</summary>
+    public void BeginEditing(Node node)
+    {
+        input.BeginEditing(this, node);
+    }
+
+    /// <summary>Ends this user's editing, if any: <paramref name="commit"/> keeps their work, false withdraws it.</summary>
+    public void EndEditing(bool commit)
+    {
+        input.RequestEndEditing(this, commit);
+    }
+
+    /// <summary>Tells the platform's text input that the edited text was replaced from code, which resets its IME, so a composition in flight never lands in the new text. A text field calls it when the app sets its text while it is being edited.</summary>
+    public void RestartTextInput()
+    {
+        input.RenewEditSession(this);
+    }
+
+    // The session the platform's text input is told about, which composition is stamped with.
+    internal ulong EditSession { get; set; }
+
     /// <summary>Moves this user's focus to <paramref name="node"/>, or clears it (null). The node must be placed in a root attached to this context, enabled, focusable and not under a modal. Called from a behaviour, it applies when the input call is done.</summary>
     public void Focus(Node? node)
     {
@@ -181,6 +208,12 @@ public sealed partial class UiInput
         }
     }
 
+    /// <summary>The surface <paramref name="root"/> is attached to here, or null.</summary>
+    public UiSurface? SurfaceOf(UiRoot root)
+    {
+        return rootSurfaces.TryGetValue(root, out UiSurface? surface) ? surface : null;
+    }
+
     /// <summary>The context's clock, in seconds, as <see cref="Update"/> last set it.</summary>
     public double Time
     {
@@ -193,6 +226,7 @@ public sealed partial class UiInput
     public UiUser AddUser()
     {
         UiUser user = new UiUser(this, users.Count);
+        user.TypesText = users.Count == 0;
         users.Add(user);
         return user;
     }
@@ -263,6 +297,7 @@ public sealed partial class UiInput
             }
             return 0;
         });
+        RaiseUpdated();
     }
 
     /// <summary>The pointer moved to <paramref name="position"/>, in <paramref name="surface"/>'s pixels.</summary>
@@ -967,12 +1002,14 @@ public sealed partial class UiInput
         try
         {
             EnsureFocus();
+            EnsureEditing();
             T result = step();
             // Callbacks may ask for focus or change the tree, which may call for more callbacks: settle until nothing is left.
             for (int round = 0; ; round++)
             {
                 ApplyFocusRequests();
                 EnsureFocus();
+                EnsureEditing();
                 if (pending.Count == 0)
                 {
                     break;

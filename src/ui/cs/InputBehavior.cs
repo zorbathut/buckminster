@@ -110,6 +110,22 @@ public abstract class InputBehavior
     {
     }
 
+    /// <summary>Text for this node, which a user is editing: an insert at the caret, the IME's composition, or a deletion.</summary>
+    public virtual void Text(TextEntry input)
+    {
+    }
+
+    /// <summary>A user started or stopped editing this node (<see cref="UiUser.BeginEditing"/>).</summary>
+    public virtual void EditingChanged(EditingChange change)
+    {
+    }
+
+    /// <summary>What this behaviour's editing shows the platform's text input while <paramref name="user"/> edits its node: the text, selection and caret. Null, the default, for a behaviour that edits nothing.</summary>
+    public virtual TextEditView? EditView(UiUser user)
+    {
+        return null;
+    }
+
     /// <summary>Navigation found nothing to go to inside this focus scope, whose edge rule kept focus where it was: the place for a bump sound, or for handing focus elsewhere.</summary>
     public virtual void NavigationFailed(NavFailure failure)
     {
@@ -146,6 +162,30 @@ public sealed class InputSlots : InputBehavior
     public Action<FocusChange>? FocusChanging { get; set; }
 
     public Action<NavFailure>? NavigationFailing { get; set; }
+
+    public Action<TextEntry>? Texting { get; set; }
+
+    public Action<EditingChange>? EditingChanging { get; set; }
+
+    public Func<UiUser, TextEditView?>? EditViewing { get; set; }
+
+    /// <inheritdoc/>
+    public override TextEditView? EditView(UiUser user)
+    {
+        return EditViewing?.Invoke(user);
+    }
+
+    /// <inheritdoc/>
+    public override void Text(TextEntry input)
+    {
+        Texting?.Invoke(input);
+    }
+
+    /// <inheritdoc/>
+    public override void EditingChanged(EditingChange change)
+    {
+        EditingChanging?.Invoke(change);
+    }
 
     /// <inheritdoc/>
     public override void PreviewPress(PointerPress press)

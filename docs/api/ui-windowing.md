@@ -9,7 +9,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster.Ui`
 
 ```csharp
-/// Feeds a window's input to a surface of a UiInput, and raises its own events for what the UI didn't use. Once a window is bridged, the game reads its input from these events, never from the window's own, which also deliver what the UI used. Positions need no converting: the window's device pixels are the surface's pixels. Keys go to the context's primary user (KeyEventData)).
+/// Feeds a window's input to a surface of a UiInput, and raises its own events for what the UI didn't use. Once a window is bridged, the game reads its input from these events, never from the window's own, which also deliver what the UI used. Positions need no converting: the window's device pixels are the surface's pixels. Keys and text go to the context's primary user (KeyEventData)), whose editing the bridge tells the window's text input about at every Double) (TextInputState})): the bridge is that window's one writer of it.
 public sealed class UiWindowInput : IDisposable
 {
     /// Bridges window to surface of input; its mouse is the context's Mouse.
@@ -32,6 +32,9 @@ public sealed class UiWindowInput : IDisposable
 
     /// A wheel turn the UI didn't use.
     public event Action<Window, MouseWheelEventData>? UnusedMouseWheel;
+
+    /// Text the UI didn't use, because nothing was being edited: typed, committed by the IME or pasted, for a game's own text handling (a console opened by a key).
+    public event Action<Window, TextInsertEventData>? UnusedText;
 
     /// Stops forwarding the window's input.
     public void Dispose();

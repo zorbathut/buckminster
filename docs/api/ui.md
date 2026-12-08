@@ -88,6 +88,16 @@ public readonly struct DistributionItem : IEquatable<DistributionItem>
     public float Natural { get; set; }
 }
 
+/// A user starting or ending editing on a node.
+public sealed class EditingChange
+{
+    /// For an end: whether the user's work is kept (Enter, focus moving on, the node leaving) or withdrawn (Escape, a cancel from code).
+    public bool Commit { get; }
+    public Node Node { get; }
+    public bool Started { get; }
+    public UiUser User { get; }
+}
+
 /// A measured size on one axis: the smallest size at which the content isn't broken, and the size it would take given unlimited room. Always 0 <= Min <= Natural.
 public readonly struct Extent : IEquatable<Extent>
 {
@@ -176,6 +186,16 @@ public interface ILayoutSlot
 {
 }
 
+/// The platform's clipboard, as the UI uses it. A host bridge (UiWindowInput) sets Clipboard to one.
+public interface IUiClipboard
+{
+    /// Asks for the clipboard's text, which comes back as a paste (Pasted) to whatever is editing. On the web the browser's own paste chord delivers it instead, and this does nothing.
+    void RequestPaste();
+
+    /// Puts text on the clipboard.
+    void Write(string text);
+}
+
 /// A value that a node takes from its nearest ancestor that sets it, such as Direction; popup content inherits through its owner. Changing it marks every node that inherits it with Invalidation.
 public sealed class InheritedProperty<T>
 {
@@ -199,6 +219,12 @@ public abstract class InputBehavior
 
     /// Another button went down or up during an interaction this behaviour takes part in.
     public virtual void ButtonChanged(PointerButtonChange change);
+
+    /// What this behaviour's editing shows the platform's text input while user edits its node: the text, selection and caret. Null, the default, for a behaviour that edits nothing.
+    public virtual TextEditView? EditView(UiUser user);
+
+    /// A user started or stopped editing this node (Node)).
+    public virtual void EditingChanged(EditingChange change);
 
     /// The interaction this behaviour took part in ended for it, exactly once.
     public virtual void Ended(PointerEnd end);
@@ -236,6 +262,9 @@ public abstract class InputBehavior
     /// A press on the hit path, on its way down from the outermost node, before any PointerPress). Claiming here takes the interaction before descendants see it.
     public virtual void PreviewPress(PointerPress press);
 
+    /// Text for this node, which a user is editing: an insert at the caret, the IME's composition, or a deletion.
+    public virtual void Text(TextEntry input);
+
     /// The wheel turned over this node's subtree; call Use to stop it going further up.
     public virtual void Wheel(WheelTurn turn);
 }
@@ -258,6 +287,8 @@ public sealed class InputSlots : InputBehavior
 {
     public InputSlots();
     public Action<PointerButtonChange>? ButtonChanging { get; set; }
+    public Func<UiUser, TextEditView?>? EditViewing { get; set; }
+    public Action<EditingChange>? EditingChanging { get; set; }
     public Action<PointerEnd>? Ending { get; set; }
     public Action<Pointer>? Entering { get; set; }
     public Action<FocusChange>? FocusChanging { get; set; }
@@ -270,8 +301,11 @@ public sealed class InputSlots : InputBehavior
     public Action<KeyInput>? PreviewKeying { get; set; }
     public Action<NavInput>? PreviewNavigating { get; set; }
     public Action<PointerPress>? PreviewPressed { get; set; }
+    public Action<TextEntry>? Texting { get; set; }
     public Action<WheelTurn>? Wheeled { get; set; }
     public override void ButtonChanged(PointerButtonChange change);
+    public override TextEditView? EditView(UiUser user);
+    public override void EditingChanged(EditingChange change);
     public override void Ended(PointerEnd end);
     public override void Entered(Pointer pointer);
     public override void FocusChanged(FocusChange change);
@@ -284,6 +318,7 @@ public sealed class InputSlots : InputBehavior
     public override void PreviewKey(KeyInput key);
     public override void PreviewNavigate(NavInput nav);
     public override void PreviewPress(PointerPress press);
+    public override void Text(TextEntry input);
     public override void Wheel(WheelTurn turn);
 }
 
@@ -598,6 +633,63 @@ public sealed class LayoutText : Layout
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
     public override void Paint(PaintContext context, Vector2F size);
+}
+
+/// An editable text field: a line, or with Multiline a paragraph, that a user types into, with a caret, selection, clipboard, undo, IME composition and a filter.
+public sealed class LayoutTextField : Layout
+{
+    /// A field set in family, whose library lays it out, holding text.
+    public LayoutTextField(string text, FontFamily family);
+    public InputBehavior? Behavior { get; }
+    public Color CaretColor { get; set; }
+    public bool ClipsContent { get; }
+    public Color Color { get; set; }
+
+    /// Each user edit while a session is under way, once the filter has accepted it: for search-as-you-type, or showing that someone is typing. Read-only; to change the text mid-session, use TextCaretPolicy).
+    public Action<TextEdit>? Edited { get; set; }
+
+    /// The user editing the field, or null.
+    public UiUser? Editor { get; }
+
+    /// The families the text is set in, in fallback order; all from one library. At least one.
+    public IReadOnlyList<FontFamily> Families { get; set; }
+
+    /// Checks each user edit before it applies: given the edit, returns the text to accept (the proposed text, or a corrected one) or null to refuse it. Runs on typing, deleting, cutting, pasting and the IME's commit, never on composition in progress, and never on TextCaretPolicy).
+    public Func<TextEdit, string?>? Filter { get; set; }
+
+    /// The most text a user can enter, in user-perceived characters (grapheme clusters, so an emoji counts one); null for no limit, the default. An insert past it is cut short at a character boundary; text the app sets is never cut.
+    public int? MaxLength { get; set; }
+    public bool MeasuresWithoutChildren { get; }
+
+    /// Whether the field holds a paragraph: Enter inserts a line break, and lines wrap at the field's width. A multi-line field reveals its caret through an enclosing LayoutScroll; a single line scrolls itself.
+    public bool Multiline { get; set; }
+
+    /// The composition in progress while a user edits the field: what the IME shows at the caret, not yet part of the text.
+    public string Preedit { get; }
+
+    /// The selection while a user edits the field (start and end as UTF-16 indices, equal for a caret), or null.
+    public (int, int)? Selection { get; }
+    public Color SelectionColor { get; set; }
+
+    /// What the field shows as its text: the session's text while a user edits it, otherwise Text. Composition in progress isn't part of it.
+    public string Shown { get; }
+
+    /// The text's size in logical units. Default 16.
+    public float Size { get; set; }
+    public Type? SlotType { get; }
+
+    /// The field's committed text: what the app reads and writes. The user changes it when an editing session commits.
+    public UserValue<string> Text { get; }
+
+    /// The text's weight, 1 to 1000. Default 400.
+    public float Weight { get; set; }
+    public override void Arrange(ArrangeContext context, Vector2F size);
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    public override Extent MeasureWidth(MeasureContext context);
+    public override void Paint(PaintContext context, Vector2F size);
+
+    /// Replaces the text from code. Unedited, it is the same as writing Text. While a user edits the field it applies at once to what they see, drops any composition (resetting the IME, so it never lands in the new text) and puts the caret where caret says; it is an undo step of its own, skips the filter, and is never cut to MaxLength.
+    public void SetText(string text, TextCaretPolicy caret);
 }
 
 /// What a layout sees while measuring: its node's children, as measure-only proxies, and the node's inherited values.
@@ -1177,6 +1269,68 @@ public sealed class SlotPin : IEquatable<SlotPin>, ILayoutSlot
     public IReadOnlyList<Pin> On(Axis axis);
 }
 
+/// Where the caret goes when the app replaces a field's text while it is being edited (TextCaretPolicy)).
+public enum TextCaretPolicy
+{
+    /// To the end of the new text: chat cleared after sending, a recalled history line.
+    End = 0,
+
+    /// Where it was, clamped to the new text.
+    KeepClamped = 1,
+
+    /// The whole new text selected.
+    SelectAll = 2,
+}
+
+/// A change to a field's text: Before became After by replacing RemovedLength characters at Start with InsertedLength new ones. Indices count UTF-16 code units, as strings do.
+public sealed class TextEdit : IEquatable<TextEdit>
+{
+    /// A change to a field's text: Before became After by replacing RemovedLength characters at Start with InsertedLength new ones. Indices count UTF-16 code units, as strings do.
+    public TextEdit(string Before, string After, int Start, int RemovedLength, int InsertedLength);
+    public string After { get; set; }
+    public string Before { get; set; }
+    public int InsertedLength { get; set; }
+    public int RemovedLength { get; set; }
+    public int Start { get; set; }
+}
+
+/// What a behaviour editing text shows the platform: its committed text, its selection, and its caret, in its node's logical coordinates from the node's top-left.
+public readonly struct TextEditView : IEquatable<TextEditView>
+{
+    /// What a behaviour editing text shows the platform: its committed text, its selection, and its caret, in its node's logical coordinates from the node's top-left.
+    public TextEditView(string Value, int SelectionStart, int SelectionEnd, Rect2F Caret);
+    public Rect2F Caret { get; set; }
+    public int SelectionEnd { get; set; }
+    public int SelectionStart { get; set; }
+    public string Value { get; set; }
+}
+
+/// Text for the node a user is editing: one of an insert, the IME's composition, or a deletion, as Kind says.
+public sealed class TextEntry
+{
+    public TextDeleteEventData Delete { get; }
+    public TextInsertEventData Insert { get; }
+    public TextEntryKind Kind { get; }
+
+    /// The node being edited.
+    public Node Node { get; }
+    public TextPreeditEventData Preedit { get; }
+    public UiUser User { get; }
+}
+
+/// Which kind of text input a TextEntry is.
+public enum TextEntryKind
+{
+    /// Insert: text to insert at the caret.
+    Insert = 0,
+
+    /// Preedit: the IME's composition.
+    Preedit = 1,
+
+    /// Delete: a deletion from a keyboard that sends no key.
+    Delete = 2,
+}
+
 /// Space on each side of a box, in logical UI units. Start and End are the inline edges, which are left and right in left-to-right content and swap in right-to-left content.
 public readonly struct Thickness : IEquatable<Thickness>
 {
@@ -1200,6 +1354,9 @@ public sealed class UiInput
     /// A context with one user, who owns the mouse.
     public UiInput();
 
+    /// The platform clipboard, which text fields copy to and paste from; null (the default) for none, when copying does nothing.
+    public IUiClipboard? Clipboard { get; set; }
+
     /// The system mouse, the primary user's.
     public Pointer Mouse { get; }
     public UiUser PrimaryUser { get; }
@@ -1207,6 +1364,9 @@ public sealed class UiInput
     /// The context's clock, in seconds, as Double) last set it.
     public double Time { get; }
     public IReadOnlyList<UiUser> Users { get; }
+
+    /// Raised at the end of every Double), once hover and the invariants have caught up: where a bridge reads what changed during the frame, such as UiUser).
+    public event Action<UiInput>? Updated;
     public UiSurface AddSurface();
     public UiUser AddUser();
 
@@ -1233,6 +1393,21 @@ public sealed class UiInput
 
     /// The pointer moved to position, in surface's pixels.
     public InputResult PointerMove(UiSurface surface, Pointer pointer, Vector2F position, KeyModifiers modifiers);
+
+    /// The surface root is attached to here, or null.
+    public UiSurface? SurfaceOf(UiRoot root);
+
+    /// A deletion for user from a keyboard that sends no key for it, for the node the user is editing.
+    public InputResult TextDelete(UiUser user, TextDeleteEventData delete);
+
+    /// What user's editing shows the platform, or null when the user is editing nothing.
+    public TextInputState? TextInputOf(UiUser user);
+
+    /// Text for user: typed, committed by the IME, or pasted. It goes to the node the user is editing, at its caret; with nothing being edited it is Unused, the game's. A composed insert from a session that has since ended is dropped.
+    public InputResult TextInsert(UiUser user, TextInsertEventData text);
+
+    /// The IME's composition for user, replacing the last; empty clears it. It goes to the node the user is editing, and is dropped once that session has ended.
+    public InputResult TextPreedit(UiUser user, TextPreeditEventData preedit);
 
     /// Advances the clock to time seconds, then brings hover up to date with the current geometry (so it follows a scene that moved under a still pointer) and ends what can't go on (an interaction whose node left, was disabled, or went under a modal). Call once a frame, after the frame's layout and before drawing, so hover matches what is drawn.
     public void Update(double time);
@@ -1298,6 +1473,9 @@ public sealed class UiUser
     /// This user's keys to navigation actions.
     public KeyBindings Bindings { get; }
 
+    /// The node this user is editing text in, or null. Editing needs focus, but focus doesn't mean editing: a text field a gamepad user arrows onto is focused, and starts editing on Accept. Input ends a session the user can't go on with (the node lost the user's focus, left, was disabled or went under a modal), keeping the user's work.
+    public Node? Editing { get; }
+
     /// Whether this user's focus should be shown: set by keys and navigation, cleared by a pointer press or a pointer moving a little. Styles draw the focus ring only while it is.
     public bool FocusVisible { get; }
 
@@ -1307,11 +1485,23 @@ public sealed class UiUser
     /// 0 for the primary user, then in the order users were added.
     public int Index { get; }
 
+    /// Whether this user has a text source to edit with: the keyboard a host bridge feeds, which is the primary user's. True for the primary user, false for those added, who can't start editing until an on-screen keyboard exists.
+    public bool TypesText { get; set; }
+
     /// A new pointer of this user's: a touch contact, a pen, or a second mouse.
     public Pointer AddPointer(PointerKind kind);
 
+    /// Starts this user editing node, focusing it (ending any other editing this user had, kept). The user must have a text source (TypesText), and the node must be able to take focus and not be another user's to edit. A text field calls it itself on a press, Accept, Tab or typing.
+    public void BeginEditing(Node node);
+
+    /// Ends this user's editing, if any: commit keeps their work, false withdraws it.
+    public void EndEditing(bool commit);
+
     /// Moves this user's focus to node, or clears it (null). The node must be placed in a root attached to this context, enabled, focusable and not under a modal. Called from a behaviour, it applies when the input call is done.
     public void Focus(Node? node);
+
+    /// Tells the platform's text input that the edited text was replaced from code, which resets its IME, so a composition in flight never lands in the new text. A text field calls it when the app sets its text while it is being edited.
+    public void RestartTextInput();
 }
 
 /// A value both the user (by interacting) and the app can change, such as a scroll offset or a slider's position. The two never trample each other:

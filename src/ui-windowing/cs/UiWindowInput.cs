@@ -4,10 +4,12 @@ using Buckminster.Os;
 
 namespace Buckminster.Ui;
 
-/// <summary>Feeds a window's input to a surface of a <see cref="UiInput"/>, and raises its own events for what the UI didn't use. Once a window is bridged, the game reads its input from these events, never from the window's own, which also deliver what the UI used. Positions need no converting: the window's device pixels are the surface's pixels. Keys go to the context's primary user (<see cref="UiInput.Key"/>).</summary>
+/// <summary>Feeds a window's input to a surface of a <see cref="UiInput"/>, and raises its own events for what the UI didn't use. Once a window is bridged, the game reads its input from these events, never from the window's own, which also deliver what the UI used. Positions need no converting: the window's device pixels are the surface's pixels. Keys and text go to the context's primary user (<see cref="UiInput.Key"/>), whose editing the bridge tells the window's text input about at every <see cref="UiInput.Update"/> (<see cref="Window.SetTextInput"/>): the bridge is that window's one writer of it.</summary>
 public sealed class UiWindowInput : IDisposable
 {
     private bool disposed;
+    // The clipboard this bridge gave the context, to take back when it goes.
+    private readonly BridgeClipboard? ownClipboard;
 
     /// <summary>Bridges <paramref name="window"/> to <paramref name="surface"/> of <paramref name="input"/>; its mouse is the context's <see cref="UiInput.Mouse"/>.</summary>
     public UiWindowInput(UiInput input, UiSurface surface, Window window)
@@ -20,6 +22,36 @@ public sealed class UiWindowInput : IDisposable
         window.MouseWheel += OnMouseWheel;
         window.MouseInsideChanged += OnMouseInsideChanged;
         window.Key += OnKey;
+        window.TextInserted += OnTextInserted;
+        window.TextPreedit += OnTextPreedit;
+        window.TextDeleted += OnTextDeleted;
+        input.Updated += OnUpdated;
+        // The clipboard is the process's, so any bridged window's serves the whole context; the first bridge supplies it.
+        if (input.Clipboard == null && window.Clipboard is WindowClipboard clipboard)
+        {
+            ownClipboard = new BridgeClipboard(clipboard);
+            input.Clipboard = ownClipboard;
+        }
+    }
+
+    private sealed class BridgeClipboard : IUiClipboard
+    {
+        private readonly WindowClipboard clipboard;
+
+        public BridgeClipboard(WindowClipboard clipboard)
+        {
+            this.clipboard = clipboard;
+        }
+
+        public void Write(string text)
+        {
+            clipboard.Write(text);
+        }
+
+        public void RequestPaste()
+        {
+            clipboard.RequestPaste();
+        }
     }
 
     public UiInput Input { get; }
@@ -43,6 +75,9 @@ public sealed class UiWindowInput : IDisposable
     /// <summary>A key the UI didn't use. A key-down the UI didn't take is the game's until its release, whatever takes focus meanwhile.</summary>
     public event Action<Window, KeyEventData>? UnusedKey;
 
+    /// <summary>Text the UI didn't use, because nothing was being edited: typed, committed by the IME or pasted, for a game's own text handling (a console opened by a key).</summary>
+    public event Action<Window, TextInsertEventData>? UnusedText;
+
     /// <summary>Stops forwarding the window's input.</summary>
     public void Dispose()
     {
@@ -56,6 +91,18 @@ public sealed class UiWindowInput : IDisposable
         Window.MouseWheel -= OnMouseWheel;
         Window.MouseInsideChanged -= OnMouseInsideChanged;
         Window.Key -= OnKey;
+        Window.TextInserted -= OnTextInserted;
+        Window.TextPreedit -= OnTextPreedit;
+        Window.TextDeleted -= OnTextDeleted;
+        Input.Updated -= OnUpdated;
+        if (ownClipboard != null && Input.Clipboard == ownClipboard)
+        {
+            Input.Clipboard = null;
+        }
+        if (!Window.IsDestroyed)
+        {
+            Window.SetTextInput(null);
+        }
     }
 
     private void OnMouseMoved(Window window, MouseMoveEventData move)
@@ -97,5 +144,35 @@ public sealed class UiWindowInput : IDisposable
         {
             UnusedKey?.Invoke(window, key);
         }
+    }
+
+    private void OnTextInserted(Window window, TextInsertEventData text)
+    {
+        if (Input.TextInsert(Input.PrimaryUser, text) == InputResult.Unused)
+        {
+            UnusedText?.Invoke(window, text);
+        }
+    }
+
+    private void OnTextPreedit(Window window, TextPreeditEventData preedit)
+    {
+        Input.TextPreedit(Input.PrimaryUser, preedit);
+    }
+
+    private void OnTextDeleted(Window window, TextDeleteEventData delete)
+    {
+        Input.TextDelete(Input.PrimaryUser, delete);
+    }
+
+    // Only editing on this bridge's surface reaches this window's text input; editing elsewhere is another window's.
+    private void OnUpdated(UiInput input)
+    {
+        if (Window.IsDestroyed)
+        {
+            return;
+        }
+        TextInputState? text = Input.TextInputOf(Input.PrimaryUser);
+        bool here = Input.PrimaryUser.Editing is Node node && Input.SurfaceOf(node.Root) == Surface;
+        Window.SetTextInput(here ? text : null);
     }
 }
