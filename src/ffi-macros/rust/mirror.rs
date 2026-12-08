@@ -46,7 +46,7 @@ pub fn layout_export(struct_name: &Ident, field_names: &[Ident]) -> TokenStream 
 }
 
 pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    let args = shared::parse_args(attr, &["public", "event", "extended", "closed"])?;
+    let args = shared::parse_args(attr, &["public", "event", "tail", "extended", "closed"])?;
     let item: ItemStruct = syn::parse2(item)?;
     // An extended struct is a game-facing immutable value type a binding may add API to: an internal one has no audience, an event payload is built by its producer, and a bool field is a settable property over a byte, which an immutable type can't hold.
     if args.extended && !args.public {
@@ -59,6 +59,12 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         return Err(syn::Error::new_spanned(
             &item.ident,
             "#[buckminster_struct(closed)] requires `extended`: a closed struct is built only through API its bindings add by hand",
+        ));
+    }
+    if args.tail && !args.event {
+        return Err(syn::Error::new_spanned(
+            &item.ident,
+            "#[buckminster_struct(tail)] requires `event`: only event records carry a tail",
         ));
     }
     if args.extended && args.event {
@@ -163,10 +169,12 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         }
     };
     // Macro-derived TYPE_ID, so id and type cannot drift; the bytes come from the wire walk above.
+    let tail = args.tail;
     let event_impl = if args.event {
         quote! {
             unsafe impl ::buckminster_core::event::EventPayload for #name {
                 const TYPE_ID: ::buckminster_core::event::EventTypeId = ::buckminster_core::event::EventTypeId::of(::core::env!("CARGO_PKG_NAME"), #name_str);
+                const HAS_TAIL: bool = #tail;
             }
         }
     } else {
@@ -236,6 +244,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
                 extended: #extended,
                 closed: #closed,
                 type_id: #type_id_meta,
+                tail: #tail,
                 fields: &[#(#meta_fields),*],
             }
         }
@@ -440,6 +449,33 @@ mod tests {
         assert!(
             expansion.contains("type_id : :: core :: option :: Option :: Some"),
             "the dump metadata carries the id: {expansion}"
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_tail_marks_the_payload_and_needs_event() {
+        let item = quote! {
+            #[repr(C)]
+            #[derive(Clone, Copy)]
+            struct EventText {
+                window: u64,
+            }
+        };
+        let expansion = super::expand_struct(quote!(event, tail), item.clone())
+            .expect("an event with a tail expands")
+            .to_string();
+        assert!(expansion.contains("HAS_TAIL : bool = true"), "{expansion}");
+        assert!(
+            expansion.contains("tail : true"),
+            "the dump records it: {expansion}"
+        );
+        let plain = super::expand_struct(quote!(event), item.clone())
+            .expect("an event without a tail expands")
+            .to_string();
+        assert!(plain.contains("HAS_TAIL : bool = false"), "{plain}");
+        assert!(
+            super::expand_struct(quote!(tail), item).is_err(),
+            "a tail without event is refused"
         );
     }
 

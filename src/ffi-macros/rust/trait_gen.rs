@@ -238,6 +238,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 extended: false,
                 closed: false,
                 type_id: ::core::option::Option::None,
+                tail: false,
                 fields: &[#(#vtable_meta_fields),*],
             }
         }

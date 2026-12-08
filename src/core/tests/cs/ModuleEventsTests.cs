@@ -18,6 +18,11 @@ public class ModuleEventsTests
             get { return 0xA1FA; }
         }
 
+        public static bool BuckminsterHasTail
+        {
+            get { return false; }
+        }
+
         public ulong Window;
         public uint Width;
         public uint Height;
@@ -34,6 +39,11 @@ public class ModuleEventsTests
             get { return 0xBE7A; }
         }
 
+        public static bool BuckminsterHasTail
+        {
+            get { return false; }
+        }
+
         public uint Keycode;
 
         public void BuckminsterValidate()
@@ -47,6 +57,11 @@ public class ModuleEventsTests
         public static ulong BuckminsterTypeId
         {
             get { return 0x9015; }
+        }
+
+        public static bool BuckminsterHasTail
+        {
+            get { return false; }
         }
 
         public uint Value;
@@ -187,6 +202,11 @@ public class ModuleEventsTests
             get { return EventTestAlpha.BuckminsterTypeId; }
         }
 
+        public static bool BuckminsterHasTail
+        {
+            get { return false; }
+        }
+
         public void BuckminsterValidate()
         {
         }
@@ -281,18 +301,65 @@ public class ModuleEventsTests
     }
 
     [Test]
-    public void AnOversizeSourceRecordThrowsAndTheQueueKeepsDraining()
+    public void ARecordBiggerThanThePollBufferArrivesWhole()
     {
-        // The fake mirrors the real queue's report-and-drop contract, which keeps the drain loop's written==0-means-transient invariant true; the record behind the dropped one still arrives.
+        // A long paste: far past the 1KB poll buffer, with records before and after it.
         ModuleEventSourceFake source = new ModuleEventSourceFake();
         ModuleEvents events = new ModuleEvents(source);
-        int received = 0;
-        events.Register<EventTestAlpha>((in EventTestAlpha e) => received += 1);
-        source.PushRaw(0xB16, new byte[2048]);
+        List<string> seen = new List<string>();
+        events.Register<EventTestAlpha>((in EventTestAlpha e) => seen.Add($"alpha:{e.Width}"));
+        events.Register<EventTestTail>((in EventTestTail e, ReadOnlySpan<byte> tail) => seen.Add($"tail:{e.Tag}:{tail.Length}:{tail[0]}:{tail[^1]}"));
+        byte[] big = new byte[5000];
+        big[0] = 1;
+        big[^1] = 2;
         source.Push(Resized(1));
-        Assert.Throws<EngineInternalException>(events.PumpEvents);
+        source.PushTail(new EventTestTail { Tag = 7 }, big);
+        source.Push(new EventTestAlpha { Window = 1, Width = 9, Height = 0 });
         events.PumpEvents();
-        Assert.That(received, Is.EqualTo(1));
+        Assert.That(seen, Is.EqualTo(new[] { "alpha:100", "tail:7:5000:1:2", "alpha:9" }));
+    }
+
+    [Test]
+    public void ATailArrivesAfterItsStruct()
+    {
+        ModuleEventSourceFake source = new ModuleEventSourceFake();
+        ModuleEvents events = new ModuleEvents(source);
+        List<string> seen = new List<string>();
+        events.Register<EventTestTail>((in EventTestTail e, ReadOnlySpan<byte> tail) => seen.Add($"{e.Tag}:{System.Text.Encoding.UTF8.GetString(tail)}"));
+        source.PushTail(new EventTestTail { Tag = 3 }, System.Text.Encoding.UTF8.GetBytes("héllo"));
+        source.PushTail(new EventTestTail { Tag = 4 }, ReadOnlySpan<byte>.Empty);
+        events.PumpEvents();
+        Assert.That(seen, Is.EqualTo(new[] { "3:héllo", "4:" }));
+    }
+
+    [Test]
+    public void ATailTypeIsClaimedOnlyWithItsTail()
+    {
+        ModuleEvents events = new ModuleEvents(null);
+        Assert.Throws<InvalidOperationException>(() => events.Register<EventTestTail>((in EventTestTail e) => { }));
+        Assert.Throws<InvalidOperationException>(() => events.Register<EventTestAlpha>((in EventTestAlpha e, ReadOnlySpan<byte> tail) => { }));
+    }
+
+    // A source that drains nothing while claiming its head record fits: what a broken poll looks like, which would otherwise spin the drain loop.
+    private sealed class SourceStuck : IPlatformEventSource
+    {
+        public void Pump()
+        {
+        }
+
+        public (uint Written, uint Remaining) Poll(Span<byte> buffer)
+        {
+            MemoryMarshal.Write(buffer.Slice(0, 8), 0xF00DUL);
+            MemoryMarshal.Write(buffer.Slice(8, 4), 4u);
+            return (0, 1);
+        }
+    }
+
+    [Test]
+    public void AStuckSourceIsLoud()
+    {
+        ModuleEvents events = new ModuleEvents(new SourceStuck());
+        Assert.Throws<EngineInternalException>(events.PumpEvents);
     }
 
     [Test]

@@ -13,7 +13,13 @@ public sealed class ModuleEvents : IModule
     /// <summary>A registered handler, given each decoded event of its type.</summary>
     public delegate void HandlerEvent<T>(in T e) where T : unmanaged, IEventPayload;
 
+    /// <summary>A registered handler for a type with a tail, given each decoded event and the bytes after it, valid only for the call.</summary>
+    public delegate void HandlerEventTail<T>(in T e, ReadOnlySpan<byte> tail) where T : unmanaged, IEventPayload;
+
     private delegate void Decoder(ReadOnlySpan<byte> payload);
+
+    // The largest record the dispatcher will grow its buffer for: far past any paste, short of a size that only corrupt framing claims.
+    private const uint MaxRecord = 64u * 1024u * 1024u;
 
     // Found at Initialize when resolveSource; otherwise wired by hand.
     private IPlatformEventSource? source;
@@ -73,10 +79,22 @@ public sealed class ModuleEvents : IModule
             return;
         }
         source.Pump();
+        // Sized for every fixed-size record; a record with a long tail (a paste) grows it for the rest of the pump.
         Span<byte> buffer = stackalloc byte[1024];
         while (true)
         {
             (uint written, uint remaining) = source.Poll(buffer);
+            if (written == 0 && remaining > 0)
+            {
+                // The head record doesn't fit: the source wrote its header, whose size says how much room it needs.
+                uint needed = 12u + MemoryMarshal.Read<uint>(buffer.Slice(8, 4));
+                if (needed <= (uint)buffer.Length || needed > MaxRecord)
+                {
+                    throw new EngineInternalException($"the event source drained nothing with {remaining} records left, its head record claiming {needed} bytes against a {buffer.Length}-byte buffer: producer framing is corrupt");
+                }
+                buffer = new byte[needed];
+                continue;
+            }
             int cursor = 0;
             while (cursor < (int)written)
             {
@@ -106,8 +124,29 @@ public sealed class ModuleEvents : IModule
     {
     }
 
-    /// <summary>Claims event type T: each of its records is decoded, validated and handed to `handler`. Claimants register in their Initialize, which runs after this module's because they depend on it; registrations last until this module shuts down. One handler per type: a second registration of a type is refused.</summary>
+    /// <summary>Claims event type T: each of its records is decoded, validated and handed to `handler`. Claimants register in their Initialize, which runs after this module's because they depend on it; registrations last until this module shuts down. One handler per type: a second registration of a type is refused. A type with a tail is claimed with the overload that takes a <see cref="HandlerEventTail{T}"/>.</summary>
     public void Register<T>(HandlerEvent<T> handler) where T : unmanaged, IEventPayload
+    {
+        if (T.BuckminsterHasTail)
+        {
+            throw new InvalidOperationException($"event type {typeof(T).Name} carries a tail; claim it with a handler that takes the tail");
+        }
+        Claim<T>((payload, e) => handler(in e));
+    }
+
+    /// <summary>Claims event type T, which carries a tail, as <see cref="Register{T}(HandlerEvent{T})"/> claims one without.</summary>
+    public void Register<T>(HandlerEventTail<T> handler) where T : unmanaged, IEventPayload
+    {
+        if (!T.BuckminsterHasTail)
+        {
+            throw new InvalidOperationException($"event type {typeof(T).Name} carries no tail; claim it with a handler that takes only the event");
+        }
+        Claim<T>((payload, e) => handler(in e, payload.Slice(Unsafe.SizeOf<T>())));
+    }
+
+    private delegate void Decoded<T>(ReadOnlySpan<byte> payload, T e);
+
+    private void Claim<T>(Decoded<T> handle) where T : unmanaged, IEventPayload
     {
         ulong typeId = T.BuckminsterTypeId;
         if (handlers.TryGetValue(typeId, out (Type Payload, Decoder Decode) claimed))
@@ -118,17 +157,18 @@ public sealed class ModuleEvents : IModule
             }
             throw new InvalidOperationException($"event types {typeof(T).Name} and {claimed.Payload.Name} share type id {typeId:x16}, so their records can't be told apart; one of them needs a different id");
         }
+        bool hasTail = T.BuckminsterHasTail;
         Decoder decode = payload =>
         {
             // MemoryMarshal.Read would silently ignore excess bytes; a size disagreement is always our own bug.
-            if (payload.Length != Unsafe.SizeOf<T>())
+            if (hasTail ? payload.Length < Unsafe.SizeOf<T>() : payload.Length != Unsafe.SizeOf<T>())
             {
-                throw new EngineInternalException($"event record for type id {typeId:x16} carries {payload.Length} payload bytes but {typeof(T).Name} is {Unsafe.SizeOf<T>()}: producer and consumer disagree on the type's layout");
+                throw new EngineInternalException($"event record for type id {typeId:x16} carries {payload.Length} payload bytes but {typeof(T).Name} is {Unsafe.SizeOf<T>()}{(hasTail ? " plus its tail" : "")}: producer and consumer disagree on the type's layout");
             }
             T e = MemoryMarshal.Read<T>(payload);
             // Enum fields hold whatever bytes the producer wrote; reject undeclared discriminants before a handler sees them.
             e.BuckminsterValidate();
-            handler(in e);
+            handle(payload, e);
         };
         handlers.Add(typeId, (typeof(T), decode));
     }

@@ -239,6 +239,8 @@ class Struct:
     extended: bool
     # #[buckminster_struct(extended, closed)]: the component constructor is private, so only hand-written API builds one.
     closed: bool
+    # #[buckminster_struct(event, tail)]: the event's records carry a variable-length byte tail after the struct.
+    tail: bool
 
 
 @dataclass(frozen=True)
@@ -441,7 +443,10 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
             raise GenError(f"{name}: an extended struct must be public, not an event payload, and hold no bool field")
         if closed and not extended:
             raise GenError(f"{name}: a closed struct must be extended")
-        structs.append(Struct(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), type_id=type_id, fields=tuple(fields), extended=extended, closed=closed))
+        tail = _expect_bool(data, "tail", name)
+        if tail and type_id is None:
+            raise GenError(f"{name}: only an event payload carries a tail")
+        structs.append(Struct(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), type_id=type_id, fields=tuple(fields), extended=extended, closed=closed, tail=tail))
 
     enums: list[Enum] = []
     for data in _expect_list(root, "enums", "dump"):
@@ -1256,6 +1261,14 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
         lines.append("        get")
         lines.append("        {")
         lines.append(f"            return {struct.type_id}UL;")
+        lines.append("        }")
+        lines.append("    }")
+        lines.append("")
+        lines.append("    public static bool BuckminsterHasTail")
+        lines.append("    {")
+        lines.append("        get")
+        lines.append("        {")
+        lines.append(f"            return {'true' if struct.tail else 'false'};")
         lines.append("        }")
         lines.append("    }")
         lines.append("")
@@ -2282,7 +2295,7 @@ def generate(dump_path: str, repo_root: str) -> int:
             crate_structs = [struct for struct in structs if struct.crate == crate]
             # Each descriptor's wire node has a Rust layout seam too; for the layout imports and tests it is a struct whose members are its fields (bools are already bytes on the wire).
             # Each layout is paired with the namespace the struct is declared in: a mirror where its publicity puts it, a wire node beside its descriptor.
-            layouts = [(struct, _namespace_of(struct.crate, struct.public)) for struct in crate_structs] + [(Struct(name=f"{descriptor.name}Wire", crate=crate, docs=(), public=False, type_id=None, fields=tuple(Field(name=field.name, ty=TypeRef(kind="scalar", scalar="u8"), docs=()) for field in descriptor.fields), extended=False, closed=False), _namespace_of(descriptor.crate, descriptor.public)) for descriptor in descriptors if descriptor.crate == crate]
+            layouts = [(struct, _namespace_of(struct.crate, struct.public)) for struct in crate_structs] + [(Struct(name=f"{descriptor.name}Wire", crate=crate, docs=(), public=False, type_id=None, fields=tuple(Field(name=field.name, ty=TypeRef(kind="scalar", scalar="u8"), docs=()) for field in descriptor.fields), extended=False, closed=False, tail=False), _namespace_of(descriptor.crate, descriptor.public)) for descriptor in descriptors if descriptor.crate == crate]
             layout_structs = [struct for struct, _ in layouts]
             code_files: dict[str, str] = {}
             _add_file(code_files, "NativeMethods.g.cs", _emit_native_methods(crate, crate_exports, layout_structs, mirrors))

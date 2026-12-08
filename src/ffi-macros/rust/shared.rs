@@ -441,6 +441,8 @@ pub struct MacroArgs {
     pub public: bool,
     pub internal: bool,
     pub event: bool,
+    // #[buckminster_struct(event, tail)]: the event's records carry a variable-length byte tail after the struct.
+    pub tail: bool,
     // #[buckminster_struct(extended)]: bindings emit the struct as an immutable value type a hand-written half can add API to; `closed` also makes its constructor private.
     pub extended: bool,
     pub closed: bool,
@@ -488,6 +490,7 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
         public: false,
         internal: false,
         event: false,
+        tail: false,
         extended: false,
         closed: false,
         flags: false,
@@ -513,6 +516,9 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
             }
             Meta::Path(path) if allowed.contains(&"event") && path.is_ident("event") => {
                 args.event = true;
+            }
+            Meta::Path(path) if allowed.contains(&"tail") && path.is_ident("tail") => {
+                args.tail = true;
             }
             Meta::Path(path) if allowed.contains(&"extended") && path.is_ident("extended") => {
                 args.extended = true;

@@ -1,6 +1,6 @@
 //! The platform-event wire: a type-erased record stream between event producers (a host's platform layer) and C#'s dispatcher, carrying event types core never has to know about.
 //!
-//! One record is `type_id: u64` + `size: u32` (a 12-byte native-endian header) followed by `size` payload bytes, packed with no alignment; both sides decode by copy (`read_unaligned` / C#'s `MemoryMarshal.Read`), never by reference into the buffer. The payload is the `#[repr(C)]` bytes of one `#[buckminster_struct(event)]` type with padding zeroed; consumers must never read outside the declared fields. Identity is [`EventTypeId`], a hash of package and type name, so any crate can mint event types without a central registry and the id survives boundaries `std::any::TypeId` cannot (languages, builds, files). Records never leave the process yet; a persisted trace format would have to pin endianness and layout versioning. There is deliberately no timestamp: a replay-friendly clock is undesigned, and it will come by widening the header, not per-event.
+//! One record is `type_id: u64` + `size: u32` (a 12-byte native-endian header) followed by `size` payload bytes, packed with no alignment; both sides decode by copy (`read_unaligned` / C#'s `MemoryMarshal.Read`), never by reference into the buffer. The payload is the `#[repr(C)]` bytes of one `#[buckminster_struct(event)]` type with padding zeroed, then, for a type marked `tail`, a variable-length byte tail (UTF-8 text, say) that `size` covers; consumers must never read outside the declared fields and the tail. Identity is [`EventTypeId`], a hash of package and type name, so any crate can mint event types without a central registry and the id survives boundaries `std::any::TypeId` cannot (languages, builds, files). Records never leave the process yet; a persisted trace format would have to pin endianness and layout versioning. There is deliberately no timestamp: a replay-friendly clock is undesigned, and it will come by widening the header, not per-event.
 
 use std::mem::size_of;
 
@@ -46,16 +46,11 @@ pub unsafe trait EventPayload:
     BuckminsterWire + crate::ffi::BuckminsterMirrored + Copy
 {
     const TYPE_ID: EventTypeId;
+    /// Whether the type's records carry a variable-length tail after the struct (`#[buckminster_struct(event, tail)]`): it is pushed with [`EventQueue::push_tail`], never [`EventQueue::push`].
+    const HAS_TAIL: bool;
 }
 
 const RECORD_HEADER: usize = 12;
-
-/// Why an event drain failed. A failed drain also drops the record: the C# loop treats written == 0 with records remaining as "retry with the same buffer", so an undrainable record would spin it forever. The error keeps the bug loud.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum EventDrainError {
-    /// The head record can never fit the caller's buffer and has been dropped. Carries the raw id because type names are not retained at runtime.
-    RecordOversize { type_id: u64, record_len: usize },
-}
 
 /// The byte-stream event queue a host's platform layer fills and its poll export drains.
 pub struct EventQueue {
@@ -74,25 +69,39 @@ impl EventQueue {
     }
 
     pub fn push<T: EventPayload>(&mut self, event: &T) {
-        let size = u32::try_from(size_of::<T>())
-            .expect("an event payload larger than u32::MAX is nonsense");
+        assert!(
+            !T::HAS_TAIL,
+            "an event type with a tail is pushed with push_tail"
+        );
+        self.push_record(event, &[]);
+    }
+
+    /// Pushes an event of a type marked `tail`, with its tail bytes after the struct.
+    pub fn push_tail<T: EventPayload>(&mut self, event: &T, tail: &[u8]) {
+        assert!(
+            T::HAS_TAIL,
+            "an event type without a tail is pushed with push"
+        );
+        self.push_record(event, tail);
+    }
+
+    fn push_record<T: EventPayload>(&mut self, event: &T, tail: &[u8]) {
+        let size = u32::try_from(size_of::<T>() + tail.len())
+            .expect("an event record larger than u32::MAX is nonsense");
         let start = self.buffer.len();
         self.buffer.resize(start + RECORD_HEADER + size as usize, 0);
         self.buffer[start..start + 8].copy_from_slice(&T::TYPE_ID.raw().to_ne_bytes());
         self.buffer[start + 8..start + RECORD_HEADER].copy_from_slice(&size.to_ne_bytes());
-        event.buckminster_write_wire(&mut self.buffer[start + RECORD_HEADER..]);
+        let payload = start + RECORD_HEADER;
+        event.buckminster_write_wire(&mut self.buffer[payload..payload + size_of::<T>()]);
+        self.buffer[payload + size_of::<T>()..].copy_from_slice(tail);
         self.records += 1;
     }
 
-    /// Copies as many whole records as fit into `out` and returns (bytes written, records remaining). A record that doesn't fit stays queued, unless it could never fit `out` at all (the oversize error). An empty `out` is a sizing probe: it drains and drops nothing.
-    pub fn drain_into(&mut self, out: &mut [u8]) -> Result<(usize, usize), EventDrainError> {
+    /// Copies as many whole records as fit into `out` and returns (bytes written, records remaining). A record that doesn't fit stays queued. When not even the first fits, nothing is drained: 0 is returned with the records remaining, and the head record's 12-byte header is written into `out` (when `out` has room for it), so the caller learns the size to grow its buffer to. An empty `out` is a sizing probe.
+    pub fn drain_into(&mut self, out: &mut [u8]) -> (usize, usize) {
         let mut written = 0;
         while self.cursor < self.buffer.len() {
-            let type_id = u64::from_ne_bytes(
-                self.buffer[self.cursor..self.cursor + 8]
-                    .try_into()
-                    .expect("header slice is 8 bytes"),
-            );
             let size = u32::from_ne_bytes(
                 self.buffer[self.cursor + 8..self.cursor + RECORD_HEADER]
                     .try_into()
@@ -104,31 +113,21 @@ impl EventQueue {
                     .copy_from_slice(&self.buffer[self.cursor..self.cursor + record_len]);
                 written += record_len;
                 self.advance(record_len);
-            } else if written == 0 && !out.is_empty() && record_len > out.len() {
-                self.advance(record_len);
-                return Err(EventDrainError::RecordOversize {
-                    type_id,
-                    record_len,
-                });
             } else {
+                if written == 0 && out.len() >= RECORD_HEADER {
+                    out[..RECORD_HEADER]
+                        .copy_from_slice(&self.buffer[self.cursor..self.cursor + RECORD_HEADER]);
+                }
                 break;
             }
         }
-        Ok((written, self.records))
+        (written, self.records)
     }
 
-    /// [`drain_into`](Self::drain_into) as a host's poll export returns it: (bytes written, records remaining) as the FFI's u32s. Panics on a record that can never fit, which the drain has dropped: a poll export's caller sizes its buffer for every record the engine defines, so a record outgrowing it is an engine bug.
+    /// [`drain_into`](Self::drain_into) as a host's poll export returns it: (bytes written, records remaining) as the FFI's u32s.
     pub fn poll(&mut self, out: &mut [u8]) -> (u32, u32) {
-        match self.drain_into(out) {
-            Ok((written, remaining)) => (written as u32, remaining as u32),
-            Err(EventDrainError::RecordOversize {
-                type_id,
-                record_len,
-            }) => panic!(
-                "event record (type id {type_id:#018x}, {record_len} bytes) cannot fit the {}-byte poll buffer and was dropped; grow ModuleEvents' poll buffer",
-                out.len()
-            ),
-        }
+        let (written, remaining) = self.drain_into(out);
+        (written as u32, remaining as u32)
     }
 
     fn advance(&mut self, record_len: usize) {
@@ -176,6 +175,7 @@ mod tests {
     }
     unsafe impl EventPayload for EventProbe {
         const TYPE_ID: EventTypeId = EventTypeId::of("buckminster-core", "EventProbe");
+        const HAS_TAIL: bool = false;
     }
 
     #[repr(C)]
@@ -191,6 +191,23 @@ mod tests {
     }
     unsafe impl EventPayload for EventTiny {
         const TYPE_ID: EventTypeId = EventTypeId::of("buckminster-core", "EventTiny");
+        const HAS_TAIL: bool = false;
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    struct EventTailed {
+        value: u32,
+    }
+    impl crate::ffi::BuckminsterMirrored for EventTailed {}
+    unsafe impl BuckminsterWire for EventTailed {
+        fn buckminster_write_wire(&self, out: &mut [u8]) {
+            out[..4].copy_from_slice(&self.value.to_ne_bytes());
+        }
+    }
+    unsafe impl EventPayload for EventTailed {
+        const TYPE_ID: EventTypeId = EventTypeId::of("buckminster-core", "EventTailed");
+        const HAS_TAIL: bool = true;
     }
 
     fn decode<T: EventPayload>(record: &[u8]) -> T {
@@ -222,7 +239,7 @@ mod tests {
         });
         queue.push(&EventTiny { value: 9 });
         let mut out = [0u8; 256];
-        let (written, remaining) = queue.drain_into(&mut out).unwrap();
+        let (written, remaining) = queue.drain_into(&mut out);
         assert_eq!(remaining, 0);
         let first_len = RECORD_HEADER + size_of::<EventProbe>();
         let second_len = RECORD_HEADER + size_of::<EventTiny>();
@@ -241,23 +258,6 @@ mod tests {
     }
 
     #[buckminster_test_support::test]
-    fn poll_panics_on_a_record_too_big_for_the_buffer_and_drops_it() {
-        let mut queue = EventQueue::new();
-        queue.push(&EventProbe {
-            window: 1,
-            value: 2,
-        });
-        queue.push(&EventTiny { value: 3 });
-        // Fits the tiny record but not the probe's.
-        let mut buf = [0u8; RECORD_HEADER + size_of::<EventTiny>()];
-        let outcome =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| queue.poll(&mut buf)));
-        assert!(outcome.is_err(), "an oversize record must panic");
-        // The panic still dropped the record, so the drain loop moves on to the one behind it.
-        assert_eq!(queue.poll(&mut buf), (buf.len() as u32, 0));
-    }
-
-    #[buckminster_test_support::test]
     fn padding_bytes_are_zero_on_the_wire() {
         assert_eq!(
             size_of::<EventProbe>(),
@@ -270,7 +270,7 @@ mod tests {
             value: u32::MAX,
         });
         let mut out = [0xAAu8; 64];
-        let (written, _) = queue.drain_into(&mut out).unwrap();
+        let (written, _) = queue.drain_into(&mut out);
         assert_eq!(written, RECORD_HEADER + 16);
         assert_eq!(&out[RECORD_HEADER + 12..RECORD_HEADER + 16], &[0, 0, 0, 0]);
     }
@@ -282,47 +282,74 @@ mod tests {
         queue.push(&EventTiny { value: 2 });
         let record_len = RECORD_HEADER + size_of::<EventTiny>();
         let mut out = vec![0u8; record_len];
-        let (written, remaining) = queue.drain_into(&mut out).unwrap();
+        let (written, remaining) = queue.drain_into(&mut out);
         assert_eq!((written, remaining), (record_len, 1));
         assert_eq!(decode::<EventTiny>(&out).value, 1);
-        let (written, remaining) = queue.drain_into(&mut out).unwrap();
+        let (written, remaining) = queue.drain_into(&mut out);
         assert_eq!((written, remaining), (record_len, 0));
         assert_eq!(decode::<EventTiny>(&out).value, 2);
     }
 
     #[buckminster_test_support::test]
-    fn an_oversize_record_reports_and_drops() {
+    fn a_tail_round_trips_after_the_struct() {
         let mut queue = EventQueue::new();
-        queue.push(&EventProbe {
-            window: 1,
-            value: 2,
-        });
-        queue.push(&EventTiny { value: 3 });
-        let mut out = [0u8; RECORD_HEADER + 4];
-        let error = queue.drain_into(&mut out).unwrap_err();
+        queue.push_tail(&EventTailed { value: 7 }, "héllo".as_bytes());
+        queue.push_tail(&EventTailed { value: 8 }, &[]);
+        let mut out = [0u8; 64];
+        let (written, remaining) = queue.drain_into(&mut out);
+        assert_eq!(remaining, 0);
+        let first = RECORD_HEADER + 4 + "héllo".len();
+        assert_eq!(written, first + RECORD_HEADER + 4);
         assert_eq!(
-            error,
-            EventDrainError::RecordOversize {
-                type_id: EventProbe::TYPE_ID.raw(),
-                record_len: RECORD_HEADER + size_of::<EventProbe>(),
-            }
+            u32::from_ne_bytes(out[8..12].try_into().unwrap()) as usize,
+            4 + "héllo".len()
         );
-        // The oversize record is gone; the queue keeps draining behind it.
-        let (written, remaining) = queue.drain_into(&mut out).unwrap();
+        assert_eq!(&out[RECORD_HEADER + 4..first], "héllo".as_bytes());
         assert_eq!(
-            (written, remaining),
-            (RECORD_HEADER + size_of::<EventTiny>(), 0)
+            u32::from_ne_bytes(out[first + 8..first + 12].try_into().unwrap()),
+            4,
+            "an empty tail adds nothing"
         );
-        assert_eq!(decode::<EventTiny>(&out[..RECORD_HEADER + 4]).value, 3);
+    }
+
+    #[buckminster_test_support::test]
+    fn a_tail_type_is_pushed_only_with_its_tail() {
+        let mut queue = EventQueue::new();
+        let plain = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            queue.push(&EventTailed { value: 1 })
+        }));
+        assert!(plain.is_err());
+        let tailed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            queue.push_tail(&EventTiny { value: 1 }, b"x")
+        }));
+        assert!(tailed.is_err());
+    }
+
+    #[buckminster_test_support::test]
+    fn a_record_bigger_than_the_buffer_stays_queued_and_reports_its_size() {
+        let mut queue = EventQueue::new();
+        let big = vec![b'a'; 300];
+        queue.push(&EventTiny { value: 1 });
+        queue.push_tail(&EventTailed { value: 2 }, &big);
+        let mut out = vec![0u8; 64];
+        // The tiny record fits; the big one waits behind it.
+        assert_eq!(queue.drain_into(&mut out), (RECORD_HEADER + 4, 1));
+        // Alone at the head, it can't fit: nothing drains, and its header says how much room it needs.
+        assert_eq!(queue.drain_into(&mut out), (0, 1));
+        let size = u32::from_ne_bytes(out[8..12].try_into().unwrap()) as usize;
+        assert_eq!(size, 4 + big.len());
+        out.resize(RECORD_HEADER + size, 0);
+        assert_eq!(queue.drain_into(&mut out), (RECORD_HEADER + size, 0));
+        assert_eq!(&out[RECORD_HEADER + 4..], &big[..]);
     }
 
     #[buckminster_test_support::test]
     fn an_empty_out_buffer_probes_without_dropping() {
         let mut queue = EventQueue::new();
         queue.push(&EventTiny { value: 5 });
-        assert_eq!(queue.drain_into(&mut []).unwrap(), (0, 1));
+        assert_eq!(queue.drain_into(&mut []), (0, 1));
         let mut out = [0u8; 64];
-        let (written, remaining) = queue.drain_into(&mut out).unwrap();
+        let (written, remaining) = queue.drain_into(&mut out);
         assert_eq!((written, remaining), (RECORD_HEADER + 4, 0));
         assert_eq!(decode::<EventTiny>(&out[..RECORD_HEADER + 4]).value, 5);
     }
@@ -368,7 +395,7 @@ mod tests {
             },
         });
         let mut out = [0xAAu8; 64];
-        let (written, _) = queue.drain_into(&mut out).unwrap();
+        let (written, _) = queue.drain_into(&mut out);
         assert_eq!(written, RECORD_HEADER + 12);
         let payload = &out[RECORD_HEADER..RECORD_HEADER + 12];
         assert_eq!(payload[0], 0xFF);
@@ -396,6 +423,6 @@ mod tests {
     fn draining_an_empty_queue_is_a_quiet_no_op() {
         let mut queue = EventQueue::new();
         let mut out = [0u8; 16];
-        assert_eq!(queue.drain_into(&mut out).unwrap(), (0, 0));
+        assert_eq!(queue.drain_into(&mut out), (0, 0));
     }
 }

@@ -20,7 +20,7 @@ pub fn buckminster_export(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// On a `#[repr(C)]` struct: marks it mirrored (BuckminsterMirrored + dump metadata). Fields may be scalars, mirrored enums, `Flags<E>` sets, or other mirrored structs. Args: `public` (C# mirror visibility), `event` (also an event payload: implements EventPayload with a derived type id).
+/// On a `#[repr(C)]` struct: marks it mirrored (BuckminsterMirrored + dump metadata). Fields may be scalars, mirrored enums, `Flags<E>` sets, or other mirrored structs. Args: `public` (C# mirror visibility), `event` (also an event payload: implements EventPayload with a derived type id), `tail` (with `event`: its records carry a variable-length byte tail after the struct, pushed with `EventQueue::push_tail`).
 #[proc_macro_attribute]
 pub fn buckminster_struct(attr: TokenStream, item: TokenStream) -> TokenStream {
     mirror::expand_struct(attr.into(), item.into())

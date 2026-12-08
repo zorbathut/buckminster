@@ -51,9 +51,21 @@ public struct EventTestNested : IEventPayload
 {
     public TestInner Inner;
     public byte Tag;
+    public static bool BuckminsterHasTail { get; }
     public static ulong BuckminsterTypeId { get; }
 
     /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// Permanent test-only event payload with a tail, for the dispatcher's tail tests.
+public struct EventTestTail : IEventPayload
+{
+    public uint Tag;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Nothing to check: this payload has no enum or bool fields at any depth. Present so ModuleEvents validates every payload through one contract.
     public void BuckminsterValidate();
 }
 
@@ -121,6 +133,9 @@ public struct FfiWireSpan
 /// An event payload's wire contract, implemented by generated event mirrors.
 public interface IEventPayload
 {
+    /// Whether the type's records carry a variable-length byte tail after the struct; such a type is claimed with HandlerEventTail{``0}).
+    bool BuckminsterHasTail { get; }
+
     /// The event type's id on the wire.
     ulong BuckminsterTypeId { get; }
 
@@ -151,8 +166,11 @@ public sealed class ModuleEvents : IModule
     /// Pumps the source and dispatches every record it has.
     public void PumpEvents();
 
-    /// Claims event type T: each of its records is decoded, validated and handed to `handler`. Claimants register in their Initialize, which runs after this module's because they depend on it; registrations last until this module shuts down. One handler per type: a second registration of a type is refused.
+    /// Claims event type T: each of its records is decoded, validated and handed to `handler`. Claimants register in their Initialize, which runs after this module's because they depend on it; registrations last until this module shuts down. One handler per type: a second registration of a type is refused. A type with a tail is claimed with the overload that takes a HandlerEventTail`1.
     public void Register<T>(HandlerEvent<T> handler) where T : unmanaged, IEventPayload;
+
+    /// Claims event type T, which carries a tail, as HandlerEvent{``0}) claims one without.
+    public void Register<T>(HandlerEventTail<T> handler) where T : unmanaged, IEventPayload;
 
     /// Drops every registration: claimants register again at their next Initialize.
     public void Shutdown();
@@ -163,6 +181,9 @@ public sealed class ModuleEvents : IModule
 
 /// A registered handler, given each decoded event of its type.
 public delegate void ModuleEvents.HandlerEvent<T>(in T e);
+
+/// A registered handler for a type with a tail, given each decoded event and the bytes after it, valid only for the call.
+public delegate void ModuleEvents.HandlerEventTail<T>(in T e, ReadOnlySpan<byte> tail);
 
 /// An opaque handle to a Rust-side Demesne. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.
 public readonly struct RidDemesne : IEquatable<RidDemesne>
@@ -381,6 +402,7 @@ public struct EventKey : IEventPayload
     /// The modifier keys held once this event has applied: a Shift press carries `Shift`, and its release drops it unless the other Shift is still down. Validated on decode like `keycode`: a bit `KeyModifiers` does not declare is loud at the dispatcher.
     public KeyModifiers Modifiers;
     public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
     public static ulong BuckminsterTypeId { get; }
 
     /// True for a release the user didn't make: one reported because the window lost focus with the key down. Input that acts on a release (a button's click) should treat it as a cancel.
@@ -407,6 +429,7 @@ public struct EventMouseButton : IEventPayload
     /// Where the mouse was, as `EventMouseMoved` reports it.
     public float X;
     public float Y;
+    public static bool BuckminsterHasTail { get; }
     public static ulong BuckminsterTypeId { get; }
 
     /// True for a release the user didn't make (focus loss, a cancelled pointer). Input that acts on a release (a button's click) should treat it as a cancel.
@@ -423,6 +446,7 @@ public struct EventMouseButton : IEventPayload
 public struct EventMouseInsideChanged : IEventPayload
 {
     public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
     public static ulong BuckminsterTypeId { get; }
 
     /// True when the mouse entered, false when it left.
@@ -440,6 +464,7 @@ public struct EventMouseMoved : IEventPayload
     public RidWindow Window;
     public float X;
     public float Y;
+    public static bool BuckminsterHasTail { get; }
     public static ulong BuckminsterTypeId { get; }
 
     /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
@@ -457,6 +482,7 @@ public struct EventMouseWheel : IEventPayload
     /// Where the mouse was, as `EventMouseMoved` reports it.
     public float X;
     public float Y;
+    public static bool BuckminsterHasTail { get; }
     public static ulong BuckminsterTypeId { get; }
 
     /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
@@ -467,6 +493,7 @@ public struct EventMouseWheel : IEventPayload
 public struct EventWindowCloseRequested : IEventPayload
 {
     public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
     public static ulong BuckminsterTypeId { get; }
 
     /// Nothing to check: this payload has no enum or bool fields at any depth. Present so ModuleEvents validates every payload through one contract.
@@ -477,6 +504,7 @@ public struct EventWindowCloseRequested : IEventPayload
 public struct EventWindowFocusChanged : IEventPayload
 {
     public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
     public static ulong BuckminsterTypeId { get; }
 
     /// True when the window gained focus, false when it lost it.
@@ -492,6 +520,7 @@ public struct EventWindowResized : IEventPayload
     public uint Height;
     public uint Width;
     public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
     public static ulong BuckminsterTypeId { get; }
 
     /// Nothing to check: this payload has no enum or bool fields at any depth. Present so ModuleEvents validates every payload through one contract.

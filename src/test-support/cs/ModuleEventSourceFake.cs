@@ -37,12 +37,30 @@ public sealed class ModuleEventSourceFake : IModule, IPlatformEventSource
     // Internal because its constraint names core's internal IEventPayload.
     internal void Push<T>(in T e) where T : unmanaged, IEventPayload
     {
-        ulong typeId = T.BuckminsterTypeId;
+        if (T.BuckminsterHasTail)
+        {
+            throw new InvalidOperationException($"{typeof(T).Name} carries a tail; push it with PushTail");
+        }
+        PushRecord(in e, ReadOnlySpan<byte>.Empty);
+    }
+
+    internal void PushTail<T>(in T e, ReadOnlySpan<byte> tail) where T : unmanaged, IEventPayload
+    {
+        if (!T.BuckminsterHasTail)
+        {
+            throw new InvalidOperationException($"{typeof(T).Name} carries no tail; push it with Push");
+        }
+        PushRecord(in e, tail);
+    }
+
+    private void PushRecord<T>(in T e, ReadOnlySpan<byte> tail) where T : unmanaged, IEventPayload
+    {
         int size = System.Runtime.CompilerServices.Unsafe.SizeOf<T>();
-        byte[] record = new byte[12 + size];
-        MemoryMarshal.Write(record.AsSpan(0, 8), typeId);
-        MemoryMarshal.Write(record.AsSpan(8, 4), (uint)size);
+        byte[] record = new byte[12 + size + tail.Length];
+        MemoryMarshal.Write(record.AsSpan(0, 8), T.BuckminsterTypeId);
+        MemoryMarshal.Write(record.AsSpan(8, 4), (uint)(size + tail.Length));
         MemoryMarshal.Write(record.AsSpan(12, size), in e);
+        tail.CopyTo(record.AsSpan(12 + size));
         records.Add(record);
     }
 
@@ -63,12 +81,14 @@ public sealed class ModuleEventSourceFake : IModule, IPlatformEventSource
 
     (uint Written, uint Remaining) IPlatformEventSource.Poll(Span<byte> buffer)
     {
-        // The real queue's contract: whole records only, and an oversize head record is dropped and reported as an internal fault (the poll buffer is ModuleEvents' own); returning (0, N) forever would hang the drain loop instead of failing the test.
-        if (records.Count > 0 && records[0].Length > buffer.Length && buffer.Length > 0)
+        // The real queue's contract: whole records only; a head record too big for the buffer stays queued, and its header is written so the caller can grow.
+        if (records.Count > 0 && records[0].Length > buffer.Length)
         {
-            int length = records[0].Length;
-            records.RemoveAt(0);
-            throw new EngineInternalException($"event record of {length} bytes cannot fit the {buffer.Length}-byte poll buffer and was dropped");
+            if (buffer.Length >= 12)
+            {
+                records[0].AsSpan(0, 12).CopyTo(buffer);
+            }
+            return (0, (uint)records.Count);
         }
         int written = 0;
         while (records.Count > 0 && records[0].Length <= buffer.Length - written)

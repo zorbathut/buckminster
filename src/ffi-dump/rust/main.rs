@@ -528,6 +528,7 @@ mod tests {
             extended: false,
             closed: false,
             type_id: Some(7),
+            tail: false,
             fields: &[],
         };
         static B: MetaStruct = MetaStruct {
@@ -538,6 +539,7 @@ mod tests {
             extended: false,
             closed: false,
             type_id: Some(7),
+            tail: false,
             fields: &[],
         };
         validate_event_ids(&[&A, &B]);

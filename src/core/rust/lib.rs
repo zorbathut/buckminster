@@ -117,6 +117,14 @@ pub struct EventTestNested {
     pub inner: TestInner,
 }
 
+/// Permanent test-only event payload with a tail, for the dispatcher's tail tests.
+#[buckminster_struct(event, tail)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventTestTail {
+    pub tag: u32,
+}
+
 /// Permanent test-only export: echoes the nested payload, exercising field-path validation on the way in.
 #[buckminster_export]
 fn test_nested_echo(payload: &EventTestNested) -> EventTestNested {

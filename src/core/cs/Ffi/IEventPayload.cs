@@ -7,6 +7,9 @@ public interface IEventPayload
     /// <summary>The event type's id on the wire.</summary>
     static abstract ulong BuckminsterTypeId { get; }
 
+    /// <summary>Whether the type's records carry a variable-length byte tail after the struct; such a type is claimed with <see cref="ModuleEvents.Register{T}(ModuleEvents.HandlerEventTail{T})"/>.</summary>
+    static abstract bool BuckminsterHasTail { get; }
+
     /// <summary>Throws on a value the Rust definition doesn't allow.</summary>
     void BuckminsterValidate();
 }

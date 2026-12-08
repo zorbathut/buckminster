@@ -63,6 +63,14 @@ pub struct EventTestNested {
     pub tag: u8,
     pub inner: TestInner,
 }
+
+/// Permanent test-only event payload with a tail, for the dispatcher's tail tests.
+#[buckminster_struct(event, tail)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventTestTail {
+    pub tag: u32,
+}
 ```
 
 ### `crate::demesne`
@@ -119,13 +127,9 @@ impl EventTypeId {
 /// A type that crosses the event wire.
 pub unsafe trait EventPayload: BuckminsterWire + crate::ffi::BuckminsterMirrored + Copy {
     const TYPE_ID: EventTypeId;
-}
 
-/// Why an event drain failed. A failed drain also drops the record: the C# loop treats written == 0 with records remaining as "retry with the same buffer", so an undrainable record would spin it forever. The error keeps the bug loud.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum EventDrainError {
-    /// The head record can never fit the caller's buffer and has been dropped. Carries the raw id because type names are not retained at runtime.
-    RecordOversize { type_id: u64, record_len: usize },
+    /// Whether the type's records carry a variable-length tail after the struct (`#[buckminster_struct(event, tail)]`): it is pushed with [`EventQueue::push_tail`], never [`EventQueue::push`].
+    const HAS_TAIL: bool;
 }
 
 /// The byte-stream event queue a host's platform layer fills and its poll export drains.
@@ -137,13 +141,13 @@ impl EventQueue {
     pub fn new() -> EventQueue;
     pub fn push<T: EventPayload>(&mut self, event: &T);
 
-    /// Copies as many whole records as fit into `out` and returns (bytes written, records remaining). A record that doesn't fit stays queued, unless it could never fit `out` at all (the oversize error). An empty `out` is a sizing probe: it drains and drops nothing.
-    pub fn drain_into(
-        &mut self,
-        out: &mut [u8],
-    ) -> Result<(usize, usize), EventDrainError>;
+    /// Pushes an event of a type marked `tail`, with its tail bytes after the struct.
+    pub fn push_tail<T: EventPayload>(&mut self, event: &T, tail: &[u8]);
 
-    /// [`drain_into`](Self::drain_into) as a host's poll export returns it: (bytes written, records remaining) as the FFI's u32s. Panics on a record that can never fit, which the drain has dropped: a poll export's caller sizes its buffer for every record the engine defines, so a record outgrowing it is an engine bug.
+    /// Copies as many whole records as fit into `out` and returns (bytes written, records remaining). A record that doesn't fit stays queued. When not even the first fits, nothing is drained: 0 is returned with the records remaining, and the head record's 12-byte header is written into `out` (when `out` has room for it), so the caller learns the size to grow its buffer to. An empty `out` is a sizing probe.
+    pub fn drain_into(&mut self, out: &mut [u8]) -> (usize, usize);
+
+    /// [`drain_into`](Self::drain_into) as a host's poll export returns it: (bytes written, records remaining) as the FFI's u32s.
     pub fn poll(&mut self, out: &mut [u8]) -> (u32, u32);
 }
 
@@ -591,6 +595,9 @@ pub struct MetaStruct {
     /// Some for #[buckminster_struct(event)] types. Serialized as a hex string because ids exceed 2^53 and a double-parsing consumer would silently corrupt them.
     #[serde(serialize_with = "serialize_type_id")]
     pub type_id: Option<u64>,
+
+    /// #[buckminster_struct(event, tail)]: the event's records carry a variable-length byte tail after the struct.
+    pub tail: bool,
     pub fields: &'static [MetaField],
 }
 

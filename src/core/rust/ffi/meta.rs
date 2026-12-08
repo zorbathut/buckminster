@@ -180,6 +180,8 @@ pub struct MetaStruct {
     /// Some for #[buckminster_struct(event)] types. Serialized as a hex string because ids exceed 2^53 and a double-parsing consumer would silently corrupt them.
     #[serde(serialize_with = "serialize_type_id")]
     pub type_id: Option<u64>,
+    /// #[buckminster_struct(event, tail)]: the event's records carry a variable-length byte tail after the struct.
+    pub tail: bool,
     pub fields: &'static [MetaField],
 }
 

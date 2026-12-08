@@ -18,7 +18,7 @@ def _mirror(name: str, mirror: str) -> ffigen.Field:
 
 
 def _struct(name: str, fields: tuple[ffigen.Field, ...]) -> ffigen.Struct:
-    return ffigen.Struct(name=name, crate=vectorgen.HOME_CRATE, docs=(), public=True, type_id=None, fields=fields, extended=True, closed=False)
+    return ffigen.Struct(name=name, crate=vectorgen.HOME_CRATE, docs=(), public=True, type_id=None, fields=fields, extended=True, closed=False, tail=False)
 
 
 _VECTOR2F = _struct("Vector2F", (_scalar("x", "f32"), _scalar("y", "f32")))

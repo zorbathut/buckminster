@@ -40,11 +40,11 @@ class AssemblyRefsMatchTheProjects(unittest.TestCase):
 
 
 def _bool_holder(crate: str) -> ffigen.Struct:
-    return ffigen.Struct(name="Holder", crate=crate, docs=(), public=False, type_id=None, fields=(ffigen.Field(name="on", ty=ffigen.TypeRef(kind="scalar", scalar="bool"), docs=()),), extended=False, closed=False)
+    return ffigen.Struct(name="Holder", crate=crate, docs=(), public=False, type_id=None, fields=(ffigen.Field(name="on", ty=ffigen.TypeRef(kind="scalar", scalar="bool"), docs=()),), extended=False, closed=False, tail=False)
 
 
 def _event_nesting(crate: str) -> ffigen.Struct:
-    return ffigen.Struct(name="EventOuter", crate=crate, docs=(), public=False, type_id="0x1", fields=(ffigen.Field(name="holder", ty=ffigen.TypeRef(kind="mirror", mirror_name="Holder"), docs=()),), extended=False, closed=False)
+    return ffigen.Struct(name="EventOuter", crate=crate, docs=(), public=False, type_id="0x1", fields=(ffigen.Field(name="holder", ty=ffigen.TypeRef(kind="mirror", mirror_name="Holder"), docs=()),), extended=False, closed=False, tail=False)
 
 
 class MirrorNesting(unittest.TestCase):
@@ -72,7 +72,7 @@ class MirrorNesting(unittest.TestCase):
     def test_nesting_without_an_assembly_edge_is_a_gen_error(self) -> None:
         # core references no other assembly. The holder carries no bool, which would be refused first.
         outer = _event_nesting("buckminster-core")
-        holder = ffigen.Struct(name="Holder", crate="buckminster-windowing", docs=(), public=False, type_id=None, fields=(ffigen.Field(name="count", ty=ffigen.TypeRef(kind="scalar", scalar="u32"), docs=()),), extended=False, closed=False)
+        holder = ffigen.Struct(name="Holder", crate="buckminster-windowing", docs=(), public=False, type_id=None, fields=(ffigen.Field(name="count", ty=ffigen.TypeRef(kind="scalar", scalar="u32"), docs=()),), extended=False, closed=False, tail=False)
         mirrors = ffigen._Mirrors(structs={"Holder": holder, "EventOuter": outer}, enums={}, descriptors={})
         with self.assertRaises(ffigen.GenError) as caught:
             ffigen._emit_struct(outer, mirrors)
@@ -85,7 +85,7 @@ def _enum_in(crate: str, name: str) -> ffigen.Enum:
 
 
 def _struct_naming(crate: str, public: bool, enum_name: str) -> ffigen.Struct:
-    return ffigen.Struct(name="Holder", crate=crate, docs=(), public=public, type_id=None, fields=(ffigen.Field(name="kind", ty=ffigen.TypeRef(kind="mirror", mirror_name=enum_name), docs=()),), extended=False, closed=False)
+    return ffigen.Struct(name="Holder", crate=crate, docs=(), public=public, type_id=None, fields=(ffigen.Field(name="kind", ty=ffigen.TypeRef(kind="mirror", mirror_name=enum_name), docs=()),), extended=False, closed=False, tail=False)
 
 
 def _usings_of(emitted: str) -> list[str]:
@@ -144,7 +144,7 @@ class TraitPlacement(unittest.TestCase):
 
 def _handle_holder(crate: str, handle_crate: str, public: bool) -> ffigen.Struct:
     window = ffigen.TypeRef(kind="rid", handle_crate=handle_crate, handle_name="Window")
-    return ffigen.Struct(name="EventHolder", crate=crate, docs=(), public=public, type_id="0x1", fields=(ffigen.Field(name="window", ty=window, docs=()),), extended=False, closed=False)
+    return ffigen.Struct(name="EventHolder", crate=crate, docs=(), public=public, type_id="0x1", fields=(ffigen.Field(name="window", ty=window, docs=()),), extended=False, closed=False, tail=False)
 
 
 class RidFields(unittest.TestCase):
@@ -323,17 +323,17 @@ class ByPointerStructsStayInTheExportsAssembly(unittest.TestCase):
 
     def test_a_foreign_enum_field_is_a_gen_error(self) -> None:
         status = ffigen.Enum(name="Status", crate="buckminster-core", docs=(), public=False, repr_scalar="u32", flags=False, variants=(ffigen.Variant(name="A", value=1, docs=()),))
-        holder = ffigen.Struct(name="Holder", crate="buckminster-windowing", docs=(), public=False, type_id=None, fields=(ffigen.Field(name="status", ty=ffigen.TypeRef(kind="mirror", mirror_name="Status"), docs=()),), extended=False, closed=False)
+        holder = ffigen.Struct(name="Holder", crate="buckminster-windowing", docs=(), public=False, type_id=None, fields=(ffigen.Field(name="status", ty=ffigen.TypeRef(kind="mirror", mirror_name="Status"), docs=()),), extended=False, closed=False, tail=False)
         self.assert_fenced(_by_pointer("buckminster-windowing", holder, as_return=False), ffigen._Mirrors(structs={"Holder": holder}, enums={"Status": status}, descriptors={}), "Holder.status")
 
     def test_a_foreign_handle_nested_at_depth_is_a_gen_error(self) -> None:
         inner = _handle_holder("buckminster-windowing", "buckminster-input", public=False)
-        outer = ffigen.Struct(name="Outer", crate="buckminster-windowing", docs=(), public=False, type_id=None, fields=(ffigen.Field(name="inner", ty=ffigen.TypeRef(kind="mirror", mirror_name="EventHolder"), docs=()),), extended=False, closed=False)
+        outer = ffigen.Struct(name="Outer", crate="buckminster-windowing", docs=(), public=False, type_id=None, fields=(ffigen.Field(name="inner", ty=ffigen.TypeRef(kind="mirror", mirror_name="EventHolder"), docs=()),), extended=False, closed=False, tail=False)
         self.assert_fenced(_by_pointer("buckminster-windowing", outer, as_return=False), ffigen._Mirrors(structs={"Outer": outer, "EventHolder": inner}, enums={}, descriptors={}), "Outer.inner.window")
 
     def test_a_foreign_struct_nested_at_depth_is_a_gen_error(self) -> None:
         inner = _bool_holder("buckminster-core")
-        outer = ffigen.Struct(name="Outer", crate="buckminster-windowing", docs=(), public=False, type_id=None, fields=(ffigen.Field(name="inner", ty=ffigen.TypeRef(kind="mirror", mirror_name="Holder"), docs=()),), extended=False, closed=False)
+        outer = ffigen.Struct(name="Outer", crate="buckminster-windowing", docs=(), public=False, type_id=None, fields=(ffigen.Field(name="inner", ty=ffigen.TypeRef(kind="mirror", mirror_name="Holder"), docs=()),), extended=False, closed=False, tail=False)
         self.assert_fenced(_by_pointer("buckminster-windowing", outer, as_return=True), ffigen._Mirrors(structs={"Outer": outer, "Holder": inner}, enums={}, descriptors={}), "Outer.inner")
 
     def test_a_same_assembly_handle_field_crosses(self) -> None:
@@ -480,13 +480,13 @@ def _tint(extended: bool, public: bool, type_id: str | None, bool_field: bool, c
     fields: list[dict[str, object]] = [{"name": "r", "ty": {"kind": "scalar", "scalar": "f32"}, "docs": []}]
     if bool_field:
         fields.append({"name": "visible", "ty": {"kind": "scalar", "scalar": "bool"}, "docs": []})
-    return {"crate_name": "buckminster-core", "name": "Tint", "docs": [], "public": public, "extended": extended, "closed": closed, "type_id": type_id, "fields": fields}
+    return {"crate_name": "buckminster-core", "name": "Tint", "docs": [], "public": public, "extended": extended, "closed": closed, "type_id": type_id, "tail": False, "fields": fields}
 
 
 class StructOutBuffers(unittest.TestCase):
     # An &mut [T] of a mirrored struct: Rust fills it, so it crosses as a pointer and capacity, and the wrapper takes a Span<T>.
     def _export(self, crate: str) -> tuple[ffigen.Export, ffigen._Mirrors]:
-        glyph = ffigen.Struct(name="Glyph", crate=crate, docs=(), public=False, type_id=None, fields=(ffigen.Field(name="id", ty=ffigen.TypeRef(kind="scalar", scalar="u32"), docs=()),), extended=False, closed=False)
+        glyph = ffigen.Struct(name="Glyph", crate=crate, docs=(), public=False, type_id=None, fields=(ffigen.Field(name="id", ty=ffigen.TypeRef(kind="scalar", scalar="u32"), docs=()),), extended=False, closed=False, tail=False)
         out = ffigen.TypeRef(kind="slice_out", elem=ffigen.TypeRef(kind="mirror", mirror_name="Glyph"))
         export = ffigen.Export(name="fill", symbol="buckminster_fill", crate="buckminster-core", docs=(), public=False, params=(ffigen.Param(name="glyphs", ty=out),), returns=(), raw_params=(ffigen.RawParam(name="glyphs_ptr", kind="mut_ptr_mirror", mirror_name="Glyph"), ffigen.RawParam(name="glyphs_cap", kind="scalar", scalar="usize")))
         return export, ffigen._Mirrors(structs={"Glyph": glyph}, enums={}, descriptors={})
@@ -513,19 +513,19 @@ class StructOutBuffers(unittest.TestCase):
 
 class ExtendedStructs(unittest.TestCase):
     def test_an_extended_struct_is_an_immutable_partial_record_with_a_constructor_private_only_when_closed(self) -> None:
-        tint = ffigen.Struct(name="Tint", crate="buckminster-core", docs=(), public=True, type_id=None, fields=(ffigen.Field(name="r", ty=ffigen.TypeRef(kind="scalar", scalar="f32"), docs=()), ffigen.Field(name="green_level", ty=ffigen.TypeRef(kind="scalar", scalar="f32"), docs=())), extended=True, closed=True)
+        tint = ffigen.Struct(name="Tint", crate="buckminster-core", docs=(), public=True, type_id=None, fields=(ffigen.Field(name="r", ty=ffigen.TypeRef(kind="scalar", scalar="f32"), docs=()), ffigen.Field(name="green_level", ty=ffigen.TypeRef(kind="scalar", scalar="f32"), docs=())), extended=True, closed=True, tail=False)
         emitted = ffigen._emit_struct(tint, ffigen._Mirrors(structs={"Tint": tint}, enums={}, descriptors={}))
         self.assertIn("public readonly partial record struct Tint", emitted)
         self.assertIn("public readonly float R;", emitted)
         self.assertIn("public readonly float GreenLevel;", emitted)
         self.assertIn("private Tint(float r, float greenLevel)", emitted)
         self.assertNotIn("public Tint(", emitted)
-        opened = ffigen._emit_struct(dataclasses.replace(tint, closed=False), ffigen._Mirrors(structs={"Tint": tint}, enums={}, descriptors={}))
+        opened = ffigen._emit_struct(dataclasses.replace(tint, closed=False, tail=False), ffigen._Mirrors(structs={"Tint": tint}, enums={}, descriptors={}))
         self.assertIn("public readonly partial record struct Tint", opened)
         self.assertIn("public Tint(float r, float greenLevel)", opened)
 
     def test_a_plain_struct_stays_open(self) -> None:
-        tint = ffigen.Struct(name="Tint", crate="buckminster-core", docs=(), public=True, type_id=None, fields=(ffigen.Field(name="r", ty=ffigen.TypeRef(kind="scalar", scalar="f32"), docs=()),), extended=False, closed=False)
+        tint = ffigen.Struct(name="Tint", crate="buckminster-core", docs=(), public=True, type_id=None, fields=(ffigen.Field(name="r", ty=ffigen.TypeRef(kind="scalar", scalar="f32"), docs=()),), extended=False, closed=False, tail=False)
         emitted = ffigen._emit_struct(tint, ffigen._Mirrors(structs={"Tint": tint}, enums={}, descriptors={}))
         self.assertIn("public struct Tint", emitted)
         self.assertIn("public float R;", emitted)
