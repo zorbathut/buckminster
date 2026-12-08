@@ -224,9 +224,11 @@ impl ApplicationHandler for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // The only place &ActiveEventLoop exists, hence the only place windows can be created.
         for command in self.create_queue.drain(..) {
+            // Created hidden and shown once set up, so whatever must exist before a window is first shown (an accessibility adapter) can be made in between.
             let attributes = Window::default_attributes()
                 .with_title(&command.title)
-                .with_inner_size(PhysicalSize::new(command.width, command.height));
+                .with_inner_size(PhysicalSize::new(command.width, command.height))
+                .with_visible(false);
             match event_loop.create_window(attributes) {
                 Ok(window) => {
                     let window = Arc::new(window);
@@ -236,6 +238,7 @@ impl ApplicationHandler for App {
                             .map(|surface| (context, surface))
                     }) {
                         Ok((context, surface)) => {
+                            window.set_visible(true);
                             // Until the first present this triggers, the window is unmapped on Wayland.
                             window.request_redraw();
                             let rid = self.windows.insert(WindowEntry {
