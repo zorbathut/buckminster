@@ -11,6 +11,8 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 > buckminster-text: fonts, shaping, line breaking and glyph rasterization (ARCHITECTURE.md, `src/text`). The one object is a [`library::FontLibrary`], which any thread may use; measuring and positioning text are calls on it, so callers hold no per-paragraph native state.
 
 ```rust
+pub mod editing;
+
 pub mod handle;
 
 pub mod library;
@@ -72,6 +74,182 @@ pub fn text_rasterize(
     subpixel: u32,
     pixels: &mut [u8],
 ) -> Result<TextRaster, FfiError>;
+
+/// The caret nearest a point (logical units from the paragraph's top-left) in a placed paragraph.
+#[buckminster_export(ret_names(caret))]
+pub fn text_hit(
+    library: Rid<handle::FontLibrary>,
+    text: &str,
+    families: &[u32],
+    text_style: &TextStyle,
+    placement: &Placement,
+    x: f32,
+    y: f32,
+) -> Result<TextCaret, FfiError>;
+
+/// Where a caret draws in a placed paragraph, zero wide.
+#[buckminster_export(ret_names(bounds))]
+pub fn text_caret_box(
+    library: Rid<handle::FontLibrary>,
+    text: &str,
+    families: &[u32],
+    text_style: &TextStyle,
+    placement: &Placement,
+    caret: &TextCaret,
+) -> Result<TextBox, FfiError>;
+
+/// The boxes a selection (UTF-16 indices, start to end) draws as in a placed paragraph, written to boxes; returns their count, and writes nothing when that exceeds the buffer. The selection crosses as one struct for the same reason Placement does.
+#[buckminster_export(ret_names(count))]
+pub fn text_selection_boxes(
+    library: Rid<handle::FontLibrary>,
+    text: &str,
+    families: &[u32],
+    text_style: &TextStyle,
+    placement: &Placement,
+    selection: &TextSpan,
+    boxes: &mut [TextBox],
+) -> Result<u32, FfiError>;
+
+/// Where an editing motion takes a caret in a placed paragraph; preferred_x is where Up and Down aim.
+#[buckminster_export(ret_names(caret))]
+pub fn text_move(
+    library: Rid<handle::FontLibrary>,
+    text: &str,
+    families: &[u32],
+    text_style: &TextStyle,
+    placement: &Placement,
+    caret: &TextCaret,
+    motion: TextMotion,
+    preferred_x: f32,
+) -> Result<TextCaret, FfiError>;
+
+/// The word under a point in a placed paragraph, for a double click, or (line) the laid-out line under it, for a triple click.
+#[buckminster_export(ret_names(span))]
+pub fn text_span_at(
+    library: Rid<handle::FontLibrary>,
+    text: &str,
+    families: &[u32],
+    text_style: &TextStyle,
+    placement: &Placement,
+    x: f32,
+    y: f32,
+    line: bool,
+) -> Result<TextSpan, FfiError>;
+```
+
+### `crate::editing`
+
+> Caret and selection queries over a placed paragraph, for a text field that keeps its own buffer and selection: where a point lands, where a caret or a selection draws, and where each editing motion goes. Stateless like the rest of the library; the caller carries the caret and its preferred x. Indices are UTF-16 code units, as the caller's strings count them, converted here, at the one seam where text crosses from C#.
+
+```rust
+/// Which side of a line break or a direction change a caret sits on when one index has two places: upstream belongs with the text before it (the end of a wrapped line), downstream with the text after it.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextAffinity {
+    Downstream = 0,
+    Upstream = 1,
+}
+
+/// A caret: a UTF-16 index into the text, and its affinity.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextCaret {
+    pub index: u32,
+    pub affinity: TextAffinity,
+}
+
+/// A box in logical units from the paragraph's top-left: a caret's (zero wide) or one piece of a selection's.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextBox {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// A range of the text, as UTF-16 indices, end exclusive.
+#[buckminster_struct(public, extended)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextSpan {
+    pub start: u32,
+    pub end: u32,
+}
+
+/// Where an editing motion takes a caret.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextMotion {
+    /// One cluster left or right on screen (bidi text moves visually).
+    Left = 0,
+    Right = 1,
+
+    /// A word left or right on screen.
+    WordLeft = 2,
+    WordRight = 3,
+
+    /// The start or end of the caret's line as laid out (a wrapped line's, not the paragraph's).
+    LineStart = 4,
+    LineEnd = 5,
+
+    /// The line above or below, at the caller's preferred x.
+    Up = 6,
+    Down = 7,
+
+    /// Where Backspace deletes back to: the previous character, or the whole cluster for an emoji or a line break (an accented letter or a Devanagari cluster loses one character at a time). Not a caret position: it can be inside a cluster.
+    DeleteBackward = 8,
+
+    /// Where Delete deletes forward to: the end of the next cluster.
+    DeleteForward = 9,
+
+    /// The previous or next word boundary in reading order, for deleting a word.
+    WordBackward = 10,
+    WordForward = 11,
+}
+
+/// `index` (UTF-16) as a byte index into `text`, or an error naming it when it's past the end or splits a surrogate pair.
+pub fn byte_index(text: &str, index: u32) -> Result<usize, String>;
+
+/// `byte` (a character boundary in `text`) as a UTF-16 index.
+pub fn utf16_index(text: &str, byte: usize) -> u32;
+
+/// The caret nearest a point.
+pub fn hit(layout: &Layout<()>, text: &str, x: f32, y: f32) -> TextCaret;
+
+/// Where a caret draws, zero wide.
+pub fn caret_box(
+    layout: &Layout<()>,
+    text: &str,
+    caret: TextCaret,
+) -> Result<TextBox, String>;
+
+/// The boxes a selection from `start` to `end` draws as, one or more per line it touches (bidi text can split a line's).
+pub fn selection_boxes(
+    layout: &Layout<()>,
+    text: &str,
+    start: u32,
+    end: u32,
+) -> Result<Vec<TextBox>, String>;
+
+/// Where `motion` takes `caret`. `preferred_x` is where Up and Down aim on the next line: the x the caret had when vertical movement began, so passing through a short line doesn't drift it.
+pub fn moved(
+    layout: &Layout<()>,
+    text: &str,
+    caret: TextCaret,
+    motion: TextMotion,
+    preferred_x: f32,
+) -> Result<TextCaret, String>;
+
+/// The word under a point, for a double click; a run of spaces or punctuation counts as one.
+pub fn word_at(layout: &Layout<()>, text: &str, x: f32, y: f32) -> TextSpan;
+
+/// The laid-out line under a point, for a triple click.
+pub fn line_at(layout: &Layout<()>, text: &str, x: f32, y: f32) -> TextSpan;
 ```
 
 ### `crate::handle`
@@ -145,7 +323,9 @@ pub enum TextAlign {
     End = 2,
 }
 
-/// Where a paragraph's lines go: the width they break and align within, the alignment, and the base direction.
+/// Where a paragraph's lines go: the width they break and align within, the alignment, and the base direction. The editing queries take it as one argument: Mono's wasm interpreter calls a native function with at most 12 integer argument slots.
+#[buckminster_struct]
+#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placement {
     pub width: f32,
@@ -163,6 +343,15 @@ impl FontLibrary {
 
     /// Registers a font file (TrueType or OpenType, one family) and returns its family. A file whose family is already registered (a bold face after the regular) joins that family and returns its id.
     pub fn register(&mut self, data: &[u8]) -> Result<u32, String>;
+
+    /// The paragraph broken at the placement's width and aligned within it: what `glyphs` draws and the editing queries measure, so a caret lands where the text drew.
+    pub fn placed(
+        &mut self,
+        text: &str,
+        families: &[u32],
+        style: &TextStyle,
+        placement: Placement,
+    ) -> Result<&Layout<()>, String>;
 
     /// The paragraph's min-content width (its widest unbreakable run) and max-content width (unwrapped).
     pub fn measure(
@@ -232,19 +421,44 @@ public sealed class FontLibrary : IDisposable
 
     /// A paragraph broken into lines at width logical units.
     public TextMetrics Break(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width);
+
+    /// Where a caret draws in the placed paragraph, zero wide.
+    public TextBox CaretBox(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl, TextCaret caret);
     public void Dispose();
 
     /// A paragraph broken at width, its lines aligned within it, as glyphs in visual order with their baseline origins in logical units from the paragraph's top-left. rtl is the paragraph's base direction.
     public TextGlyph[] Glyphs(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl);
 
+    /// The caret nearest a point, in logical units from the placed paragraph's top-left.
+    public TextCaret Hit(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl, float x, float y);
+
+    /// The laid-out line under a point in the placed paragraph, for a triple click.
+    public TextSpan LineAt(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl, float x, float y);
+
     /// A paragraph's min-content width (its widest unbreakable run) and max-content width (unwrapped), in logical units. Its characters are set in the first of families that covers them, then the default.
     public (float Min, float Max) Measure(string text, ReadOnlySpan<FontFamily> families, TextStyle style);
+
+    /// Where motion takes caret in the placed paragraph. preferredX is where Up and Down aim: the x the caret had when vertical movement began.
+    public TextCaret Move(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl, TextCaret caret, TextMotion motion, float preferredX);
 
     /// A glyph's coverage mask at pixelsPerEm (at most MaxPixelsPerEm), its origin shifted right by subpixel quarter pixels (0 to 3): one byte per pixel, row-major, Width by Height.
     public byte[] Rasterize(TextGlyph glyph, float pixelsPerEm, uint subpixel, out TextRaster raster);
 
     /// Registers a TrueType or OpenType font file holding one family and returns that family. A file of an already-registered family (a bold face after the regular) joins it and returns it. Anything that isn't such a file is refused. Register a family's faces before laying text out in it: text already measured and painted isn't redone when a face joins its family.
     public FontFamily Register(ReadOnlySpan<byte> fontFile);
+
+    /// The boxes a selection from start to end draws as in the placed paragraph: one or more per line it touches.
+    public TextBox[] SelectionBoxes(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl, int start, int end);
+
+    /// The word under a point in the placed paragraph, for a double click; a run of spaces or punctuation counts as one.
+    public TextSpan WordAt(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl, float x, float y);
+}
+
+/// Which side of a line break or a direction change a caret sits on when one index has two places: upstream belongs with the text before it (the end of a wrapped line), downstream with the text after it.
+public enum TextAffinity : uint
+{
+    Downstream = 0,
+    Upstream = 1,
 }
 
 /// Where lines sit across the break width. Start and End follow the paragraph's direction.
@@ -253,6 +467,24 @@ public enum TextAlign : uint
     Start = 0,
     Center = 1,
     End = 2,
+}
+
+/// A box in logical units from the paragraph's top-left: a caret's (zero wide) or one piece of a selection's.
+public readonly struct TextBox : IEquatable<TextBox>
+{
+    public readonly float Height;
+    public readonly float Width;
+    public readonly float X;
+    public readonly float Y;
+    public TextBox(float x, float y, float width, float height);
+}
+
+/// A caret: a UTF-16 index into the text, and its affinity.
+public readonly struct TextCaret : IEquatable<TextCaret>
+{
+    public readonly TextAffinity Affinity;
+    public readonly uint Index;
+    public TextCaret(uint index, TextAffinity affinity);
 }
 
 /// One positioned glyph: the face instance it draws from, its glyph id, and its origin on the baseline in logical units from the paragraph's top-left.
@@ -273,6 +505,36 @@ public readonly struct TextMetrics : IEquatable<TextMetrics>
     public readonly float Width;
 }
 
+/// Where an editing motion takes a caret.
+public enum TextMotion : uint
+{
+    /// One cluster left or right on screen (bidi text moves visually).
+    Left = 0,
+    Right = 1,
+
+    /// A word left or right on screen.
+    WordLeft = 2,
+    WordRight = 3,
+
+    /// The start or end of the caret's line as laid out (a wrapped line's, not the paragraph's).
+    LineStart = 4,
+    LineEnd = 5,
+
+    /// The line above or below, at the caller's preferred x.
+    Up = 6,
+    Down = 7,
+
+    /// Where Backspace deletes back to: the previous character, or the whole cluster for an emoji or a line break (an accented letter or a Devanagari cluster loses one character at a time). Not a caret position: it can be inside a cluster.
+    DeleteBackward = 8,
+
+    /// Where Delete deletes forward to: the end of the next cluster.
+    DeleteForward = 9,
+
+    /// The previous or next word boundary in reading order, for deleting a word.
+    WordBackward = 10,
+    WordForward = 11,
+}
+
 /// A rasterized glyph's coverage mask: its size in pixels and its top-left's offset from the glyph origin, y down.
 public readonly struct TextRaster : IEquatable<TextRaster>
 {
@@ -280,6 +542,14 @@ public readonly struct TextRaster : IEquatable<TextRaster>
     public readonly int Left;
     public readonly int Top;
     public readonly uint Width;
+}
+
+/// A range of the text, as UTF-16 indices, end exclusive.
+public readonly struct TextSpan : IEquatable<TextSpan>
+{
+    public readonly uint End;
+    public readonly uint Start;
+    public TextSpan(uint start, uint end);
 }
 
 /// How a paragraph is set: its size in logical units and its weight (1 to 1000; 400 is regular and 700 bold).

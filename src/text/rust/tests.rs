@@ -244,3 +244,126 @@ fn bad_arguments_are_refused() {
         "a size past the limit, refused before any mask is made"
     );
 }
+
+mod editing {
+    use super::super::editing::{
+        TextAffinity, TextCaret, TextMotion, byte_index, caret_box, hit, moved, selection_boxes,
+        utf16_index, word_at,
+    };
+    use super::super::library::{FontLibrary, Placement, TextAlign};
+    use super::BODY;
+
+    fn at(index: u32) -> TextCaret {
+        TextCaret {
+            index,
+            affinity: TextAffinity::Downstream,
+        }
+    }
+
+    fn placement(width: f32) -> Placement {
+        Placement {
+            width,
+            align: TextAlign::Start,
+            rtl: false,
+        }
+    }
+
+    // Each motion from `from`, as a UTF-16 index, in `text` laid out at `width`.
+    fn motion(text: &str, width: f32, from: u32, motion: TextMotion, preferred_x: f32) -> u32 {
+        let mut library = FontLibrary::new();
+        let layout = library
+            .placed(text, &[], &BODY, placement(width))
+            .expect("placed");
+        moved(layout, text, at(from), motion, preferred_x)
+            .expect("moved")
+            .index
+    }
+
+    #[buckminster_test_support::test]
+    fn utf16_indices_convert_through_surrogate_pairs() {
+        let text = "a👍b";
+        assert_eq!(byte_index(text, 1), Ok(1));
+        assert_eq!(byte_index(text, 3), Ok(5));
+        assert_eq!(byte_index(text, 4), Ok(6));
+        assert!(byte_index(text, 2).is_err(), "inside the pair");
+        assert!(byte_index(text, 5).is_err(), "past the end");
+        assert_eq!(utf16_index(text, 5), 3);
+    }
+
+    #[buckminster_test_support::test]
+    fn motions_move_by_cluster_word_and_line() {
+        let text = "one two three";
+        assert_eq!(motion(text, 1000.0, 0, TextMotion::Right, 0.0), 1);
+        assert_eq!(motion(text, 1000.0, 0, TextMotion::WordRight, 0.0), 3);
+        assert_eq!(motion(text, 1000.0, 5, TextMotion::LineEnd, 0.0), 13);
+        assert_eq!(motion(text, 1000.0, 5, TextMotion::LineStart, 0.0), 0);
+        assert_eq!(motion(text, 1000.0, 9, TextMotion::WordBackward, 0.0), 8);
+        // Past the first line, Up goes to the start; past the last, Down to the end.
+        assert_eq!(motion(text, 1000.0, 5, TextMotion::Up, 30.0), 0);
+        assert_eq!(motion(text, 1000.0, 5, TextMotion::Down, 30.0), 13);
+    }
+
+    #[buckminster_test_support::test]
+    fn up_and_down_aim_at_the_preferred_x() {
+        // Narrow enough that each word is its own line.
+        let text = "aaaa bb aaaa";
+        let mut library = FontLibrary::new();
+        let layout = library
+            .placed(text, &[], &BODY, placement(40.0))
+            .expect("placed");
+        let end_of_first = caret_box(layout, text, at(4)).expect("caret").x;
+        // From the end of the first line down through the short one, aiming where the caret began: the third line's end, not the short line's.
+        let short = moved(layout, text, at(4), TextMotion::Down, end_of_first).expect("down");
+        assert_eq!(
+            (short.index, short.affinity),
+            (8, TextAffinity::Upstream),
+            "the short line's end, after its space, is as near as it gets"
+        );
+        let third = moved(layout, text, short, TextMotion::Down, end_of_first).expect("down");
+        assert_eq!(third.index, 12);
+    }
+
+    #[buckminster_test_support::test]
+    fn backspace_takes_one_character_but_a_whole_emoji() {
+        // e + combining acute is one cluster; Backspace takes the accent alone.
+        assert_eq!(
+            motion("e\u{301}", 1000.0, 2, TextMotion::DeleteBackward, 0.0),
+            1
+        );
+        // A thumbs-up with a skin tone is one cluster of four UTF-16 units, which goes whole.
+        assert_eq!(motion("👍🏽", 1000.0, 4, TextMotion::DeleteBackward, 0.0), 0);
+        assert_eq!(
+            motion("e\u{301}x", 1000.0, 0, TextMotion::DeleteForward, 0.0),
+            2,
+            "Delete takes the whole next cluster"
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_point_hits_the_nearest_caret_and_a_caret_draws_where_it_hits() {
+        let text = "hello";
+        let mut library = FontLibrary::new();
+        let layout = library
+            .placed(text, &[], &BODY, placement(1000.0))
+            .expect("placed");
+        let third = caret_box(layout, text, at(3)).expect("caret");
+        assert_eq!(third.width, 0.0);
+        assert!(third.height > 0.0);
+        assert_eq!(hit(layout, text, third.x + 0.5, third.y + 1.0).index, 3);
+        assert_eq!(hit(layout, text, -10.0, 1.0).index, 0);
+        assert_eq!(hit(layout, text, 999.0, 1.0).index, 5);
+    }
+
+    #[buckminster_test_support::test]
+    fn a_selection_across_lines_draws_a_box_per_line_and_a_word_is_found_under_a_point() {
+        let text = "aaaa bbbb";
+        let mut library = FontLibrary::new();
+        let layout = library
+            .placed(text, &[], &BODY, placement(40.0))
+            .expect("placed");
+        assert_eq!(selection_boxes(layout, text, 2, 7).expect("boxes").len(), 2);
+        let second_line = caret_box(layout, text, at(6)).expect("caret");
+        let word = word_at(layout, text, second_line.x, second_line.y + 1.0);
+        assert_eq!((word.start, word.end), (5, 9));
+    }
+}

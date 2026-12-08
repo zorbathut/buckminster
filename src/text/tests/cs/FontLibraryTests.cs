@@ -12,6 +12,26 @@ public class FontLibraryTests
     private static readonly TextStyle Body = new TextStyle(16, 400);
     private const string Paragraph = "The quick brown fox jumps over the lazy dog";
 
+    // The editing queries cross the FFI in UTF-16 indices: a surrogate pair counts two, as C# strings count it.
+    [Test]
+    public void EditingQueries_CountUtf16AcrossTheFfi()
+    {
+        using EngineScope scope = new EngineScope();
+        using FontLibrary library = new FontLibrary();
+        FontFamily[] families = { library.Default };
+        TextStyle style = new TextStyle(16, 400);
+        const string text = "ab\U0001F44D cd";
+        TextCaret end = library.Move(text, families, style, 1000, TextAlign.Start, false, new TextCaret(0, TextAffinity.Downstream), TextMotion.LineEnd, 0);
+        Assert.That(end.Index, Is.EqualTo((uint)text.Length));
+        TextCaret back = library.Move(text, families, style, 1000, TextAlign.Start, false, new TextCaret(4, TextAffinity.Downstream), TextMotion.Left, 0);
+        Assert.That(back.Index, Is.EqualTo(2u), "one step left from after the emoji crosses both its units");
+        TextBox caret = library.CaretBox(text, families, style, 1000, TextAlign.Start, false, new TextCaret(6, TextAffinity.Downstream));
+        Assert.That(library.Hit(text, families, style, 1000, TextAlign.Start, false, caret.X + 0.5f, caret.Y + 1).Index, Is.EqualTo(6u));
+        TextSpan word = library.WordAt(text, families, style, 1000, TextAlign.Start, false, caret.X + 1, caret.Y + 1);
+        Assert.That((word.Start, word.End), Is.EqualTo((5u, 7u)));
+        Assert.That(library.SelectionBoxes(text, families, style, 1000, TextAlign.Start, false, 0, 7), Has.Length.EqualTo(1));
+    }
+
     [Test]
     public void Measure_TheDefaultFontLaysOutAParagraph()
     {

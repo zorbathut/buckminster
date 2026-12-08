@@ -58,6 +58,58 @@ public sealed class FontLibrary : IDisposable
         return glyphs;
     }
 
+    // The editing queries measure a paragraph exactly as Glyphs places it (the same text, families, style, width, alignment and direction), so their positions are where it drew. Indices are UTF-16, as strings count them.
+
+    /// <summary>The caret nearest a point, in logical units from the placed paragraph's top-left.</summary>
+    public TextCaret Hit(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl, float x, float y)
+    {
+        return Native.TextHit(Handle, text, Ids(families), in style, Placed(width, align, rtl), x, y);
+    }
+
+    /// <summary>Where a caret draws in the placed paragraph, zero wide.</summary>
+    public TextBox CaretBox(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl, TextCaret caret)
+    {
+        return Native.TextCaretBox(Handle, text, Ids(families), in style, Placed(width, align, rtl), in caret);
+    }
+
+    /// <summary>The boxes a selection from <paramref name="start"/> to <paramref name="end"/> draws as in the placed paragraph: one or more per line it touches.</summary>
+    public TextBox[] SelectionBoxes(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl, int start, int end)
+    {
+        uint[] ids = Ids(families);
+        TextSpan selection = new TextSpan((uint)start, (uint)end);
+        Placement placement = Placed(width, align, rtl);
+        uint count = Native.TextSelectionBoxes(Handle, text, ids, in style, in placement, in selection, Span<TextBox>.Empty);
+        TextBox[] boxes = new TextBox[count];
+        if (count > 0)
+        {
+            Native.TextSelectionBoxes(Handle, text, ids, in style, in placement, in selection, boxes);
+        }
+        return boxes;
+    }
+
+    /// <summary>Where <paramref name="motion"/> takes <paramref name="caret"/> in the placed paragraph. <paramref name="preferredX"/> is where Up and Down aim: the x the caret had when vertical movement began.</summary>
+    public TextCaret Move(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl, TextCaret caret, TextMotion motion, float preferredX)
+    {
+        return Native.TextMove(Handle, text, Ids(families), in style, Placed(width, align, rtl), in caret, motion, preferredX);
+    }
+
+    /// <summary>The word under a point in the placed paragraph, for a double click; a run of spaces or punctuation counts as one.</summary>
+    public TextSpan WordAt(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl, float x, float y)
+    {
+        return Native.TextSpanAt(Handle, text, Ids(families), in style, Placed(width, align, rtl), x, y, false);
+    }
+
+    /// <summary>The laid-out line under a point in the placed paragraph, for a triple click.</summary>
+    public TextSpan LineAt(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl, float x, float y)
+    {
+        return Native.TextSpanAt(Handle, text, Ids(families), in style, Placed(width, align, rtl), x, y, true);
+    }
+
+    private static Placement Placed(float width, TextAlign align, bool rtl)
+    {
+        return new Placement { Width = width, Align = align, Rtl = rtl };
+    }
+
     /// <summary>The largest size a glyph rasterizes at, in pixels per em.</summary>
     public const float MaxPixelsPerEm = 2048;
 

@@ -76,7 +76,9 @@ pub enum TextAlign {
     End = 2,
 }
 
-/// Where a paragraph's lines go: the width they break and align within, the alignment, and the base direction.
+/// Where a paragraph's lines go: the width they break and align within, the alignment, and the base direction. The editing queries take it as one argument: Mono's wasm interpreter calls a native function with at most 12 integer argument slots.
+#[buckminster_struct]
+#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placement {
     pub width: f32,
@@ -294,6 +296,26 @@ impl FontLibrary {
         Ok(&mut shaped.layout)
     }
 
+    /// The paragraph broken at the placement's width and aligned within it: what `glyphs` draws and the editing queries measure, so a caret lands where the text drew.
+    pub fn placed(
+        &mut self,
+        text: &str,
+        families: &[u32],
+        style: &TextStyle,
+        placement: Placement,
+    ) -> Result<&Layout<()>, String> {
+        check_width(placement.width)?;
+        let alignment = match placement.align {
+            TextAlign::Start => Alignment::Start,
+            TextAlign::Center => Alignment::Center,
+            TextAlign::End => Alignment::End,
+        };
+        let layout = self.shaped(text, families, style, placement.rtl)?;
+        layout.set_alignment(alignment, AlignmentOptions::default());
+        layout.break_all_lines(Some(placement.width));
+        Ok(layout)
+    }
+
     /// The paragraph's min-content width (its widest unbreakable run) and max-content width (unwrapped).
     pub fn measure(
         &mut self,
@@ -335,15 +357,7 @@ impl FontLibrary {
         placement: Placement,
         out: &mut [TextGlyph],
     ) -> Result<usize, String> {
-        check_width(placement.width)?;
-        let alignment = match placement.align {
-            TextAlign::Start => Alignment::Start,
-            TextAlign::Center => Alignment::Center,
-            TextAlign::End => Alignment::End,
-        };
-        let layout = self.shaped(text, families, style, placement.rtl)?;
-        layout.set_alignment(alignment, AlignmentOptions::default());
-        layout.break_all_lines(Some(placement.width));
+        let layout = self.placed(text, families, style, placement)?;
         // Collected first: interning an instance needs the library mutably while the layout borrows it.
         let mut runs: Vec<RunGlyphs> = Vec::new();
         for line in layout.lines() {
