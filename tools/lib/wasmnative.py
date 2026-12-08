@@ -158,6 +158,11 @@ def find_variant_mismatches(wwwroot: str, variant: webvariant.WebVariant) -> lis
     return problems
 
 
+def served_dir(out: str) -> str:
+    """The servable root of a publish into `out`, which publish returns: readers that run in another process than the publish find it here."""
+    return os.path.join(out, "wwwroot")
+
+
 def publish_lane(csproj: str, variant: webvariant.WebVariant) -> str:
     """The build tree's directory name, under obj/ and bin/ of every project a publish of this executable as this variant touches, the engine's libraries and a game's own project included. One per executable project and variant, so publishes of different executables or variants (test-all's concurrent cells) never share a library's build, restore included; the path's hash tells apart two projects' identically named executables (every game's is Web.csproj). Two publishes of the same executable as the same variant (serve beside test-all's page cell) share the lane, as they share the output dir, and must not run at once."""
     digest = hashlib.sha256(os.path.abspath(csproj).encode()).hexdigest()[:8]
@@ -212,7 +217,7 @@ def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.We
         pairs = find_checkable_pairs(obj_root, "publish")
         if not pairs or any(find_problems(pair) for pair in pairs):
             raise PublishError("m2n staleness survived a forced full re-publish; this is a real bug, not incremental staleness")
-    wwwroot = os.path.join(out, "wwwroot")
+    wwwroot = served_dir(out)
     # The served copy, which is what a browser's stack frames come from; src/WasmLink.props keeps its names in every variant.
     served = sorted(glob.glob(os.path.join(wwwroot, "_framework", "dotnet.native*.wasm")))
     if len(served) != 1:
