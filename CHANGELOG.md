@@ -38,6 +38,10 @@ All notable changes to this project will be documented in this file.
 - `KeyEventData`'s constructor takes `character` and `cancelled`.
 - `EventQueue::drain_into` returns its counts directly, and a record too big for the buffer stays queued with its header written (`EventDrainError` is removed).
 
+### Improved
+
+- Binding generation refuses an export too wide for the wasm interpreter's native calls.
+
 ### Fixed
 
 - `./tool.bat test-all`'s windowed smoke crashing on systems without libxkbcommon-x11.

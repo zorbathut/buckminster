@@ -562,5 +562,44 @@ class BindingFacingNamespacesAreDistinct(unittest.TestCase):
         self.assertEqual(len(namespaces), len(set(namespaces)), namespaces)
 
 
+class WasmCallSlots(unittest.TestCase):
+    def _export(self, raw: tuple[ffigen.RawParam, ...]) -> ffigen.Export:
+        return ffigen.Export(name="wide", symbol="buckminster_wide", crate="buckminster-core", docs=(), public=False, params=(), returns=(), raw_params=raw)
+
+    def _scalars(self, scalars: list[str]) -> tuple[ffigen.RawParam, ...]:
+        return tuple(ffigen.RawParam(name=f"p{index}", kind="scalar", scalar=scalar) for index, scalar in enumerate(scalars))
+
+    def _check(self, raw: tuple[ffigen.RawParam, ...], enums: dict[str, ffigen.Enum] | None = None) -> None:
+        ffigen._check_wasm_call_slots(self._export(raw), ffigen._Mirrors(structs={}, enums=enums or {}, descriptors={}))
+
+    def test_twelve_of_each_pass(self) -> None:
+        self._check(self._scalars(["u64"] * 6 + ["f32"] * 6 + ["f64"] * 6))
+
+    def test_a_thirteenth_integer_slot_is_refused(self) -> None:
+        with self.assertRaisesRegex(ffigen.GenError, "buckminster_wide: .*13 integer and 0 float"):
+            self._check(self._scalars(["u64"] * 6 + ["u8"]))
+
+    def test_a_thirteenth_float_slot_is_refused(self) -> None:
+        with self.assertRaisesRegex(ffigen.GenError, "0 integer and 13 float"):
+            self._check(self._scalars(["f32"] * 13))
+
+    def test_pointers_and_lengths_take_one_integer_slot_each(self) -> None:
+        # A str or slice parameter crosses as a pointer and a usize.
+        spans = tuple(param for index in range(6) for param in (ffigen.RawParam(name=f"s{index}_ptr", kind="const_ptr_scalar", scalar="u8"), ffigen.RawParam(name=f"s{index}_len", kind="scalar", scalar="usize")))
+        self._check(spans)
+        with self.assertRaisesRegex(ffigen.GenError, "13 integer"):
+            self._check(spans + (ffigen.RawParam(name="out_value", kind="mut_ptr_scalar", scalar="u32"),))
+
+    def test_a_64_bit_enum_takes_two_integer_slots(self) -> None:
+        wide = ffigen.Enum(name="Wide", crate="buckminster-core", docs=(), public=False, repr_scalar="u64", flags=True, variants=())
+        with self.assertRaisesRegex(ffigen.GenError, "13 integer"):
+            self._check(self._scalars(["u64"] * 5 + ["u8"]) + (ffigen.RawParam(name="mode", kind="enum_repr", mirror_name="Wide"),), {"Wide": wide})
+
+    def test_an_unknown_scalar_is_refused(self) -> None:
+        with self.assertRaisesRegex(ffigen.GenError, "doesn't know"):
+            self._check(self._scalars(["u128"]))
+
+
 if __name__ == "__main__":
     unittest.main()
+

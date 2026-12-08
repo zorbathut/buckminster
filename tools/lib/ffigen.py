@@ -846,6 +846,40 @@ def _import_params(export: Export, mirrors: _Mirrors) -> list[str]:
     return declarations
 
 
+# Mono's wasm interpreter passes a native call at most this many integer argument slots and, separately, this many float slots (INTERP_ICALL_TRAMP_IARGS and INTERP_ICALL_TRAMP_FARGS in dotnet/runtime's src/mono/mono/mini/interp/interp.h, an upstream TODO), and aborts the process at a call that needs more. Native builds have no such limit, so only a wasm run would otherwise catch it; ffigen refuses it on every target.
+_WASM_CALL_SLOTS_MAX = 12
+
+
+# A raw parameter's (integer, float) slots on wasm32: a 64-bit integer takes two integer slots, an f32 or f64 one float slot, and a pointer, usize or narrower integer one integer slot. An enum counts as its repr.
+def _wasm_call_slots(raw: RawParam, mirrors: _Mirrors, where: str) -> tuple[int, int]:
+    if raw.kind in ("const_ptr_scalar", "mut_ptr_scalar", "const_ptr_mirror", "mut_ptr_mirror"):
+        return (1, 0)
+    if raw.kind == "scalar":
+        scalar = raw.scalar
+    elif raw.kind == "enum_repr":
+        scalar = mirrors.enum_(raw.mirror_name, where).repr_scalar
+    else:
+        raise GenError(f"{where}: raw param '{raw.name}' has kind '{raw.kind}', which the wasm call-slot count doesn't know; teach _wasm_call_slots what it costs")
+    if scalar in ("f32", "f64"):
+        return (0, 1)
+    if scalar in ("u64", "i64"):
+        return (2, 0)
+    if scalar in ("u8", "i8", "u16", "i16", "u32", "i32", "usize"):
+        return (1, 0)
+    raise GenError(f"{where}: raw param '{raw.name}' has scalar '{scalar}', which the wasm call-slot count doesn't know; teach _wasm_call_slots what it costs")
+
+
+def _check_wasm_call_slots(export: Export, mirrors: _Mirrors) -> None:
+    integers = 0
+    floats = 0
+    for raw in export.raw_params:
+        integer, float_ = _wasm_call_slots(raw, mirrors, export.symbol)
+        integers += integer
+        floats += float_
+    if integers > _WASM_CALL_SLOTS_MAX or floats > _WASM_CALL_SLOTS_MAX:
+        raise GenError(f"{export.symbol}: the raw signature needs {integers} integer and {floats} float argument slots, and Mono's wasm interpreter aborts at a native call needing more than {_WASM_CALL_SLOTS_MAX} of either. Group parameters into a #[buckminster_struct] passed by reference.")
+
+
 def _option_inner(ty: TypeRef, where: str) -> TypeRef:
     """An Option parameter's inner type: a scalar or an enum, which the macro guarantees."""
     if ty.elem is None or ty.elem.kind not in ("scalar", "mirror"):
@@ -1021,6 +1055,7 @@ def _emit_native_methods(crate: str, exports: list[Export], structs: list[Struct
     for export in exports:
         lines.append("")
         declarations = _import_params(export, mirrors)
+        _check_wasm_call_slots(export, mirrors)
         unsafe = "unsafe " if any("*" in declaration for declaration in declarations) else ""
         lines.append("    [LibraryImport(Library)]")
         lines.append(f"    internal static {unsafe}partial FfiCode {export.symbol}({', '.join(declarations)});")
