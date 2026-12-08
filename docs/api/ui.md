@@ -363,6 +363,9 @@ public abstract class Layout
     /// Whether the node's children are clipped to its rectangle when drawn, whatever ClipChildren says. Scroll viewports clip.
     public bool ClipsChildren { get; }
 
+    /// Whether what the layout paints itself (Vector2F)) is clipped to the node's rectangle when drawn: a single-line text field scrolling its text. Default false. Children are clipped by ClipsChildren instead.
+    public bool ClipsContent { get; }
+
     /// Whether this layout's measured size never depends on its children. If so, changes below the node stop there instead of remeasuring its ancestors.
     public bool MeasuresWithoutChildren { get; }
 

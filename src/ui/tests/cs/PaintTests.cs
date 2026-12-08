@@ -26,6 +26,45 @@ internal sealed record class UiRectPainter(Rect2F Rect) : Painter
     }
 }
 
+// Paints one box wider than any node it sits in, with its own paint clipped to the node: a scrolled line of text.
+internal sealed class UiClippedContent : Layout
+{
+    public override Type? SlotType
+    {
+        get
+        {
+            return null;
+        }
+    }
+
+    public override bool ClipsContent
+    {
+        get
+        {
+            return true;
+        }
+    }
+
+    public override Extent MeasureWidth(MeasureContext context)
+    {
+        return new Extent(0, 0);
+    }
+
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    {
+        return new ExtentHeight(0, 0, null);
+    }
+
+    public override void Arrange(ArrangeContext context, Vector2F size)
+    {
+    }
+
+    public override void Paint(PaintContext context, Vector2F size)
+    {
+        context.Box(new Rect2F(new Vector2F(-50, 0), new Vector2F(300, size.Y)), Color.Linear(13, 0, 0, 1), 0, 0, default);
+    }
+}
+
 // Paint: retained per-node draw lists, when they repaint, the paint scope rules, and how draws are gathered (order, clip, snapping, batching). Headless: nothing here needs a device.
 [TestFixture]
 public class UiPaintTests
@@ -353,6 +392,17 @@ public class UiPaintTests
         Assert.That(QuadOf(batches, 11).Clip, Is.EqualTo(new Rect2F(new Vector2F(0, 0), new Vector2F(200, 200))), "a node's clip applies to its descendants, not its own paint");
         Assert.That(QuadOf(batches, 9).Clip, Is.EqualTo(new Rect2F(new Vector2F(0, 0), new Vector2F(200, 200))), "a sibling after the clipped subtree is clipped only by the target");
         Assert.That(batches, Has.Count.EqualTo(1), "clip changes don't break a batch");
+    }
+
+    [Test]
+    public void Clip_ALayoutThatClipsItsContent_ClipsItsOwnPaint()
+    {
+        UiRoot root = UiTest.Root(200, 200);
+        Node column = UiTest.Layer(root, Axis.Vertical);
+        Node field = UiTest.Add(column, new UiClippedContent());
+        field.Width = SizeSpec.Fixed(60);
+        field.Height = SizeSpec.Fixed(20);
+        Assert.That(QuadOf(Gather(root), 13).Clip, Is.EqualTo(new Rect2F(new Vector2F(0, 0), new Vector2F(60, 20))));
     }
 
     [Test]

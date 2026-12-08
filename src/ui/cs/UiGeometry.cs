@@ -84,6 +84,7 @@ internal static class UiGeometry
         Vector2F origin = edges.Min;
         Vector2F extent = edges.Size;
         Vector2F perUnit = new Vector2F(size.X > 0 ? extent.X / size.X : scale, size.Y > 0 ? extent.Y / size.Y : scale);
+        Rect2F ownClip = node.Layout != null && node.Layout.ClipsContent ? new Rect2F(Vector2F.Max(clip.Min, edges.Min), Vector2F.Min(clip.Max, edges.Max)) : clip;
         foreach (DrawCommand command in node.DrawList)
         {
             if (command.Texture != null && command.Texture.IsDisposed)
@@ -98,10 +99,10 @@ internal static class UiGeometry
                     Log.ErrorOnce($"UI: node {node.Id} draws text from a font library that was disposed; that text is skipped until the node stops drawing it.", "ui", node);
                     continue;
                 }
-                EmitGlyphs(command, command.Glyphs, origin, perUnit, scale, clip, atlas, batches);
+                EmitGlyphs(command, command.Glyphs, origin, perUnit, scale, ownClip, atlas, batches);
                 continue;
             }
-            Emit(command, origin, perUnit, scale, clip, batches);
+            Emit(command, origin, perUnit, scale, ownClip, batches);
         }
         if (node.ClipsDescendants)
         {

@@ -42,6 +42,15 @@ public abstract class Layout
         }
     }
 
+    /// <summary>Whether what the layout paints itself (<see cref="Paint"/>) is clipped to the node's rectangle when drawn: a single-line text field scrolling its text. Default false. Children are clipped by <see cref="ClipsChildren"/> instead.</summary>
+    public virtual bool ClipsContent
+    {
+        get
+        {
+            return false;
+        }
+    }
+
     /// <summary>The layout's own input behaviour (a scroll view's wheel and drag), which runs before the node's <see cref="Node.Behaviors"/>; null for none, the default. Read once, when the layout is set on its node.</summary>
     public virtual InputBehavior? Behavior
     {
