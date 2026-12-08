@@ -25,12 +25,16 @@ use buckminster_core::rid::{Rid, RidAllocator};
 use buckminster_core::thread::ThreadOwner;
 use buckminster_input::keycode::KeyCode;
 use buckminster_input::modifiers::ModifierKeysHeld;
+use buckminster_input::semantics::SemanticUpdate;
 use buckminster_input::{KeyModifiers, MouseButton};
 use buckminster_windowing::held::DroppedKeys;
 use buckminster_windowing::text::TextNormalizer;
 use buckminster_windowing::{
-    EventKey, EventWindowCloseRequested, EventWindowFocusChanged, EventWindowResized,
+    EventKey, EventSemanticAction, EventSemanticsActive, EventWindowCloseRequested,
+    EventWindowFocusChanged, EventWindowResized,
 };
+
+use crate::semantics;
 
 use buckminster_windowing::handle;
 use buckminster_windowing::mouse::{MouseTracker, PIXELS_PER_NOTCH};
@@ -84,6 +88,9 @@ struct WindowEntry {
     window: Arc<Window>,
     // The caret rect last given to the IME, so an unchanged one isn't resent every pump.
     ime_caret: Option<[f32; 4]>,
+    access: accesskit_winit::Adapter,
+    // The window's whole tree, which the adapter's activation handler answers from.
+    access_tree: semantics::Tree,
 }
 
 impl WindowEntry {
@@ -127,6 +134,8 @@ struct App {
     clipboard: Option<arboard::Clipboard>,
     // Windows that asked to paste, served at the next pump, so a paste never lands among the records being drained when it was asked for.
     pastes: Vec<Rid<handle::Window>>,
+    // What AccessKit's handlers asked, from their own threads, reported at the next pump.
+    access_requests: semantics::Requests,
 }
 
 impl App {
@@ -146,6 +155,7 @@ impl App {
             text: TextNormalizer::default(),
             clipboard: None,
             pastes: Vec::new(),
+            access_requests: semantics::Requests::default(),
         }
     }
 }
@@ -238,11 +248,33 @@ impl ApplicationHandler for App {
                             .map(|surface| (context, surface))
                     }) {
                         Ok((context, surface)) => {
+                            let access_tree = semantics::Tree::default();
+                            let access = accesskit_winit::Adapter::with_direct_handlers(
+                                event_loop,
+                                &window,
+                                semantics::Handler::new(
+                                    winit_id,
+                                    &self.access_requests,
+                                    &access_tree,
+                                ),
+                                semantics::Handler::new(
+                                    winit_id,
+                                    &self.access_requests,
+                                    &access_tree,
+                                ),
+                                semantics::Handler::new(
+                                    winit_id,
+                                    &self.access_requests,
+                                    &access_tree,
+                                ),
+                            );
                             window.set_visible(true);
                             // Until the first present this triggers, the window is unmapped on Wayland.
                             window.request_redraw();
                             let rid = self.windows.insert(WindowEntry {
                                 ime_caret: None,
+                                access,
+                                access_tree,
                                 presenter: Some(Presenter {
                                     surface,
                                     _context: context,
@@ -251,6 +283,11 @@ impl ApplicationHandler for App {
                             });
                             self.by_winit_id.insert(winit_id, rid);
                             self.create_results.push((command.token, Ok(rid)));
+                            // Always on, as on the web: the engine keeps the window's tree current, so an adapter asking for it gets it at once.
+                            self.events.push(&EventSemanticsActive {
+                                window: rid,
+                                active: true,
+                            });
                         }
                         Err(error) => {
                             self.create_results.push((
@@ -281,6 +318,10 @@ impl ApplicationHandler for App {
             );
             return;
         };
+        if let Some(entry) = self.windows.get_mut(rid) {
+            // AccessKit sees every event first, as it asks.
+            entry.access.process_event(&entry.window, &event);
+        }
         match event {
             WindowEvent::RedrawRequested => {
                 // Synchronous in-callback, per winit's contract (see resumed).
@@ -448,6 +489,7 @@ fn pump_once(state: &mut PlatformState) {
         return;
     }
     serve_pastes(&mut state.app);
+    serve_access_requests(&mut state.app);
     if let PumpStatus::Exit(_) = state
         .event_loop
         .pump_app_events(Some(Duration::ZERO), &mut state.app)
@@ -632,6 +674,50 @@ fn platform_clipboard_request_paste(window: Rid<handle::Window>) -> Result<(), F
     with_platform(|state| {
         state.app.pastes.push(window);
         Ok(())
+    })
+}
+
+// Reports what AccessKit asked since the last pump. One for a window gone since is dropped: it was in flight when the window went.
+fn serve_access_requests(app: &mut App) {
+    for (id, request) in app.access_requests.take() {
+        let Some(&window) = app.by_winit_id.get(&id) else {
+            continue;
+        };
+        if let Some((node, action, number, text)) = semantics::semantic_action(&request) {
+            app.events.push_tail(
+                &EventSemanticAction {
+                    window,
+                    node,
+                    action,
+                    number,
+                },
+                text.as_bytes(),
+            );
+        }
+    }
+}
+
+/// Applies a change to a native window's semantics tree, for assistive tech: kept whole for an adapter that asks for it, and passed to one already reading.
+#[buckminster_export]
+fn window_set_semantics(
+    window: Rid<handle::Window>,
+    update: SemanticUpdate<'_>,
+) -> Result<(), FfiError> {
+    with_platform(|platform| match platform.app.windows.try_get_mut(window) {
+        Ok(entry) => {
+            let translated = semantics::tree_update(&update);
+            entry.access_tree.apply(&translated);
+            // The tree's lock is released by now: AccessKit may ask for the tree from inside this call.
+            entry.access.update_if_active(|| translated);
+            Ok(())
+        }
+        Err(why) => {
+            let raw = window.raw();
+            Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!("window set_semantics: invalid handle {raw:#x}: {why}"),
+            ))
+        }
     })
 }
 

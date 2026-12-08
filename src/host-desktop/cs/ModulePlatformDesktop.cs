@@ -2,6 +2,7 @@ using System;
 using Buckminster.Ffi;
 using Buckminster.Host.Desktop.Ffi;
 using Buckminster.Input;
+using Buckminster.Input.Ffi;
 using Buckminster.Os;
 using Buckminster.Os.Ffi;
 using Buckminster.Rll.Ffi;
@@ -10,8 +11,8 @@ using Native = Buckminster.Host.Desktop.Ffi.Native;
 
 namespace Buckminster.Host.Desktop;
 
-// The managed face of this assembly's Rust winit layer (src/host-desktop/rust/platform.rs). Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, and the RLL's IPlatformRenderSurfaces capability. Inherits the Rust layer's contracts: process singleton, thread-bound to the first-calling thread, error in headless environments.
-internal sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces, IPlatformClipboard
+// The managed face of this assembly's Rust winit layer (src/host-desktop/rust/platform.rs). Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, the RLL's IPlatformRenderSurfaces capability, and the clipboard and assistive-tech (AccessKit) capabilities. Inherits the Rust layer's contracts: process singleton, thread-bound to the first-calling thread, error in headless environments.
+internal sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces, IPlatformClipboard, IPlatformSemantics
 {
     public Type[] Dependencies
     {
@@ -67,6 +68,11 @@ internal sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPl
         // Desktop's IME takes no surrounding text yet, so only the session and the caret cross.
         Rect2F caret = state.GetValueOrDefault().Caret;
         Native.WindowSetTextInput(window, state.GetValueOrDefault().Session, caret.Min.X, caret.Min.Y, caret.Max.X - caret.Min.X, caret.Max.Y - caret.Min.Y);
+    }
+
+    void IPlatformSemantics.PushSemantics(RidWindow window, SemanticUpdate update)
+    {
+        Native.WindowSetSemantics(window, update);
     }
 
     void IPlatformClipboard.WriteClipboard(string text)

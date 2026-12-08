@@ -31,9 +31,14 @@ log = "0.4"
 winit = "=0.30.13"
 # The OS clipboard, for text fields' copy and paste (winit has none). Text only. On Wayland it needs the compositor's data-control protocol, and otherwise goes through XWayland.
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+# Assistive tech (UIA, NSAccessibility, AT-SPI) for winit windows. Its AT-SPI side runs on async-io (zbus).
+accesskit = "0.25"
+accesskit_winit = "0.34"
 # The interim window-clear presenter: Wayland never maps a window until a buffer is committed, so an unpainted window is invisible.
 softbuffer = "0.4"
 
 [dev-dependencies]
+# Applies translated updates as an assistive tech's adapter would, so the translation's tests check what AccessKit accepts.
+accesskit_consumer = "0.39"
 # Every test runs under the strict test logger (#[buckminster_test_support::test]).
 buckminster-test-support = { path = "../test-support" }

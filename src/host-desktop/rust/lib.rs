@@ -9,6 +9,7 @@ use buckminster_text as _;
 use buckminster_windowing as _;
 
 mod platform;
+mod semantics;
 
 use buckminster_core::ffi::buckminster_export;
 
