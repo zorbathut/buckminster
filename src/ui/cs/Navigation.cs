@@ -217,6 +217,8 @@ public enum FocusCause
     Code,
     /// <summary>The input repairing focus: the focused node left, was disabled or went under a modal, or a navigation scope came to the top.</summary>
     Restore,
+    /// <summary>Assistive tech, such as a screen reader moving to a node (<see cref="UiInput.Perform"/>). A text field starts editing, as it does for Tab.</summary>
+    Assistive,
 }
 
 /// <summary>A node gaining or losing a user's focus.</summary>

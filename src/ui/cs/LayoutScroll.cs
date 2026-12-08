@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Buckminster.Input;
 
 namespace Buckminster.Ui;
 
@@ -65,6 +66,12 @@ public sealed class LayoutScroll : Layout
         {
             return Math.Clamp(Offset.Value, 0, MaxOffset);
         }
+    }
+
+    /// <inheritdoc/>
+    public override Semantics? Describe()
+    {
+        return new Semantics { Role = SemanticRole.ScrollView };
     }
 
     /// <summary>Scrolling: the wheel over the viewport, and dragging with touch or a pen. A mouse drag never scrolls, so dragging an item out of a scrolling list is never taken from it.</summary>

@@ -21,7 +21,7 @@ public enum TextCaretPolicy
 public sealed record class TextEdit(string Before, string After, int Start, int RemovedLength, int InsertedLength);
 
 /// <summary>An editable text field: a line, or with <see cref="Multiline"/> a paragraph, that a user types into, with a caret, selection, clipboard, undo, IME composition and a filter.</summary>
-/// <remarks><para>Focusing it doesn't start editing: a press, Accept, Tab (focus arriving by <see cref="FocusCause.Sequential"/>) or typing a character into it while it is focused does, and Enter (on a single line), Escape or focus leaving ends it. While a user edits it the field owns what it shows, so an app writing <see cref="Text"/> meanwhile (a sim echoing a tick late) never moves the caret or loses a keystroke; the value takes the user's text when the session commits, as a user change (<see cref="UserValue{T}.UserChanged"/>), and only if the user changed it. <see cref="SetText"/> is the app's way to change the text mid-session.</para>
+/// <remarks><para>Focusing it doesn't start editing: a press, Accept, Tab or assistive tech (focus arriving by <see cref="FocusCause.Sequential"/> or <see cref="FocusCause.Assistive"/>) or typing a character into it while it is focused does, and Enter (on a single line), Escape or focus leaving ends it. While a user edits it the field owns what it shows, so an app writing <see cref="Text"/> meanwhile (a sim echoing a tick late) never moves the caret or loses a keystroke; the value takes the user's text when the session commits, as a user change (<see cref="UserValue{T}.UserChanged"/>), and only if the user changed it. <see cref="SetText"/> is the app's way to change the text mid-session.</para>
 /// <para>Composition (the IME's preedit) shows at the caret but is never part of the text: the filter, <see cref="MaxLength"/> and undo see it only once committed, and focus leaving commits it.</para>
 /// <para>An editing field takes every key but Tab, so a game binding never fires while the user types; its key bindings (arrows, Home, End, Backspace, Delete, and with Control or Command: A, C, X, V, Z, Y) match by <see cref="KeyEventData.ShortcutCode"/>.</para></remarks>
 public sealed class LayoutTextField : Layout
@@ -370,6 +370,17 @@ public sealed class LayoutTextField : Layout
             context.Child(index).Skip();
         }
         viewWidth = size.X;
+    }
+
+    /// <inheritdoc/>
+    public override Semantics? Describe()
+    {
+        return new Semantics
+        {
+            Role = multiline ? SemanticRole.MultilineTextInput : SemanticRole.TextInput,
+            Value = Shown,
+            Selection = editor != null ? new SemanticSelection(anchor, focus) : null,
+        };
     }
 
     /// <inheritdoc/>
@@ -1150,7 +1161,7 @@ public sealed class LayoutTextField : Layout
 
         public override void FocusChanged(FocusChange change)
         {
-            if (change.Gained && change.Cause == FocusCause.Sequential && field.editor == null && change.User.TypesText && change.User.Focused == change.Node)
+            if (change.Gained && (change.Cause == FocusCause.Sequential || change.Cause == FocusCause.Assistive) && field.editor == null && change.User.TypesText && change.User.Focused == change.Node)
             {
                 field.Begin(change.User);
             }
@@ -1181,6 +1192,21 @@ public sealed class LayoutTextField : Layout
         public override TextEditView? EditView(UiUser user)
         {
             return field.View(user);
+        }
+
+        public override void Assist(SemanticRequest request)
+        {
+            if (request.Action != SemanticAction.SetValue)
+            {
+                return;
+            }
+            // Assistive tech setting the value is the user's edit, through the rules typing obeys (the filter, the maximum length, a single line), in a session it starts if none is under way, as focusing the field from assistive tech would.
+            if (field.editor == null && !field.Begin(request.User) || field.editor != request.User)
+            {
+                return;
+            }
+            request.Use();
+            field.Replace(0, field.buffer.Length, request.Text, EditGroup.None);
         }
     }
 }

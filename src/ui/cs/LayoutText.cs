@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Buckminster.Input;
 using Buckminster.Text;
 
 namespace Buckminster.Ui;
@@ -225,6 +226,12 @@ public sealed class LayoutText : Layout
         {
             context.Child(index).Skip();
         }
+    }
+
+    /// <inheritdoc/>
+    public override Semantics? Describe()
+    {
+        return new Semantics { Role = SemanticRole.Label, Value = text };
     }
 
     /// <inheritdoc/>

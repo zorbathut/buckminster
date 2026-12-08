@@ -72,6 +72,7 @@ public sealed class Node
 
     // Paint state: the retained draw list, and what it was painted at; a change to either, or paintDirty, repaints.
     private Painter? painter;
+    private Semantics? semantics;
     private bool clipChildren;
     private readonly List<DrawCommand> drawList = new List<DrawCommand>();
     private bool paintDirty = true;
@@ -358,6 +359,27 @@ public sealed class Node
             // The content paints inside the padding.
             paintDirty = true;
             SizingChanged();
+        }
+    }
+
+    // ---------- Semantics
+
+    /// <summary>What this node is to assistive tech and to tests that find nodes by role and name, over what its layout says (<see cref="Layout.Describe"/>); null for nothing of its own. A node with semantics, from either, or a focusable one, is in the surface's semantics tree (<see cref="UiInput.SemanticsOf"/>). Changing it lays nothing out or paints nothing.</summary>
+    public Semantics? Semantics
+    {
+        get
+        {
+            return semantics;
+        }
+        set
+        {
+            if (Equals(semantics, value))
+            {
+                return;
+            }
+            value?.Validate();
+            root.CheckMutation(this, Invalidation.None, nameof(Semantics));
+            semantics = value;
         }
     }
 

@@ -134,6 +134,9 @@ public enum FocusCause
 
     /// The input repairing focus: the focused node left, was disabled or went under a modal, or a navigation scope came to the top.
     Restore = 4,
+
+    /// Assistive tech, such as a screen reader moving to a node (String)). A text field starts editing, as it does for Tab.
+    Assistive = 5,
 }
 
 /// A node gaining or losing a user's focus.
@@ -217,6 +220,9 @@ public abstract class InputBehavior
 {
     protected InputBehavior();
 
+    /// Assistive tech asked this node to set its value, step it, or expand or collapse (SemanticRequest); call Use when it's done. Asked only of the node itself. A click arrives as Accept, through NavInput).
+    public virtual void Assist(SemanticRequest request);
+
     /// Another button went down or up during an interaction this behaviour takes part in.
     public virtual void ButtonChanged(PointerButtonChange change);
 
@@ -286,6 +292,7 @@ public enum InputResult
 public sealed class InputSlots : InputBehavior
 {
     public InputSlots();
+    public Action<SemanticRequest>? Assisting { get; set; }
     public Action<PointerButtonChange>? ButtonChanging { get; set; }
     public Func<UiUser, TextEditView?>? EditViewing { get; set; }
     public Action<EditingChange>? EditingChanging { get; set; }
@@ -303,6 +310,7 @@ public sealed class InputSlots : InputBehavior
     public Action<PointerPress>? PreviewPressed { get; set; }
     public Action<TextEntry>? Texting { get; set; }
     public Action<WheelTurn>? Wheeled { get; set; }
+    public override void Assist(SemanticRequest request);
     public override void ButtonChanged(PointerButtonChange change);
     public override TextEditView? EditView(UiUser user);
     public override void EditingChanged(EditingChange change);
@@ -412,6 +420,9 @@ public abstract class Layout
 
     /// For changes String) can't express: checks the change, runs apply, and marks the node with invalidation. The caller skips equal values itself.
     protected void Change(string property, Invalidation invalidation, Action apply);
+
+    /// What the node is to assistive tech, from what the layout knows (a text's text, a field's value and selection), read each time the semantics tree is built; the node's own Semantics overrides it field by field. Null, the default, for nothing. Like measure it must change nothing.
+    public virtual Semantics? Describe();
 
     /// The content's minimum and natural height at content width width.
     public abstract ExtentHeight MeasureHeight(MeasureContext context, float width);
@@ -579,6 +590,7 @@ public sealed class LayoutScroll : Layout
     /// How far one wheel notch scrolls, in logical units. Finite and non-negative; default 48 (three lines of 16-unit text).
     public float WheelStep { get; set; }
     public override void Arrange(ArrangeContext context, Vector2F size);
+    public override Semantics? Describe();
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
     public override Vector2F Reveal(Rect2F rect);
@@ -630,6 +642,7 @@ public sealed class LayoutText : Layout
     /// The widest the text asks to be, in ems of Size: its natural width is its unwrapped width capped here (but never below its widest word). Null asks for the whole text on one line. Default 35.
     public float? WrapWidth { get; set; }
     public override void Arrange(ArrangeContext context, Vector2F size);
+    public override Semantics? Describe();
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
     public override void Paint(PaintContext context, Vector2F size);
@@ -684,6 +697,7 @@ public sealed class LayoutTextField : Layout
     /// The text's weight, 1 to 1000. Default 400.
     public float Weight { get; set; }
     public override void Arrange(ArrangeContext context, Vector2F size);
+    public override Semantics? Describe();
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
     public override void Paint(PaintContext context, Vector2F size);
@@ -891,6 +905,9 @@ public sealed class Node
 
     /// The tree this node belongs to.
     public UiRoot Root { get; }
+
+    /// What this node is to assistive tech and to tests that find nodes by role and name, over what its layout says (Describe); null for nothing of its own. A node with semantics, from either, or a focusable one, is in the surface's semantics tree (UiSurface)). Changing it lays nothing out or paints nothing.
+    public Semantics? Semantics { get; set; }
 
     /// Parameters this node's parent's layout reads, such as a SlotPin; null if the parent needs none. A slot of a type the parent doesn't read is refused when the parent measures.
     public ILayoutSlot? Slot { get; set; }
@@ -1199,6 +1216,146 @@ public sealed class Popup
     public Placement Placement { get; set; }
 }
 
+/// One node of a SemanticTree: a UI node's semantics as assistive tech sees them, after merging, naming and pruning.
+public sealed class SemanticNode
+{
+    /// What assistive tech may ask of it.
+    public IReadOnlyList<SemanticAction> Actions { get; }
+
+    /// Its rectangle in the surface's physical pixels.
+    public Rect2F Bounds { get; }
+    public IReadOnlyList<SemanticNode> Children { get; }
+
+    /// Whether its descendants are clipped to its bounds: by its own node, or by one between it and them that isn't in the tree.
+    public bool ClipsChildren { get; }
+    public string Description { get; }
+    public bool Disabled { get; }
+    public bool? Expanded { get; }
+
+    /// Whether it holds the primary user's focus.
+    public bool Focused { get; }
+
+    /// A heading's level from 1, or 0.
+    public int Level { get; }
+
+    /// The accessible name; empty for none.
+    public string Name { get; }
+
+    /// The UI node, or null for the tree's root, which stands for the surface.
+    public Node? Node { get; }
+    public SemanticNode? Parent { get; }
+    public SemanticRange? Range { get; }
+    public SemanticRole Role { get; }
+    public bool Selected { get; }
+    public SemanticSelection? Selection { get; }
+    public string TestId { get; }
+    public SemanticToggled? Toggled { get; }
+    public string Value { get; }
+    public override string ToString();
+}
+
+/// A range's current value and bounds; Step is what Increment and Decrement move by, 0 for neither.
+public readonly struct SemanticRange : IEquatable<SemanticRange>
+{
+    /// A range's current value and bounds; Step is what Increment and Decrement move by, 0 for neither.
+    public SemanticRange(double Value, double Min, double Max, double Step);
+    public double Max { get; set; }
+    public double Min { get; set; }
+    public double Step { get; set; }
+    public double Value { get; set; }
+}
+
+/// An action assistive tech asked of a node, for its behaviours (SemanticRequest)): SetValue, Increment, Decrement, Expand or Collapse. Focus, ScrollIntoView and Click never arrive here; the input does the first two itself, and Click arrives as Accept.
+public sealed class SemanticRequest
+{
+    public SemanticAction Action { get; }
+    public bool IsUsed { get; }
+    public Node Node { get; }
+
+    /// A range's new value, for SetValue on a range.
+    public double Number { get; }
+
+    /// The new text, for SetValue on a text field; empty otherwise.
+    public string Text { get; }
+
+    /// The user assistive tech acts as: PrimaryUser.
+    public UiUser User { get; }
+
+    /// Takes the request.
+    public void Use();
+}
+
+/// A text selection in UTF-16 indices: where it started and where it extends to, equal for a caret.
+public readonly struct SemanticSelection : IEquatable<SemanticSelection>
+{
+    /// A text selection in UTF-16 indices: where it started and where it extends to, equal for a caret.
+    public SemanticSelection(int Anchor, int Focus);
+    public int Anchor { get; set; }
+    public int Focus { get; set; }
+}
+
+/// A snapshot of one surface's semantics (UiSurface)): what assistive tech is shown, and what tests query by role and name. Queries are strict: String) wants exactly one match, as a user would find exactly one "OK" button.
+public sealed class SemanticTree
+{
+    /// The node with the primary user's focus, or null.
+    public SemanticNode? Focus { get; }
+
+    /// Whether the focus is on the first, or last, focusable node of the topmost navigation scope, and its edge doesn't wrap: Previous, or Next, would find nothing.
+    public bool FocusFirst { get; }
+    public bool FocusLast { get; }
+
+    /// Every node, the root first, in reading order.
+    public IEnumerable<SemanticNode> Nodes { get; }
+
+    /// The surface's node, a Window, holding each attached root's nodes in attach order.
+    public SemanticNode Root { get; }
+
+    /// Every node matching all the filters given: a role, a name (exactly, or containing a substring), a value, a test id.
+    public List<SemanticNode> All(SemanticRole? role = null, string? name = null, string? nameContains = null, string? value = null, string? testId = null);
+
+    /// The tree, one node a line, indented by depth.
+    public string Dump();
+
+    /// The one node matching the filters; throws, printing the tree, if none or several do.
+    public SemanticNode Get(SemanticRole? role = null, string? name = null, string? nameContains = null, string? value = null, string? testId = null);
+
+    /// The one node matching the filters, or null if none does; throws, printing the tree, if several do.
+    public SemanticNode? Query(SemanticRole? role = null, string? name = null, string? nameContains = null, string? value = null, string? testId = null);
+}
+
+/// What a node is to assistive tech and to tests that find nodes by role and name: set on Semantics, over what the node's layout says of itself (Describe), field by field. Null fields are unset, so the layout's show through. Immutable and comparable by value, so one instance can be shared.
+public sealed class Semantics : IEquatable<Semantics>
+{
+    public Semantics();
+    public string? Description { get; set; }
+
+    /// Whether an expandable node is open; unset for one that doesn't expand.
+    public bool? Expanded { get; set; }
+
+    /// The accessible name. Unset, a role named from its content (a button, a tab) takes its descendants' text.
+    public string? Label { get; set; }
+
+    /// A heading's level, from 1.
+    public int? Level { get; set; }
+
+    /// A slider's or progress indicator's value and bounds.
+    public SemanticRange? Range { get; set; }
+
+    /// The node's role; unset, the layout's, else Group.
+    public SemanticRole? Role { get; set; }
+    public bool? Selected { get; set; }
+
+    /// A text field's selection, in UTF-16 indices of its value; a layout that edits text supplies it.
+    public SemanticSelection? Selection { get; set; }
+
+    /// An identifier for tests and automation, which users never see.
+    public string? TestId { get; set; }
+    public SemanticToggled? Toggled { get; set; }
+
+    /// The text of a label or text field, or a range's value as text ("38%").
+    public string? Value { get; set; }
+}
+
 /// How a node's size on one axis is chosen.
 public enum SizeKind
 {
@@ -1385,6 +1542,9 @@ public sealed class UiInput
     /// A navigation action for user from a source other than keys (a gamepad), with its phase: a press is routed like a key's, and its repeats and release follow whoever took the press. cancelled marks a release the user didn't make.
     public InputResult Navigate(UiUser user, NavAction action, NavPhase phase, bool cancelled);
 
+    /// Does what assistive tech asks of node, as the primary user: what a platform reports, and what tests use to act as a screen reader would. Focus moves focus there (Assistive); ScrollIntoView scrolls it into view; Click is Accept, focusing the node first if it can take focus, then pressed and released on the way Accept goes from a focused node, so a handler on an ancestor hears it, without disturbing a key the user holds; the rest go to the node's behaviours (SemanticRequest)), with number or text for SetValue. A request for a node that has gone, been disabled or gone under a modal is dropped, since assistive tech acts on a tree a frame old.
+    public void Perform(Node node, SemanticAction action, double? number = null, string? text = null);
+
     /// A button went down or up at position. cancelled marks a release the user didn't make (focus loss), which ends the interaction for everyone in it without activating anything.
     public InputResult PointerButton(UiSurface surface, Pointer pointer, MouseButton button, bool pressed, bool cancelled, Vector2F position, KeyModifiers modifiers);
 
@@ -1393,6 +1553,9 @@ public sealed class UiInput
 
     /// The pointer moved to position, in surface's pixels.
     public InputResult PointerMove(UiSurface surface, Pointer pointer, Vector2F position, KeyModifiers modifiers);
+
+    /// The semantics of everything on surface, as of now: each attached root's nodes in attach order under one Window node. A node is in it if it has semantics (its own Semantics or its layout's Describe) or is focusable; other nodes are passed over and their children taken up by the nearest node that is in it. Unplaced nodes and anything under a modal are left out, and a popup sits right after the node that owns it, among that node's siblings, so it neither takes its owner's role as presentational nor sits inside its clip. Call between frames, after layout, as for drawing.
+    public SemanticTree SemanticsOf(UiSurface surface);
 
     /// The surface root is attached to here, or null.
     public UiSurface? SurfaceOf(UiRoot root);

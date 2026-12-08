@@ -66,6 +66,12 @@ public abstract class Layout
         return Vector2F.Zero;
     }
 
+    /// <summary>What the node is to assistive tech, from what the layout knows (a text's text, a field's value and selection), read each time the semantics tree is built; the node's own <see cref="Node.Semantics"/> overrides it field by field. Null, the default, for nothing. Like measure it must change nothing.</summary>
+    public virtual Semantics? Describe()
+    {
+        return null;
+    }
+
     /// <summary>Paints the node's content, such as an image or text, into <paramref name="context"/>, within a content box of <paramref name="size"/> whose top-left is (0, 0). Coordinates are physical (x rightward) whatever the content's direction. Runs after layout, only when the node needs repainting; like measure it must change nothing. The default paints nothing.</summary>
     public virtual void Paint(PaintContext context, Vector2F size)
     {

@@ -126,6 +126,11 @@ public abstract class InputBehavior
         return null;
     }
 
+    /// <summary>Assistive tech asked this node to set its value, step it, or expand or collapse (<see cref="SemanticRequest"/>); call <see cref="SemanticRequest.Use"/> when it's done. Asked only of the node itself. A click arrives as Accept, through <see cref="Navigate"/>.</summary>
+    public virtual void Assist(SemanticRequest request)
+    {
+    }
+
     /// <summary>Navigation found nothing to go to inside this focus scope, whose edge rule kept focus where it was: the place for a bump sound, or for handing focus elsewhere.</summary>
     public virtual void NavigationFailed(NavFailure failure)
     {
@@ -168,6 +173,14 @@ public sealed class InputSlots : InputBehavior
     public Action<EditingChange>? EditingChanging { get; set; }
 
     public Func<UiUser, TextEditView?>? EditViewing { get; set; }
+
+    public Action<SemanticRequest>? Assisting { get; set; }
+
+    /// <inheritdoc/>
+    public override void Assist(SemanticRequest request)
+    {
+        Assisting?.Invoke(request);
+    }
 
     /// <inheritdoc/>
     public override TextEditView? EditView(UiUser user)
