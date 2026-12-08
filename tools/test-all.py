@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from typing import cast
 
@@ -168,14 +169,24 @@ def _cell_name(base: str, variant: webvariant.WebVariant) -> str:
     return base if variant.is_default else f"{base}-{variant.name}"
 
 
-def _run_cell(results: list[tuple[str, bool]], base: str, variant: webvariant.WebVariant, cell: Callable[[], bool]) -> None:
-    """Runs one variant cell and records its row."""
-    name = _cell_name(base, variant)
+# A summary row: its name, whether it passed, and how long it took in seconds.
+Row = tuple[str, bool, float]
+
+
+def _run_row(results: list[Row], name: str, section: Callable[[], bool]) -> None:
+    """Runs one section under its banner and records its row, timed."""
     _banner(name)
-    results.append((name, cell()))
+    start = time.monotonic()
+    passed = section()
+    results.append((name, passed, time.monotonic() - start))
 
 
-def _run_wasm_cells(dotnet: str, chrome: str, variant: webvariant.WebVariant, results: list[tuple[str, bool]]) -> None:
+def _run_cell(results: list[Row], base: str, variant: webvariant.WebVariant, cell: Callable[[], bool]) -> None:
+    """Runs one variant cell and records its row."""
+    _run_row(results, _cell_name(base, variant), cell)
+
+
+def _run_wasm_cells(dotnet: str, chrome: str, variant: webvariant.WebVariant, results: list[Row]) -> None:
     """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in the browser, and the demo project's page."""
     src = os.path.join(util.repo_root(), "src")
     # One publish serves both test host cells: its two entry scripts (Node's main.mjs, the browser's index.html) share a bundle.
@@ -241,88 +252,84 @@ def run(args: list[str]) -> None:
     tc = toolchains.ensure_toolchains(NEEDS)
     src = os.path.join(util.repo_root(), "src")
     env = toolchains.tool_env(tc)
+    build_start = time.monotonic()
     util.run(["scons", "build", *sorted({target for variant in _WEB_VARIANTS for target in variant.scons_targets})], cwd=util.repo_root(), env=env)
+    build_seconds = time.monotonic() - build_start
     emsdk = toolchains.emsdk_env(tc.dotnet)
     chrome = tc.chrome
 
-    # Each row: its name, and whether it passed.
-    results: list[tuple[str, bool]] = []
+    results: list[Row] = []
 
-    _banner("rust-native")
-    # Separate invocations: plain `cargo test` covers the default-members, and each excluded crate runs in its own explicit -p invocation (reasons in src/Cargo.toml).
-    rust_native_ok = _run_section([tc.cargo, "test"], cwd=src)
-    rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-ffi-dump"], cwd=src) and rust_native_ok
-    rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-api-dump"], cwd=src) and rust_native_ok
-    rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-shader-compile"], cwd=src) and rust_native_ok
-    rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-desktop"], cwd=src) and rust_native_ok
-    # Same wgpu-native PATH setup, and no BUCKMINSTER_WGPU_NATIVE export, as in tools/test.py.
-    webgpu_env = dict(os.environ)
-    webgpu_env["PATH"] = os.pathsep.join([os.path.join(tc.wgpu_native, "lib"), webgpu_env.get("PATH", "")])
-    rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-webgpu-sys"], cwd=src, env=webgpu_env) and rust_native_ok
-    rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-rll"], cwd=src, env=webgpu_env) and rust_native_ok
-    rust_native_ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-web"], cwd=src, env=webgpu_env) and rust_native_ok
-    results.append(("rust-native", rust_native_ok))
+    def rust_native() -> bool:
+        # Separate invocations: plain `cargo test` covers the default-members, and each excluded crate runs in its own explicit -p invocation (reasons in src/Cargo.toml).
+        ok = _run_section([tc.cargo, "test"], cwd=src)
+        ok = _run_section([tc.cargo, "test", "-p", "buckminster-ffi-dump"], cwd=src) and ok
+        ok = _run_section([tc.cargo, "test", "-p", "buckminster-api-dump"], cwd=src) and ok
+        ok = _run_section([tc.cargo, "test", "-p", "buckminster-shader-compile"], cwd=src) and ok
+        ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-desktop"], cwd=src) and ok
+        # Same wgpu-native PATH setup, and no BUCKMINSTER_WGPU_NATIVE export, as in tools/test.py.
+        webgpu_env = dict(os.environ)
+        webgpu_env["PATH"] = os.pathsep.join([os.path.join(tc.wgpu_native, "lib"), webgpu_env.get("PATH", "")])
+        ok = _run_section([tc.cargo, "test", "-p", "buckminster-webgpu-sys"], cwd=src, env=webgpu_env) and ok
+        ok = _run_section([tc.cargo, "test", "-p", "buckminster-rll"], cwd=src, env=webgpu_env) and ok
+        ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-web"], cwd=src, env=webgpu_env) and ok
+        return ok
 
-    _banner("rust-wasm-node")
+    _run_row(results, "rust-native", rust_native)
+
     # Node cells get timeouts because a hung wasm runtime would stall the matrix (and CI) forever; the browser cells are bounded by the CDP driver's own timeout. Default-members only: the dump bin never builds for wasm.
-    results.append(("rust-wasm-node", _run_section([tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=src, env=emsdk, timeout=600)))
+    _run_row(results, "rust-wasm-node", lambda: _run_section([tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=src, env=emsdk, timeout=600))
 
-    _banner("rust-wasm-node-threads")
     # Rust's suite on the threaded web variants' std, so the thread tests single-threaded wasm leaves out run on wasm too. Node rather than the browser because only .NET refuses Node with threads; emscripten doesn't. Node can't load a Worker while the test thread blocks on a join, so every thread a test holds at once must find one already loaded: the pool covers the most any test starts together (rid's concurrent claims, 8) with room to spare, and a strict pool makes a test that outgrows it fail at once rather than deadlock. libtest itself runs tests on the main thread under emscripten. The heap grows because each Rust thread takes a 2 MiB stack from it, and emscripten's default 16 MiB runs out at rid's 8 (pthread_create then fails as heap corruption).
     threads_env, threads_args = buildtargets.threads_cargo(emsdk, tc.cargo, "threads-tests", ["-pthread", "-sPTHREAD_POOL_SIZE=12", "-sPTHREAD_POOL_SIZE_STRICT=2", "-sALLOW_MEMORY_GROWTH=1"])
-    results.append(("rust-wasm-node-threads", _run_section([tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *threads_args], cwd=src, env=threads_env, timeout=900)))
+    _run_row(results, "rust-wasm-node-threads", lambda: _run_section([tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *threads_args], cwd=src, env=threads_env, timeout=900))
 
-    _banner("rust-wasm-browser")
-    ok = True
-    try:
-        # Staging dirs are keyed on hash-suffixed binary names; clear the parent so stale ones don't accumulate.
-        shutil.rmtree(os.path.join(src, "target", "browser-rust-tests"), ignore_errors=True)
-        binaries = wasmbrowser.list_rust_wasm_test_binaries(tc.cargo, emsdk)
-        if not binaries:
-            print("FAIL: no wasm test binaries found")
+    def rust_wasm_browser() -> bool:
+        ok = True
+        try:
+            # Staging dirs are keyed on hash-suffixed binary names; clear the parent so stale ones don't accumulate.
+            shutil.rmtree(os.path.join(src, "target", "browser-rust-tests"), ignore_errors=True)
+            binaries = wasmbrowser.list_rust_wasm_test_binaries(tc.cargo, emsdk)
+            if not binaries:
+                print("FAIL: no wasm test binaries found")
+                ok = False
+            for binary in binaries:
+                staging = wasmbrowser.stage_rust_test(binary)
+                ok = _run_browser_page(chrome, staging, "index.html", os.path.basename(binary), os.path.join(staging, "golden-failures")) and ok
+        except (RuntimeError, OSError) as error:
+            print(f"FAIL: {error}")
             ok = False
-        for binary in binaries:
-            staging = wasmbrowser.stage_rust_test(binary)
-            ok = _run_browser_page(chrome, staging, "index.html", os.path.basename(binary), os.path.join(staging, "golden-failures")) and ok
-    except (RuntimeError, OSError) as error:
-        print(f"FAIL: {error}")
-        ok = False
-    results.append(("rust-wasm-browser", ok))
+        return ok
 
-    _banner("cs-native")
-    ok = _run_section([tc.dotnet, "test", "--solution", "Buckminster.slnx", "--no-build"], cwd=util.repo_root())
-    for solution in _project_test_solutions():
-        ok = _run_section([tc.dotnet, "test", "--solution", solution, "--no-build"], cwd=util.repo_root()) and ok
-    results.append(("cs-native", ok))
+    _run_row(results, "rust-wasm-browser", rust_wasm_browser)
+
+    def cs_native() -> bool:
+        ok = _run_section([tc.dotnet, "test", "--solution", "Buckminster.slnx", "--no-build"], cwd=util.repo_root())
+        for solution in _project_test_solutions():
+            ok = _run_section([tc.dotnet, "test", "--solution", solution, "--no-build"], cwd=util.repo_root()) and ok
+        return ok
+
+    _run_row(results, "cs-native", cs_native)
 
     demo_dll = _demo_executable(tc.dotnet)
-
-    _banner("cs-desktop-host")
-    results.append(("cs-desktop-host", demo_dll is not None and _run_desktop_smoke(tc.dotnet, demo_dll)))
-
-    _banner("cs-desktop-windowed")
-    results.append(("cs-desktop-windowed", demo_dll is not None and _run_windowed_smoke(tc.dotnet, demo_dll)))
-
-    _banner("web-variant-backstop")
-    results.append(("web-variant-backstop", _check_variant_backstop(tc.dotnet)))
+    _run_row(results, "cs-desktop-host", lambda: demo_dll is not None and _run_desktop_smoke(tc.dotnet, demo_dll))
+    _run_row(results, "cs-desktop-windowed", lambda: demo_dll is not None and _run_windowed_smoke(tc.dotnet, demo_dll))
+    _run_row(results, "web-variant-backstop", lambda: _check_variant_backstop(tc.dotnet))
 
     for variant in _WEB_VARIANTS:
         _run_wasm_cells(tc.dotnet, chrome, variant, results)
 
     # Gates as matrix rows: the matrix can't be green while CI's check or api steps would fail. Last, so the behavior cells report first.
     tools = os.path.join(util.repo_root(), "tools")
-    _banner("static-check")
-    results.append(("static-check", _run_section([sys.executable, "-u", os.path.join(tools, "check.py")], cwd=tools)))
-    _banner("api-check")
-    results.append(("api-check", _run_section([sys.executable, "-u", os.path.join(tools, "api.py"), "--check"], cwd=tools)))
+    _run_row(results, "static-check", lambda: _run_section([sys.executable, "-u", os.path.join(tools, "check.py")], cwd=tools))
+    _run_row(results, "api-check", lambda: _run_section([sys.executable, "-u", os.path.join(tools, "api.py"), "--check"], cwd=tools))
 
     _banner("summary")
-    failed = False
-    for name, passed in results:
-        print(f"{name:40s} {'PASS' if passed else 'FAIL'}")
-        failed = failed or not passed
-    sys.exit(1 if failed else 0)
-
+    print(f"{'build':40s}      {build_seconds:7.1f}s")
+    for name, passed, seconds in results:
+        print(f"{name:40s} {'PASS' if passed else 'FAIL'} {seconds:7.1f}s")
+    print(f"{'total':40s}      {build_seconds + sum(seconds for _, _, seconds in results):7.1f}s")
+    sys.exit(0 if all(passed for _, passed, _ in results) else 1)
 
 if __name__ == "__main__":
     run(sys.argv[1:])
