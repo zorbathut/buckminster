@@ -1,0 +1,11 @@
+<Project>
+    <!-- The desktop host's native libraries: Buckminster.Core.csproj ships them to everything that references it, and src/WasmLink.props names them to keep them out of wasm executables. -->
+    <PropertyGroup>
+        <!-- The desktop executor cdylib (buckminster-host-desktop, lib name "buckminster"); DllImport("buckminster") resolves both libbuckminster.so and buckminster.dll. macOS waits for the mac target. -->
+        <BuckminsterNativeLibrary>$(MSBuildThisFileDirectory)target/debug/libbuckminster.so</BuckminsterNativeLibrary>
+        <BuckminsterNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(MSBuildThisFileDirectory)target/debug/buckminster.dll</BuckminsterNativeLibrary>
+        <!-- The desktop WebGPU provider, dynamically linked because its static archive collides with any Rust consumer. Staged by the tool's build-rust step; the cdylib's $ORIGIN rpath finds it beside libbuckminster.so. -->
+        <BuckminsterWgpuNativeLibrary>$(MSBuildThisFileDirectory)target/debug/libwgpu_native.so</BuckminsterWgpuNativeLibrary>
+        <BuckminsterWgpuNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(MSBuildThisFileDirectory)target/debug/wgpu_native.dll</BuckminsterWgpuNativeLibrary>
+    </PropertyGroup>
+</Project>

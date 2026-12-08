@@ -1,4 +1,4 @@
-"""Unit tests for the publish's checks: function names in a wasm module, and a publish's identity as a web build variant."""
+"""Unit tests for the publish's checks: function names in a wasm module, a publish's identity as a web build variant, and the desktop native libraries it must not carry."""
 
 import os
 import tempfile
@@ -73,6 +73,19 @@ class VariantIdentity(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             os.makedirs(os.path.join(temp, "_framework"))
             self.assertTrue(wasmnative.find_variant_mismatches(temp, webvariant.DEFAULT))
+
+
+class DesktopNatives(unittest.TestCase):
+    def test_each_platforms_desktop_libraries_are_found_and_nothing_else(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            os.makedirs(os.path.join(temp, "wwwroot", "_framework"))
+            natives = ["libbuckminster.so", "buckminster.dll", "libwgpu_native.so", "wgpu_native.dll", "libbuckminster.dylib"]
+            others = ["dotnet.native.wasm", "buckminster.a", "Buckminster.Core.dll"]
+            for name in natives:
+                open(os.path.join(temp, name), "wb").close()
+            for name in others:
+                open(os.path.join(temp, "wwwroot", "_framework", name), "wb").close()
+            self.assertEqual(sorted(os.path.basename(path) for path in wasmnative.find_desktop_natives(temp)), sorted(natives))
 
 
 if __name__ == "__main__":

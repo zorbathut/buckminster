@@ -1,4 +1,5 @@
 <Project>
+    <Import Project="$(MSBuildThisFileDirectory)NativeLibraries.props" />
     <!-- What every wasm executable links: the test host (src/test-wasm) and each project's generated web executable (tools/lib/projectgen.py). The settings that make the browser-wasm runtime agree with the Rust staticlib and the web WebGPU provider live here, once; test-host-only settings live in WasmHost.props. -->
     <PropertyGroup>
         <!-- The Rust staticlib is panic=unwind, which emits wasm exception handling by default since Rust 1.93, so the .NET link must use wasm-EH too (its flavor differs; the flag below reconciles it). Pinned because global.json's rollForward lets the SDK band drift. -->
@@ -57,6 +58,27 @@
         <ItemGroup>
             <_WasmLinkDependencies Include="$(MSBuildThisFileDirectory)rll/js/library_buckminster_rll.js" />
             <_WasmLinkDependencies Include="$(MSBuildThisFileDirectory)host-web/js/library_buckminster_host_web.js" />
+        </ItemGroup>
+    </Target>
+    <!-- Buckminster.Core ships the desktop native libraries to everything that references it, as copy-to-output items, which a wasm executable has no use for: without this, every web build and publish carries about 230 MB of them beside wwwroot. Matched by path, since the SDK strips any marking metadata from items crossing a project reference. The lists are the SDK's private items, read by its copy and publish steps. -->
+    <ItemGroup>
+        <_BuckminsterDesktopNative Include="$(BuckminsterNativeLibrary);$(BuckminsterWgpuNativeLibrary)" />
+    </ItemGroup>
+    <!-- Two targets because a target runs once per build, and the publish lists are gathered after the build's. -->
+    <Target Name="BuckminsterDropDesktopNativeFromOutput" AfterTargets="GetCopyToOutputDirectoryItems">
+        <ItemGroup>
+            <_SourceItemsToCopyToOutputDirectoryAlways Remove="@(_BuckminsterDesktopNative->'%(FullPath)')" />
+            <_SourceItemsToCopyToOutputDirectory Remove="@(_BuckminsterDesktopNative->'%(FullPath)')" />
+            <_SourceItemsToCopyToOutputDirectoryIfDifferent Remove="@(_BuckminsterDesktopNative->'%(FullPath)')" />
+            <AllItemsFullPathWithTargetPath Remove="@(_BuckminsterDesktopNative->'%(FullPath)')" />
+        </ItemGroup>
+    </Target>
+    <Target Name="BuckminsterDropDesktopNativeFromPublish" AfterTargets="GetCopyToPublishDirectoryItems">
+        <ItemGroup>
+            <_SourceItemsToCopyToPublishDirectoryAlways Remove="@(_BuckminsterDesktopNative->'%(FullPath)')" />
+            <_SourceItemsToCopyToPublishDirectory Remove="@(_BuckminsterDesktopNative->'%(FullPath)')" />
+            <_SourceItemsToCopyToPublishDirectoryIfDifferent Remove="@(_BuckminsterDesktopNative->'%(FullPath)')" />
+            <AllPublishItemsFullPathWithTargetPath Remove="@(_BuckminsterDesktopNative->'%(FullPath)')" />
         </ItemGroup>
     </Target>
     <Target Name="BuckminsterCheckWasmStaticLib" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">

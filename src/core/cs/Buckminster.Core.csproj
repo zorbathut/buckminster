@@ -1,13 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <PropertyGroup>
-        <!-- The desktop executor cdylib (buckminster-host-desktop, lib name "buckminster"); DllImport("buckminster") resolves both libbuckminster.so and buckminster.dll. macOS waits for the mac target. -->
-        <BuckminsterNativeLibrary>../../target/debug/libbuckminster.so</BuckminsterNativeLibrary>
-        <BuckminsterNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">../../target/debug/buckminster.dll</BuckminsterNativeLibrary>
-        <!-- The desktop WebGPU provider, dynamically linked because its static archive collides with any Rust consumer. Staged by the tool's build-rust step; the cdylib's $ORIGIN rpath finds it beside libbuckminster.so. -->
-        <BuckminsterWgpuNativeLibrary>../../target/debug/libwgpu_native.so</BuckminsterWgpuNativeLibrary>
-        <BuckminsterWgpuNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">../../target/debug/wgpu_native.dll</BuckminsterWgpuNativeLibrary>
-    </PropertyGroup>
+    <Import Project="$(MSBuildThisFileDirectory)../../NativeLibraries.props" />
 
     <ItemGroup>
         <!-- Tests only: other engine assemblies reach core through its public binding- and host-facing APIs (Buckminster.Ffi, Buckminster.Host). The wasm test host is listed because the test sources are compiled into its assembly. -->

@@ -157,8 +157,17 @@ def find_variant_mismatches(wwwroot: str, variant: webvariant.WebVariant) -> lis
     return problems
 
 
+# The desktop host's native libraries, which Buckminster.Core ships to everything that references it and src/WasmLink.props keeps out of wasm executables: matched by name, platform prefixes and suffixes aside.
+_DESKTOP_NATIVE = re.compile(r"^(lib)?(buckminster|wgpu_native)\.(so|dll|dylib)$")
+
+
+def find_desktop_natives(out: str) -> list[str]:
+    """The desktop native libraries in a wasm publish, which should hold none: src/WasmLink.props removes them from the SDK's private copy lists, and an SDK that renamed those would bring them back without a word."""
+    return sorted(os.path.join(root, name) for root, _, names in os.walk(out) for name in names if _DESKTOP_NATIVE.match(name))
+
+
 def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.WebVariant) -> str:
-    """Publishes a wasm executable as one web build variant into `out` and returns its servable wwwroot. Wasm cells and pages run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server). Publishing relinks the native runtime, so the variant's for-publish m2n pairs are checked and healed here, as the build heals its for-build ones. Raises PublishError, after dotnet has printed its errors, when the publish fails or staleness survives a forced relink, when the served module lacks function names, or when what was published isn't the variant asked for."""
+    """Publishes a wasm executable as one web build variant into `out` and returns its servable wwwroot. Wasm cells and pages run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server). Publishing relinks the native runtime, so the variant's for-publish m2n pairs are checked and healed here, as the build heals its for-build ones. Raises PublishError, after dotnet has printed its errors, when the publish fails or staleness survives a forced relink, when the served module lacks function names, when it carries the desktop native libraries, or when what was published isn't the variant asked for."""
     obj_root = variant.obj_root(os.path.dirname(csproj))
     # A fresh dir: publish adds files without removing a previous publish's, and fingerprinted names don't overwrite, so stale assets (two dotnet.<hash>.js) would accumulate.
     shutil.rmtree(out, ignore_errors=True)
@@ -193,6 +202,8 @@ def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.We
     with open(served[0], "rb") as module_file:
         if problem := find_missing_function_names(module_file.read()):
             raise PublishError(f"{served[0]} lacks function names ({problem}), so browser stack frames would read `$func<N>`; a publish keeps them unless the project sets WasmNativeStrip=true or the runtime pack changed (src/WasmLink.props, docs/wasm-toolchain.md)")
+    if natives := find_desktop_natives(out):
+        raise PublishError(f"the publish of {csproj} carries the desktop native libraries ({', '.join(natives)}); src/WasmLink.props's BuckminsterDropDesktopNative targets no longer reach the SDK's copy lists, which an SDK bump may have renamed")
     mismatches = find_variant_mismatches(wwwroot, variant)
     if mismatches:
         raise PublishError(f"the publish of {csproj} isn't the {variant.name} web variant it was asked for: {'; '.join(mismatches)} (src/WasmLink.props, tools/lib/webvariant.py)")
