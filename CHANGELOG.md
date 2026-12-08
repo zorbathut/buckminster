@@ -43,6 +43,7 @@ All notable changes to this project will be documented in this file.
 
 - Binding generation refuses an export too wide for the wasm interpreter's native calls.
 - `./tool.bat test-all` times each section.
+- Faster web publishes in `./tool.bat serve` and `test-all`.
 
 ### Fixed
 

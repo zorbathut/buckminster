@@ -162,7 +162,8 @@ def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.We
     obj_root = variant.obj_root(os.path.dirname(csproj))
     # A fresh dir: publish adds files without removing a previous publish's, and fingerprinted names don't overwrite, so stale assets (two dotnet.<hash>.js) would accumulate.
     shutil.rmtree(out, ignore_errors=True)
-    command = [dotnet, "publish", csproj, "-c", variant.configuration, *variant.msbuild_properties(), "-o", out]
+    # No precompressed .br/.gz siblings: every caller serves the publish from a server that ignores them, and Brotli at the SDK's maximum quality takes about a minute over an AOT build's 40 MB module. A deploy publish would want them back.
+    command = [dotnet, "publish", csproj, "-c", variant.configuration, *variant.msbuild_properties(), "-p:CompressionEnabled=false", "-o", out]
 
     def run() -> None:
         print("Executing: " + " ".join(command))
