@@ -600,6 +600,48 @@ class WasmCallSlots(unittest.TestCase):
             self._check(self._scalars(["u128"]))
 
 
+class ForeignDescriptors(unittest.TestCase):
+    # An export may take a descriptor another crate declares when its assembly references that crate's: the class and the wire encoder are both public.
+    def _export(self, crate: str) -> tuple[ffigen.Export, ffigen._Mirrors]:
+        update = ffigen.Descriptor(name="Update", crate="buckminster-input", docs=(), public=False, fields=(ffigen.DescField(name="count", ty=ffigen.TypeRef(kind="scalar", scalar="u32"), docs=(), default=None),))
+        param = ffigen.Param(name="update", ty=ffigen.TypeRef(kind="descriptor", mirror_name="Update"))
+        raw = (ffigen.RawParam(name="update_ptr", kind="const_ptr_scalar", scalar="u8"), ffigen.RawParam(name="update_len", kind="scalar", scalar="usize"))
+        export = ffigen.Export(name="push", symbol="buckminster_push", crate=crate, docs=(), public=False, params=(param,), returns=(), raw_params=raw)
+        return export, ffigen._Mirrors(structs={}, enums={}, descriptors={"Update": update})
+
+    def test_a_referencing_crate_takes_it(self) -> None:
+        export, mirrors = self._export("buckminster-windowing")
+        wrappers = ffigen._emit_native_wrappers("buckminster-windowing", [export], mirrors)
+        self.assertIn("UpdateWire.Encode(update,", wrappers)
+        self.assertIn("using Buckminster.Input.Ffi;", wrappers)
+
+    def test_a_crate_without_the_reference_is_refused(self) -> None:
+        export, mirrors = self._export("buckminster-text")
+        with self.assertRaisesRegex(ffigen.GenError, "buckminster_push: cannot name the descriptor 'Update'.*_ASSEMBLY_REFS"):
+            ffigen._emit_native_wrappers("buckminster-text", [export], mirrors)
+
+    def test_one_reaching_an_internal_object_class_stays_in_its_crate(self) -> None:
+        export, mirrors = self._export("buckminster-windowing")
+        with self.assertRaisesRegex(ffigen.GenError, "buckminster_push: cannot take the descriptor 'Update'.*internal object class"):
+            ffigen._emit_native_wrappers("buckminster-windowing", [export], dataclasses.replace(mirrors, internal_descriptors=frozenset({"Update"})))
+
+    def test_internal_descriptors_are_found_through_nesting(self) -> None:
+        handle = ffigen.TypeRef(kind="rid", handle_crate="buckminster-input", handle_name="Secret")
+        inner = ffigen.Descriptor(name="Inner", crate="buckminster-input", docs=(), public=False, fields=(ffigen.DescField(name="secret", ty=handle, docs=(), default=None),))
+        outer = ffigen.Descriptor(name="Outer", crate="buckminster-input", docs=(), public=False, fields=(ffigen.DescField(name="items", ty=ffigen.TypeRef(kind="list", elem=ffigen.TypeRef(kind="mirror", mirror_name="Inner")), docs=(), default=None),))
+        plain = ffigen.Descriptor(name="Plain", crate="buckminster-input", docs=(), public=False, fields=())
+        classes = {("buckminster-input", "Secret"): ffigen._ObjectClass(name="Secret", public=False, namespace="Buckminster.Input.Ffi")}
+        self.assertEqual(ffigen._internal_descriptors([outer, inner, plain], classes), frozenset({"Inner", "Outer"}))
+
+    def test_the_wire_node_is_public_and_binding_facing(self) -> None:
+        _, mirrors = self._export("buckminster-input")
+        class_file, wire_file = ffigen._emit_descriptor(mirrors.descriptor("Update", "test"), {}, mirrors)
+        self.assertIn("public sealed class Update", class_file)
+        self.assertIn("namespace Buckminster.Input.Ffi;", wire_file)
+        self.assertIn("public struct UpdateWire", wire_file)
+        self.assertIn("public static UpdateWire Encode(", wire_file)
+
+
 if __name__ == "__main__":
     unittest.main()
 

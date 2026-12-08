@@ -218,6 +218,37 @@ public enum TestBits : uint
     B = 2,
 }
 
+/// Permanent test-only descriptor whose every field has a default, so bindings default the whole nested value; its lifetime rides a PhantomData, which stays off the wire.
+public sealed class TestDescFlat
+{
+    public TestDescFlat();
+    public LogLevel Level { get; set; }
+    public float Ratio { get; set; }
+}
+
+/// The arena node of TestDescFlat, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct TestDescFlatWire
+{
+    /// Encodes a TestDescFlat into the arena, appending everything it references and returning its node.
+    public static TestDescFlatWire Encode(TestDescFlat value, FfiArena arena);
+}
+
+/// Permanent test-only descriptor: one entry of TestDescriptor's list, and its optional extra.
+public sealed class TestDescItem
+{
+    [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
+    public TestDescItem();
+    public string Label { get; set; }
+    public uint Weight { get; set; }
+}
+
+/// The arena node of TestDescItem, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct TestDescItemWire
+{
+    /// Encodes a TestDescItem into the arena, appending everything it references and returning its node.
+    public static TestDescItemWire Encode(TestDescItem value, FfiArena arena);
+}
+
 /// Permanent test-only mirror: an enum-, flags-, bool- and handle-bearing struct nested inside an event payload, a shape no production type has yet. Exercises mirror fields, two-level validator paths, the nested layout test, and nested validation into Rust.
 public struct TestInner
 {
@@ -256,6 +287,139 @@ public struct WebFramesVtable
 ### namespace `Buckminster.Rll.Ffi`
 
 ```csharp
+/// The arena node of RenderBindGroupDescriptor, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderBindGroupDescriptorWire
+{
+    /// Encodes a RenderBindGroupDescriptor into the arena, appending everything it references and returning its node.
+    public static RenderBindGroupDescriptorWire Encode(RenderBindGroupDescriptor value, FfiArena arena);
+}
+
+/// The arena node of RenderBindGroupEntry, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderBindGroupEntryWire
+{
+    /// Encodes a RenderBindGroupEntry into the arena, appending everything it references and returning its node.
+    public static RenderBindGroupEntryWire Encode(RenderBindGroupEntry value, FfiArena arena);
+}
+
+/// The arena node of RenderBindGroupLayoutDescriptor, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderBindGroupLayoutDescriptorWire
+{
+    /// Encodes a RenderBindGroupLayoutDescriptor into the arena, appending everything it references and returning its node.
+    public static RenderBindGroupLayoutDescriptorWire Encode(RenderBindGroupLayoutDescriptor value, FfiArena arena);
+}
+
+/// The arena node of RenderBindGroupLayoutEntry, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderBindGroupLayoutEntryWire
+{
+    /// Encodes a RenderBindGroupLayoutEntry into the arena, appending everything it references and returning its node.
+    public static RenderBindGroupLayoutEntryWire Encode(RenderBindGroupLayoutEntry value, FfiArena arena);
+}
+
+/// The arena node of RenderBlendComponent, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderBlendComponentWire
+{
+    /// Encodes a RenderBlendComponent into the arena, appending everything it references and returning its node.
+    public static RenderBlendComponentWire Encode(RenderBlendComponent value, FfiArena arena);
+}
+
+/// The arena node of RenderBlendState, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderBlendStateWire
+{
+    /// Encodes a RenderBlendState into the arena, appending everything it references and returning its node.
+    public static RenderBlendStateWire Encode(RenderBlendState value, FfiArena arena);
+}
+
+/// The arena node of RenderBufferBindingLayout, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderBufferBindingLayoutWire
+{
+    /// Encodes a RenderBufferBindingLayout into the arena, appending everything it references and returning its node.
+    public static RenderBufferBindingLayoutWire Encode(RenderBufferBindingLayout value, FfiArena arena);
+}
+
+/// The arena node of RenderBufferDescriptor, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderBufferDescriptorWire
+{
+    /// Encodes a RenderBufferDescriptor into the arena, appending everything it references and returning its node.
+    public static RenderBufferDescriptorWire Encode(RenderBufferDescriptor value, FfiArena arena);
+}
+
+/// The arena node of RenderColorTargetState, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderColorTargetStateWire
+{
+    /// Encodes a RenderColorTargetState into the arena, appending everything it references and returning its node.
+    public static RenderColorTargetStateWire Encode(RenderColorTargetState value, FfiArena arena);
+}
+
+/// The arena node of RenderDepthStencilState, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderDepthStencilStateWire
+{
+    /// Encodes a RenderDepthStencilState into the arena, appending everything it references and returning its node.
+    public static RenderDepthStencilStateWire Encode(RenderDepthStencilState value, FfiArena arena);
+}
+
+/// The arena node of RenderExtent3D, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderExtent3DWire
+{
+    /// Encodes a RenderExtent3D into the arena, appending everything it references and returning its node.
+    public static RenderExtent3DWire Encode(RenderExtent3D value, FfiArena arena);
+}
+
+/// The arena node of RenderFragmentState, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderFragmentStateWire
+{
+    /// Encodes a RenderFragmentState into the arena, appending everything it references and returning its node.
+    public static RenderFragmentStateWire Encode(RenderFragmentState value, FfiArena arena);
+}
+
+/// The arena node of RenderOrigin3D, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderOrigin3DWire
+{
+    /// Encodes a RenderOrigin3D into the arena, appending everything it references and returning its node.
+    public static RenderOrigin3DWire Encode(RenderOrigin3D value, FfiArena arena);
+}
+
+/// The arena node of RenderPassColorAttachment, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderPassColorAttachmentWire
+{
+    /// Encodes a RenderPassColorAttachment into the arena, appending everything it references and returning its node.
+    public static RenderPassColorAttachmentWire Encode(RenderPassColorAttachment value, FfiArena arena);
+}
+
+/// The arena node of RenderPassDepthStencilAttachment, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderPassDepthStencilAttachmentWire
+{
+    /// Encodes a RenderPassDepthStencilAttachment into the arena, appending everything it references and returning its node.
+    public static RenderPassDepthStencilAttachmentWire Encode(RenderPassDepthStencilAttachment value, FfiArena arena);
+}
+
+/// The arena node of RenderPassDescriptor, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderPassDescriptorWire
+{
+    /// Encodes a RenderPassDescriptor into the arena, appending everything it references and returning its node.
+    public static RenderPassDescriptorWire Encode(RenderPassDescriptor value, FfiArena arena);
+}
+
+/// The arena node of RenderPipelineDescriptor, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderPipelineDescriptorWire
+{
+    /// Encodes a RenderPipelineDescriptor into the arena, appending everything it references and returning its node.
+    public static RenderPipelineDescriptorWire Encode(RenderPipelineDescriptor value, FfiArena arena);
+}
+
+/// The arena node of RenderPipelineLayoutDescriptor, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderPipelineLayoutDescriptorWire
+{
+    /// Encodes a RenderPipelineLayoutDescriptor into the arena, appending everything it references and returning its node.
+    public static RenderPipelineLayoutDescriptorWire Encode(RenderPipelineLayoutDescriptor value, FfiArena arena);
+}
+
+/// The arena node of RenderPrimitiveState, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderPrimitiveStateWire
+{
+    /// Encodes a RenderPrimitiveState into the arena, appending everything it references and returning its node.
+    public static RenderPrimitiveStateWire Encode(RenderPrimitiveState value, FfiArena arena);
+}
+
 /// Where a texture readback stands.
 public enum RenderReadbackStatus : uint
 {
@@ -267,6 +431,83 @@ public enum RenderReadbackStatus : uint
 
     /// The map failed; taking reports why.
     Failed = 2,
+}
+
+/// The arena node of RenderSamplerBindingLayout, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderSamplerBindingLayoutWire
+{
+    /// Encodes a RenderSamplerBindingLayout into the arena, appending everything it references and returning its node.
+    public static RenderSamplerBindingLayoutWire Encode(RenderSamplerBindingLayout value, FfiArena arena);
+}
+
+/// The arena node of RenderSamplerDescriptor, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderSamplerDescriptorWire
+{
+    /// Encodes a RenderSamplerDescriptor into the arena, appending everything it references and returning its node.
+    public static RenderSamplerDescriptorWire Encode(RenderSamplerDescriptor value, FfiArena arena);
+}
+
+/// The arena node of RenderShaderModuleDescriptor, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderShaderModuleDescriptorWire
+{
+    /// Encodes a RenderShaderModuleDescriptor into the arena, appending everything it references and returning its node.
+    public static RenderShaderModuleDescriptorWire Encode(RenderShaderModuleDescriptor value, FfiArena arena);
+}
+
+/// The arena node of RenderSurfaceConfiguration, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderSurfaceConfigurationWire
+{
+    /// Encodes a RenderSurfaceConfiguration into the arena, appending everything it references and returning its node.
+    public static RenderSurfaceConfigurationWire Encode(RenderSurfaceConfiguration value, FfiArena arena);
+}
+
+/// The arena node of RenderTexelCopyBufferLayout, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderTexelCopyBufferLayoutWire
+{
+    /// Encodes a RenderTexelCopyBufferLayout into the arena, appending everything it references and returning its node.
+    public static RenderTexelCopyBufferLayoutWire Encode(RenderTexelCopyBufferLayout value, FfiArena arena);
+}
+
+/// The arena node of RenderTexelCopyTextureInfo, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderTexelCopyTextureInfoWire
+{
+    /// Encodes a RenderTexelCopyTextureInfo into the arena, appending everything it references and returning its node.
+    public static RenderTexelCopyTextureInfoWire Encode(RenderTexelCopyTextureInfo value, FfiArena arena);
+}
+
+/// The arena node of RenderTextureBindingLayout, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderTextureBindingLayoutWire
+{
+    /// Encodes a RenderTextureBindingLayout into the arena, appending everything it references and returning its node.
+    public static RenderTextureBindingLayoutWire Encode(RenderTextureBindingLayout value, FfiArena arena);
+}
+
+/// The arena node of RenderTextureDescriptor, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderTextureDescriptorWire
+{
+    /// Encodes a RenderTextureDescriptor into the arena, appending everything it references and returning its node.
+    public static RenderTextureDescriptorWire Encode(RenderTextureDescriptor value, FfiArena arena);
+}
+
+/// The arena node of RenderVertexAttribute, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderVertexAttributeWire
+{
+    /// Encodes a RenderVertexAttribute into the arena, appending everything it references and returning its node.
+    public static RenderVertexAttributeWire Encode(RenderVertexAttribute value, FfiArena arena);
+}
+
+/// The arena node of RenderVertexBufferLayout, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderVertexBufferLayoutWire
+{
+    /// Encodes a RenderVertexBufferLayout into the arena, appending everything it references and returning its node.
+    public static RenderVertexBufferLayoutWire Encode(RenderVertexBufferLayout value, FfiArena arena);
+}
+
+/// The arena node of RenderVertexState, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).
+public struct RenderVertexStateWire
+{
+    /// Encodes a RenderVertexState into the arena, appending everything it references and returning its node.
+    public static RenderVertexStateWire Encode(RenderVertexState value, FfiArena arena);
 }
 
 /// An opaque handle to a Rust-side BindGroup. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.
