@@ -204,15 +204,34 @@ public sealed class NavFailure
     public Node Scope { get; }
 }
 
+/// <summary>What moved a user's focus.</summary>
+public enum FocusCause
+{
+    /// <summary>Directional navigation: arrows, a stick.</summary>
+    Directional,
+    /// <summary>Sequential navigation: Tab or Shift+Tab (<see cref="NavAction.Next"/>, <see cref="NavAction.Previous"/>).</summary>
+    Sequential,
+    /// <summary>A pointer press on a node focusable by press, or one the game took ending a press-given focus.</summary>
+    Press,
+    /// <summary>The app: <see cref="UiUser.Focus"/>, or editing beginning on a node.</summary>
+    Code,
+    /// <summary>The input repairing focus: the focused node left, was disabled or went under a modal, or a navigation scope came to the top.</summary>
+    Restore,
+}
+
 /// <summary>A node gaining or losing a user's focus.</summary>
 public sealed class FocusChange
 {
-    internal FocusChange(UiUser user, Node node, bool gained)
+    internal FocusChange(UiUser user, Node node, bool gained, FocusCause cause)
     {
         User = user;
         Node = node;
         Gained = gained;
+        Cause = cause;
     }
+
+    /// <summary>What moved the focus, as the node gaining it sees it: a text field starts editing when Tab brings it focus, never when arrows do.</summary>
+    public FocusCause Cause { get; }
 
     public UiUser User { get; }
 

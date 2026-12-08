@@ -699,4 +699,21 @@ public class UiFocusEdgeTests : UiInputFixture
         Assert.That(rig.Tap(KeyCode.Escape), Is.EqualTo(InputResult.Used));
         Assert.That(rig.Log, Is.EqualTo(new[] { "back Pressed", "back Released" }));
     }
+
+    [Test]
+    public void AFocusChange_SaysWhatMovedFocus()
+    {
+        UiInputRig rig = Menu();
+        Node a = rig.Button(rig.Page, "a", 0, 0);
+        Node b = rig.Button(rig.Page, "b", 0, 30);
+        List<string> causes = new List<string>();
+        b.Behaviors.Add(new InputSlots { FocusChanging = change => causes.Add($"{(change.Gained ? "gained" : "lost")} {change.Cause}") });
+        rig.Layout();
+        rig.Input.Update(0);
+        rig.Tap(KeyCode.ArrowDown);
+        rig.Tap(KeyCode.ArrowUp);
+        rig.Tap(KeyCode.Tab);
+        rig.Input.PrimaryUser.Focus(a);
+        Assert.That(causes, Is.EqualTo(new[] { "gained Directional", "lost Directional", "gained Sequential", "lost Code" }));
+    }
 }

@@ -107,9 +107,30 @@ public readonly struct ExtentHeight : IEquatable<ExtentHeight>
     public float Natural { get; set; }
 }
 
+/// What moved a user's focus.
+public enum FocusCause
+{
+    /// Directional navigation: arrows, a stick.
+    Directional = 0,
+
+    /// Sequential navigation: Tab or Shift+Tab (Next, Previous).
+    Sequential = 1,
+
+    /// A pointer press on a node focusable by press, or one the game took ending a press-given focus.
+    Press = 2,
+
+    /// The app: Node), or editing beginning on a node.
+    Code = 3,
+
+    /// The input repairing focus: the focused node left, was disabled or went under a modal, or a navigation scope came to the top.
+    Restore = 4,
+}
+
 /// A node gaining or losing a user's focus.
 public sealed class FocusChange
 {
+    /// What moved the focus, as the node gaining it sees it: a text field starts editing when Tab brings it focus, never when arrows do.
+    public FocusCause Cause { get; }
     public bool Gained { get; }
     public Node Node { get; }
     public UiUser User { get; }

@@ -278,7 +278,7 @@ public sealed partial class UiInput
             {
                 if (CanFocus(target) && target.IsPlaced)
                 {
-                    FocusMoved(user, current, target, keepCross: false);
+                    FocusMoved(user, current, target, keepCross: false, FocusCause.Directional);
                     return;
                 }
                 if (!IsAttached(target))
@@ -299,7 +299,7 @@ public sealed partial class UiInput
             }
             if (found != null)
             {
-                FocusMoved(user, current, found, keepCross: !sequential);
+                FocusMoved(user, current, found, keepCross: !sequential, sequential ? FocusCause.Sequential : FocusCause.Directional);
                 if (!sequential && user.PreferredFor == user.Focused)
                 {
                     user.PreferredCross = cross;
@@ -315,7 +315,7 @@ public sealed partial class UiInput
     }
 
     // Focus arriving by navigation: entering a scope that remembers a focus, or has a default, goes there instead.
-    private void FocusMoved(UiUser user, Node from, Node target, bool keepCross)
+    private void FocusMoved(UiUser user, Node from, Node target, bool keepCross, FocusCause cause)
     {
         Node landing = target;
         Node? entered = null;
@@ -328,7 +328,7 @@ public sealed partial class UiInput
             landing = restored;
             keepCross = false;
         }
-        Focus(user, landing, reveal: true, keepCross);
+        Focus(user, landing, reveal: true, keepCross, cause);
     }
 
     private static bool Contains(Node ancestor, Node node)
@@ -487,7 +487,7 @@ public sealed partial class UiInput
             focusRequests.RemoveAt(0);
             if (node == null)
             {
-                Focus(user, null, reveal: false, keepCross: false);
+                Focus(user, null, reveal: false, keepCross: false, FocusCause.Code);
                 continue;
             }
             if (!CanFocus(node))
@@ -501,11 +501,11 @@ public sealed partial class UiInput
                 Log.Error($"UI input: focus on node {node.Id} was dropped: it is under navigation scope node {top.Id}, which holds focus while it has anything focusable.", "ui");
                 continue;
             }
-            Focus(user, node, reveal: true, keepCross: false);
+            Focus(user, node, reveal: true, keepCross: false, FocusCause.Code);
         }
     }
 
-    private void Focus(UiUser user, Node? node, bool reveal, bool keepCross)
+    private void Focus(UiUser user, Node? node, bool reveal, bool keepCross, FocusCause cause)
     {
         Node? old = user.Focused;
         if (old == node)
@@ -518,7 +518,7 @@ public sealed partial class UiInput
         RepaintFocusChain(node);
         if (old != null)
         {
-            FocusChange lost = new FocusChange(user, old, false);
+            FocusChange lost = new FocusChange(user, old, false, cause);
             foreach (InputBehavior behavior in BehaviorsOf(old))
             {
                 Queue(old, "focus change", () => behavior.FocusChanged(lost));
@@ -558,7 +558,7 @@ public sealed partial class UiInput
                 place = null;
             }
         }
-        FocusChange gained = new FocusChange(user, node, true);
+        FocusChange gained = new FocusChange(user, node, true, cause);
         foreach (InputBehavior behavior in BehaviorsOf(node))
         {
             Queue(node, "focus change", () => behavior.FocusChanged(gained));
@@ -633,7 +633,7 @@ public sealed partial class UiInput
         {
             if (user.Focused != null && !IsNavigable(user.Focused))
             {
-                Focus(user, null, reveal: false, keepCross: false);
+                Focus(user, null, reveal: false, keepCross: false, FocusCause.Press);
             }
             return;
         }
@@ -642,7 +642,7 @@ public sealed partial class UiInput
         {
             if (node.Focusable == Focusable.NavigationAndPress && CanFocus(node) && (top == null || !Below(node, top)))
             {
-                Focus(user, node, reveal: false, keepCross: false);
+                Focus(user, node, reveal: false, keepCross: false, FocusCause.Press);
                 return;
             }
         }
@@ -674,7 +674,7 @@ public sealed partial class UiInput
                         break;
                     }
                 }
-                Focus(user, back, reveal: true, keepCross: false);
+                Focus(user, back, reveal: true, keepCross: false, FocusCause.Restore);
             }
             if (topScope == null)
             {
@@ -685,7 +685,7 @@ public sealed partial class UiInput
             {
                 continue;
             }
-            Focus(user, Restore(user, topScope), reveal: true, keepCross: false);
+            Focus(user, Restore(user, topScope), reveal: true, keepCross: false, FocusCause.Restore);
         }
     }
 
