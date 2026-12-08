@@ -283,6 +283,7 @@ version = "0.0.0-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-test-support",
+ "icu_segmenter",
  "log",
  "parley",
  "skrifa",

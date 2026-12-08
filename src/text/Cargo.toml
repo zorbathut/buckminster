@@ -22,6 +22,8 @@ parley = { version = "0.14", default-features = false, features = ["std"] }
 skrifa = { version = "0.50", default-features = false, features = ["std"] }
 # Rasterizes outlines to coverage masks.
 zeno = { version = "0.3", default-features = false, features = ["eval", "std"] }
+# Grapheme clusters outside a layout (the user-perceived characters assistive tech steps by), from the segmenter Parley already builds with.
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 
 [dev-dependencies]
 # Every test runs under the strict test logger (#[buckminster_test_support::test]).

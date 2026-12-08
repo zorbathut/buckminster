@@ -366,4 +366,14 @@ mod editing {
         let word = word_at(layout, text, second_line.x, second_line.y + 1.0);
         assert_eq!((word.start, word.end), (5, 9));
     }
+
+    #[buckminster_test_support::test]
+    fn grapheme_lengths_count_a_cluster_whole() {
+        assert_eq!(crate::editing::grapheme_lengths(""), Vec::<usize>::new());
+        // An accented letter built from two code points, then a flag of two regional indicators.
+        assert_eq!(
+            crate::editing::grapheme_lengths("ae\u{301}🇫🇷"),
+            vec![1, 3, 8]
+        );
+    }
 }

@@ -250,6 +250,9 @@ pub fn word_at(layout: &Layout<()>, text: &str, x: f32, y: f32) -> TextSpan;
 
 /// The laid-out line under a point, for a triple click.
 pub fn line_at(layout: &Layout<()>, text: &str, x: f32, y: f32) -> TextSpan;
+
+/// The UTF-8 byte length of each grapheme cluster (user-perceived character) of `text`, in order: what assistive tech steps a caret by. Empty text has none.
+pub fn grapheme_lengths(text: &str) -> Vec<usize>;
 ```
 
 ### `crate::handle`

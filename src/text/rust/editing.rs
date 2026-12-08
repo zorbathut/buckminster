@@ -238,3 +238,11 @@ fn span(text: &str, selection: Selection) -> TextSpan {
         end: utf16_index(text, range.end),
     }
 }
+
+/// The UTF-8 byte length of each grapheme cluster (user-perceived character) of `text`, in order: what assistive tech steps a caret by. Empty text has none.
+pub fn grapheme_lengths(text: &str) -> Vec<usize> {
+    let breaks: Vec<usize> = icu_segmenter::GraphemeClusterSegmenter::new()
+        .segment_str(text)
+        .collect();
+    breaks.windows(2).map(|pair| pair[1] - pair[0]).collect()
+}
