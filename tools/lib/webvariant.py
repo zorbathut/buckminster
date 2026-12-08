@@ -31,7 +31,7 @@ class WebVariant:
 
     @property
     def is_default(self) -> bool:
-        """Today's web build, which keeps the SDK's own intermediate layout (obj/Debug), so the build's own wasm link and its m2n check are unaffected by variants."""
+        """Today's web build, which keeps the SDK's own intermediate layout (obj/Debug) in a raw build, so the build's own wasm link and its m2n check are unaffected by variants."""
         return self == DEFAULT
 
     @property
@@ -39,13 +39,13 @@ class WebVariant:
         return "Release" if self.release else "Debug"
 
     def msbuild_properties(self) -> list[str]:
-        """The publish's -p arguments, beside its configuration: src/WasmLink.props derives the SDK settings from these two switches, and src/WasmVariant.props the variant's directories from them and the configuration. The default variant passes none, so its publish is exactly the build's."""
+        """The publish's -p arguments, beside its configuration: src/WasmLink.props derives the SDK settings from these two switches, and src/WasmVariant.props the variant's directories from them and the configuration. The default variant passes none, so a raw publish of it is exactly the build's."""
         if self.is_default:
             return []
         return [f"-p:BuckminsterWebAot={str(self.aot).lower()}", f"-p:BuckminsterWebThreads={str(self.threads).lower()}"]
 
     def obj_root(self, project_dir: str) -> str:
-        """Where this variant's intermediates live under a wasm executable's project dir: the SDK's obj/<Configuration> for the default, obj/web-<name> for the others, named there by src/WasmVariant.props from the same settings."""
+        """Where a raw build of this variant keeps its intermediates under a wasm executable's project dir: the SDK's obj/<Configuration> for the default, obj/web-<name> for the others, named there by src/WasmVariant.props from the same settings. The tool's publishes build in lanes instead (wasmnative.publish_obj_root)."""
         if self.is_default:
             return os.path.join(project_dir, "obj", self.configuration)
         return os.path.join(project_dir, "obj", f"web-{self.name}")

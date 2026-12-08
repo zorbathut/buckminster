@@ -229,14 +229,14 @@ def _check_variant_backstop(dotnet: str) -> bool:
     """src/WasmLink.props's backstop: a build that asks the SDK for threads directly, past webvariant's flags, is refused unless it is also AOT. Runs the build for real, since the refusal is a target, and passes only if that exact refusal stopped it."""
     host = os.path.join(util.repo_root(), "src", "test-wasm", "cs")
     # A Release build with no switches set builds in the plain release variant's dirs (src/WasmVariant.props), which no matrix row uses; cleared afterwards.
-    variant_name = webvariant.WebVariant(release=True, aot=False, threads=False).name
+    variant = webvariant.WebVariant(release=True, aot=False, threads=False)
     command = [dotnet, "build", os.path.join(host, "Buckminster.Tests.Wasm.csproj"), "-c", "Release", "-p:WasmEnableThreads=true"]
     print("Executing: " + " ".join(command))
     try:
         completed = subprocess.run(command, cwd=util.repo_root(), capture_output=True, text=True, timeout=600)
     finally:
-        for kind in ("obj", "bin"):
-            shutil.rmtree(os.path.join(host, kind, f"web-{variant_name}"), ignore_errors=True)
+        shutil.rmtree(variant.obj_root(host), ignore_errors=True)
+        shutil.rmtree(os.path.join(host, "bin", os.path.basename(variant.obj_root(host))), ignore_errors=True)
     if completed.returncode != 0 and _BACKSTOP_REFUSAL in completed.stdout:
         print("refused as expected")
         return True
