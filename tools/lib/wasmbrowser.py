@@ -214,6 +214,14 @@ class Page:
     def caught(self) -> list[str]:
         return self._client.caught
 
+    def command(self, method: str, params: dict[str, object] | None = None) -> dict[str, object]:
+        """A DevTools protocol command to the page (Input.imeSetComposition, say), returning its result."""
+        return self._client.command(method, params, session=self._session)
+
+    def browser_command(self, method: str, params: dict[str, object] | None = None) -> dict[str, object]:
+        """A DevTools protocol command to the browser rather than the page (Browser.grantPermissions)."""
+        return self._client.command(method, params)
+
     def evaluate(self, expression: str) -> object:
         """The expression's value, by value (JSON-shaped), or None when it has none."""
         result = self._client.command("Runtime.evaluate", {"expression": expression, "returnByValue": True}, session=self._session)

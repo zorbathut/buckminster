@@ -9,6 +9,7 @@ namespace Buckminster.Usergame.Demo;
 public sealed class ModuleDemoWindowed : IModule
 {
     private readonly ModuleWindow moduleWindow;
+    private ulong textSession;
 
     public ModuleDemoWindowed(ModuleWindow moduleWindow)
     {
@@ -27,7 +28,7 @@ public sealed class ModuleDemoWindowed : IModule
     {
         Window window = moduleWindow.CreateWindow("Buckminster demo -- Escape or close button quits", 640, 360);
         Window = window;
-        // The windowed smoke (tools/lib/windowsmoke.py) parses these lines: the window creation, and the tails of the key, mouse, focus and resize lines. Mouse moves aren't logged: they would flood an interactive run. Rewording them means updating its step table.
+        // The windowed smoke (tools/lib/windowsmoke.py) parses these lines: the window creation, and the tails of the key, text, mouse, focus and resize lines. Mouse moves aren't logged: they would flood an interactive run. Rewording them means updating its step table.
         Log.Info($"ModuleDemoWindowed: window {window.Id} created at {window.Width}x{window.Height}");
         window.Resized += w => Log.Info($"ModuleDemoWindowed: resized to {w.Width}x{w.Height}");
         window.FocusChanged += (w, focused) => Log.Info($"ModuleDemoWindowed: focus {(focused ? "gained" : "lost")}");
@@ -43,7 +44,20 @@ public sealed class ModuleDemoWindowed : IModule
             {
                 Finish(w);
             }
+            // F2 pretends a text field is being edited, so the window's text input (the IME, the web page's text element) turns on; F3 ends it.
+            if (key.Code == KeyCode.F2 && key.Pressed && !key.Repeat)
+            {
+                textSession += 1;
+                w.SetTextInput(new TextInputState(textSession, "", 0, 0, new Rect2F(new Vector2F(20, 20), new Vector2F(21, 40))));
+            }
+            if (key.Code == KeyCode.F3 && key.Pressed)
+            {
+                w.SetTextInput(null);
+            }
         };
+        window.TextInserted += (w, text) => Log.Info($"ModuleDemoWindowed: text {text.Kind} '{text.Text}'");
+        window.TextPreedit += (w, preedit) => Log.Info($"ModuleDemoWindowed: preedit '{preedit.Text}'");
+        window.TextDeleted += (w, delete) => Log.Info($"ModuleDemoWindowed: delete {delete.Direction}");
         window.MouseInsideChanged += (w, inside) => Log.Info($"ModuleDemoWindowed: mouse {(inside ? "inside" : "outside")}");
         window.MouseButton += (w, button) => Log.Info($"ModuleDemoWindowed: mouse {button.Button} {(button.Pressed ? "down" : "up")}{(button.Cancelled ? " (cancelled)" : "")} at {Format(button.Position)} modifiers={button.Modifiers}");
         window.MouseWheel += (w, wheel) => Log.Info($"ModuleDemoWindowed: mouse wheel {Format(wheel.Delta)} at {Format(wheel.Position)} modifiers={wheel.Modifiers}");

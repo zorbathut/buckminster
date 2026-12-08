@@ -146,6 +146,8 @@ def _drive(page: wasmbrowser.Page, env: dict[str, str], dump_dir: str, expected:
             return
     if not _drive_mouse(page, env, expected):
         return
+    if not _drive_text(page, env, expected):
+        return
     windowsmoke.xdotool(["windowsize", "--sync", wid, str(_RESIZED_SIZE[0]), str(_RESIZED_SIZE[1])], env)
     _resized_and_drawn(page, dump_dir, expected, "resized-frame", first)
 
@@ -188,6 +190,57 @@ def _drive_mouse(page: wasmbrowser.Page, env: dict[str, str], expected: list[str
         expected += step.expect
         if not _await_events(page, expected):
             return False
+    return True
+
+
+# Logged to the page's console by the smoke itself when the text steps begin, so the check that the window never lost focus looks only at them.
+_TEXT_STEPS_MARKER = "buckminster-smoke: text steps begin"
+
+
+def _drive_text(page: wasmbrowser.Page, env: dict[str, str], expected: list[str]) -> bool:
+    """Drives the page's text agent, which only the web has: F2 has the demo say a field is editing, so the hidden textarea takes focus; then typing, an IME composition (through the protocol, as no IME runs under Xvfb), Backspace (a key, not text) and a paste reach the demo as the same records desktop sends, and F3 hands focus back to the canvas. The window counts as focused throughout. True when every step's lines arrived."""
+    page.evaluate(f"console.log({_TEXT_STEPS_MARKER!r}); 0")
+    windowsmoke.xdotool(["key", "F2"], env)
+    expected += ["key F2 down modifiers=None", "key F2 up modifiers=None"]
+    if not _await_events(page, expected):
+        return False
+    if not _await(page, lambda: page.evaluate("document.activeElement !== null && document.activeElement.className === 'buckminster-text-agent'") is True):
+        raise windowsmoke.StepFailed("the page's text element never took focus after the demo turned text input on")
+    windowsmoke.xdotool(["key", "x"], env)
+    expected += ["key KeyX down char=x modifiers=None", "text Typed 'x'", "key KeyX up char=x modifiers=None"]
+    if not _await_events(page, expected):
+        return False
+    page.command("Input.imeSetComposition", {"text": "\u306b", "selectionStart": 1, "selectionEnd": 1})
+    expected += ["preedit '\u306b'"]
+    if not _await_events(page, expected):
+        return False
+    # Committing, the browser shows the final text as the composition, then clears it as the text goes in.
+    page.command("Input.insertText", {"text": "\u65e5\u672c"})
+    expected += ["preedit '\u65e5\u672c'", "preedit ''", "text Composed '\u65e5\u672c'"]
+    if not _await_events(page, expected):
+        return False
+    windowsmoke.xdotool(["key", "BackSpace"], env)
+    expected += ["key Backspace down modifiers=None", "key Backspace up modifiers=None"]
+    if not _await_events(page, expected):
+        return False
+    page.browser_command("Browser.grantPermissions", {"permissions": ["clipboardReadWrite", "clipboardSanitizedWrite"]})
+    page.command("Runtime.evaluate", {"expression": "navigator.clipboard.writeText('pasted')", "awaitPromise": True})
+    # Control held around the V, as the shared key steps hold modifiers: xdotool's chord form lets Control go first.
+    windowsmoke.xdotool(["keydown", "Control_L"], env)
+    windowsmoke.xdotool(["key", "v"], env)
+    windowsmoke.xdotool(["keyup", "Control_L"], env)
+    expected += ["key ControlLeft down modifiers=Control", "key KeyV down char=v modifiers=Control", "text Pasted 'pasted'", "key KeyV up char=v modifiers=Control", "key ControlLeft up modifiers=None"]
+    if not _await_events(page, expected):
+        return False
+    windowsmoke.xdotool(["key", "F3"], env)
+    expected += ["key F3 down modifiers=None", "key F3 up modifiers=None"]
+    if not _await_events(page, expected):
+        return False
+    if not _await(page, lambda: page.evaluate("document.activeElement !== null && document.activeElement.tagName === 'CANVAS'") is True):
+        raise windowsmoke.StepFailed("the canvas never took focus back after the demo turned text input off")
+    _, _, during = _console_text(page.console).partition(_TEXT_STEPS_MARKER)
+    if "focus lost" in during:
+        raise windowsmoke.StepFailed("the window lost focus while its text element held it; the canvas and the textarea are one window as far as focus goes")
     return True
 
 

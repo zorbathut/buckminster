@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using Buckminster.Host;
+using Buckminster.Input;
+using Buckminster.Os;
 using Buckminster.Os.Ffi;
 
 namespace Buckminster.Tests;
 
 // A fake platform module, shaped like the desktop host's ModulePlatformDesktop (which tests can't reference: it would drag pinvoke code into the wasm publishes): one module implementing both core's IPlatformEventSource and windowing's IPlatformWindowing. Events come from the composed Source; window ops hand out handles and track which are live, so no window ever exists on screen, but they keep the real seam's stale-handle contract: an op on a handle that isn't live throws InvalidOperationException, as the desktop host's does through FfiCall. Boot-listable because ModuleEvents and ModuleWindow depend on the platform interfaces it implements.
-public sealed class ModulePlatformFake : IModule, IPlatformEventSource, IPlatformWindowing
+public sealed class ModulePlatformFake : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformClipboard
 {
     private ulong nextRid = 1;
     private readonly HashSet<RidWindow> live = new HashSet<RidWindow>();
@@ -68,6 +70,32 @@ public sealed class ModulePlatformFake : IModule, IPlatformEventSource, IPlatfor
     void IPlatformWindowing.SetNativeWindowTitle(RidWindow window, string title)
     {
         ThrowIfNotLive(window, "set the title of");
+    }
+
+    void IPlatformWindowing.SetNativeTextInput(RidWindow window, TextInputState? state)
+    {
+        ThrowIfNotLive(window, "feed the text agent of");
+        TextInputs.Add((window, state));
+    }
+
+    /// <summary>Every text-agent state the windows were fed, in order.</summary>
+    public List<(RidWindow Window, TextInputState? State)> TextInputs { get; } = new List<(RidWindow, TextInputState?)>();
+
+    /// <summary>What the clipboard holds, as writes left it; a paste request pastes it to the asking window.</summary>
+    public string Clipboard { get; set; } = "";
+
+    void IPlatformClipboard.WriteClipboard(string text)
+    {
+        Clipboard = text;
+    }
+
+    void IPlatformClipboard.RequestPaste(RidWindow window)
+    {
+        ThrowIfNotLive(window, "paste into");
+        if (Clipboard.Length > 0)
+        {
+            Source.PushTail(new EventTextInsert { Window = window, Session = 0, Kind = Buckminster.Input.TextInsertKind.Pasted }, System.Text.Encoding.UTF8.GetBytes(Clipboard));
+        }
     }
 
     private void ThrowIfNotLive(RidWindow window, string operation)

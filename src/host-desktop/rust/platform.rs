@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
+use winit::dpi::{PhysicalPosition, PhysicalSize as PhysicalExtent};
+use winit::event::{ElementState, Ime, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
@@ -26,6 +27,7 @@ use buckminster_input::keycode::KeyCode;
 use buckminster_input::modifiers::ModifierKeysHeld;
 use buckminster_input::{KeyModifiers, MouseButton};
 use buckminster_windowing::held::DroppedKeys;
+use buckminster_windowing::text::TextNormalizer;
 use buckminster_windowing::{
     EventKey, EventWindowCloseRequested, EventWindowFocusChanged, EventWindowResized,
 };
@@ -80,6 +82,8 @@ struct Presenter {
 struct WindowEntry {
     presenter: Option<Presenter>,
     window: Arc<Window>,
+    // The caret rect last given to the IME, so an unchanged one isn't resent every pump.
+    ime_caret: Option<[f32; 4]>,
 }
 
 impl WindowEntry {
@@ -118,6 +122,11 @@ struct App {
     modifier_keys_held: ModifierKeysHeld<PhysicalKey>,
     mouse: MouseTracker<winit::event::MouseButton>,
     ime_keys: DroppedKeys<PhysicalKey>,
+    text: TextNormalizer,
+    // Opened on first use and kept: on X11 the clipboard's contents are served from it, and go when it does.
+    clipboard: Option<arboard::Clipboard>,
+    // Windows that asked to paste, served at the next pump, so a paste never lands among the records being drained when it was asked for.
+    pastes: Vec<Rid<handle::Window>>,
 }
 
 impl App {
@@ -134,6 +143,9 @@ impl App {
             modifier_keys_held: ModifierKeysHeld::default(),
             mouse: MouseTracker::default(),
             ime_keys: DroppedKeys::default(),
+            text: TextNormalizer::default(),
+            clipboard: None,
+            pastes: Vec::new(),
         }
     }
 }
@@ -227,6 +239,7 @@ impl ApplicationHandler for App {
                             // Until the first present this triggers, the window is unmapped on Wayland.
                             window.request_redraw();
                             let rid = self.windows.insert(WindowEntry {
+                                ime_caret: None,
                                 presenter: Some(Presenter {
                                     surface,
                                     _context: context,
@@ -337,6 +350,23 @@ impl ApplicationHandler for App {
                     cancelled: is_synthetic && !pressed,
                     modifiers,
                 });
+                if let Some(text) = &event.text {
+                    self.text
+                        .typed(&mut self.events, rid, text, pressed, self.modifiers);
+                }
+            }
+            // Enabled and Disabled mean different things per backend (a composition starting on Windows, an input method entering on Wayland), so only the composition itself is reported; both mean no composition shows any more.
+            WindowEvent::Ime(Ime::Enabled) => {
+                self.text.ime_enabled(rid);
+            }
+            WindowEvent::Ime(Ime::Preedit(text, cursor)) => {
+                self.text.preedit(&mut self.events, rid, &text, cursor);
+            }
+            WindowEvent::Ime(Ime::Commit(text)) => {
+                self.text.commit(&mut self.events, rid, &text);
+            }
+            WindowEvent::Ime(Ime::Disabled) => {
+                self.text.preedit(&mut self.events, rid, "", None);
             }
             WindowEvent::CursorEntered { .. } => {
                 self.mouse.crossed(&mut self.events, rid, true);
@@ -414,6 +444,7 @@ fn pump_once(state: &mut PlatformState) {
     if state.exited {
         return;
     }
+    serve_pastes(&mut state.app);
     if let PumpStatus::Exit(_) = state
         .event_loop
         .pump_app_events(Some(Duration::ZERO), &mut state.app)
@@ -493,6 +524,7 @@ fn window_destroy(window: Rid<handle::Window>) -> Result<(), FfiError> {
             Ok(entry) => {
                 state.app.by_winit_id.remove(&entry.window.id());
                 state.app.mouse.forget(window);
+                state.app.text.forget(window);
                 // Closes the window unless a live render surface still owns a clone of the Arc; then it survives untracked until that surface is destroyed. Correct order is surface-then-window; the surface's clone makes the wrong order safe, not invisible.
                 drop(entry);
                 Ok(())
@@ -524,6 +556,92 @@ fn window_set_title(window: Rid<handle::Window>, title: &str) -> Result<(), FfiE
             ))
         }
     })
+}
+
+/// Feeds a native window's text agent the field being edited in it: its session (`TextInputState.Session`, or 0 when nothing is editing) and its caret, in the window's pixels, where the IME puts its candidate window. A new session resets the IME, so a composition in flight never lands in the next field; with none, the IME is off, so keys never compose.
+#[buckminster_export]
+fn window_set_text_input(
+    window: Rid<handle::Window>,
+    session: u64,
+    caret_x: f32,
+    caret_y: f32,
+    caret_width: f32,
+    caret_height: f32,
+) -> Result<(), FfiError> {
+    with_platform(|platform| {
+        let active = session != 0;
+        match platform.app.windows.try_get_mut(window) {
+            Ok(entry) => {
+                let changed = platform.app.text.set_session(window, session);
+                if changed {
+                    // winit 0.30's only reset: off, then on again for the new session.
+                    entry.window.set_ime_allowed(false);
+                    entry.ime_caret = None;
+                    if active {
+                        entry.window.set_ime_allowed(true);
+                    }
+                }
+                let caret = [caret_x, caret_y, caret_width, caret_height];
+                if active && entry.ime_caret != Some(caret) {
+                    entry.window.set_ime_cursor_area(
+                        PhysicalPosition::new(caret[0], caret[1]),
+                        PhysicalExtent::new(caret[2], caret[3]),
+                    );
+                    entry.ime_caret = Some(caret);
+                }
+                Ok(())
+            }
+            Err(why) => {
+                let raw = window.raw();
+                Err(FfiError::new(
+                    FfiCode::InvalidArgument,
+                    format!("window set_text_input: invalid handle {raw:#x}: {why}"),
+                ))
+            }
+        }
+    })
+}
+
+fn with_clipboard<R>(
+    app: &mut App,
+    body: impl FnOnce(&mut arboard::Clipboard) -> Result<R, arboard::Error>,
+) -> Result<R, arboard::Error> {
+    if app.clipboard.is_none() {
+        app.clipboard = Some(arboard::Clipboard::new()?);
+    }
+    body(app.clipboard.as_mut().expect("opened above"))
+}
+
+/// Puts text on the OS clipboard. A clipboard the OS won't give is reported and the copy is lost; nothing a caller could do differs.
+#[buckminster_export]
+fn platform_clipboard_write(text: &str) -> Result<(), FfiError> {
+    with_platform(|state| {
+        if let Err(error) = with_clipboard(&mut state.app, |clipboard| clipboard.set_text(text)) {
+            log::warn!("copying to the clipboard failed: {error}");
+        }
+        Ok(())
+    })
+}
+
+/// Asks for the OS clipboard's text, which the next pump reads and queues to the window as a paste (EventTextInsert, Pasted). An empty clipboard, or one holding no text, pastes nothing.
+#[buckminster_export]
+fn platform_clipboard_request_paste(window: Rid<handle::Window>) -> Result<(), FfiError> {
+    with_platform(|state| {
+        state.app.pastes.push(window);
+        Ok(())
+    })
+}
+
+// The pastes asked for since the last pump, ahead of what the pump brings.
+fn serve_pastes(app: &mut App) {
+    for window in std::mem::take(&mut app.pastes) {
+        match with_clipboard(app, |clipboard| clipboard.get_text()) {
+            Ok(text) => app.text.paste(&mut app.events, window, &text),
+            // Expected: nothing to paste.
+            Err(arboard::Error::ContentNotAvailable) => {}
+            Err(error) => log::warn!("pasting from the clipboard failed: {error}"),
+        }
+    }
 }
 
 /// Creates a WebGPU render surface for the window on the given demesne; on success the render surface owns presentation and holds the window until it is destroyed. Platform pointers go Rust-to-Rust into the RLL and never cross the FFI. Returns the null handle, with the reason logged, when the window already has a surface, its handles are unavailable or of an unsupported flavor, or the demesne has no ready render device.

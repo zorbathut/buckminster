@@ -3,11 +3,12 @@
 pub mod handle;
 pub mod held;
 pub mod mouse;
+pub mod text;
 
 use buckminster_core::ffi::{Flags, buckminster_struct};
 use buckminster_core::rid::Rid;
 use buckminster_input::keycode::KeyCode;
-use buckminster_input::{KeyModifiers, MouseButton};
+use buckminster_input::{KeyModifiers, MouseButton, TextDeleteDirection, TextInsertKind};
 
 /// A window's client area was resized.
 #[buckminster_struct(event)]
@@ -109,4 +110,38 @@ pub struct EventMouseInsideChanged {
     pub window: Rid<handle::Window>,
     /// True when the mouse entered, false when it left.
     pub inside: bool,
+}
+
+/// Text to insert at the caret of whatever is editing in the window: typed, committed by the IME, or pasted. The text is the record's tail, UTF-8 with no control characters.
+#[buckminster_struct(event, tail)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventTextInsert {
+    pub window: Rid<handle::Window>,
+    /// The text-input session (`TextInputState.session`) current when the text was queued. A `Composed` insert from a session that has since changed ends a composition the field already committed or dropped, and is dropped.
+    pub session: u64,
+    pub kind: TextInsertKind,
+}
+
+/// The IME's composition changed: the record's tail (UTF-8) replaces the whole composition, and an empty one clears it. A composed `EventTextInsert` ends the composition, with a clear before it when one showed.
+#[buckminster_struct(event, tail)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventTextPreedit {
+    pub window: Rid<handle::Window>,
+    /// As `EventTextInsert`'s: composition from a session that has since changed is dropped.
+    pub session: u64,
+    /// Whether the IME shows a caret in the composition, from `cursor_start` to `cursor_end` (UTF-8 byte offsets into the tail; equal for a caret, apart for a highlighted clause).
+    pub has_cursor: bool,
+    pub cursor_start: u32,
+    pub cursor_end: u32,
+}
+
+/// Delete one character from the caret of whatever is editing in the window, from a keyboard that deletes without sending a key.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventTextDelete {
+    pub window: Rid<handle::Window>,
+    pub direction: TextDeleteDirection,
 }

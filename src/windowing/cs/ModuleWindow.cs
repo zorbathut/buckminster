@@ -36,6 +36,9 @@ public sealed class ModuleWindow : IModule
         events.Register<EventWindowCloseRequested>(OnCloseRequested);
         events.Register<EventWindowFocusChanged>(OnFocusChanged);
         events.Register<EventKey>(OnKey);
+        events.Register<EventTextInsert>(OnTextInsert);
+        events.Register<EventTextPreedit>(OnTextPreedit);
+        events.Register<EventTextDelete>(OnTextDelete);
         events.Register<EventMouseMoved>(OnMouseMoved);
         events.Register<EventMouseButton>(OnMouseButton);
         events.Register<EventMouseWheel>(OnMouseWheel);
@@ -120,6 +123,33 @@ public sealed class ModuleWindow : IModule
         if (Resolve(e.Window, out IWindowController? controller))
         {
             controller.RaiseKey(new KeyEventData(e.Keycode, new Rune(e.Character), e.Pressed, e.Repeat, e.Cancelled, e.Modifiers));
+        }
+    }
+
+    private void OnTextInsert(in EventTextInsert e, ReadOnlySpan<byte> tail)
+    {
+        if (Resolve(e.Window, out IWindowController? controller))
+        {
+            controller.RaiseTextInserted(new TextInsertEventData(Encoding.UTF8.GetString(tail), e.Kind, e.Session));
+        }
+    }
+
+    private void OnTextPreedit(in EventTextPreedit e, ReadOnlySpan<byte> tail)
+    {
+        if (Resolve(e.Window, out IWindowController? controller))
+        {
+            // The wire's cursor counts UTF-8 bytes, on character boundaries within the text (the producer checks); the text's indices count UTF-16 code units.
+            int start = Encoding.UTF8.GetCharCount(tail.Slice(0, (int)e.CursorStart));
+            int end = Encoding.UTF8.GetCharCount(tail.Slice(0, (int)e.CursorEnd));
+            controller.RaiseTextPreedit(new TextPreeditEventData(Encoding.UTF8.GetString(tail), e.HasCursor, start, end, e.Session));
+        }
+    }
+
+    private void OnTextDelete(in EventTextDelete e)
+    {
+        if (Resolve(e.Window, out IWindowController? controller))
+        {
+            controller.RaiseTextDeleted(new TextDeleteEventData(e.Direction));
         }
     }
 

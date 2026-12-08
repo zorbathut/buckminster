@@ -24,10 +24,15 @@ public sealed class Window
     public uint Width { get; private set; }
     public uint Height { get; private set; }
     public bool IsDestroyed { get; private set; }
+    /// <summary>What the window's text agent was last told: the field being edited, or null when nothing is.</summary>
+    public TextInputState? TextInput { get; private set; }
 
     public event Action<Window>? Resized;
     public event Action<Window>? CloseRequested;
     public event Action<Window, KeyEventData>? Key;
+    public event Action<Window, TextInsertEventData>? TextInserted;
+    public event Action<Window, TextPreeditEventData>? TextPreedit;
+    public event Action<Window, TextDeleteEventData>? TextDeleted;
     public event Action<Window, bool>? FocusChanged;
     public event Action<Window, MouseMoveEventData>? MouseMoved;
     public event Action<Window, MouseButtonEventData>? MouseButton;
@@ -65,6 +70,21 @@ public sealed class Window
         public void RaiseKey(KeyEventData key)
         {
             window.RaiseKey(key);
+        }
+
+        public void RaiseTextInserted(TextInsertEventData insert)
+        {
+            window.TextInserted?.Invoke(window, insert);
+        }
+
+        public void RaiseTextPreedit(TextPreeditEventData preedit)
+        {
+            window.TextPreedit?.Invoke(window, preedit);
+        }
+
+        public void RaiseTextDeleted(TextDeleteEventData delete)
+        {
+            window.TextDeleted?.Invoke(window, delete);
         }
 
         public void RaiseMouseMoved(MouseMoveEventData move)
@@ -111,6 +131,28 @@ public sealed class Window
         ThrowIfDestroyed();
         module.SetWindowTitle(this, title);
         Title = title;
+    }
+
+    /// <summary>The platform's clipboard, as this window uses it, or null on a platform without one.</summary>
+    public WindowClipboard? Clipboard
+    {
+        get
+        {
+            return Platform is IPlatformClipboard clipboard ? new WindowClipboard(clipboard, this) : null;
+        }
+    }
+
+    /// <summary>Tells the window's text agent about the field being edited in it, or that nothing is (null, which turns the IME off, so keys never compose). Latest wins, and an unchanged state costs nothing, so a writer may set it every frame. One writer per window: when a UI bridge is attached, it is the writer.</summary>
+    public void SetTextInput(TextInputState? state)
+    {
+        ThrowIfDestroyed();
+        state?.Validate();
+        if (state == TextInput)
+        {
+            return;
+        }
+        Platform.SetNativeTextInput(NativeRid, state);
+        TextInput = state;
     }
 
     // Idempotent, and legal from this window's own event handlers (dispatch iterates nothing this mutates). The latch precedes Destroyed, so a re-entrant Destroy is a no-op.
@@ -177,7 +219,7 @@ public sealed class Window
         MouseInsideChanged?.Invoke(this, inside);
     }
 
-    private void ThrowIfDestroyed()
+    internal void ThrowIfDestroyed()
     {
         if (IsDestroyed)
         {

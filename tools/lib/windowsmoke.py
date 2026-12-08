@@ -60,10 +60,10 @@ class Step:
 
 # The key steps, shared with the web page smoke (websmoke), which drives the same keys into a browser: the hosts must agree on what a key reports. Keys go through XTEST to the focused window, never `key --window`, which falls back to XSendEvent: synthetic events whose modifier state xdotool makes up.
 KEY_STEPS = [
-    # A key's character stays its own under Shift and Control.
-    Step(["key", "a"], ["key KeyA down char=a modifiers=None", "key KeyA up char=a modifiers=None"], None),
+    # A key's text follows its press; Control makes a shortcut, which types nothing, and the character stays the key's own.
+    Step(["key", "a"], ["key KeyA down char=a modifiers=None", "text Typed 'a'", "key KeyA up char=a modifiers=None"], None),
     Step(["keydown", "Shift_L"], ["key ShiftLeft down modifiers=Shift"], None),
-    Step(["key", "a"], ["key KeyA down char=a modifiers=Shift", "key KeyA up char=a modifiers=Shift"], None),
+    Step(["key", "a"], ["key KeyA down char=a modifiers=Shift", "text Typed 'A'", "key KeyA up char=a modifiers=Shift"], None),
     Step(["keyup", "Shift_L"], ["key ShiftLeft up modifiers=None"], None),
     Step(["keydown", "Control_L"], ["key ControlLeft down modifiers=Control"], None),
     Step(["key", "b"], ["key KeyB down char=b modifiers=Control", "key KeyB up char=b modifiers=Control"], None),
@@ -129,14 +129,14 @@ def clear_color_srgb() -> tuple[int, int, int]:
 
 
 def demo_events(stdout: str) -> list[str]:
-    """The structured tails of ModuleDemoWindowed's key, mouse, focus and resize lines, in order."""
+    """The structured tails of ModuleDemoWindowed's key, text, mouse, focus and resize lines, in order."""
     tails: list[str] = []
     for line in stdout.splitlines():
         index = line.find(_DEMO_MARKER)
         if index < 0:
             continue
         tail = line[index + len(_DEMO_MARKER):]
-        if tail.startswith(("key ", "mouse ", "focus ", "resized to ")):
+        if tail.startswith(("key ", "text ", "preedit ", "delete ", "mouse ", "focus ", "resized to ")):
             tails.append(tail)
     return tails
 
@@ -146,13 +146,13 @@ def expected_events(steps: list[Step]) -> list[str]:
 
 
 def match_events(events: list[str], expected: list[str]) -> tuple[int, str | None]:
-    """How many of `expected` the events meet in order, and why matching broke off, if it did. Key and mouse lines must match exactly in sequence; an extra focus or resize line is skipped, since Xvfb without a window manager sends some of its own."""
+    """How many of `expected` the events meet in order, and why matching broke off, if it did. Key, text and mouse lines must match exactly in sequence; an extra focus or resize line is skipped, since Xvfb without a window manager sends some of its own."""
     matched = 0
     for event in events:
         if matched < len(expected) and fnmatch.fnmatchcase(event, expected[matched]):
             matched += 1
-        elif event.startswith(("key ", "mouse ")):
-            wanted = f"'{expected[matched]}'" if matched < len(expected) else "no further key or mouse line"
+        elif event.startswith(("key ", "text ", "preedit ", "delete ", "mouse ")):
+            wanted = f"'{expected[matched]}'" if matched < len(expected) else "no further key, text or mouse line"
             return (matched, f"the demo logged '{event}' where the smoke expected {wanted}")
     return (matched, None)
 

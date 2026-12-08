@@ -1,6 +1,8 @@
 using System;
 using Buckminster.Ffi;
 using Buckminster.Host.Desktop.Ffi;
+using Buckminster.Input;
+using Buckminster.Os;
 using Buckminster.Os.Ffi;
 using Buckminster.Rll.Ffi;
 // Aliased because both this assembly's and windowing's generated plumbing name a Native class.
@@ -9,7 +11,7 @@ using Native = Buckminster.Host.Desktop.Ffi.Native;
 namespace Buckminster.Host.Desktop;
 
 // The managed face of this assembly's Rust winit layer (src/host-desktop/rust/platform.rs). Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, and the RLL's IPlatformRenderSurfaces capability. Inherits the Rust layer's contracts: process singleton, thread-bound to the first-calling thread, error in headless environments.
-internal sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces
+internal sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces, IPlatformClipboard
 {
     public Type[] Dependencies
     {
@@ -58,6 +60,23 @@ internal sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPl
     void IPlatformWindowing.SetNativeWindowTitle(RidWindow window, string title)
     {
         Native.WindowSetTitle(window, title);
+    }
+
+    void IPlatformWindowing.SetNativeTextInput(RidWindow window, TextInputState? state)
+    {
+        // Desktop's IME takes no surrounding text yet, so only the session and the caret cross.
+        Rect2F caret = state.GetValueOrDefault().Caret;
+        Native.WindowSetTextInput(window, state.GetValueOrDefault().Session, caret.Min.X, caret.Min.Y, caret.Max.X - caret.Min.X, caret.Max.Y - caret.Min.Y);
+    }
+
+    void IPlatformClipboard.WriteClipboard(string text)
+    {
+        Native.PlatformClipboardWrite(text);
+    }
+
+    void IPlatformClipboard.RequestPaste(RidWindow window)
+    {
+        Native.PlatformClipboardRequestPaste(window);
     }
 
     RidSurface IPlatformRenderSurfaces.CreateRenderSurface(RidWindow window, RidDemesne demesne)

@@ -13,4 +13,7 @@ public interface IPlatformWindowing
 
     /// <summary>Retitles a native window this platform created.</summary>
     void SetNativeWindowTitle(RidWindow window, string title);
+
+    /// <summary>Feeds a native window's text agent the field being edited in it, or null when nothing is. Called only when the state changes.</summary>
+    void SetNativeTextInput(RidWindow window, Buckminster.Input.TextInputState? state);
 }

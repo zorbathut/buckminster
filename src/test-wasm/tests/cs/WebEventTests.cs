@@ -227,6 +227,8 @@ public class WebEventTests
         WebPage.Key(recorded.Canvas, "keydown", "KeyW", "w", false, false);
         WebPage.Key(recorded.Canvas, "keydown", "ShiftLeft", "Shift", false, true);
         WebPage.Blur(recorded.Canvas);
+        // The page judges a blur once the focus move is over (a tick later), so moving between the canvas and its text element is no focus change; a real loss outlasts it.
+        await Task.Delay(50);
         WebPage.Focus(recorded.Canvas);
         Engine.PumpEvents();
         Assert.That(recorded.Events, Is.EqualTo(new[]

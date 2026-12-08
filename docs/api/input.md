@@ -8,7 +8,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ### `crate`
 
-> The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`) and the mouse's (`MouseButton`). Payloads of input that addresses no window (gamepad) belong here too. Window-addressed payloads such as `EventKey` live in windowing, which resolves their target window; they carry this crate's vocabulary.
+> The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`), the mouse's (`MouseButton`) and text input's (`TextInsertKind`, `TextDeleteDirection`). Payloads of input that addresses no window (gamepad) belong here too. Window-addressed payloads such as `EventKey` live in windowing, which resolves their target window; they carry this crate's vocabulary.
 
 ```rust
 pub mod keycode;
@@ -43,6 +43,30 @@ pub enum MouseButton {
 
     /// The thumb button that navigates forward (X11 button 9, DOM button 4).
     Forward = 5,
+}
+
+/// Where inserted text came from.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextInsertKind {
+    /// Typed: a key that produces text, with no composition.
+    Typed = 0,
+
+    /// The commit that ends an IME composition.
+    Composed = 1,
+
+    /// A paste.
+    Pasted = 2,
+}
+
+/// Which way a deletion goes from the caret, for keyboards that delete without sending keys (Android's).
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextDeleteDirection {
+    Backward = 0,
+    Forward = 1,
 }
 ```
 
@@ -373,5 +397,73 @@ public readonly struct MouseWheelEventData
 
     /// Where the mouse was: device pixels from the window's client-area top-left, as a move reports it.
     public Vector2F Position { get; }
+}
+
+/// Which way a deletion goes from the caret, for keyboards that delete without sending keys (Android's).
+public enum TextDeleteDirection : uint
+{
+    Backward = 0,
+    Forward = 1,
+}
+
+/// Delete one character from the caret of whatever is editing, from a keyboard that deletes without sending a key (Android's).
+public readonly struct TextDeleteEventData
+{
+    public TextDeleteEventData(TextDeleteDirection direction);
+    public TextDeleteDirection Direction { get; }
+}
+
+/// What the platform's text input (the IME, and on the web the page's text element) is told about the field being edited: what a UI's editing shows (UiInput.TextInputOf) and what a window's text agent is fed (Window.SetTextInput). Session is never 0, and changes whenever editing moves to another field or the app replaces the text: a change resets the IME, so a composition in flight never lands elsewhere. Value and the selection (indices into it) are the field's committed text, which the web mirrors. Caret, in the surface's (the window's) pixels, is where the IME puts its candidate window.
+public readonly struct TextInputState : IEquatable<TextInputState>
+{
+    /// What the platform's text input (the IME, and on the web the page's text element) is told about the field being edited: what a UI's editing shows (UiInput.TextInputOf) and what a window's text agent is fed (Window.SetTextInput). Session is never 0, and changes whenever editing moves to another field or the app replaces the text: a change resets the IME, so a composition in flight never lands elsewhere. Value and the selection (indices into it) are the field's committed text, which the web mirrors. Caret, in the surface's (the window's) pixels, is where the IME puts its candidate window.
+    public TextInputState(ulong Session, string Value, int SelectionStart, int SelectionEnd, Rect2F Caret);
+    public Rect2F Caret { get; set; }
+    public int SelectionEnd { get; set; }
+    public int SelectionStart { get; set; }
+    public ulong Session { get; set; }
+    public string Value { get; set; }
+
+    /// Throws on a state that can't be: a session of 0, or a selection outside the value.
+    public void Validate();
+}
+
+/// Text to insert at the caret of whatever is editing: typed, committed by the IME, or pasted. It holds no control characters, except a paste's line breaks (as \n) and tabs.
+public readonly struct TextInsertEventData
+{
+    public TextInsertEventData(string text, TextInsertKind kind, ulong session);
+    public TextInsertKind Kind { get; }
+
+    /// The text-input session (TextInputState.Session) current when the platform queued it. A Composed insert from a session that has since changed ends a composition already committed or dropped, and is to be dropped.
+    public ulong Session { get; }
+    public string Text { get; }
+}
+
+/// Where inserted text came from.
+public enum TextInsertKind : uint
+{
+    /// Typed: a key that produces text, with no composition.
+    Typed = 0,
+
+    /// The commit that ends an IME composition.
+    Composed = 1,
+
+    /// A paste.
+    Pasted = 2,
+}
+
+/// The IME's composition changed: Text replaces the whole composition, and empty clears it. A composed insert ends the composition, with a clear before it when one showed.
+public readonly struct TextPreeditEventData
+{
+    public TextPreeditEventData(string text, bool hasCursor, int cursorStart, int cursorEnd, ulong session);
+    public int CursorEnd { get; }
+    public int CursorStart { get; }
+
+    /// Whether the IME shows a caret in the composition, from CursorStart to CursorEnd (indices into Text; equal for a caret, apart for a highlighted clause).
+    public bool HasCursor { get; }
+
+    /// As Session: composition from a session that has since changed is to be dropped.
+    public ulong Session { get; }
+    public string Text { get; }
 }
 ```

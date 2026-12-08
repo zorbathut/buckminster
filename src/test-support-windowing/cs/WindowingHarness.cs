@@ -1,3 +1,5 @@
+using System;
+using System.Text;
 using Buckminster.Ffi;
 using Buckminster.Input;
 using Buckminster.Os;
@@ -65,6 +67,24 @@ public sealed class WindowingHarness
     public void PushKey(Window window, KeyEventData key)
     {
         Platform.Source.Push(new EventKey { Window = window.NativeRid, Keycode = key.Code, Character = (uint)key.Character.Value, Pressed = key.Pressed, Repeat = key.Repeat, Cancelled = key.Cancelled, Modifiers = key.Modifiers });
+    }
+
+    public void PushTextInsert(Window window, TextInsertEventData insert)
+    {
+        Platform.Source.PushTail(new EventTextInsert { Window = window.NativeRid, Session = insert.Session, Kind = insert.Kind }, Encoding.UTF8.GetBytes(insert.Text));
+    }
+
+    // The cursor as the wire counts it, UTF-8 bytes into the text.
+    public void PushTextPreedit(Window window, TextPreeditEventData preedit)
+    {
+        uint start = (uint)Encoding.UTF8.GetByteCount(preedit.Text.AsSpan(0, preedit.CursorStart));
+        uint end = (uint)Encoding.UTF8.GetByteCount(preedit.Text.AsSpan(0, preedit.CursorEnd));
+        Platform.Source.PushTail(new EventTextPreedit { Window = window.NativeRid, Session = preedit.Session, HasCursor = preedit.HasCursor, CursorStart = start, CursorEnd = end }, Encoding.UTF8.GetBytes(preedit.Text));
+    }
+
+    public void PushTextDelete(Window window, TextDeleteEventData delete)
+    {
+        Platform.Source.Push(new EventTextDelete { Window = window.NativeRid, Direction = delete.Direction });
     }
 
     public void PushMouseMoved(Window window, MouseMoveEventData move)

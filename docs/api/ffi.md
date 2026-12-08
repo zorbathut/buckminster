@@ -500,6 +500,52 @@ public struct EventMouseWheel : IEventPayload
     public void BuckminsterValidate();
 }
 
+/// Delete one character from the caret of whatever is editing in the window, from a keyboard that deletes without sending a key.
+public struct EventTextDelete : IEventPayload
+{
+    public TextDeleteDirection Direction;
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// Text to insert at the caret of whatever is editing in the window: typed, committed by the IME, or pasted. The text is the record's tail, UTF-8 with no control characters.
+public struct EventTextInsert : IEventPayload
+{
+    public TextInsertKind Kind;
+
+    /// The text-input session (`TextInputState.session`) current when the text was queued. A `Composed` insert from a session that has since changed ends a composition the field already committed or dropped, and is dropped.
+    public ulong Session;
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// The IME's composition changed: the record's tail (UTF-8) replaces the whole composition, and an empty one clears it. A composed `EventTextInsert` ends the composition, with a clear before it when one showed.
+public struct EventTextPreedit : IEventPayload
+{
+    public uint CursorEnd;
+    public uint CursorStart;
+
+    /// As `EventTextInsert`'s: composition from a session that has since changed is dropped.
+    public ulong Session;
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Whether the IME shows a caret in the composition, from `cursor_start` to `cursor_end` (UTF-8 byte offsets into the tail; equal for a caret, apart for a highlighted clause).
+    public bool HasCursor { get; set; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
 /// The user asked the window to close. Advisory only: the consumer decides whether to destroy.
 public struct EventWindowCloseRequested : IEventPayload
 {

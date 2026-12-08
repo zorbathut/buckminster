@@ -1,4 +1,4 @@
-//! The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`) and the mouse's (`MouseButton`). Payloads of input that addresses no window (gamepad) belong here too. Window-addressed payloads such as `EventKey` live in windowing, which resolves their target window; they carry this crate's vocabulary.
+//! The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`), the mouse's (`MouseButton`) and text input's (`TextInsertKind`, `TextDeleteDirection`). Payloads of input that addresses no window (gamepad) belong here too. Window-addressed payloads such as `EventKey` live in windowing, which resolves their target window; they carry this crate's vocabulary.
 
 pub mod keycode;
 pub mod modifiers;
@@ -30,4 +30,26 @@ pub enum MouseButton {
     Back = 4,
     /// The thumb button that navigates forward (X11 button 9, DOM button 4).
     Forward = 5,
+}
+
+/// Where inserted text came from.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextInsertKind {
+    /// Typed: a key that produces text, with no composition.
+    Typed = 0,
+    /// The commit that ends an IME composition.
+    Composed = 1,
+    /// A paste.
+    Pasted = 2,
+}
+
+/// Which way a deletion goes from the caret, for keyboards that delete without sending keys (Android's).
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextDeleteDirection {
+    Backward = 0,
+    Forward = 1,
 }

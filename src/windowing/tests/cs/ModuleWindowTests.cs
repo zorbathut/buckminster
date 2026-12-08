@@ -116,6 +116,42 @@ public class ModuleWindowTests
     }
 
     [Test]
+    public void TextEventsReachTheirWindow_WithThePreeditCursorInStringIndices()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        List<string> journal = new List<string>();
+        window.TextInserted += (w, insert) => journal.Add($"insert:{insert.Text}:{insert.Kind}:{insert.Session}");
+        window.TextPreedit += (w, preedit) => journal.Add($"preedit:{preedit.Text}:{preedit.HasCursor}:{preedit.CursorStart}..{preedit.CursorEnd}:{preedit.Session}");
+        window.TextDeleted += (w, delete) => journal.Add($"delete:{delete.Direction}");
+        harness.PushTextPreedit(window, new TextPreeditEventData("日本ご", hasCursor: true, cursorStart: 2, cursorEnd: 3, session: 5));
+        harness.PushTextInsert(window, new TextInsertEventData("日本語", TextInsertKind.Composed, session: 5));
+        harness.PushTextInsert(window, new TextInsertEventData("👍", TextInsertKind.Typed, session: 5));
+        harness.PushTextDelete(window, new TextDeleteEventData(TextDeleteDirection.Backward));
+        harness.PumpEvents();
+        Assert.That(journal, Is.EqualTo(new[] { "preedit:日本ご:True:2..3:5", "insert:日本語:Composed:5", "insert:👍:Typed:5", "delete:Backward" }));
+    }
+
+    [Test]
+    public void SetTextInput_FeedsThePlatformOnlyWhatChanged()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        TextInputState state = new TextInputState(1, "abc", 1, 2, new Rect2F(new Vector2F(10, 20), new Vector2F(11, 40)));
+        window.SetTextInput(state);
+        window.SetTextInput(state);
+        window.SetTextInput(state with { SelectionStart = 2 });
+        window.SetTextInput(null);
+        window.SetTextInput(null);
+        Assert.That(harness.Platform.TextInputs.ConvertAll(entry => entry.State), Is.EqualTo(new TextInputState?[] { state, state with { SelectionStart = 2 }, null }));
+        Assert.That(window.TextInput, Is.Null);
+        Assert.Throws<ArgumentOutOfRangeException>(() => window.SetTextInput(state with { Session = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => window.SetTextInput(state with { SelectionEnd = 4 }));
+    }
+
+    [Test]
     public void WireEventsForADestroyedWindowAreDropped()
     {
         // Records queued when a window dies address an unmapped handle: dropped at resolution, never delivered and never a throw. Under an engine because each drop is logged.

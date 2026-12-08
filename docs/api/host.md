@@ -64,6 +64,16 @@ public static class NoCode
 ### namespace `Buckminster.Host`
 
 ```csharp
+/// A platform's clipboard, for text. A platform module implements it beside IPlatformWindowing when it has one; Window.Clipboard finds it.
+public interface IPlatformClipboard
+{
+    /// Asks for the clipboard's text, which arrives as a paste to window (EventTextInsert, Pasted) at a later pump, or not at all when there is none. A web page can't read the clipboard outside a paste gesture without a permission prompt, so there the browser's own paste chord delivers it, and this does nothing.
+    void RequestPaste(RidWindow window);
+
+    /// Puts text on the clipboard.
+    void WriteClipboard(string text);
+}
+
 /// A platform's native windows, which the boot list's ModuleWindow creates and destroys through: exactly the window operations it consumes. A host's platform module implements it; event delivery is the separate IPlatformEventSource.
 public interface IPlatformWindowing
 {
@@ -72,6 +82,9 @@ public interface IPlatformWindowing
 
     /// Destroys a native window this platform created.
     void DestroyNativeWindow(RidWindow window);
+
+    /// Feeds a native window's text agent the field being edited in it, or null when nothing is. Called only when the state changes.
+    void SetNativeTextInput(RidWindow window, TextInputState? state);
 
     /// Retitles a native window this platform created.
     void SetNativeWindowTitle(RidWindow window, string title);

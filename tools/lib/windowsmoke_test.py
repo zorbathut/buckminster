@@ -54,10 +54,14 @@ class Judge(unittest.TestCase):
         stdout = _clean_stdout().replace(_demo_line("key KeyB up char=b modifiers=Control") + "\n", "")
         self.assertEqual(len(windowsmoke.judge(0, stdout, "", windowsmoke.STEPS)), 1)
 
-    def test_key_lines_out_of_order_fail(self) -> None:
+    def test_key_and_text_lines_out_of_order_fail(self) -> None:
         down = _demo_line("key KeyA down char=a modifiers=None")
-        up = _demo_line("key KeyA up char=a modifiers=None")
-        stdout = _clean_stdout().replace(f"{down}\n{up}", f"{up}\n{down}", 1)
+        text = _demo_line("text Typed 'a'")
+        stdout = _clean_stdout().replace(f"{down}\n{text}", f"{text}\n{down}", 1)
+        self.assertEqual(len(windowsmoke.judge(0, stdout, "", windowsmoke.STEPS)), 1)
+
+    def test_a_missing_text_line_fails(self) -> None:
+        stdout = _clean_stdout().replace(_demo_line("text Typed 'A'") + "\n", "")
         self.assertEqual(len(windowsmoke.judge(0, stdout, "", windowsmoke.STEPS)), 1)
 
     def test_an_extra_key_line_fails(self) -> None:

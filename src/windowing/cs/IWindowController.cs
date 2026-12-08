@@ -13,6 +13,12 @@ internal interface IWindowController
 
     void RaiseKey(KeyEventData key);
 
+    void RaiseTextInserted(TextInsertEventData insert);
+
+    void RaiseTextPreedit(TextPreeditEventData preedit);
+
+    void RaiseTextDeleted(TextDeleteEventData delete);
+
     void RaiseMouseMoved(MouseMoveEventData move);
 
     void RaiseMouseButton(MouseButtonEventData button);

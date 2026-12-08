@@ -17,6 +17,8 @@ pub mod held;
 
 pub mod mouse;
 
+pub mod text;
+
 /// A window's client area was resized.
 #[buckminster_struct(event)]
 #[repr(C)]
@@ -132,6 +134,43 @@ pub struct EventMouseInsideChanged {
     /// True when the mouse entered, false when it left.
     pub inside: bool,
 }
+
+/// Text to insert at the caret of whatever is editing in the window: typed, committed by the IME, or pasted. The text is the record's tail, UTF-8 with no control characters.
+#[buckminster_struct(event, tail)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventTextInsert {
+    pub window: Rid<handle::Window>,
+
+    /// The text-input session (`TextInputState.session`) current when the text was queued. A `Composed` insert from a session that has since changed ends a composition the field already committed or dropped, and is dropped.
+    pub session: u64,
+    pub kind: TextInsertKind,
+}
+
+/// The IME's composition changed: the record's tail (UTF-8) replaces the whole composition, and an empty one clears it. A composed `EventTextInsert` ends the composition, with a clear before it when one showed.
+#[buckminster_struct(event, tail)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventTextPreedit {
+    pub window: Rid<handle::Window>,
+
+    /// As `EventTextInsert`'s: composition from a session that has since changed is dropped.
+    pub session: u64,
+
+    /// Whether the IME shows a caret in the composition, from `cursor_start` to `cursor_end` (UTF-8 byte offsets into the tail; equal for a caret, apart for a highlighted clause).
+    pub has_cursor: bool,
+    pub cursor_start: u32,
+    pub cursor_end: u32,
+}
+
+/// Delete one character from the caret of whatever is editing in the window, from a keyboard that deletes without sending a key.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventTextDelete {
+    pub window: Rid<handle::Window>,
+    pub direction: TextDeleteDirection,
+}
 ```
 
 ### `crate::handle`
@@ -246,6 +285,63 @@ impl<B: PartialEq> MouseTracker<B> {
 }
 ```
 
+### `crate::text`
+
+> Text input as the hosts report it, so they agree by construction: each feeds what its platform says (typed text, an IME's composition and commit, a paste, a deletion), and this decides what reaches the engine as `EventTextInsert`, `EventTextPreedit` and `EventTextDelete`. Composition is stamped with the text-input session it started in, so whatever an IME sends for a composition after the session changed (a commit the reset provoked, a late clear) is recognizably stale, and the engine drops it.
+
+```rust
+/// The largest paste passed on, in bytes: far past any text field's use, and short of what would make a single event record unwieldy. A bigger one is reported and dropped.
+pub const MAX_PASTE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Each window's text-input session, and its composition: whether one shows, and the session it started in.
+#[derive(Default)]
+pub struct TextNormalizer(/* private fields */);
+
+impl TextNormalizer {
+    /// Sets the window's session (`TextInputState.session`, or 0 when nothing is editing), returning whether it changed, when the host resets its IME. A composition in flight keeps the session it started in.
+    pub fn set_session(&mut self, window: Rid<Window>, session: u64) -> bool;
+
+    /// The platform's input method started afresh (winit's `Ime::Enabled`): whatever composition was showing is over, so the next one starts in the current session even if the old one never said it ended.
+    pub fn ime_enabled(&mut self, window: Rid<Window>);
+
+    /// Text a key press typed, as the platform reports it with the key. Dropped on a release, and for a command (`is_command`): Ctrl+Z is a shortcut, and macOS reports Cmd+Z as typing "z".
+    pub fn typed(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        text: &str,
+        pressed: bool,
+        modifiers: Flags<KeyModifiers>,
+    );
+
+    /// The IME's composition, replacing the last; empty clears it. `cursor` is its caret or highlighted clause, as UTF-8 byte offsets into `text`. A clear when nothing shows (winit 0.30 sends one before every commit) is no change, and reaches nobody.
+    pub fn preedit(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        text: &str,
+        cursor: Option<(usize, usize)>,
+    );
+
+    /// The IME committing `text`, which ends its composition: the composition clears first, and the commit carries the session the composition started in (the current one, for a commit with no composition before it).
+    pub fn commit(&mut self, events: &mut EventQueue, window: Rid<Window>, text: &str);
+
+    /// A paste of `text`. One past `MAX_PASTE_BYTES` is reported and dropped.
+    pub fn paste(&mut self, events: &mut EventQueue, window: Rid<Window>, text: &str);
+
+    /// A deletion from a keyboard that sends no key for it.
+    pub fn delete(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        direction: TextDeleteDirection,
+    );
+
+    /// Forgets a destroyed window.
+    pub fn forget(&mut self, window: Rid<Window>);
+}
+```
+
 ## C# -- assembly `Buckminster.Windowing`
 
 ### namespace `Buckminster.Os`
@@ -260,9 +356,14 @@ public sealed class ModuleWindow : IModule
 
 public sealed class Window
 {
+    /// The platform's clipboard, as this window uses it, or null on a platform without one.
+    public WindowClipboard? Clipboard { get; }
     public uint Height { get; }
     public uint Id { get; }
     public bool IsDestroyed { get; }
+
+    /// What the window's text agent was last told: the field being edited, or null when nothing is.
+    public TextInputState? TextInput { get; }
     public string Title { get; }
     public uint Width { get; }
     public event Action<Window>? CloseRequested;
@@ -274,7 +375,23 @@ public sealed class Window
     public event Action<Window, MouseMoveEventData>? MouseMoved;
     public event Action<Window, MouseWheelEventData>? MouseWheel;
     public event Action<Window>? Resized;
+    public event Action<Window, TextDeleteEventData>? TextDeleted;
+    public event Action<Window, TextInsertEventData>? TextInserted;
+    public event Action<Window, TextPreeditEventData>? TextPreedit;
     public void Destroy();
+
+    /// Tells the window's text agent about the field being edited in it, or that nothing is (null, which turns the IME off, so keys never compose). Latest wins, and an unchanged state costs nothing, so a writer may set it every frame. One writer per window: when a UI bridge is attached, it is the writer.
+    public void SetTextInput(TextInputState? state);
     public void SetTitle(string title);
+}
+
+/// The platform's clipboard for text, as a window uses it (Clipboard).
+public sealed class WindowClipboard
+{
+    /// Asks for the clipboard's text, which arrives as the window's TextInserted (Pasted) at a later pump, or not at all when there is none. On the web the browser's own paste chord delivers it instead, and this does nothing.
+    public void RequestPaste();
+
+    /// Puts text on the clipboard.
+    public void Write(string text);
 }
 ```

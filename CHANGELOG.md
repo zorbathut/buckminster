@@ -12,6 +12,8 @@ All notable changes to this project will be documented in this file.
 - Mouse input (`Window.MouseButton`).
 - UI layout, paint, drawing, and input with focus and keyboard or gamepad navigation (`Buckminster.Ui`, `UiInput`, `UiWindowInput`, `UserValue`).
 - Text: shaping, line breaking and drawing, with a bundled default font (`Buckminster.Text`, `LayoutText`).
+- Text input and IME on every host (`Window.TextInserted`, `Window.SetTextInput`).
+- Clipboard for text (`Window.Clipboard`).
 - Keys report the character the layout types on them, for shortcuts that follow the layout (`KeyEventData.Character`, `KeyEventData.ShortcutCode`).
 - Key releases the platform synthesized on focus loss are marked (`KeyEventData.Cancelled`).
 - Colours with HDR and wide-gamut range (`Color`).

@@ -5,6 +5,7 @@ using System.Runtime.InteropServices.JavaScript;
 using Buckminster.Ffi;
 using Buckminster.Host.Web.Ffi;
 using Buckminster.Input;
+using Buckminster.Os;
 using Buckminster.Os.Ffi;
 using Buckminster.Rll.Ffi;
 // Aliased because both this assembly's and windowing's generated plumbing name a Native class.
@@ -12,8 +13,8 @@ using Native = Buckminster.Host.Web.Ffi.Native;
 
 namespace Buckminster.Host.Web;
 
-// The web platform: windows are page canvases (src/host-web/cs/host.js), registered with this assembly's Rust half (src/host-web/rust/lib.rs) so the RLL can make a surface from a canvas's selector. Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, and the RLL's IPlatformRenderSurfaces capability. Events: each pump takes what the page queued (resizes, focus changes, keys, the mouse) and pushes it onto this instance's Rust event queue, which Poll drains as event-wire records. A canvas has no close request.
-internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces
+// The web platform: windows are page canvases (src/host-web/cs/host.js), registered with this assembly's Rust half (src/host-web/rust/lib.rs) so the RLL can make a surface from a canvas's selector. Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, and the RLL's IPlatformRenderSurfaces capability. Events: each pump takes what the page queued (resizes, focus changes, keys, text, the mouse) and pushes it onto this instance's Rust event queue, which Poll drains as event-wire records. A canvas has no close request.
+internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces, IPlatformClipboard
 {
     internal const string JsModule = "buckminster-host";
 
@@ -86,6 +87,23 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
         SetTitle(title);
     }
 
+    // The page's text agent mirrors the field; the session crosses as a decimal string, since it is 64 bits.
+    void IPlatformWindowing.SetNativeTextInput(RidWindow window, TextInputState? state)
+    {
+        TextInputState input = state.GetValueOrDefault();
+        SetTextInput(page!, canvases[window], state.HasValue, input.Session.ToString(CultureInfo.InvariantCulture), input.Value ?? "", input.SelectionStart, input.SelectionEnd, input.Caret.Min.X, input.Caret.Min.Y, input.Caret.Max.Y - input.Caret.Min.Y);
+    }
+
+    void IPlatformClipboard.WriteClipboard(string text)
+    {
+        WriteClipboard(text);
+    }
+
+    // A page can't read the clipboard outside a paste gesture without a permission prompt, so the page lets the browser's paste chord through to its text element, which reports the paste itself.
+    void IPlatformClipboard.RequestPaste(RidWindow window)
+    {
+    }
+
     RidSurface IPlatformRenderSurfaces.CreateRenderSurface(RidWindow window, RidDemesne demesne)
     {
         return Native.WebWindowRenderSurfaceCreate(window, demesne);
@@ -108,4 +126,10 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
 
     [JSImport("setTitle", JsModule)]
     private static partial void SetTitle(string title);
+
+    [JSImport("setTextInput", JsModule)]
+    private static partial void SetTextInput(JSObject platform, string id, bool active, string session, string value, int selectionStart, int selectionEnd, double caretX, double caretY, double caretHeight);
+
+    [JSImport("writeClipboard", JsModule)]
+    private static partial void WriteClipboard(string text);
 }

@@ -13,10 +13,11 @@ use buckminster_core::rid::{Rid, RidAllocator};
 use buckminster_core::thread::ThreadOwner;
 use buckminster_input::keycode::KeyCode;
 use buckminster_input::modifiers::ModifierKeysHeld;
-use buckminster_input::{KeyModifiers, MouseButton};
+use buckminster_input::{KeyModifiers, MouseButton, TextDeleteDirection};
 use buckminster_windowing::handle::Window;
-use buckminster_windowing::held::HeldInWindows;
+use buckminster_windowing::held::{DroppedKeys, HeldInWindows};
 use buckminster_windowing::mouse::{MouseTracker, PIXELS_PER_NOTCH};
+use buckminster_windowing::text::TextNormalizer;
 use buckminster_windowing::{EventKey, EventWindowFocusChanged, EventWindowResized};
 
 struct WebWindow {
@@ -151,6 +152,9 @@ struct WebEvents {
     keys_held: HeldInWindows<String, (KeyCode, u32)>,
     // Buttons by their DOM `button` number. A window destroyed with buttons down leaves its state until the queue goes, as its keys do.
     mouse: MouseTracker<i32>,
+    // Keys pressed into a composition, by DOM `code`: the page reports them, marked, and they and their releases go no further, as on desktop.
+    ime_keys: DroppedKeys<String>,
+    text: TextNormalizer,
 }
 
 fn with_event_queues<R>(
@@ -197,6 +201,8 @@ fn web_events_create() -> Result<Rid<handle::WebEvents>, FfiError> {
             modifier_keys_held: ModifierKeysHeld::default(),
             keys_held: HeldInWindows::default(),
             mouse: MouseTracker::default(),
+            ime_keys: DroppedKeys::default(),
+            text: TextNormalizer::default(),
         }))
     })
 }
@@ -226,13 +232,16 @@ fn web_events_poll(queue: Rid<handle::WebEvents>, buf: &mut [u8]) -> Result<(u32
 ///
 /// - `resized`: width, height (device pixels)
 /// - `focus`: focused
-/// - `key`: code, key, pressed, repeat, then the modifiers
+/// - `key`: code, key, pressed, repeat, composing (the page's text element was composing: the key is the IME's), then the modifiers
+/// - `text`: session, how (`typed`, `commit` or `paste`), text
+/// - `preedit`: session, text, has_cursor, cursor_start, cursor_end (UTF-16 offsets into the text, as the page counts)
+/// - `delete`: backward
 /// - `mouse`: x, y, css_width, css_height, device_width, device_height, button, buttons, then the modifiers
 /// - `crossed`: over
 /// - `wheel`: x, y, css_width, css_height, device_width, device_height, delta_x, delta_y, delta_mode, then the modifiers
 /// - `cancel`: nothing more
 ///
-/// Booleans are `0` or `1`, numbers are JS's own decimal form, `code` and `key` are percent-encoded (`encodeURIComponent`), since a key can be any character, and the modifiers are four booleans: shift, control, alt, meta. Each record is translated as the matching `web_event_*` function below describes. The page wrote every record, so a malformed one is an engine bug and fails the push, queueing nothing after it.
+/// Booleans are `0` or `1`, numbers are JS's own decimal form, `code`, `key` and text are percent-encoded (`encodeURIComponent`), since a key can be any character, a session is the text-input session the page last heard of when the record was queued, and the modifiers are four booleans: shift, control, alt, meta. Each record is translated as the matching `web_event_*` function below describes. The page wrote every record, so a malformed one is an engine bug and fails the push, queueing nothing after it.
 #[buckminster_export]
 fn web_events_push(queue: Rid<handle::WebEvents>, records: &str) -> Result<(), FfiError> {
     for record in records.split('\n').filter(|record| !record.is_empty()) {
@@ -259,15 +268,72 @@ fn push_record(queue: Rid<handle::WebEvents>, record: &str) -> Result<(), FfiErr
         "key" => {
             let code = fields.text("code")?;
             let key = fields.text("key")?;
+            let pressed = fields.bool("pressed")?;
+            let repeat = fields.bool("repeat")?;
+            let composing = fields.bool("composing")?;
             web_event_key(
                 queue,
                 window,
                 &code,
                 &key,
-                fields.bool("pressed")?,
-                fields.bool("repeat")?,
+                pressed,
+                repeat,
+                composing,
                 fields.modifiers()?,
             )
+        }
+        "text" => {
+            let session = fields.parse("session")?;
+            let how = fields.text_raw("how")?;
+            let text = fields.text("text")?;
+            with_event_queue(queue, "web event text", |queue| {
+                queue.text.set_session(window, session);
+                match how {
+                    "typed" => {
+                        queue
+                            .text
+                            .typed(&mut queue.events, window, &text, true, Flags::empty())
+                    }
+                    "commit" => queue.text.commit(&mut queue.events, window, &text),
+                    "paste" => queue.text.paste(&mut queue.events, window, &text),
+                    _ => return Err(format!("unknown text input '{how}'")),
+                }
+                Ok(())
+            })?
+            .map_err(|why| fields.error(why))
+        }
+        "preedit" => {
+            let session = fields.parse("session")?;
+            let text = fields.text("text")?;
+            let has_cursor = fields.bool("has_cursor")?;
+            let start: usize = fields.parse("cursor_start")?;
+            let end: usize = fields.parse("cursor_end")?;
+            let cursor = if has_cursor {
+                match (utf16_to_byte(&text, start), utf16_to_byte(&text, end)) {
+                    (Some(start), Some(end)) => Some((start, end)),
+                    _ => {
+                        return Err(fields.error(format!(
+                            "the composition cursor {start}..{end} isn't within its text"
+                        )));
+                    }
+                }
+            } else {
+                None
+            };
+            with_event_queue(queue, "web event preedit", |queue| {
+                queue.text.set_session(window, session);
+                queue.text.preedit(&mut queue.events, window, &text, cursor);
+            })
+        }
+        "delete" => {
+            let direction = if fields.bool("backward")? {
+                TextDeleteDirection::Backward
+            } else {
+                TextDeleteDirection::Forward
+            };
+            with_event_queue(queue, "web event delete", |queue| {
+                queue.text.delete(&mut queue.events, window, direction);
+            })
         }
         "mouse" => web_event_mouse(
             queue,
@@ -377,6 +443,18 @@ impl<'a> Fields<'a> {
     }
 }
 
+// A UTF-16 offset into text (as the page counts) as a byte offset, or None past the end or inside a character.
+fn utf16_to_byte(text: &str, offset: usize) -> Option<usize> {
+    let mut units = 0;
+    for (byte, character) in text.char_indices() {
+        if units == offset {
+            return Some(byte);
+        }
+        units += character.len_utf16();
+    }
+    (units == offset).then_some(text.len())
+}
+
 // encodeURIComponent's inverse: %XX escapes are UTF-8 bytes. None for a broken escape or bytes that aren't UTF-8.
 fn percent_decode(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
@@ -437,6 +515,7 @@ fn web_event_focus_changed(
         }
         // Releases made while unfocused never arrive.
         queue.modifier_keys_held.clear();
+        queue.ime_keys.forget_window(window);
         queue
             .events
             .push(&EventWindowFocusChanged { window, focused });
@@ -444,6 +523,7 @@ fn web_event_focus_changed(
 }
 
 /// Queues a key going down or up in a window. `code` is the DOM event's `code`, a W3C UI Events code, which names the key in KeyCode's vocabulary; one KeyCode doesn't name is Unidentified, as on desktop. `key` is the DOM event's `key`, which says whether the key is a modifier, and `modifiers` the event's own modifier flags, which the queue's held modifier keys correct to the set once the event has applied (buckminster_input::modifiers).
+#[allow(clippy::too_many_arguments)]
 fn web_event_key(
     queue: Rid<handle::WebEvents>,
     window: Rid<Window>,
@@ -451,9 +531,17 @@ fn web_event_key(
     key: &str,
     pressed: bool,
     repeat: bool,
+    composing: bool,
     modifiers: Flags<KeyModifiers>,
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web event key", |queue| {
+        // A key pressed into a composition is the IME's: it and its release go no further.
+        if !queue
+            .ime_keys
+            .deliver(window, code.to_string(), pressed, composing && pressed)
+        {
+            return;
+        }
         let keycode = KeyCode::from_name(code).unwrap_or(KeyCode::Unidentified);
         let character = key_character(key, modifiers);
         // A repeat, or the release of a key that went down before focus came, records nothing and is still reported.
@@ -675,6 +763,7 @@ fn modifier_bit(code: &str, key: &str) -> Option<KeyModifiers> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use buckminster_windowing::{EventTextDelete, EventTextInsert, EventTextPreedit};
 
     // The same keys desktop's key_character pins, read from the DOM's `key`: the hosts agree where the web can know the answer.
     #[buckminster_test_support::test]
@@ -740,11 +829,21 @@ mod tests {
             "Shift",
             true,
             false,
+            false,
             Flags::from(KeyModifiers::Shift),
         )
         .expect("known key");
-        web_event_key(queue, window, "NotAKey", "x", false, true, Flags::empty())
-            .expect("unknown key");
+        web_event_key(
+            queue,
+            window,
+            "NotAKey",
+            "x",
+            false,
+            true,
+            false,
+            Flags::empty(),
+        )
+        .expect("unknown key");
         let mut buf = [0u8; 1024];
         let (written, remaining) = web_events_poll(queue, &mut buf).expect("poll");
         assert_eq!(remaining, 0);
@@ -773,13 +872,59 @@ mod tests {
         web_events_destroy(queue).expect("destroy");
     }
 
+    // Text records go through the shared normalizer stamped with the page's session, with the composition cursor turned from UTF-16 into bytes, and a key pressed into a composition goes no further, its release with it.
+    #[buckminster_test_support::test]
+    fn text_records_and_composing_keys_translate() {
+        let queue = web_events_create().expect("create");
+        web_events_push(
+            queue,
+            "key\t7\tKeyN\tProcess\t1\t0\t1\t0\t0\t0\t0\npreedit\t7\t3\t%F0%9F%91%8D%E3%81%AB\t1\t3\t3\nkey\t7\tKeyN\tn\t0\t0\t0\t0\t0\t0\t0\ntext\t7\t3\tcommit\t%E6%97%A5\ntext\t7\t3\tpaste\ta%0D%0Ab\ndelete\t7\t1\n",
+        )
+        .expect("push");
+        let mut buf = [0u8; 1024];
+        let (written, remaining) = web_events_poll(queue, &mut buf).expect("poll");
+        assert_eq!(remaining, 0);
+        let mut kinds = Vec::new();
+        let mut at = 0;
+        while at < written as usize {
+            let (id, size) = header(&buf[at..]);
+            let record = &buf[at..at + 12 + size];
+            if id == EventTextPreedit::TYPE_ID.raw() && kinds.is_empty() {
+                // A tail follows the struct, so it is read past rather than sized exactly.
+                let preedit: EventTextPreedit =
+                    unsafe { std::ptr::read_unaligned(record[12..].as_ptr().cast()) };
+                assert_eq!(
+                    (preedit.session, preedit.has_cursor, preedit.cursor_start),
+                    (3, true, 7),
+                    "after the thumbs-up's four bytes and the に's three"
+                );
+            }
+            kinds.push(if id == EventTextPreedit::TYPE_ID.raw() {
+                "preedit"
+            } else if id == EventTextInsert::TYPE_ID.raw() {
+                "insert"
+            } else if id == EventTextDelete::TYPE_ID.raw() {
+                "delete"
+            } else {
+                "other"
+            });
+            at += 12 + size;
+        }
+        // No key records: the composing press was dropped, and its release with it.
+        assert_eq!(
+            kinds,
+            vec!["preedit", "preedit", "insert", "insert", "delete"]
+        );
+        web_events_destroy(queue).expect("destroy");
+    }
+
     // The page's encoding (host.js takeEvents) against the parser: each kind's fields in their order, an escaped key, and the modifiers' bit order.
     #[buckminster_test_support::test]
     fn pushed_records_translate_as_the_event_functions_do() {
         let queue = web_events_create().expect("create");
         web_events_push(
             queue,
-            "resized\t7\t640\t360\nfocus\t7\t1\nkey\t7\tShiftLeft\tShift\t1\t0\t1\t0\t0\t0\nkey\t7\tBackslash\t%C3%A9%09\t1\t1\t0\t1\t1\t1\n",
+            "resized\t7\t640\t360\nfocus\t7\t1\nkey\t7\tShiftLeft\tShift\t1\t0\t0\t1\t0\t0\t0\nkey\t7\tBackslash\t%C3%A9%09\t1\t1\t0\t0\t1\t1\t1\n",
         )
         .expect("push");
         let mut buf = [0u8; 1024];
@@ -896,8 +1041,28 @@ mod tests {
         let queue = web_events_create().expect("create");
         let window = Rid::<Window>::from_raw(7);
         let shift = Flags::from(KeyModifiers::Shift);
-        web_event_key(queue, window, "ShiftLeft", "Shift", true, false, shift).expect("key");
-        web_event_key(queue, window, "ShiftRight", "Shift", true, false, shift).expect("key");
+        web_event_key(
+            queue,
+            window,
+            "ShiftLeft",
+            "Shift",
+            true,
+            false,
+            false,
+            shift,
+        )
+        .expect("key");
+        web_event_key(
+            queue,
+            window,
+            "ShiftRight",
+            "Shift",
+            true,
+            false,
+            false,
+            shift,
+        )
+        .expect("key");
         web_event_key(
             queue,
             window,
@@ -905,11 +1070,22 @@ mod tests {
             "Shift",
             false,
             false,
+            false,
             Flags::empty(),
         )
         .expect("key");
         web_event_focus_changed(queue, window, false).expect("focus");
-        web_event_key(queue, window, "KeyA", "a", true, false, Flags::empty()).expect("key");
+        web_event_key(
+            queue,
+            window,
+            "KeyA",
+            "a",
+            true,
+            false,
+            false,
+            Flags::empty(),
+        )
+        .expect("key");
         let mut buf = [0u8; 1024];
         let (written, _) = web_events_poll(queue, &mut buf).expect("poll");
         let mut keys = Vec::new();
@@ -960,10 +1136,40 @@ mod tests {
         let queue = web_events_create().expect("create");
         let (first, second) = (Rid::<Window>::from_raw(1), Rid::<Window>::from_raw(2));
         let shift = Flags::from(KeyModifiers::Shift);
-        web_event_key(queue, first, "KeyW", "w", true, false, Flags::empty()).expect("key");
-        web_event_key(queue, first, "ShiftLeft", "Shift", true, false, shift).expect("key");
-        web_event_key(queue, first, "KeyW", "W", true, true, shift).expect("repeat");
-        web_event_key(queue, second, "KeyQ", "q", true, false, Flags::empty()).expect("key");
+        web_event_key(
+            queue,
+            first,
+            "KeyW",
+            "w",
+            true,
+            false,
+            false,
+            Flags::empty(),
+        )
+        .expect("key");
+        web_event_key(
+            queue,
+            first,
+            "ShiftLeft",
+            "Shift",
+            true,
+            false,
+            false,
+            shift,
+        )
+        .expect("key");
+        web_event_key(queue, first, "KeyW", "W", true, true, false, shift).expect("repeat");
+        web_event_key(
+            queue,
+            second,
+            "KeyQ",
+            "q",
+            true,
+            false,
+            false,
+            Flags::empty(),
+        )
+        .expect("key");
         web_event_focus_changed(queue, first, false).expect("focus");
         web_event_focus_changed(queue, second, false).expect("focus");
         assert_eq!(
