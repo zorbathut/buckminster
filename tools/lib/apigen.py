@@ -48,11 +48,11 @@ _SKIPPED_ASSEMBLIES: dict[str, str] = {
     "Buckminster.Tests.Wasm": "the wasm test host: a wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal",
 }
 
-# The APIs for audiences beside games, each rendered on a page of its own across modules rather than on the module pages. Which namespaces belong to which is decided once, by the C# dump (src/api-dump/cs/Audience.cs), which records each namespace's page name here.
-# Page name: (the audience, as the page heading names it; the page's description).
-_AUDIENCE_PAGES: dict[str, tuple[str, str]] = {
-    "ffi": ("binding-facing", "The binding-facing API: the plumbing generated bindings call and the handles they carry. Public so a module of any origin can have generated bindings; bypass-at-own-risk, and not meant for games."),
-    "host": ("host-facing", "The host-facing API: what a host implements and calls to run the engine on a platform. Not meant for games."),
+# The APIs for audiences beside games, each a section of its own on a module's page, after the game-facing API, so a module's wire types and platform seams sit with what they serve. Which namespaces belong to which is decided once, by the C# dump (src/api-dump/cs/Audience.cs), which records each namespace's audience key here. In the order their sections appear.
+# Audience key: (the section heading; its description).
+_AUDIENCES: dict[str, tuple[str, str]] = {
+    "ffi": ("Binding-facing API", "The plumbing generated bindings call and the handles and wire types they carry. Public so a module of any origin can have generated bindings; bypass-at-own-risk, and not meant for games."),
+    "host": ("Host-facing API", "What a host implements and calls to run the engine on a platform. Not meant for games."),
 }
 
 
@@ -136,8 +136,8 @@ def _parse_cs(path: str) -> dict[str, _CsAssembly]:
             if "audience" not in namespace:
                 raise dumpjson.SchemaError(f"{where}: namespace {namespace_name} has no 'audience' (null for game-facing); rebuild the api-dump tool")
             audience = dumpjson.expect_str_or_null(namespace, "audience", where)
-            if audience is not None and audience not in _AUDIENCE_PAGES:
-                raise ApiError(f"{where}: namespace {namespace_name} has audience '{audience}', which has no page here (known: {sorted(_AUDIENCE_PAGES)})")
+            if audience is not None and audience not in _AUDIENCES:
+                raise ApiError(f"{where}: namespace {namespace_name} has audience '{audience}', which has no section here (known: {sorted(_AUDIENCES)})")
             namespaces.append(_CsNamespace(name=namespace_name, audience=audience, types=tuple(types)))
         assemblies[name] = _CsAssembly(name=name, namespaces=tuple(namespaces))
     return assemblies
@@ -209,14 +209,14 @@ def _join_members(members: list[str]) -> str:
     return "\n".join(joined)
 
 
-def _render_cs_section(assembly: _CsAssembly, audience: str | None) -> list[str]:
-    """The assembly's namespaces for one audience (None: the game-facing namespaces); empty when it has none there, so an audience page lists only the assemblies contributing to it."""
+def _render_cs_section(assembly: _CsAssembly, audience: str | None, level: int) -> list[str]:
+    """The assembly's namespaces for one audience (None: the game-facing namespaces), its heading at markdown heading `level`; empty when it has none there, so an audience section lists only the assemblies contributing to it."""
     namespaces = [namespace for namespace in assembly.namespaces if namespace.audience == audience]
     if not namespaces:
         return []
-    lines = [f"## C# -- assembly `{assembly.name}`", ""]
+    lines = [f"{'#' * level} C# -- assembly `{assembly.name}`", ""]
     for namespace in namespaces:
-        lines.append(f"### namespace `{namespace.name}`")
+        lines.append(f"{'#' * (level + 1)} namespace `{namespace.name}`")
         lines.append("")
         lines.append("```csharp")
         blocks: list[str] = []
@@ -245,14 +245,12 @@ def _render_module(name: str, info: _ModuleInfo, crates: dict[str, _RustCrate], 
     if info.crate is not None:
         lines.extend(_render_rust_section(crates[info.crate]))
     for assembly_name in info.assemblies:
-        lines.extend(_render_cs_section(assemblies[assembly_name], None))
-    return _finish(lines)
-
-
-def _render_audience(name: str, facing: str, description: str, assemblies: dict[str, _CsAssembly]) -> str:
-    lines = [_HEADER, "", f"# {name} -- {facing} API", "", description, "", _elision_note(has_rust=False), ""]
-    for assembly_name in sorted(assembly for info in _MODULES.values() for assembly in info.assemblies):
-        lines.extend(_render_cs_section(assemblies[assembly_name], name))
+        lines.extend(_render_cs_section(assemblies[assembly_name], None, level=2))
+    for audience, (heading, description) in _AUDIENCES.items():
+        sections = [line for assembly_name in info.assemblies for line in _render_cs_section(assemblies[assembly_name], audience, level=3)]
+        if sections:
+            lines.extend([f"## {heading}", "", description, ""])
+            lines.extend(sections)
     return _finish(lines)
 
 
@@ -295,10 +293,6 @@ def generate(rust_json_path: str, cs_json_path: str, repo_root: str, check: bool
         assemblies = _parse_cs(cs_json_path)
         _validate_coverage(crates, assemblies, repo_root)
         files = {f"{name}.md": _render_module(name, info, crates, assemblies) for name, info in sorted(_MODULES.items())}
-        for name, (facing, description) in sorted(_AUDIENCE_PAGES.items()):
-            if name in _MODULES:
-                raise ApiError(f"audience page '{name}' collides with a module page")
-            files[f"{name}.md"] = _render_audience(name, facing, description, assemblies)
         files["coverage.md"] = _render_coverage(skipped_crates, _csproj_names(repo_root, "src/*/tests/cs/*.csproj"))
         directory = os.path.join(repo_root, "docs", "api")
         if check:

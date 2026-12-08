@@ -563,3 +563,29 @@ public readonly struct TextStyle : IEquatable<TextStyle>
     public TextStyle(float size, float weight);
 }
 ```
+
+## Binding-facing API
+
+The plumbing generated bindings call and the handles and wire types they carry. Public so a module of any origin can have generated bindings; bypass-at-own-risk, and not meant for games.
+
+### C# -- assembly `Buckminster.Text`
+
+#### namespace `Buckminster.Text.Ffi`
+
+```csharp
+/// Where a paragraph's lines go: the width they break and align within, the alignment, and the base direction. The editing queries take it as one argument: Mono's wasm interpreter calls a native function with at most 12 integer argument slots.
+public struct Placement
+{
+    public TextAlign Align;
+    public float Width;
+    public bool Rtl { get; set; }
+}
+
+/// An opaque handle to a Rust-side FontLibrary. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.
+public readonly struct RidFontLibrary : IEquatable<RidFontLibrary>
+{
+    /// An opaque handle to a Rust-side FontLibrary. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.
+    public RidFontLibrary(ulong Raw);
+    public ulong Raw { get; set; }
+}
+```

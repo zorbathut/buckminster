@@ -428,3 +428,301 @@ public sealed class WindowClipboard
     public void Write(string text);
 }
 ```
+
+## Binding-facing API
+
+The plumbing generated bindings call and the handles and wire types they carry. Public so a module of any origin can have generated bindings; bypass-at-own-risk, and not meant for games.
+
+### C# -- assembly `Buckminster.Windowing`
+
+#### namespace `Buckminster.Os.Ffi`
+
+```csharp
+/// A physical key went down or up in the focused window.
+public struct EventKey : IEventPayload
+{
+    /// The character the key types under the active layout with no modifiers held, as a Unicode scalar value, or 0 for a key that types none (Enter, an arrow, a modifier). Shortcuts match on it, so Ctrl+Z follows the Z wherever the layout puts it; game bindings stay on `keycode`. The web undoes only Shift and Caps Lock, so there a shifted symbol reads as itself and a character AltGr or Option made reads as 0.
+    public uint Character;
+
+    /// The physical key. Validated on decode: a discriminant the Rust `KeyCode` list does not declare is rejected by the generated C# validator, loudly at the dispatcher, never a garbage enum in a handler.
+    public KeyCode Keycode;
+
+    /// The modifier keys held once this event has applied: a Shift press carries `Shift`, and its release drops it unless the other Shift is still down. Validated on decode like `keycode`: a bit `KeyModifiers` does not declare is loud at the dispatcher.
+    public KeyModifiers Modifiers;
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// True for a release the user didn't make: one reported because the window lost focus with the key down. Input that acts on a release (a button's click) should treat it as a cancel.
+    public bool Cancelled { get; set; }
+
+    /// True when the key went down, false when it came up.
+    public bool Pressed { get; set; }
+
+    /// True for an OS auto-repeat while the key is held (a flag, not a separate event kind), false for a fresh transition.
+    public bool Repeat { get; set; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// A mouse button went down or up. Every press gets exactly one release, in the window it went down in: a window losing focus, or the browser cancelling the pointer, releases what's still held, marked `cancelled` and with no modifiers.
+public struct EventMouseButton : IEventPayload
+{
+    /// Validated on decode like `EventKey`'s keycode.
+    public MouseButton Button;
+    public KeyModifiers Modifiers;
+    public RidWindow Window;
+
+    /// Where the mouse was, as `EventMouseMoved` reports it.
+    public float X;
+    public float Y;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// True for a release the user didn't make (focus loss, a cancelled pointer). Input that acts on a release (a button's click) should treat it as a cancel.
+    public bool Cancelled { get; set; }
+
+    /// True when the button went down, false when it came up.
+    public bool Pressed { get; set; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// The mouse entered or left a window. While a button pressed in the window is held, the mouse counts as inside it wherever it is, so a drag out of the window reports leaving after the last release.
+public struct EventMouseInsideChanged : IEventPayload
+{
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// True when the mouse entered, false when it left.
+    public bool Inside { get; set; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// The mouse moved over a window, or anywhere while a button pressed in it is still held. Positions are in device pixels from the client area's top-left corner, the unit `EventWindowResized` uses, so `[0, width) x [0, height)` is inside; one outside that is reported only while a button is held.
+public struct EventMouseMoved : IEventPayload
+{
+    /// The modifier keys held, as the platform reports them. Validated on decode like `EventKey`'s.
+    public KeyModifiers Modifiers;
+    public RidWindow Window;
+    public float X;
+    public float Y;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// The mouse wheel turned, in notches (a fraction for a smooth-scrolling device). A positive `delta_y` is the wheel rolled away from the user, and a positive `delta_x` a tilt to the right.
+public struct EventMouseWheel : IEventPayload
+{
+    public float DeltaX;
+    public float DeltaY;
+    public KeyModifiers Modifiers;
+    public RidWindow Window;
+
+    /// Where the mouse was, as `EventMouseMoved` reports it.
+    public float X;
+    public float Y;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// Assistive tech asked a node of the window's semantics tree to do something. A SetValue's text is the record's tail (UTF-8), empty otherwise.
+public struct EventSemanticAction : IEventPayload
+{
+    public SemanticAction Action;
+
+    /// The node's id in the last update pushed; it may have left the tree since, as the request was in flight.
+    public ulong Node;
+
+    /// A range's new value, for SetValue on a range.
+    public double Number;
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// Assistive tech started or stopped reading the window; started again while active, it wants the whole tree again. While active, the window's semantics writer pushes updates (`SemanticUpdate`), the first after activation the whole tree; while inactive, it pushes nothing.
+public struct EventSemanticsActive : IEventPayload
+{
+    public RidWindow Window;
+    public bool Active { get; set; }
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// Delete one character from the caret of whatever is editing in the window, from a keyboard that deletes without sending a key.
+public struct EventTextDelete : IEventPayload
+{
+    public TextDeleteDirection Direction;
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// Text to insert at the caret of whatever is editing in the window: typed, committed by the IME, or pasted. The text is the record's tail, UTF-8 with no control characters.
+public struct EventTextInsert : IEventPayload
+{
+    public TextInsertKind Kind;
+
+    /// The text-input session (`TextInputState.session`) current when the text was queued. A `Composed` insert from a session that has since changed ends a composition the field already committed or dropped, and is dropped.
+    public ulong Session;
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// The IME's composition changed: the record's tail (UTF-8) replaces the whole composition, and an empty one clears it. A composed `EventTextInsert` ends the composition, with a clear before it when one showed.
+public struct EventTextPreedit : IEventPayload
+{
+    public uint CursorEnd;
+    public uint CursorStart;
+
+    /// As `EventTextInsert`'s: composition from a session that has since changed is dropped.
+    public ulong Session;
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Whether the IME shows a caret in the composition, from `cursor_start` to `cursor_end` (UTF-8 byte offsets into the tail; equal for a caret, apart for a highlighted clause).
+    public bool HasCursor { get; set; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// The user asked the window to close. Advisory only: the consumer decides whether to destroy.
+public struct EventWindowCloseRequested : IEventPayload
+{
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Nothing to check: this payload has no enum or bool fields at any depth. Present so ModuleEvents validates every payload through one contract.
+    public void BuckminsterValidate();
+}
+
+/// Keyboard focus entered or left a window.
+public struct EventWindowFocusChanged : IEventPayload
+{
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// True when the window gained focus, false when it lost it.
+    public bool Focused { get; set; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// A window's client area was resized.
+public struct EventWindowResized : IEventPayload
+{
+    public uint Height;
+    public uint Width;
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Nothing to check: this payload has no enum or bool fields at any depth. Present so ModuleEvents validates every payload through one contract.
+    public void BuckminsterValidate();
+}
+
+/// An opaque handle to a Rust-side Window. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.
+public readonly struct RidWindow : IEquatable<RidWindow>
+{
+    /// An opaque handle to a Rust-side Window. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.
+    public RidWindow(ulong Raw);
+    public ulong Raw { get; set; }
+}
+
+/// binding-facing access to a window.
+public static class WindowFfi
+{
+    /// The handle of the native window backing the window, as the platform minted it.
+    public static RidWindow NativeRid(this Window window);
+}
+```
+
+## Host-facing API
+
+What a host implements and calls to run the engine on a platform. Not meant for games.
+
+### C# -- assembly `Buckminster.Windowing`
+
+#### namespace `Buckminster.Host`
+
+```csharp
+/// A platform's clipboard, for text. A platform module implements it beside IPlatformWindowing when it has one; Window.Clipboard finds it.
+public interface IPlatformClipboard
+{
+    /// Asks for the clipboard's text, which arrives as a paste to window (EventTextInsert, Pasted) at a later pump, or not at all when there is none. A web page can't read the clipboard outside a paste gesture without a permission prompt, so there the browser's own paste chord delivers it, and this does nothing.
+    void RequestPaste(RidWindow window);
+
+    /// Puts text on the clipboard.
+    void WriteClipboard(string text);
+}
+
+/// A platform's assistive-tech bridge: AccessKit on desktop, the page's accessibility mirror on the web. A platform module implements it beside IPlatformWindowing when it has one; Window) finds it. Activation and assistive tech's requests come back as events (EventSemanticsActive, EventSemanticAction).
+public interface IPlatformSemantics
+{
+    /// Applies a change to window's semantics tree, in AccessKit's shape (SemanticUpdate). Called only while the window's semantics are active, the first time with the whole tree.
+    void PushSemantics(RidWindow window, SemanticUpdate update);
+}
+
+/// A platform's native windows, which the boot list's ModuleWindow creates and destroys through: exactly the window operations it consumes. A host's platform module implements it; event delivery is the separate IPlatformEventSource.
+public interface IPlatformWindowing
+{
+    /// A new native window, its handle minted by the platform's window allocator.
+    RidWindow CreateNativeWindow(string title, uint width, uint height);
+
+    /// Destroys a native window this platform created.
+    void DestroyNativeWindow(RidWindow window);
+
+    /// Feeds a native window's text agent the field being edited in it, or null when nothing is. Called only when the state changes.
+    void SetNativeTextInput(RidWindow window, TextInputState? state);
+
+    /// Retitles a native window this platform created.
+    void SetNativeWindowTitle(RidWindow window, string title);
+}
+
+/// Host-facing access to a window.
+public static class WindowHost
+{
+    /// The platform module backing the window, where other modules probe for optional capabilities with `is` (IPlatformRenderSurfaces, for one).
+    public static IPlatformWindowing Platform(this Window window);
+
+    /// The window's assistive-tech bridge, or null on a platform without one. For the window's one semantics writer, a UI bridge.
+    public static WindowSemantics? Semantics(this Window window);
+}
+
+/// A window's assistive-tech bridge, as its one semantics writer uses it (Window)): a UI bridge pushes what assistive tech is shown, while SemanticsActive.
+public sealed class WindowSemantics
+{
+    /// Applies a change to the window's semantics tree: each listed node replaces its old self, a node leaves by its parent being listed without it, and the focus comes with every update. Push only while SemanticsActive, the first time after it turns on with the whole tree.
+    public void Push(SemanticUpdate update);
+}
+```

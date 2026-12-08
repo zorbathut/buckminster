@@ -41,7 +41,7 @@ internal sealed class DumpNamespace
     [JsonPropertyName("namespace")]
     public string Namespace { get; set; } = "";
 
-    // Null for game-facing; otherwise the audience page it renders on (Audience).
+    // Null for game-facing; otherwise its audience (Audience), whose section of the module's page it renders in.
     [JsonPropertyName("audience")]
     public string? Audience { get; set; }
 
