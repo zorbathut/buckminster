@@ -10,4 +10,10 @@ public static class WindowHost
     {
         return window.Platform;
     }
+
+    /// <summary>The window's assistive-tech bridge, or null on a platform without one. For the window's one semantics writer, a UI bridge.</summary>
+    public static WindowSemantics? Semantics(this Window window)
+    {
+        return window.Platform is IPlatformSemantics semantics ? new WindowSemantics(semantics, window) : null;
+    }
 }

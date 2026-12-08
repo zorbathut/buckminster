@@ -26,4 +26,8 @@ internal interface IWindowController
     void RaiseMouseWheel(MouseWheelEventData wheel);
 
     void RaiseMouseInsideChanged(bool inside);
+
+    void RaiseSemanticsActive(bool active);
+
+    void RaiseSemanticAction(SemanticActionEventData action);
 }

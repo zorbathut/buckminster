@@ -26,6 +26,8 @@ public sealed class Window
     public bool IsDestroyed { get; private set; }
     /// <summary>What the window's text agent was last told: the field being edited, or null when nothing is.</summary>
     public TextInputState? TextInput { get; private set; }
+    /// <summary>Whether assistive tech is reading the window, so its semantics writer pushes what it shows (<see cref="WindowHost.Semantics"/>). Both hosts keep it on from a window's start: the web can't tell whether a screen reader runs, and desktop answers its screen reader from the tree it was pushed.</summary>
+    public bool SemanticsActive { get; private set; }
 
     public event Action<Window>? Resized;
     public event Action<Window>? CloseRequested;
@@ -39,6 +41,10 @@ public sealed class Window
     public event Action<Window, MouseWheelEventData>? MouseWheel;
     // True when the mouse entered the window, false when it left. While a button pressed in the window is held, the mouse counts as inside wherever it is.
     public event Action<Window, bool>? MouseInsideChanged;
+    /// <summary>Assistive tech started or stopped reading the window, or asked for its whole tree again (<see cref="SemanticsActive"/> says which): whatever it was pushed before is gone, so a writer starts over.</summary>
+    public event Action<Window>? SemanticsRestarted;
+    /// <summary>Assistive tech asked a node of the window's semantics tree to do something; its writer, a UI bridge, carries it out.</summary>
+    public event Action<Window, SemanticActionEventData>? SemanticAction;
     // Fires once from inside Destroy, after the latch and untracking but before native teardown, so attachment owners (a render surface holder) release first: surface-then-window, the order the platform layer documents.
     public event Action<Window>? Destroyed;
 
@@ -105,6 +111,22 @@ public sealed class Window
         public void RaiseMouseInsideChanged(bool inside)
         {
             window.RaiseMouseInsideChanged(inside);
+        }
+
+        public void RaiseSemanticsActive(bool active)
+        {
+            // An activation while active is assistive tech asking for the whole tree again; a repeated deactivation changes nothing.
+            if (!active && !window.SemanticsActive)
+            {
+                return;
+            }
+            window.SemanticsActive = active;
+            window.SemanticsRestarted?.Invoke(window);
+        }
+
+        public void RaiseSemanticAction(SemanticActionEventData action)
+        {
+            window.SemanticAction?.Invoke(window, action);
         }
     }
 

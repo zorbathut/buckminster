@@ -858,6 +858,36 @@ public struct EventMouseWheel : IEventPayload
     public void BuckminsterValidate();
 }
 
+/// Assistive tech asked a node of the window's semantics tree to do something. A SetValue's text is the record's tail (UTF-8), empty otherwise.
+public struct EventSemanticAction : IEventPayload
+{
+    public SemanticAction Action;
+
+    /// The node's id in the last update pushed; it may have left the tree since, as the request was in flight.
+    public ulong Node;
+
+    /// A range's new value, for SetValue on a range.
+    public double Number;
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// Assistive tech started or stopped reading the window; started again while active, it wants the whole tree again. While active, the window's semantics writer pushes updates (`SemanticUpdate`), the first after activation the whole tree; while inactive, it pushes nothing.
+public struct EventSemanticsActive : IEventPayload
+{
+    public RidWindow Window;
+    public bool Active { get; set; }
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
 /// Delete one character from the caret of whatever is editing in the window, from a keyboard that deletes without sending a key.
 public struct EventTextDelete : IEventPayload
 {

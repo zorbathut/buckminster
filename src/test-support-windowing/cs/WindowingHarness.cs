@@ -106,4 +106,14 @@ public sealed class WindowingHarness
     {
         Platform.Source.Push(new EventMouseInsideChanged { Window = window.NativeRid, Inside = inside });
     }
+
+    public void PushSemanticsActive(Window window, bool active)
+    {
+        Platform.Source.Push(new EventSemanticsActive { Window = window.NativeRid, Active = active });
+    }
+
+    public void PushSemanticAction(Window window, SemanticActionEventData action)
+    {
+        Platform.Source.PushTail(new EventSemanticAction { Window = window.NativeRid, Node = action.Node, Action = action.Action, Number = action.Number }, Encoding.UTF8.GetBytes(action.Text));
+    }
 }

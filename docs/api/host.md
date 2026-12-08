@@ -74,6 +74,13 @@ public interface IPlatformClipboard
     void WriteClipboard(string text);
 }
 
+/// A platform's assistive-tech bridge: AccessKit on desktop, the page's accessibility mirror on the web. A platform module implements it beside IPlatformWindowing when it has one; Window) finds it. Activation and assistive tech's requests come back as events (EventSemanticsActive, EventSemanticAction).
+public interface IPlatformSemantics
+{
+    /// Applies a change to window's semantics tree, in AccessKit's shape (SemanticUpdate). Called only while the window's semantics are active, the first time with the whole tree.
+    void PushSemantics(RidWindow window, SemanticUpdate update);
+}
+
 /// A platform's native windows, which the boot list's ModuleWindow creates and destroys through: exactly the window operations it consumes. A host's platform module implements it; event delivery is the separate IPlatformEventSource.
 public interface IPlatformWindowing
 {
@@ -95,5 +102,15 @@ public static class WindowHost
 {
     /// The platform module backing the window, where other modules probe for optional capabilities with `is` (IPlatformRenderSurfaces, for one).
     public static IPlatformWindowing Platform(this Window window);
+
+    /// The window's assistive-tech bridge, or null on a platform without one. For the window's one semantics writer, a UI bridge.
+    public static WindowSemantics? Semantics(this Window window);
+}
+
+/// A window's assistive-tech bridge, as its one semantics writer uses it (Window)): a UI bridge pushes what assistive tech is shown, while SemanticsActive.
+public sealed class WindowSemantics
+{
+    /// Applies a change to the window's semantics tree: each listed node replaces its old self, a node leaves by its parent being listed without it, and the focus comes with every update. Push only while SemanticsActive, the first time after it turns on with the whole tree.
+    public void Push(SemanticUpdate update);
 }
 ```

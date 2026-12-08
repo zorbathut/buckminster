@@ -9,7 +9,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster.Tests`
 
 ```csharp
-public sealed class ModulePlatformFake : IModule, IPlatformClipboard, IPlatformEventSource, IPlatformWindowing
+public sealed class ModulePlatformFake : IModule, IPlatformClipboard, IPlatformEventSource, IPlatformSemantics, IPlatformWindowing
 {
     public ModulePlatformFake();
 
@@ -17,6 +17,9 @@ public sealed class ModulePlatformFake : IModule, IPlatformClipboard, IPlatformE
     public string Clipboard { get; set; }
     public Type[] Dependencies { get; }
     public int LiveWindowCount { get; }
+
+    /// Every semantics update the windows were pushed, in order.
+    public List<(RidWindow, SemanticUpdate)> SemanticUpdates { get; }
     public ModuleEventSourceFake Source { get; }
 
     /// Every text-agent state the windows were fed, in order.
@@ -43,6 +46,8 @@ public sealed class WindowingHarness
     public void PushMouseMoved(Window window, MouseMoveEventData move);
     public void PushMouseWheel(Window window, MouseWheelEventData wheel);
     public void PushResized(Window window, uint width, uint height);
+    public void PushSemanticAction(Window window, SemanticActionEventData action);
+    public void PushSemanticsActive(Window window, bool active);
     public void PushTextDelete(Window window, TextDeleteEventData delete);
     public void PushTextInsert(Window window, TextInsertEventData insert);
     public void PushTextPreedit(Window window, TextPreeditEventData preedit);

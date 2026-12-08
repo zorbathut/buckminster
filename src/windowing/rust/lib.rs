@@ -8,6 +8,7 @@ pub mod text;
 use buckminster_core::ffi::{Flags, buckminster_struct};
 use buckminster_core::rid::Rid;
 use buckminster_input::keycode::KeyCode;
+use buckminster_input::semantics::SemanticAction;
 use buckminster_input::{KeyModifiers, MouseButton, TextDeleteDirection, TextInsertKind};
 
 /// A window's client area was resized.
@@ -144,4 +145,26 @@ pub struct EventTextPreedit {
 pub struct EventTextDelete {
     pub window: Rid<handle::Window>,
     pub direction: TextDeleteDirection,
+}
+
+/// Assistive tech started or stopped reading the window; started again while active, it wants the whole tree again. While active, the window's semantics writer pushes updates (`SemanticUpdate`), the first after activation the whole tree; while inactive, it pushes nothing.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventSemanticsActive {
+    pub window: Rid<handle::Window>,
+    pub active: bool,
+}
+
+/// Assistive tech asked a node of the window's semantics tree to do something. A SetValue's text is the record's tail (UTF-8), empty otherwise.
+#[buckminster_struct(event, tail)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventSemanticAction {
+    pub window: Rid<handle::Window>,
+    /// The node's id in the last update pushed; it may have left the tree since, as the request was in flight.
+    pub node: u64,
+    pub action: SemanticAction,
+    /// A range's new value, for SetValue on a range.
+    pub number: f64,
 }

@@ -4,12 +4,13 @@ using Buckminster.Os;
 
 namespace Buckminster.Ui;
 
-/// <summary>Feeds a window's input to a surface of a <see cref="UiInput"/>, and raises its own events for what the UI didn't use. Once a window is bridged, the game reads its input from these events, never from the window's own, which also deliver what the UI used. Positions need no converting: the window's device pixels are the surface's pixels. Keys and text go to the context's primary user (<see cref="UiInput.Key"/>), whose editing the bridge tells the window's text input about at every <see cref="UiInput.Update"/> (<see cref="Window.SetTextInput"/>): the bridge is that window's one writer of it.</summary>
+/// <summary>Feeds a window's input to a surface of a <see cref="UiInput"/>, and raises its own events for what the UI didn't use. Once a window is bridged, the game reads its input from these events, never from the window's own, which also deliver what the UI used. Positions need no converting: the window's device pixels are the surface's pixels. Keys and text go to the context's primary user (<see cref="UiInput.Key"/>), whose editing the bridge tells the window's text input about at every <see cref="UiInput.Update"/> (<see cref="Window.SetTextInput"/>). While assistive tech reads the window (<see cref="Window.SemanticsActive"/>) it also pushes the surface's semantics at every update, the nodes that changed, and carries assistive tech's requests to the nodes they name (<see cref="UiInput.Perform"/>). The bridge is the window's one writer of both.</summary>
 public sealed class UiWindowInput : IDisposable
 {
     private bool disposed;
     // The clipboard this bridge gave the context, to take back when it goes.
     private readonly BridgeClipboard? ownClipboard;
+    private readonly UiSemanticsWriter semantics;
 
     /// <summary>Bridges <paramref name="window"/> to <paramref name="surface"/> of <paramref name="input"/>; its mouse is the context's <see cref="UiInput.Mouse"/>.</summary>
     public UiWindowInput(UiInput input, UiSurface surface, Window window)
@@ -25,7 +26,10 @@ public sealed class UiWindowInput : IDisposable
         window.TextInserted += OnTextInserted;
         window.TextPreedit += OnTextPreedit;
         window.TextDeleted += OnTextDeleted;
+        window.SemanticsRestarted += OnSemanticsRestarted;
+        window.SemanticAction += OnSemanticAction;
         input.Updated += OnUpdated;
+        semantics = new UiSemanticsWriter(input, surface, window);
         // The clipboard is the process's, so any bridged window's serves the whole context; the first bridge supplies it.
         if (input.Clipboard == null && window.Clipboard is WindowClipboard clipboard)
         {
@@ -94,6 +98,8 @@ public sealed class UiWindowInput : IDisposable
         Window.TextInserted -= OnTextInserted;
         Window.TextPreedit -= OnTextPreedit;
         Window.TextDeleted -= OnTextDeleted;
+        Window.SemanticsRestarted -= OnSemanticsRestarted;
+        Window.SemanticAction -= OnSemanticAction;
         Input.Updated -= OnUpdated;
         if (ownClipboard != null && Input.Clipboard == ownClipboard)
         {
@@ -102,6 +108,7 @@ public sealed class UiWindowInput : IDisposable
         if (!Window.IsDestroyed)
         {
             Window.SetTextInput(null);
+            semantics.Clear();
         }
     }
 
@@ -171,8 +178,20 @@ public sealed class UiWindowInput : IDisposable
         {
             return;
         }
+        // Semantics first, so on the web the field's element exists, and holds the focus, before the textarea moves into it.
+        semantics.Update();
         TextInputState? text = Input.TextInputOf(Input.PrimaryUser);
         bool here = Input.PrimaryUser.Editing is Node node && Input.SurfaceOf(node.Root) == Surface;
         Window.SetTextInput(here ? text : null);
+    }
+
+    private void OnSemanticsRestarted(Window window)
+    {
+        semantics.Restarted();
+    }
+
+    private void OnSemanticAction(Window window, SemanticActionEventData action)
+    {
+        semantics.Act(action);
     }
 }

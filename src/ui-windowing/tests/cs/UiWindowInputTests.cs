@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Linq;
 using Buckminster.Input;
+using Buckminster.Input.Ffi;
 using Buckminster.Os;
 using Buckminster.Text;
 using Buckminster.Ui;
@@ -132,6 +134,124 @@ public class UiWindowInputTests
         Assert.That(field.Text.Value, Is.EqualTo("hiに"));
         Assert.That(game, Is.EqualTo(new[] { "text a" }));
         bridge.Dispose();
+        window.Destroy();
+    }
+
+    [Test]
+    public void Semantics_ArePushedWhileActive_AsWhatChanged_AndRequestsReachTheirNodes()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 200, 200);
+        UiRoot root = new UiRoot(new Vector2F(200, 200), 1);
+        Node page = root.AddLayer("main").Root;
+        page.Layout = new LayoutStack(Axis.Vertical);
+        Node spacer = root.CreateNode();
+        spacer.Height = SizeSpec.Fixed(10);
+        page.Add(spacer);
+        Node group = root.CreateNode();
+        group.Layout = new LayoutStack(Axis.Vertical);
+        group.Semantics = new Semantics { Role = SemanticRole.Group, Label = "options" };
+        page.Add(group);
+        List<string> log = new List<string>();
+        Node Button(string name)
+        {
+            Node button = root.CreateNode();
+            button.Height = SizeSpec.Fixed(20);
+            button.Focusable = Focusable.Navigation;
+            button.Semantics = new Semantics { Role = SemanticRole.Button, Label = name };
+            button.Behaviors.Add(new InputSlots
+            {
+                Navigating = nav =>
+                {
+                    nav.Use();
+                    if (nav.Action == NavAction.Accept && nav.Phase == NavPhase.Released)
+                    {
+                        log.Add($"{name} accept");
+                    }
+                },
+            });
+            group.Add(button);
+            return button;
+        }
+        Node ok = Button("OK");
+        Node cancel = Button("Cancel");
+        root.UpdateLayout();
+        UiInput input = new UiInput();
+        UiSurface surface = input.AddSurface();
+        input.Attach(surface, root);
+        using UiWindowInput bridge = new UiWindowInput(input, surface, window);
+        List<(Buckminster.Os.Ffi.RidWindow Window, SemanticUpdate Update)> pushed = harness.Platform.SemanticUpdates;
+
+        // Inactive, nothing is pushed; activated, the whole tree, once.
+        input.Update(0);
+        Assert.That(pushed, Is.Empty);
+        harness.PushSemanticsActive(window, true);
+        harness.PumpEvents();
+        Assert.That(window.SemanticsActive, Is.True);
+        input.Update(1);
+        Assert.That(pushed, Has.Count.EqualTo(1));
+        SemanticUpdate full = pushed[0].Update;
+        Assert.That(full.Nodes.Select(node => node.Label), Is.EquivalentTo(new[] { "", "options", "OK", "Cancel" }));
+        Assert.That(full.Focus, Is.EqualTo(full.Root));
+        SemanticNodeDesc groupDesc = full.Nodes.Single(node => node.Label == "options");
+        SemanticNodeDesc okDesc = full.Nodes.Single(node => node.Label == "OK");
+        Assert.That((groupDesc.Y, okDesc.Y), Is.EqualTo((10f, 0f)), "bounds are relative to the parent");
+        input.Update(2);
+        Assert.That(pushed, Has.Count.EqualTo(1), "nothing changed, nothing pushed");
+
+        // Moving the group changes its record alone; removing a button lists its parent without it.
+        spacer.Height = SizeSpec.Fixed(30);
+        root.UpdateLayout();
+        input.Update(3);
+        Assert.That(pushed[^1].Update.Nodes.Select(node => node.Label), Is.EqualTo(new[] { "options" }));
+        group.Remove(cancel);
+        root.UpdateLayout();
+        input.Update(4);
+        SemanticUpdate removal = pushed[^1].Update;
+        Assert.That(removal.Nodes.Select(node => node.Label), Is.EqualTo(new[] { "options" }));
+        Assert.That(removal.Nodes[0].Children, Is.EqualTo(new[] { okDesc.Id }));
+
+        // A request reaches the node it names; one for a node that has left is dropped.
+        ulong cancelId = full.Nodes.Single(node => node.Label == "Cancel").Id;
+        harness.PushSemanticAction(window, new SemanticActionEventData(okDesc.Id, SemanticAction.Click, 0, ""));
+        harness.PushSemanticAction(window, new SemanticActionEventData(cancelId, SemanticAction.Click, 0, ""));
+        harness.PumpEvents();
+        Assert.That(log, Is.EqualTo(new[] { "OK accept" }));
+        input.Update(5);
+        Assert.That(pushed[^1].Update.Focus, Is.EqualTo(okDesc.Id), "the click focused it, and the focus comes with the update");
+        Assert.That(pushed[^1].Update.Nodes, Is.Empty);
+
+        // Deactivated, nothing; reactivated, the whole tree again.
+        int count = pushed.Count;
+        harness.PushSemanticsActive(window, false);
+        harness.PumpEvents();
+        input.Update(6);
+        ok.Semantics = ok.Semantics! with { Label = "Okay" };
+        input.Update(7);
+        Assert.That(pushed, Has.Count.EqualTo(count));
+        harness.PushSemanticsActive(window, true);
+        harness.PumpEvents();
+        input.Update(8);
+        Assert.That(pushed[^1].Update.Nodes.Select(node => node.Label), Is.EquivalentTo(new[] { "", "options", "Okay" }));
+
+        // Asked for the tree again while active (an adapter starting over), the whole tree again.
+        harness.PushSemanticsActive(window, true);
+        harness.PumpEvents();
+        input.Update(9);
+        Assert.That(pushed[^1].Update.Nodes, Has.Count.EqualTo(3));
+
+        // A request for a node whose root has left the input was in flight: dropped, not thrown.
+        input.Detach(surface, root);
+        harness.PushSemanticAction(window, new SemanticActionEventData(okDesc.Id, SemanticAction.Click, 0, ""));
+        harness.PumpEvents();
+        Assert.That(log, Is.EqualTo(new[] { "OK accept" }));
+
+        // Going, the bridge leaves the window an empty tree.
+        bridge.Dispose();
+        SemanticUpdate last = pushed[^1].Update;
+        Assert.That(last.Nodes.Single().Id, Is.EqualTo(last.Root));
+        Assert.That(last.Nodes.Single().Children, Is.Empty);
         window.Destroy();
     }
 }

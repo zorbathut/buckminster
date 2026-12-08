@@ -171,6 +171,30 @@ pub struct EventTextDelete {
     pub window: Rid<handle::Window>,
     pub direction: TextDeleteDirection,
 }
+
+/// Assistive tech started or stopped reading the window; started again while active, it wants the whole tree again. While active, the window's semantics writer pushes updates (`SemanticUpdate`), the first after activation the whole tree; while inactive, it pushes nothing.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventSemanticsActive {
+    pub window: Rid<handle::Window>,
+    pub active: bool,
+}
+
+/// Assistive tech asked a node of the window's semantics tree to do something. A SetValue's text is the record's tail (UTF-8), empty otherwise.
+#[buckminster_struct(event, tail)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventSemanticAction {
+    pub window: Rid<handle::Window>,
+
+    /// The node's id in the last update pushed; it may have left the tree since, as the request was in flight.
+    pub node: u64,
+    pub action: SemanticAction,
+
+    /// A range's new value, for SetValue on a range.
+    pub number: f64,
+}
 ```
 
 ### `crate::handle`
@@ -362,6 +386,9 @@ public sealed class Window
     public uint Id { get; }
     public bool IsDestroyed { get; }
 
+    /// Whether assistive tech is reading the window, so its semantics writer pushes what it shows (Window)). Both hosts keep it on from a window's start: the web can't tell whether a screen reader runs, and desktop answers its screen reader from the tree it was pushed.
+    public bool SemanticsActive { get; }
+
     /// What the window's text agent was last told: the field being edited, or null when nothing is.
     public TextInputState? TextInput { get; }
     public string Title { get; }
@@ -375,6 +402,12 @@ public sealed class Window
     public event Action<Window, MouseMoveEventData>? MouseMoved;
     public event Action<Window, MouseWheelEventData>? MouseWheel;
     public event Action<Window>? Resized;
+
+    /// Assistive tech asked a node of the window's semantics tree to do something; its writer, a UI bridge, carries it out.
+    public event Action<Window, SemanticActionEventData>? SemanticAction;
+
+    /// Assistive tech started or stopped reading the window, or asked for its whole tree again (SemanticsActive says which): whatever it was pushed before is gone, so a writer starts over.
+    public event Action<Window>? SemanticsRestarted;
     public event Action<Window, TextDeleteEventData>? TextDeleted;
     public event Action<Window, TextInsertEventData>? TextInserted;
     public event Action<Window, TextPreeditEventData>? TextPreedit;

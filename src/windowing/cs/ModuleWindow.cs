@@ -43,6 +43,8 @@ public sealed class ModuleWindow : IModule
         events.Register<EventMouseButton>(OnMouseButton);
         events.Register<EventMouseWheel>(OnMouseWheel);
         events.Register<EventMouseInsideChanged>(OnMouseInsideChanged);
+        events.Register<EventSemanticsActive>(OnSemanticsActive);
+        events.Register<EventSemanticAction>(OnSemanticAction);
     }
 
     void IModule.Shutdown()
@@ -123,6 +125,22 @@ public sealed class ModuleWindow : IModule
         if (Resolve(e.Window, out IWindowController? controller))
         {
             controller.RaiseKey(new KeyEventData(e.Keycode, new Rune(e.Character), e.Pressed, e.Repeat, e.Cancelled, e.Modifiers));
+        }
+    }
+
+    private void OnSemanticsActive(in EventSemanticsActive e)
+    {
+        if (Resolve(e.Window, out IWindowController? controller))
+        {
+            controller.RaiseSemanticsActive(e.Active);
+        }
+    }
+
+    private void OnSemanticAction(in EventSemanticAction e, ReadOnlySpan<byte> tail)
+    {
+        if (Resolve(e.Window, out IWindowController? controller))
+        {
+            controller.RaiseSemanticAction(new SemanticActionEventData(e.Node, e.Action, e.Number, Encoding.UTF8.GetString(tail)));
         }
     }
 
