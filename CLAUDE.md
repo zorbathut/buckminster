@@ -26,7 +26,7 @@ Buckminster is a microkernel-inspired game engine written in Rust and C#. Dual-l
 
 ## Commits
 
-**Never commit unless explicitly told to**: Complete the work and leave it uncommitted in the working tree. Only `git commit` when the current request explicitly asks for it ("commit this", "make a checkin"); a phrase like "let's make that a separate checkin" describes how the work should eventually be grouped, not permission to commit it yourself, and permission granted for one task never carries over to the next.
+**Commit finished work**: When a request asks for changes, commit them once they're done (tests passing, the Step 6 review folded in) on the current branch, without waiting to be told. Checked in doesn't mean final: I review commits after they land and rewrite them with a history-editing tool (see below), so finished work belongs in commits, not in the working tree waiting for me. Never push. Leave work uncommitted when the request says to, when it's a probe or instrumentation for me to run, or when it isn't done (tests failing, a question to me still open that decides what the change is), and say so when you finish. Commit only your own changes: anything already in the working tree when you started isn't yours to sweep in.
 
 **History gets rewritten between requests** (projects using a history-editing review tool such as Suonetar): commit hashes on the working branch change between one request and the next even when nothing else did. That's expected, not a problem to report. Never assume a hash from earlier in the session still names a commit — re-read `git log` and find commits by message — and preserve whatever the tool changed: when rewriting history, build on the current commits' trees, never on trees remembered from before, and guard any ref update on the tip you just read (`git update-ref <ref> <new> <old>`).
 
@@ -41,7 +41,7 @@ Buckminster is a microkernel-inspired game engine written in Rust and C#. Dual-l
 
 Tests go in the commit that makes them meaningful, written against subjects the series doesn't later mutate. Every commit must build and pass the suite on its own — the history should be bisectable. Verify that per commit, since a green tip says nothing about the commits beneath it: `git rebase -x '<build && test>' <base>` or a scratch worktree, never checking commits out over the user's working tree. Late fixes (review feedback included) get folded into the commit they belong to via fixup/autosquash, not appended as cleanup commits.
 
-When I've told you to commit the work, apply this by default. When the work stays uncommitted, still build it as one unit in the working tree — but when you finish, point out that it's a good candidate for splitting and propose the commit sequence.
+Build the work as one unit in the working tree and split it into this sequence once it's done, rather than committing as you go; the seams are clearer from the finished change. When the work stays uncommitted (see "Commit finished work"), point out instead that it's a good candidate for splitting and propose the commit sequence.
 
 **Commit messages**: a one-sentence imperative subject, an optional body, then any `AR:` lines (see "Architecture review"), then trailers (`Co-Authored-By:` and the like) last. The body is for what the diff can't tell you: a summary of a change too large to take in at a glance, or the reasoning behind a non-obvious decision (the alternative you rejected and why, the constraint that forced the shape). Don't restate comments that already live in the code, and don't narrate a simple implementation ("add a field, check it each tick, clear it on load" is just the diff in prose). A simple change is a subject line plus any `AR:` lines, and nothing else. The body can give an `AR:` line's reasoning at more length, but the `AR:` line is what I read, so it has to stand without the body.
 
@@ -101,6 +101,8 @@ When I asked for the thing, flag only the choices about its shape. Dev tooling's
 **End of task.** A decision that comes up after I approved the plan doesn't stop the work; instead, the summary opens with every `AR:` line that wasn't in the approved plan, whether or not the work was committed, then the "Reviewer flagged, judged code" list from Step 6, then the Gaps, then the rest. When the work stays uncommitted, the proposed commit sequence shows the `AR:` lines each commit would carry.
 
 **Learn from my answers.** When I contradict a "Wrong if", write the intent I gave into the CLAUDE or design file that owns that area, in the same change, so every checkout learns it. When I say a flag was noise or a decision went unflagged, propose an edit to this section.
+
+**Design consult.** In plan mode, before you settle the plan's main data-shape, kind-of-thing or state decision (or, if the plan has none, at the first open question of the AR kind during implementation), brief a fresh agent on Opus (`model: "opus"`) with the problem, the constraints and the nearest siblings, and none of your own leaning. Ask it to check its answer against the project's written rules for the area (the CLAUDE files, ARCHITECTURE.md, PLAN.md and the design docs that cover it), and to name at least one option outside the framing your brief gives it, since a brief that lists the options tends to keep the answer among them.
 
 ## Coding Guidelines
 
