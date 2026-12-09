@@ -14,6 +14,12 @@ public sealed partial class UiInput
         return role is SemanticRole.Button or SemanticRole.CheckBox or SemanticRole.Switch or SemanticRole.RadioButton or SemanticRole.Tab or SemanticRole.MenuItem or SemanticRole.ListItem or SemanticRole.Heading or SemanticRole.Tooltip;
     }
 
+    // Roles whose range the user adjusts; a progress bar's range is only reported.
+    private static bool Adjustable(SemanticRole role)
+    {
+        return role is SemanticRole.Slider;
+    }
+
     // Roles whose children are presentational: their descendants are left out, except focusable ones, which stay reachable.
     private static bool PresentationalChildren(SemanticRole role)
     {
@@ -164,11 +170,11 @@ public sealed partial class UiInput
             actions.Add(SemanticAction.Click);
         }
         actions.Add(SemanticAction.ScrollIntoView);
-        if (!disabled && (role == SemanticRole.TextInput || role == SemanticRole.MultilineTextInput || described.Range != null))
+        if (!disabled && (role == SemanticRole.TextInput || role == SemanticRole.MultilineTextInput || (described.Range != null && Adjustable(role))))
         {
             actions.Add(SemanticAction.SetValue);
         }
-        if (!disabled && described.Range is SemanticRange range && range.Step > 0)
+        if (!disabled && Adjustable(role) && described.Range is SemanticRange range && range.Step > 0)
         {
             actions.Add(SemanticAction.Increment);
             actions.Add(SemanticAction.Decrement);

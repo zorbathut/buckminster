@@ -161,11 +161,14 @@ public class UiSemanticsTests : UiInputFixture
         off.Enabled = false;
         Node slider = rig.Box(rig.Page, 0, 60, 80, 20);
         slider.Semantics = new Semantics { Role = SemanticRole.Slider, Range = new SemanticRange(5, 0, 10, 1), Expanded = false };
+        Node progress = rig.Box(rig.Page, 0, 90, 80, 20);
+        progress.Semantics = new Semantics { Role = SemanticRole.ProgressIndicator, Range = new SemanticRange(5, 0, 10, 1) };
         SemanticTree tree = Tree(rig);
         Assert.That(tree.Get(name: "go").Actions, Is.EqualTo(new[] { SemanticAction.Focus, SemanticAction.Click, SemanticAction.ScrollIntoView }));
         Assert.That(tree.Get(name: "off").Actions, Is.EqualTo(new[] { SemanticAction.ScrollIntoView }));
         Assert.That(tree.Get(name: "off").Disabled, Is.True);
         Assert.That(tree.Get(SemanticRole.Slider).Actions, Is.EqualTo(new[] { SemanticAction.ScrollIntoView, SemanticAction.SetValue, SemanticAction.Increment, SemanticAction.Decrement, SemanticAction.Expand }));
+        Assert.That(tree.Get(SemanticRole.ProgressIndicator).Actions, Is.EqualTo(new[] { SemanticAction.ScrollIntoView }), "a progress bar's range isn't the user's to set");
     }
 
     [Test]
