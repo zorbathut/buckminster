@@ -5,39 +5,76 @@ using System.Runtime.CompilerServices;
 
 namespace Buckminster.Ui;
 
-/// <summary>An open container's content, or a popup's: the calls made before it is disposed go inside <see cref="Node"/>. Open it with <c>using</c>.</summary>
-public readonly ref struct UiScope
+/// <summary>A leaf the builder made this run (a label, a slider): takes modifiers (<see cref="UiModifiers"/>), and gives its node for reading. It lasts only for the run.</summary>
+public readonly ref struct UiNode : IUiModifiable
+{
+    private readonly UiBuilder builder;
+    private readonly UiTarget target;
+
+    internal UiNode(UiBuilder builder, UiTarget target)
+    {
+        this.builder = builder;
+        this.target = target;
+    }
+
+    /// <summary>The node, for reading, and for naming it to a later call (a popup's owner). Set the properties modifiers cover through modifiers, never on it; a property they don't cover, written here, stays as written.</summary>
+    public Node Node
+    {
+        get
+        {
+            return target.Node;
+        }
+    }
+
+    UiTarget IUiModifiable.Mark(UiModifier which)
+    {
+        return builder.Mark(target, which);
+    }
+
+    void IUiModifiable.ObserveSize(Action<SizeChange> handler)
+    {
+        builder.ObserveSize(target, handler);
+    }
+}
+
+/// <summary>An open container's content, or a popup's: the calls made before it is disposed go inside <see cref="Node"/>. Open it with <c>using</c>. It takes modifiers (<see cref="UiModifiers"/>) for the container's node.</summary>
+public readonly ref struct UiScope : IUiModifiable
 {
     private readonly UiBuilder builder;
     private readonly int depth;
+    private readonly UiTarget target;
 
-    internal UiScope(UiBuilder builder, int depth, Node node)
+    internal UiScope(UiBuilder builder, int depth, UiTarget target)
     {
         this.builder = builder;
         this.depth = depth;
-        Node = node;
+        this.target = target;
     }
 
-    /// <summary>The node the content goes into, for setting what the builder call doesn't.</summary>
-    public Node Node { get; }
+    /// <summary>The node the content goes into, for reading. Set the properties modifiers cover through modifiers, never on it; a property they don't cover, written here, stays as written.</summary>
+    public Node Node
+    {
+        get
+        {
+            return target.Node;
+        }
+    }
 
     /// <summary>Closes the scope.</summary>
     public void Dispose()
     {
         builder.Close(depth);
     }
-}
 
-/// <summary>A leaf the builder made this run (a label, a slider), giving its node. It lasts only for the run.</summary>
-public readonly ref struct UiNode
-{
-    internal UiNode(Node node)
+    UiTarget IUiModifiable.Mark(UiModifier which)
     {
-        Node = node;
+        return builder.Mark(target, which);
     }
 
-    /// <summary>The node, for reading, for setting what the builder call doesn't, and for naming it to a later call (a popup's owner).</summary>
-    public Node Node { get; }
+    void IUiModifiable.ObserveSize(Action<SizeChange> handler)
+    {
+        builder.ObserveSize(target, handler);
+    }
 }
 
 /// <summary>A layer's content (<see cref="UiBuilder.Layer"/>): the calls made before it is disposed go inside the layer's root. Open it with <c>using</c>.</summary>
@@ -86,7 +123,7 @@ public readonly ref struct UiKeyScope
 /// <list type="bullet">
 /// <item>A call appearing or going under an <c>if</c> never disturbs its neighbours.</item>
 /// <item>A call that runs more than once in one scope (in a loop, or a helper called twice) is an error: give each run a key (<c>using (ui.Key(item.Id))</c>), and make UI that's reused in several places a component (<see cref="Component{TArgs}"/>), not a helper method. Two builder calls on one line are the same place, so put them on lines of their own.</item>
-/// <item>A builder call sets every property it takes, each run, defaults included; what it doesn't take is the app's to set on the node it returns.</item>
+/// <item>A builder call sets every property it takes, each run, defaults included, and so do the modifiers chained on what it returns (<see cref="UiModifiers"/>): a property a run stops setting goes back to unset.</item>
 /// </list></summary>
 public sealed partial class UiBuilder
 {
@@ -96,6 +133,8 @@ public sealed partial class UiBuilder
     private readonly List<UiFrame?> frames = new List<UiFrame?>();
     private readonly List<Scope> scopes = new List<Scope>();
     private int run;
+    // The component (or the reactive layer's body) whose code is running, which owns the modifiers it sets.
+    private UiGroup? boundary;
 
     // An open scope: whether it pushed a frame, and the group it entered, if any.
     private readonly record struct Scope(bool Frame, UiGroup? Group);
@@ -123,6 +162,7 @@ public sealed partial class UiBuilder
         frames.Add(null);
         top.Site = new UiSite("(the reactive layer's body)", 0);
         Enter(top);
+        boundary = top;
         try
         {
             body(this);
@@ -132,6 +172,7 @@ public sealed partial class UiBuilder
             Report(top, exception);
         }
         FinishBoundary(top, 0);
+        boundary = null;
     }
 
     /// <summary>Runs <paramref name="body"/> as a component: its calls are a scope of their own, its state lives as long as this call keeps happening, and if it throws, the error is reported (once while it keeps failing the same way), it keeps what it showed last run, and it tries again next run. The nodes it builds go where the call is, any number of them. A different body at the same place is a different component.</summary>
@@ -151,6 +192,8 @@ public sealed partial class UiBuilder
         int scopeDepth = scopes.Count;
         Enter(group);
         int index = groups.Count - 1;
+        UiGroup? outer = boundary;
+        boundary = group;
         try
         {
             body(this, in args);
@@ -160,6 +203,7 @@ public sealed partial class UiBuilder
             Report(group, exception);
         }
         FinishBoundary(group, scopeDepth);
+        boundary = outer;
     }
 
     /// <summary>A scope keyed by <paramref name="key"/>: calls inside it are matched by the key rather than by how often this call ran, so a list's rows keep their nodes and state as the list changes. Keys at one place must differ within one run.</summary>
@@ -213,8 +257,7 @@ public sealed partial class UiBuilder
             group = new UiLayerGroup(layer) { Site = site };
             Place(entry, group);
         }
-        UiScope scope = OpenFrame(layer.Root, group);
-        return new UiLayerScope(this, scopes.Count - 1, scope.Node);
+        return new UiLayerScope(this, OpenFrame(layer.Root, group), layer.Root);
     }
 
     /// <summary>A popup in <paramref name="layer"/>, belonging to <paramref name="owner"/> and placed by <paramref name="placement"/>: open while this call keeps happening, closed when it stops. Its content (a panel stacking what's built inside) is made with it. It opens, and takes a new placement, once the run is done, so its owner and target may be built in the same run. <paramref name="outsidePress"/> hears presses outside it (<see cref="Popup.OutsidePress"/>), where an app usually closes it by no longer building it.</summary>
@@ -236,7 +279,7 @@ public sealed partial class UiBuilder
         group.Placement = placement;
         group.OutsidePress = outsidePress;
         reactive.PopupBuilt(group);
-        return OpenFrame(group.Content, group);
+        return new UiScope(this, OpenFrame(group.Content, group), group.Target);
     }
 
     internal void Close(int depth)
@@ -246,6 +289,48 @@ public sealed partial class UiBuilder
             throw new InvalidOperationException("UI reactive: scopes were closed out of order; open each with using.");
         }
         PopScope();
+    }
+
+    // ---------- Modifiers
+
+    internal UiTarget Mark(UiTarget target, UiModifier which)
+    {
+        CheckRunning();
+        ulong bit = UiModifiers.Bit(which);
+        if (((target.Last | target.Now) & bit) == 0 && !UiModifiers.IsUnset(target.Node, which))
+        {
+            // Unset is what a run that stops setting it puts back, so a value from elsewhere would be lost then.
+            Log.Error($"UI reactive: node {target.Node.Id}'s {which} was already set when a modifier first set it (by an island's create function, a widget's factory, or a direct write); a property modifiers set must be left unset otherwise.", "ui");
+        }
+        if (!target.Listed)
+        {
+            target.Listed = true;
+            (boundary!.Targets ??= new List<UiTarget>()).Add(target);
+        }
+        target.Now |= bit;
+        return target;
+    }
+
+    internal void ObserveSize(UiTarget target, Action<SizeChange> handler)
+    {
+        Mark(target, UiModifier.SizeChanged);
+        target.SizeHandler = handler;
+        if (target.SizeWrapper == null)
+        {
+            UiTarget made = target;
+            target.SizeWrapper = change =>
+            {
+                try
+                {
+                    made.SizeHandler?.Invoke(change);
+                }
+                finally
+                {
+                    reactive.Request();
+                }
+            };
+        }
+        target.Node.SizeChanged = target.SizeWrapper;
     }
 
     // ---------- Matching calls to what they made
@@ -320,17 +405,18 @@ public sealed partial class UiBuilder
     private UiScope OpenContent(UiNodeEntry entry, object? widget)
     {
         entry.Content ??= new UiGroup { Site = entry.Site };
-        UiScope scope = OpenFrame(entry.Node, entry.Content);
+        int depth = OpenFrame(entry.Node, entry.Content);
         frames[^1]!.Widget = widget;
-        return scope;
+        return new UiScope(this, depth, entry.Target);
     }
 
-    private UiScope OpenFrame(Node parent, UiGroup group)
+    // Opens parent's frame with group as its scope, returning the scope's depth.
+    private int OpenFrame(Node parent, UiGroup group)
     {
         frames.Add(reactive.FrameFor(parent));
         Enter(group);
         scopes.Add(new Scope(true, group));
-        return new UiScope(this, scopes.Count - 1, parent);
+        return scopes.Count - 1;
     }
 
     private void Enter(UiGroup group)
@@ -375,6 +461,10 @@ public sealed partial class UiBuilder
         }
         FinishGroup(group);
         groups.RemoveAt(groups.Count - 1);
+        if (group.Targets != null)
+        {
+            reactive.Settle(group.Targets, group.Failing);
+        }
     }
 
     // A group that ran through takes down what it didn't build this run; a failing one keeps what it built last time, where it was.

@@ -12,6 +12,11 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 /// A component's body: builds its part of the UI with ui from args and whatever model it reads. It must be a static lambda or a static method, so the layer can run it again on its own; give it what it needs through args.
 public delegate void ComponentBody<TArgs>(UiBuilder ui, in TArgs args);
 
+/// What a builder call returns that takes modifiers (UiModifiers): a leaf's UiNode, and a container's or popup's UiScope. Only this package implements it.
+public interface IUiModifiable
+{
+}
+
 /// What build code builds with, given to the body of a UiReactive and of every component. Each call is matched to what the same call made last run by where it is: its scope (a component, a key, a container's content), and its place in the source (file and line, which the compiler fills in). So:
 public sealed class UiBuilder
 {
@@ -27,13 +32,13 @@ public sealed class UiBuilder
     /// Runs body as a component: its calls are a scope of their own, its state lives as long as this call keeps happening, and if it throws, the error is reported (once while it keeps failing the same way), it keeps what it showed last run, and it tries again next run. The nodes it builds go where the call is, any number of them. A different body at the same place is a different component.
     public void Component<TArgs>(in TArgs args, ComponentBody<TArgs> body, string file = "", int line = 0);
 
-    /// A container create makes once (a grid, a flow, a node with a custom layout), whose children are what's built inside, as for Int32).
+    /// A container create makes once (a grid, a flow, a node with a custom layout), whose children are what's built inside, as for Int32). As for an island, a property set through a modifier create must leave unset.
     public UiScope Container(Func<UiRoot, Node> create, string file = "", int line = 0);
 
     /// A dropdown choosing among options, showing value, controlled as Int32) is. An equal options list each run costs nothing.
     public UiNode Dropdown<T>(T value, IReadOnlyList<DropdownOption<T>> options, Action<T> changed, string file = "", int line = 0);
 
-    /// An island: a node create makes once, whose children (and everything else) the app manages itself, for UI the builder has no call for. A different create method at the same place makes a new node; a capturing lambda stays the same method each run.
+    /// An island: a node create makes once, whose children (and everything else) the app manages itself, for UI the builder has no call for. A property the build code sets on it through a modifier (UiModifiers) create must leave unset: a run that stops setting it puts it back to unset. A different create method at the same place makes a new node; a capturing lambda stays the same method each run.
     public UiNode Island(Func<UiRoot, Node> create, string file = "", int line = 0);
 
     /// A scope keyed by key: calls inside it are matched by the key rather than by how often this call ran, so a list's rows keep their nodes and state as the list changes. Keys at one place must differ within one run.
@@ -95,11 +100,66 @@ public readonly struct UiLayerScope
     public void Dispose();
 }
 
-/// A leaf the builder made this run (a label, a slider), giving its node. It lasts only for the run.
-[Obsolete("Types with embedded references are not supported in this version of your compiler.")]
-public readonly struct UiNode
+/// The node properties build code sets on what a builder call returns, beyond what the call takes: ui.Label(text).Width(SizeSpec.Fill), or using (ui.Stack(Axis.Vertical).Padding(new Thickness(8))). Like the call's own arguments, a modifier holds for the run that says it: one a run stops setting (under an if that turned false, say) goes back to unset when the run ends, and setting one to its current value costs nothing. Set these properties only through modifiers on nodes the layer builds: a direct write to the node sticks, and the next modifier or reset overwrites it.
+public static class UiModifiers
 {
-    /// The node, for reading, for setting what the builder call doesn't, and for naming it to a later call (a popup's owner).
+    /// Where the node sits in its slot on the block axis (AlignBlock); unset, Start.
+    public static T AlignBlock<T>(this T target, Align align) where T : IUiModifiable;
+
+    /// Where the node sits in its slot on the inline axis (AlignInline); unset, Start.
+    public static T AlignInline<T>(this T target, Align align) where T : IUiModifiable;
+
+    /// Whether the node clips its descendants (ClipChildren); unset, false.
+    public static T ClipChildren<T>(this T target, bool clip) where T : IUiModifiable;
+
+    /// The node's own inline direction (Direction); unset, its parent's.
+    public static T Direction<T>(this T target, Direction direction) where T : IUiModifiable;
+
+    /// The node's own enabled switch (Enabled); unset, true.
+    public static T Enabled<T>(this T target, bool enabled) where T : IUiModifiable;
+
+    /// The height rule (Height); unset, Fit.
+    public static T Height<T>(this T target, SizeSpec height) where T : IUiModifiable;
+
+    /// The largest height (MaxHeight); unset, unbounded. A minimum above it that this run hasn't set is dropped first, as for Single).
+    public static T MaxHeight<T>(this T target, float height) where T : IUiModifiable;
+
+    /// The largest width (MaxWidth); unset, unbounded. A minimum above it that this run hasn't set is dropped first, as for Single).
+    public static T MaxWidth<T>(this T target, float width) where T : IUiModifiable;
+
+    /// The smallest height (MinHeight); unset, 0. A maximum below it that this run hasn't set is lifted first, as for Single).
+    public static T MinHeight<T>(this T target, float height) where T : IUiModifiable;
+
+    /// The smallest width (MinWidth); unset, 0. A maximum below it that this run hasn't set is lifted first, so a minimum and a maximum set by turns in different runs never clash.
+    public static T MinWidth<T>(this T target, float width) where T : IUiModifiable;
+
+    /// The node's padding (Padding); unset, its look's.
+    public static T Padding<T>(this T target, Thickness padding) where T : IUiModifiable;
+
+    /// The node's size observer (SizeChanged), asking for a run after each call as the builder's handlers do; unset, none. A fresh delegate each run doesn't call it again: it hears only size changes.
+    public static T SizeChanged<T>(this T target, Action<SizeChange> observer) where T : IUiModifiable;
+
+    /// What the node's parent's layout places it by (Slot), such as a grid's cell; unset, none.
+    public static T Slot<T>(this T target, ILayoutSlot slot) where T : IUiModifiable;
+
+    /// The node's look (Style); unset, the theme's look for the node's kind.
+    public static T Style<T>(this T target, StyleBox style) where T : IUiModifiable;
+
+    /// The text style the node's subtree takes (TextStyle); unset, its look's or its ancestors'.
+    public static T TextStyle<T>(this T target, StyleText style) where T : IUiModifiable;
+
+    /// A text tooltip (Tooltip); unset, none. The same text each run costs nothing.
+    public static T Tooltip<T>(this T target, string text) where T : IUiModifiable;
+
+    /// The width rule (Width); unset, Fit.
+    public static T Width<T>(this T target, SizeSpec width) where T : IUiModifiable;
+}
+
+/// A leaf the builder made this run (a label, a slider): takes modifiers (UiModifiers), and gives its node for reading. It lasts only for the run.
+[Obsolete("Types with embedded references are not supported in this version of your compiler.")]
+public readonly struct UiNode : IUiModifiable
+{
+    /// The node, for reading, and for naming it to a later call (a popup's owner). Set the properties modifiers cover through modifiers, never on it; a property they don't cover, written here, stays as written.
     public Node Node { get; }
 }
 
@@ -122,11 +182,11 @@ public sealed class UiReactive : IDisposable
     public void Request();
 }
 
-/// An open container's content, or a popup's: the calls made before it is disposed go inside Node. Open it with using.
+/// An open container's content, or a popup's: the calls made before it is disposed go inside Node. Open it with using. It takes modifiers (UiModifiers) for the container's node.
 [Obsolete("Types with embedded references are not supported in this version of your compiler.")]
-public readonly struct UiScope
+public readonly struct UiScope : IUiModifiable
 {
-    /// The node the content goes into, for setting what the builder call doesn't.
+    /// The node the content goes into, for reading. Set the properties modifiers cover through modifiers, never on it; a property they don't cover, written here, stays as written.
     public Node Node { get; }
 
     /// Closes the scope.

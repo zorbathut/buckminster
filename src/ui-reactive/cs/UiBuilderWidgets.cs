@@ -26,7 +26,7 @@ public sealed partial class UiBuilder
         UiNodeEntry entry = FindNode(site, KindLabel, out UiEntry? old) ?? AddNode(site, old, KindLabel, Widgets.Label(Root, text), null);
         ((LayoutText)entry.Node.Layout!).Text = text;
         Emit(entry.Node);
-        return new UiNode(entry.Node);
+        return new UiNode(this, entry.Target);
     }
 
     /// <summary>A stack of what's built inside, along <paramref name="axis"/> with <paramref name="gap"/> between items.</summary>
@@ -154,7 +154,7 @@ public sealed partial class UiBuilder
         slider.Range = range;
         Bind(entry, slider.Value, value, changed);
         Emit(entry.Node);
-        return new UiNode(entry.Node);
+        return new UiNode(this, entry.Target);
     }
 
     /// <summary>A progress bar showing <paramref name="value"/> between <paramref name="min"/> and <paramref name="max"/>.</summary>
@@ -172,7 +172,7 @@ public sealed partial class UiBuilder
         progress.Max = max;
         progress.Value = value;
         Emit(entry.Node);
-        return new UiNode(entry.Node);
+        return new UiNode(this, entry.Target);
     }
 
     /// <summary>A dropdown choosing among <paramref name="options"/>, showing <paramref name="value"/>, controlled as <see cref="CheckBox"/> is. An equal options list each run costs nothing.</summary>
@@ -190,7 +190,7 @@ public sealed partial class UiBuilder
         dropdown.Options = options;
         Bind(entry, dropdown.Value, value, changed);
         Emit(entry.Node);
-        return new UiNode(entry.Node);
+        return new UiNode(this, entry.Target);
     }
 
     /// <summary>A text field showing <paramref name="text"/>, controlled as <see cref="CheckBox"/> is: <paramref name="changed"/> hears the text when an edit is committed.</summary>
@@ -209,18 +209,18 @@ public sealed partial class UiBuilder
         }
         Bind(entry, ((LayoutTextField)entry.Widget!).Text, text, changed);
         Emit(entry.Node);
-        return new UiNode(entry.Node);
+        return new UiNode(this, entry.Target);
     }
 
-    /// <summary>An island: a node <paramref name="create"/> makes once, whose children (and everything else) the app manages itself, for UI the builder has no call for. A different <paramref name="create"/> method at the same place makes a new node; a capturing lambda stays the same method each run.</summary>
+    /// <summary>An island: a node <paramref name="create"/> makes once, whose children (and everything else) the app manages itself, for UI the builder has no call for. A property the build code sets on it through a modifier (<see cref="UiModifiers"/>) <paramref name="create"/> must leave unset: a run that stops setting it puts it back to unset. A different <paramref name="create"/> method at the same place makes a new node; a capturing lambda stays the same method each run.</summary>
     public UiNode Island(Func<UiRoot, Node> create, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiNodeEntry entry = Make(create, new UiSite(file, line));
         Emit(entry.Node);
-        return new UiNode(entry.Node);
+        return new UiNode(this, entry.Target);
     }
 
-    /// <summary>A container <paramref name="create"/> makes once (a grid, a flow, a node with a custom layout), whose children are what's built inside, as for <see cref="Stack"/>.</summary>
+    /// <summary>A container <paramref name="create"/> makes once (a grid, a flow, a node with a custom layout), whose children are what's built inside, as for <see cref="Stack"/>. As for an island, a property set through a modifier <paramref name="create"/> must leave unset.</summary>
     public UiScope Container(Func<UiRoot, Node> create, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiNodeEntry entry = Make(create, new UiSite(file, line));

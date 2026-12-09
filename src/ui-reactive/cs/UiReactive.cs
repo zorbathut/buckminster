@@ -159,6 +159,42 @@ public sealed class UiReactive : IDisposable
         }
     }
 
+    // Resets what a component's code set on its nodes through modifiers last run but not this one; a component that failed keeps all it set, this run's joining the last. A component that didn't run (an enclosing one failed first) isn't settled, so it keeps everything too.
+    internal void Settle(List<UiTarget> targets, bool failing)
+    {
+        int kept = 0;
+        for (int i = 0; i < targets.Count; i++)
+        {
+            UiTarget target = targets[i];
+            if (!made.Contains(target.Node))
+            {
+                target.Listed = false;
+                continue;
+            }
+            if (failing)
+            {
+                target.Last |= target.Now;
+            }
+            else
+            {
+                ulong stale = target.Last & ~target.Now;
+                if (stale != 0)
+                {
+                    UiModifiers.Reset(target, stale);
+                }
+                target.Last = target.Now;
+            }
+            target.Now = 0;
+            if (target.Last == 0)
+            {
+                target.Listed = false;
+                continue;
+            }
+            targets[kept++] = target;
+        }
+        targets.RemoveRange(kept, targets.Count - kept);
+    }
+
     internal void PopupBuilt(UiPopupGroup group)
     {
         popupsBuilt.Add(group);

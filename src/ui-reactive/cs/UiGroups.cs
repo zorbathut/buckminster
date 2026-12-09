@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 
 namespace Buckminster.Ui;
 
@@ -58,6 +59,7 @@ internal sealed class UiNodeEntry : UiEntry
         Kind = kind;
         Node = node;
         Widget = widget;
+        Target = new UiTarget(node);
     }
 
     // What made it: a builder method's marker, or an island's create method, so a different kind at the same site replaces the node.
@@ -66,6 +68,8 @@ internal sealed class UiNodeEntry : UiEntry
     public Node Node { get; }
 
     public object? Widget { get; }
+
+    public UiTarget Target { get; }
 
     // The app's handler as of the last run, and the delegate given to the widget once, which calls it and asks for a run.
     public Delegate? Handler;
@@ -79,6 +83,13 @@ internal sealed class UiNodeEntry : UiEntry
         Content?.Dispose(reactive);
         Node.Parent?.Remove(Node);
         reactive.Forget(Node);
+        // An island's node may live on in the app's hands, so it leaves with nothing the layer set; a node the layer made itself is dropped.
+        if (Kind is MethodInfo)
+        {
+            UiModifiers.Reset(Target, Target.Last | Target.Now);
+            Target.Last = 0;
+            Target.Now = 0;
+        }
     }
 }
 
@@ -135,6 +146,9 @@ internal class UiGroup : UiEntry
     public int FrameDepth;
 
     public bool Failing;
+
+    // For a component (or the reactive layer's body): the nodes whose modifiers its code set this run or the last, settled when it finishes.
+    public List<UiTarget>? Targets;
 
     // The last error reported for it, so a failure repeating every run is reported once.
     public string? LastError;
@@ -255,9 +269,12 @@ internal sealed class UiPopupGroup : UiGroup
     public UiPopupGroup(Node content)
     {
         Content = content;
+        Target = new UiTarget(content);
     }
 
     public Node Content { get; }
+
+    public UiTarget Target { get; }
 
     public Popup? Popup;
 
@@ -397,5 +414,32 @@ internal sealed class UiKeyTable<TKey> : UiKeyTable where TKey : IEquatable<TKey
         }
         order.Clear();
         groups.Clear();
+    }
+}
+
+// The modifiers a node took (UiModifiers): the ones this run has set, and the ones the last finished run set, so one that stops being set goes back to unset when the run ends.
+internal sealed class UiTarget
+{
+    public UiTarget(Node node)
+    {
+        Node = node;
+    }
+
+    public Node Node { get; }
+
+    // Bits by UiModifier.
+    public ulong Now;
+    public ulong Last;
+
+    // Whether its component's list of nodes with modifiers holds it.
+    public bool Listed;
+
+    // The app's size observer as of this run, and the delegate given to the node, which calls it and asks for a run.
+    public Action<SizeChange>? SizeHandler;
+    public Action<SizeChange>? SizeWrapper;
+
+    public bool Has(UiModifier which)
+    {
+        return (Now & UiModifiers.Bit(which)) != 0;
     }
 }

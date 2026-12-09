@@ -51,7 +51,7 @@ public class UiReactiveTests
     // ---------- Re-running
 
     // Every builder call, so a run of it again shows what re-running costs; the vocabulary test below keeps it complete.
-    private static void EveryCall(UiBuilder ui, RxRig rig, RxCountingColumn[] column)
+    private static void EveryCall(UiBuilder ui, RxRig rig, RxCountingColumn[] column, bool modifiers)
     {
         using (ui.Layer(rig.Main))
         {
@@ -63,9 +63,19 @@ public class UiReactiveTests
             }))
             {
                 column[0] = (RxCountingColumn)counted.Node.Layout!;
-                Node label = ui.Label("label").Node;
-                using (ui.Stack(Axis.Horizontal, 2))
+                UiNode made = ui.Label("label");
+                Node label = made.Node;
+                if (modifiers)
                 {
+                    // Every modifier but Slot, which the column takes none of.
+                    made.Width(SizeSpec.Fixed(60)).Height(SizeSpec.Fixed(20)).MinWidth(10).MaxWidth(90).MinHeight(5).MaxHeight(30).AlignInline(Align.Center).AlignBlock(Align.End).Padding(new Thickness(1, 1, 1, 1)).Style(RxLook).TextStyle(RxText).Tooltip("[Tip]").Enabled(false).ClipChildren(true).Direction(Direction.Rtl).SizeChanged(static change => { });
+                }
+                using (UiScope stack = ui.Stack(Axis.Horizontal, 2))
+                {
+                    if (modifiers)
+                    {
+                        stack.Padding(new Thickness(2, 2, 2, 2));
+                    }
                     ui.Label("in a stack");
                 }
                 using (ui.Panel(Axis.Vertical))
@@ -131,14 +141,15 @@ public class UiReactiveTests
     public void Rerun_OfTheSameBuild_ChangesNothing()
     {
         RxCountingColumn[] column = new RxCountingColumn[1];
-        using RxRig rig = new RxRig((ui, rig) => EveryCall(ui, rig, column));
+        using RxRig rig = new RxRig((ui, rig) => EveryCall(ui, rig, column, true));
         rig.Frame();
         List<Node> before = Subtree(rig.Main.Root);
         int measures = column[0].Measures;
+        int runs = rig.Runs;
         Assert.That(rig.Popups.Popups, Has.Count.EqualTo(1));
 
         rig.Rerun();
-        Assert.That(rig.Runs, Is.EqualTo(2));
+        Assert.That(rig.Runs, Is.EqualTo(runs + 1));
         Assert.That(Subtree(rig.Main.Root), Is.EqualTo(before), "every node was kept, in place");
         Assert.That(column[0].Measures, Is.EqualTo(measures), "nothing under the column changed size");
         Assert.That(rig.Popups.Popups, Has.Count.EqualTo(1));
@@ -149,7 +160,7 @@ public class UiReactiveTests
     public void Rerun_OfTheSameBuild_AllocatesNothing()
     {
         RxCountingColumn[] column = new RxCountingColumn[1];
-        using RxRig rig = new RxRig((ui, rig) => EveryCall(ui, rig, column));
+        using RxRig rig = new RxRig((ui, rig) => EveryCall(ui, rig, column, true));
         rig.Frame();
         rig.Rerun();
         Action rebuild = rig.Root.Rebuild!;
@@ -679,8 +690,7 @@ public class UiReactiveTests
                 {
                     UiState<bool> state = ui.State(false);
                     wide = state;
-                    scope.Node.Width = SizeSpec.Fixed(300);
-                    scope.Node.SizeChanged = change => state.Value = change.Current.X > 200;
+                    scope.Width(SizeSpec.Fixed(300)).SizeChanged(change => state.Value = change.Current.X > 200);
                     if (state.Value)
                     {
                         ui.Label("wide");
@@ -693,7 +703,497 @@ public class UiReactiveTests
         Node label = rig.Main.Root.Children[0].Children.Single();
         Assert.That(TextOf(label), Is.EqualTo("wide"));
         Assert.That(label.IsPlaced, Is.True, "built and laid out within the one Update");
-        Assert.That(rig.Runs, Is.EqualTo(2));
+        Assert.That(rig.Runs, Is.EqualTo(3), "the observer heard the stack grow, and asked for a run that changed nothing");
+    }
+
+    // ---------- Modifiers
+
+    private static readonly StyleBox RxLook = new StyleBox { Padding = new Thickness(3, 3, 3, 3) };
+    private static readonly StyleText RxText = new StyleText { Size = 20 };
+
+    // Every modifier's name, from the public surface, so a new one joins the sweep below.
+    private static IEnumerable<string> ModifierNames()
+    {
+        return typeof(UiModifiers).GetMethods(BindingFlags.Public | BindingFlags.Static).Select(method => method.Name).Distinct().OrderBy(name => name, StringComparer.Ordinal);
+    }
+
+    // Sets the modifier `name` to a value other than unset. A modifier missing here fails the sweep.
+    private static void ApplyModifier(UiNode node, string name)
+    {
+        switch (name)
+        {
+            case "Width":
+                node.Width(SizeSpec.Fixed(50));
+                break;
+            case "Height":
+                node.Height(SizeSpec.Fixed(50));
+                break;
+            case "MinWidth":
+                node.MinWidth(40);
+                break;
+            case "MaxWidth":
+                node.MaxWidth(40);
+                break;
+            case "MinHeight":
+                node.MinHeight(40);
+                break;
+            case "MaxHeight":
+                node.MaxHeight(40);
+                break;
+            case "AlignInline":
+                node.AlignInline(Align.Center);
+                break;
+            case "AlignBlock":
+                node.AlignBlock(Align.Center);
+                break;
+            case "Padding":
+                node.Padding(new Thickness(1, 2, 3, 4));
+                break;
+            case "Style":
+                node.Style(RxLook);
+                break;
+            case "TextStyle":
+                node.TextStyle(RxText);
+                break;
+            case "Tooltip":
+                node.Tooltip("[Tip]");
+                break;
+            case "Enabled":
+                node.Enabled(false);
+                break;
+            case "ClipChildren":
+                node.ClipChildren(true);
+                break;
+            case "Direction":
+                node.Direction(Direction.Rtl);
+                break;
+            case "Slot":
+                node.Slot(new SlotPin([], []));
+                break;
+            case "SizeChanged":
+                node.SizeChanged(static change => { });
+                break;
+            default:
+                throw new InvalidOperationException($"No sample for modifier {name}; add one.");
+        }
+    }
+
+    private static object? PropertyOf(Node node, string name)
+    {
+        return typeof(Node).GetProperty(name)!.GetValue(node);
+    }
+
+    [TestCaseSource(nameof(ModifierNames))]
+    public void Modifier_NoLongerSet_GoesBackToUnset(string name)
+    {
+        RxModel model = new RxModel { Flag = true };
+        Node? label = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                using (ui.Container(static root =>
+                {
+                    Node node = root.CreateNode();
+                    node.Layout = new LayoutPin();
+                    node.Width = SizeSpec.Fixed(200);
+                    node.Height = SizeSpec.Fixed(200);
+                    return node;
+                }))
+                {
+                    UiNode made = ui.Label("label");
+                    label = made.Node;
+                    if (model.Flag)
+                    {
+                        ApplyModifier(made, name);
+                    }
+                }
+            }
+        });
+        rig.Frame();
+        object? unset = PropertyOf(rig.Root.CreateNode(), name);
+        Assert.That(PropertyOf(label!, name), Is.Not.EqualTo(unset), "the modifier applied");
+
+        model.Flag = false;
+        rig.Rerun();
+        Assert.That(PropertyOf(label!, name), Is.EqualTo(unset));
+    }
+
+    [Test]
+    public void Modifiers_AreNamedForTheNodePropertiesTheySet()
+    {
+        foreach (string name in ModifierNames())
+        {
+            PropertyInfo? property = typeof(Node).GetProperty(name);
+            Assert.That(property is { CanWrite: true }, Is.True, $"{name} names a settable Node property");
+        }
+    }
+
+    [Test]
+    public void BuiltNodes_StartWithEveryModifierUnset()
+    {
+        RxCountingColumn[] column = new RxCountingColumn[1];
+        using RxRig rig = new RxRig((ui, rig) => EveryCall(ui, rig, column, false));
+        rig.Frame();
+        Node fresh = rig.Root.CreateNode();
+        List<Node> built = Subtree(rig.Main.Root).Skip(1).Concat(rig.Popups.Popups.SelectMany(popup => Subtree(popup.Content))).ToList();
+        Assert.That(built.Any(node => node.Layout is LayoutText text && text.Text == "in a popup"), Is.True, "popup content is checked too");
+        Assert.That(built, Has.Count.GreaterThan(20));
+        foreach (Node node in built)
+        {
+            foreach (string name in ModifierNames())
+            {
+                Assert.That(PropertyOf(node, name), Is.EqualTo(PropertyOf(fresh, name)), $"node {node.Id} ({node.Layout?.GetType().Name ?? "no layout"}) starts with {name} set; a widget's factory leaves what modifiers set unset");
+            }
+        }
+    }
+
+    [Test]
+    public void Modifier_UnderAnIf_FollowsIt()
+    {
+        RxModel model = new RxModel { Flag = true };
+        Node? label = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                UiNode made = ui.Label("label");
+                label = made.Node;
+                if (model.Flag)
+                {
+                    made.Style(RxLook);
+                }
+            }
+        });
+        rig.Frame();
+        Assert.That(label!.EffectiveStyle, Is.SameAs(RxLook));
+
+        model.Flag = false;
+        rig.Rerun();
+        Assert.That(label.Style, Is.Null);
+        Assert.That(label.EffectivePadding, Is.EqualTo(default(Thickness)), "the look's padding went with it");
+
+        model.Flag = true;
+        rig.Rerun();
+        Assert.That(label.EffectiveStyle, Is.SameAs(RxLook));
+    }
+
+    [Test]
+    public void Modifier_OnScopes_AppliesAndGoes()
+    {
+        RxModel model = new RxModel { Flag = true };
+        Node? stack = null;
+        Node? content = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                using (UiScope scope = ui.Stack(Axis.Vertical))
+                {
+                    stack = scope.Node;
+                    if (model.Flag)
+                    {
+                        scope.Padding(new Thickness(5, 5, 5, 5));
+                    }
+                    Node owner = ui.Label("owner").Node;
+                    using (UiScope popup = ui.Popup(rig.Popups, owner, new Placement(owner, PlacementSide.Bottom, Align.Start, Vector2F.Zero, true, true)))
+                    {
+                        content = popup.Node;
+                        if (model.Flag)
+                        {
+                            popup.Width(SizeSpec.Fixed(77));
+                        }
+                        ui.Label("in a popup");
+                    }
+                }
+            }
+        });
+        rig.Frame();
+        Assert.That(stack!.Padding, Is.EqualTo(new Thickness(5, 5, 5, 5)));
+        Assert.That(content!.Width, Is.EqualTo(SizeSpec.Fixed(77)));
+
+        model.Flag = false;
+        rig.Rerun();
+        Assert.That(stack.Padding, Is.Null);
+        Assert.That(content.Width, Is.EqualTo(SizeSpec.Fit));
+    }
+
+    [Test]
+    public void Modifier_InAFailingComponent_StaysUntilItRunsThrough()
+    {
+        RxModel model = new RxModel { Flag = true };
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.Component(model, static (UiBuilder ui, in RxModel model) =>
+                {
+                    UiNode made = ui.Label("label").Width(SizeSpec.Fixed(10));
+                    if (model.Throw)
+                    {
+                        throw new InvalidOperationException("boom");
+                    }
+                    if (model.Flag)
+                    {
+                        made.Style(RxLook);
+                    }
+                });
+            }
+        });
+        rig.Frame();
+        Node label = rig.Main.Root.Children.Single();
+        Assert.That(label.Style, Is.SameAs(RxLook));
+
+        model.Throw = true;
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("boom"));
+        rig.Rerun();
+        Assert.That(label.Style, Is.SameAs(RxLook), "the failing run never reached the Style call, and keeps it");
+        Assert.That(label.Width, Is.EqualTo(SizeSpec.Fixed(10)));
+        rig.Rerun();
+        Assert.That(label.Style, Is.SameAs(RxLook), "still, on a second failing run");
+
+        model.Throw = false;
+        model.Flag = false;
+        rig.Rerun();
+        Assert.That(label.Style, Is.Null, "the first run through that doesn't set it resets it");
+        Assert.That(label.Width, Is.EqualTo(SizeSpec.Fixed(10)));
+    }
+
+    [Test]
+    public void Modifier_BoundsSetByTurns_NeverClash()
+    {
+        RxModel model = new RxModel();
+        Node? label = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                UiNode made = ui.Label("label");
+                label = made.Node;
+                if (model.Flag)
+                {
+                    made.MinWidth(200).MinHeight(200);
+                }
+                else
+                {
+                    made.MaxWidth(100).MaxHeight(100);
+                }
+            }
+        });
+        rig.Frame();
+        model.Flag = true;
+        rig.Rerun();
+        Assert.That((label!.MinWidth, label.MaxWidth, label.MinHeight, label.MaxHeight), Is.EqualTo((200f, float.PositiveInfinity, 200f, float.PositiveInfinity)));
+
+        model.Flag = false;
+        rig.Rerun();
+        Assert.That((label.MinWidth, label.MaxWidth, label.MinHeight, label.MaxHeight), Is.EqualTo((0f, 100f, 0f, 100f)));
+    }
+
+    [Test]
+    public void Modifier_BoundsClashingInOneRun_AreTheAppsError()
+    {
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.Label("label").MaxWidth(100).MinWidth(200);
+            }
+        });
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("minimum would exceed"));
+        rig.Frame();
+    }
+
+    [Test]
+    public void SizeObserver_HearsChanges_AndAsksForARun()
+    {
+        RxModel model = new RxModel { Flag = true };
+        List<SizeChange> heard = new List<SizeChange>();
+        Node? label = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                UiNode made = ui.Label("label " + model.Count).Width(SizeSpec.Fixed(100 + model.Items.Count));
+                label = made.Node;
+                if (model.Flag)
+                {
+                    made.SizeChanged(change =>
+                    {
+                        heard.Add(change);
+                        model.Count++;
+                    });
+                }
+            }
+        });
+        rig.Frame();
+        Assert.That(heard, Has.Count.EqualTo(1), "the first layout");
+        Assert.That(TextOf(label!), Is.EqualTo("label 1"), "a plain-model write in it asked for a run, in the same Update");
+
+        rig.Rerun();
+        Assert.That(heard, Has.Count.EqualTo(1), "a fresh delegate each run, but no size change");
+
+        model.Flag = false;
+        rig.Rerun();
+        model.Items.Add(1);
+        rig.Rerun();
+        Assert.That(heard, Has.Count.EqualTo(1), "unset, it hears nothing");
+        Assert.That(label!.SizeChanged, Is.Null);
+
+        model.Flag = true;
+        rig.Rerun();
+        Assert.That(heard, Has.Count.EqualTo(2), "set again, it hears the current size");
+        Assert.That(heard[1].Previous, Is.Null);
+        Assert.That(heard[1].Current.X, Is.EqualTo(101));
+    }
+
+    [Test]
+    public void Modifier_InAComponentAFailingOneNeverReached_Stays()
+    {
+        RxModel model = new RxModel { Flag = true };
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.Component(model, static (UiBuilder ui, in RxModel model) =>
+                {
+                    if (model.Throw)
+                    {
+                        throw new InvalidOperationException("boom");
+                    }
+                    ui.Component(model, static (UiBuilder ui, in RxModel model) =>
+                    {
+                        UiNode made = ui.Label("inner");
+                        if (model.Flag)
+                        {
+                            made.Style(RxLook);
+                        }
+                    });
+                });
+            }
+        });
+        rig.Frame();
+        Node label = rig.Main.Root.Children.Single();
+        Assert.That(label.Style, Is.SameAs(RxLook));
+
+        model.Throw = true;
+        model.Flag = false;
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("boom"));
+        rig.Rerun();
+        Assert.That(label.Style, Is.SameAs(RxLook), "the inner component never ran, and keeps what it set");
+
+        model.Throw = false;
+        rig.Rerun();
+        Assert.That(label.Style, Is.Null);
+    }
+
+    [Test]
+    public void Modifier_WhenTheWholeBodyFails_Stays()
+    {
+        RxModel model = new RxModel { Flag = true };
+        Node? label = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                UiNode made = ui.Label("label");
+                label = made.Node;
+                if (model.Throw)
+                {
+                    throw new InvalidOperationException("boom");
+                }
+                if (model.Flag)
+                {
+                    made.Style(RxLook);
+                }
+            }
+        });
+        rig.Frame();
+        model.Throw = true;
+        model.Flag = false;
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("boom"));
+        rig.Rerun();
+        Assert.That(label!.Style, Is.SameAs(RxLook));
+
+        model.Throw = false;
+        rig.Rerun();
+        Assert.That(label.Style, Is.Null);
+    }
+
+    [Test]
+    public void Modifier_AnInvalidBound_ChangesNothing()
+    {
+        RxModel model = new RxModel();
+        Node? label = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.Component(model, static (UiBuilder ui, in RxModel model) =>
+                {
+                    UiNode made = ui.Label("label");
+                    if (model.Flag)
+                    {
+                        made.MaxWidth(-1);
+                    }
+                    else
+                    {
+                        made.MinWidth(10);
+                    }
+                });
+            }
+        });
+        rig.Frame();
+        label = rig.Main.Root.Children.Single();
+        model.Flag = true;
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("maximum must be non-negative"));
+        rig.Rerun();
+        Assert.That(label.MinWidth, Is.EqualTo(10), "the refused maximum dropped nothing first");
+    }
+
+    [Test]
+    public void Island_LeavingTheBuild_LeavesWithNothingTheLayerSet()
+    {
+        RxModel model = new RxModel { Flag = true };
+        Node kept = null!;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                if (model.Flag)
+                {
+                    kept = ui.Island(static root => root.CreateNode()).Width(SizeSpec.Fixed(40)).SizeChanged(static change => { }).Node;
+                }
+            }
+        });
+        rig.Frame();
+        Assert.That(kept.Width, Is.EqualTo(SizeSpec.Fixed(40)));
+
+        model.Flag = false;
+        rig.Rerun();
+        Assert.That(kept.Parent, Is.Null);
+        Assert.That(kept.Width, Is.EqualTo(SizeSpec.Fit));
+        Assert.That(kept.SizeChanged, Is.Null, "no observer of the layer's is left to call a dead run's handler");
+    }
+
+    [Test]
+    public void Modifier_TakingOverAPropertySetElsewhere_IsReported()
+    {
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.Island(static root =>
+                {
+                    Node node = root.CreateNode();
+                    node.Width = SizeSpec.Fixed(200);
+                    return node;
+                }).Width(SizeSpec.Fixed(100));
+            }
+        });
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("Width was already set"));
+        rig.Frame();
+        rig.Rerun();
     }
 
     // ---------- Cost

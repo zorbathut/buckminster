@@ -2299,7 +2299,7 @@ public sealed class WheelTurn
     public void Use();
 }
 
-/// Factories for the basic widgets. A widget is a plain Node set up for its part: its look (a StyleSlot, so it follows the root's theme unless given a Style), its hit-testing, focus and semantics, and for an interactive one, a behaviour that the caller makes and keeps (such as InputButton). Content is the caller's: add children and give the node a layout as for any node.
+/// Factories for the basic widgets. A widget is a plain Node set up for its part: its look (a StyleSlot, so it follows the root's theme unless given a Style), its hit-testing, focus and semantics, and for an interactive one, a behaviour that the caller makes and keeps (such as InputButton). Content is the caller's: add children and give the node a layout as for any node. Sizing, placement and look overrides are the caller's too, and a factory leaves them at the bare node's defaults, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.
 public static class Widgets
 {
     /// A button: a node in the theme's button look that a pointer hits, that navigation can focus (a click doesn't take focus from the game), that assistive tech sees as a button named from its content, and that input makes activate. Give it content as children (a label, an icon, anything) and a layout to place them.
