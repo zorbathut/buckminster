@@ -20,13 +20,13 @@ public sealed partial class UiBuilder
     private static readonly object KindContainer = new object();
 
     /// <summary>A label showing <paramref name="text"/> in the text style it inherits.</summary>
-    public Node Label(string text, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiNode Label(string text, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiSite site = new UiSite(file, line);
         UiNodeEntry entry = FindNode(site, KindLabel, out UiEntry? old) ?? AddNode(site, old, KindLabel, Widgets.Label(Root, text), null);
         ((LayoutText)entry.Node.Layout!).Text = text;
         Emit(entry.Node);
-        return entry.Node;
+        return new UiNode(entry.Node);
     }
 
     /// <summary>A stack of what's built inside, along <paramref name="axis"/> with <paramref name="gap"/> between items.</summary>
@@ -141,7 +141,7 @@ public sealed partial class UiBuilder
     }
 
     /// <summary>A slider over <paramref name="range"/> showing <paramref name="value"/>, controlled as <see cref="CheckBox"/> is: <paramref name="changed"/> hears every step of a drag.</summary>
-    public Node Slider(double value, SliderRange range, Action<double> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiNode Slider(double value, SliderRange range, Action<double> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiSite site = new UiSite(file, line);
         UiNodeEntry? entry = FindNode(site, KindSlider, out UiEntry? old);
@@ -154,11 +154,11 @@ public sealed partial class UiBuilder
         slider.Range = range;
         Bind(entry, slider.Value, value, changed);
         Emit(entry.Node);
-        return entry.Node;
+        return new UiNode(entry.Node);
     }
 
     /// <summary>A progress bar showing <paramref name="value"/> between <paramref name="min"/> and <paramref name="max"/>.</summary>
-    public Node Progress(double value, double min, double max, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiNode Progress(double value, double min, double max, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiSite site = new UiSite(file, line);
         UiNodeEntry? entry = FindNode(site, KindProgress, out UiEntry? old);
@@ -172,11 +172,11 @@ public sealed partial class UiBuilder
         progress.Max = max;
         progress.Value = value;
         Emit(entry.Node);
-        return entry.Node;
+        return new UiNode(entry.Node);
     }
 
     /// <summary>A dropdown choosing among <paramref name="options"/>, showing <paramref name="value"/>, controlled as <see cref="CheckBox"/> is. An equal options list each run costs nothing.</summary>
-    public Node Dropdown<T>(T value, IReadOnlyList<DropdownOption<T>> options, Action<T> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiNode Dropdown<T>(T value, IReadOnlyList<DropdownOption<T>> options, Action<T> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiSite site = new UiSite(file, line);
         Type kind = typeof(LayoutDropdown<T>);
@@ -190,11 +190,11 @@ public sealed partial class UiBuilder
         dropdown.Options = options;
         Bind(entry, dropdown.Value, value, changed);
         Emit(entry.Node);
-        return entry.Node;
+        return new UiNode(entry.Node);
     }
 
     /// <summary>A text field showing <paramref name="text"/>, controlled as <see cref="CheckBox"/> is: <paramref name="changed"/> hears the text when an edit is committed.</summary>
-    public Node TextField(string text, Action<string> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiNode TextField(string text, Action<string> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiSite site = new UiSite(file, line);
         UiNodeEntry? entry = FindNode(site, KindTextField, out UiEntry? old);
@@ -209,15 +209,15 @@ public sealed partial class UiBuilder
         }
         Bind(entry, ((LayoutTextField)entry.Widget!).Text, text, changed);
         Emit(entry.Node);
-        return entry.Node;
+        return new UiNode(entry.Node);
     }
 
     /// <summary>An island: a node <paramref name="create"/> makes once, whose children (and everything else) the app manages itself, for UI the builder has no call for. A different <paramref name="create"/> method at the same place makes a new node; a capturing lambda stays the same method each run.</summary>
-    public Node Island(Func<UiRoot, Node> create, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiNode Island(Func<UiRoot, Node> create, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiNodeEntry entry = Make(create, new UiSite(file, line));
         Emit(entry.Node);
-        return entry.Node;
+        return new UiNode(entry.Node);
     }
 
     /// <summary>A container <paramref name="create"/> makes once (a grid, a flow, a node with a custom layout), whose children are what's built inside, as for <see cref="Stack"/>.</summary>

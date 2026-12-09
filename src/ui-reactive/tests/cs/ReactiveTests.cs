@@ -63,7 +63,7 @@ public class UiReactiveTests
             }))
             {
                 column[0] = (RxCountingColumn)counted.Node.Layout!;
-                Node label = ui.Label("label");
+                Node label = ui.Label("label").Node;
                 using (ui.Stack(Axis.Horizontal, 2))
                 {
                     ui.Label("in a stack");
@@ -186,7 +186,7 @@ public class UiReactiveTests
                     ui.Label("appears above");
                 }
                 state = ui.State(0);
-                field = ui.TextField("text", static text => { });
+                field = ui.TextField("text", static text => { }).Node;
             }
         });
         rig.Frame();
@@ -300,12 +300,12 @@ public class UiReactiveTests
         {
             using (ui.Layer(rig.Main))
             {
-                first = model.Flag ? ui.Island(static root => root.CreateNode()) : ui.Label("label");
+                first = model.Flag ? ui.Island(static root => root.CreateNode()).Node : ui.Label("label").Node;
                 island = ui.Island(root =>
                 {
                     creates++;
                     return root.CreateNode();
-                });
+                }).Node;
             }
         });
         rig.Frame();
@@ -599,7 +599,7 @@ public class UiReactiveTests
                     Node node = root.CreateNode();
                     node.Layout = new LayoutStack(Axis.Vertical);
                     return node;
-                });
+                }).Node;
             }
         });
         rig.Frame();
@@ -622,7 +622,7 @@ public class UiReactiveTests
         {
             using (ui.Layer(rig.Main))
             {
-                Node owner = ui.Label("owner");
+                Node owner = ui.Label("owner").Node;
                 if (model.Flag)
                 {
                     using (ui.Popup(rig.Popups, owner, new Placement(owner, PlacementSide.Bottom, Align.Start, Vector2F.Zero, true, true)))
@@ -651,7 +651,7 @@ public class UiReactiveTests
         {
             using (ui.Layer(rig.Main))
             {
-                Node owner = ui.Label("owner");
+                Node owner = ui.Label("owner").Node;
                 using (ui.Popup(rig.Popups, owner, new Placement(owner, PlacementSide.Bottom, Align.Start, Vector2F.Zero, true, true)))
                 {
                     ui.Label("inside");

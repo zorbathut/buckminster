@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 
 namespace Buckminster.Ui;
 
-/// <summary>An open container's content, or a layer's or popup's: the calls made before it is disposed go inside <see cref="Node"/>. Open it with <c>using</c>.</summary>
+/// <summary>An open container's content, or a popup's: the calls made before it is disposed go inside <see cref="Node"/>. Open it with <c>using</c>.</summary>
 public readonly ref struct UiScope
 {
     private readonly UiBuilder builder;
@@ -19,6 +19,41 @@ public readonly ref struct UiScope
     }
 
     /// <summary>The node the content goes into, for setting what the builder call doesn't.</summary>
+    public Node Node { get; }
+
+    /// <summary>Closes the scope.</summary>
+    public void Dispose()
+    {
+        builder.Close(depth);
+    }
+}
+
+/// <summary>A leaf the builder made this run (a label, a slider), giving its node. It lasts only for the run.</summary>
+public readonly ref struct UiNode
+{
+    internal UiNode(Node node)
+    {
+        Node = node;
+    }
+
+    /// <summary>The node, for reading, for setting what the builder call doesn't, and for naming it to a later call (a popup's owner).</summary>
+    public Node Node { get; }
+}
+
+/// <summary>A layer's content (<see cref="UiBuilder.Layer"/>): the calls made before it is disposed go inside the layer's root. Open it with <c>using</c>.</summary>
+public readonly ref struct UiLayerScope
+{
+    private readonly UiBuilder builder;
+    private readonly int depth;
+
+    internal UiLayerScope(UiBuilder builder, int depth, Node node)
+    {
+        this.builder = builder;
+        this.depth = depth;
+        Node = node;
+    }
+
+    /// <summary>The layer's root, whose layout is the app's.</summary>
     public Node Node { get; }
 
     /// <summary>Closes the scope.</summary>
@@ -164,7 +199,7 @@ public sealed partial class UiBuilder
     }
 
     /// <summary>Builds into <paramref name="layer"/>'s root, whose children the layer then owns; the root's layout is the app's.</summary>
-    public UiScope Layer(Layer layer, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiLayerScope Layer(Layer layer, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         if (layer.Root.Root != reactive.Root)
         {
@@ -178,7 +213,8 @@ public sealed partial class UiBuilder
             group = new UiLayerGroup(layer) { Site = site };
             Place(entry, group);
         }
-        return OpenFrame(layer.Root, group);
+        UiScope scope = OpenFrame(layer.Root, group);
+        return new UiLayerScope(this, scopes.Count - 1, scope.Node);
     }
 
     /// <summary>A popup in <paramref name="layer"/>, belonging to <paramref name="owner"/> and placed by <paramref name="placement"/>: open while this call keeps happening, closed when it stops. Its content (a panel stacking what's built inside) is made with it. It opens, and takes a new placement, once the run is done, so its owner and target may be built in the same run. <paramref name="outsidePress"/> hears presses outside it (<see cref="Popup.OutsidePress"/>), where an app usually closes it by no longer building it.</summary>

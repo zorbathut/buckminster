@@ -31,19 +31,19 @@ public sealed class UiBuilder
     public UiScope Container(Func<UiRoot, Node> create, string file = "", int line = 0);
 
     /// A dropdown choosing among options, showing value, controlled as Int32) is. An equal options list each run costs nothing.
-    public Node Dropdown<T>(T value, IReadOnlyList<DropdownOption<T>> options, Action<T> changed, string file = "", int line = 0);
+    public UiNode Dropdown<T>(T value, IReadOnlyList<DropdownOption<T>> options, Action<T> changed, string file = "", int line = 0);
 
     /// An island: a node create makes once, whose children (and everything else) the app manages itself, for UI the builder has no call for. A different create method at the same place makes a new node; a capturing lambda stays the same method each run.
-    public Node Island(Func<UiRoot, Node> create, string file = "", int line = 0);
+    public UiNode Island(Func<UiRoot, Node> create, string file = "", int line = 0);
 
     /// A scope keyed by key: calls inside it are matched by the key rather than by how often this call ran, so a list's rows keep their nodes and state as the list changes. Keys at one place must differ within one run.
     public UiKeyScope Key<TKey>(TKey key, string file = "", int line = 0) where TKey : IEquatable;
 
     /// A label showing text in the text style it inherits.
-    public Node Label(string text, string file = "", int line = 0);
+    public UiNode Label(string text, string file = "", int line = 0);
 
     /// Builds into layer's root, whose children the layer then owns; the root's layout is the app's.
-    public UiScope Layer(Layer layer, string file = "", int line = 0);
+    public UiLayerScope Layer(Layer layer, string file = "", int line = 0);
 
     /// A panel (the theme's panel look) stacking what's built inside along axis, with gap between items.
     public UiScope Panel(Axis axis, float gap = 0, string file = "", int line = 0);
@@ -52,7 +52,7 @@ public sealed class UiBuilder
     public UiScope Popup(Layer layer, Node owner, Placement placement, Func<Pointer, bool>? outsidePress = null, string file = "", int line = 0);
 
     /// A progress bar showing value between min and max.
-    public Node Progress(double value, double min, double max, string file = "", int line = 0);
+    public UiNode Progress(double value, double min, double max, string file = "", int line = 0);
 
     /// A radio button choosing value in the innermost enclosing Int32) of the same type. What's built inside is its label.
     public UiScope Radio<T>(T value, string file = "", int line = 0);
@@ -64,7 +64,7 @@ public sealed class UiBuilder
     public UiScope Scroll(string file = "", int line = 0);
 
     /// A slider over range showing value, controlled as Int32) is: changed hears every step of a drag.
-    public Node Slider(double value, SliderRange range, Action<double> changed, string file = "", int line = 0);
+    public UiNode Slider(double value, SliderRange range, Action<double> changed, string file = "", int line = 0);
 
     /// A stack of what's built inside, along axis with gap between items.
     public UiScope Stack(Axis axis, float gap = 0, string file = "", int line = 0);
@@ -73,7 +73,7 @@ public sealed class UiBuilder
     public UiState<T> State<T>(T initial, string file = "", int line = 0);
 
     /// A text field showing text, controlled as Int32) is: changed hears the text when an edit is committed.
-    public Node TextField(string text, Action<string> changed, string file = "", int line = 0);
+    public UiNode TextField(string text, Action<string> changed, string file = "", int line = 0);
 }
 
 /// A keyed scope (Int32)). Open it with using.
@@ -82,6 +82,25 @@ public readonly struct UiKeyScope
 {
     /// Closes the scope.
     public void Dispose();
+}
+
+/// A layer's content (Int32)): the calls made before it is disposed go inside the layer's root. Open it with using.
+[Obsolete("Types with embedded references are not supported in this version of your compiler.")]
+public readonly struct UiLayerScope
+{
+    /// The layer's root, whose layout is the app's.
+    public Node Node { get; }
+
+    /// Closes the scope.
+    public void Dispose();
+}
+
+/// A leaf the builder made this run (a label, a slider), giving its node. It lasts only for the run.
+[Obsolete("Types with embedded references are not supported in this version of your compiler.")]
+public readonly struct UiNode
+{
+    /// The node, for reading, for setting what the builder call doesn't, and for naming it to a later call (a popup's owner).
+    public Node Node { get; }
 }
 
 /// The reactive layer for one UiRoot: it runs the app's build code and keeps the tree in step with what that code says, so the app describes its UI as plain C# (if, foreach, reads of its own model) instead of changing nodes. Each run executes the whole build again; every builder call (UiBuilder) finds the node it made last run at the same place in the code, and sets its properties, which costs nothing where they're unchanged, and what a run no longer builds goes.
@@ -103,7 +122,7 @@ public sealed class UiReactive : IDisposable
     public void Request();
 }
 
-/// An open container's content, or a layer's or popup's: the calls made before it is disposed go inside Node. Open it with using.
+/// An open container's content, or a popup's: the calls made before it is disposed go inside Node. Open it with using.
 [Obsolete("Types with embedded references are not supported in this version of your compiler.")]
 public readonly struct UiScope
 {
