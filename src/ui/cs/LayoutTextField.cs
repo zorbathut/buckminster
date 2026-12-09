@@ -26,14 +26,15 @@ public sealed record class TextEdit(string Before, string After, int Start, int 
 /// <para>An editing field takes every key but Tab, so a game binding never fires while the user types; its key bindings (arrows, Home, End, Backspace, Delete, and with Control or Command: A, C, X, V, Z, Y) match by <see cref="KeyEventData.ShortcutCode"/>.</para></remarks>
 public sealed class LayoutTextField : Layout
 {
-    private FontFamily[] families;
-    private float size = 16;
-    private float weight = 400;
+    private StyleText? style;
+    private FontFamily[]? families;
+    private float? size;
+    private float? weight;
     private bool multiline;
     private int? maxLength;
-    private Color color = Color.Black;
-    private Color selectionColor = Color.Linear(0.03f, 0.13f, 1f, 0.35f);
-    private Color caretColor = Color.Black;
+    private Color? color;
+    private Color selectionColor = Buckminster.Color.Linear(0.03f, 0.13f, 1f, 0.35f);
+    private Color? caretColor;
     private readonly FieldBehavior behavior;
 
     // The session: who edits, the text as they've made it so far, the selection (anchor and focus, UTF-16 indices into the buffer) and the IME's composition, shown at the selection.
@@ -55,7 +56,7 @@ public sealed class LayoutTextField : Layout
     private float viewWidth;
     private GlyphCache? glyphs;
 
-    private sealed record class GlyphCache(string Display, float Width, bool Rtl, TextGlyph[] Glyphs);
+    private sealed record class GlyphCache(string Display, float Width, bool Rtl, TextSetting Setting, TextGlyph[] Glyphs);
 
     private enum EditGroup
     {
@@ -65,14 +66,9 @@ public sealed class LayoutTextField : Layout
         DeletingForward,
     }
 
-    /// <summary>A field set in <paramref name="family"/>, whose library lays it out, holding <paramref name="text"/>.</summary>
-    public LayoutTextField(string text, FontFamily family)
+    /// <summary>A field holding <paramref name="text"/>, in the text style its node inherits unless it sets its own.</summary>
+    public LayoutTextField(string text)
     {
-        if (family.Library == null)
-        {
-            throw new ArgumentException("A font family must come from a FontLibrary (default(FontFamily) isn't one).", nameof(family));
-        }
-        families = [family];
         behavior = new FieldBehavior(this);
         Text = new UserValue<string>(text, () => Owner?.Root.Input?.Time, value =>
         {
@@ -124,8 +120,30 @@ public sealed class LayoutTextField : Layout
         }
     }
 
-    /// <summary>The families the text is set in, in fallback order; all from one library. At least one.</summary>
-    public IReadOnlyList<FontFamily> Families
+    /// <summary>The field's own text style, or null (the default) for the one its node inherits (<see cref="Node.InheritedTextStyle"/>). The properties below override single fields of whichever applies.</summary>
+    public StyleText? Style
+    {
+        get
+        {
+            return style;
+        }
+        set
+        {
+            if (Equals(style, value))
+            {
+                return;
+            }
+            value?.Validate("a text field's Style", Owner?.Root);
+            Change(nameof(Style), Invalidation.Measure, () =>
+            {
+                style = value;
+                glyphs = null;
+            });
+        }
+    }
+
+    /// <summary>The families the text is set in, in fallback order and all from one library, over its style's family; null (the default) for the style's. At least one.</summary>
+    public IReadOnlyList<FontFamily>? Families
     {
         get
         {
@@ -133,18 +151,10 @@ public sealed class LayoutTextField : Layout
         }
         set
         {
-            if (value.Count == 0 || value[0].Library == null)
+            FontFamily[]? checkedFamilies = value == null ? null : TextFamilies.Check(value, nameof(Families));
+            if (checkedFamilies == null ? families == null : families != null && checkedFamilies.AsSpan().SequenceEqual(families))
             {
-                throw new ArgumentException("A text field needs at least one font family from a FontLibrary.", nameof(Families));
-            }
-            FontFamily[] checkedFamilies = new FontFamily[value.Count];
-            for (int index = 0; index < value.Count; index++)
-            {
-                if (value[index].Library != value[0].Library)
-                {
-                    throw new ArgumentException($"Font family {index} belongs to another library than family 0; a field's families come from one library.", nameof(Families));
-                }
-                checkedFamilies[index] = value[index];
+                return;
             }
             Change(nameof(Families), Invalidation.Measure, () =>
             {
@@ -154,8 +164,8 @@ public sealed class LayoutTextField : Layout
         }
     }
 
-    /// <summary>The text's size in logical units. Default 16.</summary>
-    public float Size
+    /// <summary>The text's size in logical units, over its style's; null (the default) for the style's.</summary>
+    public float? Size
     {
         get
         {
@@ -163,7 +173,7 @@ public sealed class LayoutTextField : Layout
         }
         set
         {
-            if (!float.IsFinite(value) || value <= 0)
+            if (value is float given && (!float.IsFinite(given) || given <= 0))
             {
                 throw new ArgumentOutOfRangeException(nameof(Size), value, "A text size must be finite and positive.");
             }
@@ -178,8 +188,8 @@ public sealed class LayoutTextField : Layout
         }
     }
 
-    /// <summary>The text's weight, 1 to 1000. Default 400.</summary>
-    public float Weight
+    /// <summary>The text's weight, 1 to 1000, over its style's; null (the default) for the style's.</summary>
+    public float? Weight
     {
         get
         {
@@ -187,7 +197,7 @@ public sealed class LayoutTextField : Layout
         }
         set
         {
-            if (!float.IsFinite(value) || value < 1 || value > 1000)
+            if (value is float given && (!float.IsFinite(given) || given < 1 || given > 1000))
             {
                 throw new ArgumentOutOfRangeException(nameof(Weight), value, "A font weight is between 1 and 1000.");
             }
@@ -202,7 +212,8 @@ public sealed class LayoutTextField : Layout
         }
     }
 
-    public Color Color
+    /// <summary>The text's colour (straight alpha), over everything else; null (the default) for its own <see cref="Style"/>'s colour, else the ink its node inherits (<see cref="Node.InheritedInk"/>), else its inherited style's colour.</summary>
+    public Color? Color
     {
         get
         {
@@ -214,6 +225,7 @@ public sealed class LayoutTextField : Layout
         }
     }
 
+    /// <summary>The colour drawn behind selected text.</summary>
     public Color SelectionColor
     {
         get
@@ -226,7 +238,8 @@ public sealed class LayoutTextField : Layout
         }
     }
 
-    public Color CaretColor
+    /// <summary>The caret's colour; null (the default) for the text's.</summary>
+    public Color? CaretColor
     {
         get
         {
@@ -339,21 +352,21 @@ public sealed class LayoutTextField : Layout
     /// <inheritdoc/>
     public override Extent MeasureWidth(MeasureContext context)
     {
-        (float min, float max) = Library.Measure(Display, families, Style);
+        (float min, float max) = Library.Measure(Display, SetFamilies, Shaping);
         // A line can shrink to an em and scroll; a paragraph wraps down to its widest word.
-        float least = multiline ? min : Math.Min(size, max);
+        float least = multiline ? min : Math.Min(TextSize, max);
         return new Extent(least, Math.Max(least, max + CaretWidth));
     }
 
     /// <inheritdoc/>
     public override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
-        TextMetrics line = Library.Break(" ", families, Style, 1000);
+        TextMetrics line = Library.Break(" ", SetFamilies, Shaping, 1000);
         if (!multiline || Display.Length == 0)
         {
             return new ExtentHeight(line.Height, line.Height, line.FirstBaseline);
         }
-        TextMetrics metrics = Library.Break(Display, families, Style, width + Lengths.FitSlack);
+        TextMetrics metrics = Library.Break(Display, SetFamilies, Shaping, width + Lengths.FitSlack);
         float height = Math.Max(line.Height, metrics.Height);
         return new ExtentHeight(height, height, metrics.FirstBaseline);
     }
@@ -390,23 +403,25 @@ public sealed class LayoutTextField : Layout
         bool rtl = Rtl;
         float width = PlaceWidth(display, size.X);
         // A cache of a pure function of the display text, its style, the width and direction, so filling it changes nothing observable.
-        if (glyphs == null || glyphs.Display != display || glyphs.Width != width || glyphs.Rtl != rtl)
+        TextSetting setting = Setting;
+        if (glyphs == null || glyphs.Display != display || glyphs.Width != width || glyphs.Rtl != rtl || glyphs.Setting != setting)
         {
-            glyphs = new GlyphCache(display, width, rtl, Library.Glyphs(display, families, Style, width, TextAlign.Start, rtl));
+            glyphs = new GlyphCache(display, width, rtl, setting, setting.Library.Glyphs(display, setting.Families, setting.Style, width, TextAlign.Start, rtl));
         }
+        Color ink = setting.Ink(color, context.Node);
         Vector2F shift = new Vector2F(-ShownScroll(display, size.X) - Slack(rtl), 0);
         if (editor != null)
         {
             (int start, int end) = DisplaySelection();
             if (start != end)
             {
-                foreach (TextBox box in Library.SelectionBoxes(display, families, Style, width, TextAlign.Start, rtl, start, end))
+                foreach (TextBox box in Library.SelectionBoxes(display, SetFamilies, Shaping, width, TextAlign.Start, rtl, start, end))
                 {
                     context.Box(Rect(box, shift), selectionColor, 0, 0, default);
                 }
             }
         }
-        context.Glyphs(shift, Library, this.size, glyphs.Glyphs, color);
+        context.Glyphs(shift, setting.Library, setting.Style.Size, glyphs.Glyphs, ink);
         if (editor == null)
         {
             return;
@@ -415,33 +430,59 @@ public sealed class LayoutTextField : Layout
         {
             // The composition is underlined, where the IME's text sits in the line.
             int at = Math.Min(anchor, focus);
-            float thickness = Math.Max(1, this.size / 16);
-            foreach (TextBox box in Library.SelectionBoxes(display, families, Style, width, TextAlign.Start, rtl, at, at + preedit.Length))
+            float thickness = Math.Max(1, setting.Style.Size / 16);
+            foreach (TextBox box in Library.SelectionBoxes(display, SetFamilies, Shaping, width, TextAlign.Start, rtl, at, at + preedit.Length))
             {
                 Rect2F under = Rect(box, shift);
-                context.Box(new Rect2F(new Vector2F(under.Min.X, under.Max.Y - thickness), under.Max), color, 0, 0, default);
+                context.Box(new Rect2F(new Vector2F(under.Min.X, under.Max.Y - thickness), under.Max), ink, 0, 0, default);
             }
         }
         TextBox caret = CaretBox(display, width, rtl);
         Rect2F at2 = Rect(caret, shift);
-        context.Box(new Rect2F(at2.Min, new Vector2F(at2.Min.X + CaretWidth, at2.Max.Y)), caretColor, 0, 0, default);
+        context.Box(new Rect2F(at2.Min, new Vector2F(at2.Min.X + CaretWidth, at2.Max.Y)), caretColor ?? ink, 0, 0, default);
     }
 
     // ---------- Layout of the shown text
+
+    // The text's setting, from its overrides over its style, its node's inherited one, or the theme's.
+    private TextSetting Setting
+    {
+        get
+        {
+            Node node = Owner ?? throw new InvalidOperationException("UI text field: laid out with no node.");
+            return TextSetting.Resolve(node, style, families, size, weight);
+        }
+    }
 
     private FontLibrary Library
     {
         get
         {
-            return families[0].Library;
+            return Setting.Library;
         }
     }
 
-    private TextStyle Style
+    private FontFamily[] SetFamilies
     {
         get
         {
-            return new TextStyle(size, weight);
+            return Setting.Families;
+        }
+    }
+
+    private TextStyle Shaping
+    {
+        get
+        {
+            return Setting.Style;
+        }
+    }
+
+    private float TextSize
+    {
+        get
+        {
+            return Setting.Style.Size;
         }
     }
 
@@ -449,7 +490,7 @@ public sealed class LayoutTextField : Layout
     {
         get
         {
-            return Math.Max(1, size / 12);
+            return Math.Max(1, TextSize / 12);
         }
     }
 
@@ -501,7 +542,7 @@ public sealed class LayoutTextField : Layout
         {
             return contentWidth + Lengths.FitSlack;
         }
-        return Math.Max(contentWidth, Library.Measure(display, families, Style).Max) + Lengths.FitSlack;
+        return Math.Max(contentWidth, Library.Measure(display, SetFamilies, Shaping).Max) + Lengths.FitSlack;
     }
 
     // Lines laid out a hair wider than the field align their start to its right edge in right-to-left text, which moves them back by the slack.
@@ -522,11 +563,11 @@ public sealed class LayoutTextField : Layout
 
     private TextBox CaretBox(string display, float width, bool rtl)
     {
-        TextBox box = Library.CaretBox(display, families, Style, width, TextAlign.Start, rtl, DisplayCaret());
+        TextBox box = Library.CaretBox(display, SetFamilies, Shaping, width, TextAlign.Start, rtl, DisplayCaret());
         if (box.Height <= 0)
         {
             // An empty line has no glyph to take a height from.
-            TextMetrics line = Library.Break(" ", families, Style, 1000);
+            TextMetrics line = Library.Break(" ", SetFamilies, Shaping, 1000);
             return new TextBox(box.X, box.Y, 0, line.Height);
         }
         return box;
@@ -542,9 +583,9 @@ public sealed class LayoutTextField : Layout
     private Vector2F ToText(Vector2F local)
     {
         Node node = Owner!;
-        float left = Rtl ? node.Padding.End : node.Padding.Start;
+        float left = Rtl ? node.EffectivePadding.End : node.EffectivePadding.Start;
         string display = Display;
-        return new Vector2F(local.X - left + ShownScroll(display, viewWidth) + Slack(Rtl), local.Y - node.Padding.Top);
+        return new Vector2F(local.X - left + ShownScroll(display, viewWidth) + Slack(Rtl), local.Y - node.EffectivePadding.Top);
     }
 
     private Vector2F ContentOrigin
@@ -552,7 +593,7 @@ public sealed class LayoutTextField : Layout
         get
         {
             Node node = Owner!;
-            return new Vector2F(Rtl ? node.Padding.End : node.Padding.Start, node.Padding.Top);
+            return new Vector2F(Rtl ? node.EffectivePadding.End : node.EffectivePadding.Start, node.EffectivePadding.Top);
         }
     }
 
@@ -739,7 +780,7 @@ public sealed class LayoutTextField : Layout
     {
         string display = buffer;
         float width = PlaceWidth(display, viewWidth);
-        return Library.Move(display, families, Style, width, TextAlign.Start, Rtl, from, motion, preferredX ?? 0);
+        return Library.Move(display, SetFamilies, Shaping, width, TextAlign.Start, Rtl, from, motion, preferredX ?? 0);
     }
 
     private void MoveCaret(TextMotion motion, bool extend)
@@ -1046,7 +1087,7 @@ public sealed class LayoutTextField : Layout
     {
         string display = buffer;
         Vector2F at = ToText(local);
-        return Library.Hit(display, families, Style, PlaceWidth(display, viewWidth), TextAlign.Start, Rtl, at.X, at.Y);
+        return Library.Hit(display, SetFamilies, Shaping, PlaceWidth(display, viewWidth), TextAlign.Start, Rtl, at.X, at.Y);
     }
 
     private TextSpan SpanAt(Vector2F local, bool line)
@@ -1054,7 +1095,7 @@ public sealed class LayoutTextField : Layout
         string display = buffer;
         Vector2F at = ToText(local);
         float width = PlaceWidth(display, viewWidth);
-        return line ? Library.LineAt(display, families, Style, width, TextAlign.Start, Rtl, at.X, at.Y) : Library.WordAt(display, families, Style, width, TextAlign.Start, Rtl, at.X, at.Y);
+        return line ? Library.LineAt(display, SetFamilies, Shaping, width, TextAlign.Start, Rtl, at.X, at.Y) : Library.WordAt(display, SetFamilies, Shaping, width, TextAlign.Start, Rtl, at.X, at.Y);
     }
 
     private sealed class FieldBehavior : InputBehavior

@@ -79,6 +79,8 @@ public sealed class Layer
         Popup popup = new Popup(this, content, owner, placement);
         CheckTarget(placement, popup, popups.Count);
         content.RootInfo = new RootInfo(this, popup);
+        // Laid out and painted while unmounted, perhaps under another theme or fonts.
+        content.MarkSubtreeDirty();
         popups.Add(popup);
         return popup;
     }

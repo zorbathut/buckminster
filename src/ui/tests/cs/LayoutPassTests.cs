@@ -366,7 +366,7 @@ public class UiSnappingTests
     [Test]
     public void SnappedEdges_LandOnPixels_AndSiblingsShareEdges()
     {
-        UiRoot root = new UiRoot(new Vector2F(300, 100), 1.25f);
+        UiRoot root = new UiRoot(new Vector2F(300, 100), 1.25f, null, new Theme());
         Node row = UiTest.Layer(root, Axis.Horizontal);
         Node a = UiTest.Add(row, new UiBox(0, 10.3f, 0, 10.3f));
         Node b = UiTest.Add(row, new UiBox(0, 10.3f, 0, 10.3f));
@@ -383,7 +383,7 @@ public class UiSnappingTests
     [Test]
     public void SubPixelParentMove_SnapsTheUnchangedChildAtItsNewPosition()
     {
-        UiRoot root = new UiRoot(new Vector2F(300, 100), 1.25f);
+        UiRoot root = new UiRoot(new Vector2F(300, 100), 1.25f, null, new Theme());
         Node row = UiTest.Layer(root, Axis.Horizontal);
         UiBox lead = new UiBox(0, 10.3f, 0, 10);
         UiTest.Add(row, lead);

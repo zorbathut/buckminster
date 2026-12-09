@@ -1,0 +1,304 @@
+using System;
+using System.Collections.Generic;
+using Buckminster.Text;
+
+namespace Buckminster.Ui;
+
+// Style types are immutable records with a no-argument constructor and init members, holding only data (fonts are named, never held), and check nothing as they are built: a data layer that builds them without running a constructor (Dec) must produce exactly what code does. Validation runs where both meet a root: when a theme is assigned to it (Theme.Validate) and when a style is set on one of its nodes, or on a layout already attached to one. A family is checked against the root's fonts at that point; one a later change of fonts no longer has fails that text's layout, reported.
+
+/// <summary>How text is set: its font, size, weight and colour. Text takes a style from its own layout, else from the nearest node up its parent chain that sets one (<see cref="Node.TextStyle"/>, or a <see cref="StyleBox.Text"/>), else the theme's <see cref="Theme.Text"/>; popup content starts again from the theme rather than taking its owner's.</summary>
+public sealed record class StyleText
+{
+    /// <summary>The font family's own name, registered in the root's <see cref="UiRoot.Fonts"/>; null for the library's default font.</summary>
+    public string? Family { get; init; }
+
+    /// <summary>The size in logical units (an em). Finite and positive.</summary>
+    public float Size { get; init; } = 16;
+
+    /// <summary>The weight, 1 to 1000 (400 regular, 700 bold).</summary>
+    public float Weight { get; init; } = 400;
+
+    /// <summary>The colour (straight alpha). Text whose own style this is takes it; text inheriting it takes the nearest look's ink (<see cref="StyleLook.Ink"/>) first, if there is one.</summary>
+    public Color Color { get; init; } = Color.Black;
+
+    // The family is checked against root's fonts when there is a root to check it against.
+    internal void Validate(string where, UiRoot? root)
+    {
+        if (!float.IsFinite(Size) || Size <= 0)
+        {
+            throw new ArgumentException($"UI style: {where}'s Size must be finite and positive, not {Size}.");
+        }
+        if (!float.IsFinite(Weight) || Weight < 1 || Weight > 1000)
+        {
+            throw new ArgumentException($"UI style: {where}'s Weight must be between 1 and 1000, not {Weight}.");
+        }
+        if (Family != null && root != null)
+        {
+            root.FamilyOf(Family, where);
+        }
+    }
+}
+
+/// <summary>A box's look in one interaction state. Every field is optional: in <see cref="StyleBox.Normal"/> a null means none (no fill, square corners, no border, no ink), and in the other states it means Normal's value.</summary>
+public sealed record class StyleLook
+{
+    /// <summary>The colour inside the border.</summary>
+    public Color? Fill { get; init; }
+
+    /// <summary>The corners' radius, capped by half the box's smaller side when drawn. Finite and non-negative.</summary>
+    public float? CornerRadius { get; init; }
+
+    /// <summary>The border's width, inside the box's edge. Finite and non-negative.</summary>
+    public float? BorderWidth { get; init; }
+
+    /// <summary>The border's colour.</summary>
+    public Color? Border { get; init; }
+
+    /// <summary>The colour of text inside the box that sets no colour of its own: a button's label follows its button's hover and press through it. A box whose style gives no ink in any state passes its ancestors' through.</summary>
+    public Color? Ink { get; init; }
+
+    internal void Validate(string where)
+    {
+        if (CornerRadius is float radius && !Lengths.IsLength(radius))
+        {
+            throw new ArgumentException($"UI style: {where}'s CornerRadius must be finite and non-negative, not {radius}.");
+        }
+        if (BorderWidth is float width && !Lengths.IsLength(width))
+        {
+            throw new ArgumentException($"UI style: {where}'s BorderWidth must be finite and non-negative, not {width}.");
+        }
+    }
+
+    internal bool HasInk
+    {
+        get
+        {
+            return Ink != null;
+        }
+    }
+}
+
+/// <summary>A node's look (<see cref="Node.Style"/>): its padding, a box per interaction state, a focus ring, and the text style its subtree takes. The box changes with the node's state (disabled, then pressed, then hovered, then normal, the first that applies), field by field over <see cref="Normal"/>; padding and text never change with state, so a state change only repaints.</summary>
+public sealed record class StyleBox
+{
+    /// <summary>Space between the node's edges and its content, unless the node sets its own <see cref="Node.Padding"/>.</summary>
+    public Thickness Padding { get; init; }
+
+    /// <summary>The look with no state applying.</summary>
+    public StyleLook Normal { get; init; } = new StyleLook();
+
+    /// <summary>Overrides while a pointer hovers the node.</summary>
+    public StyleLook? Hovered { get; init; }
+
+    /// <summary>Overrides while the node is pressed, by a pointer or a held Accept (<see cref="Node.IsPressed"/>).</summary>
+    public StyleLook? Pressed { get; init; }
+
+    /// <summary>Overrides while the node isn't enabled (<see cref="Node.IsEnabled"/>).</summary>
+    public StyleLook? Disabled { get; init; }
+
+    /// <summary>A box drawn over the node and its children, inside its edge, while any user focuses it with focus visible (<see cref="UiUser.FocusVisible"/>); null for none. Its null fields mean none, except the corner radius, which follows the box's. Its ink is unused.</summary>
+    public StyleLook? Focus { get; init; }
+
+    /// <summary>The text style the node's subtree takes, unless the node sets its own <see cref="Node.TextStyle"/>; null to pass its ancestors' through.</summary>
+    public StyleText? Text { get; init; }
+
+    internal void Validate(string where, UiRoot root)
+    {
+        if (!Lengths.IsThickness(Padding))
+        {
+            throw new ArgumentException($"UI style: {where}'s Padding must be finite and non-negative on every side, not {Padding}.");
+        }
+        if (Normal == null)
+        {
+            throw new ArgumentException($"UI style: {where} has no Normal look.");
+        }
+        Normal.Validate(where + ".Normal");
+        Hovered?.Validate(where + ".Hovered");
+        Pressed?.Validate(where + ".Pressed");
+        Disabled?.Validate(where + ".Disabled");
+        Focus?.Validate(where + ".Focus");
+        Text?.Validate(where + ".Text", root);
+    }
+
+    // Whether the box sets ink in any state, which makes it the ink source for its subtree.
+    internal bool HasInk
+    {
+        get
+        {
+            return Normal.HasInk || (Hovered?.HasInk ?? false) || (Pressed?.HasInk ?? false) || (Disabled?.HasInk ?? false);
+        }
+    }
+
+    internal StyleLook? LookFor(BoxState state)
+    {
+        return state switch
+        {
+            BoxState.Disabled => Disabled,
+            BoxState.Pressed => Pressed,
+            BoxState.Hovered => Hovered,
+            _ => null,
+        };
+    }
+
+    internal ResolvedBox Resolve(BoxState state)
+    {
+        StyleLook? over = LookFor(state);
+        return new ResolvedBox(
+            over?.Fill ?? Normal.Fill ?? Color.Transparent,
+            over?.CornerRadius ?? Normal.CornerRadius ?? 0,
+            over?.BorderWidth ?? Normal.BorderWidth ?? 0,
+            over?.Border ?? Normal.Border ?? Color.Transparent);
+    }
+
+    internal Color? InkFor(BoxState state)
+    {
+        return LookFor(state)?.Ink ?? Normal.Ink;
+    }
+
+    internal ResolvedBox ResolveFocus(BoxState state)
+    {
+        StyleLook focus = Focus!;
+        return new ResolvedBox(focus.Fill ?? Color.Transparent, focus.CornerRadius ?? Resolve(state).CornerRadius, focus.BorderWidth ?? 0, focus.Border ?? Color.Transparent);
+    }
+}
+
+/// <summary>How tooltips look: the box their content sits in (its text style included), and where it sits against the node it describes. How long the pointer must rest before one shows is input's.</summary>
+public sealed record class StyleTooltip
+{
+    /// <summary>The tooltip's box, and through its <see cref="StyleBox.Text"/>, its text.</summary>
+    public StyleBox Box { get; init; } = new StyleBox();
+
+    /// <summary>Where the tooltip sits from the bottom-start corner of the node it describes, in logical units; it flips above and is kept on the surface when it doesn't fit.</summary>
+    public Vector2F Offset { get; init; }
+
+    /// <summary>The widest a text tooltip asks to be, in ems of its text size, before it wraps.</summary>
+    public float WrapWidth { get; init; } = 35;
+
+    internal void Validate(string where, UiRoot root)
+    {
+        if (Box == null)
+        {
+            throw new ArgumentException($"UI style: {where} has no Box.");
+        }
+        Box.Validate(where + ".Box", root);
+        if (!float.IsFinite(Offset.X) || !float.IsFinite(Offset.Y))
+        {
+            throw new ArgumentException($"UI style: {where}'s Offset must be finite, not {Offset}.");
+        }
+        if (!float.IsFinite(WrapWidth) || WrapWidth <= 0)
+        {
+            throw new ArgumentException($"UI style: {where}'s WrapWidth must be finite and positive, not {WrapWidth}.");
+        }
+    }
+}
+
+/// <summary>Which of the theme's default looks a node takes while its own <see cref="Node.Style"/> is null. The widget factories set it, so a node assigned no look of its own follows the theme it's shown with.</summary>
+public enum StyleSlot
+{
+    /// <summary>No default: the node has no look unless it sets one.</summary>
+    None,
+
+    /// <summary><see cref="Theme.Panel"/>.</summary>
+    Panel,
+
+    /// <summary><see cref="Theme.Button"/>.</summary>
+    Button,
+
+    /// <summary>The tooltip box, <see cref="Theme.Tooltip"/>'s <see cref="StyleTooltip.Box"/>.</summary>
+    Tooltip,
+}
+
+/// <summary>A UI's default looks, held by each <see cref="UiRoot"/>: what a node takes when it names no look of its own (<see cref="StyleSlot"/>), and the text style at the top of every chain. Data only, like every style; the fonts it names are the root's (<see cref="UiRoot.Fonts"/>). A game builds one in code, from <see cref="CreateDefault"/>'s looks or its own (each a record, so <c>with</c> derives one look from another); a different palette, such as a high-contrast one, is a second theme assigned to the root.</summary>
+public sealed class Theme
+{
+    /// <summary>The text style where nothing up a text's chain sets one.</summary>
+    public StyleText Text { get; init; } = new StyleText();
+
+    /// <summary>A panel's look.</summary>
+    public StyleBox Panel { get; init; } = new StyleBox();
+
+    /// <summary>A button's look.</summary>
+    public StyleBox Button { get; init; } = new StyleBox();
+
+    /// <summary>A tooltip's look.</summary>
+    public StyleTooltip Tooltip { get; init; } = new StyleTooltip();
+
+    /// <summary>The engine's default theme, set in the root's default font: light text over translucent dark boxes with small rounded corners, a pressed button darker and a hovered one lighter, and a white focus ring.</summary>
+    public static Theme CreateDefault()
+    {
+        // Godot's default theme's numbers (scene/theme/default_theme.cpp), sRGB as authored there, so a game ported from Godot keeps its sizes and its look where it set none of its own.
+        Color text = Srgb(0.875f, 0.875f, 0.875f, 1);
+        StyleLook focus = new StyleLook { BorderWidth = 2, Border = Srgb(1, 1, 1, 0.75f) };
+        return new Theme
+        {
+            Text = new StyleText { Size = 16, Weight = 400, Color = Srgb(1, 1, 1, 1) },
+            Panel = new StyleBox { Normal = new StyleLook { Fill = Srgb(0.1f, 0.1f, 0.1f, 0.6f) } },
+            Button = new StyleBox
+            {
+                Padding = new Thickness(4, 4, 4, 4),
+                Normal = new StyleLook { Fill = Srgb(0.1f, 0.1f, 0.1f, 0.6f), CornerRadius = 3, Ink = text },
+                Hovered = new StyleLook { Fill = Srgb(0.225f, 0.225f, 0.225f, 0.6f), Ink = Srgb(0.95f, 0.95f, 0.95f, 1) },
+                Pressed = new StyleLook { Fill = Srgb(0, 0, 0, 0.6f), Ink = Srgb(1, 1, 1, 1) },
+                Disabled = new StyleLook { Fill = Srgb(0.1f, 0.1f, 0.1f, 0.3f), Ink = Srgb(0.875f, 0.875f, 0.875f, 0.5f) },
+                Focus = focus,
+            },
+            Tooltip = new StyleTooltip
+            {
+                Box = new StyleBox { Padding = new Thickness(8, 2, 8, 2), Normal = new StyleLook { Fill = Srgb(0, 0, 0, 0.5f) } },
+                Offset = new Vector2F(0, 4),
+            },
+        };
+    }
+
+    // Godot authors its colours as sRGB floats; the UI's colours are linear.
+    private static Color Srgb(float r, float g, float b, float a)
+    {
+        return Color.FromSrgb((byte)MathF.Round(r * 255), (byte)MathF.Round(g * 255), (byte)MathF.Round(b * 255), (byte)MathF.Round(a * 255));
+    }
+
+    /// <summary>The look <paramref name="slot"/> names, or null for <see cref="StyleSlot.None"/>.</summary>
+    public StyleBox? Slot(StyleSlot slot)
+    {
+        return slot switch
+        {
+            StyleSlot.None => null,
+            StyleSlot.Panel => Panel,
+            StyleSlot.Button => Button,
+            StyleSlot.Tooltip => Tooltip.Box,
+            _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "Not a StyleSlot."),
+        };
+    }
+
+    // Checks every style the theme holds against root; the root refuses a theme that fails, naming the style.
+    internal void Validate(UiRoot root)
+    {
+        if (Text == null || Panel == null || Button == null || Tooltip == null)
+        {
+            throw new ArgumentException("UI theme: Text, Panel, Button and Tooltip are all required.");
+        }
+        Text.Validate("Theme.Text", root);
+        Panel.Validate("Theme.Panel", root);
+        Button.Validate("Theme.Button", root);
+        Tooltip.Validate("Theme.Tooltip", root);
+    }
+}
+
+// The interaction state a box shows, in priority order.
+internal enum BoxState
+{
+    Normal,
+    Hovered,
+    Pressed,
+    Disabled,
+}
+
+internal readonly record struct ResolvedBox(Color Fill, float CornerRadius, float BorderWidth, Color Border)
+{
+    public bool IsVisible
+    {
+        get
+        {
+            return Fill.A > 0 || (BorderWidth > 0 && Border.A > 0);
+        }
+    }
+}

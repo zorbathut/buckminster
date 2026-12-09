@@ -85,7 +85,26 @@ internal static class UiGeometry
         Vector2F extent = edges.Size;
         Vector2F perUnit = new Vector2F(size.X > 0 ? extent.X / size.X : scale, size.Y > 0 ? extent.Y / size.Y : scale);
         Rect2F ownClip = node.Layout != null && node.Layout.ClipsContent ? new Rect2F(Vector2F.Max(clip.Min, edges.Min), Vector2F.Min(clip.Max, edges.Max)) : clip;
-        foreach (DrawCommand command in node.DrawList)
+        EmitList(node, node.DrawList, origin, perUnit, scale, ownClip, atlas, batches);
+        Rect2F childClip = clip;
+        if (node.ClipsDescendants)
+        {
+            childClip = new Rect2F(Vector2F.Max(clip.Min, edges.Min), Vector2F.Min(clip.Max, edges.Max));
+        }
+        if (childClip.Min.X < childClip.Max.X && childClip.Min.Y < childClip.Max.Y)
+        {
+            foreach (Node child in node.ChildrenInPaintOrder)
+            {
+                Walk(child, childClip, atlas, batches);
+            }
+        }
+        // Inside the node's edge, so only its ancestors' clips apply.
+        EmitList(node, node.OverlayList, origin, perUnit, scale, clip, atlas, batches);
+    }
+
+    private static void EmitList(Node node, IReadOnlyList<DrawCommand> commands, Vector2F origin, Vector2F perUnit, float scale, Rect2F clip, GlyphAtlas atlas, List<UiBatch> batches)
+    {
+        foreach (DrawCommand command in commands)
         {
             if (command.Texture != null && command.Texture.IsDisposed)
             {
@@ -99,22 +118,10 @@ internal static class UiGeometry
                     Log.ErrorOnce($"UI: node {node.Id} draws text from a font library that was disposed; that text is skipped until the node stops drawing it.", "ui", node);
                     continue;
                 }
-                EmitGlyphs(command, command.Glyphs, origin, perUnit, scale, ownClip, atlas, batches);
+                EmitGlyphs(command, command.Glyphs, origin, perUnit, scale, clip, atlas, batches);
                 continue;
             }
-            Emit(command, origin, perUnit, scale, ownClip, batches);
-        }
-        if (node.ClipsDescendants)
-        {
-            clip = new Rect2F(Vector2F.Max(clip.Min, edges.Min), Vector2F.Min(clip.Max, edges.Max));
-            if (clip.Min.X >= clip.Max.X || clip.Min.Y >= clip.Max.Y)
-            {
-                return;
-            }
-        }
-        foreach (Node child in node.ChildrenInPaintOrder)
-        {
-            Walk(child, clip, atlas, batches);
+            Emit(command, origin, perUnit, scale, clip, batches);
         }
     }
 

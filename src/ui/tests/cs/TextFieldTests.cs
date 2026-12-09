@@ -18,7 +18,7 @@ internal sealed class UiFieldRig : IDisposable
         Rig.Layer.Navigation = navigation;
         Node = Rig.Box(Rig.Page, 0, 0, 150, 30);
         Node.Focusable = Focusable.NavigationAndPress;
-        Field = new LayoutTextField("", Fonts.Default);
+        Field = new LayoutTextField("") { Families = [Fonts.Default] };
         Node.Layout = Field;
         Rig.Layout();
     }

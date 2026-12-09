@@ -18,7 +18,7 @@ public class UiWindowInputTests
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200);
-        UiRoot root = new UiRoot(new Vector2F(200, 200), 1);
+        UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
         Node page = root.AddLayer("main").Root;
         page.Layout = new LayoutStack(Axis.Vertical);
         Node panel = root.CreateNode();
@@ -77,14 +77,14 @@ public class UiWindowInputTests
         using EngineScope scope = harness.Boot();
         using FontLibrary fonts = new FontLibrary();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200);
-        UiRoot root = new UiRoot(new Vector2F(200, 200), 1);
+        UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
         Node page = root.AddLayer("main").Root;
         page.Layout = new LayoutStack(Axis.Vertical);
         Node node = root.CreateNode();
         node.Width = SizeSpec.Grow(1);
         node.Hit = HitMode.Self;
         node.Focusable = Focusable.NavigationAndPress;
-        LayoutTextField field = new LayoutTextField("", fonts.Default);
+        LayoutTextField field = new LayoutTextField("") { Families = [fonts.Default] };
         node.Layout = field;
         page.Add(node);
         root.UpdateLayout();
@@ -143,7 +143,7 @@ public class UiWindowInputTests
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200);
-        UiRoot root = new UiRoot(new Vector2F(200, 200), 1);
+        UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
         Node page = root.AddLayer("main").Root;
         page.Layout = new LayoutStack(Axis.Vertical);
         Node spacer = root.CreateNode();

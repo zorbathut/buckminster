@@ -16,7 +16,7 @@ public class TextLayoutTests
     private static (Node Node, LayoutText Text) Text(UiRoot root, FontLibrary fonts, string text)
     {
         Node column = UiTest.Layer(root, Axis.Vertical);
-        LayoutText layout = new LayoutText(text, fonts.Default);
+        LayoutText layout = new LayoutText(text) { Families = [fonts.Default] };
         Node node = UiTest.Add(column, layout);
         return (node, layout);
     }

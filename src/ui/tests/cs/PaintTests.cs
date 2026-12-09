@@ -302,7 +302,7 @@ public class UiPaintTests
         Node sibling = Probe(column, 10, 10, 0);
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {mutating.Id} failed to paint") && record.Message.Contains("paint must not change anything"));
         Gather(root);
-        Assert.That(mutating.Padding, Is.EqualTo(default(Thickness)));
+        Assert.That(mutating.Padding, Is.Null);
         Assert.That(mutating.DrawList, Is.Empty);
         Assert.That(sibling.DrawList, Has.Count.EqualTo(1));
     }
@@ -455,7 +455,7 @@ public class UiPaintTests
     [Test]
     public void Snapping_AtAFractionalScale_BoxesLandOnPixelEdges_AndSiblingsShareThem()
     {
-        UiRoot root = new UiRoot(new Vector2F(100, 20), 1.25f);
+        UiRoot root = new UiRoot(new Vector2F(100, 20), 1.25f, null, new Theme());
         Node row = UiTest.Layer(root, Axis.Horizontal);
         Probe(row, 10.3f, 10, 1);
         Probe(row, 10.3f, 10, 2);

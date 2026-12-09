@@ -28,7 +28,7 @@ public class UiSemanticsTests : UiInputFixture
     private static Node Text(UiInputRig rig, Node parent, FontLibrary fonts, string text, float x, float y)
     {
         Node node = rig.Box(parent, x, y, 40, 20);
-        node.Layout = new LayoutText(text, fonts.Default);
+        node.Layout = new LayoutText(text) { Families = [fonts.Default] };
         return node;
     }
 

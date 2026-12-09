@@ -189,7 +189,7 @@ public sealed class LayoutScroll : Layout
         float moved = placedOffset - AppliedOffset;
         rect = new Rect2F(rect.Min + new Vector2F(0, moved), rect.Max + new Vector2F(0, moved));
         // The viewport's content box is the node less its padding; a rect above it scrolls up to its top, one below scrolls down to its bottom, and one taller than the viewport shows its top.
-        float top = Owner?.Padding.Top ?? 0;
+        float top = Owner?.EffectivePadding.Top ?? 0;
         float delta = rect.Min.Y < top || rect.Size.Y > viewportHeight ? rect.Min.Y - top : rect.Max.Y > top + viewportHeight ? rect.Max.Y - (top + viewportHeight) : 0;
         if (delta != 0)
         {

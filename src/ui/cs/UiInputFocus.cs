@@ -572,6 +572,19 @@ public sealed partial class UiInput
         }
     }
 
+    // Whether any user focuses node with focus visible, so its look draws its focus ring.
+    internal bool ShowsFocus(Node node)
+    {
+        foreach (UiUser user in users)
+        {
+            if (user.Focused == node && user.FocusVisible)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // The invariant on held Accepts, settled at the end of every call: a node is pressed by Accept while a user holds an Accept whose press its behaviour took and it could still hear it (placed, enabled, not inert).
     private void EnsureAcceptPressed()
     {

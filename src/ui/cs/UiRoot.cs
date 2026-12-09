@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Buckminster.Text;
 
 namespace Buckminster.Ui;
 
@@ -13,6 +14,10 @@ public sealed class UiRoot
     private Vector2F surfaceSize;
     private float scale;
     private Thickness safeArea;
+    private Theme theme;
+    private FontLibrary? fonts;
+    // Families by name from fonts; a cache whose key (with the library) fully determines its value, cleared when the library changes.
+    private readonly Dictionary<string, FontFamily> families = new Dictionary<string, FontFamily>();
 
     // The last surface/target size mismatch UiRenderer warned about for this root (UiRenderer.Draw), or null while they match.
     internal (Vector2F Expected, Vector2F Target)? DrawSizeWarned { get; set; }
@@ -23,13 +28,110 @@ public sealed class UiRoot
     // A measure frame has neither an arrange context nor Paint set.
     private readonly record struct Frame(Node Node, ArrangeContext? Arrange, bool Paint);
 
-    /// <summary>Creates an empty tree for a surface of <paramref name="surfaceSize"/> logical units, at <paramref name="scale"/> physical pixels per logical unit.</summary>
-    public UiRoot(Vector2F surfaceSize, float scale)
+    /// <summary>Creates an empty tree for a surface of <paramref name="surfaceSize"/> logical units, at <paramref name="scale"/> physical pixels per logical unit, setting text in <paramref name="fonts"/> (null for a tree that shows no text) and showing <paramref name="theme"/>'s looks.</summary>
+    public UiRoot(Vector2F surfaceSize, float scale, FontLibrary? fonts, Theme theme)
     {
         CheckSurface(surfaceSize);
         CheckScale(scale);
         this.surfaceSize = surfaceSize;
         this.scale = scale;
+        this.fonts = CheckFonts(fonts);
+        theme.Validate(this);
+        this.theme = theme;
+    }
+
+    /// <summary>The fonts text is set in: text styles name families registered here. Null for a tree that shows no text (layout only): text under it fails to lay out, reported, and a style naming a family is refused. A change lays out and repaints the whole tree; styles already set that name a family the new library lacks fail their text's layout, reported.</summary>
+    public FontLibrary? Fonts
+    {
+        get
+        {
+            return fonts;
+        }
+        set
+        {
+            if (ReferenceEquals(fonts, value))
+            {
+                return;
+            }
+            CheckIdle(nameof(Fonts));
+            FontLibrary? old = fonts;
+            fonts = CheckFonts(value);
+            families.Clear();
+            try
+            {
+                theme.Validate(this);
+            }
+            catch
+            {
+                fonts = old;
+                families.Clear();
+                throw;
+            }
+            foreach (Node top in TopsInOrder())
+            {
+                top.ThemeChanged();
+            }
+        }
+    }
+
+    private static FontLibrary? CheckFonts(FontLibrary? fonts)
+    {
+        if (fonts != null && fonts.IsDisposed)
+        {
+            throw new ArgumentException("UI: that font library was disposed.", nameof(fonts));
+        }
+        return fonts;
+    }
+
+    // The family a style names, from this root's fonts.
+    internal FontFamily FamilyOf(string name, string where)
+    {
+        if (families.TryGetValue(name, out FontFamily family))
+        {
+            return family;
+        }
+        if (fonts == null)
+        {
+            throw new ArgumentException($"UI style: {where} names font family '{name}', but the root has no fonts.");
+        }
+        if (fonts.Find(name) is not FontFamily found)
+        {
+            throw new ArgumentException($"UI style: {where} names font family '{name}', which isn't registered in the root's font library.");
+        }
+        families[name] = found;
+        return found;
+    }
+
+    internal FontFamily FamilyOf(StyleText style)
+    {
+        if (fonts == null)
+        {
+            throw new InvalidOperationException("UI text: the root has no fonts (UiRoot.Fonts), so it can't show text.");
+        }
+        return style.Family == null ? fonts.Default : FamilyOf(style.Family, "a text style");
+    }
+
+    /// <summary>The looks nodes take when they name none of their own (<see cref="Node.StyleSlot"/>), and the text style at the top of every chain. Assigning a theme checks every style it holds, refusing one that fails; a different theme lays out and repaints the whole tree.</summary>
+    public Theme Theme
+    {
+        get
+        {
+            return theme;
+        }
+        set
+        {
+            if (ReferenceEquals(theme, value))
+            {
+                return;
+            }
+            CheckIdle(nameof(Theme));
+            value.Validate(this);
+            theme = value;
+            foreach (Node top in TopsInOrder())
+            {
+                top.ThemeChanged();
+            }
+        }
     }
 
     /// <summary>The surface's size in logical units; every layer's root takes it.</summary>

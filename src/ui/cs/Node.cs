@@ -37,7 +37,10 @@ public sealed class Node
     private float maxHeight = float.PositiveInfinity;
     private Align alignInline;
     private Align alignBlock;
-    private Thickness padding;
+    private Thickness? padding;
+    private StyleBox? style;
+    private StyleSlot styleSlot;
+    private StyleText? textStyle;
     private Dictionary<object, object?>? inheritedLocal;
 
     // Input: hit participation, the enabled switch and modality, and the attached behaviours.
@@ -75,6 +78,8 @@ public sealed class Node
     private Semantics? semantics;
     private bool clipChildren;
     private readonly List<DrawCommand> drawList = new List<DrawCommand>();
+    // Drawn after the children: the focus ring.
+    private readonly List<DrawCommand> overlayList = new List<DrawCommand>();
     private bool paintDirty = true;
     private Vector2F paintedSize;
     private float paintedScale;
@@ -337,8 +342,8 @@ public sealed class Node
         }
     }
 
-    /// <summary>Space between this node's edges and its content. Each side must be finite and non-negative.</summary>
-    public Thickness Padding
+    /// <summary>Space between this node's edges and its content, or null (the default) for its look's (<see cref="StyleBox.Padding"/>), or none. Each side must be finite and non-negative.</summary>
+    public Thickness? Padding
     {
         get
         {
@@ -350,7 +355,7 @@ public sealed class Node
             {
                 return;
             }
-            if (!IsLength(value.Start) || !IsLength(value.Top) || !IsLength(value.End) || !IsLength(value.Bottom))
+            if (value is Thickness given && !Lengths.IsThickness(given))
             {
                 throw new ArgumentOutOfRangeException(nameof(value), value, "Padding must be finite and non-negative on every side.");
             }
@@ -359,6 +364,207 @@ public sealed class Node
             // The content paints inside the padding.
             paintDirty = true;
             SizingChanged();
+        }
+    }
+
+    /// <summary>The padding this node lays out with: its own <see cref="Padding"/>, else its look's, else none.</summary>
+    public Thickness EffectivePadding
+    {
+        get
+        {
+            return padding ?? EffectiveStyle?.Padding ?? default;
+        }
+    }
+
+    // ---------- Style
+
+    /// <summary>This node's look, or null (the default) for the theme's look its <see cref="StyleSlot"/> names. A look is never inherited: each node shows its own. It paints beneath <see cref="Painter"/>, and gives the node's padding unless <see cref="Padding"/> is set.</summary>
+    public StyleBox? Style
+    {
+        get
+        {
+            return style;
+        }
+        set
+        {
+            if (Equals(style, value))
+            {
+                return;
+            }
+            value?.Validate($"node {Id}'s Style", root);
+            root.CheckMutation(this, Invalidation.Measure, nameof(Style));
+            StyleBox? before = EffectiveStyle;
+            style = value;
+            StyleChanged(before);
+        }
+    }
+
+    /// <summary>Which of the theme's looks this node shows while <see cref="Style"/> is null. Default <see cref="Ui.StyleSlot.None"/>.</summary>
+    public StyleSlot StyleSlot
+    {
+        get
+        {
+            return styleSlot;
+        }
+        set
+        {
+            if (!Enum.IsDefined(value))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Not a StyleSlot.");
+            }
+            if (styleSlot == value)
+            {
+                return;
+            }
+            root.CheckMutation(this, Invalidation.Measure, nameof(StyleSlot));
+            StyleBox? before = EffectiveStyle;
+            styleSlot = value;
+            StyleChanged(before);
+        }
+    }
+
+    /// <summary>The look this node shows: its own <see cref="Style"/>, else the theme's for its <see cref="StyleSlot"/>, else none.</summary>
+    public StyleBox? EffectiveStyle
+    {
+        get
+        {
+            return style ?? root.Theme.Slot(styleSlot);
+        }
+    }
+
+    /// <summary>The text style this node's subtree takes (text that sets none of its own), over its look's <see cref="StyleBox.Text"/>; null (the default) to take that, or its ancestors'.</summary>
+    public StyleText? TextStyle
+    {
+        get
+        {
+            return textStyle;
+        }
+        set
+        {
+            if (Equals(textStyle, value))
+            {
+                return;
+            }
+            value?.Validate($"node {Id}'s TextStyle", root);
+            root.CheckMutation(this, Invalidation.Measure, nameof(TextStyle));
+            textStyle = value;
+            TextChanged(this);
+        }
+    }
+
+    // The text style this node sets for its subtree, if any.
+    private StyleText? LocalText
+    {
+        get
+        {
+            return textStyle ?? EffectiveStyle?.Text;
+        }
+    }
+
+    /// <summary>The text style text in this node takes when it sets none of its own: the nearest up the parent chain, this node included (<see cref="TextStyle"/>, or a look's <see cref="StyleBox.Text"/>), else the theme's. Popup content doesn't take its owner's.</summary>
+    public StyleText InheritedTextStyle
+    {
+        get
+        {
+            for (Node? walk = this; walk != null; walk = walk.parent)
+            {
+                if (walk.LocalText is StyleText text)
+                {
+                    return text;
+                }
+            }
+            return root.Theme.Text;
+        }
+    }
+
+    /// <summary>The ink text in this node takes when it sets no colour of its own: from the nearest node up the parent chain, this node included, whose look gives ink (<see cref="StyleLook.Ink"/>), in that node's current state; null if none does, so the text's style colour applies. Popup content doesn't take its owner's.</summary>
+    public Color? InheritedInk
+    {
+        get
+        {
+            for (Node? walk = this; walk != null; walk = walk.parent)
+            {
+                if (walk.EffectiveStyle is StyleBox look && look.HasInk)
+                {
+                    return look.InkFor(walk.State);
+                }
+            }
+            return null;
+        }
+    }
+
+    // The interaction state a look shows: the first that applies, in priority order.
+    internal BoxState State
+    {
+        get
+        {
+            if (!IsEnabled)
+            {
+                return BoxState.Disabled;
+            }
+            if (IsPressed)
+            {
+                return BoxState.Pressed;
+            }
+            return IsHovered ? BoxState.Hovered : BoxState.Normal;
+        }
+    }
+
+    // The node shows another look: it repaints, lays out again if its padding changed, and its subtree's text follows if the look's text or ink changed.
+    private void StyleChanged(StyleBox? before)
+    {
+        StyleBox? after = EffectiveStyle;
+        paintDirty = true;
+        if (padding == null && before?.Padding != after?.Padding)
+        {
+            SizingChanged();
+        }
+        if (!Equals(before?.Text, after?.Text))
+        {
+            TextChanged(this);
+        }
+        else if ((before?.HasInk ?? false) || (after?.HasInk ?? false))
+        {
+            InkChanged(this);
+        }
+    }
+
+    // Text and ink below `node` may have changed: every descendant (popups aside, which don't inherit them) that doesn't set its own remeasures and repaints.
+    private static void TextChanged(Node node)
+    {
+        node.paintDirty = true;
+        node.SizingChanged();
+        foreach (Node child in node.children)
+        {
+            if (child.LocalText == null || !(child.EffectiveStyle?.HasInk ?? false))
+            {
+                TextChanged(child);
+            }
+        }
+    }
+
+    // `node`'s state changed, and its look gives ink: the descendants that take it repaint.
+    private static void InkChanged(Node node)
+    {
+        foreach (Node child in node.children)
+        {
+            if (child.EffectiveStyle?.HasInk ?? false)
+            {
+                continue;
+            }
+            child.paintDirty = true;
+            InkChanged(child);
+        }
+    }
+
+    // The theme changed: every look a slot names may have, so the whole tree remeasures and repaints.
+    internal void ThemeChanged()
+    {
+        ClearMeasure();
+        paintDirty = true;
+        foreach (Node child in children)
+        {
+            child.ThemeChanged();
         }
     }
 
@@ -942,6 +1148,10 @@ public sealed class Node
     internal void InputStateChanged()
     {
         paintDirty = true;
+        if (EffectiveStyle?.HasInk ?? false)
+        {
+            InkChanged(this);
+        }
     }
 
     // Whether a held Accept this node's behaviour took is pressing it; kept by UiInput, which repaints the node when it changes.
@@ -1158,9 +1368,11 @@ public sealed class Node
         arrangeDirty = true;
     }
 
-    private void MarkSubtreeDirty()
+    internal void MarkSubtreeDirty()
     {
         ClearMeasure();
+        // Painted while detached, perhaps under another theme.
+        paintDirty = true;
         foreach (Node child in children)
         {
             child.MarkSubtreeDirty();
@@ -1185,8 +1397,8 @@ public sealed class Node
         else
         {
             Extent content = MeasureWidthContent();
-            min = content.Min + padding.Inline;
-            natural = content.Natural + padding.Inline;
+            min = content.Min + EffectivePadding.Inline;
+            natural = content.Natural + EffectivePadding.Inline;
         }
         widthCache = Clamp(min, natural, minWidth, maxWidth);
         widthValid = true;
@@ -1210,9 +1422,9 @@ public sealed class Node
         }
         else
         {
-            ExtentHeight content = MeasureHeightContent(Math.Max(0, outerWidth - padding.Inline));
-            Extent clamped = Clamp(content.Min + padding.Block, content.Natural + padding.Block, minHeight, maxHeight);
-            result = new ExtentHeight(clamped.Min, clamped.Natural, content.Baseline + padding.Top);
+            ExtentHeight content = MeasureHeightContent(Math.Max(0, outerWidth - EffectivePadding.Inline));
+            Extent clamped = Clamp(content.Min + EffectivePadding.Block, content.Natural + EffectivePadding.Block, minHeight, maxHeight);
+            result = new ExtentHeight(clamped.Min, clamped.Natural, content.Baseline + EffectivePadding.Top);
         }
         heightCache[heightNext] = (outerWidth, result);
         heightNext = (heightNext + 1) % HeightCacheSize;
@@ -1400,7 +1612,7 @@ public sealed class Node
             }
             return;
         }
-        Vector2F content = new Vector2F(Math.Max(0, size.X - padding.Inline), Math.Max(0, size.Y - padding.Block));
+        Vector2F content = new Vector2F(Math.Max(0, size.X - EffectivePadding.Inline), Math.Max(0, size.Y - EffectivePadding.Block));
         ArrangeContext context = new ArrangeContext(this);
         bool ok = false;
         root.PushArrange(context);
@@ -1434,7 +1646,7 @@ public sealed class Node
         }
 
         bool rtl = EffectiveDirection == Direction.Rtl;
-        float physicalStart = rtl ? padding.End : padding.Start;
+        float physicalStart = rtl ? EffectivePadding.End : EffectivePadding.Start;
         foreach (Node child in children.ToArray())
         {
             ArrangeContext.ChildRect? decision = context.DecisionFor(child);
@@ -1462,7 +1674,7 @@ public sealed class Node
                 block = slotRect.BlockStart + (slotRect.Height - childHeight) * AlignFactor(child.alignBlock);
             }
             float x = rtl ? physicalStart + content.X - inline - childWidth : physicalStart + inline;
-            child.position = new Vector2F(x, padding.Top + block);
+            child.position = new Vector2F(x, EffectivePadding.Top + block);
             child.ArrangeAt(new Vector2F(childWidth, childHeight));
         }
     }
@@ -1489,6 +1701,15 @@ public sealed class Node
         get
         {
             return drawList;
+        }
+    }
+
+    // What this node draws over its children.
+    internal IReadOnlyList<DrawCommand> OverlayList
+    {
+        get
+        {
+            return overlayList;
         }
     }
 
@@ -1552,7 +1773,9 @@ public sealed class Node
         paintedScale = scale;
         paintedFailed = failed;
         drawList.Clear();
-        if (painter == null && layout == null)
+        overlayList.Clear();
+        StyleBox? look = EffectiveStyle;
+        if (painter == null && layout == null && look == null)
         {
             return;
         }
@@ -1560,6 +1783,15 @@ public sealed class Node
         PaintContext? context = null;
         try
         {
+            if (look != null)
+            {
+                BoxState state = State;
+                PaintBox(drawList, look.Resolve(state));
+                if (look.Focus != null && root.Input != null && root.Input.ShowsFocus(this))
+                {
+                    PaintBox(overlayList, look.ResolveFocus(state));
+                }
+            }
             if (painter != null)
             {
                 context = new PaintContext(this, drawList, Vector2F.Zero);
@@ -1569,8 +1801,8 @@ public sealed class Node
             if (layout != null && !failed)
             {
                 bool rtl = EffectiveDirection == Direction.Rtl;
-                Vector2F origin = new Vector2F(rtl ? padding.End : padding.Start, padding.Top);
-                Vector2F content = new Vector2F(Math.Max(0, size.X - padding.Inline), Math.Max(0, size.Y - padding.Block));
+                Vector2F origin = new Vector2F(rtl ? EffectivePadding.End : EffectivePadding.Start, EffectivePadding.Top);
+                Vector2F content = new Vector2F(Math.Max(0, size.X - EffectivePadding.Inline), Math.Max(0, size.Y - EffectivePadding.Block));
                 context = new PaintContext(this, drawList, origin);
                 layout.Paint(context, content);
                 context.Close();
@@ -1580,11 +1812,20 @@ public sealed class Node
         {
             context?.Close();
             drawList.Clear();
+            overlayList.Clear();
             Log.Error($"UI paint: node {Id} failed to paint ({(painter == null ? "" : painter.GetType().Name + ", ")}{LayoutTypeName}); it draws nothing until it is next invalidated. {exception}", "ui");
         }
         finally
         {
             root.PopFrame();
+        }
+    }
+
+    private void PaintBox(List<DrawCommand> list, ResolvedBox box)
+    {
+        if (box.IsVisible)
+        {
+            list.Add(new DrawCommand(DrawCommandKind.Box, new Rect2F(Vector2F.Zero, size), box.Fill, box.Border, box.CornerRadius, box.BorderWidth, null, default, null));
         }
     }
 
@@ -1596,7 +1837,7 @@ public sealed class Node
         {
             return;
         }
-        if (!IsLength(value))
+        if (!Lengths.IsLength(value))
         {
             throw new ArgumentOutOfRangeException(name, value, "A minimum must be finite and non-negative.");
         }
@@ -1641,10 +1882,6 @@ public sealed class Node
         }
     }
 
-    private static bool IsLength(float value)
-    {
-        return float.IsFinite(value) && value >= 0;
-    }
 
     /// <summary>A text dump of this subtree's layout state, for debugging.</summary>
     public string DebugDump()

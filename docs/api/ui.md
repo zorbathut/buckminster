@@ -616,30 +616,33 @@ public sealed class LayoutStack : Layout
 /// A leaf showing a paragraph of text: shaped, broken into lines at the width it is given, and aligned. Its minimum width is its widest word, and its natural width the unwrapped text, capped at WrapWidth ems so a long paragraph asks for a readable measure rather than one line. Its height follows from the width, and its baseline is its first line's. Characters are set in the first of Families that covers them, then the library's default font. Children are reported as an error and never placed.
 public sealed class LayoutText : Layout
 {
-    /// A paragraph of text set in family, whose library lays it out.
-    public LayoutText(string text, FontFamily family);
+    /// A paragraph of text, in the text style its node inherits unless it sets its own.
+    public LayoutText(string text);
 
     /// Where lines sit across the text's width. Start and End follow the node's direction. Default Start.
     public TextAlign Align { get; set; }
 
-    /// The text's colour (straight alpha). Default black.
-    public Color Color { get; set; }
+    /// The text's colour (straight alpha), over everything else; null (the default) for its own Style's colour, else the ink its node inherits (InheritedInk, such as its button's in the button's state), else its inherited style's colour.
+    public Color? Color { get; set; }
 
-    /// The families the text is set in, in fallback order; all from one library. At least one.
-    public IReadOnlyList<FontFamily> Families { get; set; }
+    /// The families the text is set in, in fallback order and all from one library, over its style's family; null (the default) for the style's. At least one.
+    public IReadOnlyList<FontFamily>? Families { get; set; }
     public bool MeasuresWithoutChildren { get; }
 
-    /// The text's size in logical units (an em). Default 16.
-    public float Size { get; set; }
+    /// The text's size in logical units (an em), over its style's; null (the default) for the style's.
+    public float? Size { get; set; }
     public Type? SlotType { get; }
+
+    /// The text's own style, or null (the default) for the one its node inherits (InheritedTextStyle). The properties below override single fields of whichever applies.
+    public StyleText? Style { get; set; }
 
     /// The text shown.
     public string Text { get; set; }
 
-    /// The font weight, 1 to 1000 (400 regular, 700 bold), from a variable font's axis or the registered face nearest it. Default 400.
-    public float Weight { get; set; }
+    /// The font weight, 1 to 1000 (400 regular, 700 bold), over its style's; null (the default) for the style's. Taken from a variable font's axis or the registered face nearest it.
+    public float? Weight { get; set; }
 
-    /// The widest the text asks to be, in ems of Size: its natural width is its unwrapped width capped here (but never below its widest word). Null asks for the whole text on one line. Default 35.
+    /// The widest the text asks to be, in ems of its size: its natural width is its unwrapped width capped here (but never below its widest word). Null asks for the whole text on one line. Default 35.
     public float? WrapWidth { get; set; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override Semantics? Describe();
@@ -651,12 +654,16 @@ public sealed class LayoutText : Layout
 /// An editable text field: a line, or with Multiline a paragraph, that a user types into, with a caret, selection, clipboard, undo, IME composition and a filter.
 public sealed class LayoutTextField : Layout
 {
-    /// A field set in family, whose library lays it out, holding text.
-    public LayoutTextField(string text, FontFamily family);
+    /// A field holding text, in the text style its node inherits unless it sets its own.
+    public LayoutTextField(string text);
     public InputBehavior? Behavior { get; }
-    public Color CaretColor { get; set; }
+
+    /// The caret's colour; null (the default) for the text's.
+    public Color? CaretColor { get; set; }
     public bool ClipsContent { get; }
-    public Color Color { get; set; }
+
+    /// The text's colour (straight alpha), over everything else; null (the default) for its own Style's colour, else the ink its node inherits (InheritedInk), else its inherited style's colour.
+    public Color? Color { get; set; }
 
     /// Each user edit while a session is under way, once the filter has accepted it: for search-as-you-type, or showing that someone is typing. Read-only; to change the text mid-session, use TextCaretPolicy).
     public Action<TextEdit>? Edited { get; set; }
@@ -664,8 +671,8 @@ public sealed class LayoutTextField : Layout
     /// The user editing the field, or null.
     public UiUser? Editor { get; }
 
-    /// The families the text is set in, in fallback order; all from one library. At least one.
-    public IReadOnlyList<FontFamily> Families { get; set; }
+    /// The families the text is set in, in fallback order and all from one library, over its style's family; null (the default) for the style's. At least one.
+    public IReadOnlyList<FontFamily>? Families { get; set; }
 
     /// Checks each user edit before it applies: given the edit, returns the text to accept (the proposed text, or a corrected one) or null to refuse it. Runs on typing, deleting, cutting, pasting and the IME's commit, never on composition in progress, and never on TextCaretPolicy).
     public Func<TextEdit, string?>? Filter { get; set; }
@@ -682,20 +689,25 @@ public sealed class LayoutTextField : Layout
 
     /// The selection while a user edits the field (start and end as UTF-16 indices, equal for a caret), or null.
     public (int, int)? Selection { get; }
+
+    /// The colour drawn behind selected text.
     public Color SelectionColor { get; set; }
 
     /// What the field shows as its text: the session's text while a user edits it, otherwise Text. Composition in progress isn't part of it.
     public string Shown { get; }
 
-    /// The text's size in logical units. Default 16.
-    public float Size { get; set; }
+    /// The text's size in logical units, over its style's; null (the default) for the style's.
+    public float? Size { get; set; }
     public Type? SlotType { get; }
+
+    /// The field's own text style, or null (the default) for the one its node inherits (InheritedTextStyle). The properties below override single fields of whichever applies.
+    public StyleText? Style { get; set; }
 
     /// The field's committed text: what the app reads and writes. The user changes it when an editing session commits.
     public UserValue<string> Text { get; }
 
-    /// The text's weight, 1 to 1000. Default 400.
-    public float Weight { get; set; }
+    /// The text's weight, 1 to 1000, over its style's; null (the default) for the style's.
+    public float? Weight { get; set; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override Semantics? Describe();
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
@@ -840,6 +852,12 @@ public sealed class Node
     /// The inline direction this node lays out in: its own, or the nearest ancestor's, or left to right.
     public Direction EffectiveDirection { get; }
 
+    /// The padding this node lays out with: its own Padding, else its look's, else none.
+    public Thickness EffectivePadding { get; }
+
+    /// The look this node shows: its own Style, else the theme's for its StyleSlot, else none.
+    public StyleBox? EffectiveStyle { get; }
+
     /// This node's own enabled switch; default true. A node is enabled (IsEnabled) only if it and every ancestor (through a popup's owner, for popup content) are: a disabled subtree still blocks the pointer where its Hit says, but none of its behaviours hears anything.
     public bool Enabled { get; set; }
 
@@ -857,6 +875,12 @@ public sealed class Node
 
     /// This node's id, unique within its root.
     public NodeId Id { get; }
+
+    /// The ink text in this node takes when it sets no colour of its own: from the nearest node up the parent chain, this node included, whose look gives ink (Ink), in that node's current state; null if none does, so the text's style colour applies. Popup content doesn't take its owner's.
+    public Color? InheritedInk { get; }
+
+    /// The text style text in this node takes when it sets none of its own: the nearest up the parent chain, this node included (TextStyle, or a look's Text), else the theme's. Popup content doesn't take its owner's.
+    public StyleText InheritedTextStyle { get; }
 
     /// Whether this node and every ancestor are Enabled.
     public bool IsEnabled { get; }
@@ -894,8 +918,8 @@ public sealed class Node
     /// What navigation does at this scope's edge. Default Stop.
     public NavEdge NavEdge { get; set; }
 
-    /// Space between this node's edges and its content. Each side must be finite and non-negative.
-    public Thickness Padding { get; set; }
+    /// Space between this node's edges and its content, or null (the default) for its look's (Padding), or none. Each side must be finite and non-negative.
+    public Thickness? Padding { get; set; }
 
     /// The decoration painted behind this node's content and children, or null for none.
     public Painter? Painter { get; set; }
@@ -914,6 +938,15 @@ public sealed class Node
 
     /// AbsoluteRect with each edge rounded to the nearest physical pixel at Scale, so adjacent nodes share edges exactly. Still in logical units.
     public Rect2F SnappedRect { get; }
+
+    /// This node's look, or null (the default) for the theme's look its StyleSlot names. A look is never inherited: each node shows its own. It paints beneath Painter, and gives the node's padding unless Padding is set.
+    public StyleBox? Style { get; set; }
+
+    /// Which of the theme's looks this node shows while Style is null. Default None.
+    public StyleSlot StyleSlot { get; set; }
+
+    /// The text style this node's subtree takes (text that sets none of its own), over its look's Text; null (the default) to take that, or its ancestors'.
+    public StyleText? TextStyle { get; set; }
 
     /// The width rule. Default Fit.
     public SizeSpec Width { get; set; }
@@ -1426,6 +1459,103 @@ public sealed class SlotPin : IEquatable<SlotPin>, ILayoutSlot
     public IReadOnlyList<Pin> On(Axis axis);
 }
 
+/// A node's look (Style): its padding, a box per interaction state, a focus ring, and the text style its subtree takes. The box changes with the node's state (disabled, then pressed, then hovered, then normal, the first that applies), field by field over Normal; padding and text never change with state, so a state change only repaints.
+public sealed class StyleBox : IEquatable<StyleBox>
+{
+    public StyleBox();
+
+    /// Overrides while the node isn't enabled (IsEnabled).
+    public StyleLook? Disabled { get; set; }
+
+    /// A box drawn over the node and its children, inside its edge, while any user focuses it with focus visible (FocusVisible); null for none. Its null fields mean none, except the corner radius, which follows the box's. Its ink is unused.
+    public StyleLook? Focus { get; set; }
+
+    /// Overrides while a pointer hovers the node.
+    public StyleLook? Hovered { get; set; }
+
+    /// The look with no state applying.
+    public StyleLook Normal { get; set; }
+
+    /// Space between the node's edges and its content, unless the node sets its own Padding.
+    public Thickness Padding { get; set; }
+
+    /// Overrides while the node is pressed, by a pointer or a held Accept (IsPressed).
+    public StyleLook? Pressed { get; set; }
+
+    /// The text style the node's subtree takes, unless the node sets its own TextStyle; null to pass its ancestors' through.
+    public StyleText? Text { get; set; }
+}
+
+/// A box's look in one interaction state. Every field is optional: in Normal a null means none (no fill, square corners, no border, no ink), and in the other states it means Normal's value.
+public sealed class StyleLook : IEquatable<StyleLook>
+{
+    public StyleLook();
+
+    /// The border's colour.
+    public Color? Border { get; set; }
+
+    /// The border's width, inside the box's edge. Finite and non-negative.
+    public float? BorderWidth { get; set; }
+
+    /// The corners' radius, capped by half the box's smaller side when drawn. Finite and non-negative.
+    public float? CornerRadius { get; set; }
+
+    /// The colour inside the border.
+    public Color? Fill { get; set; }
+
+    /// The colour of text inside the box that sets no colour of its own: a button's label follows its button's hover and press through it. A box whose style gives no ink in any state passes its ancestors' through.
+    public Color? Ink { get; set; }
+}
+
+/// Which of the theme's default looks a node takes while its own Style is null. The widget factories set it, so a node assigned no look of its own follows the theme it's shown with.
+public enum StyleSlot
+{
+    /// No default: the node has no look unless it sets one.
+    None = 0,
+
+    /// Panel.
+    Panel = 1,
+
+    /// Button.
+    Button = 2,
+
+    /// The tooltip box, Tooltip's Box.
+    Tooltip = 3,
+}
+
+/// How text is set: its font, size, weight and colour. Text takes a style from its own layout, else from the nearest node up its parent chain that sets one (TextStyle, or a Text), else the theme's Text; popup content starts again from the theme rather than taking its owner's.
+public sealed class StyleText : IEquatable<StyleText>
+{
+    public StyleText();
+
+    /// The colour (straight alpha). Text whose own style this is takes it; text inheriting it takes the nearest look's ink (Ink) first, if there is one.
+    public Color Color { get; set; }
+
+    /// The font family's own name, registered in the root's Fonts; null for the library's default font.
+    public string? Family { get; set; }
+
+    /// The size in logical units (an em). Finite and positive.
+    public float Size { get; set; }
+
+    /// The weight, 1 to 1000 (400 regular, 700 bold).
+    public float Weight { get; set; }
+}
+
+/// How tooltips look: the box their content sits in (its text style included), and where it sits against the node it describes. How long the pointer must rest before one shows is input's.
+public sealed class StyleTooltip : IEquatable<StyleTooltip>
+{
+    public StyleTooltip();
+
+    /// The tooltip's box, and through its Text, its text.
+    public StyleBox Box { get; set; }
+
+    /// Where the tooltip sits from the bottom-start corner of the node it describes, in logical units; it flips above and is kept on the surface when it doesn't fit.
+    public Vector2F Offset { get; set; }
+
+    /// The widest a text tooltip asks to be, in ems of its text size, before it wraps.
+    public float WrapWidth { get; set; }
+}
+
 /// Where the caret goes when the app replaces a field's text while it is being edited (TextCaretPolicy)).
 public enum TextCaretPolicy
 {
@@ -1486,6 +1616,30 @@ public enum TextEntryKind
 
     /// Delete: a deletion from a keyboard that sends no key.
     Delete = 2,
+}
+
+/// A UI's default looks, held by each UiRoot: what a node takes when it names no look of its own (StyleSlot), and the text style at the top of every chain. Data only, like every style; the fonts it names are the root's (Fonts). A game builds one in code, from CreateDefault's looks or its own (each a record, so with derives one look from another); a different palette, such as a high-contrast one, is a second theme assigned to the root.
+public sealed class Theme
+{
+    public Theme();
+
+    /// A button's look.
+    public StyleBox Button { get; set; }
+
+    /// A panel's look.
+    public StyleBox Panel { get; set; }
+
+    /// The text style where nothing up a text's chain sets one.
+    public StyleText Text { get; set; }
+
+    /// A tooltip's look.
+    public StyleTooltip Tooltip { get; set; }
+
+    /// The engine's default theme, set in the root's default font: light text over translucent dark boxes with small rounded corners, a pressed button darker and a hovered one lighter, and a white focus ring.
+    public static Theme CreateDefault();
+
+    /// The look slot names, or null for None.
+    public StyleBox? Slot(StyleSlot slot);
 }
 
 /// Space on each side of a box, in logical UI units. Start and End are the inline edges, which are left and right in left-to-right content and swap in right-to-left content.
@@ -1595,8 +1749,11 @@ public sealed class UiRenderer : IDisposable
 /// One UI tree for one surface: its layers, its nodes, and the layout pass. Everything layout keeps lives here or on nodes, so independent roots never interfere.
 public sealed class UiRoot
 {
-    /// Creates an empty tree for a surface of surfaceSize logical units, at scale physical pixels per logical unit.
-    public UiRoot(Vector2F surfaceSize, float scale);
+    /// Creates an empty tree for a surface of surfaceSize logical units, at scale physical pixels per logical unit, setting text in fonts (null for a tree that shows no text) and showing theme's looks.
+    public UiRoot(Vector2F surfaceSize, float scale, FontLibrary? fonts, Theme theme);
+
+    /// The fonts text is set in: text styles name families registered here. Null for a tree that shows no text (layout only): text under it fails to lay out, reported, and a style naming a family is refused. A change lays out and repaints the whole tree; styles already set that name a family the new library lacks fail their text's layout, reported.
+    public FontLibrary? Fonts { get; set; }
 
     /// The layers, bottom first.
     public IReadOnlyList<Layer> Layers { get; }
@@ -1609,6 +1766,9 @@ public sealed class UiRoot
 
     /// The surface's size in logical units; every layer's root takes it.
     public Vector2F SurfaceSize { get; set; }
+
+    /// The looks nodes take when they name none of their own (StyleSlot), and the text style at the top of every chain. Assigning a theme checks every style it holds, refusing one that fails; a different theme lays out and repaints the whole tree.
+    public Theme Theme { get; set; }
 
     /// Adds a layer on top of the existing ones. Names are for diagnostics and must be unique.
     public Layer AddLayer(string name);

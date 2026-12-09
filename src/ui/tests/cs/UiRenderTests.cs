@@ -77,7 +77,7 @@ public class UiRenderTests
             using UiRenderer ui = new UiRenderer(renderer);
             using Texture image = Ringed(renderer, [255, 200, 40, 255], [40, 200, 255, 96]);
 
-            UiRoot root = new UiRoot(surface, scale);
+            UiRoot root = new UiRoot(surface, scale, null, new Theme());
             Layer main = root.AddLayer("main");
             main.Root.Layout = new LayoutPin();
             Node panel = UiTest.Add(main.Root, new LayoutStack(Axis.Vertical) { Gap = 2 });
@@ -141,13 +141,13 @@ public class UiRenderTests
             using FontLibrary fonts = new FontLibrary();
             FontFamily hebrew = fonts.Register(TestFonts.Hebrew);
 
-            UiRoot root = new UiRoot(surface, scale);
+            UiRoot root = new UiRoot(surface, scale, null, new Theme());
             Node column = UiTest.Layer(root, Axis.Vertical);
             column.Padding = new Thickness(4, 4, 4, 4);
-            Node panel = UiTest.Add(column, new LayoutText("Text wraps inside its panel and centres each line.", fonts.Default) { Size = 12, Align = TextAlign.Center, Color = Color.White });
+            Node panel = UiTest.Add(column, new LayoutText("Text wraps inside its panel and centres each line.") { Families = [fonts.Default], Size = 12, Align = TextAlign.Center, Color = Color.White });
             panel.Padding = new Thickness(3, 2, 3, 2);
             panel.Painter = new PainterBox(Color.FromSrgb(0x30304AFF), 3, 0, Color.Black);
-            Node line = UiTest.Add(column, new LayoutText("שלום עולם", hebrew) { Size = 14, Weight = 700, Color = Color.FromSrgb(0xFFD040FF) });
+            Node line = UiTest.Add(column, new LayoutText("שלום עולם") { Families = [hebrew], Size = 14, Weight = 700, Color = Color.FromSrgb(0xFFD040FF) });
             line.Direction = Direction.Rtl;
             line.Width = SizeSpec.Fixed(152);
 

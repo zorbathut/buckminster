@@ -9,22 +9,22 @@ namespace Buckminster.Ui;
 public sealed class LayoutText : Layout
 {
     // Laid-out glyphs at the last width painted, keyed by everything they depend on.
-    private sealed record class GlyphCache(float Width, bool Rtl, TextGlyph[] Glyphs);
+    private sealed record class GlyphCache(float Width, bool Rtl, TextSetting Setting, TextGlyph[] Glyphs);
 
     private string text;
-    private FontFamily[] families;
-    private float size = 16;
-    private float weight = 400;
+    private StyleText? style;
+    private FontFamily[]? families;
+    private float? size;
+    private float? weight;
     private float? wrapWidth = 35;
     private TextAlign align = TextAlign.Start;
-    private Color color = Color.Black;
+    private Color? color;
     private GlyphCache? glyphs;
 
-    /// <summary>A paragraph of <paramref name="text"/> set in <paramref name="family"/>, whose library lays it out.</summary>
-    public LayoutText(string text, FontFamily family)
+    /// <summary>A paragraph of <paramref name="text"/>, in the text style its node inherits unless it sets its own.</summary>
+    public LayoutText(string text)
     {
         this.text = text;
-        families = [CheckFamily(family, nameof(family))];
     }
 
     /// <summary>The text shown.</summary>
@@ -48,8 +48,30 @@ public sealed class LayoutText : Layout
         }
     }
 
-    /// <summary>The families the text is set in, in fallback order; all from one library. At least one.</summary>
-    public IReadOnlyList<FontFamily> Families
+    /// <summary>The text's own style, or null (the default) for the one its node inherits (<see cref="Node.InheritedTextStyle"/>). The properties below override single fields of whichever applies.</summary>
+    public StyleText? Style
+    {
+        get
+        {
+            return style;
+        }
+        set
+        {
+            if (Equals(style, value))
+            {
+                return;
+            }
+            value?.Validate("a text's Style", Owner?.Root);
+            Change(nameof(Style), Invalidation.Measure, () =>
+            {
+                style = value;
+                glyphs = null;
+            });
+        }
+    }
+
+    /// <summary>The families the text is set in, in fallback order and all from one library, over its style's family; null (the default) for the style's. At least one.</summary>
+    public IReadOnlyList<FontFamily>? Families
     {
         get
         {
@@ -57,20 +79,8 @@ public sealed class LayoutText : Layout
         }
         set
         {
-            if (value.Count == 0)
-            {
-                throw new ArgumentException("A text needs at least one font family.", nameof(Families));
-            }
-            FontFamily[] checkedFamilies = new FontFamily[value.Count];
-            for (int index = 0; index < value.Count; index++)
-            {
-                checkedFamilies[index] = CheckFamily(value[index], nameof(Families));
-                if (value[index].Library != value[0].Library)
-                {
-                    throw new ArgumentException($"Font family {index} belongs to another library than family 0; a text's families come from one library.", nameof(Families));
-                }
-            }
-            if (checkedFamilies.AsSpan().SequenceEqual(families))
+            FontFamily[]? checkedFamilies = value == null ? null : TextFamilies.Check(value, nameof(Families));
+            if (checkedFamilies == null ? families == null : families != null && checkedFamilies.AsSpan().SequenceEqual(families))
             {
                 return;
             }
@@ -82,8 +92,8 @@ public sealed class LayoutText : Layout
         }
     }
 
-    /// <summary>The text's size in logical units (an em). Default 16.</summary>
-    public float Size
+    /// <summary>The text's size in logical units (an em), over its style's; null (the default) for the style's.</summary>
+    public float? Size
     {
         get
         {
@@ -91,7 +101,7 @@ public sealed class LayoutText : Layout
         }
         set
         {
-            if (!float.IsFinite(value) || value <= 0)
+            if (value is float given && (!float.IsFinite(given) || given <= 0))
             {
                 throw new ArgumentOutOfRangeException(nameof(Size), value, "A text size must be finite and positive.");
             }
@@ -106,8 +116,8 @@ public sealed class LayoutText : Layout
         }
     }
 
-    /// <summary>The font weight, 1 to 1000 (400 regular, 700 bold), from a variable font's axis or the registered face nearest it. Default 400.</summary>
-    public float Weight
+    /// <summary>The font weight, 1 to 1000 (400 regular, 700 bold), over its style's; null (the default) for the style's. Taken from a variable font's axis or the registered face nearest it.</summary>
+    public float? Weight
     {
         get
         {
@@ -115,7 +125,7 @@ public sealed class LayoutText : Layout
         }
         set
         {
-            if (!float.IsFinite(value) || value < 1 || value > 1000)
+            if (value is float given && (!float.IsFinite(given) || given < 1 || given > 1000))
             {
                 throw new ArgumentOutOfRangeException(nameof(Weight), value, "A font weight must be between 1 and 1000.");
             }
@@ -130,7 +140,7 @@ public sealed class LayoutText : Layout
         }
     }
 
-    /// <summary>The widest the text asks to be, in ems of <see cref="Size"/>: its natural width is its unwrapped width capped here (but never below its widest word). Null asks for the whole text on one line. Default 35.</summary>
+    /// <summary>The widest the text asks to be, in ems of its size: its natural width is its unwrapped width capped here (but never below its widest word). Null asks for the whole text on one line. Default 35.</summary>
     public float? WrapWidth
     {
         get
@@ -168,8 +178,8 @@ public sealed class LayoutText : Layout
         }
     }
 
-    /// <summary>The text's colour (straight alpha). Default black.</summary>
-    public Color Color
+    /// <summary>The text's colour (straight alpha), over everything else; null (the default) for its own <see cref="Style"/>'s colour, else the ink its node inherits (<see cref="Node.InheritedInk"/>, such as its button's in the button's state), else its inherited style's colour.</summary>
+    public Color? Color
     {
         get
         {
@@ -202,8 +212,9 @@ public sealed class LayoutText : Layout
     /// <inheritdoc/>
     public override Extent MeasureWidth(MeasureContext context)
     {
-        (float min, float max) = Library.Measure(text, families, Style);
-        float natural = wrapWidth is float ems ? Math.Max(min, Math.Min(max, ems * size)) : max;
+        TextSetting setting = Setting;
+        (float min, float max) = setting.Library.Measure(text, setting.Families, setting.Style);
+        float natural = wrapWidth is float ems ? Math.Max(min, Math.Min(max, ems * setting.Style.Size)) : max;
         return new Extent(min, natural);
     }
 
@@ -211,7 +222,8 @@ public sealed class LayoutText : Layout
     /// <inheritdoc/>
     public override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
-        TextMetrics metrics = Library.Break(text, families, Style, width + Lengths.FitSlack);
+        TextSetting setting = Setting;
+        TextMetrics metrics = setting.Library.Break(text, setting.Families, setting.Style, width + Lengths.FitSlack);
         return new ExtentHeight(metrics.Height, metrics.Height, metrics.FirstBaseline);
     }
 
@@ -238,39 +250,25 @@ public sealed class LayoutText : Layout
     public override void Paint(PaintContext context, Vector2F size)
     {
         bool rtl = context.Node.EffectiveDirection == Direction.Rtl;
-        // A cache of a pure function of the text, its style, the width and direction, so filling it changes nothing observable.
-        if (glyphs == null || glyphs.Width != size.X || glyphs.Rtl != rtl)
+        TextSetting setting = Setting;
+        // A cache of a pure function of the text, its setting, the width and direction, so filling it changes nothing observable.
+        if (glyphs == null || glyphs.Width != size.X || glyphs.Rtl != rtl || glyphs.Setting != setting)
         {
-            glyphs = new GlyphCache(size.X, rtl, Library.Glyphs(text, families, Style, size.X + Lengths.FitSlack, align, rtl));
+            glyphs = new GlyphCache(size.X, rtl, setting, setting.Library.Glyphs(text, setting.Families, setting.Style, size.X + Lengths.FitSlack, align, rtl));
         }
         // Lines broke and aligned within the width plus the fit slack, so lines aligned to the right edge (End, or Start in right-to-left text) or centred move back by it, or the half of it.
         bool rightAligned = align == (rtl ? TextAlign.Start : TextAlign.End);
         float shift = align == TextAlign.Center ? Lengths.FitSlack / 2 : rightAligned ? Lengths.FitSlack : 0;
-        context.Glyphs(new Vector2F(-shift, 0), Library, this.size, glyphs.Glyphs, color);
+        context.Glyphs(new Vector2F(-shift, 0), setting.Library, setting.Style.Size, glyphs.Glyphs, setting.Ink(color, context.Node));
     }
 
-    private FontLibrary Library
+    // The text's setting, from its overrides over its style, its node's inherited one, or the theme's.
+    private TextSetting Setting
     {
         get
         {
-            return families[0].Library;
+            Node node = Owner ?? throw new InvalidOperationException("UI text: measured or painted with no node.");
+            return TextSetting.Resolve(node, style, families, size, weight);
         }
-    }
-
-    private TextStyle Style
-    {
-        get
-        {
-            return new TextStyle(size, weight);
-        }
-    }
-
-    private static FontFamily CheckFamily(FontFamily family, string name)
-    {
-        if (family.Library == null)
-        {
-            throw new ArgumentException("A font family must come from a FontLibrary (default(FontFamily) isn't one).", name);
-        }
-        return family;
     }
 }

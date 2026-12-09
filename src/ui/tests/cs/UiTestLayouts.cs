@@ -434,7 +434,7 @@ internal static class UiTest
 {
     public static UiRoot Root(float width, float height)
     {
-        return new UiRoot(new Vector2F(width, height), 1);
+        return new UiRoot(new Vector2F(width, height), 1, null, new Theme());
     }
 
     // A layer whose root is a stack along `axis`.
