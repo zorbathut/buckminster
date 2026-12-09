@@ -91,6 +91,15 @@ public readonly struct DistributionItem : IEquatable<DistributionItem>
     public float Natural { get; set; }
 }
 
+/// One choice in a dropdown: the value it chooses, and the label it shows.
+public readonly struct DropdownOption<T> : IEquatable<DropdownOption<T>>
+{
+    /// One choice in a dropdown: the value it chooses, and the label it shows.
+    public DropdownOption(T Value, string Label);
+    public string Label { get; set; }
+    public T Value { get; set; }
+}
+
 /// A user starting or ending editing on a node.
 public sealed class EditingChange
 {
@@ -525,6 +534,39 @@ public readonly struct LayoutChild
 
     /// The child's width as an item competing for space.
     public DistributionItem WidthItem();
+}
+
+/// A dropdown: it shows the label of the option its Value chooses, then an arrow, and activating it (a primary press released over it, or Accept) opens a list of its Options below it, in a popup in its own layer. Choosing an option there sets the value and closes the list; a press outside the list, or Back, closes it without choosing. Opened by navigation, focus starts on the chosen option. It has no children: it measures to its widest label, so choosing never resizes it, and sets its text in the style and ink its node gives it. Assistive tech sees a button with the chosen label as its value, expanded while the list is open. Set a node up as one with LayoutDropdown{``0}).
+public sealed class LayoutDropdown<T> : Layout
+{
+    /// A dropdown choosing initial, with no options yet.
+    public LayoutDropdown(T initial);
+    public InputBehavior? Behavior { get; }
+
+    /// Whether its list is open.
+    public bool IsOpen { get; }
+
+    /// The label of the option the value chooses; empty if none does.
+    public string Label { get; }
+    public bool MeasuresWithoutChildren { get; }
+
+    /// The options, in the order the list shows them. Setting an equal list changes nothing; a different one while the list is open rebuilds it.
+    public IReadOnlyList<DropdownOption<T>> Options { get; set; }
+    public Type? SlotType { get; }
+
+    /// The arrow's look, or null (the default) for the theme's (DropdownParts).
+    public StyleDropdown? Style { get; set; }
+
+    /// The value chosen, which the user changes by choosing an option and the app may set too. Kept as set: a value no option has shows no label, so options and value can be set in either order.
+    public UserValue<T> Value { get; }
+    public override void Arrange(ArrangeContext context, Vector2F size);
+
+    /// Closes the list, if it is open, choosing nothing.
+    public void Close();
+    public override Semantics? Describe();
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    public override Extent MeasureWidth(MeasureContext context);
+    public override void Paint(PaintContext context, Vector2F size);
 }
 
 /// Lays children out left to right (start to end), wrapping to a new line when the next one doesn't fit. Each child takes its natural width capped by the line's width; a line is as tall as its tallest child.
@@ -1642,6 +1684,18 @@ public sealed class StyleBox : IEquatable<StyleBox>
     public StyleText? Text { get; set; }
 }
 
+/// A dropdown's own parts (LayoutDropdown`1): the arrow after its label. Its box is a node look (Dropdown), and so are its list's (DropdownList, DropdownItem).
+public sealed class StyleDropdown : IEquatable<StyleDropdown>
+{
+    public StyleDropdown();
+
+    /// The arrow, as text set in the dropdown's text style and ink; empty for none.
+    public string Arrow { get; set; }
+
+    /// The space between the label and the arrow. Finite and non-negative.
+    public float Gap { get; set; }
+}
+
 /// A check box's or radio button's indicator (LayoutCheck, LayoutRadio`1): a square box at the start of the row, and a mark inside it while checked. Both boxes take their node's interaction state, so the row's hover, press and disabled reach them; checked only picks On over Off.
 public sealed class StyleIndicator : IEquatable<StyleIndicator>
 {
@@ -1767,6 +1821,15 @@ public enum StyleSlot
 
     /// Slider.
     Slider = 6,
+
+    /// Dropdown.
+    Dropdown = 7,
+
+    /// DropdownList.
+    DropdownList = 8,
+
+    /// DropdownItem.
+    DropdownItem = 9,
 }
 
 /// How text is set: its font, size, weight and colour. Text takes a style from its own layout, else from the nearest node up its parent chain that sets one (TextStyle, or a Text), else the theme's Text; popup content starts again from the theme rather than taking its owner's.
@@ -1877,6 +1940,18 @@ public sealed class Theme
 
     /// A check box's indicator.
     public StyleIndicator CheckBoxParts { get; set; }
+
+    /// A dropdown's box.
+    public StyleBox Dropdown { get; set; }
+
+    /// Each option in a dropdown's open list.
+    public StyleBox DropdownItem { get; set; }
+
+    /// The box a dropdown's open list sits in, and through its Text, the list's text.
+    public StyleBox DropdownList { get; set; }
+
+    /// A dropdown's arrow.
+    public StyleDropdown DropdownParts { get; set; }
 
     /// A panel's look.
     public StyleBox Panel { get; set; }
@@ -2205,6 +2280,9 @@ public static class Widgets
 
     /// A check box: a node laid out by check (an indicator, then the node's one child as its label) in the theme's check box look, that a pointer hits, navigation can focus, and assistive tech sees as a check box named from its content.
     public static Node CheckBox(UiRoot root, LayoutCheck check);
+
+    /// A dropdown: a node laid out by dropdown in the theme's dropdown look, that a pointer hits and navigation can focus.
+    public static Node Dropdown<T>(UiRoot root, LayoutDropdown<T> dropdown);
 
     /// A label: text in the text style it inherits (its parent's, such as its button's, else the theme's).
     public static Node Label(UiRoot root, string text);

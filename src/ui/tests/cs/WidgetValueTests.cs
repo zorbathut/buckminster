@@ -547,3 +547,157 @@ public class UiProgressTests : UiInputFixture
         Assert.That(described.Actions, Does.Not.Contain(SemanticAction.SetValue));
     }
 }
+
+// Dropdowns: opening, choosing, closing, measuring and semantics.
+[TestFixture]
+public class UiDropdownTests : UiInputFixture
+{
+    private FontLibrary fonts = null!;
+
+    [SetUp]
+    public void OpenFonts()
+    {
+        fonts = new FontLibrary();
+    }
+
+    [TearDown]
+    public void CloseFonts()
+    {
+        fonts.Dispose();
+    }
+
+    private static readonly DropdownOption<int>[] Qualities = [new DropdownOption<int>(0, "Low"), new DropdownOption<int>(1, "Medium"), new DropdownOption<int>(2, "Very high")];
+
+    private (UiInputRig Rig, Node Node, LayoutDropdown<int> Dropdown) Dropdown(bool navigation = false)
+    {
+        UiInputRig rig = UiWidgetLooks.Rig(navigation);
+        rig.Root.Fonts = fonts;
+        rig.Root.Theme = Theme.CreateDefault();
+        LayoutDropdown<int> dropdown = new LayoutDropdown<int>(1) { Options = Qualities };
+        // In a row, so it takes the width it asks for.
+        Node row = UiWidgetLooks.Place(rig, rig.Root.CreateNode(), 10, 10, 180, 40);
+        row.Layout = new LayoutStack(Axis.Horizontal);
+        Node node = Widgets.Dropdown(rig.Root, dropdown);
+        row.Add(node);
+        rig.Layout();
+        rig.Input.Update(0);
+        return (rig, node, dropdown);
+    }
+
+    private static void Click(UiInputRig rig, Node node)
+    {
+        Vector2F at = (node.AbsoluteRect.Min + node.AbsoluteRect.Max) / 2;
+        rig.Press(at.X, at.Y);
+        rig.Release(at.X, at.Y);
+        rig.Layout();
+    }
+
+    [Test]
+    public void Dropdown_OpensItsOptions_AndChoosingSetsTheValueAndCloses()
+    {
+        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();
+        Click(rig, node);
+        Popup popup = dropdown.Popup!;
+        Assert.That(popup, Is.Not.Null);
+        Assert.That((popup.Owner, popup.Layer), Is.EqualTo((node, rig.Layer)));
+        Assert.That(popup.Content.Children, Has.Count.EqualTo(3));
+        Assert.That(popup.Content.Bounds.Min.Y, Is.GreaterThanOrEqualTo(node.Bounds.Max.Y), "below the dropdown");
+        Click(rig, popup.Content.Children[2]);
+        Assert.That((dropdown.Value.Value, dropdown.IsOpen, dropdown.Label), Is.EqualTo((2, false, "Very high")));
+    }
+
+    [Test]
+    public void Dropdown_AnOutsidePressOrBackClosesIt_ChoosingNothing()
+    {
+        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown(navigation: true);
+        Click(rig, node);
+        rig.Press(190, 190);
+        rig.Release(190, 190);
+        Assert.That((dropdown.IsOpen, dropdown.Value.Value), Is.EqualTo((false, 1)));
+        rig.Layout();
+        Assert.That(rig.Input.PrimaryUser.Focused, Is.SameAs(node));
+        rig.Tap(KeyCode.Enter);
+        rig.Layout();
+        // The list's options are placed by that layout, and the next input call moves focus into it.
+        rig.Input.Update(0.1);
+        Assert.That(rig.Input.PrimaryUser.Focused, Is.SameAs(dropdown.Popup!.Content.Children[1]), "opened by navigation, focus starts on the chosen option");
+        rig.Tap(KeyCode.Escape);
+        rig.Layout();
+        Assert.That((dropdown.IsOpen, dropdown.Value.Value), Is.EqualTo((false, 1)));
+        Assert.That(rig.Input.PrimaryUser.Focused, Is.SameAs(node), "focus comes back to the dropdown");
+    }
+
+    [Test]
+    public void Dropdown_ItsListGoesWithIt_HoweverItGoes()
+    {
+        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();
+        Click(rig, node);
+        node.Enabled = false;
+        rig.Input.Update(0.1);
+        Assert.That((dropdown.IsOpen, rig.Layer.Popups.Count), Is.EqualTo((false, 0)), "disabled");
+        node.Enabled = true;
+        Click(rig, node);
+        node.Parent!.Remove(node);
+        rig.Layout();
+        rig.Input.Update(0.2);
+        Assert.That((dropdown.IsOpen, rig.Layer.Popups.Count), Is.EqualTo((false, 0)), "removed");
+        rig.Page.Children[0].Add(node);
+        rig.Layout();
+        Click(rig, node);
+        rig.Layer.Close(dropdown.Popup!);
+        Assert.That(() => dropdown.Close(), Throws.Nothing, "closed by the app");
+        Click(rig, node);
+        Assert.That(dropdown.IsOpen, Is.True, "and it opens again");
+    }
+
+    [Test]
+    public void Dropdown_AssistiveTechExpandsAndCollapsesIt()
+    {
+        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();
+        rig.Input.Perform(node, SemanticAction.Expand, 0, "");
+        Assert.That(dropdown.IsOpen, Is.True);
+        rig.Layout();
+        rig.Input.Perform(node, SemanticAction.Collapse, 0, "");
+        Assert.That(dropdown.IsOpen, Is.False);
+    }
+
+    [Test]
+    public void Dropdown_MeasuresToItsWidestLabel_AndShowsNothingForAnUnknownValue()
+    {
+        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();
+        float width = node.Bounds.Size.X;
+        dropdown.Value.Value = 0;
+        rig.Layout();
+        Assert.That(node.Bounds.Size.X, Is.EqualTo(width), "choosing never resizes it");
+        dropdown.Value.Value = 7;
+        Assert.That(dropdown.Label, Is.Empty);
+        dropdown.Options = Qualities.ToList();
+        Assert.That(node.IsWidthMeasured, Is.True, "an equal list changes nothing");
+        dropdown.Options = Qualities.Take(1).ToArray();
+        Assert.That(node.IsWidthMeasured, Is.False);
+        rig.Layout();
+        Assert.That(node.Bounds.Size.X, Is.LessThan(width));
+    }
+
+    [Test]
+    public void Dropdown_AChangeToItsOptionsWhileOpen_RebuildsTheList()
+    {
+        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();
+        Click(rig, node);
+        dropdown.Options = Qualities.Take(2).ToArray();
+        Assert.That(dropdown.Popup!.Content.Children, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void Dropdown_IsAButtonWithItsChoiceAsValue_ExpandedWhileOpen()
+    {
+        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();
+        node.Semantics = new Semantics { Label = "Quality" };
+        SemanticNode described = rig.Input.SemanticsOf(rig.Surface).Get(SemanticRole.Button, "Quality");
+        Assert.That((described.Value, described.Expanded), Is.EqualTo(("Medium", (bool?)false)));
+        Click(rig, node);
+        SemanticTree tree = rig.Input.SemanticsOf(rig.Surface);
+        Assert.That(tree.Get(SemanticRole.Button, "Quality").Expanded, Is.True);
+        Assert.That(tree.Get(SemanticRole.ListItem, "Medium").Selected, Is.True);
+    }
+}

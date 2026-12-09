@@ -300,6 +300,25 @@ public sealed record class StyleProgress
     }
 }
 
+/// <summary>A dropdown's own parts (<see cref="LayoutDropdown{T}"/>): the arrow after its label. Its box is a node look (<see cref="Theme.Dropdown"/>), and so are its list's (<see cref="Theme.DropdownList"/>, <see cref="Theme.DropdownItem"/>).</summary>
+public sealed record class StyleDropdown
+{
+    /// <summary>The arrow, as text set in the dropdown's text style and ink; empty for none.</summary>
+    public string Arrow { get; init; } = "\u2304";
+
+    /// <summary>The space between the label and the arrow. Finite and non-negative.</summary>
+    public float Gap { get; init; } = 4;
+
+    internal void Validate(string where)
+    {
+        if (Arrow == null)
+        {
+            throw new ArgumentException($"UI style: {where} has no Arrow; use \"\" for none.");
+        }
+        Lengths.CheckStyle(Gap, where, nameof(Gap));
+    }
+}
+
 // A part's box is required: a missing one (a Dec record leaving it out) is refused by name.
 internal static class StyleParts
 {
@@ -336,6 +355,15 @@ public enum StyleSlot
 
     /// <summary><see cref="Theme.Slider"/>.</summary>
     Slider,
+
+    /// <summary><see cref="Theme.Dropdown"/>.</summary>
+    Dropdown,
+
+    /// <summary><see cref="Theme.DropdownList"/>.</summary>
+    DropdownList,
+
+    /// <summary><see cref="Theme.DropdownItem"/>.</summary>
+    DropdownItem,
 }
 
 /// <summary>A UI's default looks, held by each <see cref="UiRoot"/>: what a node takes when it names no look of its own (<see cref="StyleSlot"/>), and the text style at the top of every chain. Data only, like every style; the fonts it names are the root's (<see cref="UiRoot.Fonts"/>). A game builds one in code, from <see cref="CreateDefault"/>'s looks or its own (each a record, so <c>with</c> derives one look from another); a different palette, such as a high-contrast one, is a second theme assigned to the root.</summary>
@@ -376,6 +404,18 @@ public sealed class Theme
 
     /// <summary>A progress bar's track and fill.</summary>
     public StyleProgress Progress { get; init; } = new StyleProgress();
+
+    /// <summary>A dropdown's box.</summary>
+    public StyleBox Dropdown { get; init; } = new StyleBox();
+
+    /// <summary>A dropdown's arrow.</summary>
+    public StyleDropdown DropdownParts { get; init; } = new StyleDropdown();
+
+    /// <summary>The box a dropdown's open list sits in, and through its <see cref="StyleBox.Text"/>, the list's text.</summary>
+    public StyleBox DropdownList { get; init; } = new StyleBox();
+
+    /// <summary>Each option in a dropdown's open list.</summary>
+    public StyleBox DropdownItem { get; init; } = new StyleBox();
 
     /// <summary>The engine's default theme, set in the root's default font: light text over translucent dark boxes with small rounded corners, a pressed button darker and a hovered one lighter, and a white focus ring.</summary>
     public static Theme CreateDefault()
@@ -464,6 +504,18 @@ public sealed class Theme
                 Track = new StyleBox { Normal = new StyleLook { Fill = disabled, CornerRadius = 6 } },
                 Fill = new StyleBox { Normal = new StyleLook { Fill = grabber, CornerRadius = 6 } },
             },
+            Dropdown = button with { Padding = new Thickness(8, 4, 8, 4) },
+            DropdownParts = new StyleDropdown { Arrow = "\u2304", Gap = 4 },
+            DropdownList = new StyleBox { Padding = new Thickness(4, 4, 4, 4), Normal = new StyleLook { Fill = Srgb(0.25f, 0.25f, 0.25f, 1), CornerRadius = 3, BorderWidth = 2, Border = Srgb(0.175f, 0.175f, 0.175f, 1) } },
+            DropdownItem = new StyleBox
+            {
+                Padding = new Thickness(4, 2, 4, 2),
+                Normal = new StyleLook { Ink = text },
+                Hovered = new StyleLook { Fill = Srgb(0.4f, 0.4f, 0.4f, 1), Ink = textHover },
+                Pressed = new StyleLook { Fill = Srgb(0.4f, 0.4f, 0.4f, 1), Ink = textPressed },
+                Disabled = new StyleLook { Ink = textDisabled },
+                Focus = focus,
+            },
         };
     }
 
@@ -485,6 +537,9 @@ public sealed class Theme
             StyleSlot.CheckBox => CheckBox,
             StyleSlot.Radio => Radio,
             StyleSlot.Slider => Slider,
+            StyleSlot.Dropdown => Dropdown,
+            StyleSlot.DropdownList => DropdownList,
+            StyleSlot.DropdownItem => DropdownItem,
             _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "Not a StyleSlot."),
         };
     }
@@ -505,6 +560,10 @@ public sealed class Theme
         Required(SliderParts, nameof(SliderParts)).Validate("Theme.SliderParts", root);
         Required(ScrollBar, nameof(ScrollBar)).Validate("Theme.ScrollBar", root);
         Required(Progress, nameof(Progress)).Validate("Theme.Progress", root);
+        Required(Dropdown, nameof(Dropdown)).Validate("Theme.Dropdown", root);
+        Required(DropdownParts, nameof(DropdownParts)).Validate("Theme.DropdownParts");
+        Required(DropdownList, nameof(DropdownList)).Validate("Theme.DropdownList", root);
+        Required(DropdownItem, nameof(DropdownItem)).Validate("Theme.DropdownItem", root);
     }
 
     private static T Required<T>(T? style, string name) where T : class

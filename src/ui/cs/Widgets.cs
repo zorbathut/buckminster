@@ -112,6 +112,12 @@ public static class Widgets
         return node;
     }
 
+    /// <summary>A dropdown: a node laid out by <paramref name="dropdown"/> in the theme's dropdown look, that a pointer hits and navigation can focus.</summary>
+    public static Node Dropdown<T>(UiRoot root, LayoutDropdown<T> dropdown)
+    {
+        return Interactive(root, StyleSlot.Dropdown, dropdown);
+    }
+
     // A widget whose layout holds its value and input: hit by a pointer, focusable by navigation (a click doesn't take focus from the game).
     private static Node Interactive(UiRoot root, StyleSlot slot, Layout layout)
     {
