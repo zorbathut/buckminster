@@ -93,6 +93,7 @@ public sealed class Layer
         // Laid out and painted while unmounted, perhaps under another theme or fonts.
         popup.Content.MarkSubtreeDirty();
         popups.Add(popup);
+        popup.IsOpen = true;
         return popup;
     }
 
@@ -124,6 +125,7 @@ public sealed class Layer
         {
             throw new InvalidOperationException($"UI: that popup isn't open in layer '{Name}'.");
         }
+        popup.IsOpen = false;
         popup.Content.RootInfo = null;
         popup.Content.Unplace();
     }
@@ -145,6 +147,9 @@ public sealed class Popup
 
     /// <summary>The layer it's open in.</summary>
     public Layer Layer { get; }
+
+    /// <summary>Whether it is open: true from <see cref="Layer.Open"/> until <see cref="Layer.Close"/>, after which this popup never opens again.</summary>
+    public bool IsOpen { get; internal set; }
 
     // A tooltip input shows, which the app's Popups, focus and keys pass over.
     internal bool Transient { get; }

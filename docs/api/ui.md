@@ -1411,6 +1411,9 @@ public sealed class Popup
     /// The popup's content node, whose size is measured from its rules and capped by the safe area.
     public Node Content { get; }
 
+    /// Whether it is open: true from Placement) until Popup), after which this popup never opens again.
+    public bool IsOpen { get; }
+
     /// The layer it's open in.
     public Layer Layer { get; }
 

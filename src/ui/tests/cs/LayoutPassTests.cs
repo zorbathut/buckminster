@@ -432,6 +432,16 @@ public class UiPopupTests
     }
 
     [Test]
+    public void IsOpen_FromOpeningUntilClosed()
+    {
+        (UiRoot root, Node button, Layer popups) = Setup(10, 10);
+        Popup popup = popups.Open(Content(root), button, Below(button));
+        Assert.That(popup.IsOpen, Is.True);
+        popups.Close(popup);
+        Assert.That(popup.IsOpen, Is.False);
+    }
+
+    [Test]
     public void Flips_WhenTheOtherSideOverflowsLess()
     {
         (UiRoot root, Node button, Layer popups) = Setup(10, 80);
