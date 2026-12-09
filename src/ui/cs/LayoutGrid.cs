@@ -59,11 +59,14 @@ public sealed class LayoutGrid : Layout
         }
         set
         {
-            SizeSpec[] copy = CopyTracks(value, nameof(value));
-            if (!copy.AsSpan().SequenceEqual(columns))
+            // Compared before copying, so tracks re-asserted every frame allocate nothing; equal tracks were checked when set.
+            ArgumentNullException.ThrowIfNull(value);
+            if (SameTracks(value, columns))
             {
-                Change(nameof(Columns), Invalidation.Measure, () => columns = copy);
+                return;
             }
+            SizeSpec[] copy = CopyTracks(value, nameof(value));
+            Set(ref columns, copy, Invalidation.Measure, nameof(Columns));
         }
     }
 
@@ -76,11 +79,14 @@ public sealed class LayoutGrid : Layout
         }
         set
         {
-            SizeSpec[] copy = CopyTracks(value, nameof(value));
-            if (!copy.AsSpan().SequenceEqual(rows))
+            // Compared before copying, so tracks re-asserted every frame allocate nothing; equal tracks were checked when set.
+            ArgumentNullException.ThrowIfNull(value);
+            if (SameTracks(value, rows))
             {
-                Change(nameof(Rows), Invalidation.Measure, () => rows = copy);
+                return;
             }
+            SizeSpec[] copy = CopyTracks(value, nameof(value));
+            Set(ref rows, copy, Invalidation.Measure, nameof(Rows));
         }
     }
 
@@ -320,6 +326,22 @@ public sealed class LayoutGrid : Layout
             total += sizes[i];
         }
         return total;
+    }
+
+    private static bool SameTracks(IReadOnlyList<SizeSpec> tracks, SizeSpec[] current)
+    {
+        if (tracks.Count != current.Length)
+        {
+            return false;
+        }
+        for (int i = 0; i < current.Length; i++)
+        {
+            if (tracks[i] != current[i])
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static SizeSpec[] CopyTracks(IReadOnlyList<SizeSpec> tracks, string name)

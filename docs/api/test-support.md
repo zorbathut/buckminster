@@ -55,6 +55,13 @@ public sealed class RequiresBrowserAttribute : CategoryAttribute
     public RequiresBrowserAttribute();
 }
 
+/// Marks a test that holds only on CoreCLR, the desktop runtime: one counting allocations (GetAllocatedBytesForCurrentThread), where Mono's wasm interpreter allocates in ways of its own (boxing in generic equality, closures it doesn't elide). The wasm runner excludes this category, as it does [RequiresGpu], and reports how many it left out.
+public sealed class RequiresCoreClrAttribute : CategoryAttribute
+{
+    public const string Category = "RequiresCoreClr";
+    public RequiresCoreClrAttribute();
+}
+
 /// Marks a fixture whose tests need a WebGPU device. The Node wasm host has no WebGPU, so its runner excludes this category and reports how many it left out; the browser and native runs include it.
 public sealed class RequiresGpuAttribute : CategoryAttribute
 {

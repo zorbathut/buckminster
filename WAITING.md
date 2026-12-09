@@ -4,6 +4,13 @@ Workarounds and fixes that wait on something outside this repo: an upstream merg
 
 This is not PLAN.md's "Consciously deferred" list, which holds work we chose to postpone. An entry belongs here only when something someone else does would let us remove code or a pin. Add one whenever a workaround goes in for an upstream bug, and remove it in the commit that removes the workaround.
 
+## Mono wasm AOT: a generic element-equality loop traps
+
+- **Since:** 2026-12-09 (M18).
+- **Waiting on:** a .NET fix for Mono's wasm AOT, which traps with "function signature mismatch" in `LayoutDropdown<int>.SameAsShown` when it compared options in a loop over `EqualityComparer<DropdownOption<T>>.Default.Equals` (release-aot cells, and a hang in release-aot-threads). Not yet reported upstream: it needs a minimal repro first, which nobody has made.
+- **Check:** restore the loop (`value[i]` against `options[i]` through `EqualityComparer<DropdownOption<T>>.Default`) and run the `cs-wasm-node-release-aot` cell on a newer .NET 11 SDK.
+- **Then:** let `SameAsShown` in `src/ui/cs/LayoutDropdown.cs` compare any `IReadOnlyList` in place, dropping the array and `List` cases and the comment pointing here.
+
 ## winit: X11 wheel buttons report every notch twice
 
 - **Since:** 2026-12-05 (M12).

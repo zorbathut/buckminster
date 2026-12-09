@@ -442,7 +442,7 @@ public abstract class Layout
     /// Places every child within a content box of size, in logical coordinates (inline start, block start).
     public abstract void Arrange(ArrangeContext context, Vector2F size);
 
-    /// For changes String) can't express: checks the change, runs apply, and marks the node with invalidation. The caller skips equal values itself.
+    /// For changes String) can't express: checks the change, runs apply, and marks the node with invalidation. The caller skips equal values itself, outside any method building apply's closure, which C# allocates on entry to that method, equal value or not.
     protected void Change(string property, Invalidation invalidation, Action apply);
 
     /// What the node is to assistive tech, from what the layout knows (a text's text, a field's value and selection), read each time the semantics tree is built; the node's own Semantics overrides it field by field. Null, the default, for nothing. Like measure it must change nothing.
@@ -463,8 +463,8 @@ public abstract class Layout
     /// Brings rect (in this node's logical coordinates, from its top-left) into view, when focus moves to something inside it: a scroll view scrolls. Returns how far the content moved, so enclosing layouts reveal where it will be. The default does nothing.
     public virtual Vector2F Reveal(Rect2F rect);
 
-    /// Sets a property backing field: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with invalidation. property names it in errors.
-    protected void Set<T>(ref T field, T value, Invalidation invalidation, string property);
+    /// Sets a property backing field: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with invalidation. property names it in errors. Returns whether it changed, for a setter with more to do (a cache to drop).
+    protected bool Set<T>(ref T field, T value, Invalidation invalidation, string property);
 
     /// Checks child's slot when it is set on an attached child, or when a child carrying one is attached; throw to refuse it. The default accepts anything.
     protected internal virtual void ValidateChildSlot(Node child, ILayoutSlot slot);

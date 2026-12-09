@@ -60,7 +60,12 @@ public sealed class UserValue<T>
         set
         {
             T valid = check(value);
-            Transact(() => AppWrite(valid));
+            // The common case for an app re-asserting its value every frame, kept free of the transaction's allocation.
+            if (!pending && !interacting && EqualityComparer<T>.Default.Equals(valid, shown))
+            {
+                return;
+            }
+            TransactAppWrite(valid);
         }
     }
 
@@ -186,6 +191,12 @@ public sealed class UserValue<T>
             appValue = value;
             Show(value, ValueOrigin.App);
         });
+    }
+
+    // Apart from the setter so the closure's capture is allocated only on this path, not on every write.
+    private void TransactAppWrite(T value)
+    {
+        Transact(() => AppWrite(value));
     }
 
     private void ProposeValid(T value)

@@ -33,15 +33,10 @@ public sealed class LayoutText : Layout
         }
         set
         {
-            if (text == value)
+            if (Set(ref text, value, Invalidation.Measure, nameof(Text)))
             {
-                return;
-            }
-            Change(nameof(Text), Invalidation.Measure, () =>
-            {
-                text = value;
                 glyphs.Clear();
-            });
+            }
         }
     }
 
@@ -59,11 +54,10 @@ public sealed class LayoutText : Layout
                 return;
             }
             value?.Validate("a text's Style", Owner?.Root);
-            Change(nameof(Style), Invalidation.Measure, () =>
+            if (Set(ref style, value, Invalidation.Measure, nameof(Style)))
             {
-                style = value;
                 glyphs.Clear();
-            });
+            }
         }
     }
 
@@ -81,11 +75,10 @@ public sealed class LayoutText : Layout
             {
                 return;
             }
-            Change(nameof(Families), Invalidation.Measure, () =>
+            if (Set(ref families, checkedFamilies, Invalidation.Measure, nameof(Families)))
             {
-                families = checkedFamilies;
                 glyphs.Clear();
-            });
+            }
         }
     }
 
@@ -102,13 +95,9 @@ public sealed class LayoutText : Layout
             {
                 throw new ArgumentOutOfRangeException(nameof(Size), value, "A text size must be finite and positive.");
             }
-            if (size != value)
+            if (Set(ref size, value, Invalidation.Measure, nameof(Size)))
             {
-                Change(nameof(Size), Invalidation.Measure, () =>
-                {
-                    size = value;
-                    glyphs.Clear();
-                });
+                glyphs.Clear();
             }
         }
     }
@@ -126,13 +115,9 @@ public sealed class LayoutText : Layout
             {
                 throw new ArgumentOutOfRangeException(nameof(Weight), value, "A font weight must be between 1 and 1000.");
             }
-            if (weight != value)
+            if (Set(ref weight, value, Invalidation.Measure, nameof(Weight)))
             {
-                Change(nameof(Weight), Invalidation.Measure, () =>
-                {
-                    weight = value;
-                    glyphs.Clear();
-                });
+                glyphs.Clear();
             }
         }
     }
@@ -163,15 +148,10 @@ public sealed class LayoutText : Layout
         }
         set
         {
-            if (align == value)
+            if (Set(ref align, value, Invalidation.Paint, nameof(Align)))
             {
-                return;
-            }
-            Change(nameof(Align), Invalidation.Paint, () =>
-            {
-                align = value;
                 glyphs.Clear();
-            });
+            }
         }
     }
 

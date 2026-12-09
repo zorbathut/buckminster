@@ -88,19 +88,20 @@ public abstract class Layout
     {
     }
 
-    /// <summary>Sets a property backing field: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with <paramref name="invalidation"/>. <paramref name="property"/> names it in errors.</summary>
-    protected void Set<T>(ref T field, T value, Invalidation invalidation, string property)
+    /// <summary>Sets a property backing field: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with <paramref name="invalidation"/>. <paramref name="property"/> names it in errors. Returns whether it changed, for a setter with more to do (a cache to drop).</summary>
+    protected bool Set<T>(ref T field, T value, Invalidation invalidation, string property)
     {
         if (EqualityComparer<T>.Default.Equals(field, value))
         {
-            return;
+            return false;
         }
         Owner?.LayoutPropertyChecking(property, invalidation);
         field = value;
         Owner?.LayoutPropertyChanged(invalidation);
+        return true;
     }
 
-    /// <summary>For changes <see cref="Set{T}"/> can't express: checks the change, runs <paramref name="apply"/>, and marks the node with <paramref name="invalidation"/>. The caller skips equal values itself.</summary>
+    /// <summary>For changes <see cref="Set{T}"/> can't express: checks the change, runs <paramref name="apply"/>, and marks the node with <paramref name="invalidation"/>. The caller skips equal values itself, outside any method building <paramref name="apply"/>'s closure, which C# allocates on entry to that method, equal value or not.</summary>
     protected void Change(string property, Invalidation invalidation, Action apply)
     {
         Owner?.LayoutPropertyChecking(property, invalidation);

@@ -662,6 +662,18 @@ public class UiDropdownTests : UiInputFixture
     }
 
     [Test]
+    [RequiresCoreClr]
+    public void Dropdown_AnEqualOptionsList_AllocatesNothing()
+    {
+        LayoutDropdown<int> dropdown = new LayoutDropdown<int>(1) { Options = Qualities };
+        List<DropdownOption<int>> same = Qualities.ToList();
+        dropdown.Options = same;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        dropdown.Options = same;
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero, "an equal list is checked before it's copied");
+    }
+
+    [Test]
     public void Dropdown_MeasuresToItsWidestLabel_AndShowsNothingForAnUnknownValue()
     {
         (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();

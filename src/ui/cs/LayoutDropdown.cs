@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Buckminster.Input;
 using Buckminster.Text;
 
@@ -45,6 +46,10 @@ public sealed class LayoutDropdown<T> : Layout
         set
         {
             ArgumentNullException.ThrowIfNull(value);
+            if (SameAsShown(value))
+            {
+                return;
+            }
             DropdownOption<T>[] given = new DropdownOption<T>[value.Count];
             for (int index = 0; index < given.Length; index++)
             {
@@ -54,16 +59,32 @@ public sealed class LayoutDropdown<T> : Layout
                     throw new ArgumentException($"Dropdown option {index} has no label.", nameof(value));
                 }
             }
-            if (given.AsSpan().SequenceEqual(options))
-            {
-                return;
-            }
-            Change(nameof(Options), Invalidation.Measure, () => options = given);
+            Set(ref options, given, Invalidation.Measure, nameof(Options));
             if (popup != null)
             {
                 BuildItems(popup.Content);
             }
         }
+    }
+
+    // Whether value equals the options as they are, checked before copying so a list re-asserted every frame allocates nothing. Only an array or a List is compared in place; anything else is copied first.
+    // Through a span's SequenceEqual, not an element loop over EqualityComparer: that loop trapped with "function signature mismatch" under Mono's wasm AOT (see WAITING.md).
+    private bool SameAsShown(IReadOnlyList<DropdownOption<T>> value)
+    {
+        ReadOnlySpan<DropdownOption<T>> given;
+        if (value is DropdownOption<T>[] array)
+        {
+            given = array;
+        }
+        else if (value is List<DropdownOption<T>> list)
+        {
+            given = CollectionsMarshal.AsSpan(list);
+        }
+        else
+        {
+            return false;
+        }
+        return given.SequenceEqual(options);
     }
 
     /// <summary>The arrow's look, or null (the default) for the theme's (<see cref="Theme.DropdownParts"/>).</summary>

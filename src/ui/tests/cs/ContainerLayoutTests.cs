@@ -27,6 +27,26 @@ public class UiGridTests
     }
 
     [Test]
+    [RequiresCoreClr]
+    public void Tracks_EqualOnesAllocateNothing()
+    {
+        LayoutGrid layout = new LayoutGrid(new[] { SizeSpec.Fit, SizeSpec.Fixed(30) });
+        SizeSpec[] same = [SizeSpec.Fit, SizeSpec.Fixed(30)];
+        layout.Columns = same;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        layout.Columns = same;
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
+
+    [Test]
+    public void Tracks_NullIsRefused()
+    {
+        LayoutGrid layout = new LayoutGrid(new[] { SizeSpec.Fit });
+        Assert.Throws<ArgumentNullException>(() => layout.Columns = null!);
+        Assert.Throws<ArgumentNullException>(() => layout.Rows = null!);
+    }
+
+    [Test]
     public void Span_SpreadsItsExcessOverItsColumns()
     {
         UiRoot root = UiTest.Root(300, 100);

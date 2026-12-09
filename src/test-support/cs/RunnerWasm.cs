@@ -22,7 +22,7 @@ namespace Buckminster.Tests;
 public static class RunnerWasm
 {
     // Trimming would silently shrink the suite, so callers must root the test assembly (WasmHost.props sets TrimmerRootAssembly) and acknowledge with a suppression.
-    // A host without WebGPU leaves out [RequiresGpu] fixtures, and one without a page [RequiresBrowser] fixtures (Node has neither), reporting how many of each.
+    // A host without WebGPU leaves out [RequiresGpu] fixtures, one without a page [RequiresBrowser] fixtures (Node has neither), and every wasm host [RequiresCoreClr] ones, reporting how many of each.
     [RequiresUnreferencedCode("NUnit discovery reflects over the whole test assembly; the caller must root it against trimming (TrimmerRootAssembly)")]
     public static async Task<(int Failures, string Report)> Run(Assembly assembly, bool hasGpu, bool hasPage)
     {
@@ -56,7 +56,9 @@ public static class RunnerWasm
         List<ITest> excludedGpu = hasGpu ? new List<ITest>() : leaves.Where(test => InCategory(test, RequiresGpuAttribute.Category)).ToList();
         List<ITest> excludedPage = hasPage ? new List<ITest>() : leaves.Where(test => InCategory(test, RequiresBrowserAttribute.Category)).Except(excludedGpu).ToList();
         List<ITest> excludedThreads = ThreadsAvailable(Native.TestThreadsAvailable(), ManagedThreadStarts()) ? new List<ITest>() : leaves.Where(test => InCategory(test, RequiresMultithreadingAttribute.Category)).Except(excludedGpu).Except(excludedPage).ToList();
-        List<ITest> excluded = excludedGpu.Concat(excludedPage).Concat(excludedThreads).ToList();
+        // Every wasm host runs Mono, never CoreCLR.
+        List<ITest> excludedCoreClr = leaves.Where(test => InCategory(test, RequiresCoreClrAttribute.Category)).Except(excludedGpu).Except(excludedPage).Except(excludedThreads).ToList();
+        List<ITest> excluded = excludedGpu.Concat(excludedPage).Concat(excludedThreads).Concat(excludedCoreClr).ToList();
         List<ITest> asyncTests = leaves.Where(test => test.Method != null && AsyncTestSubset.IsAsyncTest(test.Method.MethodInfo) && !excluded.Contains(test)).OrderBy(test => test.FullName, StringComparer.Ordinal).ToList();
         TestFilter syncFilter = new LeafSetFilter(leaves.Except(asyncTests).Except(excluded).ToHashSet());
         int expectedSync = runner.CountTestCases(syncFilter);
@@ -95,6 +97,10 @@ public static class RunnerWasm
         if (excludedThreads.Count != 0)
         {
             report.AppendLine($"EXCLUDED {excludedThreads.Count} [RequiresMultithreading] cases: this build is single-threaded");
+        }
+        if (excludedCoreClr.Count != 0)
+        {
+            report.AppendLine($"EXCLUDED {excludedCoreClr.Count} [RequiresCoreClr] cases: wasm runs Mono");
         }
         report.AppendLine($"total: {result.TotalCount + asyncTotals.Total}, passed: {result.PassCount + asyncTotals.Passed}, failed: {result.FailCount + asyncTotals.Failed}, skipped: {result.SkipCount + asyncTotals.Skipped}, inconclusive: {result.InconclusiveCount + asyncTotals.Inconclusive}, warnings: {result.WarningCount + asyncTotals.Warnings}, async: {asyncTotals.Total}");
         return (failures, report.ToString());

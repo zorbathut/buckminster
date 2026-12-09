@@ -37,6 +37,22 @@ public class UiUserValueTests : UiInputFixture
         Assert.That(rig.Value.Value, Is.EqualTo(7));
     }
 
+    [Test]
+    [RequiresCoreClr]
+    public void AnEqualAppWrite_AllocatesNothing()
+    {
+        UserValue<int> value = new UserValue<int>(3, () => 0, v => v, apply => apply());
+        value.Controlled = true;
+        value.Value = 3;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            value.Value = 3;
+        }
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        Assert.That(value.Value, Is.EqualTo(3));
+    }
+
     // A sim that echoes a tick late: the reconciler keeps asserting the old value until it catches up, and nothing snaps back.
     [Test]
     public void AControlledValue_PendsUntilTheEcho_SoALateEchoNeverSnapsBack()

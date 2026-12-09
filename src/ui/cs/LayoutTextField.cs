@@ -134,11 +134,10 @@ public sealed class LayoutTextField : Layout
                 return;
             }
             value?.Validate("a text field's Style", Owner?.Root);
-            Change(nameof(Style), Invalidation.Measure, () =>
+            if (Set(ref style, value, Invalidation.Measure, nameof(Style)))
             {
-                style = value;
                 glyphs = null;
-            });
+            }
         }
     }
 
@@ -156,11 +155,10 @@ public sealed class LayoutTextField : Layout
             {
                 return;
             }
-            Change(nameof(Families), Invalidation.Measure, () =>
+            if (Set(ref families, checkedFamilies, Invalidation.Measure, nameof(Families)))
             {
-                families = checkedFamilies;
                 glyphs = null;
-            });
+            }
         }
     }
 
@@ -177,13 +175,9 @@ public sealed class LayoutTextField : Layout
             {
                 throw new ArgumentOutOfRangeException(nameof(Size), value, "A text size must be finite and positive.");
             }
-            if (size != value)
+            if (Set(ref size, value, Invalidation.Measure, nameof(Size)))
             {
-                Change(nameof(Size), Invalidation.Measure, () =>
-                {
-                    size = value;
-                    glyphs = null;
-                });
+                glyphs = null;
             }
         }
     }
@@ -201,13 +195,9 @@ public sealed class LayoutTextField : Layout
             {
                 throw new ArgumentOutOfRangeException(nameof(Weight), value, "A font weight is between 1 and 1000.");
             }
-            if (weight != value)
+            if (Set(ref weight, value, Invalidation.Measure, nameof(Weight)))
             {
-                Change(nameof(Weight), Invalidation.Measure, () =>
-                {
-                    weight = value;
-                    glyphs = null;
-                });
+                glyphs = null;
             }
         }
     }
