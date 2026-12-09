@@ -1021,6 +1021,7 @@ public sealed partial class UiInput
                 }
                 Flush();
             }
+            EnsureAcceptPressed();
             return result;
         }
         catch

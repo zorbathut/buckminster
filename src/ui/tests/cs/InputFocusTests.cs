@@ -717,3 +717,106 @@ public class UiFocusEdgeTests : UiInputFixture
         Assert.That(causes, Is.EqualTo(new[] { "gained Directional", "lost Directional", "gained Sequential", "lost Code" }));
     }
 }
+
+// A held Accept presses the node whose behaviour took it (Node.IsPressed), as a pointer press does.
+[TestFixture]
+public class UiHeldAcceptTests : UiInputFixture
+{
+    // Takes Accept and tracks pointer presses, as a button does.
+    private static InputSlots TakesAccept()
+    {
+        return new InputSlots
+        {
+            Pressed = press => press.Track(),
+            Navigating = nav =>
+            {
+                if (nav.Action == NavAction.Accept)
+                {
+                    nav.Use();
+                }
+            },
+        };
+    }
+
+    [Test]
+    public void HeldAccept_PressesTheNodeThatTookIt_UntilReleasedOrItCantHearIt()
+    {
+        UiInputRig rig = new UiInputRig();
+        rig.Layer.Navigation = true;
+        Node button = rig.Box(rig.Page, 0, 0, 50, 50);
+        button.Focusable = Focusable.Navigation;
+        button.Behaviors.Add(TakesAccept());
+        rig.Layout();
+        rig.Input.Update(0);
+        rig.Down(KeyCode.Enter);
+        Assert.That(button.IsPressed, Is.True);
+        rig.Up(KeyCode.Enter);
+        Assert.That(button.IsPressed, Is.False);
+        rig.Input.Navigate(rig.Input.PrimaryUser, NavAction.Accept, NavPhase.Pressed, false);
+        Assert.That(button.IsPressed, Is.True);
+        rig.Input.Navigate(rig.Input.PrimaryUser, NavAction.Accept, NavPhase.Released, true);
+        Assert.That(button.IsPressed, Is.False, "a cancelled release ends it too");
+        rig.Down(KeyCode.Enter);
+        button.Enabled = false;
+        rig.Input.Update(0);
+        Assert.That(button.IsPressed, Is.False, "a node that can't hear Accept isn't pressed by it");
+        button.Enabled = true;
+        rig.Input.Update(0);
+        Assert.That(button.IsPressed, Is.True, "the press is still held, and the node can hear it again");
+        rig.Up(KeyCode.Enter);
+    }
+
+    [Test]
+    public void HeldAccept_AndAPointer_PressTogether()
+    {
+        UiInputRig rig = new UiInputRig();
+        rig.Layer.Navigation = true;
+        Node button = rig.Box(rig.Page, 0, 0, 50, 50);
+        button.Focusable = Focusable.Navigation;
+        button.Behaviors.Add(TakesAccept());
+        rig.Layout();
+        rig.Input.Update(0);
+        rig.Down(KeyCode.Enter);
+        rig.Press(10, 10);
+        rig.Up(KeyCode.Enter);
+        Assert.That(button.IsPressed, Is.True, "the pointer still holds it");
+        rig.Release(10, 10);
+        Assert.That(button.IsPressed, Is.False);
+    }
+
+    [Test]
+    public void AnAncestorThatTookAccept_IsPressed_NotTheFocusedNode()
+    {
+        UiInputRig rig = new UiInputRig();
+        rig.Layer.Navigation = true;
+        Node outer = rig.Box(rig.Page, 0, 0, 100, 100);
+        outer.Behaviors.Add(TakesAccept());
+        Node inner = rig.Box(outer, 0, 0, 50, 50);
+        inner.Focusable = Focusable.Navigation;
+        rig.Layout();
+        rig.Input.Update(0);
+        rig.Down(KeyCode.Enter);
+        Assert.That((outer.IsPressed, inner.IsPressed), Is.EqualTo((true, false)));
+        rig.Up(KeyCode.Enter);
+    }
+
+    [Test]
+    public void HeldAccept_EndsWhenItsNodeLeavesTheTree()
+    {
+        UiInputRig rig = new UiInputRig();
+        rig.Layer.Navigation = true;
+        Node outer = rig.Box(rig.Page, 0, 0, 100, 100);
+        outer.Behaviors.Add(TakesAccept());
+        Node inner = rig.Box(outer, 0, 0, 50, 50);
+        inner.Focusable = Focusable.Navigation;
+        rig.Layout();
+        rig.Input.Update(0);
+        rig.Down(KeyCode.Enter);
+        Assert.That(outer.IsPressed, Is.True);
+        rig.Page.Remove(outer);
+        rig.Layout();
+        rig.Input.Update(0);
+        Assert.That(outer.IsPressed, Is.False);
+        rig.Up(KeyCode.Enter);
+    }
+}

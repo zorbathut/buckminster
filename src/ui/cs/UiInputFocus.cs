@@ -15,6 +15,9 @@ public sealed partial class UiInput
 
     // Programmatic focus asked for during a step, applied when the step's dispatch is done.
     private readonly List<(UiUser User, Node? Node)> focusRequests = new List<(UiUser, Node?)>();
+    // The nodes a held Accept presses (Node.IsPressed), as EnsureAcceptPressed last settled them.
+    private HashSet<Node> acceptPressed = new HashSet<Node>();
+    private HashSet<Node> acceptSpare = new HashSet<Node>();
 
     /// <summary>A key went down, repeated or came up for <paramref name="user"/>. A fresh press goes to the focused node's behaviours (preview from the outermost node in, then up from the focused node; with nothing focused, from the topmost navigation scope's root); unused, the user's <see cref="UiUser.Bindings"/> may turn it into a <see cref="NavAction"/>, routed the same way, whose default (directions, Next, Previous) moves focus. Whoever took the press takes its repeats and release, and a press the UI didn't use is the game's until its release, whatever opens meanwhile.</summary>
     public InputResult Key(UiUser user, KeyEventData key)
@@ -566,6 +569,53 @@ public sealed partial class UiInput
         if (reveal && node.IsPlaced)
         {
             Reveal(node);
+        }
+    }
+
+    // The invariant on held Accepts, settled at the end of every call: a node is pressed by Accept while a user holds an Accept whose press its behaviour took and it could still hear it (placed, enabled, not inert).
+    private void EnsureAcceptPressed()
+    {
+        HashSet<Node> held = acceptSpare;
+        held.Clear();
+        foreach (UiUser user in users)
+        {
+            if (user.NavOwners.TryGetValue(NavAction.Accept, out NavOwner? nav))
+            {
+                AddAcceptHolder(nav, held);
+            }
+            foreach (KeyOwner key in user.KeyOwners.Values)
+            {
+                if (key.Nav != null)
+                {
+                    AddAcceptHolder(key.Nav, held);
+                }
+            }
+        }
+        foreach (Node node in acceptPressed)
+        {
+            if (!held.Contains(node))
+            {
+                node.AcceptHeld = false;
+                node.InputStateChanged();
+            }
+        }
+        foreach (Node node in held)
+        {
+            if (!node.AcceptHeld)
+            {
+                node.AcceptHeld = true;
+                node.InputStateChanged();
+            }
+        }
+        acceptSpare = acceptPressed;
+        acceptPressed = held;
+    }
+
+    private void AddAcceptHolder(NavOwner owner, HashSet<Node> held)
+    {
+        if (owner.Action == NavAction.Accept && owner.Behavior != null && owner.Node is Node node && Reachable(node))
+        {
+            held.Add(node);
         }
     }
 

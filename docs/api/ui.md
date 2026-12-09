@@ -867,7 +867,7 @@ public sealed class Node
     /// Whether this node and all its ancestors were placed by the last layout, so its rectangles are current.
     public bool IsPlaced { get; }
 
-    /// Whether a pointer interaction this node takes part in is under way with its pointer over the node.
+    /// Whether this node is pressed: a pointer interaction it takes part in is under way with its pointer over the node, or a user holds Accept (a key or a gamepad's button) whose press one of its behaviours took. An assistive tech's click presses nothing.
     public bool IsPressed { get; }
 
     /// Whether this node was added by its parent's layout (Node)) rather than through the tree API.

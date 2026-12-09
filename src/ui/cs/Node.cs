@@ -790,12 +790,12 @@ public sealed class Node
         }
     }
 
-    /// <summary>Whether a pointer interaction this node takes part in is under way with its pointer over the node.</summary>
+    /// <summary>Whether this node is pressed: a pointer interaction it takes part in is under way with its pointer over the node, or a user holds Accept (a key or a gamepad's button) whose press one of its behaviours took. An assistive tech's click presses nothing.</summary>
     public bool IsPressed
     {
         get
         {
-            return PressCount > 0;
+            return PressCount > 0 || AcceptHeld;
         }
     }
 
@@ -943,6 +943,9 @@ public sealed class Node
     {
         paintDirty = true;
     }
+
+    // Whether a held Accept this node's behaviour took is pressing it; kept by UiInput, which repaints the node when it changes.
+    internal bool AcceptHeld { get; set; }
 
     private sealed class BehaviorList : System.Collections.ObjectModel.Collection<InputBehavior>
     {
