@@ -260,7 +260,7 @@ The UI sequence from here, each milestone adding to M13 rather than reshaping it
 - M16a: text input and IME. **(Done 2026-12-07:** after a research pass over the web, native toolkits, game engines and platform IME APIs; text as relative edit commands with a per-window text agent (winit's IME, a hidden textarea on the web), key characters for shortcuts, the clipboard, and `LayoutTextField` with editing sessions distinct from focus; ARCHITECTURE's Windowing "Keyboard" and `src/ui` entries.**)**
 - M16b: semantics, AccessKit on desktop, and the web DOM mirror, which hosts M16a's textarea. **(Done 2026-12-08:** an engine-owned, AccessKit-shaped vocabulary in input; a semantics tree derived from the UI's nodes (`Node.Semantics`, `Layout.Describe`), strict queries over it and assistive tech's actions through `UiInput.Perform`; the bridge pushing what changed while assistive tech reads; AccessKit on desktop and an always-on ARIA mirror on the web; ARCHITECTURE's `src/ui`, `src/ui-windowing` and web "Accessibility" entries.**)**
 - M17: styles and basic widgets, split (owner call, 2026-12-08): M17a looks, themes, panel, label, button and tooltips; M17b check box, radio group, slider, draggable scroll bar, progress bar and dropdown.
-- M18: a GReact stand-in, and layout observers.
+- M18: a reactive layer built from first principles (owner call, 2026-12-09: not modelled on GReact; Planefarer's GReact stand-in becomes an adapter over it later), and layout observers.
 
 ### M14a — UI paint and 2D drawing (owner call, 2026-12-06)
 

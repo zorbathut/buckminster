@@ -16,6 +16,7 @@
         <ProjectReference Include="../../rhl/cs/Buckminster.Rhl.csproj" />
         <ProjectReference Include="../../text/cs/Buckminster.Text.csproj" />
         <ProjectReference Include="../../ui/cs/Buckminster.Ui.csproj" />
+        <ProjectReference Include="../../ui-reactive/cs/Buckminster.Ui.Reactive.csproj" />
         <ProjectReference Include="../../ui-windowing/cs/Buckminster.Ui.Windowing.csproj" />
         <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
         <ProjectReference Include="../../host-desktop/cs/Buckminster.Host.Desktop.csproj" />

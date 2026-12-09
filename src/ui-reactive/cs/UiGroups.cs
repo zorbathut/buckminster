@@ -1,0 +1,401 @@
+using System;
+using System.Collections.Generic;
+
+namespace Buckminster.Ui;
+
+// Where a builder call is in the source: its file and line, the call's identity within its group. Compared by reference first and ordinally after, so nothing depends on the path strings being interned.
+internal readonly struct UiSite : IEquatable<UiSite>
+{
+    public UiSite(string file, int line)
+    {
+        File = file;
+        Line = line;
+    }
+
+    public string File { get; }
+
+    public int Line { get; }
+
+    public bool Equals(UiSite other)
+    {
+        return Line == other.Line && (ReferenceEquals(File, other.File) || string.Equals(File, other.File, StringComparison.Ordinal));
+    }
+
+    public override bool Equals(object? obj)
+    {
+        return obj is UiSite other && Equals(other);
+    }
+
+    // The path's length rather than its hash: cheap, and only sites on one line of equally long paths share it.
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(Line, File.Length);
+    }
+
+    public override string ToString()
+    {
+        return $"{File}:{Line}";
+    }
+}
+
+// Something a builder call made at a site, kept from run to run while the call keeps happening.
+internal abstract class UiEntry
+{
+    public UiSite Site;
+
+    // The run that last visited it: a second visit in one run is a repeated site.
+    public int Run;
+
+    // Takes down what it made: called once, when its call stops happening or its group goes.
+    public abstract void Dispose(UiReactive reactive);
+}
+
+// A node a builder call made, with the objects its kind keeps beside it (a widget's layout or behaviour) and the app's handler.
+internal sealed class UiNodeEntry : UiEntry
+{
+    public UiNodeEntry(object kind, Node node, object? widget)
+    {
+        Kind = kind;
+        Node = node;
+        Widget = widget;
+    }
+
+    // What made it: a builder method's marker, or an island's create method, so a different kind at the same site replaces the node.
+    public object Kind { get; }
+
+    public Node Node { get; }
+
+    public object? Widget { get; }
+
+    // The app's handler as of the last run, and the delegate given to the widget once, which calls it and asks for a run.
+    public Delegate? Handler;
+    public Delegate? Wrapper;
+
+    // The identity scope of the node's content, for a container.
+    public UiGroup? Content;
+
+    public override void Dispose(UiReactive reactive)
+    {
+        Content?.Dispose(reactive);
+        Node.Parent?.Remove(Node);
+        reactive.Forget(Node);
+    }
+}
+
+internal sealed class UiStateEntry : UiEntry
+{
+    public UiStateEntry(object state)
+    {
+        State = state;
+    }
+
+    public object State { get; }
+
+    public override void Dispose(UiReactive reactive)
+    {
+    }
+}
+
+// The children a run gave one node, in order; reconciled against the node's children once the run is done.
+internal sealed class UiFrame
+{
+    public UiFrame(Node parent)
+    {
+        Parent = parent;
+    }
+
+    public Node Parent { get; }
+
+    public List<Node> Children { get; } = new List<Node>();
+
+    public int Run;
+
+    // A component failed while this frame was open, so its list is cut short: the node's children stay as they were.
+    public bool Incomplete;
+
+    // A widget its content looks up, such as the radio group radio buttons join.
+    public object? Widget;
+}
+
+// An identity scope: a component's body, a key, a container's content, a layer or a popup. Its calls are matched by site (and keys by value) against what it made last run.
+internal class UiGroup : UiEntry
+{
+    private readonly Dictionary<UiSite, UiEntry> entries = new Dictionary<UiSite, UiEntry>();
+    // Creation order, so taking things down never depends on dictionary order.
+    private readonly List<UiEntry> order = new List<UiEntry>();
+    private Dictionary<UiSite, UiKeyTable>? keys;
+    private List<UiKeyTable>? keyOrder;
+
+    // The nodes this group put straight into the frame it was entered in, last successful run and this one: what a failing run keeps.
+    public List<Node> Fragment = new List<Node>();
+    public List<Node> Emitting = new List<Node>();
+
+    // The frame its top-level nodes go into (null at the very top), and how deep the frame stack was when it was entered.
+    public UiFrame? EntryFrame;
+    public int FrameDepth;
+
+    public bool Failing;
+
+    // The last error reported for it, so a failure repeating every run is reported once.
+    public string? LastError;
+
+    public UiEntry? Find(UiSite site)
+    {
+        return entries.TryGetValue(site, out UiEntry? entry) ? entry : null;
+    }
+
+    public void Add(UiEntry entry)
+    {
+        entries.Add(entry.Site, entry);
+        order.Add(entry);
+    }
+
+    public void Replace(UiReactive reactive, UiEntry old, UiEntry entry)
+    {
+        old.Dispose(reactive);
+        order.Remove(old);
+        entries[entry.Site] = entry;
+        order.Add(entry);
+    }
+
+    public UiKeyTable<TKey> Keys<TKey>(UiReactive reactive, UiSite site) where TKey : IEquatable<TKey>
+    {
+        keys ??= new Dictionary<UiSite, UiKeyTable>();
+        keyOrder ??= new List<UiKeyTable>();
+        if (keys.TryGetValue(site, out UiKeyTable? table) && table is UiKeyTable<TKey> typed)
+        {
+            return typed;
+        }
+        UiKeyTable<TKey> made = new UiKeyTable<TKey>(site);
+        if (table != null)
+        {
+            table.Dispose(reactive);
+            keyOrder.Remove(table);
+        }
+        keys[site] = made;
+        keyOrder.Add(made);
+        return made;
+    }
+
+    // Takes down everything this run didn't visit.
+    public void Sweep(UiReactive reactive, int run)
+    {
+        for (int i = 0; i < order.Count; i++)
+        {
+            UiEntry entry = order[i];
+            if (entry.Run != run)
+            {
+                entry.Dispose(reactive);
+                entries.Remove(entry.Site);
+                order.RemoveAt(i);
+                i--;
+            }
+        }
+        if (keyOrder != null)
+        {
+            for (int i = 0; i < keyOrder.Count; i++)
+            {
+                UiKeyTable table = keyOrder[i];
+                table.Sweep(reactive, run);
+                if (table.IsEmpty)
+                {
+                    keys!.Remove(table.Site);
+                    keyOrder.RemoveAt(i);
+                    i--;
+                }
+            }
+        }
+    }
+
+    public override void Dispose(UiReactive reactive)
+    {
+        foreach (UiEntry entry in order)
+        {
+            entry.Dispose(reactive);
+        }
+        order.Clear();
+        entries.Clear();
+        if (keyOrder != null)
+        {
+            foreach (UiKeyTable table in keyOrder)
+            {
+                table.Dispose(reactive);
+            }
+            keyOrder.Clear();
+            keys!.Clear();
+        }
+    }
+}
+
+// A component's group: its body, whose method is its kind, and the arguments it last ran with.
+internal sealed class UiComponentGroup<TArgs> : UiGroup
+{
+    public UiComponentGroup(ComponentBody<TArgs> body)
+    {
+        Body = body;
+    }
+
+    public ComponentBody<TArgs> Body;
+
+    public TArgs? Args;
+}
+
+internal sealed class UiLayerGroup : UiGroup
+{
+    public UiLayerGroup(Layer layer)
+    {
+        Layer = layer;
+    }
+
+    public Layer Layer { get; }
+}
+
+internal sealed class UiPopupGroup : UiGroup
+{
+    public UiPopupGroup(Node content)
+    {
+        Content = content;
+    }
+
+    public Node Content { get; }
+
+    public Popup? Popup;
+
+    // What the last run asked for, applied once it is done.
+    public Layer? Layer;
+    public Node? Owner;
+    public Placement Placement;
+
+    // The app's outside-press handler as of the last run, and the delegate given to the popup once.
+    public Func<Pointer, bool>? OutsidePress;
+    public Func<Pointer, bool>? OutsideWrapper;
+
+    public bool Disposed;
+
+    // The last reason it couldn't open or move, so one that lasts is reported once.
+    public string? ApplyError;
+
+    // Opens the popup as the run asked, or moves it there; a handler given asks for a run after it.
+    public void Apply(UiReactive reactive)
+    {
+        if (Popup != null && (!Popup.IsOpen || Popup.Layer != Layer || Popup.Owner != Owner))
+        {
+            if (Popup.IsOpen)
+            {
+                Popup.Layer.Close(Popup);
+            }
+            Popup = null;
+        }
+        if (Popup == null)
+        {
+            Popup = Layer!.Open(Content, Owner!, Placement);
+        }
+        Popup.Placement = Placement;
+        if (OutsidePress == null)
+        {
+            Popup.OutsidePress = null;
+            return;
+        }
+        OutsideWrapper ??= Wrap(reactive);
+        Popup.OutsidePress = OutsideWrapper;
+    }
+
+    // Apart from Apply, whose every run would otherwise allocate this closure.
+    private Func<Pointer, bool> Wrap(UiReactive reactive)
+    {
+        return pointer =>
+        {
+            try
+            {
+                return OutsidePress!(pointer);
+            }
+            finally
+            {
+                reactive.Request();
+            }
+        };
+    }
+
+    public override void Dispose(UiReactive reactive)
+    {
+        base.Dispose(reactive);
+        if (Popup != null && Popup.IsOpen)
+        {
+            Popup.Layer.Close(Popup);
+        }
+        Popup = null;
+        Disposed = true;
+        reactive.Forget(Content);
+    }
+}
+
+// The groups one key site made, by key value: generic, so keys don't box.
+internal abstract class UiKeyTable
+{
+    protected UiKeyTable(UiSite site)
+    {
+        Site = site;
+    }
+
+    public UiSite Site { get; }
+
+    public abstract bool IsEmpty { get; }
+
+    public abstract void Sweep(UiReactive reactive, int run);
+
+    public abstract void Dispose(UiReactive reactive);
+}
+
+internal sealed class UiKeyTable<TKey> : UiKeyTable where TKey : IEquatable<TKey>
+{
+    private readonly Dictionary<TKey, UiGroup> groups = new Dictionary<TKey, UiGroup>();
+    private readonly List<(TKey Key, UiGroup Group)> order = new List<(TKey, UiGroup)>();
+
+    public UiKeyTable(UiSite site) : base(site)
+    {
+    }
+
+    public override bool IsEmpty
+    {
+        get
+        {
+            return order.Count == 0;
+        }
+    }
+
+    public UiGroup? Find(TKey key)
+    {
+        return groups.TryGetValue(key, out UiGroup? group) ? group : null;
+    }
+
+    public void Add(TKey key, UiGroup group)
+    {
+        groups.Add(key, group);
+        order.Add((key, group));
+    }
+
+    public override void Sweep(UiReactive reactive, int run)
+    {
+        for (int i = 0; i < order.Count; i++)
+        {
+            (TKey key, UiGroup group) = order[i];
+            if (group.Run != run)
+            {
+                group.Dispose(reactive);
+                groups.Remove(key);
+                order.RemoveAt(i);
+                i--;
+            }
+        }
+    }
+
+    public override void Dispose(UiReactive reactive)
+    {
+        foreach ((TKey _, UiGroup group) in order)
+        {
+            group.Dispose(reactive);
+        }
+        order.Clear();
+        groups.Clear();
+    }
+}

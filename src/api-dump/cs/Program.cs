@@ -70,6 +70,7 @@ internal static class Program
         ("Buckminster.Rhl", typeof(Buckminster.Rhl.Renderer)),
         ("Buckminster.Text", typeof(Buckminster.Text.FontLibrary)),
         ("Buckminster.Ui", typeof(Buckminster.Ui.Distribution)),
+        ("Buckminster.Ui.Reactive", typeof(Buckminster.Ui.UiReactive)),
         ("Buckminster.Ui.Windowing", typeof(Buckminster.Ui.UiWindowInput)),
         ("Buckminster.Windowing", typeof(Buckminster.Os.Window)),
         ("Buckminster.Host.Desktop", typeof(Buckminster.Host.Desktop.HostDesktop)),

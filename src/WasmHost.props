@@ -22,6 +22,7 @@
         <ProjectReference Include="$(MSBuildThisFileDirectory)rhl/cs/Buckminster.Rhl.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)text/cs/Buckminster.Text.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)ui/cs/Buckminster.Ui.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)ui-reactive/cs/Buckminster.Ui.Reactive.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)ui-windowing/cs/Buckminster.Ui.Windowing.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)host-web/cs/Buckminster.Host.Web.csproj" />
         <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />

@@ -1,0 +1,403 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
+namespace Buckminster.Ui;
+
+/// <summary>An open container's content, or a layer's or popup's: the calls made before it is disposed go inside <see cref="Node"/>. Open it with <c>using</c>.</summary>
+public readonly ref struct UiScope
+{
+    private readonly UiBuilder builder;
+    private readonly int depth;
+
+    internal UiScope(UiBuilder builder, int depth, Node node)
+    {
+        this.builder = builder;
+        this.depth = depth;
+        Node = node;
+    }
+
+    /// <summary>The node the content goes into, for setting what the builder call doesn't.</summary>
+    public Node Node { get; }
+
+    /// <summary>Closes the scope.</summary>
+    public void Dispose()
+    {
+        builder.Close(depth);
+    }
+}
+
+/// <summary>A keyed scope (<see cref="UiBuilder.Key{TKey}"/>). Open it with <c>using</c>.</summary>
+public readonly ref struct UiKeyScope
+{
+    private readonly UiBuilder builder;
+    private readonly int depth;
+
+    internal UiKeyScope(UiBuilder builder, int depth)
+    {
+        this.builder = builder;
+        this.depth = depth;
+    }
+
+    /// <summary>Closes the scope.</summary>
+    public void Dispose()
+    {
+        builder.Close(depth);
+    }
+}
+
+/// <summary>What build code builds with, given to the body of a <see cref="UiReactive"/> and of every component. Each call is matched to what the same call made last run by where it is: its scope (a component, a key, a container's content), and its place in the source (file and line, which the compiler fills in). So:
+/// <list type="bullet">
+/// <item>A call appearing or going under an <c>if</c> never disturbs its neighbours.</item>
+/// <item>A call that runs more than once in one scope (in a loop, or a helper called twice) is an error: give each run a key (<c>using (ui.Key(item.Id))</c>), and make UI that's reused in several places a component (<see cref="Component{TArgs}"/>), not a helper method. Two builder calls on one line are the same place, so put them on lines of their own.</item>
+/// <item>A builder call sets every property it takes, each run, defaults included; what it doesn't take is the app's to set on the node it returns.</item>
+/// </list></summary>
+public sealed partial class UiBuilder
+{
+    private readonly UiReactive reactive;
+    private readonly List<UiGroup> groups = new List<UiGroup>();
+    // The frames calls currently emit into, innermost last; null outside every layer.
+    private readonly List<UiFrame?> frames = new List<UiFrame?>();
+    private readonly List<Scope> scopes = new List<Scope>();
+    private int run;
+
+    // An open scope: whether it pushed a frame, and the group it entered, if any.
+    private readonly record struct Scope(bool Frame, UiGroup? Group);
+
+    internal UiBuilder(UiReactive reactive)
+    {
+        this.reactive = reactive;
+    }
+
+    /// <summary>The tree being built, for creating nodes.</summary>
+    public UiRoot Root
+    {
+        get
+        {
+            return reactive.Root;
+        }
+    }
+
+    internal void RunTop(UiGroup top, Action<UiBuilder> body)
+    {
+        run = reactive.RunNumber;
+        groups.Clear();
+        frames.Clear();
+        scopes.Clear();
+        frames.Add(null);
+        top.Site = new UiSite("(the reactive layer's body)", 0);
+        Enter(top);
+        try
+        {
+            body(this);
+        }
+        catch (Exception exception) when (MarkFailing(0))
+        {
+            Report(top, exception);
+        }
+        FinishBoundary(top, 0);
+    }
+
+    /// <summary>Runs <paramref name="body"/> as a component: its calls are a scope of their own, its state lives as long as this call keeps happening, and if it throws, the error is reported (once while it keeps failing the same way), it keeps what it showed last run, and it tries again next run. The nodes it builds go where the call is, any number of them. A different body at the same place is a different component.</summary>
+    public void Component<TArgs>(in TArgs args, ComponentBody<TArgs> body, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        UiSite site = new UiSite(file, line);
+        UiEntry? entry = Visit(site);
+        UiComponentGroup<TArgs>? group = entry as UiComponentGroup<TArgs>;
+        if (group == null || group.Body.Method != body.Method)
+        {
+            CheckStatic(body);
+            group = new UiComponentGroup<TArgs>(body) { Site = site };
+            Place(entry, group);
+        }
+        group.Body = body;
+        group.Args = args;
+        int scopeDepth = scopes.Count;
+        Enter(group);
+        int index = groups.Count - 1;
+        try
+        {
+            body(this, in args);
+        }
+        catch (Exception exception) when (MarkFailing(index))
+        {
+            Report(group, exception);
+        }
+        FinishBoundary(group, scopeDepth);
+    }
+
+    /// <summary>A scope keyed by <paramref name="key"/>: calls inside it are matched by the key rather than by how often this call ran, so a list's rows keep their nodes and state as the list changes. Keys at one place must differ within one run.</summary>
+    public UiKeyScope Key<TKey>(TKey key, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) where TKey : IEquatable<TKey>
+    {
+        CheckRunning();
+        UiSite site = new UiSite(file, line);
+        UiKeyTable<TKey> table = groups[^1].Keys<TKey>(reactive, site);
+        UiGroup? group = table.Find(key);
+        if (group != null && group.Run == run)
+        {
+            throw new InvalidOperationException($"UI reactive: key '{key}' was used twice at {site} in one run; keys at one place must differ.");
+        }
+        if (group == null)
+        {
+            group = new UiGroup { Site = site };
+            table.Add(key, group);
+        }
+        Enter(group);
+        scopes.Add(new Scope(false, group));
+        return new UiKeyScope(this, scopes.Count - 1);
+    }
+
+    /// <summary>A value the UI owns, starting at <paramref name="initial"/> and kept from run to run while this call keeps happening. Write it from handlers and observers, never during a run.</summary>
+    public UiState<T> State<T>(T initial, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        UiSite site = new UiSite(file, line);
+        UiEntry? entry = Visit(site);
+        if (entry is UiStateEntry existing && existing.State is UiState<T> state)
+        {
+            existing.Run = run;
+            return state;
+        }
+        UiState<T> made = new UiState<T>(reactive, initial);
+        Place(entry, new UiStateEntry(made) { Site = site, Run = run });
+        return made;
+    }
+
+    /// <summary>Builds into <paramref name="layer"/>'s root, whose children the layer then owns; the root's layout is the app's.</summary>
+    public UiScope Layer(Layer layer, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        if (layer.Root.Root != reactive.Root)
+        {
+            throw new ArgumentException("UI reactive: that layer belongs to another root.", nameof(layer));
+        }
+        UiSite site = new UiSite(file, line);
+        UiEntry? entry = Visit(site);
+        UiLayerGroup? group = entry as UiLayerGroup;
+        if (group == null || group.Layer != layer)
+        {
+            group = new UiLayerGroup(layer) { Site = site };
+            Place(entry, group);
+        }
+        return OpenFrame(layer.Root, group);
+    }
+
+    /// <summary>A popup in <paramref name="layer"/>, belonging to <paramref name="owner"/> and placed by <paramref name="placement"/>: open while this call keeps happening, closed when it stops. Its content (a panel stacking what's built inside) is made with it. It opens, and takes a new placement, once the run is done, so its owner and target may be built in the same run. <paramref name="outsidePress"/> hears presses outside it (<see cref="Popup.OutsidePress"/>), where an app usually closes it by no longer building it.</summary>
+    public UiScope Popup(Layer layer, Node owner, Placement placement, Func<Pointer, bool>? outsidePress = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        UiSite site = new UiSite(file, line);
+        UiEntry? entry = Visit(site);
+        UiPopupGroup? group = entry as UiPopupGroup;
+        if (group == null)
+        {
+            Node content = Widgets.Panel(Root);
+            content.Layout = new LayoutStack(Axis.Vertical);
+            reactive.Made(content);
+            group = new UiPopupGroup(content) { Site = site };
+            Place(entry, group);
+        }
+        group.Layer = layer;
+        group.Owner = owner;
+        group.Placement = placement;
+        group.OutsidePress = outsidePress;
+        reactive.PopupBuilt(group);
+        return OpenFrame(group.Content, group);
+    }
+
+    internal void Close(int depth)
+    {
+        if (depth != scopes.Count - 1)
+        {
+            throw new InvalidOperationException("UI reactive: scopes were closed out of order; open each with using.");
+        }
+        PopScope();
+    }
+
+    // ---------- Matching calls to what they made
+
+    // The entry made at site last run, if any, refusing a second visit in one run.
+    private UiEntry? Visit(UiSite site)
+    {
+        CheckRunning();
+        UiEntry? entry = groups[^1].Find(site);
+        if (entry != null && entry.Run == run)
+        {
+            throw new InvalidOperationException($"UI reactive: the builder call at {site} ran twice in one scope. Each call needs a place of its own: give repeated ones a key (using (ui.Key(...))), put builder calls on lines of their own, and make UI reused in several places a component (ui.Component), not a helper method.");
+        }
+        return entry;
+    }
+
+    private void CheckRunning()
+    {
+        reactive.CheckThread();
+        if (!reactive.IsRunning)
+        {
+            throw new InvalidOperationException("UI reactive: the builder was used outside a run, such as from a handler that kept it; build only in a run, and have handlers change the model or state instead.");
+        }
+    }
+
+    // Puts a new entry at its site, taking down what a different kind left there.
+    private void Place(UiEntry? old, UiEntry entry)
+    {
+        UiGroup group = groups[^1];
+        if (old != null)
+        {
+            group.Replace(reactive, old, entry);
+        }
+        else
+        {
+            group.Add(entry);
+        }
+    }
+
+    // The node entry of `kind` at site, stamped for this run, or null to make one.
+    private UiNodeEntry? FindNode(UiSite site, object kind, out UiEntry? old)
+    {
+        old = Visit(site);
+        if (old is UiNodeEntry entry && entry.Kind.Equals(kind))
+        {
+            entry.Run = run;
+            return entry;
+        }
+        return null;
+    }
+
+    private UiNodeEntry AddNode(UiSite site, UiEntry? old, object kind, Node node, object? widget)
+    {
+        UiNodeEntry entry = new UiNodeEntry(kind, node, widget) { Site = site, Run = run };
+        Place(old, entry);
+        reactive.Made(node);
+        return entry;
+    }
+
+    // Puts node next in the current frame, and among the top-level nodes of every group entered at that frame.
+    private void Emit(Node node)
+    {
+        UiFrame frame = frames[^1] ?? throw new InvalidOperationException("UI reactive: a node was built outside every layer; open one first (using (ui.Layer(layer))).");
+        frame.Children.Add(node);
+        for (int i = groups.Count - 1; i >= 0 && groups[i].EntryFrame == frame; i--)
+        {
+            groups[i].Emitting.Add(node);
+        }
+    }
+
+    // Opens entry's node as a container: its content is a scope of its own, built into its frame.
+    private UiScope OpenContent(UiNodeEntry entry, object? widget)
+    {
+        entry.Content ??= new UiGroup { Site = entry.Site };
+        UiScope scope = OpenFrame(entry.Node, entry.Content);
+        frames[^1]!.Widget = widget;
+        return scope;
+    }
+
+    private UiScope OpenFrame(Node parent, UiGroup group)
+    {
+        frames.Add(reactive.FrameFor(parent));
+        Enter(group);
+        scopes.Add(new Scope(true, group));
+        return new UiScope(this, scopes.Count - 1, parent);
+    }
+
+    private void Enter(UiGroup group)
+    {
+        group.Run = run;
+        group.Failing = false;
+        group.EntryFrame = frames[^1];
+        group.FrameDepth = frames.Count;
+        group.Emitting.Clear();
+        groups.Add(group);
+    }
+
+    private void PopScope()
+    {
+        Scope scope = scopes[^1];
+        scopes.RemoveAt(scopes.Count - 1);
+        if (scope.Group != null)
+        {
+            FinishGroup(scope.Group);
+            groups.RemoveAt(groups.Count - 1);
+        }
+        if (scope.Frame)
+        {
+            frames.RemoveAt(frames.Count - 1);
+        }
+    }
+
+    // Ends a component's (or the body's) scope, closing any scope its code left open.
+    private void FinishBoundary(UiGroup group, int scopeDepth)
+    {
+        if (scopes.Count > scopeDepth)
+        {
+            if (!group.Failing)
+            {
+                MarkFailing(groups.IndexOf(group));
+                Report(group, new InvalidOperationException("a scope was left open; open every builder call returning a scope with using."));
+            }
+            while (scopes.Count > scopeDepth)
+            {
+                PopScope();
+            }
+        }
+        FinishGroup(group);
+        groups.RemoveAt(groups.Count - 1);
+    }
+
+    // A group that ran through takes down what it didn't build this run; a failing one keeps what it built last time, where it was.
+    private void FinishGroup(UiGroup group)
+    {
+        if (group.Failing)
+        {
+            foreach (Node kept in group.Fragment)
+            {
+                // A node taken down earlier in this run (a nested scope that finished, a different call at its place) is gone, not kept.
+                if (reactive.IsMade(kept) && !group.Emitting.Contains(kept))
+                {
+                    Emit(kept);
+                }
+            }
+        }
+        else
+        {
+            group.Sweep(reactive, run);
+            group.LastError = null;
+        }
+        (group.Fragment, group.Emitting) = (group.Emitting, group.Fragment);
+    }
+
+    // The exception filter of a component's boundary: runs before the scopes inside unwind, so they know to keep what they had.
+    private bool MarkFailing(int index)
+    {
+        UiGroup failing = groups[index];
+        for (int i = index; i < groups.Count; i++)
+        {
+            groups[i].Failing = true;
+        }
+        for (int i = failing.FrameDepth; i < frames.Count; i++)
+        {
+            if (frames[i] is UiFrame frame)
+            {
+                frame.Incomplete = true;
+            }
+        }
+        return true;
+    }
+
+    private static void Report(UiGroup group, Exception exception)
+    {
+        string key = exception.GetType().FullName + ": " + exception.Message;
+        if (group.LastError == key)
+        {
+            return;
+        }
+        group.LastError = key;
+        Log.Error($"UI reactive: the component at {group.Site} failed; it keeps what it showed last and tries again next run. {exception}", "ui");
+    }
+
+    private static void CheckStatic(Delegate body)
+    {
+        object? target = body.Target;
+        if (target != null && target.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Length > 0)
+        {
+            throw new ArgumentException($"UI reactive: a component's body must be a static lambda or a static method, so it can run again on its own, but {body.Method.Name} holds state ({target.GetType().Name}); pass what it needs as the component's arguments.", nameof(body));
+        }
+    }
+}

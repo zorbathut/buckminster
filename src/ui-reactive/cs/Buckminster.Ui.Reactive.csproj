@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The reactive layer over the retained UI tree. It uses only Buckminster.Ui's public API, as a game's own reactive layer would. -->
+
+    <ItemGroup>
+        <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <ProjectReference Include="../../ui/cs/Buckminster.Ui.csproj" />
+    </ItemGroup>
+
+</Project>
