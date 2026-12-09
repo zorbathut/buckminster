@@ -15,9 +15,9 @@ public class UiPinTests
         return (root, layer.Root);
     }
 
-    private static SlotPin Pins(Pin[] inline, Pin[] block)
+    private static ParamsPin Pins(Pin[] inline, Pin[] block)
     {
-        return new SlotPin(inline, block);
+        return new ParamsPin(inline, block);
     }
 
     [Test]
@@ -25,7 +25,7 @@ public class UiPinTests
     {
         (UiRoot root, Node pins) = Setup();
         Node node = UiTest.Add(pins, new UiBox(0, 50, 0, 20));
-        node.Slot = Pins(new[] { new Pin(0, null, 0, 10) }, new[] { new Pin(1, null, 1, -5) });
+        node.LayoutParams = Pins(new[] { new Pin(0, null, 0, 10) }, new[] { new Pin(1, null, 1, -5) });
         root.UpdateLayout();
         Assert.That(node.Bounds, Is.EqualTo(UiTest.R(10, 175, 50, 20)));
     }
@@ -35,9 +35,9 @@ public class UiPinTests
     {
         (UiRoot root, Node pins) = Setup();
         Node stretched = UiTest.Add(pins, new UiBox(0, 50, 0, 20));
-        stretched.Slot = Pins(new[] { new Pin(0, null, 0, 10), new Pin(1, null, 1, -10) }, Array.Empty<Pin>());
+        stretched.LayoutParams = Pins(new[] { new Pin(0, null, 0, 10), new Pin(1, null, 1, -10) }, Array.Empty<Pin>());
         Node centered = UiTest.Add(pins, new UiBox(0, 50, 0, 20));
-        centered.Slot = Pins(new[] { new Pin(0.5f, null, 0.5f, 0) }, new[] { new Pin(0.5f, null, 0.5f, 0) });
+        centered.LayoutParams = Pins(new[] { new Pin(0.5f, null, 0.5f, 0) }, new[] { new Pin(0.5f, null, 0.5f, 0) });
         root.UpdateLayout();
         Assert.That(stretched.Bounds, Is.EqualTo(UiTest.R(10, 0, 280, 20)));
         Assert.That(centered.Bounds, Is.EqualTo(UiTest.R(125, 90, 50, 20)));
@@ -49,8 +49,8 @@ public class UiPinTests
         (UiRoot root, Node pins) = Setup();
         Node follower = UiTest.Add(pins, new UiBox(0, 30, 0, 20));
         Node leader = UiTest.Add(pins, new UiBox(0, 50, 0, 20));
-        leader.Slot = Pins(new[] { new Pin(0, null, 0, 20) }, Array.Empty<Pin>());
-        follower.Slot = Pins(new[] { new Pin(0, leader, 1, 5) }, new[] { new Pin(0, leader, 1, 0) });
+        leader.LayoutParams = Pins(new[] { new Pin(0, null, 0, 20) }, Array.Empty<Pin>());
+        follower.LayoutParams = Pins(new[] { new Pin(0, leader, 1, 5) }, new[] { new Pin(0, leader, 1, 0) });
         root.UpdateLayout();
         Assert.That(follower.Bounds, Is.EqualTo(UiTest.R(75, 20, 30, 20)));
     }
@@ -61,10 +61,10 @@ public class UiPinTests
         (UiRoot _, Node pins) = Setup();
         Node a = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
         Node b = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
-        a.Slot = Pins(new[] { new Pin(0, b, 1, 0) }, Array.Empty<Pin>());
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => b.Slot = Pins(new[] { new Pin(0, a, 1, 0) }, Array.Empty<Pin>()))!;
+        a.LayoutParams = Pins(new[] { new Pin(0, b, 1, 0) }, Array.Empty<Pin>());
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => b.LayoutParams = Pins(new[] { new Pin(0, a, 1, 0) }, Array.Empty<Pin>()))!;
         Assert.That(error.Message, Does.Contain($"{b.Id} -> {a.Id} -> {b.Id}"));
-        Assert.That(b.Slot, Is.Null);
+        Assert.That(b.LayoutParams, Is.Null);
     }
 
     [Test]
@@ -74,7 +74,7 @@ public class UiPinTests
         Node holder = UiTest.Add(pins, new LayoutStack(Axis.Vertical));
         Node nested = UiTest.Add(holder, new UiBox(0, 10, 0, 10));
         Node node = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
-        Assert.Throws<InvalidOperationException>(() => node.Slot = Pins(new[] { new Pin(0, nested, 1, 0) }, Array.Empty<Pin>()));
+        Assert.Throws<InvalidOperationException>(() => node.LayoutParams = Pins(new[] { new Pin(0, nested, 1, 0) }, Array.Empty<Pin>()));
     }
 
     [Test]
@@ -102,9 +102,9 @@ public class UiPinEdgeTests
         return layer.Root;
     }
 
-    private static SlotPin PinTo(Node? target)
+    private static ParamsPin PinTo(Node? target)
     {
-        return new SlotPin(new[] { new Pin(0, target, 1, 0) }, Array.Empty<Pin>());
+        return new ParamsPin(new[] { new Pin(0, target, 1, 0) }, Array.Empty<Pin>());
     }
 
     [Test]
@@ -115,7 +115,7 @@ public class UiPinEdgeTests
         Node pins = PinRoot(root);
         Node minimap = UiTest.Add(pins, new UiBox(0, 50, 0, 10));
         Node compass = UiTest.Add(pins, new UiBox(0, 20, 0, 10));
-        compass.Slot = PinTo(minimap);
+        compass.LayoutParams = PinTo(minimap);
         Node clock = UiTest.Add(pins, new UiBox(0, 20, 0, 10));
         root.UpdateLayout();
         pins.Remove(minimap);
@@ -133,11 +133,11 @@ public class UiPinEdgeTests
         Node pins = PinRoot(root);
         Node a = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
         Node b = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
-        a.Slot = PinTo(b);
+        a.LayoutParams = PinTo(b);
         pins.Remove(b);
-        b.Slot = PinTo(a);
+        b.LayoutParams = PinTo(a);
         Node c = UiTest.Leaf(root, new UiBox(0, 10, 0, 10));
-        c.Slot = PinTo(a);
+        c.LayoutParams = PinTo(a);
         pins.Add(c);
         Assert.Throws<InvalidOperationException>(() => pins.Add(b));
     }

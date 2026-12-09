@@ -31,7 +31,7 @@ public sealed class Node
     private Node? parent;
     private Node? realizedBy;
     private Layout? layout;
-    private ILayoutSlot? slot;
+    private ILayoutParams? layoutParams;
     private SizeSpec width;
     private SizeSpec height;
     private float minWidth;
@@ -192,26 +192,26 @@ public sealed class Node
         }
     }
 
-    /// <summary>Parameters this node's parent's layout reads, such as a <see cref="SlotPin"/>; null if the parent needs none. A slot of a type the parent doesn't read is refused when the parent measures.</summary>
-    public ILayoutSlot? Slot
+    /// <summary>Parameters this node's parent's layout reads, such as a <see cref="ParamsPin"/>; null if the parent needs none. Parameters of a type the parent doesn't read is refused when the parent measures.</summary>
+    public ILayoutParams? LayoutParams
     {
         get
         {
-            return slot;
+            return layoutParams;
         }
         set
         {
-            if (Equals(slot, value))
+            if (Equals(layoutParams, value))
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.Measure, nameof(Slot));
-            CheckNotLayerRoot(nameof(Slot));
+            root.CheckMutation(this, Invalidation.Measure, nameof(LayoutParams));
+            CheckNotLayerRoot(nameof(LayoutParams));
             if (value != null && parent?.layout != null)
             {
-                parent.layout.ValidateChildSlot(this, value);
+                parent.layout.ValidateChildParams(this, value);
             }
-            slot = value;
+            layoutParams = value;
             SizingChanged();
         }
     }
@@ -308,7 +308,7 @@ public sealed class Node
         }
     }
 
-    /// <summary>Where this node sits within its slot on the inline axis when it doesn't fill it. Default <see cref="Align.Start"/>.</summary>
+    /// <summary>Where this node sits within the space its parent gives it on the inline axis, when it doesn't fill it. Default <see cref="Align.Start"/>.</summary>
     public Align AlignInline
     {
         get
@@ -328,7 +328,7 @@ public sealed class Node
         }
     }
 
-    /// <summary>Where this node sits within its slot on the block axis when it doesn't fill it. Default <see cref="Align.Start"/>.</summary>
+    /// <summary>Where this node sits within the space its parent gives it on the block axis, when it doesn't fill it. Default <see cref="Align.Start"/>.</summary>
     public Align AlignBlock
     {
         get
@@ -876,12 +876,12 @@ public sealed class Node
         {
             throw new ArgumentOutOfRangeException(nameof(index), index, $"Node {Id} has {children.Count} children.");
         }
-        if (child.slot != null && layout != null)
+        if (child.layoutParams != null && layout != null)
         {
             child.parent = this;
             try
             {
-                layout.ValidateChildSlot(child, child.slot);
+                layout.ValidateChildParams(child, child.layoutParams);
             }
             finally
             {
@@ -1516,24 +1516,24 @@ public sealed class Node
         return result;
     }
 
-    internal float WidthIn(float slotWidth)
+    internal float WidthIn(float spaceWidth)
     {
         Extent extent = MeasureWidthOuter();
         if (width.Kind == SizeKind.Grow)
         {
-            return ClampTo(slotWidth, extent.Min, EffectiveMax(Axis.Horizontal));
+            return ClampTo(spaceWidth, extent.Min, EffectiveMax(Axis.Horizontal));
         }
-        return Math.Max(extent.Min, Math.Min(extent.Natural, slotWidth));
+        return Math.Max(extent.Min, Math.Min(extent.Natural, spaceWidth));
     }
 
-    internal float HeightIn(float outerWidth, float slotHeight)
+    internal float HeightIn(float outerWidth, float spaceHeight)
     {
         ExtentHeight extent = MeasureHeightOuter(outerWidth);
         if (height.Kind == SizeKind.Grow)
         {
-            return ClampTo(slotHeight, extent.Min, EffectiveMax(Axis.Vertical));
+            return ClampTo(spaceHeight, extent.Min, EffectiveMax(Axis.Vertical));
         }
-        return Math.Max(extent.Min, Math.Min(extent.Natural, slotHeight));
+        return Math.Max(extent.Min, Math.Min(extent.Natural, spaceHeight));
     }
 
     internal float EffectiveMax(Axis axis)
@@ -1556,7 +1556,7 @@ public sealed class Node
         root.PushMeasure(this);
         try
         {
-            CheckChildSlots();
+            CheckChildParams();
             Extent extent = layout.MeasureWidth(new MeasureContext(this));
             Validate(extent.Min, extent.Natural, "MeasureWidth");
             lastGoodWidth = extent;
@@ -1583,7 +1583,7 @@ public sealed class Node
         root.PushMeasure(this);
         try
         {
-            CheckChildSlots();
+            CheckChildParams();
             ExtentHeight extent = layout.MeasureHeight(new MeasureContext(this), contentWidth);
             Validate(extent.Min, extent.Natural, "MeasureHeight");
             if (extent.Baseline is float baseline && !float.IsFinite(baseline))
@@ -1605,14 +1605,14 @@ public sealed class Node
         }
     }
 
-    private void CheckChildSlots()
+    private void CheckChildParams()
     {
-        Type? expected = layout!.SlotType;
+        Type? expected = layout!.ParamsType;
         foreach (Node child in children)
         {
-            if (child.slot != null && (expected == null || !expected.IsInstanceOfType(child.slot)))
+            if (child.layoutParams != null && (expected == null || !expected.IsInstanceOfType(child.layoutParams)))
             {
-                throw new InvalidOperationException($"child {child.Id} carries a {child.slot.GetType().Name}, which {LayoutTypeName} doesn't read{(expected == null ? "" : $" (it reads {expected.Name})")}.");
+                throw new InvalidOperationException($"child {child.Id} carries a {child.layoutParams.GetType().Name}, which {LayoutTypeName} doesn't read{(expected == null ? "" : $" (it reads {expected.Name})")}.");
             }
         }
     }
@@ -1734,7 +1734,7 @@ public sealed class Node
         foreach (Node child in children.ToArray())
         {
             ArrangeContext.ChildRect? decision = context.DecisionFor(child);
-            if (decision is not ArrangeContext.ChildRect slotRect)
+            if (decision is not ArrangeContext.ChildRect given)
             {
                 child.placed = false;
                 continue;
@@ -1743,19 +1743,19 @@ public sealed class Node
             float childHeight;
             float inline;
             float block;
-            if (slotRect.Exact)
+            if (given.Exact)
             {
-                childWidth = ClampTo(slotRect.Width, child.MeasureWidthOuter().Min, child.EffectiveMax(Axis.Horizontal));
-                childHeight = ClampTo(slotRect.Height, child.MeasureHeightOuter(childWidth).Min, child.EffectiveMax(Axis.Vertical));
-                inline = slotRect.InlineStart;
-                block = slotRect.BlockStart;
+                childWidth = ClampTo(given.Width, child.MeasureWidthOuter().Min, child.EffectiveMax(Axis.Horizontal));
+                childHeight = ClampTo(given.Height, child.MeasureHeightOuter(childWidth).Min, child.EffectiveMax(Axis.Vertical));
+                inline = given.InlineStart;
+                block = given.BlockStart;
             }
             else
             {
-                childWidth = child.WidthIn(slotRect.Width);
-                childHeight = child.HeightIn(childWidth, slotRect.Height);
-                inline = slotRect.InlineStart + (slotRect.Width - childWidth) * AlignFactor(child.alignInline);
-                block = slotRect.BlockStart + (slotRect.Height - childHeight) * AlignFactor(child.alignBlock);
+                childWidth = child.WidthIn(given.Width);
+                childHeight = child.HeightIn(childWidth, given.Height);
+                inline = given.InlineStart + (given.Width - childWidth) * AlignFactor(child.alignInline);
+                block = given.BlockStart + (given.Height - childHeight) * AlignFactor(child.alignBlock);
             }
             float x = rtl ? physicalStart + content.X - inline - childWidth : physicalStart + inline;
             child.position = new Vector2F(x, EffectivePadding.Top + block);
@@ -1971,7 +1971,7 @@ public sealed class Node
         SizingChanged();
     }
 
-    // A layer root always takes the whole surface, so size rules and slots on it would be silently ignored.
+    // A layer root always takes the whole surface, so size rules and layout parameters on it would be silently ignored.
     private void CheckNotLayerRoot(string name)
     {
         if (RootInfo != null && RootInfo.Popup == null)

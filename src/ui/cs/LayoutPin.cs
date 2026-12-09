@@ -7,10 +7,10 @@ namespace Buckminster.Ui;
 public readonly record struct Pin(float Mine, Node? Target, float Theirs, float Offset);
 
 /// <summary>A child's pins within a <see cref="LayoutPin"/>: up to two per axis. Two pins on an axis fix the child's size on it; one pin positions it at its own size; none puts it at the start.</summary>
-public sealed record SlotPin : ILayoutSlot
+public sealed record ParamsPin : ILayoutParams
 {
     /// <summary>Pins for the inline (<paramref name="inline"/>) and block (<paramref name="block"/>) axes, at most two each, at distinct <see cref="Pin.Mine"/> fractions.</summary>
-    public SlotPin(IReadOnlyList<Pin> inline, IReadOnlyList<Pin> block)
+    public ParamsPin(IReadOnlyList<Pin> inline, IReadOnlyList<Pin> block)
     {
         Inline = Array.AsReadOnly(Check(inline, nameof(inline)));
         Block = Array.AsReadOnly(Check(block, nameof(block)));
@@ -33,7 +33,7 @@ public sealed record SlotPin : ILayoutSlot
         ArgumentNullException.ThrowIfNull(pins, name);
         if (pins.Count > 2)
         {
-            throw new ArgumentException("A pin slot takes at most two pins per axis.", name);
+            throw new ArgumentException("Pin parameters take at most two pins per axis.", name);
         }
         foreach (Pin pin in pins)
         {
@@ -55,7 +55,7 @@ public sealed record SlotPin : ILayoutSlot
     }
 
     /// <inheritdoc/>
-    public bool Equals(SlotPin? other)
+    public bool Equals(ParamsPin? other)
     {
         if (other is null)
         {
@@ -91,11 +91,11 @@ public sealed record SlotPin : ILayoutSlot
 public sealed class LayoutPin : Layout
 {
     /// <inheritdoc/>
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {
-            return typeof(SlotPin);
+            return typeof(ParamsPin);
         }
     }
 
@@ -172,9 +172,9 @@ public sealed class LayoutPin : Layout
     }
 
     /// <inheritdoc/>
-    protected internal override void ValidateChildSlot(Node child, ILayoutSlot slot)
+    protected internal override void ValidateChildParams(Node child, ILayoutParams parameters)
     {
-        if (slot is SlotPin pins)
+        if (parameters is ParamsPin pins)
         {
             Validate(child, pins);
         }
@@ -210,8 +210,8 @@ public sealed class LayoutPin : Layout
             return;
         }
         state[index] = State.InProgress;
-        SlotPin? slot = child.SlotOrNull<SlotPin>();
-        IReadOnlyList<Pin> pins = slot == null ? Array.Empty<Pin>() : slot.On(axis);
+        ParamsPin? parameters = child.ParamsOrNull<ParamsPin>();
+        IReadOnlyList<Pin> pins = parameters == null ? Array.Empty<Pin>() : parameters.On(axis);
         float[] edges = new float[pins.Count];
         for (int p = 0; p < pins.Count; p++)
         {
@@ -293,12 +293,12 @@ public sealed class LayoutPin : Layout
     }
 
     // Refuses pins that target anything but node's parent or a sibling, and pins that would close a cycle.
-    private static void Validate(Node node, SlotPin slot)
+    private static void Validate(Node node, ParamsPin parameters)
     {
         Node parent = node.Parent!;
         foreach (Axis axis in new[] { Axis.Horizontal, Axis.Vertical })
         {
-            foreach (Pin pin in slot.On(axis))
+            foreach (Pin pin in parameters.On(axis))
             {
                 if (pin.Target == null)
                 {
@@ -325,9 +325,9 @@ public sealed class LayoutPin : Layout
         {
             return true;
         }
-        if (seen.Add(from) && from.Slot is SlotPin slot)
+        if (seen.Add(from) && from.LayoutParams is ParamsPin parameters)
         {
-            foreach (Pin pin in slot.On(axis))
+            foreach (Pin pin in parameters.On(axis))
             {
                 if (pin.Target != null && Reaches(pin.Target, goal, axis, chain, seen))
                 {

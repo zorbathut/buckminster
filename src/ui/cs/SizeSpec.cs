@@ -9,7 +9,7 @@ public enum SizeKind
     Fit,
     /// <summary>A fixed size, padding included.</summary>
     Fixed,
-    /// <summary>The node takes a weighted share of its parent's spare space along a distributing axis, and fills the slot on any other.</summary>
+    /// <summary>The node takes a weighted share of its parent's spare space along a distributing axis, and fills the space it is given on any other.</summary>
     Grow,
 }
 

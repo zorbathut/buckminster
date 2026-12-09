@@ -31,7 +31,7 @@ internal enum UiModifier
     Enabled,
     ClipChildren,
     Direction,
-    Slot,
+    LayoutParams,
     SizeChanged,
 }
 
@@ -105,14 +105,14 @@ public static class UiModifiers
         return target;
     }
 
-    /// <summary>Where the node sits in its slot on the inline axis (<see cref="Node.AlignInline"/>); unset, <see cref="Align.Start"/>.</summary>
+    /// <summary>Where the node sits in the space its parent gives it on the inline axis (<see cref="Node.AlignInline"/>); unset, <see cref="Align.Start"/>.</summary>
     public static T AlignInline<T>(this T target, Align align) where T : IUiModifiable, allows ref struct
     {
         target.Mark(UiModifier.AlignInline).Node.AlignInline = align;
         return target;
     }
 
-    /// <summary>Where the node sits in its slot on the block axis (<see cref="Node.AlignBlock"/>); unset, <see cref="Align.Start"/>.</summary>
+    /// <summary>Where the node sits in the space its parent gives it on the block axis (<see cref="Node.AlignBlock"/>); unset, <see cref="Align.Start"/>.</summary>
     public static T AlignBlock<T>(this T target, Align align) where T : IUiModifiable, allows ref struct
     {
         target.Mark(UiModifier.AlignBlock).Node.AlignBlock = align;
@@ -175,11 +175,11 @@ public static class UiModifiers
         return target;
     }
 
-    /// <summary>What the node's parent's layout places it by (<see cref="Node.Slot"/>), such as a grid's cell; unset, none.</summary>
-    public static T Slot<T>(this T target, ILayoutSlot slot) where T : IUiModifiable, allows ref struct
+    /// <summary>What the node's parent's layout places it by (<see cref="Node.LayoutParams"/>), such as a grid's cell; unset, none.</summary>
+    public static T LayoutParams<T>(this T target, ILayoutParams parameters) where T : IUiModifiable, allows ref struct
     {
-        ArgumentNullException.ThrowIfNull(slot);
-        target.Mark(UiModifier.Slot).Node.Slot = slot;
+        ArgumentNullException.ThrowIfNull(parameters);
+        target.Mark(UiModifier.LayoutParams).Node.LayoutParams = parameters;
         return target;
     }
 
@@ -239,8 +239,8 @@ public static class UiModifiers
                 return new UiModifierProperty(static node => !node.ClipChildren, static target => target.Node.ClipChildren = false);
             case UiModifier.Direction:
                 return new UiModifierProperty(static node => node.Direction == Ui.Direction.Inherit, static target => target.Node.Direction = Ui.Direction.Inherit);
-            case UiModifier.Slot:
-                return new UiModifierProperty(static node => node.Slot == null, static target => target.Node.Slot = null);
+            case UiModifier.LayoutParams:
+                return new UiModifierProperty(static node => node.LayoutParams == null, static target => target.Node.LayoutParams = null);
             case UiModifier.SizeChanged:
                 return new UiModifierProperty(static node => node.SizeChanged == null, static target =>
                 {

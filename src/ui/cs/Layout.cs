@@ -12,8 +12,8 @@ public abstract class Layout
 {
     internal Node? Owner { get; set; }
 
-    /// <summary>The slot type this layout reads from its children, or null if it reads none. A child carrying any other slot type is refused.</summary>
-    public abstract Type? SlotType { get; }
+    /// <summary>The type of per-child parameters this layout reads from its children (<see cref="Node.LayoutParams"/>), or null if it reads none. A child carrying parameters of any other type is refused.</summary>
+    public abstract Type? ParamsType { get; }
 
     /// <summary>Whether this layout's measured size never depends on its children. If so, changes below the node stop there instead of remeasuring its ancestors.</summary>
     public virtual bool MeasuresWithoutChildren
@@ -83,8 +83,8 @@ public abstract class Layout
     {
     }
 
-    /// <summary>Checks <paramref name="child"/>'s slot when it is set on an attached child, or when a child carrying one is attached; throw to refuse it. The default accepts anything.</summary>
-    protected internal virtual void ValidateChildSlot(Node child, ILayoutSlot slot)
+    /// <summary>Checks <paramref name="child"/>'s parameters when they are set on an attached child, or when a child carrying one is attached; throw to refuse it. The default accepts anything.</summary>
+    protected internal virtual void ValidateChildParams(Node child, ILayoutParams parameters)
     {
     }
 
@@ -110,8 +110,8 @@ public abstract class Layout
     }
 }
 
-/// <summary>Marks a type as per-child parameters for a particular container, carried on the child as <see cref="Node.Slot"/>. Slots are compared by value, so they should be immutable records.</summary>
-public interface ILayoutSlot
+/// <summary>Marks a type as per-child parameters for a particular container, carried on the child as <see cref="Node.LayoutParams"/>. Parameters are compared by value, so they should be immutable records.</summary>
+public interface ILayoutParams
 {
 }
 

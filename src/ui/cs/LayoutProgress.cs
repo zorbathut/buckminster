@@ -78,7 +78,7 @@ public sealed class LayoutProgress : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {

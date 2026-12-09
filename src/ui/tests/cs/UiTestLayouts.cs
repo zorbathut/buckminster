@@ -22,7 +22,7 @@ internal sealed class UiMonoText : Layout
 
     public int HeightCalls { get; private set; }
 
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {
@@ -122,7 +122,7 @@ internal sealed class UiBox : Layout
         }
     }
 
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {
@@ -157,7 +157,7 @@ internal sealed class UiProbeLayout : Layout
 
     public bool PlaceChildren { get; set; } = true;
 
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {
@@ -225,7 +225,7 @@ internal sealed class UiVirtualList : Layout
         }
     }
 
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {
@@ -312,7 +312,7 @@ internal sealed class UiInheritReader : Layout
 
     public int Calls { get; private set; }
 
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {
@@ -389,7 +389,7 @@ internal sealed class UiPaintProbe : Layout
         }
     }
 
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {
@@ -467,16 +467,16 @@ internal static class UiTest
 }
 
 // Where a UiPlaceLayout puts a child: exactly this rectangle, in the parent's content box.
-internal sealed record UiPlaceSlot(Rect2F Rect) : ILayoutSlot;
+internal sealed record UiPlaceParams(Rect2F Rect) : ILayoutParams;
 
-// Places each child exactly at its UiPlaceSlot, so input tests can lay out overlapping and nested rectangles directly; its own size is the slot it gets.
+// Places each child exactly at its UiPlaceParams, so input tests can lay out overlapping and nested rectangles directly; its own size is the space it gets.
 internal sealed class UiPlaceLayout : Layout
 {
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {
-            return typeof(UiPlaceSlot);
+            return typeof(UiPlaceParams);
         }
     }
 
@@ -495,7 +495,7 @@ internal sealed class UiPlaceLayout : Layout
         for (int i = 0; i < context.ChildCount; i++)
         {
             LayoutChild child = context.Child(i);
-            Rect2F rect = child.Slot<UiPlaceSlot>().Rect;
+            Rect2F rect = child.Params<UiPlaceParams>().Rect;
             child.PlaceExact(rect.Min.X, rect.Min.Y, rect.Size.X, rect.Size.Y);
         }
     }

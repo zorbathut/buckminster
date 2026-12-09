@@ -41,7 +41,7 @@ public sealed class LayoutStack : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {

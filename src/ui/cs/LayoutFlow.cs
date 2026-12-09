@@ -36,7 +36,7 @@ public sealed class LayoutFlow : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {

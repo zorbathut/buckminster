@@ -56,7 +56,7 @@ public sealed class LayoutImage : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {

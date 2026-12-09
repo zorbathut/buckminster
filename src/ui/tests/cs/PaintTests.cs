@@ -29,7 +29,7 @@ internal sealed record class UiRectPainter(Rect2F Rect) : Painter
 // Paints one box wider than any node it sits in, with its own paint clipped to the node: a scrolled line of text.
 internal sealed class UiClippedContent : Layout
 {
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {
@@ -177,12 +177,12 @@ public class UiPaintTests
         UiPaintCounter counter = new UiPaintCounter();
         Node node = Probe(layer.Root, 40, 20, 0);
         node.Painter = new UiCountingPainter(counter, Red(1));
-        node.Slot = new SlotPin(new[] { new Pin(0, null, 0, 30) }, new[] { new Pin(0, null, 0, 10) });
+        node.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 30) }, new[] { new Pin(0, null, 0, 10) });
         Gather(root);
         Assert.That(counter.Paints, Is.EqualTo(1));
-        node.Slot = new SlotPin(new[] { new Pin(0, null, 0, 30.4f) }, new[] { new Pin(0, null, 0, 10) });
+        node.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 30.4f) }, new[] { new Pin(0, null, 0, 10) });
         Gather(root);
-        node.Slot = new SlotPin(new[] { new Pin(0, null, 0, 31) }, new[] { new Pin(0, null, 0, 10) });
+        node.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 31) }, new[] { new Pin(0, null, 0, 10) });
         Gather(root);
         Assert.That(counter.Paints, Is.EqualTo(1), "moves, sub-pixel included, don't repaint");
         node.Width = SizeSpec.Fixed(50);

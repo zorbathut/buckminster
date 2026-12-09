@@ -4,10 +4,10 @@ using System.Collections.Generic;
 namespace Buckminster.Ui;
 
 /// <summary>Where a child sits in a <see cref="LayoutGrid"/>: its first row and column, and how many of each it spans (at least 1).</summary>
-public sealed record SlotGrid : ILayoutSlot
+public sealed record ParamsGrid : ILayoutParams
 {
     /// <summary>A cell at <paramref name="row"/>, <paramref name="column"/> spanning <paramref name="rowSpan"/> rows and <paramref name="columnSpan"/> columns.</summary>
-    public SlotGrid(int row, int column, int rowSpan = 1, int columnSpan = 1)
+    public ParamsGrid(int row, int column, int rowSpan = 1, int columnSpan = 1)
     {
         if (row < 0 || column < 0)
         {
@@ -36,7 +36,7 @@ public sealed record SlotGrid : ILayoutSlot
     public int ColumnSpan { get; }
 }
 
-/// <summary>Lays children out in cells given by their <see cref="SlotGrid"/>s. Columns are sized first, from the children's widths; rows then from the children's heights at their cells' widths. A track's rule is <see cref="SizeSpec.Fit"/> (by content), <see cref="SizeSpec.Fixed"/>, or <see cref="SizeSpec.Grow"/> (content, plus a weighted share of spare space). A child spanning several tracks spreads whatever its size exceeds the tracks' total over the non-fixed tracks it spans, equally.</summary>
+/// <summary>Lays children out in cells given by their <see cref="ParamsGrid"/>s. Columns are sized first, from the children's widths; rows then from the children's heights at their cells' widths. A track's rule is <see cref="SizeSpec.Fit"/> (by content), <see cref="SizeSpec.Fixed"/>, or <see cref="SizeSpec.Grow"/> (content, plus a weighted share of spare space). A child spanning several tracks spreads whatever its size exceeds the tracks' total over the non-fixed tracks it spans, equally.</summary>
 public sealed class LayoutGrid : Layout
 {
     private SizeSpec[] columns;
@@ -117,11 +117,11 @@ public sealed class LayoutGrid : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {
-            return typeof(SlotGrid);
+            return typeof(ParamsGrid);
         }
     }
 
@@ -149,7 +149,7 @@ public sealed class LayoutGrid : Layout
         for (int i = 0; i < context.ChildCount; i++)
         {
             LayoutChild child = context.Child(i);
-            SlotGrid cell = child.Slot<SlotGrid>();
+            ParamsGrid cell = child.Params<ParamsGrid>();
             child.Place(Start(columnSizes, cell.Column, columnGap), Start(rowSizes, cell.Row, rowGap), Span(columnSizes, cell.Column, cell.ColumnSpan, columnGap), Span(rowSizes, cell.Row, cell.RowSpan, rowGap));
         }
     }
@@ -164,11 +164,11 @@ public sealed class LayoutGrid : Layout
     private Track[] ColumnTracks(int count, Func<int, LayoutChild> child)
     {
         Track[] tracks = NewTracks(columns, columns.Length);
-        List<(SlotGrid Cell, Extent Extent)> spanning = new List<(SlotGrid, Extent)>();
+        List<(ParamsGrid Cell, Extent Extent)> spanning = new List<(ParamsGrid, Extent)>();
         for (int i = 0; i < count; i++)
         {
             LayoutChild item = child(i);
-            SlotGrid cell = item.Slot<SlotGrid>();
+            ParamsGrid cell = item.Params<ParamsGrid>();
             if (cell.Column + cell.ColumnSpan > columns.Length)
             {
                 throw new InvalidOperationException($"child {item.Id} spans columns {cell.Column}..{cell.Column + cell.ColumnSpan - 1}, but the grid has {columns.Length}.");
@@ -183,7 +183,7 @@ public sealed class LayoutGrid : Layout
                 spanning.Add((cell, extent));
             }
         }
-        foreach ((SlotGrid cell, Extent extent) in spanning)
+        foreach ((ParamsGrid cell, Extent extent) in spanning)
         {
             Spread(tracks, cell.Column, cell.ColumnSpan, extent.Min, extent.Natural, columnGap);
         }
@@ -195,15 +195,15 @@ public sealed class LayoutGrid : Layout
         int rowCount = rows.Length;
         for (int i = 0; i < count; i++)
         {
-            SlotGrid cell = child(i).Slot<SlotGrid>();
+            ParamsGrid cell = child(i).Params<ParamsGrid>();
             rowCount = Math.Max(rowCount, cell.Row + cell.RowSpan);
         }
         Track[] tracks = NewTracks(rows, rowCount);
-        List<(SlotGrid Cell, ExtentHeight Extent)> spanning = new List<(SlotGrid, ExtentHeight)>();
+        List<(ParamsGrid Cell, ExtentHeight Extent)> spanning = new List<(ParamsGrid, ExtentHeight)>();
         for (int i = 0; i < count; i++)
         {
             LayoutChild item = child(i);
-            SlotGrid cell = item.Slot<SlotGrid>();
+            ParamsGrid cell = item.Params<ParamsGrid>();
             float cellWidth = Span(columnSizes, cell.Column, cell.ColumnSpan, columnGap);
             ExtentHeight extent = item.MeasureHeight(item.WidthIn(cellWidth));
             if (cell.RowSpan == 1)
@@ -215,7 +215,7 @@ public sealed class LayoutGrid : Layout
                 spanning.Add((cell, extent));
             }
         }
-        foreach ((SlotGrid cell, ExtentHeight extent) in spanning)
+        foreach ((ParamsGrid cell, ExtentHeight extent) in spanning)
         {
             Spread(tracks, cell.Row, cell.RowSpan, extent.Min, extent.Natural, rowGap);
         }

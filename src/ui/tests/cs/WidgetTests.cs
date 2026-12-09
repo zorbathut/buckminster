@@ -18,7 +18,7 @@ public class UiWidgetTests : UiInputFixture
         rig.Layer.Navigation = navigation;
         List<UiUser> activations = new List<UiUser>();
         Node button = Widgets.Button(rig.Root, new InputButton { Activated = activations.Add });
-        button.Slot = new UiPlaceSlot(UiTest.R(0, 0, 50, 50));
+        button.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 50, 50));
         rig.Page.Add(button);
         rig.Layout();
         rig.Input.Update(0);

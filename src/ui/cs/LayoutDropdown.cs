@@ -149,7 +149,7 @@ public sealed class LayoutDropdown<T> : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {

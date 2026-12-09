@@ -111,7 +111,7 @@ public sealed class LayoutSlider : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {

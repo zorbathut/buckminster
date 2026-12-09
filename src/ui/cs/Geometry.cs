@@ -31,14 +31,14 @@ public enum Axis
     Vertical,
 }
 
-/// <summary>Where a node sits within the slot its parent gives it, on one axis. Inline alignment is logical: Start is the left in left-to-right content and the right in right-to-left content.</summary>
+/// <summary>Where a node sits within the space its parent gives it, on one axis. Inline alignment is logical: Start is the left in left-to-right content and the right in right-to-left content.</summary>
 public enum Align
 {
-    /// <summary>At the slot's start.</summary>
+    /// <summary>At the space's start.</summary>
     Start,
-    /// <summary>Centered in the slot.</summary>
+    /// <summary>Centered in the space.</summary>
     Center,
-    /// <summary>At the slot's end.</summary>
+    /// <summary>At the space's end.</summary>
     End,
 }
 

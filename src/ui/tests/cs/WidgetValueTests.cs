@@ -66,7 +66,7 @@ internal static class UiWidgetLooks
 
     public static Node Place(UiInputRig rig, Node node, float x, float y, float width, float height)
     {
-        node.Slot = new UiPlaceSlot(UiTest.R(x, y, width, height));
+        node.LayoutParams = new UiPlaceParams(UiTest.R(x, y, width, height));
         rig.Page.Add(node);
         return node;
     }
@@ -512,7 +512,7 @@ public class UiScrollBarTests : UiInputFixture
         (UiInputRig rig, Node scroll, LayoutScroll layout) = Scroll();
         Node wide = rig.Box(scroll.Children[0], 0, 0, 100, 100);
         scroll.Children[0].Layout = new UiPlaceLayout();
-        wide.Slot = new UiPlaceSlot(UiTest.R(0, 0, 100, 100));
+        wide.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 100, 100));
         rig.Layout();
         rig.Record(wide, "wide", UiInputRecorder.Join.Track);
         rig.Press(95, 90);

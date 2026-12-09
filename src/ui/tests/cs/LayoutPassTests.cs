@@ -309,11 +309,11 @@ public class UiDirectionTests
         layer.Root.Layout = new LayoutPin();
         layer.Root.Direction = Direction.Rtl;
         Node pinned = UiTest.Add(layer.Root, new UiBox(0, 50, 0, 10));
-        pinned.Slot = new SlotPin(new[] { new Pin(0, null, 0, 10) }, Array.Empty<Pin>());
+        pinned.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 10) }, Array.Empty<Pin>());
         Node panel = UiTest.Add(layer.Root, new LayoutStack(Axis.Horizontal));
         panel.Direction = Direction.Ltr;
         panel.Width = SizeSpec.Fixed(100);
-        panel.Slot = new SlotPin(new[] { new Pin(0, null, 0, 0) }, new[] { new Pin(0, null, 0, 50) });
+        panel.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 0) }, new[] { new Pin(0, null, 0, 50) });
         Node inside = UiTest.Add(panel, new UiBox(0, 20, 0, 10));
         root.UpdateLayout();
         Assert.That(pinned.Bounds.Min.X, Is.EqualTo(240));
@@ -422,7 +422,7 @@ public class UiPopupTests
         Node button = UiTest.Add(main.Root, null);
         button.Width = SizeSpec.Fixed(50);
         button.Height = SizeSpec.Fixed(20);
-        button.Slot = new SlotPin(new[] { new Pin(0, null, 0, x) }, new[] { new Pin(0, null, 0, y) });
+        button.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, x) }, new[] { new Pin(0, null, 0, y) });
         return (root, button, root.AddLayer("popup"));
     }
 
@@ -498,7 +498,7 @@ public class UiPopupTests
         (UiRoot root, Node button, Layer popups) = Setup(10, 10);
         Popup popup = popups.Open(Content(root), button, Below(button));
         root.UpdateLayout();
-        button.Slot = new SlotPin(new[] { new Pin(0, null, 0, 30) }, new[] { new Pin(0, null, 0, 10) });
+        button.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 30) }, new[] { new Pin(0, null, 0, 10) });
         root.UpdateLayout();
         Assert.That(popup.Content.AbsoluteRect.Min.X, Is.EqualTo(30));
         root.Layers[0].Root.Remove(button);

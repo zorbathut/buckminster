@@ -304,7 +304,7 @@ public sealed class LayoutTextField : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {

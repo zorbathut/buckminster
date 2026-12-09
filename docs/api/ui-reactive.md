@@ -148,10 +148,10 @@ public readonly struct UiLayerScope
 /// The node properties build code sets on what a builder call returns, beyond what the call takes: ui.Label(text).Width(SizeSpec.Fill), or using (ui.Stack(Axis.Vertical).Padding(new Thickness(8))). Like the call's own arguments, a modifier holds for the run that says it: one a run stops setting (under an if that turned false, say) goes back to unset when the run ends, and setting one to its current value costs nothing. Set these properties only through modifiers on nodes the layer builds: a direct write to the node sticks, and the next modifier or reset overwrites it.
 public static class UiModifiers
 {
-    /// Where the node sits in its slot on the block axis (AlignBlock); unset, Start.
+    /// Where the node sits in the space its parent gives it on the block axis (AlignBlock); unset, Start.
     public static T AlignBlock<T>(this T target, Align align) where T : IUiModifiable;
 
-    /// Where the node sits in its slot on the inline axis (AlignInline); unset, Start.
+    /// Where the node sits in the space its parent gives it on the inline axis (AlignInline); unset, Start.
     public static T AlignInline<T>(this T target, Align align) where T : IUiModifiable;
 
     /// Whether the node clips its descendants (ClipChildren); unset, false.
@@ -165,6 +165,9 @@ public static class UiModifiers
 
     /// The height rule (Height); unset, Fit.
     public static T Height<T>(this T target, SizeSpec height) where T : IUiModifiable;
+
+    /// What the node's parent's layout places it by (LayoutParams), such as a grid's cell; unset, none.
+    public static T LayoutParams<T>(this T target, ILayoutParams parameters) where T : IUiModifiable;
 
     /// The largest height (MaxHeight); unset, unbounded. A minimum above it that this run hasn't set is dropped first, as for Single).
     public static T MaxHeight<T>(this T target, float height) where T : IUiModifiable;
@@ -183,9 +186,6 @@ public static class UiModifiers
 
     /// The node's size observer (SizeChanged), asking for a run after each call as the builder's handlers do; unset, none. A fresh delegate each run doesn't call it again: it hears only size changes.
     public static T SizeChanged<T>(this T target, Action<SizeChange> observer) where T : IUiModifiable;
-
-    /// What the node's parent's layout places it by (Slot), such as a grid's cell; unset, none.
-    public static T Slot<T>(this T target, ILayoutSlot slot) where T : IUiModifiable;
 
     /// The node's look (Style); unset, the theme's look for the node's kind.
     public static T Style<T>(this T target, StyleBox style) where T : IUiModifiable;

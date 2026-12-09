@@ -37,7 +37,7 @@ internal sealed class UiInputRig
     {
         Node node = Root.CreateNode();
         node.Layout = new UiPlaceLayout();
-        node.Slot = new UiPlaceSlot(UiTest.R(x, y, width, height));
+        node.LayoutParams = new UiPlaceParams(UiTest.R(x, y, width, height));
         node.Hit = hit;
         parent.Add(node);
         return node;
@@ -213,7 +213,7 @@ public class UiInputHitTests : UiInputFixture
         hudPage.Layout = new UiPlaceLayout();
         Node badge = hud.CreateNode();
         badge.Layout = new UiPlaceLayout();
-        badge.Slot = new UiPlaceSlot(UiTest.R(140, 140, 20, 20));
+        badge.LayoutParams = new UiPlaceParams(UiTest.R(140, 140, 20, 20));
         badge.Hit = HitMode.Self;
         hudPage.Add(badge);
         rig.Input.Attach(rig.Surface, hud);
@@ -646,8 +646,8 @@ public class UiInputHoverTests : UiInputFixture
         rig.Record(b, "b").LogHover = true;
         rig.Layout();
         rig.Move(10, 10);
-        a.Slot = new UiPlaceSlot(UiTest.R(0, 100, 50, 50));
-        b.Slot = new UiPlaceSlot(UiTest.R(0, 0, 50, 50));
+        a.LayoutParams = new UiPlaceParams(UiTest.R(0, 100, 50, 50));
+        b.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 50, 50));
         rig.Layout();
         // Layout fires nothing; the next input call or Update catches up.
         Assert.That(rig.Log, Is.EqualTo(new[] { "a enter" }));
@@ -703,7 +703,7 @@ public class UiInputHoverTests : UiInputFixture
         hudPage.Layout = new UiPlaceLayout();
         Node high = hud.CreateNode();
         high.Layout = new UiPlaceLayout();
-        high.Slot = new UiPlaceSlot(UiTest.R(50, 50, 50, 50));
+        high.LayoutParams = new UiPlaceParams(UiTest.R(50, 50, 50, 50));
         high.Hit = HitMode.Self;
         hudPage.Add(high);
         rig.Input.Attach(rig.Surface, hud);

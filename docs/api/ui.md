@@ -9,16 +9,16 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster.Ui`
 
 ```csharp
-/// Where a node sits within the slot its parent gives it, on one axis. Inline alignment is logical: Start is the left in left-to-right content and the right in right-to-left content.
+/// Where a node sits within the space its parent gives it, on one axis. Inline alignment is logical: Start is the left in left-to-right content and the right in right-to-left content.
 public enum Align
 {
-    /// At the slot's start.
+    /// At the space's start.
     Start = 0,
 
-    /// Centered in the slot.
+    /// Centered in the space.
     Center = 1,
 
-    /// At the slot's end.
+    /// At the space's end.
     End = 2,
 }
 
@@ -196,8 +196,8 @@ public sealed class HitPath
     public Node? Target { get; }
 }
 
-/// Marks a type as per-child parameters for a particular container, carried on the child as Slot. Slots are compared by value, so they should be immutable records.
-public interface ILayoutSlot
+/// Marks a type as per-child parameters for a particular container, carried on the child as LayoutParams. Parameters are compared by value, so they should be immutable records.
+public interface ILayoutParams
 {
 }
 
@@ -436,8 +436,8 @@ public abstract class Layout
     /// Whether this layout's measured size never depends on its children. If so, changes below the node stop there instead of remeasuring its ancestors.
     public bool MeasuresWithoutChildren { get; }
 
-    /// The slot type this layout reads from its children, or null if it reads none. A child carrying any other slot type is refused.
-    public Type? SlotType { get; }
+    /// The type of per-child parameters this layout reads from its children (LayoutParams), or null if it reads none. A child carrying parameters of any other type is refused.
+    public Type? ParamsType { get; }
 
     /// Places every child within a content box of size, in logical coordinates (inline start, block start).
     public abstract void Arrange(ArrangeContext context, Vector2F size);
@@ -466,8 +466,8 @@ public abstract class Layout
     /// Sets a property backing field: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with invalidation. property names it in errors. Returns whether it changed, for a setter with more to do (a cache to drop).
     protected bool Set<T>(ref T field, T value, Invalidation invalidation, string property);
 
-    /// Checks child's slot when it is set on an attached child, or when a child carrying one is attached; throw to refuse it. The default accepts anything.
-    protected internal virtual void ValidateChildSlot(Node child, ILayoutSlot slot);
+    /// Checks child's parameters when they are set on an attached child, or when a child carrying one is attached; throw to refuse it. The default accepts anything.
+    protected internal virtual void ValidateChildParams(Node child, ILayoutParams parameters);
 }
 
 /// A check box: an indicator at the inline start, checked or not, then at most one content child (its label, or anything), which activating anywhere on the node toggles: a primary press released over it, or Accept. It paints the indicator from Style in its node's interaction state, so the whole row's hover, press and disabled reach it. Set a node up as one with LayoutCheck).
@@ -479,7 +479,7 @@ public sealed class LayoutCheck : Layout
 
     /// Whether it is checked, which the user toggles and the app may set too.
     public UserValue<bool> Checked { get; }
-    public Type? SlotType { get; }
+    public Type? ParamsType { get; }
 
     /// The indicator's look, or null (the default) for the theme's (CheckBoxParts).
     public StyleIndicator? Style { get; set; }
@@ -505,7 +505,7 @@ public readonly struct LayoutChild
     /// The child's height at outer width width, as an item competing for space.
     public DistributionItem HeightItem(float width);
 
-    /// Whether this proxy is for other, for layouts whose slots refer to sibling nodes.
+    /// Whether this proxy is for other, for layouts whose per-child parameters refer to sibling nodes.
     public bool Is(Node other);
 
     /// The child's measured height at outer width width.
@@ -514,7 +514,13 @@ public readonly struct LayoutChild
     /// The child's measured width, padding and min/max included.
     public Extent MeasureWidth();
 
-    /// Gives the child a slot. The framework sizes the child within it (filling it on an axis where the child grows, otherwise at its natural size capped by the slot) and aligns it by its own alignment.
+    /// The child's parameters (LayoutParams), which must be a T.
+    public T Params<T>() where T : class, ILayoutParams;
+
+    /// The child's parameters if it carries a T, or null if it carries none.
+    public T ParamsOrNull<T>() where T : class, ILayoutParams;
+
+    /// Gives the child a rectangle. The framework sizes the child within it (filling it on an axis where the child grows, otherwise at its natural size capped by the rectangle) and aligns it by its own alignment.
     public void Place(float inlineStart, float blockStart, float width, float height);
 
     /// Gives the child exactly this rectangle, ignoring its size rule and alignment. For layouts that compute sizes themselves, such as LayoutPin.
@@ -523,14 +529,8 @@ public readonly struct LayoutChild
     /// Leaves the child unplaced this pass: it isn't shown and has no current rectangle.
     public void Skip();
 
-    /// The child's slot, which must be a T.
-    public T Slot<T>() where T : class, ILayoutSlot;
-
-    /// The child's slot if it carries a T, or null if it carries none.
-    public T SlotOrNull<T>() where T : class, ILayoutSlot;
-
-    /// The width the child takes in a slot slotWidth wide: the slot clamped to its measure if it grows, otherwise its natural width capped by the slot but never below its minimum.
-    public float WidthIn(float slotWidth);
+    /// The width the child takes in a space spaceWidth wide: the space clamped to its measure if it grows, otherwise its natural width capped by the space but never below its minimum.
+    public float WidthIn(float spaceWidth);
 
     /// The child's width as an item competing for space.
     public DistributionItem WidthItem();
@@ -552,7 +552,7 @@ public sealed class LayoutDropdown<T> : Layout
 
     /// The options, in the order the list shows them. Setting an equal list changes nothing; a different one while the list is open rebuilds it.
     public IReadOnlyList<DropdownOption<T>> Options { get; set; }
-    public Type? SlotType { get; }
+    public Type? ParamsType { get; }
 
     /// The arrow's look, or null (the default) for the theme's (DropdownParts).
     public StyleDropdown? Style { get; set; }
@@ -579,13 +579,13 @@ public sealed class LayoutFlow : Layout
 
     /// The space between lines. Finite and non-negative.
     public float LineGap { get; set; }
-    public Type? SlotType { get; }
+    public Type? ParamsType { get; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
 }
 
-/// Lays children out in cells given by their SlotGrids. Columns are sized first, from the children's widths; rows then from the children's heights at their cells' widths. A track's rule is Fit (by content), Single), or Single) (content, plus a weighted share of spare space). A child spanning several tracks spreads whatever its size exceeds the tracks' total over the non-fixed tracks it spans, equally.
+/// Lays children out in cells given by their ParamsGrids. Columns are sized first, from the children's widths; rows then from the children's heights at their cells' widths. A track's rule is Fit (by content), Single), or Single) (content, plus a weighted share of spare space). A child spanning several tracks spreads whatever its size exceeds the tracks' total over the non-fixed tracks it spans, equally.
 public sealed class LayoutGrid : Layout
 {
     /// A grid with one column per entry of columns.
@@ -596,13 +596,13 @@ public sealed class LayoutGrid : Layout
 
     /// The column rules; children may not reach past the last column.
     public IReadOnlyList<SizeSpec> Columns { get; set; }
+    public Type? ParamsType { get; }
 
     /// The space between rows. Finite and non-negative.
     public float RowGap { get; set; }
 
     /// Rules for the first rows; rows past the list, and all rows by default, are Fit.
     public IReadOnlyList<SizeSpec> Rows { get; set; }
-    public Type? SlotType { get; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
@@ -614,7 +614,7 @@ public sealed class LayoutImage : Layout
     /// An image of all of texture, untinted. The texture must hold premultiplied colour (ColorPremultiplied).
     public LayoutImage(Texture texture);
     public bool MeasuresWithoutChildren { get; }
-    public Type? SlotType { get; }
+    public Type? ParamsType { get; }
 
     /// The texture shown, which must hold premultiplied colour.
     public Texture Texture { get; set; }
@@ -635,11 +635,11 @@ public sealed class LayoutPin : Layout
 {
     public LayoutPin();
     public bool MeasuresWithoutChildren { get; }
-    public Type? SlotType { get; }
+    public Type? ParamsType { get; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
-    protected internal override void ValidateChildSlot(Node child, ILayoutSlot slot);
+    protected internal override void ValidateChildParams(Node child, ILayoutParams parameters);
 }
 
 /// A progress bar: a track filled from the inline start as far as Value goes from Min to Max. Display only: nothing the user does changes it. Each is kept as set and the fill applies the value clamped, so they can be set in any order; while Max is no more than Min, it shows empty. It has no children, and paints from Style in its node's interaction state. Set a node up as one with LayoutProgress).
@@ -656,7 +656,7 @@ public sealed class LayoutProgress : Layout
 
     /// The value at which it is empty. Finite; default 0.
     public double Min { get; set; }
-    public Type? SlotType { get; }
+    public Type? ParamsType { get; }
 
     /// The parts' look, or null (the default) for the theme's (Progress).
     public StyleProgress? Style { get; set; }
@@ -682,7 +682,7 @@ public sealed class LayoutRadio<T> : Layout
 
     /// Whether it shows as checked: inside its group's node, with the group's value its own.
     public bool IsChecked { get; }
-    public Type? SlotType { get; }
+    public Type? ParamsType { get; }
 
     /// The indicator's look, or null (the default) for the theme's (RadioParts).
     public StyleIndicator? Style { get; set; }
@@ -719,7 +719,7 @@ public sealed class LayoutScroll : Layout
 
     /// How far the content is scrolled, from its top, which the user changes by scrolling and the app may set too. Applied clamped to the scrollable range; the stored value is kept as set.
     public UserValue<float> Offset { get; }
-    public Type? SlotType { get; }
+    public Type? ParamsType { get; }
 
     /// The bar's look, or null (the default) for the theme's (ScrollBar).
     public StyleScrollBar? Style { get; set; }
@@ -748,10 +748,10 @@ public sealed class LayoutSlider : Layout
 
     /// How far Page Up and Page Down move it; null (the default) for a tenth of the range, but at least a step. Finite and positive.
     public double? PageStep { get; set; }
+    public Type? ParamsType { get; }
 
     /// The bounds and step. Min and Max finite with Min no more than Max; Step finite and non-negative. Default 0 to 1, continuous. Changing it never changes Value, only what it applies as.
     public SliderRange Range { get; set; }
-    public Type? SlotType { get; }
 
     /// The parts' look, or null (the default) for the theme's (SliderParts).
     public StyleSlider? Style { get; set; }
@@ -776,7 +776,7 @@ public sealed class LayoutStack : Layout
 
     /// The space between adjacent children. Finite and non-negative.
     public float Gap { get; set; }
-    public Type? SlotType { get; }
+    public Type? ParamsType { get; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
@@ -797,10 +797,10 @@ public sealed class LayoutText : Layout
     /// The families the text is set in, in fallback order and all from one library, over its style's family; null (the default) for the style's. At least one.
     public IReadOnlyList<FontFamily>? Families { get; set; }
     public bool MeasuresWithoutChildren { get; }
+    public Type? ParamsType { get; }
 
     /// The text's size in logical units (an em), over its style's; null (the default) for the style's.
     public float? Size { get; set; }
-    public Type? SlotType { get; }
 
     /// The text's own style, or null (the default) for the one its node inherits (InheritedTextStyle). The properties below override single fields of whichever applies.
     public StyleText? Style { get; set; }
@@ -852,6 +852,7 @@ public sealed class LayoutTextField : Layout
 
     /// Whether the field holds a paragraph: Enter inserts a line break, and lines wrap at the field's width. A multi-line field reveals its caret through an enclosing LayoutScroll; a single line scrolls itself.
     public bool Multiline { get; set; }
+    public Type? ParamsType { get; }
 
     /// The composition in progress while a user edits the field: what the IME shows at the caret, not yet part of the text.
     public string Preedit { get; }
@@ -867,7 +868,6 @@ public sealed class LayoutTextField : Layout
 
     /// The text's size in logical units, over its style's; null (the default) for the style's.
     public float? Size { get; set; }
-    public Type? SlotType { get; }
 
     /// The field's own text style, or null (the default) for the one its node inherits (InheritedTextStyle). The properties below override single fields of whichever applies.
     public StyleText? Style { get; set; }
@@ -994,10 +994,10 @@ public sealed class Node
     /// This node's rectangle relative to the surface, as of the last layout. Refused while a layout is measuring.
     public Rect2F AbsoluteRect { get; }
 
-    /// Where this node sits within its slot on the block axis when it doesn't fill it. Default Start.
+    /// Where this node sits within the space its parent gives it on the block axis, when it doesn't fill it. Default Start.
     public Align AlignBlock { get; set; }
 
-    /// Where this node sits within its slot on the inline axis when it doesn't fill it. Default Start.
+    /// Where this node sits within the space its parent gives it on the inline axis, when it doesn't fill it. Default Start.
     public Align AlignInline { get; set; }
 
     /// The input behaviours attached to this node, each its own participant, run in list order after the layout's own (Behavior). Null is refused. Removing a behaviour ends any interaction it is in (Removed).
@@ -1069,6 +1069,9 @@ public sealed class Node
     /// How this node measures and places its children; null for a leaf, whose children (if any) are never placed.
     public Layout? Layout { get; set; }
 
+    /// Parameters this node's parent's layout reads, such as a ParamsPin; null if the parent needs none. Parameters of a type the parent doesn't read is refused when the parent measures.
+    public ILayoutParams? LayoutParams { get; set; }
+
     /// The largest height this node takes, padding included; it beats a measured minimum, and the content clips. Default unbounded.
     public float MaxHeight { get; set; }
 
@@ -1104,9 +1107,6 @@ public sealed class Node
 
     /// Called by Update after layout, in tree order: on this node's first layout once set, and whenever its size, rounded to physical pixels, differs from the size last delivered. Writes made here (to nodes, or state a reactive layer rebuilds from) are laid out within the same Update. Reassigning it keeps what was last delivered, so a reactive layer setting a fresh delegate every run doesn't call it again; setting it from null starts over. An exception it throws is reported, and the rest are still called.
     public Action<SizeChange>? SizeChanged { get; set; }
-
-    /// Parameters this node's parent's layout reads, such as a SlotPin; null if the parent needs none. A slot of a type the parent doesn't read is refused when the parent measures.
-    public ILayoutSlot? Slot { get; set; }
 
     /// AbsoluteRect with each edge rounded to the nearest physical pixel at Scale, so adjacent nodes share edges exactly. Still in logical units.
     public Rect2F SnappedRect { get; }
@@ -1232,6 +1232,43 @@ public sealed class PainterImage : Painter, IEquatable<PainterImage>
     /// The region of the texture drawn, 0 to 1 across it; inverted on an axis (Max below Min), it mirrors the image along that axis.
     public Rect2F Uv { get; }
     public override void Paint(PaintContext context, Vector2F size);
+}
+
+/// Where a child sits in a LayoutGrid: its first row and column, and how many of each it spans (at least 1).
+public sealed class ParamsGrid : IEquatable<ParamsGrid>, ILayoutParams
+{
+    /// A cell at row, column spanning rowSpan rows and columnSpan columns.
+    public ParamsGrid(int row, int column, int rowSpan = 1, int columnSpan = 1);
+
+    /// The first column.
+    public int Column { get; }
+
+    /// The number of columns covered.
+    public int ColumnSpan { get; }
+
+    /// The first row.
+    public int Row { get; }
+
+    /// The number of rows covered.
+    public int RowSpan { get; }
+}
+
+/// A child's pins within a LayoutPin: up to two per axis. Two pins on an axis fix the child's size on it; one pin positions it at its own size; none puts it at the start.
+public sealed class ParamsPin : IEquatable<ParamsPin>, ILayoutParams
+{
+    /// Pins for the inline (inline) and block (block) axes, at most two each, at distinct Mine fractions.
+    public ParamsPin(IReadOnlyList<Pin> inline, IReadOnlyList<Pin> block);
+
+    /// The block-axis pins.
+    public IReadOnlyList<Pin> Block { get; }
+
+    /// The inline-axis pins.
+    public IReadOnlyList<Pin> Inline { get; }
+    public bool Equals(ParamsPin? other);
+    public override int GetHashCode();
+
+    /// The pins on axis.
+    public IReadOnlyList<Pin> On(Axis axis);
 }
 
 /// One pin on one axis: the point at fraction Mine along the child (0 its start, 1 its end) sits at fraction Theirs along Target, plus Offset. A null target means the parent's content box. Fractions on the inline axis are logical, so they mirror in right-to-left content.
@@ -1601,7 +1638,7 @@ public enum SizeKind
     /// A fixed size, padding included.
     Fixed = 1,
 
-    /// The node takes a weighted share of its parent's spare space along a distributing axis, and fills the slot on any other.
+    /// The node takes a weighted share of its parent's spare space along a distributing axis, and fills the space it is given on any other.
     Grow = 2,
 }
 
@@ -1633,43 +1670,6 @@ public readonly struct SliderRange : IEquatable<SliderRange>
     public double Max { get; set; }
     public double Min { get; set; }
     public double Step { get; set; }
-}
-
-/// Where a child sits in a LayoutGrid: its first row and column, and how many of each it spans (at least 1).
-public sealed class SlotGrid : IEquatable<SlotGrid>, ILayoutSlot
-{
-    /// A cell at row, column spanning rowSpan rows and columnSpan columns.
-    public SlotGrid(int row, int column, int rowSpan = 1, int columnSpan = 1);
-
-    /// The first column.
-    public int Column { get; }
-
-    /// The number of columns covered.
-    public int ColumnSpan { get; }
-
-    /// The first row.
-    public int Row { get; }
-
-    /// The number of rows covered.
-    public int RowSpan { get; }
-}
-
-/// A child's pins within a LayoutPin: up to two per axis. Two pins on an axis fix the child's size on it; one pin positions it at its own size; none puts it at the start.
-public sealed class SlotPin : IEquatable<SlotPin>, ILayoutSlot
-{
-    /// Pins for the inline (inline) and block (block) axes, at most two each, at distinct Mine fractions.
-    public SlotPin(IReadOnlyList<Pin> inline, IReadOnlyList<Pin> block);
-
-    /// The block-axis pins.
-    public IReadOnlyList<Pin> Block { get; }
-
-    /// The inline-axis pins.
-    public IReadOnlyList<Pin> Inline { get; }
-    public bool Equals(SlotPin? other);
-    public override int GetHashCode();
-
-    /// The pins on axis.
-    public IReadOnlyList<Pin> On(Axis axis);
 }
 
 /// A node's look (Style): its padding, a box per interaction state, a focus ring, and the text style its subtree takes. The box changes with the node's state (disabled, then pressed, then hovered, then normal, the first that applies), field by field over Normal; padding and text never change with state, so a state change only repaints.

@@ -222,7 +222,7 @@ public sealed class LayoutRadio<T> : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {

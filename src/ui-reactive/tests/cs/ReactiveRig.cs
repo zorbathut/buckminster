@@ -81,7 +81,7 @@ internal sealed class RxCountingColumn : Layout
 {
     public int Measures { get; private set; }
 
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {

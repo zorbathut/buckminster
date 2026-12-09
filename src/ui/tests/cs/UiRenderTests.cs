@@ -82,7 +82,7 @@ public class UiRenderTests
             Layer main = root.AddLayer("main");
             main.Root.Layout = new LayoutPin();
             Node panel = UiTest.Add(main.Root, new LayoutStack(Axis.Vertical) { Gap = 2 });
-            panel.Slot = new SlotPin(new[] { new Pin(0, null, 0, 4) }, new[] { new Pin(0, null, 0, 4) });
+            panel.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 4) }, new[] { new Pin(0, null, 0, 4) });
             panel.Width = SizeSpec.Fixed(52);
             panel.Height = SizeSpec.Fixed(38);
             panel.Padding = new Thickness(4, 4, 4, 4);
@@ -99,7 +99,7 @@ public class UiRenderTests
             }
             // An outline: a border over a transparent fill, whose inner edge must not fringe dark.
             Node outline = UiTest.Add(main.Root, null);
-            outline.Slot = new SlotPin(new[] { new Pin(0, null, 0, 44) }, new[] { new Pin(0, null, 0, 10) });
+            outline.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 44) }, new[] { new Pin(0, null, 0, 10) });
             outline.Width = SizeSpec.Fixed(10);
             outline.Height = SizeSpec.Fixed(10);
             outline.Painter = new PainterBox(Color.Transparent, 3, 2, Color.White);

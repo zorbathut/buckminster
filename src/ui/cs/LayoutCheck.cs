@@ -47,7 +47,7 @@ public sealed class LayoutCheck : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? SlotType
+    public override Type? ParamsType
     {
         get
         {

@@ -14,11 +14,11 @@ public class UiGridTests
         Layer layer = root.AddLayer("main");
         layer.Root.Layout = new LayoutGrid(new[] { SizeSpec.Fit, SizeSpec.Fixed(30), SizeSpec.Grow(1) });
         Node a = UiTest.Add(layer.Root, new UiBox(10, 40, 0, 10));
-        a.Slot = new SlotGrid(0, 0);
+        a.LayoutParams = new ParamsGrid(0, 0);
         Node b = UiTest.Add(layer.Root, new UiBox(0, 100, 0, 10));
-        b.Slot = new SlotGrid(0, 1);
+        b.LayoutParams = new ParamsGrid(0, 1);
         Node c = UiTest.Add(layer.Root, new UiBox(0, 20, 0, 10));
-        c.Slot = new SlotGrid(0, 2);
+        c.LayoutParams = new ParamsGrid(0, 2);
         root.UpdateLayout();
         // Columns 40, 30 and 130: the fixed column ignores its content, and the growing one takes the spare space.
         Assert.That(a.Bounds, Is.EqualTo(UiTest.R(0, 0, 40, 10)));
@@ -55,11 +55,11 @@ public class UiGridTests
         layout.ColumnGap = 10;
         Node grid = UiTest.Add(page, layout);
         Node a = UiTest.Add(grid, new UiBox(20, 20, 0, 10));
-        a.Slot = new SlotGrid(0, 0);
+        a.LayoutParams = new ParamsGrid(0, 0);
         Node b = UiTest.Add(grid, new UiBox(20, 20, 0, 10));
-        b.Slot = new SlotGrid(0, 1);
+        b.LayoutParams = new ParamsGrid(0, 1);
         Node wide = UiTest.Add(grid, new UiBox(100, 100, 0, 10));
-        wide.Slot = new SlotGrid(1, 0, columnSpan: 2);
+        wide.LayoutParams = new ParamsGrid(1, 0, columnSpan: 2);
         root.UpdateLayout();
         // The span needs 100 against 20 + 10 + 20: the other 50 splits evenly, so both columns become 45.
         Assert.That(grid.Bounds.Size.X, Is.EqualTo(100));
@@ -74,9 +74,9 @@ public class UiGridTests
         Layer layer = root.AddLayer("main");
         layer.Root.Layout = new LayoutGrid(new[] { SizeSpec.Fixed(50), SizeSpec.Fixed(50) });
         Node text = UiTest.Add(layer.Root, new UiMonoText("aaaa bbbb cccc"));
-        text.Slot = new SlotGrid(0, 0, columnSpan: 2);
+        text.LayoutParams = new ParamsGrid(0, 0, columnSpan: 2);
         Node below = UiTest.Add(layer.Root, new UiBox(0, 10, 0, 10));
-        below.Slot = new SlotGrid(1, 0);
+        below.LayoutParams = new ParamsGrid(1, 0);
         root.UpdateLayout();
         // 100 wide across both columns, the text wraps to two lines.
         Assert.That(text.Bounds.Size, Is.EqualTo(new Vector2F(100, 40)));
@@ -84,14 +84,14 @@ public class UiGridTests
     }
 
     [Test]
-    public void SlotOutsideTheColumns_FailsTheGrid()
+    public void CellOutsideTheColumns_FailsTheGrid()
     {
         using EngineScope scope = new EngineScope();
         UiRoot root = UiTest.Root(300, 300);
         Layer layer = root.AddLayer("main");
         layer.Root.Layout = new LayoutGrid(new[] { SizeSpec.Fit });
         Node node = UiTest.Add(layer.Root, new UiBox(0, 10, 0, 10));
-        node.Slot = new SlotGrid(0, 1);
+        node.LayoutParams = new ParamsGrid(0, 1);
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("spans columns 1..1, but the grid has 1"));
         root.UpdateLayout();
         Assert.That(node.IsPlaced, Is.False);
@@ -233,11 +233,11 @@ public class UiGridSpanTests
         Node page = UiTest.Layer(root, Axis.Vertical);
         Node grid = UiTest.Add(page, new LayoutGrid(new[] { SizeSpec.Fit, SizeSpec.Fit }));
         Node tall = UiTest.Add(grid, new UiBox(0, 10, 0, 60));
-        tall.Slot = new SlotGrid(0, 0, rowSpan: 2);
+        tall.LayoutParams = new ParamsGrid(0, 0, rowSpan: 2);
         Node top = UiTest.Add(grid, new UiBox(0, 10, 0, 10));
-        top.Slot = new SlotGrid(0, 1);
+        top.LayoutParams = new ParamsGrid(0, 1);
         Node bottom = UiTest.Add(grid, new UiBox(0, 10, 0, 10));
-        bottom.Slot = new SlotGrid(1, 1);
+        bottom.LayoutParams = new ParamsGrid(1, 1);
         root.UpdateLayout();
         // Rows of 10 each fall 40 short of the span's 60; each gets 20 more.
         Assert.That(bottom.Bounds.Min.Y, Is.EqualTo(30));

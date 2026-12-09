@@ -213,30 +213,30 @@ public readonly struct LayoutChild
         }
     }
 
-    /// <summary>Whether this proxy is for <paramref name="other"/>, for layouts whose slots refer to sibling nodes.</summary>
+    /// <summary>Whether this proxy is for <paramref name="other"/>, for layouts whose per-child parameters refer to sibling nodes.</summary>
     public bool Is(Node other)
     {
         return node == other;
     }
 
-    /// <summary>The child's slot, which must be a <typeparamref name="T"/>.</summary>
-    public T Slot<T>() where T : class, ILayoutSlot
+    /// <summary>The child's parameters (<see cref="Node.LayoutParams"/>), which must be a <typeparamref name="T"/>.</summary>
+    public T Params<T>() where T : class, ILayoutParams
     {
-        if (node.Slot is T slot)
+        if (node.LayoutParams is T parameters)
         {
-            return slot;
+            return parameters;
         }
-        throw new InvalidOperationException($"UI layout: node {node.Id} carries {(node.Slot == null ? "no slot" : "a " + node.Slot.GetType().Name)}, but its parent's layout needs a {typeof(T).Name}.");
+        throw new InvalidOperationException($"UI layout: node {node.Id} carries {(node.LayoutParams == null ? "no parameters" : "a " + node.LayoutParams.GetType().Name)}, but its parent's layout needs a {typeof(T).Name}.");
     }
 
-    /// <summary>The child's slot if it carries a <typeparamref name="T"/>, or null if it carries none.</summary>
-    public T? SlotOrNull<T>() where T : class, ILayoutSlot
+    /// <summary>The child's parameters if it carries a <typeparamref name="T"/>, or null if it carries none.</summary>
+    public T? ParamsOrNull<T>() where T : class, ILayoutParams
     {
-        if (node.Slot == null)
+        if (node.LayoutParams == null)
         {
             return null;
         }
-        return Slot<T>();
+        return Params<T>();
     }
 
     /// <summary>The child's width rule.</summary>
@@ -269,10 +269,10 @@ public readonly struct LayoutChild
         return node.MeasureHeightOuter(width);
     }
 
-    /// <summary>The width the child takes in a slot <paramref name="slotWidth"/> wide: the slot clamped to its measure if it grows, otherwise its natural width capped by the slot but never below its minimum.</summary>
-    public float WidthIn(float slotWidth)
+    /// <summary>The width the child takes in a space <paramref name="spaceWidth"/> wide: the space clamped to its measure if it grows, otherwise its natural width capped by the space but never below its minimum.</summary>
+    public float WidthIn(float spaceWidth)
     {
-        return node.WidthIn(slotWidth);
+        return node.WidthIn(spaceWidth);
     }
 
     /// <summary>The child's width as an item competing for space.</summary>
@@ -289,7 +289,7 @@ public readonly struct LayoutChild
         return new DistributionItem(extent.Min, extent.Natural, node.EffectiveMax(Axis.Vertical), GrowWeight(node.Height));
     }
 
-    /// <summary>Gives the child a slot. The framework sizes the child within it (filling it on an axis where the child grows, otherwise at its natural size capped by the slot) and aligns it by its own alignment.</summary>
+    /// <summary>Gives the child a rectangle. The framework sizes the child within it (filling it on an axis where the child grows, otherwise at its natural size capped by the rectangle) and aligns it by its own alignment.</summary>
     public void Place(float inlineStart, float blockStart, float width, float height)
     {
         Arranging().Decide(node, new ArrangeContext.ChildRect(inlineStart, blockStart, width, height, false));
