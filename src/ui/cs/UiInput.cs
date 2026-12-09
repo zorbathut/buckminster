@@ -365,6 +365,10 @@ public sealed partial class UiInput
             Validate(pointer, state);
             state.Surface = surface;
             state.Position = position;
+            if (pressed)
+            {
+                state.TooltipDismissed = true;
+            }
             return pressed ? Press(surface, pointer, state, button, position, modifiers) : Release(surface, pointer, state, button, cancelled, position, modifiers);
         });
     }
@@ -1022,6 +1026,7 @@ public sealed partial class UiInput
                 Flush();
             }
             EnsureAcceptPressed();
+            EnsureTooltips();
             return result;
         }
         catch
@@ -1111,6 +1116,14 @@ public sealed partial class UiInput
         public double LastClickTime;
         public Vector2F LastClickPosition;
         public int LastClickCount;
+        // The tooltip under way: the node the pointer rests on that has one, since when, and the box shown for it, if any.
+        public Node? TooltipNode;
+        // The text of the tooltip under way, so a changed text shows anew; null for built content, whose builder may be a fresh closure every frame.
+        public string? TooltipText;
+        public double TooltipSince;
+        public Popup? TooltipPopup;
+        // A press or Escape put the tooltip away; it stays away until the pointer moves to another node.
+        public bool TooltipDismissed;
     }
 
     // One interaction: from its first button down to its last up, owned by whoever took the first press.

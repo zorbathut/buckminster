@@ -394,7 +394,7 @@ public sealed class Layer
     /// Whether navigation (keys, a gamepad) works in this layer: its focus scope then holds a user's focus whenever it has anything focusable. Off by default, so a HUD's buttons never take the arrows or Space from the game; a press can still focus a NavigationAndPress node in it, which then takes keys.
     public bool Navigation { get; set; }
 
-    /// The open popups, in the order they opened.
+    /// The open popups, in the order they opened; tooltips input shows are the framework's and left out.
     public IReadOnlyList<Popup> Popups { get; }
 
     /// The layer's root node, which always takes the whole surface whatever its own size rules say.
@@ -959,6 +959,9 @@ public sealed class Node
 
     /// The text style this node's subtree takes (text that sets none of its own), over its look's Text; null (the default) to take that, or its ancestors'.
     public StyleText? TextStyle { get; set; }
+
+    /// What this node shows when a pointer rests on it, or null for nothing. A text tooltip is also its description to assistive tech, unless Semantics gives one. A tooltip shown when it changes goes, and the new one waits out the delay again. Touch shows no tooltips.
+    public Tooltip? Tooltip { get; set; }
 
     /// The width rule. Default Fit.
     public SizeSpec Width { get; set; }
@@ -1553,7 +1556,7 @@ public sealed class StyleText : IEquatable<StyleText>
     public float Weight { get; set; }
 }
 
-/// How tooltips look: the box their content sits in (its text style included), and where it sits against the node it describes. How long the pointer must rest before one shows is input's.
+/// How tooltips look: the box their content sits in (its text style included), and where it sits against the node it describes. How long the pointer must rest before one shows is input's (TooltipDelay).
 public sealed class StyleTooltip : IEquatable<StyleTooltip>
 {
     public StyleTooltip();
@@ -1671,6 +1674,22 @@ public readonly struct Thickness : IEquatable<Thickness>
     public float Top { get; set; }
 }
 
+/// What a node shows when a pointer rests on it (Tooltip): text, or content built when it shows. It sits in the theme's tooltip look (Tooltip) in the topmost layer, below the node, takes no pointer and no focus, and goes when the pointer leaves, presses or Escape is pressed. A text tooltip is also the node's description to assistive tech, unless its Semantics gives one.
+public sealed class Tooltip : IEquatable<Tooltip>
+{
+    /// A tooltip showing what content builds, a detached node of the root it's given, each time it shows.
+    public Tooltip(Func<UiRoot, Node> content);
+
+    /// A tooltip showing text, wrapped at the theme's tooltip width.
+    public Tooltip(string text);
+
+    /// What builds the content, or null for text.
+    public Func<UiRoot, Node>? Content { get; }
+
+    /// The text shown, or null for built content.
+    public string? Text { get; }
+}
+
 /// The input context for a set of UI roots: its users and their pointers, the interactions under way, and hover. Input arrives through its calls, synchronously, against the roots' current arranged geometry, and each says whether the UI used the event; whatever it didn't use belongs to the game. Ownership is per press: a press the UI didn't take is the game's until its last button comes up, whatever it passes over. The wheel isn't a press: it goes by where it is, whatever press is under way. App code (behaviours) runs only inside these calls, never during layout, paint or drawing. Nothing is static, so contexts never interfere; a root is in one context at a time.
 public sealed class UiInput
 {
@@ -1686,6 +1705,12 @@ public sealed class UiInput
 
     /// The context's clock, in seconds, as Double) last set it.
     public double Time { get; }
+
+    /// How long, in seconds of the context's clock (Double)), a pointer must rest on a node before its tooltip shows. Default 0.5.
+    public double TooltipDelay { get; set; }
+
+    /// The delay instead of TooltipDelay when another tooltip went away just before, so moving from one node to the next shows each at once. Default 0.05.
+    public double TooltipReshowDelay { get; set; }
     public IReadOnlyList<UiUser> Users { get; }
 
     /// Raised at the end of every Double), once hover and the invariants have caught up: where a bridge reads what changed during the frame, such as UiUser).

@@ -80,7 +80,8 @@ public sealed partial class UiInput
     // One node and what's beneath it: the node joins the tree if it has semantics or is focusable, else its children go to `parent`. Under a presentational role only focusable nodes join.
     private void Describe(Node node, SemanticNode parent, Dictionary<Node, List<Node>> popups, bool presentational, SemanticTree tree)
     {
-        if (!node.IsPlacedSelf)
+        // A tooltip's box is left out: its text is the described node's description.
+        if (!node.IsPlacedSelf || node.RootInfo?.Popup?.Transient == true)
         {
             return;
         }
@@ -122,7 +123,12 @@ public sealed partial class UiInput
     private static Semantics? MergedSemantics(Node node)
     {
         Semantics? described = node.Layout?.Describe();
-        return node.Semantics != null ? node.Semantics.Over(described) : described;
+        Semantics? merged = node.Semantics != null ? node.Semantics.Over(described) : described;
+        if (node.Tooltip?.Text is string tip && merged?.Description == null)
+        {
+            merged = (merged ?? new Semantics()) with { Description = tip };
+        }
+        return merged;
     }
 
     private SemanticNode Described(Node node, SemanticNode parent, Semantics? merged)

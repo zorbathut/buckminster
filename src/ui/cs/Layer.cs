@@ -43,12 +43,12 @@ public sealed class Layer
     /// <summary>The layer's root node, which always takes the whole surface whatever its own size rules say.</summary>
     public Node Root { get; }
 
-    /// <summary>The open popups, in the order they opened.</summary>
+    /// <summary>The open popups, in the order they opened; tooltips input shows are the framework's and left out.</summary>
     public IReadOnlyList<Popup> Popups
     {
         get
         {
-            return popups;
+            return popups.FindAll(popup => !popup.Transient);
         }
     }
 
@@ -76,11 +76,22 @@ public sealed class Layer
         {
             throw new InvalidOperationException($"UI: a popup's owner (node {owner.Id}) can't be inside its own content.");
         }
-        Popup popup = new Popup(this, content, owner, placement);
-        CheckTarget(placement, popup, popups.Count);
-        content.RootInfo = new RootInfo(this, popup);
+        return Mount(new Popup(this, content, owner, placement, transient: false));
+    }
+
+    // A tooltip input shows: laid out, painted and hit-tested like any popup, but out of the app's Popups, focus and keys (UiInput's tops).
+    internal Popup OpenTransient(Node content, Node owner, Placement placement)
+    {
+        root.CheckIdle(nameof(Open));
+        return Mount(new Popup(this, content, owner, placement, transient: true));
+    }
+
+    private Popup Mount(Popup popup)
+    {
+        CheckTarget(popup.Placement, popup, popups.Count);
+        popup.Content.RootInfo = new RootInfo(this, popup);
         // Laid out and painted while unmounted, perhaps under another theme or fonts.
-        content.MarkSubtreeDirty();
+        popup.Content.MarkSubtreeDirty();
         popups.Add(popup);
         return popup;
     }
@@ -123,8 +134,9 @@ public sealed class Popup
 {
     private Placement placement;
 
-    internal Popup(Layer layer, Node content, Node owner, Placement placement)
+    internal Popup(Layer layer, Node content, Node owner, Placement placement, bool transient)
     {
+        Transient = transient;
         Layer = layer;
         Content = content;
         Owner = owner;
@@ -133,6 +145,9 @@ public sealed class Popup
 
     /// <summary>The layer it's open in.</summary>
     public Layer Layer { get; }
+
+    // A tooltip input shows, which the app's Popups, focus and keys pass over.
+    internal bool Transient { get; }
 
     /// <summary>The popup's content node, whose size is measured from its rules and capped by the safe area.</summary>
     public Node Content { get; }

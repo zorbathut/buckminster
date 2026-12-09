@@ -25,6 +25,10 @@ public sealed partial class UiInput
         CheckUser(user);
         return Run(() =>
         {
+            if (key.Pressed && !key.Repeat && user.Bindings.TryGet(key.Code, key.Modifiers, out NavAction bound) && bound == NavAction.Back)
+            {
+                DismissTooltips(user);
+            }
             user.KeyOwners.TryGetValue(key.Code, out KeyOwner? owner);
             if (key.Pressed && !key.Repeat && owner == null)
             {
@@ -63,6 +67,10 @@ public sealed partial class UiInput
         }
         return Run(() =>
         {
+            if (action == NavAction.Back && phase == NavPhase.Pressed)
+            {
+                DismissTooltips(user);
+            }
             user.NavOwners.TryGetValue(action, out NavOwner? held);
             if (phase == NavPhase.Pressed && held == null)
             {
@@ -841,7 +849,14 @@ public sealed partial class UiInput
         {
             foreach (UiRoot root in surface.RootList)
             {
-                tops.AddRange(root.TopsInOrder());
+                foreach (Node top in root.TopsInOrder())
+                {
+                    // A tooltip is no place for focus or keys to go.
+                    if (top.RootInfo?.Popup?.Transient != true)
+                    {
+                        tops.Add(top);
+                    }
+                }
             }
         }
         return tops;

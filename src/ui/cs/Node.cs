@@ -41,6 +41,7 @@ public sealed class Node
     private StyleBox? style;
     private StyleSlot styleSlot;
     private StyleText? textStyle;
+    private Tooltip? tooltip;
     private Dictionary<object, object?>? inheritedLocal;
 
     // Input: hit participation, the enabled switch and modality, and the attached behaviours.
@@ -586,6 +587,24 @@ public sealed class Node
             value?.Validate();
             root.CheckMutation(this, Invalidation.None, nameof(Semantics));
             semantics = value;
+        }
+    }
+
+    /// <summary>What this node shows when a pointer rests on it, or null for nothing. A text tooltip is also its description to assistive tech, unless <see cref="Semantics"/> gives one. A tooltip shown when it changes goes, and the new one waits out the delay again. Touch shows no tooltips.</summary>
+    public Tooltip? Tooltip
+    {
+        get
+        {
+            return tooltip;
+        }
+        set
+        {
+            if (Equals(tooltip, value))
+            {
+                return;
+            }
+            root.CheckMutation(this, Invalidation.None, nameof(Tooltip));
+            tooltip = value;
         }
     }
 

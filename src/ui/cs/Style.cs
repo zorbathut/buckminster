@@ -162,7 +162,7 @@ public sealed record class StyleBox
     }
 }
 
-/// <summary>How tooltips look: the box their content sits in (its text style included), and where it sits against the node it describes. How long the pointer must rest before one shows is input's.</summary>
+/// <summary>How tooltips look: the box their content sits in (its text style included), and where it sits against the node it describes. How long the pointer must rest before one shows is input's (<see cref="UiInput.TooltipDelay"/>).</summary>
 public sealed record class StyleTooltip
 {
     /// <summary>The tooltip's box, and through its <see cref="StyleBox.Text"/>, its text.</summary>

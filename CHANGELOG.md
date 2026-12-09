@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 - Shaders and shader sets (`.shaderset`).
 - Web window events (`canvas.buckminster-window`).
 - Mouse input (`Window.MouseButton`).
-- UI layout, paint, drawing, themed looks and basic widgets, and input with focus and keyboard or gamepad navigation (`Buckminster.Ui`, `Theme`, `Widgets`, `UiInput`, `UiWindowInput`, `UserValue`).
+- UI layout, paint, drawing, themed looks, basic widgets and tooltips, and input with focus and keyboard or gamepad navigation (`Buckminster.Ui`, `Theme`, `Widgets`, `UiInput`, `UiWindowInput`, `UserValue`).
 - Text: shaping, line breaking and drawing, with a bundled default font (`Buckminster.Text`, `LayoutText`).
 - Text input and IME on every host, with a text field (`LayoutTextField`, `Window.TextInserted`, `Window.SetTextInput`).
 - Clipboard for text (`Window.Clipboard`).
