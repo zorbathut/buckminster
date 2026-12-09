@@ -8,9 +8,6 @@ namespace Buckminster.Ui;
 /// <summary>A leaf showing a paragraph of text: shaped, broken into lines at the width it is given, and aligned. Its minimum width is its widest word, and its natural width the unwrapped text, capped at <see cref="WrapWidth"/> ems so a long paragraph asks for a readable measure rather than one line. Its height follows from the width, and its baseline is its first line's. Characters are set in the first of <see cref="Families"/> that covers them, then the library's default font. Children are reported as an error and never placed.</summary>
 public sealed class LayoutText : Layout
 {
-    // Laid-out glyphs at the last width painted, keyed by everything they depend on.
-    private sealed record class GlyphCache(float Width, bool Rtl, TextSetting Setting, TextGlyph[] Glyphs);
-
     private string text;
     private StyleText? style;
     private FontFamily[]? families;
@@ -19,7 +16,7 @@ public sealed class LayoutText : Layout
     private float? wrapWidth = 35;
     private TextAlign align = TextAlign.Start;
     private Color? color;
-    private GlyphCache? glyphs;
+    private readonly TextGlyphCache glyphs = new TextGlyphCache();
 
     /// <summary>A paragraph of <paramref name="text"/>, in the text style its node inherits unless it sets its own.</summary>
     public LayoutText(string text)
@@ -43,7 +40,7 @@ public sealed class LayoutText : Layout
             Change(nameof(Text), Invalidation.Measure, () =>
             {
                 text = value;
-                glyphs = null;
+                glyphs.Clear();
             });
         }
     }
@@ -65,7 +62,7 @@ public sealed class LayoutText : Layout
             Change(nameof(Style), Invalidation.Measure, () =>
             {
                 style = value;
-                glyphs = null;
+                glyphs.Clear();
             });
         }
     }
@@ -87,7 +84,7 @@ public sealed class LayoutText : Layout
             Change(nameof(Families), Invalidation.Measure, () =>
             {
                 families = checkedFamilies;
-                glyphs = null;
+                glyphs.Clear();
             });
         }
     }
@@ -110,7 +107,7 @@ public sealed class LayoutText : Layout
                 Change(nameof(Size), Invalidation.Measure, () =>
                 {
                     size = value;
-                    glyphs = null;
+                    glyphs.Clear();
                 });
             }
         }
@@ -134,7 +131,7 @@ public sealed class LayoutText : Layout
                 Change(nameof(Weight), Invalidation.Measure, () =>
                 {
                     weight = value;
-                    glyphs = null;
+                    glyphs.Clear();
                 });
             }
         }
@@ -173,7 +170,7 @@ public sealed class LayoutText : Layout
             Change(nameof(Align), Invalidation.Paint, () =>
             {
                 align = value;
-                glyphs = null;
+                glyphs.Clear();
             });
         }
     }
@@ -249,17 +246,8 @@ public sealed class LayoutText : Layout
     /// <inheritdoc/>
     public override void Paint(PaintContext context, Vector2F size)
     {
-        bool rtl = context.Node.EffectiveDirection == Direction.Rtl;
         TextSetting setting = Setting;
-        // A cache of a pure function of the text, its setting, the width and direction, so filling it changes nothing observable.
-        if (glyphs == null || glyphs.Width != size.X || glyphs.Rtl != rtl || glyphs.Setting != setting)
-        {
-            glyphs = new GlyphCache(size.X, rtl, setting, setting.Library.Glyphs(text, setting.Families, setting.Style, size.X + Lengths.FitSlack, align, rtl));
-        }
-        // Lines broke and aligned within the width plus the fit slack, so lines aligned to the right edge (End, or Start in right-to-left text) or centred move back by it, or the half of it.
-        bool rightAligned = align == (rtl ? TextAlign.Start : TextAlign.End);
-        float shift = align == TextAlign.Center ? Lengths.FitSlack / 2 : rightAligned ? Lengths.FitSlack : 0;
-        context.Glyphs(new Vector2F(-shift, 0), setting.Library, setting.Style.Size, glyphs.Glyphs, setting.Ink(color, context.Node));
+        glyphs.Paint(context, Vector2F.Zero, text, setting, size.X, align, setting.Ink(color, context.Node));
     }
 
     // The text's setting, from its overrides over its style, its node's inherited one, or the theme's.

@@ -40,6 +40,34 @@ internal sealed record class TextSetting(FontLibrary Library, FontFamily[] Famil
     }
 }
 
+// Laid-out glyphs at the last width painted, keyed by everything they depend on, and painted the way text measured with the fit slack must be.
+internal sealed class TextGlyphCache
+{
+    private sealed record class Entry(string Text, float Width, bool Rtl, TextAlign Align, TextSetting Setting, TextGlyph[] Glyphs);
+
+    private Entry? entry;
+
+    public void Clear()
+    {
+        entry = null;
+    }
+
+    // Paints `text` broken and aligned within `width`, from `origin` in the layout's paint coordinates.
+    public void Paint(PaintContext context, Vector2F origin, string text, TextSetting setting, float width, TextAlign align, Color ink)
+    {
+        bool rtl = context.Node.EffectiveDirection == Direction.Rtl;
+        // A cache of a pure function of the text, its setting, the width, alignment and direction, so filling it changes nothing observable.
+        if (entry == null || entry.Text != text || entry.Width != width || entry.Rtl != rtl || entry.Align != align || entry.Setting != setting)
+        {
+            entry = new Entry(text, width, rtl, align, setting, setting.Library.Glyphs(text, setting.Families, setting.Style, width + Lengths.FitSlack, align, rtl));
+        }
+        // Lines broke and aligned within the width plus the fit slack, so lines aligned to the right edge (End, or Start in right-to-left text) or centred move back by it, or the half of it.
+        bool rightAligned = align == (rtl ? TextAlign.Start : TextAlign.End);
+        float shift = align == TextAlign.Center ? Lengths.FitSlack / 2 : rightAligned ? Lengths.FitSlack : 0;
+        context.Glyphs(new Vector2F(origin.X - shift, origin.Y), setting.Library, setting.Style.Size, entry.Glyphs, ink);
+    }
+}
+
 internal static class TextFamilies
 {
     // A text's own families: at least one, each a real family, all from one library.

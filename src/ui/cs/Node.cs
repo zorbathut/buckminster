@@ -1819,8 +1819,7 @@ public sealed class Node
             }
             if (layout != null && !failed)
             {
-                bool rtl = EffectiveDirection == Direction.Rtl;
-                Vector2F origin = new Vector2F(rtl ? EffectivePadding.End : EffectivePadding.Start, EffectivePadding.Top);
+                Vector2F origin = ContentOrigin;
                 Vector2F content = new Vector2F(Math.Max(0, size.X - EffectivePadding.Inline), Math.Max(0, size.Y - EffectivePadding.Block));
                 context = new PaintContext(this, drawList, origin);
                 layout.Paint(context, content);
@@ -1837,6 +1836,15 @@ public sealed class Node
         finally
         {
             root.PopFrame();
+        }
+    }
+
+    // Where the layout paints from, in the node's physical coordinates: its content box's top-left.
+    internal Vector2F ContentOrigin
+    {
+        get
+        {
+            return new Vector2F(EffectiveDirection == Direction.Rtl ? EffectivePadding.End : EffectivePadding.Start, EffectivePadding.Top);
         }
     }
 
