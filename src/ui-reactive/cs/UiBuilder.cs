@@ -51,7 +51,7 @@ public readonly ref struct UiScope : IUiModifiable
         this.target = target;
     }
 
-    /// <summary>The node the content goes into, for reading. Set the properties modifiers cover through modifiers, never on it; a property they don't cover, written here, stays as written.</summary>
+    /// <summary>The node of the widget that opened the scope, for reading; a composite's content may go into a node beneath it. Set the properties modifiers cover through modifiers, never on it; a property they don't cover, written here, stays as written.</summary>
     public Node Node
     {
         get
@@ -242,7 +242,7 @@ public sealed partial class UiBuilder
         return made;
     }
 
-    /// <summary>Builds into <paramref name="layer"/>'s root, whose children the layer then owns; the root's layout is the app's.</summary>
+    /// <summary>Builds into <paramref name="layer"/>'s root, whose children the layer then owns; the root's layout is the app's, and must have one slot.</summary>
     public UiLayerScope Layer(Layer layer, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         if (layer.Root.Root != reactive.Root)
@@ -257,7 +257,7 @@ public sealed partial class UiBuilder
             group = new UiLayerGroup(layer) { Site = site };
             Place(entry, group);
         }
-        return new UiLayerScope(this, OpenFrame(layer.Root, group), layer.Root);
+        return new UiLayerScope(this, OpenFrame(layer.Root, OnlySlot(layer.Root, null), group), layer.Root);
     }
 
     /// <summary>A popup in <paramref name="layer"/>, belonging to <paramref name="owner"/> and placed by <paramref name="placement"/>: open while this call keeps happening, closed when it stops. Its content (a panel stacking what's built inside) is made with it. It opens, and takes a new placement, once the run is done, so its owner and target may be built in the same run. <paramref name="outsidePress"/> hears presses outside it (<see cref="Popup.OutsidePress"/>), where an app usually closes it by no longer building it.</summary>
@@ -280,7 +280,7 @@ public sealed partial class UiBuilder
         group.Placement = placement;
         group.OutsidePress = outsidePress;
         reactive.PopupBuilt(group);
-        return new UiScope(this, OpenFrame(group.Content, group), group.Target);
+        return new UiScope(this, OpenFrame(group.Content, OnlySlot(group.Content, site), group), group.Target);
     }
 
     internal void Close(int depth)
@@ -294,7 +294,7 @@ public sealed partial class UiBuilder
 
     // ---------- Widgets
 
-    /// <summary>A widget: the node <paramref name="create"/> makes from <paramref name="args"/> the first time this call happens, found again by later runs, with the state kept beside it, for the widget's own code to set this run's values on through the handle it returns. This is what every widget call is built on, the builder's own included: a custom widget is an extension method on <see cref="UiBuilder"/> that calls this, forwarding its own caller's <paramref name="file"/> and <paramref name="line"/> (a widget's place is where it is called), sets everything it takes on the state each run, defaults included, and returns <see cref="UiWidget{TState}.Leaf"/> or <see cref="UiWidget{TState}.Open"/>; it builds nothing else, and UI made of several builder calls is a component. A different <paramref name="create"/> at the same place makes a new node. If the state is <see cref="IDisposable"/>, it is disposed when the node leaves the build.</summary>
+    /// <summary>A widget: the node <paramref name="create"/> makes from <paramref name="args"/> the first time this call happens, found again by later runs, with the state kept beside it, for the widget's own code to set this run's values on through the handle it returns. This is what every widget call is built on, the builder's own included: a custom widget is an extension method on <see cref="UiBuilder"/> that calls this, forwarding its own caller's <paramref name="file"/> and <paramref name="line"/> (a widget's place is where it is called), sets everything it takes on the state each run, defaults included, and returns <see cref="UiWidget{TState}.Leaf"/> or a scope from <see cref="UiWidget{TState}.Open(object?)"/> (or, for a composite, <see cref="UiWidget{TState}.Open(object?, Node, NodeSlot)"/>); it builds nothing else, and UI made of several builder calls is a component. A different <paramref name="create"/> at the same place makes a new node. If the state is <see cref="IDisposable"/>, it is disposed when the node leaves the build.</summary>
     public UiWidget<TState> Widget<TArgs, TState>(scoped in TArgs args, UiCreate<TArgs, TState> create, string file, int line) where TState : class
     {
         ArgumentNullException.ThrowIfNull(create);
@@ -317,7 +317,7 @@ public sealed partial class UiBuilder
         };
     }
 
-    /// <summary>The innermost widget object of type <typeparamref name="T"/> that encloses this call, given by a widget's <see cref="UiWidget{TState}.Open"/> (a radio button's group, say); refused if none does.</summary>
+    /// <summary>The innermost widget object of type <typeparamref name="T"/> that encloses this call, given by a widget's <see cref="UiWidget{TState}.Open(object?)"/> (a radio button's group, say); refused if none does.</summary>
     public T Enclosing<T>() where T : class
     {
         CheckRunning();
@@ -345,6 +345,7 @@ public sealed partial class UiBuilder
     // A widget of `kind` at site: found, or made by create and placed once it returns. A static-only create function (`mustBeStatic`, the app's) is checked when it first runs, so a call never allocates a closure unnoticed.
     internal UiWidget<TState> MakeWidget<TArgs, TState>(object kind, scoped in TArgs args, UiCreate<TArgs, TState> create, Delegate? mustBeStatic, UiSite site) where TState : class
     {
+        CheckRoom(site);
         UiNodeEntry? entry = FindNode(site, kind, out UiEntry? old);
         if (entry == null)
         {
@@ -390,11 +391,7 @@ public sealed partial class UiBuilder
     // A widget that is a leaf this run has no content: any it had goes.
     internal UiNode LeafOf(UiNodeEntry entry)
     {
-        if (entry.Content != null)
-        {
-            entry.Content.Dispose(reactive);
-            entry.Content = null;
-        }
+        entry.DisposeContents(reactive);
         return new UiNode(this, entry.Target);
     }
 
@@ -513,27 +510,81 @@ public sealed partial class UiBuilder
         }
     }
 
-    // Opens entry's node as a container: its content is a scope of its own, built into its frame.
+    // Opens entry's node as a container: its content is a scope of its own, built into the node's one slot.
     internal UiScope OpenContent(UiNodeEntry entry, object? enclosing)
     {
+        return OpenContent(entry, enclosing, entry.Node, OnlySlot(entry.Node, entry.Site));
+    }
+
+    // Opens a scope of entry's content built into slot of into, entry's node or a node beneath it, once a run.
+    internal UiScope OpenContent(UiNodeEntry entry, object? enclosing, Node into, NodeSlot slot)
+    {
         CheckRunning();
-        if (entry.Content != null && entry.Content.Run == run)
+        ArgumentNullException.ThrowIfNull(into);
+        ArgumentNullException.ThrowIfNull(slot);
+        Node? walk = into;
+        while (walk != null && walk != entry.Node)
         {
-            throw new InvalidOperationException($"UI reactive: the widget at {entry.Site} opened its content twice in one run.");
+            walk = walk.Parent;
         }
-        entry.Content ??= new UiGroup { Site = entry.Site };
-        int depth = OpenFrame(entry.Node, entry.Content);
+        if (walk == null || (into != entry.Node && reactive.IsMade(into)))
+        {
+            throw new InvalidOperationException($"UI reactive: the widget at {entry.Site} opened node {into.Id}, which isn't its node or a node beneath it that its create function made.");
+        }
+        // Refuses a slot into's layout doesn't have, here rather than when the run reconciles.
+        into.ChildrenIn(slot);
+        UiContentGroup? content = null;
+        if (entry.Contents != null)
+        {
+            foreach (UiContentGroup candidate in entry.Contents)
+            {
+                if (candidate.Into == into && candidate.Slot == slot)
+                {
+                    content = candidate;
+                }
+            }
+        }
+        if (content == null)
+        {
+            content = new UiContentGroup(into, slot) { Site = entry.Site };
+            (entry.Contents ??= new List<UiContentGroup>()).Add(content);
+        }
+        else if (content.Run == run)
+        {
+            throw new InvalidOperationException($"UI reactive: the widget at {entry.Site} opened node {into.Id}'s {slot.Name} slot twice in one run.");
+        }
+        int depth = OpenFrame(into, slot, content);
         frames[^1]!.Enclosing = enclosing;
         return new UiScope(this, depth, entry.Target);
     }
 
-    // Opens parent's frame with group as its scope, returning the scope's depth.
-    private int OpenFrame(Node parent, UiGroup group)
+    // Opens the frame of parent's slot with group as its scope, returning the scope's depth.
+    private int OpenFrame(Node parent, NodeSlot slot, UiGroup group)
     {
-        frames.Add(reactive.FrameFor(parent));
+        frames.Add(reactive.FrameFor(parent, slot));
         Enter(group);
         scopes.Add(new Scope(true, group));
         return scopes.Count - 1;
+    }
+
+    // The one slot of node's layout, which what's built inside goes into: a node opened at site, or a layer's root.
+    private static NodeSlot OnlySlot(Node node, UiSite? site)
+    {
+        IReadOnlyList<NodeSlot> slots = node.Slots;
+        if (slots.Count != 1)
+        {
+            throw new InvalidOperationException($"UI reactive: node {node.Id} ({(site == null ? "a layer's root" : $"opened at {site}")}) is built into, so its layout must have one slot, but it has {(node.Layout == null ? "no layout" : $"{slots.Count} ({node.Layout.GetType().Name})")}. Give it a layout with one slot, or build it with a widget that opens each slot by name (UiWidget.Open(enclosing, into, slot)).");
+        }
+        return slots[0];
+    }
+
+    // Refuses a second node built into a slot that holds one, at the call that builds it.
+    private void CheckRoom(UiSite site)
+    {
+        if (frames.Count > 0 && frames[^1] is UiFrame frame && !frame.Slot.Many && frame.Children.Count > 0)
+        {
+            throw new InvalidOperationException($"UI reactive: the widget at {site} was built into node {frame.Parent.Id}'s {frame.Slot.Name} slot, which holds one node and already has node {frame.Children[0].Id} this run.");
+        }
     }
 
     private void Enter(UiGroup group)

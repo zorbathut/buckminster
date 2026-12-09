@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Buckminster.Ui;
 using NUnit.Framework;
 
@@ -111,6 +112,19 @@ public class UiReactiveTests
                 using (ui.RxTabs("bar"))
                 {
                     ui.RxTab();
+                }
+                using (ui.RxFrame("frame"))
+                {
+                    ui.Label("framed");
+                }
+                RxSplitHandle split = ui.RxSplit();
+                using (split.Start())
+                {
+                    ui.Label("start");
+                }
+                using (split.End())
+                {
+                    ui.Label("end");
                 }
                 ui.Dropdown(1, Options, static chosen => { });
                 ui.TextField("text", static text => { });
@@ -1313,6 +1327,239 @@ public class UiReactiveTests
         });
         rig.Frame();
         Assert.That(tabs.Select(TextOf), Is.EqualTo(new[] { "outer", "inner", "outer" }), "a nearer widget of another kind doesn't hide it");
+    }
+
+    private static int Line([CallerLineNumber] int line = 0)
+    {
+        return line;
+    }
+
+    [Test]
+    public void SingleSlot_ASecondNodeBuiltIntoIt_IsRefusedAtItsCall()
+    {
+        int second = 0;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                using (ui.CheckBox(true, static value => { }))
+                {
+                    ui.Label("one");
+                    second = Line() + 1;
+                    ui.Label("two");
+                }
+            }
+        });
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("holds one node") && record.Message.Contains($"ReactiveTests.cs:{second}"));
+        rig.Frame();
+    }
+
+    [Test]
+    public void Composite_PutsWhatsBuiltInsideInItsBody_AndTakesModifiersOnItsNode()
+    {
+        RxModel model = new RxModel { Flag = true };
+        Node? frame = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                using (UiScope scope = ui.RxFrame(model.Flag ? "title" : "renamed").Width(SizeSpec.Fixed(150)))
+                {
+                    frame = scope.Node;
+                    ui.Label("a");
+                    if (model.Flag)
+                    {
+                        ui.Label("b");
+                    }
+                }
+            }
+        });
+        rig.Frame();
+        Node title = frame!.Children[0];
+        Node body = frame.Children[1];
+        Node a = body.Children[0];
+        Assert.That(frame.Children, Has.Count.EqualTo(3));
+        Assert.That(TextOf(title), Is.EqualTo("title"));
+        Assert.That(Labels(body), Is.EqualTo(new[] { "a", "b" }));
+        Assert.That(frame.Width, Is.EqualTo(SizeSpec.Fixed(150)));
+        model.Flag = false;
+        rig.Rerun();
+        Assert.That(frame.Children.Take(2), Is.EqualTo(new[] { title, body }));
+        Assert.That(TextOf(title), Is.EqualTo("renamed"));
+        Assert.That(body.Children, Is.EqualTo(new[] { a }));
+    }
+
+    [Test]
+    public void Composite_TwoSlots_FillEach_AndWhatARunDoesntOpenGoes()
+    {
+        RxModel model = new RxModel { Count = 2 };
+        Node? split = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                RxSplitHandle handle = ui.RxSplit();
+                split = handle.Node;
+                if (model.Count == 0)
+                {
+                    handle.Leaf();
+                }
+                if (model.Count >= 1)
+                {
+                    using (handle.Start())
+                    {
+                        ui.Label("start");
+                    }
+                }
+                if (model.Count >= 2)
+                {
+                    using (handle.End())
+                    {
+                        ui.Label("end");
+                    }
+                }
+            }
+        });
+        rig.Frame();
+        Assert.That(split!.ChildrenIn(RxSplitLayout.Start).Select(TextOf), Is.EqualTo(new[] { "start" }));
+        Assert.That(split.ChildrenIn(RxSplitLayout.End).Select(TextOf), Is.EqualTo(new[] { "end" }));
+        Node start = split.Children[0];
+        model.Count = 1;
+        rig.Rerun();
+        Assert.That(split.Children, Is.EqualTo(new[] { start }));
+        model.Count = 0;
+        rig.Rerun();
+        Assert.That(split.Children, Is.Empty);
+    }
+
+    [Test]
+    public void Composite_OpeningASlotTwiceInARun_IsRefused()
+    {
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                RxSplitHandle handle = ui.RxSplit();
+                using (handle.Start())
+                {
+                }
+                using (handle.Start())
+                {
+                }
+            }
+        });
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("twice in one run"));
+        rig.Frame();
+    }
+
+    [Test]
+    public void Composite_OpeningANodeOutsideIt_IsRefused()
+    {
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                using (ui.RxFrame("frame", into: rig.Main.Root))
+                {
+                }
+            }
+        });
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("isn't its node or a node beneath it"));
+        rig.Frame();
+    }
+
+    [Test]
+    public void Composite_OpeningAnotherNodeInARun_TakesTheOldContentDown()
+    {
+        RxModel model = new RxModel();
+        Node? frame = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                using (UiScope scope = ui.RxFrame("title", model.Flag))
+                {
+                    frame = scope.Node;
+                    ui.Label("a");
+                }
+            }
+        });
+        rig.Frame();
+        Node body = frame!.Children[1];
+        Node aside = frame.Children[2];
+        Assert.That(Labels(body), Is.EqualTo(new[] { "a" }));
+        model.Flag = true;
+        rig.Rerun();
+        Assert.That(body.Children, Is.Empty);
+        Assert.That(Labels(aside), Is.EqualTo(new[] { "a" }));
+    }
+
+    [Test]
+    public void Composite_InAFailingComponent_KeepsContentItDidntReopen()
+    {
+        RxModel model = new RxModel();
+        Node split;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.Component(model, static (UiBuilder ui, in RxModel model) =>
+                {
+                    RxSplitHandle handle = ui.RxSplit();
+                    using (handle.End())
+                    {
+                        ui.Label("end");
+                    }
+                    if (model.Throw)
+                    {
+                        throw new InvalidOperationException("boom");
+                    }
+                    using (handle.Start())
+                    {
+                        ui.Label("start");
+                    }
+                });
+            }
+        });
+        rig.Frame();
+        split = rig.Main.Root.Children[0];
+        Node start = split.ChildrenIn(RxSplitLayout.Start)[0];
+        Node end = split.ChildrenIn(RxSplitLayout.End)[0];
+        model.Throw = true;
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("boom"));
+        rig.Rerun();
+        Assert.That(split.Children, Is.EqualTo(new[] { start, end }));
+    }
+
+    [Test]
+    public void SingleSlot_HeldByANodeTheLayerDidntMake_IsReported_AndTheRunGoesOn()
+    {
+        RxModel model = new RxModel();
+        Node? box = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                using (UiScope scope = ui.CheckBox(true, static value => { }))
+                {
+                    box = scope.Node;
+                    if (model.Flag)
+                    {
+                        ui.Label("built");
+                    }
+                }
+                ui.Label(model.Flag ? "after, again" : "after");
+            }
+        });
+        rig.Frame();
+        Node foreign = Widgets.Label(rig.Root, "foreign");
+        box!.Add(foreign);
+        model.Flag = true;
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {foreign.Id}") && record.Message.Contains("didn't make it"));
+        rig.Rerun();
+        rig.Rerun();
+        Assert.That(box.Children, Is.EqualTo(new[] { foreign }));
+        Assert.That(Labels(rig.Main.Root), Is.EqualTo(new[] { "after, again" }));
     }
 
     [Test]

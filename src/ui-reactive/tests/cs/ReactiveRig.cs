@@ -279,4 +279,150 @@ internal static class RxWidgets
         }, file, line);
         return broken.Leaf();
     }
+
+    // A composite: a panel holding its own title, a body and an aside, what's built inside going in the body. For the tests, `aside` opens the aside instead, and `into` a node given.
+    public static UiScope RxFrame(this UiBuilder ui, string title, bool aside = false, Node? into = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        UiWidget<RxFrameParts> frame = ui.Widget(static (UiWidgetContext context) => RxFrameParts.Make(context.Root), file, line);
+        frame.State.Title.Text = title;
+        return frame.Open(null, into ?? (aside ? frame.State.Aside : frame.State.Body), NodeSlot.Items);
+    }
+
+    // A composite with two slots its caller fills, through a handle of its own.
+    public static RxSplitHandle RxSplit(this UiBuilder ui, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        UiWidget<RxSplitState> split = ui.Widget(static (UiWidgetContext context) =>
+        {
+            Node node = context.Root.CreateNode();
+            node.Layout = new RxSplitLayout();
+            return (node, new RxSplitState());
+        }, file, line);
+        return new RxSplitHandle(split);
+    }
+}
+
+internal sealed class RxFrameParts
+{
+    private RxFrameParts(LayoutText title, Node body, Node aside)
+    {
+        Title = title;
+        Body = body;
+        Aside = aside;
+    }
+
+    public LayoutText Title { get; }
+
+    public Node Body { get; }
+
+    public Node Aside { get; }
+
+    public static (Node Node, RxFrameParts State) Make(UiRoot root)
+    {
+        Node frame = Widgets.Panel(root);
+        frame.Layout = new LayoutStack(Axis.Vertical);
+        Node title = Widgets.Label(root, "");
+        frame.Add(title);
+        Node body = root.CreateNode();
+        body.Layout = new LayoutStack(Axis.Vertical);
+        frame.Add(body);
+        Node aside = root.CreateNode();
+        aside.Layout = new LayoutStack(Axis.Vertical);
+        frame.Add(aside);
+        return (frame, new RxFrameParts((LayoutText)title.Layout!, body, aside));
+    }
+}
+
+internal sealed class RxSplitState
+{
+}
+
+internal readonly ref struct RxSplitHandle
+{
+    private readonly UiWidget<RxSplitState> split;
+
+    public RxSplitHandle(UiWidget<RxSplitState> split)
+    {
+        this.split = split;
+    }
+
+    public Node Node
+    {
+        get
+        {
+            return split.Node;
+        }
+    }
+
+    public UiScope Start()
+    {
+        return split.Open(null, split.Node, RxSplitLayout.Start);
+    }
+
+    public UiScope End()
+    {
+        return split.Open(null, split.Node, RxSplitLayout.End);
+    }
+
+    public UiNode Leaf()
+    {
+        return split.Leaf();
+    }
+}
+
+// Two single slots side by side, Start then End, each at its natural width.
+internal sealed class RxSplitLayout : Layout
+{
+    public static NodeSlot Start { get; } = NodeSlot.Single("Start");
+
+    public static NodeSlot End { get; } = NodeSlot.Single("End");
+
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return new[] { Start, End };
+        }
+    }
+
+    public override Type? ParamsType
+    {
+        get
+        {
+            return null;
+        }
+    }
+
+    public override Extent MeasureWidth(MeasureContext context)
+    {
+        float natural = 0;
+        foreach (NodeSlot slot in Slots)
+        {
+            LayoutChildren children = context.Children(slot);
+            if (children.Count > 0)
+            {
+                natural += children[0].MeasureWidth().Natural;
+            }
+        }
+        return new Extent(natural, natural);
+    }
+
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    {
+        return new ExtentHeight(20, 20, null);
+    }
+
+    public override void Arrange(ArrangeContext context, Vector2F size)
+    {
+        float inline = 0;
+        foreach (NodeSlot slot in Slots)
+        {
+            LayoutChildren children = context.Children(slot);
+            if (children.Count > 0)
+            {
+                float width = children[0].MeasureWidth().Natural;
+                children[0].Place(inline, 0, width, size.Y);
+                inline += width;
+            }
+        }
+    }
 }

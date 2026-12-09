@@ -50,7 +50,7 @@ public sealed class UiBuilder
     /// A label showing text in the text style it inherits.
     public UiNode Label(string text, string file = "", int line = 0);
 
-    /// Builds into layer's root, whose children the layer then owns; the root's layout is the app's.
+    /// Builds into layer's root, whose children the layer then owns; the root's layout is the app's, and must have one slot.
     public UiLayerScope Layer(Layer layer, string file = "", int line = 0);
 
     /// A panel (the theme's panel look) stacking what's built inside along axis, with gap between items.
@@ -83,7 +83,7 @@ public sealed class UiBuilder
     /// A text field showing text, controlled as Int32) is: changed hears the text when an edit is committed.
     public UiNode TextField(string text, Action<string> changed, string file = "", int line = 0);
 
-    /// A widget: the node create makes from args the first time this call happens, found again by later runs, with the state kept beside it, for the widget's own code to set this run's values on through the handle it returns. This is what every widget call is built on, the builder's own included: a custom widget is an extension method on UiBuilder that calls this, forwarding its own caller's file and line (a widget's place is where it is called), sets everything it takes on the state each run, defaults included, and returns Leaf or Object); it builds nothing else, and UI made of several builder calls is a component. A different create at the same place makes a new node. If the state is IDisposable, it is disposed when the node leaves the build.
+    /// A widget: the node create makes from args the first time this call happens, found again by later runs, with the state kept beside it, for the widget's own code to set this run's values on through the handle it returns. This is what every widget call is built on, the builder's own included: a custom widget is an extension method on UiBuilder that calls this, forwarding its own caller's file and line (a widget's place is where it is called), sets everything it takes on the state each run, defaults included, and returns Leaf or a scope from Object) (or, for a composite, NodeSlot)); it builds nothing else, and UI made of several builder calls is a component. A different create at the same place makes a new node. If the state is IDisposable, it is disposed when the node leaves the build.
     public UiWidget<TState> Widget<TArgs, TState>(in TArgs args, UiCreate<TArgs, TState> create, string file, int line) where TState : class;
 
     /// A widget whose create function needs no arguments, as Int32).
@@ -231,7 +231,7 @@ public sealed class UiReactive : IDisposable
 [Obsolete("Types with embedded references are not supported in this version of your compiler.")]
 public readonly struct UiScope : IUiModifiable
 {
-    /// The node the content goes into, for reading. Set the properties modifiers cover through modifiers, never on it; a property they don't cover, written here, stays as written.
+    /// The node of the widget that opened the scope, for reading; a composite's content may go into a node beneath it. Set the properties modifiers cover through modifiers, never on it; a property they don't cover, written here, stays as written.
     public Node Node { get; }
 
     /// Closes the scope.
@@ -252,7 +252,7 @@ public sealed class UiValue<T>
     public void Set(T current, Action<T> changed);
 }
 
-/// A widget's handle during the run that built it, for the widget's own code (an extension method on UiBuilder), never returned to the app: a leaf widget returns Leaf, a container Object). It takes modifiers (UiModifiers), as the widget's caller does.
+/// A widget's handle during the run that built it, for the widget's own code (an extension method on UiBuilder), never returned to the app itself (a composite with several slots wraps it in a handle of its own that opens each, and content none opens in a run goes): a leaf widget returns Leaf, a container a scope from Object), or from NodeSlot) for its content in a node beneath it. It takes modifiers (UiModifiers), as the widget's caller does.
 [Obsolete("Types with embedded references are not supported in this version of your compiler.")]
 public readonly struct UiWidget<TState> : IUiModifiable
 {
@@ -265,8 +265,11 @@ public readonly struct UiWidget<TState> : IUiModifiable
     /// The handle a leaf widget returns to the app. Content the node had (from an earlier run's Object)) goes.
     public UiNode Leaf();
 
-    /// Opens the node's content, what's built inside the scope it returns, which a container widget returns to the app. Calls inside find enclosing (unless something nearer of its type is) through Enclosing``1.
+    /// Opens the node's content, what's built inside the scope it returns, in the one slot its layout has, which a container widget returns to the app. Calls inside find enclosing (unless something nearer of its type is) through Enclosing``1.
     public UiScope Open(object? enclosing);
+
+    /// Opens content built into slot of into, the widget's node or a node beneath it that its create function made (refused for one the layer built): how a composite widget puts what's built inside where it belongs (a frame's body, not beside its title). The scope's modifiers still go to the widget's node. Each node and slot opens at most once a run, and content a run doesn't open goes, as Leaf takes it all. Calls inside find enclosing as with Object).
+    public UiScope Open(object? enclosing, Node into, NodeSlot slot);
 }
 
 /// What a widget's create function (UiCreate`2) makes its node with: the root, and the cells through which each run hands the widget the app's handlers and values. Cells are made only while the widget is created.

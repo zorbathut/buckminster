@@ -20,7 +20,7 @@ public sealed class UiReactive : IDisposable
     // The nodes this layer made and hasn't taken down, telling them from children someone else added.
     private readonly HashSet<Node> made = new HashSet<Node>();
     // Frames by parent node, and in the order runs first opened them; ones a run didn't open are dropped after it.
-    private readonly Dictionary<Node, UiFrame> frames = new Dictionary<Node, UiFrame>();
+    private readonly Dictionary<(Node, NodeSlot), UiFrame> frames = new Dictionary<(Node, NodeSlot), UiFrame>();
     private readonly List<UiFrame> frameOrder = new List<UiFrame>();
     // The popups this run built, in the order it built them, opened or moved once it is done.
     private readonly List<UiPopupGroup> popupsBuilt = new List<UiPopupGroup>();
@@ -115,13 +115,13 @@ public sealed class UiReactive : IDisposable
         reportedForeign.Remove(node);
     }
 
-    // This run's frame for parent, cleared on the run's first visit.
-    internal UiFrame FrameFor(Node parent)
+    // This run's frame for parent's slot, cleared on the run's first visit.
+    internal UiFrame FrameFor(Node parent, NodeSlot slot)
     {
-        if (!frames.TryGetValue(parent, out UiFrame? frame))
+        if (!frames.TryGetValue((parent, slot), out UiFrame? frame))
         {
-            frame = new UiFrame(parent);
-            frames.Add(parent, frame);
+            frame = new UiFrame(parent, slot);
+            frames.Add((parent, slot), frame);
             frameOrder.Add(frame);
         }
         if (frame.Run != RunNumber)
@@ -282,7 +282,7 @@ public sealed class UiReactive : IDisposable
             UiFrame frame = frameOrder[i];
             if (frame.Run != RunNumber)
             {
-                frames.Remove(frame.Parent);
+                frames.Remove((frame.Parent, frame.Slot));
                 frameOrder.RemoveAt(i);
                 i--;
                 continue;
@@ -297,12 +297,7 @@ public sealed class UiReactive : IDisposable
     private void Reconcile(UiFrame frame)
     {
         Node parent = frame.Parent;
-        IReadOnlyList<NodeSlot> slots = parent.Slots;
-        if (slots.Count != 1)
-        {
-            throw new InvalidOperationException($"UI reactive: node {parent.Id} is built into, so its layout must have one slot, but it has {(parent.Layout == null ? "no layout" : $"{slots.Count} ({parent.Layout.GetType().Name})")}.");
-        }
-        NodeSlot slot = slots[0];
+        NodeSlot slot = frame.Slot;
         IReadOnlyList<Node> current = parent.ChildrenIn(slot);
         int at = 0;
         foreach (Node child in frame.Children)

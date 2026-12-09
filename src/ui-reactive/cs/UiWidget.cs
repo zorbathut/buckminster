@@ -311,7 +311,7 @@ public sealed class UiValue<T> : IUiCell
     }
 }
 
-/// <summary>A widget's handle during the run that built it, for the widget's own code (an extension method on <see cref="UiBuilder"/>), never returned to the app: a leaf widget returns <see cref="Leaf"/>, a container <see cref="Open"/>. It takes modifiers (<see cref="UiModifiers"/>), as the widget's caller does.</summary>
+/// <summary>A widget's handle during the run that built it, for the widget's own code (an extension method on <see cref="UiBuilder"/>), never returned to the app itself (a composite with several slots wraps it in a handle of its own that opens each, and content none opens in a run goes): a leaf widget returns <see cref="Leaf"/>, a container a scope from <see cref="Open(object?)"/>, or from <see cref="Open(object?, Node, NodeSlot)"/> for its content in a node beneath it. It takes modifiers (<see cref="UiModifiers"/>), as the widget's caller does.</summary>
 public readonly ref struct UiWidget<TState> : IUiModifiable where TState : class
 {
     private readonly UiBuilder builder;
@@ -341,16 +341,22 @@ public readonly ref struct UiWidget<TState> : IUiModifiable where TState : class
         }
     }
 
-    /// <summary>The handle a leaf widget returns to the app. Content the node had (from an earlier run's <see cref="Open"/>) goes.</summary>
+    /// <summary>The handle a leaf widget returns to the app. Content the node had (from an earlier run's <see cref="Open(object?)"/>) goes.</summary>
     public UiNode Leaf()
     {
         return builder.LeafOf(entry);
     }
 
-    /// <summary>Opens the node's content, what's built inside the scope it returns, which a container widget returns to the app. Calls inside find <paramref name="enclosing"/> (unless something nearer of its type is) through <see cref="UiBuilder.Enclosing{T}"/>.</summary>
+    /// <summary>Opens the node's content, what's built inside the scope it returns, in the one slot its layout has, which a container widget returns to the app. Calls inside find <paramref name="enclosing"/> (unless something nearer of its type is) through <see cref="UiBuilder.Enclosing{T}"/>.</summary>
     public UiScope Open(object? enclosing)
     {
         return builder.OpenContent(entry, enclosing);
+    }
+
+    /// <summary>Opens content built into <paramref name="slot"/> of <paramref name="into"/>, the widget's node or a node beneath it that its create function made (refused for one the layer built): how a composite widget puts what's built inside where it belongs (a frame's body, not beside its title). The scope's modifiers still go to the widget's node. Each node and slot opens at most once a run, and content a run doesn't open goes, as <see cref="Leaf"/> takes it all. Calls inside find <paramref name="enclosing"/> as with <see cref="Open(object?)"/>.</summary>
+    public UiScope Open(object? enclosing, Node into, NodeSlot slot)
+    {
+        return builder.OpenContent(entry, enclosing, into, slot);
     }
 
     UiTarget IUiModifiable.Mark(UiModifier which)

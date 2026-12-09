@@ -70,12 +70,43 @@ internal sealed class UiNodeEntry : UiEntry
 
     public UiTarget Target { get; }
 
-    // The identity scope of the node's content, for a container.
-    public UiGroup? Content;
+    // The identity scopes of the content it opened, one per node and slot built into.
+    public List<UiContentGroup>? Contents;
+
+    // Takes down the content this run didn't open.
+    public void SweepContents(UiReactive reactive, int run)
+    {
+        if (Contents == null)
+        {
+            return;
+        }
+        for (int i = 0; i < Contents.Count; i++)
+        {
+            if (Contents[i].Run != run)
+            {
+                Contents[i].Dispose(reactive);
+                Contents.RemoveAt(i);
+                i--;
+            }
+        }
+    }
+
+    public void DisposeContents(UiReactive reactive)
+    {
+        if (Contents == null)
+        {
+            return;
+        }
+        foreach (UiContentGroup content in Contents)
+        {
+            content.Dispose(reactive);
+        }
+        Contents = null;
+    }
 
     public override void Dispose(UiReactive reactive)
     {
-        Content?.Dispose(reactive);
+        DisposeContents(reactive);
         Node.Parent?.Remove(Node);
         reactive.Forget(Node);
         // A create function may hand out a node the app keeps, so it leaves with nothing the layer set, and its handlers fire nothing.
@@ -110,15 +141,18 @@ internal sealed class UiStateEntry : UiEntry
     }
 }
 
-// The children a run gave one node, in order; reconciled against the node's children once the run is done.
+// The children a run gave one slot of one node, in order; reconciled against the node's children once the run is done.
 internal sealed class UiFrame
 {
-    public UiFrame(Node parent)
+    public UiFrame(Node parent, NodeSlot slot)
     {
         Parent = parent;
+        Slot = slot;
     }
 
     public Node Parent { get; }
+
+    public NodeSlot Slot { get; }
 
     public List<Node> Children { get; } = new List<Node>();
 
@@ -207,6 +241,10 @@ internal class UiGroup : UiEntry
                 order.RemoveAt(i);
                 i--;
             }
+            else if (entry is UiNodeEntry node)
+            {
+                node.SweepContents(reactive, run);
+            }
         }
         if (keyOrder != null)
         {
@@ -242,6 +280,20 @@ internal class UiGroup : UiEntry
             keys!.Clear();
         }
     }
+}
+
+// A widget's content in one slot of its node or of a node beneath it (UiWidget.Open).
+internal sealed class UiContentGroup : UiGroup
+{
+    public UiContentGroup(Node into, NodeSlot slot)
+    {
+        Into = into;
+        Slot = slot;
+    }
+
+    public Node Into { get; }
+
+    public NodeSlot Slot { get; }
 }
 
 // A component's group: its body, whose method is its kind, and the arguments it last ran with.
