@@ -275,6 +275,18 @@ public abstract class InputBehavior
     public virtual void Wheel(WheelTurn turn);
 }
 
+/// A button's input: it activates on a primary press released over its node (a press dragged off and released elsewhere doesn't), and on Accept released while it or something inside it is focused, never on a cancelled release. While a pointer holds it down, or Accept, its node is pressed (IsPressed), which its look shows. Attach it with InputButton), or to a node set up as you like.
+public sealed class InputButton : InputBehavior
+{
+    public InputButton();
+
+    /// Called when the button activates, with the user who activated it (a pointer's user, or the user whose Accept it was). Reassigning it is free, so a reactive layer can set it every frame.
+    public Action<UiUser>? Activated { get; set; }
+    public override void Ended(PointerEnd end);
+    public override void Navigate(NavInput nav);
+    public override void Press(PointerPress press);
+}
+
 /// Whether the UI used an input event. What it didn't use is the game's.
 public enum InputResult
 {
@@ -1903,5 +1915,18 @@ public sealed class WheelTurn
 
     /// Stops the turn here: no behaviour further up sees it.
     public void Use();
+}
+
+/// Factories for the basic widgets. A widget is a plain Node set up for its part: its look (a StyleSlot, so it follows the root's theme unless given a Style), its hit-testing, focus and semantics, and for an interactive one, a behaviour that the caller makes and keeps (such as InputButton). Content is the caller's: add children and give the node a layout as for any node.
+public static class Widgets
+{
+    /// A button: a node in the theme's button look that a pointer hits, that navigation can focus (a click doesn't take focus from the game), that assistive tech sees as a button named from its content, and that input makes activate. Give it content as children (a label, an icon, anything) and a layout to place them.
+    public static Node Button(UiRoot root, InputButton input);
+
+    /// A label: text in the text style it inherits (its parent's, such as its button's, else the theme's).
+    public static Node Label(UiRoot root, string text);
+
+    /// A panel: a node in the theme's panel look, which a pointer passes through.
+    public static Node Panel(UiRoot root);
 }
 ```

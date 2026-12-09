@@ -1,0 +1,76 @@
+using System;
+using Buckminster.Input;
+
+namespace Buckminster.Ui;
+
+/// <summary>A button's input: it activates on a primary press released over its node (a press dragged off and released elsewhere doesn't), and on Accept released while it or something inside it is focused, never on a cancelled release. While a pointer holds it down, or Accept, its node is pressed (<see cref="Node.IsPressed"/>), which its look shows. Attach it with <see cref="Widgets.Button"/>, or to a node set up as you like.</summary>
+public sealed class InputButton : InputBehavior
+{
+    /// <summary>Called when the button activates, with the user who activated it (a pointer's user, or the user whose Accept it was). Reassigning it is free, so a reactive layer can set it every frame.</summary>
+    public Action<UiUser>? Activated { get; set; }
+
+    /// <inheritdoc/>
+    public override void Press(PointerPress press)
+    {
+        if (press.Button == MouseButton.Left)
+        {
+            press.Track();
+        }
+    }
+
+    /// <inheritdoc/>
+    public override void Ended(PointerEnd end)
+    {
+        if (end.Reason == PointerEndReason.Released && end.Inside)
+        {
+            Activated?.Invoke(end.Pointer.User);
+        }
+    }
+
+    /// <inheritdoc/>
+    public override void Navigate(NavInput nav)
+    {
+        if (nav.Action != NavAction.Accept)
+        {
+            return;
+        }
+        // Taking the press makes its repeats and release ours, and its hold presses the node.
+        nav.Use();
+        if (nav.Phase == NavPhase.Released && !nav.Cancelled)
+        {
+            Activated?.Invoke(nav.User);
+        }
+    }
+}
+
+/// <summary>Factories for the basic widgets. A widget is a plain <see cref="Node"/> set up for its part: its look (a <see cref="StyleSlot"/>, so it follows the root's theme unless given a <see cref="Node.Style"/>), its hit-testing, focus and semantics, and for an interactive one, a behaviour that the caller makes and keeps (such as <see cref="InputButton"/>). Content is the caller's: add children and give the node a layout as for any node.</summary>
+public static class Widgets
+{
+    /// <summary>A panel: a node in the theme's panel look, which a pointer passes through.</summary>
+    public static Node Panel(UiRoot root)
+    {
+        Node node = root.CreateNode();
+        node.StyleSlot = StyleSlot.Panel;
+        return node;
+    }
+
+    /// <summary>A label: <paramref name="text"/> in the text style it inherits (its parent's, such as its button's, else the theme's).</summary>
+    public static Node Label(UiRoot root, string text)
+    {
+        Node node = root.CreateNode();
+        node.Layout = new LayoutText(text);
+        return node;
+    }
+
+    /// <summary>A button: a node in the theme's button look that a pointer hits, that navigation can focus (a click doesn't take focus from the game), that assistive tech sees as a button named from its content, and that <paramref name="input"/> makes activate. Give it content as children (a label, an icon, anything) and a layout to place them.</summary>
+    public static Node Button(UiRoot root, InputButton input)
+    {
+        Node node = root.CreateNode();
+        node.StyleSlot = StyleSlot.Button;
+        node.Hit = HitMode.Self;
+        node.Focusable = Focusable.Navigation;
+        node.Semantics = new Semantics { Role = SemanticRole.Button };
+        node.Behaviors.Add(input);
+        return node;
+    }
+}
