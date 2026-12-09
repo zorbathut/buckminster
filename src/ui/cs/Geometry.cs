@@ -90,4 +90,13 @@ internal static class Lengths
         }
         return value;
     }
+
+    // A length in a style record, refused naming the style and field.
+    internal static void CheckStyle(float value, string where, string name)
+    {
+        if (!IsLength(value))
+        {
+            throw new System.ArgumentException($"UI style: {where}'s {name} must be finite and non-negative, not {value}.");
+        }
+    }
 }

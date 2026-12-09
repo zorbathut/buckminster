@@ -574,6 +574,34 @@ public sealed class LayoutPin : Layout
     protected internal override void ValidateChildSlot(Node child, ILayoutSlot slot);
 }
 
+/// A progress bar: a track filled from the inline start as far as Value goes from Min to Max. Display only: nothing the user does changes it. Each is kept as set and the fill applies the value clamped, so they can be set in any order; while Max is no more than Min, it shows empty. It has no children, and paints from Style in its node's interaction state. Set a node up as one with LayoutProgress).
+public sealed class LayoutProgress : Layout
+{
+    public LayoutProgress();
+
+    /// How full it shows, 0 to 1.
+    public double Fraction { get; }
+
+    /// The value at which it is full. Finite; default 1.
+    public double Max { get; set; }
+    public bool MeasuresWithoutChildren { get; }
+
+    /// The value at which it is empty. Finite; default 0.
+    public double Min { get; set; }
+    public Type? SlotType { get; }
+
+    /// The parts' look, or null (the default) for the theme's (Progress).
+    public StyleProgress? Style { get; set; }
+
+    /// How far along it is. Finite; default 0.
+    public double Value { get; set; }
+    public override void Arrange(ArrangeContext context, Vector2F size);
+    public override Semantics? Describe();
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    public override Extent MeasureWidth(MeasureContext context);
+    public override void Paint(PaintContext context, Vector2F size);
+}
+
 /// A vertical scroll viewport over at most one child. The content is laid out at the viewport's width; if it is then taller than the viewport, BarThickness is reserved for a scrollbar and the content is laid out again at the narrower width. That decision is made once per arrange, so a bar can't flicker on and off. The content is placed at -Offset, clamped to the scrollable range, and clipped to the viewport when drawn.
 public sealed class LayoutScroll : Layout
 {
@@ -1522,6 +1550,24 @@ public sealed class StyleLook : IEquatable<StyleLook>
     public Color? Ink { get; set; }
 }
 
+/// A progress bar's parts (LayoutProgress): a track, and a fill from its start as far as the value goes. Both take the node's interaction state.
+public sealed class StyleProgress : IEquatable<StyleProgress>
+{
+    public StyleProgress();
+
+    /// The fill's box.
+    public StyleBox Fill { get; set; }
+
+    /// The bar's thickness, which is the height it asks for. Finite and non-negative.
+    public float Thickness { get; set; }
+
+    /// The track's box.
+    public StyleBox Track { get; set; }
+
+    /// The width a progress bar asks for. Finite and non-negative.
+    public float Width { get; set; }
+}
+
 /// Which of the theme's default looks a node takes while its own Style is null. The widget factories set it, so a node assigned no look of its own follows the theme it's shown with.
 public enum StyleSlot
 {
@@ -1643,6 +1689,9 @@ public sealed class Theme
 
     /// A panel's look.
     public StyleBox Panel { get; set; }
+
+    /// A progress bar's track and fill.
+    public StyleProgress Progress { get; set; }
 
     /// The text style where nothing up a text's chain sets one.
     public StyleText Text { get; set; }
@@ -1953,5 +2002,8 @@ public static class Widgets
 
     /// A panel: a node in the theme's panel look, which a pointer passes through.
     public static Node Panel(UiRoot root);
+
+    /// A progress bar: a node laid out by progress, which a pointer passes through.
+    public static Node Progress(UiRoot root, LayoutProgress progress);
 }
 ```

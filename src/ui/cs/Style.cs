@@ -102,7 +102,7 @@ public sealed record class StyleBox
     /// <summary>The text style the node's subtree takes, unless the node sets its own <see cref="Node.TextStyle"/>; null to pass its ancestors' through.</summary>
     public StyleText? Text { get; init; }
 
-    internal void Validate(string where, UiRoot root)
+    internal void Validate(string where, UiRoot? root)
     {
         if (!Lengths.IsThickness(Padding))
         {
@@ -174,7 +174,7 @@ public sealed record class StyleTooltip
     /// <summary>The widest a text tooltip asks to be, in ems of its text size, before it wraps.</summary>
     public float WrapWidth { get; init; } = 35;
 
-    internal void Validate(string where, UiRoot root)
+    internal void Validate(string where, UiRoot? root)
     {
         if (Box == null)
         {
@@ -189,6 +189,43 @@ public sealed record class StyleTooltip
         {
             throw new ArgumentException($"UI style: {where}'s WrapWidth must be finite and positive, not {WrapWidth}.");
         }
+    }
+}
+
+/// <summary>A progress bar's parts (<see cref="LayoutProgress"/>): a track, and a fill from its start as far as the value goes. Both take the node's interaction state.</summary>
+public sealed record class StyleProgress
+{
+    /// <summary>The width a progress bar asks for. Finite and non-negative.</summary>
+    public float Width { get; init; } = 128;
+
+    /// <summary>The bar's thickness, which is the height it asks for. Finite and non-negative.</summary>
+    public float Thickness { get; init; } = 16;
+
+    /// <summary>The track's box.</summary>
+    public StyleBox Track { get; init; } = new StyleBox();
+
+    /// <summary>The fill's box.</summary>
+    public StyleBox Fill { get; init; } = new StyleBox();
+
+    internal void Validate(string where, UiRoot? root)
+    {
+        Lengths.CheckStyle(Width, where, nameof(Width));
+        Lengths.CheckStyle(Thickness, where, nameof(Thickness));
+        StyleParts.Check(Track, where, nameof(Track), root);
+        StyleParts.Check(Fill, where, nameof(Fill), root);
+    }
+}
+
+// A part's box is required: a missing one (a Dec record leaving it out) is refused by name.
+internal static class StyleParts
+{
+    public static void Check(StyleBox? box, string where, string name, UiRoot? root)
+    {
+        if (box == null)
+        {
+            throw new ArgumentException($"UI style: {where} has no {name}.");
+        }
+        box.Validate($"{where}.{name}", root);
     }
 }
 
@@ -223,29 +260,48 @@ public sealed class Theme
     /// <summary>A tooltip's look.</summary>
     public StyleTooltip Tooltip { get; init; } = new StyleTooltip();
 
+    /// <summary>A progress bar's track and fill.</summary>
+    public StyleProgress Progress { get; init; } = new StyleProgress();
+
     /// <summary>The engine's default theme, set in the root's default font: light text over translucent dark boxes with small rounded corners, a pressed button darker and a hovered one lighter, and a white focus ring.</summary>
     public static Theme CreateDefault()
     {
         // Godot's default theme's numbers (scene/theme/default_theme.cpp), sRGB as authored there, so a game ported from Godot keeps its sizes and its look where it set none of its own.
         Color text = Srgb(0.875f, 0.875f, 0.875f, 1);
+        Color textHover = Srgb(0.95f, 0.95f, 0.95f, 1);
+        Color textPressed = Srgb(1, 1, 1, 1);
+        Color textDisabled = Srgb(0.875f, 0.875f, 0.875f, 0.5f);
+        Color normal = Srgb(0.1f, 0.1f, 0.1f, 0.6f);
+        Color hover = Srgb(0.225f, 0.225f, 0.225f, 0.6f);
+        Color pressed = Srgb(0, 0, 0, 0.6f);
+        Color disabled = Srgb(0.1f, 0.1f, 0.1f, 0.3f);
+        Color grabber = Srgb(1, 1, 1, 0.4f);
         StyleLook focus = new StyleLook { BorderWidth = 2, Border = Srgb(1, 1, 1, 0.75f) };
+        StyleBox button = new StyleBox
+        {
+            Padding = new Thickness(4, 4, 4, 4),
+            Normal = new StyleLook { Fill = normal, CornerRadius = 3, Ink = text },
+            Hovered = new StyleLook { Fill = hover, Ink = textHover },
+            Pressed = new StyleLook { Fill = pressed, Ink = textPressed },
+            Disabled = new StyleLook { Fill = disabled, Ink = textDisabled },
+            Focus = focus,
+        };
         return new Theme
         {
             Text = new StyleText { Size = 16, Weight = 400, Color = Srgb(1, 1, 1, 1) },
-            Panel = new StyleBox { Normal = new StyleLook { Fill = Srgb(0.1f, 0.1f, 0.1f, 0.6f) } },
-            Button = new StyleBox
-            {
-                Padding = new Thickness(4, 4, 4, 4),
-                Normal = new StyleLook { Fill = Srgb(0.1f, 0.1f, 0.1f, 0.6f), CornerRadius = 3, Ink = text },
-                Hovered = new StyleLook { Fill = Srgb(0.225f, 0.225f, 0.225f, 0.6f), Ink = Srgb(0.95f, 0.95f, 0.95f, 1) },
-                Pressed = new StyleLook { Fill = Srgb(0, 0, 0, 0.6f), Ink = Srgb(1, 1, 1, 1) },
-                Disabled = new StyleLook { Fill = Srgb(0.1f, 0.1f, 0.1f, 0.3f), Ink = Srgb(0.875f, 0.875f, 0.875f, 0.5f) },
-                Focus = focus,
-            },
+            Panel = new StyleBox { Normal = new StyleLook { Fill = normal } },
+            Button = button,
             Tooltip = new StyleTooltip
             {
                 Box = new StyleBox { Padding = new Thickness(8, 2, 8, 2), Normal = new StyleLook { Fill = Srgb(0, 0, 0, 0.5f) } },
                 Offset = new Vector2F(0, 4),
+            },
+            Progress = new StyleProgress
+            {
+                Width = 128,
+                Thickness = 16,
+                Track = new StyleBox { Normal = new StyleLook { Fill = disabled, CornerRadius = 6 } },
+                Fill = new StyleBox { Normal = new StyleLook { Fill = grabber, CornerRadius = 6 } },
             },
         };
     }
@@ -272,14 +328,17 @@ public sealed class Theme
     // Checks every style the theme holds against root; the root refuses a theme that fails, naming the style.
     internal void Validate(UiRoot root)
     {
-        if (Text == null || Panel == null || Button == null || Tooltip == null)
-        {
-            throw new ArgumentException("UI theme: Text, Panel, Button and Tooltip are all required.");
-        }
-        Text.Validate("Theme.Text", root);
-        Panel.Validate("Theme.Panel", root);
-        Button.Validate("Theme.Button", root);
-        Tooltip.Validate("Theme.Tooltip", root);
+        // Every member is listed here; a test holds the list to the type's properties.
+        Required(Text, nameof(Text)).Validate("Theme.Text", root);
+        Required(Panel, nameof(Panel)).Validate("Theme.Panel", root);
+        Required(Button, nameof(Button)).Validate("Theme.Button", root);
+        Required(Tooltip, nameof(Tooltip)).Validate("Theme.Tooltip", root);
+        Required(Progress, nameof(Progress)).Validate("Theme.Progress", root);
+    }
+
+    private static T Required<T>(T? style, string name) where T : class
+    {
+        return style ?? throw new ArgumentException($"UI theme: {name} is required.");
     }
 }
 

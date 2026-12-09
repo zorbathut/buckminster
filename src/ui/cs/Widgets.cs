@@ -73,4 +73,12 @@ public static class Widgets
         node.Behaviors.Add(input);
         return node;
     }
+
+    /// <summary>A progress bar: a node laid out by <paramref name="progress"/>, which a pointer passes through.</summary>
+    public static Node Progress(UiRoot root, LayoutProgress progress)
+    {
+        Node node = root.CreateNode();
+        node.Layout = progress;
+        return node;
+    }
 }

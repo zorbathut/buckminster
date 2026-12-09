@@ -57,6 +57,28 @@ public class UiStyleTests : UiInputFixture
         Assert.That(() => node.Style = new StyleBox { Padding = new Thickness(-1, 0, 0, 0) }, Throws.ArgumentException.With.Message.Contains($"node {node.Id}"));
     }
 
+    // Theme.Validate lists its members by hand: each must be there, or a theme missing that look (a Dec record leaving it out) would be taken and fail somewhere far from its cause.
+    [Test]
+    public void Theme_EveryMemberIsChecked()
+    {
+        UiRoot root = UiTest.Root(100, 100);
+        PropertyInfo[] members = typeof(Theme).GetProperties(BindingFlags.Public | BindingFlags.Instance).OrderBy(property => property.Name, StringComparer.Ordinal).ToArray();
+        Assert.That(members.Select(member => member.Name), Is.SupersetOf(new[] { "Text", "Panel", "Button", "Tooltip" }));
+        foreach (PropertyInfo member in members)
+        {
+            Theme missing = new Theme();
+            member.SetValue(missing, null);
+            Assert.That(() => root.Theme = missing, Throws.ArgumentException.With.Message.Contains(member.Name), member.Name);
+        }
+    }
+
+    [Test]
+    public void Theme_AWidgetsPartThatFailsItsChecks_IsRefusedNamingIt()
+    {
+        UiRoot root = UiTest.Root(100, 100);
+        Assert.That(() => root.Theme = new Theme { Progress = new StyleProgress { Thickness = -1 } }, Throws.ArgumentException.With.Message.Contains("Theme.Progress's Thickness"));
+    }
+
     // A data layer (Dec) builds objects through a no-argument constructor and sets their members, skipping any other constructor: every look type must be buildable that way, or a look written as data could never load.
     [Test]
     public void StyleTypes_AreBuildableThroughANoArgumentConstructorAndSetters()
