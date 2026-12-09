@@ -207,6 +207,14 @@ impl FontLibrary {
         Ok((self.families.len() - 1) as u32)
     }
 
+    /// The family registered under `name` (the font's own family name, matched exactly), if any.
+    pub fn find(&self, name: &str) -> Option<u32> {
+        self.family_names
+            .iter()
+            .position(|known| known == name)
+            .map(|index| index as u32)
+    }
+
     fn check_families(&self, families: &[u32]) -> Result<(), String> {
         for &family in families {
             if family as usize >= self.families.len() {

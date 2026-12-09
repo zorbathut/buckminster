@@ -32,6 +32,13 @@ pub fn text_library_register(
     data: &[u8],
 ) -> Result<u32, FfiError>;
 
+/// The family registered under a name, and whether there is one.
+#[buckminster_export(ret_names(found, family))]
+pub fn text_library_find(
+    library: Rid<handle::FontLibrary>,
+    name: &str,
+) -> Result<(bool, u32), FfiError>;
+
 /// A paragraph's min-content and max-content widths.
 #[buckminster_export(ret_names(min, max))]
 pub fn text_measure(
@@ -347,6 +354,9 @@ impl FontLibrary {
     /// Registers a font file (TrueType or OpenType, one family) and returns its family. A file whose family is already registered (a bold face after the regular) joins that family and returns its id.
     pub fn register(&mut self, data: &[u8]) -> Result<u32, String>;
 
+    /// The family registered under `name` (the font's own family name, matched exactly), if any.
+    pub fn find(&self, name: &str) -> Option<u32>;
+
     /// The paragraph broken at the placement's width and aligned within it: what `glyphs` draws and the editing queries measure, so a caret lands where the text drew.
     pub fn placed(
         &mut self,
@@ -428,6 +438,9 @@ public sealed class FontLibrary : IDisposable
     /// Where a caret draws in the placed paragraph, zero wide.
     public TextBox CaretBox(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl, TextCaret caret);
     public void Dispose();
+
+    /// The registered family named name (the font's own family name, matched exactly, such as "Inter" for the default), or null if none is.
+    public FontFamily? Find(string name);
 
     /// A paragraph broken at width, its lines aligned within it, as glyphs in visual order with their baseline origins in logical units from the paragraph's top-left. rtl is the paragraph's base direction.
     public TextGlyph[] Glyphs(string text, ReadOnlySpan<FontFamily> families, TextStyle style, float width, TextAlign align, bool rtl);

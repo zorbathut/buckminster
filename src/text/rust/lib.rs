@@ -40,6 +40,20 @@ pub fn text_library_register(
     LIBRARIES.with(library, |library| library.register(data).map_err(invalid))
 }
 
+/// The family registered under a name, and whether there is one.
+#[buckminster_export(ret_names(found, family))]
+pub fn text_library_find(
+    library: Rid<handle::FontLibrary>,
+    name: &str,
+) -> Result<(bool, u32), FfiError> {
+    LIBRARIES.with(library, |library| {
+        Ok(match library.find(name) {
+            Some(family) => (true, family),
+            None => (false, 0),
+        })
+    })
+}
+
 /// A paragraph's min-content and max-content widths.
 #[buckminster_export(ret_names(min, max))]
 pub fn text_measure(

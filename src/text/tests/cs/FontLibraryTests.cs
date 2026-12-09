@@ -33,6 +33,18 @@ public class FontLibraryTests
     }
 
     [Test]
+    public void Find_ByTheFontsOwnFamilyName()
+    {
+        using EngineScope scope = new EngineScope();
+        using FontLibrary fonts = new FontLibrary();
+        Assert.That(fonts.Find("Noto Sans Hebrew"), Is.Null, "not registered yet");
+        FontFamily hebrew = fonts.Register(TestFonts.Hebrew);
+        Assert.That(fonts.Find("Inter"), Is.EqualTo(fonts.Default));
+        Assert.That(fonts.Find("Noto Sans Hebrew"), Is.EqualTo(hebrew));
+        Assert.That(fonts.Find("noto sans hebrew"), Is.Null, "names match exactly");
+    }
+
+    [Test]
     public void Measure_TheDefaultFontLaysOutAParagraph()
     {
         using EngineScope scope = new EngineScope();

@@ -33,6 +33,14 @@ public sealed class FontLibrary : IDisposable
         return new FontFamily(this, Native.TextLibraryRegister(Handle, fontFile));
     }
 
+    /// <summary>The registered family named <paramref name="name"/> (the font's own family name, matched exactly, such as "Inter" for the default), or null if none is.</summary>
+    public FontFamily? Find(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        (bool found, uint family) = Native.TextLibraryFind(Handle, name);
+        return found ? new FontFamily(this, family) : null;
+    }
+
     /// <summary>A paragraph's min-content width (its widest unbreakable run) and max-content width (unwrapped), in logical units. Its characters are set in the first of <paramref name="families"/> that covers them, then the default.</summary>
     public (float Min, float Max) Measure(string text, ReadOnlySpan<FontFamily> families, TextStyle style)
     {
