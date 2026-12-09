@@ -455,6 +455,26 @@ public abstract class Layout
     protected internal virtual void ValidateChildSlot(Node child, ILayoutSlot slot);
 }
 
+/// A check box: an indicator at the inline start, checked or not, then at most one content child (its label, or anything), which activating anywhere on the node toggles: a primary press released over it, or Accept. It paints the indicator from Style in its node's interaction state, so the whole row's hover, press and disabled reach it. Set a node up as one with LayoutCheck).
+public sealed class LayoutCheck : Layout
+{
+    /// An unchecked check box.
+    public LayoutCheck();
+    public InputBehavior? Behavior { get; }
+
+    /// Whether it is checked, which the user toggles and the app may set too.
+    public UserValue<bool> Checked { get; }
+    public Type? SlotType { get; }
+
+    /// The indicator's look, or null (the default) for the theme's (CheckBoxParts).
+    public StyleIndicator? Style { get; set; }
+    public override void Arrange(ArrangeContext context, Vector2F size);
+    public override Semantics? Describe();
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    public override Extent MeasureWidth(MeasureContext context);
+    public override void Paint(PaintContext context, Vector2F size);
+}
+
 /// A layout's handle on one child: its layout parameters, its measurements, and, while arranging, where it goes.
 public readonly struct LayoutChild
 {
@@ -1529,6 +1549,27 @@ public sealed class StyleBox : IEquatable<StyleBox>
     public StyleText? Text { get; set; }
 }
 
+/// A check box's indicator (LayoutCheck): a square box at the start of the row, and a mark inside it while checked. Both boxes take their node's interaction state, so the row's hover, press and disabled reach them; checked only picks On over Off.
+public sealed class StyleIndicator : IEquatable<StyleIndicator>
+{
+    public StyleIndicator();
+
+    /// The space between the indicator and the row's content. Finite and non-negative.
+    public float Gap { get; set; }
+
+    /// The mark drawn while checked, inset from the indicator's edges by its padding.
+    public StyleBox Mark { get; set; }
+
+    /// The indicator's box while unchecked. Its padding and text are unused.
+    public StyleBox Off { get; set; }
+
+    /// The indicator's box while checked; null for Off's.
+    public StyleBox? On { get; set; }
+
+    /// The indicator's side, in logical units. Finite and non-negative.
+    public float Size { get; set; }
+}
+
 /// A box's look in one interaction state. Every field is optional: in Normal a null means none (no fill, square corners, no border, no ink), and in the other states it means Normal's value.
 public sealed class StyleLook : IEquatable<StyleLook>
 {
@@ -1582,6 +1623,9 @@ public enum StyleSlot
 
     /// The tooltip box, Tooltip's Box.
     Tooltip = 3,
+
+    /// CheckBox.
+    CheckBox = 4,
 }
 
 /// How text is set: its font, size, weight and colour. Text takes a style from its own layout, else from the nearest node up its parent chain that sets one (TextStyle, or a Text), else the theme's Text; popup content starts again from the theme rather than taking its owner's.
@@ -1686,6 +1730,12 @@ public sealed class Theme
 
     /// A button's look.
     public StyleBox Button { get; set; }
+
+    /// A check box's row.
+    public StyleBox CheckBox { get; set; }
+
+    /// A check box's indicator.
+    public StyleIndicator CheckBoxParts { get; set; }
 
     /// A panel's look.
     public StyleBox Panel { get; set; }
@@ -1996,6 +2046,9 @@ public static class Widgets
 {
     /// A button: a node in the theme's button look that a pointer hits, that navigation can focus (a click doesn't take focus from the game), that assistive tech sees as a button named from its content, and that input makes activate. Give it content as children (a label, an icon, anything) and a layout to place them.
     public static Node Button(UiRoot root, InputButton input);
+
+    /// A check box: a node laid out by check (an indicator, then the node's one child as its label) in the theme's check box look, that a pointer hits, navigation can focus, and assistive tech sees as a check box named from its content.
+    public static Node CheckBox(UiRoot root, LayoutCheck check);
 
     /// A label: text in the text style it inherits (its parent's, such as its button's, else the theme's).
     public static Node Label(UiRoot root, string text);

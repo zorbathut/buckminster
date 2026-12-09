@@ -74,11 +74,28 @@ public static class Widgets
         return node;
     }
 
+    /// <summary>A check box: a node laid out by <paramref name="check"/> (an indicator, then the node's one child as its label) in the theme's check box look, that a pointer hits, navigation can focus, and assistive tech sees as a check box named from its content.</summary>
+    public static Node CheckBox(UiRoot root, LayoutCheck check)
+    {
+        return Interactive(root, StyleSlot.CheckBox, check);
+    }
+
     /// <summary>A progress bar: a node laid out by <paramref name="progress"/>, which a pointer passes through.</summary>
     public static Node Progress(UiRoot root, LayoutProgress progress)
     {
         Node node = root.CreateNode();
         node.Layout = progress;
+        return node;
+    }
+
+    // A widget whose layout holds its value and input: hit by a pointer, focusable by navigation (a click doesn't take focus from the game).
+    private static Node Interactive(UiRoot root, StyleSlot slot, Layout layout)
+    {
+        Node node = root.CreateNode();
+        node.StyleSlot = slot;
+        node.Hit = HitMode.Self;
+        node.Focusable = Focusable.Navigation;
+        node.Layout = layout;
         return node;
     }
 }

@@ -192,6 +192,34 @@ public sealed record class StyleTooltip
     }
 }
 
+/// <summary>A check box's indicator (<see cref="LayoutCheck"/>): a square box at the start of the row, and a mark inside it while checked. Both boxes take their node's interaction state, so the row's hover, press and disabled reach them; checked only picks <see cref="On"/> over <see cref="Off"/>.</summary>
+public sealed record class StyleIndicator
+{
+    /// <summary>The indicator's side, in logical units. Finite and non-negative.</summary>
+    public float Size { get; init; } = 16;
+
+    /// <summary>The space between the indicator and the row's content. Finite and non-negative.</summary>
+    public float Gap { get; init; } = 4;
+
+    /// <summary>The indicator's box while unchecked. Its padding and text are unused.</summary>
+    public StyleBox Off { get; init; } = new StyleBox();
+
+    /// <summary>The indicator's box while checked; null for <see cref="Off"/>'s.</summary>
+    public StyleBox? On { get; init; }
+
+    /// <summary>The mark drawn while checked, inset from the indicator's edges by its padding.</summary>
+    public StyleBox Mark { get; init; } = new StyleBox();
+
+    internal void Validate(string where, UiRoot? root)
+    {
+        Lengths.CheckStyle(Size, where, nameof(Size));
+        Lengths.CheckStyle(Gap, where, nameof(Gap));
+        StyleParts.Check(Off, where, nameof(Off), root);
+        On?.Validate(where + ".On", root);
+        StyleParts.Check(Mark, where, nameof(Mark), root);
+    }
+}
+
 /// <summary>A progress bar's parts (<see cref="LayoutProgress"/>): a track, and a fill from its start as far as the value goes. Both take the node's interaction state.</summary>
 public sealed record class StyleProgress
 {
@@ -243,6 +271,9 @@ public enum StyleSlot
 
     /// <summary>The tooltip box, <see cref="Theme.Tooltip"/>'s <see cref="StyleTooltip.Box"/>.</summary>
     Tooltip,
+
+    /// <summary><see cref="Theme.CheckBox"/>.</summary>
+    CheckBox,
 }
 
 /// <summary>A UI's default looks, held by each <see cref="UiRoot"/>: what a node takes when it names no look of its own (<see cref="StyleSlot"/>), and the text style at the top of every chain. Data only, like every style; the fonts it names are the root's (<see cref="UiRoot.Fonts"/>). A game builds one in code, from <see cref="CreateDefault"/>'s looks or its own (each a record, so <c>with</c> derives one look from another); a different palette, such as a high-contrast one, is a second theme assigned to the root.</summary>
@@ -259,6 +290,12 @@ public sealed class Theme
 
     /// <summary>A tooltip's look.</summary>
     public StyleTooltip Tooltip { get; init; } = new StyleTooltip();
+
+    /// <summary>A check box's row.</summary>
+    public StyleBox CheckBox { get; init; } = new StyleBox();
+
+    /// <summary>A check box's indicator.</summary>
+    public StyleIndicator CheckBoxParts { get; init; } = new StyleIndicator();
 
     /// <summary>A progress bar's track and fill.</summary>
     public StyleProgress Progress { get; init; } = new StyleProgress();
@@ -286,6 +323,29 @@ public sealed class Theme
             Disabled = new StyleLook { Fill = disabled, Ink = textDisabled },
             Focus = focus,
         };
+        // Godot's check box is an empty box whose text changes with its state, around an icon; the icons here are boxes, white as Godot's.
+        StyleBox row = new StyleBox
+        {
+            Padding = new Thickness(4, 4, 4, 4),
+            Normal = new StyleLook { CornerRadius = 3, Ink = text },
+            Hovered = new StyleLook { Ink = textHover },
+            Pressed = new StyleLook { Ink = textPressed },
+            Disabled = new StyleLook { Ink = textDisabled },
+            Focus = focus,
+        };
+        StyleBox indicatorBox = new StyleBox
+        {
+            Normal = new StyleLook { Fill = normal, CornerRadius = 3, BorderWidth = 1, Border = Srgb(1, 1, 1, 0.6f) },
+            Hovered = new StyleLook { Fill = hover, Border = Srgb(1, 1, 1, 0.9f) },
+            Pressed = new StyleLook { Fill = pressed },
+            Disabled = new StyleLook { Fill = disabled, Border = Srgb(1, 1, 1, 0.3f) },
+        };
+        StyleBox mark = new StyleBox
+        {
+            Padding = new Thickness(4, 4, 4, 4),
+            Normal = new StyleLook { Fill = Srgb(1, 1, 1, 1), CornerRadius = 1 },
+            Disabled = new StyleLook { Fill = Srgb(1, 1, 1, 0.5f) },
+        };
         return new Theme
         {
             Text = new StyleText { Size = 16, Weight = 400, Color = Srgb(1, 1, 1, 1) },
@@ -296,6 +356,8 @@ public sealed class Theme
                 Box = new StyleBox { Padding = new Thickness(8, 2, 8, 2), Normal = new StyleLook { Fill = Srgb(0, 0, 0, 0.5f) } },
                 Offset = new Vector2F(0, 4),
             },
+            CheckBox = row,
+            CheckBoxParts = new StyleIndicator { Size = 16, Gap = 4, Off = indicatorBox, Mark = mark },
             Progress = new StyleProgress
             {
                 Width = 128,
@@ -321,6 +383,7 @@ public sealed class Theme
             StyleSlot.Panel => Panel,
             StyleSlot.Button => Button,
             StyleSlot.Tooltip => Tooltip.Box,
+            StyleSlot.CheckBox => CheckBox,
             _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "Not a StyleSlot."),
         };
     }
@@ -333,6 +396,8 @@ public sealed class Theme
         Required(Panel, nameof(Panel)).Validate("Theme.Panel", root);
         Required(Button, nameof(Button)).Validate("Theme.Button", root);
         Required(Tooltip, nameof(Tooltip)).Validate("Theme.Tooltip", root);
+        Required(CheckBox, nameof(CheckBox)).Validate("Theme.CheckBox", root);
+        Required(CheckBoxParts, nameof(CheckBoxParts)).Validate("Theme.CheckBoxParts", root);
         Required(Progress, nameof(Progress)).Validate("Theme.Progress", root);
     }
 

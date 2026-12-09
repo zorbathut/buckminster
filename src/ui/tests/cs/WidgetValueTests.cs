@@ -28,8 +28,17 @@ internal static class UiWidgetLooks
 
     public static Theme Theme()
     {
+        StyleIndicator indicator = new StyleIndicator
+        {
+            Size = 10,
+            Gap = 2,
+            Off = new StyleBox { Normal = new StyleLook { Fill = Off }, Disabled = new StyleLook { Fill = OffDisabled } },
+            On = Box(On),
+            Mark = new StyleBox { Padding = new Thickness(2, 2, 2, 2), Normal = new StyleLook { Fill = Mark } },
+        };
         return new Theme
         {
+            CheckBoxParts = indicator,
             Progress = new StyleProgress { Width = 100, Thickness = 10, Track = Box(Track), Fill = Box(Fill) },
         };
     }
@@ -60,6 +69,93 @@ internal static class UiWidgetLooks
         rig.Root.Theme = Theme();
         rig.Layer.Navigation = navigation;
         return rig;
+    }
+}
+
+// Check boxes: toggling, controlled values, looks and semantics.
+[TestFixture]
+public class UiCheckBoxTests : UiInputFixture
+{
+    private static (UiInputRig Rig, Node Node, LayoutCheck Check) CheckBox(bool navigation = false)
+    {
+        UiInputRig rig = UiWidgetLooks.Rig(navigation);
+        LayoutCheck check = new LayoutCheck();
+        Node node = UiWidgetLooks.Place(rig, Widgets.CheckBox(rig.Root, check), 0, 0, 60, 20);
+        rig.Layout();
+        rig.Input.Update(0);
+        return (rig, node, check);
+    }
+
+    [Test]
+    public void CheckBox_AClickAndAcceptToggleIt()
+    {
+        (UiInputRig rig, Node _, LayoutCheck check) = CheckBox(navigation: true);
+        rig.Press(40, 10);
+        rig.Release(40, 10);
+        Assert.That(check.Checked.Value, Is.True, "a click anywhere on the row");
+        rig.Tap(KeyCode.Enter);
+        Assert.That(check.Checked.Value, Is.False);
+        rig.Press(40, 10);
+        rig.Move(150, 150);
+        rig.Release(150, 150);
+        Assert.That(check.Checked.Value, Is.False, "a press dragged off does nothing");
+    }
+
+    [Test]
+    public void CheckBox_Controlled_ShowsItsProposalUntilTheEcho()
+    {
+        (UiInputRig rig, Node _, LayoutCheck check) = CheckBox();
+        check.Checked.Controlled = true;
+        List<bool> asked = new List<bool>();
+        check.Checked.UserChanged = (value, revision) => asked.Add(value);
+        rig.Press(5, 5);
+        rig.Release(5, 5);
+        Assert.That((check.Checked.Value, check.Checked.IsPending, asked.Single()), Is.EqualTo((true, true, true)));
+        check.Checked.Value = false;
+        Assert.That(check.Checked.Value, Is.True, "a stale write waits for the echo");
+        check.Checked.Value = true;
+        Assert.That((check.Checked.Value, check.Checked.IsPending), Is.EqualTo((true, false)));
+    }
+
+    [Test]
+    public void CheckBox_Checking_RepaintsTheIndicatorWithoutMeasuringAgain()
+    {
+        (UiInputRig rig, Node node, LayoutCheck check) = CheckBox();
+        Assert.That(UiWidgetLooks.Fills(node), Is.EqualTo(new[] { UiWidgetLooks.Off }));
+        check.Checked.Value = true;
+        Assert.That(node.IsWidthMeasured, Is.True);
+        Assert.That(UiWidgetLooks.Fills(node), Is.EqualTo(new[] { UiWidgetLooks.On, UiWidgetLooks.Mark }));
+        Assert.That(UiWidgetLooks.RectOf(node, UiWidgetLooks.Mark), Is.EqualTo(UiTest.R(2, 7, 6, 6)), "the mark inset by its padding, in the indicator centred across the row");
+    }
+
+    [Test]
+    public void CheckBox_Disabled_NeverTogglesAndShowsItsDisabledIndicator()
+    {
+        (UiInputRig rig, Node node, LayoutCheck check) = CheckBox(navigation: true);
+        node.Enabled = false;
+        rig.Press(5, 5);
+        rig.Release(5, 5);
+        rig.Tap(KeyCode.Enter);
+        Assert.That(check.Checked.Value, Is.False);
+        Assert.That(UiWidgetLooks.Fills(node), Is.EqualTo(new[] { UiWidgetLooks.OffDisabled }));
+    }
+
+    [Test]
+    public void CheckBox_IsACheckBoxNamedByItsLabel_InTheRightToLeftCorner()
+    {
+        using FontLibrary fonts = new FontLibrary();
+        (UiInputRig rig, Node node, LayoutCheck check) = CheckBox();
+        rig.Root.Fonts = fonts;
+        node.Add(Widgets.Label(rig.Root, "Sound"));
+        check.Checked.Value = true;
+        rig.Layout();
+        SemanticNode found = rig.Input.SemanticsOf(rig.Surface).Get(SemanticRole.CheckBox, "Sound");
+        Assert.That((found.Node, found.Toggled), Is.EqualTo((node, (SemanticToggled?)SemanticToggled.True)));
+        Assert.That(node.Children[0].Bounds.Min.X, Is.EqualTo(12), "the label after the indicator and its gap");
+        Assert.That(node.EffectiveStyle, Is.SameAs(rig.Root.Theme.CheckBox));
+        node.Direction = Direction.Rtl;
+        rig.Layout();
+        Assert.That(UiWidgetLooks.RectOf(node, UiWidgetLooks.On).Max.X, Is.EqualTo(node.Bounds.Size.X), "the indicator at the inline start, on the right");
     }
 }
 
