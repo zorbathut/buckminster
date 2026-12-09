@@ -30,15 +30,13 @@ public class UiRootEdgeTests
     }
 
     [Test]
-    public void ChildrenWithoutALayout_AreReported()
+    public void ChildrenWithoutALayout_AreRefused()
     {
-        using EngineScope scope = new EngineScope();
         UiRoot root = UiTest.Root(300, 100);
         Layer layer = root.AddLayer("main");
-        Node child = UiTest.Add(layer.Root, new UiBox(0, 10, 0, 10));
-        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("has children but no layout"));
-        root.UpdateLayout();
-        Assert.That(child.IsPlaced, Is.False);
+        Node child = UiTest.Leaf(root, new UiBox(0, 10, 0, 10));
+        Assert.Throws<InvalidOperationException>(() => layer.Root.Add(child));
+        Assert.That(child.Parent, Is.Null);
     }
 
     [Test]

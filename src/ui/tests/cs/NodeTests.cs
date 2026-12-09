@@ -80,7 +80,7 @@ public class UiTreeTests
         Node a = UiTest.Add(row, new UiBox(0, 10, 0, 10));
         Node b = UiTest.Add(row, new UiBox(0, 20, 0, 10));
         Node c = UiTest.Leaf(root, new UiBox(0, 30, 0, 10));
-        row.Insert(0, c);
+        row.Insert(NodeSlot.Items, 0, c);
         root.UpdateLayout();
         Assert.That(a.Bounds.Min.X, Is.EqualTo(30));
         row.Move(c, 2);
@@ -122,6 +122,7 @@ public class UiTreeTests
         child.Remove(grandchild);
         Assert.Throws<InvalidOperationException>(() => grandchild.Add(grandchild));
         Node detached = root.CreateNode();
+        detached.Layout = new LayoutStack(Axis.Vertical);
         detached.Add(grandchild);
         Assert.Throws<InvalidOperationException>(() => grandchild.Add(detached));
         Assert.Throws<InvalidOperationException>(() => page.Add(UiTest.Root(10, 10).CreateNode()));

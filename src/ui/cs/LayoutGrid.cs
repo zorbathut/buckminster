@@ -126,17 +126,26 @@ public sealed class LayoutGrid : Layout
     }
 
     /// <inheritdoc/>
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return [NodeSlot.Items];
+        }
+    }
+
+    /// <inheritdoc/>
     public override Extent MeasureWidth(MeasureContext context)
     {
-        Track[] tracks = ColumnTracks(context.ChildCount, context.Child);
+        Track[] tracks = ColumnTracks(context.Children(NodeSlot.Items));
         return Sum(tracks, columnGap);
     }
 
     /// <inheritdoc/>
     public override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
-        float[] columnSizes = Distribute(ColumnTracks(context.ChildCount, context.Child), width, columnGap);
-        Track[] rowTracks = RowTracks(context.ChildCount, context.Child, columnSizes);
+        float[] columnSizes = Distribute(ColumnTracks(context.Children(NodeSlot.Items)), width, columnGap);
+        Track[] rowTracks = RowTracks(context.Children(NodeSlot.Items), columnSizes);
         Extent sum = Sum(rowTracks, rowGap);
         return new ExtentHeight(sum.Min, sum.Natural, null);
     }
@@ -144,11 +153,12 @@ public sealed class LayoutGrid : Layout
     /// <inheritdoc/>
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        float[] columnSizes = Distribute(ColumnTracks(context.ChildCount, context.Child), size.X, columnGap);
-        float[] rowSizes = Distribute(RowTracks(context.ChildCount, context.Child, columnSizes), size.Y, rowGap);
-        for (int i = 0; i < context.ChildCount; i++)
+        float[] columnSizes = Distribute(ColumnTracks(context.Children(NodeSlot.Items)), size.X, columnGap);
+        float[] rowSizes = Distribute(RowTracks(context.Children(NodeSlot.Items), columnSizes), size.Y, rowGap);
+        LayoutChildren children = context.Children(NodeSlot.Items);
+        for (int i = 0; i < children.Count; i++)
         {
-            LayoutChild child = context.Child(i);
+            LayoutChild child = children[i];
             ParamsGrid cell = child.Params<ParamsGrid>();
             child.Place(Start(columnSizes, cell.Column, columnGap), Start(rowSizes, cell.Row, rowGap), Span(columnSizes, cell.Column, cell.ColumnSpan, columnGap), Span(rowSizes, cell.Row, cell.RowSpan, rowGap));
         }
@@ -161,13 +171,13 @@ public sealed class LayoutGrid : Layout
         public float Natural;
     }
 
-    private Track[] ColumnTracks(int count, Func<int, LayoutChild> child)
+    private Track[] ColumnTracks(LayoutChildren children)
     {
         Track[] tracks = NewTracks(columns, columns.Length);
         List<(ParamsGrid Cell, Extent Extent)> spanning = new List<(ParamsGrid, Extent)>();
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < children.Count; i++)
         {
-            LayoutChild item = child(i);
+            LayoutChild item = children[i];
             ParamsGrid cell = item.Params<ParamsGrid>();
             if (cell.Column + cell.ColumnSpan > columns.Length)
             {
@@ -190,19 +200,19 @@ public sealed class LayoutGrid : Layout
         return tracks;
     }
 
-    private Track[] RowTracks(int count, Func<int, LayoutChild> child, float[] columnSizes)
+    private Track[] RowTracks(LayoutChildren children, float[] columnSizes)
     {
         int rowCount = rows.Length;
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < children.Count; i++)
         {
-            ParamsGrid cell = child(i).Params<ParamsGrid>();
+            ParamsGrid cell = children[i].Params<ParamsGrid>();
             rowCount = Math.Max(rowCount, cell.Row + cell.RowSpan);
         }
         Track[] tracks = NewTracks(rows, rowCount);
         List<(ParamsGrid Cell, ExtentHeight Extent)> spanning = new List<(ParamsGrid, ExtentHeight)>();
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < children.Count; i++)
         {
-            LayoutChild item = child(i);
+            LayoutChild item = children[i];
             ParamsGrid cell = item.Params<ParamsGrid>();
             float cellWidth = Span(columnSizes, cell.Column, cell.ColumnSpan, columnGap);
             ExtentHeight extent = item.MeasureHeight(item.WidthIn(cellWidth));

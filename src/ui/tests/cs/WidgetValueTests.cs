@@ -510,8 +510,8 @@ public class UiScrollBarTests : UiInputFixture
     public void ScrollBar_LeavesPressesOnContentOverIt_ToTheContent()
     {
         (UiInputRig rig, Node scroll, LayoutScroll layout) = Scroll();
-        Node wide = rig.Box(scroll.Children[0], 0, 0, 100, 100);
         scroll.Children[0].Layout = new UiPlaceLayout();
+        Node wide = rig.Box(scroll.Children[0], 0, 0, 100, 100);
         wide.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 100, 100));
         rig.Layout();
         rig.Record(wide, "wide", UiInputRecorder.Join.Track);

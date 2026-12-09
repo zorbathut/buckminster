@@ -45,19 +45,29 @@ public sealed class LayoutFlow : Layout
     }
 
     /// <inheritdoc/>
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return [NodeSlot.Items];
+        }
+    }
+
+    /// <inheritdoc/>
     public override Extent MeasureWidth(MeasureContext context)
     {
+        LayoutChildren children = context.Children(NodeSlot.Items);
         float min = 0;
         float natural = 0;
-        for (int i = 0; i < context.ChildCount; i++)
+        for (int i = 0; i < children.Count; i++)
         {
-            Extent child = context.Child(i).MeasureWidth();
+            Extent child = children[i].MeasureWidth();
             min = Math.Max(min, child.Min);
             natural += child.Natural;
         }
-        if (context.ChildCount > 1)
+        if (children.Count > 1)
         {
-            natural += gap * (context.ChildCount - 1);
+            natural += gap * (children.Count - 1);
         }
         return new Extent(min, natural);
     }
@@ -65,7 +75,7 @@ public sealed class LayoutFlow : Layout
     /// <inheritdoc/>
     public override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
-        List<Line> lines = Lines(context.ChildCount, context.Child, width);
+        List<Line> lines = Lines(context.Children(NodeSlot.Items), width);
         float min = 0;
         float natural = 0;
         foreach (Line line in lines)
@@ -80,14 +90,15 @@ public sealed class LayoutFlow : Layout
     /// <inheritdoc/>
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        List<Line> lines = Lines(context.ChildCount, context.Child, size.X);
+        LayoutChildren children = context.Children(NodeSlot.Items);
+        List<Line> lines = Lines(children, size.X);
         float block = 0;
         foreach (Line line in lines)
         {
             float inline = 0;
             for (int i = line.First; i < line.First + line.Count; i++)
             {
-                LayoutChild child = context.Child(i);
+                LayoutChild child = children[i];
                 float width = child.WidthIn(size.X);
                 child.Place(inline, block, width, line.Height);
                 inline += width + gap;
@@ -98,16 +109,17 @@ public sealed class LayoutFlow : Layout
 
     private readonly record struct Line(int First, int Count, float MinHeight, float Height);
 
-    private List<Line> Lines(int count, Func<int, LayoutChild> child, float width)
+    private List<Line> Lines(LayoutChildren children, float width)
     {
         List<Line> lines = new List<Line>();
         int first = 0;
         float used = 0;
         float minHeight = 0;
         float height = 0;
+        int count = children.Count;
         for (int i = 0; i < count; i++)
         {
-            LayoutChild item = child(i);
+            LayoutChild item = children[i];
             float itemWidth = item.WidthIn(width);
             if (i > first && used + gap + itemWidth > width + Lengths.FitSlack)
             {

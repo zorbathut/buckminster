@@ -13,19 +13,10 @@ public readonly struct MeasureContext
         this.node = node;
     }
 
-    /// <summary>The number of children.</summary>
-    public int ChildCount
+    /// <summary>The children in <paramref name="slot"/>, one of the layout's own slots.</summary>
+    public LayoutChildren Children(NodeSlot slot)
     {
-        get
-        {
-            return node.ChildList.Count;
-        }
-    }
-
-    /// <summary>The child at <paramref name="index"/>.</summary>
-    public LayoutChild Child(int index)
-    {
-        return new LayoutChild(node.ChildList[index], null);
+        return new LayoutChildren(node.ChildList(slot), null);
     }
 
     /// <summary>The measuring node's own width rule.</summary>
@@ -89,19 +80,10 @@ public sealed class ArrangeContext
         }
     }
 
-    /// <summary>The number of children, including any this layout realized.</summary>
-    public int ChildCount
+    /// <summary>The children in <paramref name="slot"/>, one of the layout's own slots, including any this layout realized there.</summary>
+    public LayoutChildren Children(NodeSlot slot)
     {
-        get
-        {
-            return node.ChildList.Count;
-        }
-    }
-
-    /// <summary>The child at <paramref name="index"/>.</summary>
-    public LayoutChild Child(int index)
-    {
-        return new LayoutChild(node.ChildList[index], this);
+        return new LayoutChildren(node.ChildList(slot), this);
     }
 
     /// <summary>The arranging node's value of an inherited property.</summary>
@@ -119,11 +101,11 @@ public sealed class ArrangeContext
         }
     }
 
-    /// <summary>Adds <paramref name="child"/>, a detached node of the same tree, as a child owned by this layout, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a layout that realizes children must measure independently of them.</summary>
-    public LayoutChild Realize(Node child)
+    /// <summary>Adds <paramref name="child"/>, a detached node of the same tree, to <paramref name="slot"/>, one of the layout's own slots that holds a list, as a child owned by this layout, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a layout that realizes children must measure independently of them.</summary>
+    public LayoutChild Realize(NodeSlot slot, Node child)
     {
         CheckOpen();
-        node.AttachRealized(child);
+        node.AttachRealized(slot, child);
         fresh.Add(child);
         return new LayoutChild(child, this);
     }
@@ -189,6 +171,37 @@ public sealed class ArrangeContext
             }
         }
         return false;
+    }
+}
+
+/// <summary>The children in one of a layout's slots, in order, as the layout's proxies.</summary>
+public readonly struct LayoutChildren
+{
+    private readonly List<Node> nodes;
+    private readonly ArrangeContext? arrange;
+
+    internal LayoutChildren(List<Node> nodes, ArrangeContext? arrange)
+    {
+        this.nodes = nodes;
+        this.arrange = arrange;
+    }
+
+    /// <summary>The number of children in the slot.</summary>
+    public int Count
+    {
+        get
+        {
+            return nodes.Count;
+        }
+    }
+
+    /// <summary>The child at <paramref name="index"/>.</summary>
+    public LayoutChild this[int index]
+    {
+        get
+        {
+            return new LayoutChild(nodes[index], arrange);
+        }
     }
 }
 

@@ -90,24 +90,24 @@ internal static class IndicatorRow
     public static Extent MeasureWidth(MeasureContext context, StyleIndicator style)
     {
         float lead = style.Size;
-        if (context.ChildCount == 0)
+        LayoutChildren slot = context.Children(NodeSlot.Content);
+        if (slot.Count == 0)
         {
             return new Extent(lead, lead);
         }
-        Check(context.ChildCount);
         lead += style.Gap;
-        Extent content = context.Child(0).MeasureWidth();
+        Extent content = slot[0].MeasureWidth();
         return new Extent(lead + content.Min, lead + content.Natural);
     }
 
     public static ExtentHeight MeasureHeight(MeasureContext context, float width, StyleIndicator style)
     {
-        if (context.ChildCount == 0)
+        LayoutChildren slot = context.Children(NodeSlot.Content);
+        if (slot.Count == 0)
         {
             return new ExtentHeight(style.Size, style.Size, null);
         }
-        Check(context.ChildCount);
-        LayoutChild content = context.Child(0);
+        LayoutChild content = slot[0];
         ExtentHeight height = content.MeasureHeight(content.WidthIn(ContentWidth(width, style)));
         float natural = Math.Max(style.Size, height.Natural);
         float shift = (natural - height.Natural) / 2;
@@ -116,12 +116,12 @@ internal static class IndicatorRow
 
     public static void Arrange(ArrangeContext context, Vector2F size, StyleIndicator style)
     {
-        if (context.ChildCount == 0)
+        LayoutChildren slot = context.Children(NodeSlot.Content);
+        if (slot.Count == 0)
         {
             return;
         }
-        Check(context.ChildCount);
-        LayoutChild content = context.Child(0);
+        LayoutChild content = slot[0];
         float width = content.WidthIn(ContentWidth(size.X, style));
         float height = Math.Min(size.Y, content.MeasureHeight(width).Natural);
         content.Place(style.Size + style.Gap, (size.Y - height) / 2, width, height);
@@ -145,13 +145,5 @@ internal static class IndicatorRow
     private static float ContentWidth(float width, StyleIndicator style)
     {
         return Math.Max(0, width - style.Size - style.Gap);
-    }
-
-    private static void Check(int count)
-    {
-        if (count > 1)
-        {
-            throw new InvalidOperationException($"a check box or radio button holds one content node, not {count}.");
-        }
     }
 }

@@ -146,14 +146,6 @@ public sealed class LayoutSlider : Layout
     /// <inheritdoc/>
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        if (context.ChildCount > 0)
-        {
-            Log.ErrorOnce($"UI layout: node {context.NodeId} is a slider, which has no place for children; they stay unplaced.", "ui", this);
-        }
-        for (int index = 0; index < context.ChildCount; index++)
-        {
-            context.Child(index).Skip();
-        }
         arranged = size;
     }
 

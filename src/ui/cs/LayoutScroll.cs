@@ -168,35 +168,45 @@ public sealed class LayoutScroll : Layout
     }
 
     /// <inheritdoc/>
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return [NodeSlot.Content];
+        }
+    }
+
+    /// <inheritdoc/>
     public override Extent MeasureWidth(MeasureContext context)
     {
-        if (context.ChildCount == 0)
+        LayoutChildren slot = context.Children(NodeSlot.Content);
+        if (slot.Count == 0)
         {
             return default;
         }
-        CheckSingle(context.ChildCount);
         // The minimum leaves room for the bar; the natural width assumes the content fits without one.
         float barThickness = EffectiveBarThickness;
-        Extent content = context.Child(0).MeasureWidth();
+        Extent content = slot[0].MeasureWidth();
         return new Extent(content.Min + barThickness, Math.Max(content.Natural, content.Min + barThickness));
     }
 
     /// <inheritdoc/>
     public override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
-        if (context.ChildCount == 0)
+        LayoutChildren slot = context.Children(NodeSlot.Content);
+        if (slot.Count == 0)
         {
             return default;
         }
-        CheckSingle(context.ChildCount);
-        LayoutChild content = context.Child(0);
+        LayoutChild content = slot[0];
         return new ExtentHeight(0, content.MeasureHeight(content.WidthIn(width)).Natural, null);
     }
 
     /// <inheritdoc/>
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        if (context.ChildCount == 0)
+        LayoutChildren slot = context.Children(NodeSlot.Content);
+        if (slot.Count == 0)
         {
             viewportWidth = size.X;
             BarShown = false;
@@ -204,8 +214,7 @@ public sealed class LayoutScroll : Layout
             viewportHeight = size.Y;
             return;
         }
-        CheckSingle(context.ChildCount);
-        LayoutChild content = context.Child(0);
+        LayoutChild content = slot[0];
         float width = content.WidthIn(size.X);
         float height = content.MeasureHeight(width).Natural;
         bool bar = height > size.Y + Lengths.FitSlack;
@@ -459,14 +468,6 @@ public sealed class LayoutScroll : Layout
             {
                 scroll.Repaint();
             }
-        }
-    }
-
-    private static void CheckSingle(int count)
-    {
-        if (count > 1)
-        {
-            throw new InvalidOperationException($"a scroll viewport holds one content node, not {count}.");
         }
     }
 }

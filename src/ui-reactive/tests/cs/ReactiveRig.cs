@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Buckminster.Input;
 using Buckminster.Text;
@@ -79,7 +80,17 @@ internal sealed class RxRig : IDisposable
 // A column that counts its measures, to show whether anything under it changed size.
 internal sealed class RxCountingColumn : Layout
 {
+    private static readonly IReadOnlyList<NodeSlot> ItemsOnly = new[] { NodeSlot.Items };
+
     public int Measures { get; private set; }
+
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return ItemsOnly;
+        }
+    }
 
     public override Type? ParamsType
     {
@@ -94,9 +105,9 @@ internal sealed class RxCountingColumn : Layout
         Measures++;
         float min = 0;
         float natural = 0;
-        for (int i = 0; i < context.ChildCount; i++)
+        for (int i = 0; i < context.Children(NodeSlot.Items).Count; i++)
         {
-            Extent child = context.Child(i).MeasureWidth();
+            Extent child = context.Children(NodeSlot.Items)[i].MeasureWidth();
             min = Math.Max(min, child.Min);
             natural = Math.Max(natural, child.Natural);
         }
@@ -107,9 +118,9 @@ internal sealed class RxCountingColumn : Layout
     {
         Measures++;
         float height = 0;
-        for (int i = 0; i < context.ChildCount; i++)
+        for (int i = 0; i < context.Children(NodeSlot.Items).Count; i++)
         {
-            height += context.Child(i).MeasureHeight(width).Natural;
+            height += context.Children(NodeSlot.Items)[i].MeasureHeight(width).Natural;
         }
         return new ExtentHeight(height, height, null);
     }
@@ -117,9 +128,9 @@ internal sealed class RxCountingColumn : Layout
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
         float y = 0;
-        for (int i = 0; i < context.ChildCount; i++)
+        for (int i = 0; i < context.Children(NodeSlot.Items).Count; i++)
         {
-            LayoutChild child = context.Child(i);
+            LayoutChild child = context.Children(NodeSlot.Items)[i];
             float height = child.MeasureHeight(size.X).Natural;
             child.Place(0, y, size.X, height);
             y += height;

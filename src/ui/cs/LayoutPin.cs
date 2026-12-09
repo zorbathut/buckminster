@@ -100,6 +100,15 @@ public sealed class LayoutPin : Layout
     }
 
     /// <inheritdoc/>
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return [NodeSlot.Items];
+        }
+    }
+
+    /// <inheritdoc/>
     public override bool MeasuresWithoutChildren
     {
         get
@@ -131,14 +140,15 @@ public sealed class LayoutPin : Layout
     /// <inheritdoc/>
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        int count = context.ChildCount;
+        LayoutChildren children = context.Children(NodeSlot.Items);
+        int count = children.Count;
         Span[] inline = new Span[count];
         Span[] block = new Span[count];
         State[] state = new State[count];
         List<string> problems = new List<string>();
         for (int i = 0; i < count; i++)
         {
-            Resolve(context, i, Axis.Horizontal, size.X, inline, inline, state, new List<int>(), problems);
+            Resolve(children, i, Axis.Horizontal, size.X, inline, inline, state, new List<int>(), problems);
         }
         State[] inlineState = (State[])state.Clone();
         Array.Clear(state);
@@ -151,11 +161,11 @@ public sealed class LayoutPin : Layout
         }
         for (int i = 0; i < count; i++)
         {
-            Resolve(context, i, Axis.Vertical, size.Y, block, inline, state, new List<int>(), problems);
+            Resolve(children, i, Axis.Vertical, size.Y, block, inline, state, new List<int>(), problems);
         }
         for (int i = 0; i < count; i++)
         {
-            LayoutChild child = context.Child(i);
+            LayoutChild child = children[i];
             if (state[i] == State.Failed)
             {
                 child.Skip();
@@ -191,17 +201,17 @@ public sealed class LayoutPin : Layout
     private readonly record struct Span(float Start, float Length);
 
     // Resolves child `index` on `axis`, resolving the siblings it pins to first. A child whose pins dangle or form a cycle fails, and so does every child pinned to it.
-    private static void Resolve(ArrangeContext context, int index, Axis axis, float extent, Span[] spans, Span[] inlineSpans, State[] state, List<int> chain, List<string> problems)
+    private static void Resolve(LayoutChildren children, int index, Axis axis, float extent, Span[] spans, Span[] inlineSpans, State[] state, List<int> chain, List<string> problems)
     {
         if (state[index] == State.Done || state[index] == State.Failed)
         {
             return;
         }
-        LayoutChild child = context.Child(index);
+        LayoutChild child = children[index];
         chain.Add(index);
         if (state[index] == State.InProgress)
         {
-            problems.Add($"pin cycle on the {axis} axis: {Chain(context, chain)}");
+            problems.Add($"pin cycle on the {axis} axis: {Chain(children, chain)}");
             foreach (int member in chain)
             {
                 state[member] = State.Failed;
@@ -220,14 +230,14 @@ public sealed class LayoutPin : Layout
             float targetLength = extent;
             if (pin.Target != null)
             {
-                int target = IndexOf(context, pin.Target);
+                int target = IndexOf(children, pin.Target);
                 if (target < 0)
                 {
                     problems.Add($"child {child.Id} pins to node {pin.Target.Id}, which is no longer its sibling");
                     Fail(state, index, chain);
                     return;
                 }
-                Resolve(context, target, axis, extent, spans, inlineSpans, state, chain, problems);
+                Resolve(children, target, axis, extent, spans, inlineSpans, state, chain, problems);
                 if (state[target] == State.Failed)
                 {
                     Fail(state, index, chain);
@@ -270,11 +280,11 @@ public sealed class LayoutPin : Layout
         chain.RemoveAt(chain.Count - 1);
     }
 
-    private static int IndexOf(ArrangeContext context, Node target)
+    private static int IndexOf(LayoutChildren children, Node target)
     {
-        for (int i = 0; i < context.ChildCount; i++)
+        for (int i = 0; i < children.Count; i++)
         {
-            if (context.Child(i).Is(target))
+            if (children[i].Is(target))
             {
                 return i;
             }
@@ -282,12 +292,12 @@ public sealed class LayoutPin : Layout
         return -1;
     }
 
-    private static string Chain(ArrangeContext context, List<int> chain)
+    private static string Chain(LayoutChildren children, List<int> chain)
     {
         List<string> names = new List<string>();
         foreach (int index in chain)
         {
-            names.Add(context.Child(index).Id.ToString());
+            names.Add(children[index].Id.ToString());
         }
         return string.Join(" -> ", names);
     }

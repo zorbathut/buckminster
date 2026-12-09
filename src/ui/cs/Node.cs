@@ -26,8 +26,13 @@ public sealed class Node
     internal static readonly InheritedProperty<Direction> DirectionProperty = new InheritedProperty<Direction>("Direction", Direction.Ltr, Invalidation.Arrange);
 
     private readonly UiRoot root;
+    // Every slot's children, slot after slot: derived from slots on each change, and what the tree's walks read.
     private readonly List<Node> children = new List<Node>();
     private readonly System.Collections.ObjectModel.ReadOnlyCollection<Node> childrenView;
+    // The layout's slots in its order, as read when it was set.
+    private ChildSlot[] slots = Array.Empty<ChildSlot>();
+    private IReadOnlyList<NodeSlot> slotList = Array.Empty<NodeSlot>();
+    private NodeSlot? parentSlot;
     private Node? parent;
     private Node? realizedBy;
     private Layout? layout;
@@ -120,7 +125,7 @@ public sealed class Node
         }
     }
 
-    /// <summary>The children in order, including any the layout realized.</summary>
+    /// <summary>Every child, including any the layout realized: each of the layout's slots in its order (<see cref="Layout.Slots"/>), and each slot's children in theirs. Children paint in this order and are hit in reverse.</summary>
     public IReadOnlyList<Node> Children
     {
         get
@@ -129,12 +134,33 @@ public sealed class Node
         }
     }
 
-    internal List<Node> ChildList
+    /// <summary>The slots this node keeps its children in: its layout's (<see cref="Layout.Slots"/>) as read when the layout was set, none without one.</summary>
+    public IReadOnlyList<NodeSlot> Slots
     {
         get
         {
-            return children;
+            return slotList;
         }
+    }
+
+    /// <summary>The children in <paramref name="slot"/>, one of this node's layout's slots.</summary>
+    public IReadOnlyList<Node> ChildrenIn(NodeSlot slot)
+    {
+        return SlotFor(slot).View;
+    }
+
+    /// <summary>Which of its parent's slots this node sits in, or null while it has no parent.</summary>
+    public NodeSlot? ParentSlot
+    {
+        get
+        {
+            return parentSlot;
+        }
+    }
+
+    internal List<Node> ChildList(NodeSlot slot)
+    {
+        return SlotFor(slot).Nodes;
     }
 
     /// <summary>Whether this node was added by its parent's layout (<see cref="ArrangeContext.Realize"/>) rather than through the tree API.</summary>
@@ -158,7 +184,7 @@ public sealed class Node
 
     // ---------- Layout properties
 
-    /// <summary>How this node measures and places its children; null for a leaf, whose children (if any) are never placed.</summary>
+    /// <summary>How this node measures and places its children, and the slots it keeps them in (<see cref="Layout.Slots"/>); null for a leaf, which takes no children. A layout is refused while the node has children it has no slot for, or whose <see cref="LayoutParams"/> it doesn't read: children are never moved between slots. Children the old layout realized are released with it.</summary>
     public Layout? Layout
     {
         get
@@ -176,11 +202,23 @@ public sealed class Node
             {
                 throw new InvalidOperationException($"UI layout: a {value.GetType().Name} is already attached to node {value.Owner.Id}; a layout belongs to one node.");
             }
+            ChildSlot[] next = SlotsFor(value);
+            // Children the old layout realized are its own, so they go with it.
+            foreach (Node child in children.ToArray())
+            {
+                if (child.realizedBy != null)
+                {
+                    DetachRealized(child);
+                }
+            }
             if (layout != null)
             {
                 layout.Owner = null;
             }
             layout = value;
+            slots = next;
+            slotList = Array.AsReadOnly(Array.ConvertAll(next, slot => slot.Slot));
+            RebuildChildren();
             // Read once: it is the participant input keeps track of, so it must not change under an interaction.
             LayoutBehavior = value?.Behavior;
             if (value != null)
@@ -192,7 +230,7 @@ public sealed class Node
         }
     }
 
-    /// <summary>Parameters this node's parent's layout reads, such as a <see cref="ParamsPin"/>; null if the parent needs none. Parameters of a type the parent doesn't read is refused when the parent measures.</summary>
+    /// <summary>Parameters this node's parent's layout reads, such as a <see cref="ParamsPin"/>; null if the parent needs none. Parameters of a type the parent doesn't read are refused when the parent measures, or when the parent takes a layout that doesn't read them.</summary>
     public ILayoutParams? LayoutParams
     {
         get
@@ -861,35 +899,51 @@ public sealed class Node
 
     // ---------- Tree
 
-    /// <summary>Appends <paramref name="child"/>, a detached node of the same tree.</summary>
+    /// <summary>Appends <paramref name="child"/>, a detached node of the same tree, to the one slot this node's layout has. Refused if it has none or several: name the slot with <see cref="Add(NodeSlot, Node)"/> then.</summary>
     public void Add(Node child)
     {
-        Insert(children.Count, child);
+        if (slots.Length != 1)
+        {
+            throw new InvalidOperationException(slots.Length == 0 ? $"UI tree: node {Id} {NoSlots()}." : $"UI tree: node {Id}'s layout ({LayoutTypeName}) has the slots {SlotNames()}; name the one to add node {child.Id} to.");
+        }
+        Insert(slots[0].Slot, slots[0].Nodes.Count, child);
     }
 
-    /// <summary>Inserts <paramref name="child"/>, a detached node of the same tree, at <paramref name="index"/>.</summary>
-    public void Insert(int index, Node child)
+    /// <summary>Appends <paramref name="child"/>, a detached node of the same tree, to <paramref name="slot"/>, one of this node's layout's slots.</summary>
+    public void Add(NodeSlot slot, Node child)
     {
+        ArgumentNullException.ThrowIfNull(slot);
+        Insert(slot, SlotFor(slot).Nodes.Count, child);
+    }
+
+    /// <summary>Inserts <paramref name="child"/>, a detached node of the same tree, at <paramref name="index"/> among the children in <paramref name="slot"/>, one of this node's layout's slots. A slot that holds one child refuses a second.</summary>
+    public void Insert(NodeSlot slot, int index, Node child)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
         root.CheckMutation(this, Invalidation.Measure, "Add");
         CheckAttachable(child);
-        if (index < 0 || index > children.Count)
+        ChildSlot target = SlotFor(slot);
+        CheckRoom(target, child);
+        if (index < 0 || index > target.Nodes.Count)
         {
-            throw new ArgumentOutOfRangeException(nameof(index), index, $"Node {Id} has {children.Count} children.");
+            throw new ArgumentOutOfRangeException(nameof(index), index, $"Node {Id}'s {slot.Name} slot has {target.Nodes.Count} children.");
         }
-        if (child.layoutParams != null && layout != null)
+        if (child.layoutParams != null)
         {
             child.parent = this;
             try
             {
-                layout.ValidateChildParams(child, child.layoutParams);
+                layout!.ValidateChildParams(child, child.layoutParams);
             }
             finally
             {
                 child.parent = null;
             }
         }
-        children.Insert(index, child);
+        target.Nodes.Insert(index, child);
+        children.Insert(Offset(target) + index, child);
         child.parent = this;
+        child.parentSlot = slot;
         child.MarkSubtreeDirty();
         MeasureChanged(this, root.FreshStop(this));
     }
@@ -906,13 +960,11 @@ public sealed class Node
         {
             throw new InvalidOperationException($"UI tree: node {child.Id} was realized by node {Id}'s layout; only that layout can release it.");
         }
-        children.Remove(child);
-        child.parent = null;
-        child.placed = false;
+        Detach(child);
         MeasureChanged(this, root.FreshStop(this));
     }
 
-    /// <summary>Moves <paramref name="child"/> to <paramref name="index"/> among this node's children.</summary>
+    /// <summary>Moves <paramref name="child"/> to <paramref name="index"/> among the children in its slot.</summary>
     public void Move(Node child, int index)
     {
         root.CheckMutation(this, Invalidation.Measure, "Move");
@@ -920,17 +972,22 @@ public sealed class Node
         {
             throw new InvalidOperationException($"UI tree: node {child.Id} isn't a child of node {Id}.");
         }
-        if (index < 0 || index >= children.Count)
+        ChildSlot slot = SlotFor(child.parentSlot!);
+        List<Node> siblings = slot.Nodes;
+        if (index < 0 || index >= siblings.Count)
         {
-            throw new ArgumentOutOfRangeException(nameof(index), index, $"Node {Id} has {children.Count} children.");
+            throw new ArgumentOutOfRangeException(nameof(index), index, $"Node {Id}'s {child.parentSlot!.Name} slot has {siblings.Count} children.");
         }
-        int from = children.IndexOf(child);
+        int from = siblings.IndexOf(child);
         if (from == index)
         {
             return;
         }
-        children.RemoveAt(from);
-        children.Insert(index, child);
+        siblings.RemoveAt(from);
+        siblings.Insert(index, child);
+        int offset = Offset(slot);
+        children.RemoveAt(offset + from);
+        children.Insert(offset + index, child);
         MeasureChanged(this, root.FreshStop(this));
     }
 
@@ -940,11 +997,18 @@ public sealed class Node
         paintDirty = true;
     }
 
-    internal void AttachRealized(Node child)
+    internal void AttachRealized(NodeSlot slot, Node child)
     {
         CheckAttachable(child);
-        children.Add(child);
+        ChildSlot target = SlotFor(slot);
+        if (!slot.Many)
+        {
+            throw new InvalidOperationException($"UI layout: node {Id}'s layout can only realize children into a slot that holds a list, and {slot.Name} holds one child.");
+        }
+        children.Insert(Offset(target) + target.Nodes.Count, child);
+        target.Nodes.Add(child);
         child.parent = this;
+        child.parentSlot = slot;
         child.realizedBy = this;
         child.MarkSubtreeDirty();
     }
@@ -955,10 +1019,147 @@ public sealed class Node
         {
             throw new InvalidOperationException($"UI layout: node {Id}'s layout can only release children it realized, and node {child.Id} isn't one.");
         }
-        children.Remove(child);
-        child.parent = null;
+        Detach(child);
         child.realizedBy = null;
+    }
+
+    private void Detach(Node child)
+    {
+        ChildSlot slot = SlotFor(child.parentSlot!);
+        int index = slot.Nodes.IndexOf(child);
+        slot.Nodes.RemoveAt(index);
+        children.RemoveAt(Offset(slot) + index);
+        child.parent = null;
+        child.parentSlot = null;
         child.placed = false;
+    }
+
+    private void CheckRoom(ChildSlot target, Node child)
+    {
+        if (!target.Slot.Many && target.Nodes.Count > 0)
+        {
+            throw new InvalidOperationException($"UI tree: node {Id}'s {target.Slot.Name} slot holds one child, node {target.Nodes[0].Id}, so it can't take node {child.Id} as well.");
+        }
+    }
+
+    private ChildSlot SlotFor(NodeSlot slot)
+    {
+        foreach (ChildSlot candidate in slots)
+        {
+            if (candidate.Slot == slot)
+            {
+                return candidate;
+            }
+        }
+        throw new InvalidOperationException(slots.Length == 0 ? $"UI tree: node {Id} {NoSlots()}." : $"UI tree: node {Id}'s layout ({LayoutTypeName}) has no {slot.Name} slot; its slots are {SlotNames()}.");
+    }
+
+    private string NoSlots()
+    {
+        return layout == null ? "has no layout, so it takes no children; set its layout first" : $"takes no children: its layout ({LayoutTypeName}) has no slots";
+    }
+
+    private string SlotNames()
+    {
+        StringBuilder names = new StringBuilder();
+        foreach (ChildSlot slot in slots)
+        {
+            names.Append(names.Length == 0 ? "" : ", ").Append(slot.Slot.Name);
+        }
+        return names.ToString();
+    }
+
+    // The slots a node with `next` as its layout keeps its children in, carrying over the lists of those it keeps. Refuses a layout with malformed slots, and one that would strand a child: no slot for it, or parameters it doesn't read.
+    private ChildSlot[] SlotsFor(Layout? next)
+    {
+        IReadOnlyList<NodeSlot> declared = next == null ? Array.Empty<NodeSlot>() : next.Slots;
+        string nextName = next == null ? "no layout" : $"a {next.GetType().Name}";
+        ChildSlot[] result = new ChildSlot[declared.Count];
+        for (int i = 0; i < declared.Count; i++)
+        {
+            NodeSlot? slot = declared[i];
+            if (slot == null)
+            {
+                throw new InvalidOperationException($"UI layout: {nextName}'s slots include null.");
+            }
+            for (int j = 0; j < i; j++)
+            {
+                if (declared[j].Name == slot.Name)
+                {
+                    throw new InvalidOperationException($"UI layout: {nextName} has two slots named {slot.Name}.");
+                }
+            }
+            ChildSlot? kept = null;
+            foreach (ChildSlot current in slots)
+            {
+                if (current.Slot == slot)
+                {
+                    kept = current;
+                }
+            }
+            result[i] = kept ?? new ChildSlot(slot);
+        }
+        foreach (ChildSlot current in slots)
+        {
+            if (current.Nodes.Exists(child => child.realizedBy == null) && Array.IndexOf(result, current) < 0)
+            {
+                throw new InvalidOperationException($"UI tree: node {Id} can't take {nextName}, which has no {current.Slot.Name} slot for its children there; remove them first.");
+            }
+        }
+        Type? expected = next?.ParamsType;
+        foreach (Node child in children)
+        {
+            if (child.layoutParams == null || child.realizedBy != null)
+            {
+                continue;
+            }
+            if (expected == null || !expected.IsInstanceOfType(child.layoutParams))
+            {
+                throw new InvalidOperationException($"UI tree: node {Id} can't take {nextName}: its child {child.Id} carries a {child.layoutParams.GetType().Name}, which {nextName} doesn't read{(expected == null ? "" : $" (it reads {expected.Name})")}.");
+            }
+            next!.ValidateChildParams(child, child.layoutParams);
+        }
+        return result;
+    }
+
+    // Where slot's children start among all the children.
+    private int Offset(ChildSlot slot)
+    {
+        int offset = 0;
+        foreach (ChildSlot before in slots)
+        {
+            if (before == slot)
+            {
+                return offset;
+            }
+            offset += before.Nodes.Count;
+        }
+        throw new InvalidOperationException($"UI tree: node {Id} has no {slot.Slot.Name} slot.");
+    }
+
+    private void RebuildChildren()
+    {
+        children.Clear();
+        foreach (ChildSlot slot in slots)
+        {
+            children.AddRange(slot.Nodes);
+        }
+    }
+
+    // One slot's children, kept across a layout swap that keeps the slot.
+    private sealed class ChildSlot
+    {
+        public ChildSlot(NodeSlot slot)
+        {
+            Slot = slot;
+            View = Nodes.AsReadOnly();
+        }
+
+        public NodeSlot Slot { get; }
+
+        public List<Node> Nodes { get; } = new List<Node>();
+
+        public System.Collections.ObjectModel.ReadOnlyCollection<Node> View { get; }
     }
 
     private void CheckAttachable(Node child)
@@ -1686,10 +1887,6 @@ public sealed class Node
     {
         if (layout == null || failed)
         {
-            if (layout == null && children.Count > 0)
-            {
-                Log.ErrorOnce($"UI layout: node {Id} has children but no layout to place them; they stay unplaced.", "ui", this);
-            }
             foreach (Node child in children)
             {
                 child.placed = false;

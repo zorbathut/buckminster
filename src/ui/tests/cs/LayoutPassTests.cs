@@ -161,7 +161,7 @@ public class UiLayoutScopeTests
         ArrangeContext? stashed = null;
         layout.OnArrange = context => stashed = context;
         root.UpdateLayout();
-        Assert.Throws<InvalidOperationException>(() => stashed!.Realize(root.CreateNode()));
+        Assert.Throws<InvalidOperationException>(() => stashed!.Realize(NodeSlot.Items, root.CreateNode()));
     }
 
     [Test]
@@ -192,7 +192,7 @@ public class UiLayoutScopeTests
     {
         using EngineScope scope = new EngineScope();
         (UiRoot root, Node _, Node probe, UiProbeLayout layout, Node child, Node _) = Setup();
-        layout.OnArrange = context => context.Child(0).Place(0, 0, 1, 1);
+        layout.OnArrange = context => context.Children(NodeSlot.Items)[0].Place(0, 0, 1, 1);
         ExpectFailure(scope, probe, $"placed or skipped child {child.Id} twice");
         root.UpdateLayout();
     }
@@ -488,6 +488,7 @@ public class UiPopupTests
     public void TargetInALaterLayer_IsRefused()
     {
         (UiRoot root, Node button, Layer popups) = Setup(10, 10);
+        popups.Root.Layout = new LayoutStack(Axis.Vertical);
         Node above = UiTest.Add(popups.Root, null);
         Assert.Throws<InvalidOperationException>(() => root.Layers[0].Open(Content(root), button, Below(above)));
     }

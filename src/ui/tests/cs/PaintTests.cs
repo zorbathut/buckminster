@@ -155,7 +155,7 @@ public class UiPaintTests
         UiRoot root = UiTest.Root(100, 100);
         Node column = UiTest.Layer(root, Axis.Vertical);
         UiPaintCounter counter = new UiPaintCounter();
-        Node skipper = UiTest.Add(column, new UiProbeLayout { PlaceChildren = false, OnArrange = context => context.Child(0).Skip() });
+        Node skipper = UiTest.Add(column, new UiProbeLayout { PlaceChildren = false, OnArrange = context => context.Children(NodeSlot.Items)[0].Skip() });
         Node skipped = UiTest.Add(skipper, null);
         skipped.Painter = new UiCountingPainter(counter, Red(1));
         Node detached = root.CreateNode();

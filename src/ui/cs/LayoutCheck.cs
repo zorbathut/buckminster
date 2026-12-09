@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Buckminster.Input;
 
 namespace Buckminster.Ui;
@@ -52,6 +53,15 @@ public sealed class LayoutCheck : Layout
         get
         {
             return null;
+        }
+    }
+
+    /// <inheritdoc/>
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return [NodeSlot.Content];
         }
     }
 

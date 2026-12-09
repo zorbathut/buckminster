@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Buckminster.Ui;
 
@@ -50,13 +51,23 @@ public sealed class LayoutStack : Layout
     }
 
     /// <inheritdoc/>
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return [NodeSlot.Items];
+        }
+    }
+
+    /// <inheritdoc/>
     public override Extent MeasureWidth(MeasureContext context)
     {
+        LayoutChildren children = context.Children(NodeSlot.Items);
         float min = 0;
         float natural = 0;
-        for (int i = 0; i < context.ChildCount; i++)
+        for (int i = 0; i < children.Count; i++)
         {
-            Extent child = context.Child(i).MeasureWidth();
+            Extent child = children[i].MeasureWidth();
             if (axis == Axis.Horizontal)
             {
                 min += child.Min;
@@ -70,7 +81,7 @@ public sealed class LayoutStack : Layout
         }
         if (axis == Axis.Horizontal)
         {
-            float gaps = Gaps(context.ChildCount);
+            float gaps = Gaps(children.Count);
             min += gaps;
             natural += gaps;
         }
@@ -80,15 +91,16 @@ public sealed class LayoutStack : Layout
     /// <inheritdoc/>
     public override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
-        int count = context.ChildCount;
+        LayoutChildren children = context.Children(NodeSlot.Items);
+        int count = children.Count;
         float min = 0;
         float natural = 0;
         if (axis == Axis.Horizontal)
         {
-            float[] widths = RowWidths(context, width);
+            float[] widths = RowWidths(children, width);
             for (int i = 0; i < count; i++)
             {
-                LayoutChild child = context.Child(i);
+                LayoutChild child = children[i];
                 ExtentHeight extent = child.MeasureHeight(child.WidthIn(widths[i]));
                 min = Math.Max(min, extent.Min);
                 natural = Math.Max(natural, extent.Natural);
@@ -97,7 +109,7 @@ public sealed class LayoutStack : Layout
         }
         for (int i = 0; i < count; i++)
         {
-            LayoutChild child = context.Child(i);
+            LayoutChild child = children[i];
             ExtentHeight extent = child.MeasureHeight(child.WidthIn(width));
             min += extent.Min;
             natural += extent.Natural;
@@ -109,20 +121,21 @@ public sealed class LayoutStack : Layout
     /// <inheritdoc/>
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        int count = context.ChildCount;
+        LayoutChildren children = context.Children(NodeSlot.Items);
+        int count = children.Count;
         float[] sizes = new float[count];
         if (axis == Axis.Horizontal)
         {
             DistributionItem[] items = new DistributionItem[count];
             for (int i = 0; i < count; i++)
             {
-                items[i] = context.Child(i).WidthItem();
+                items[i] = children[i].WidthItem();
             }
             Distribution.Distribute(items, size.X - Gaps(count), sizes);
             float inline = 0;
             for (int i = 0; i < count; i++)
             {
-                context.Child(i).Place(inline, 0, sizes[i], size.Y);
+                children[i].Place(inline, 0, sizes[i], size.Y);
                 inline += sizes[i] + gap;
             }
             return;
@@ -130,25 +143,25 @@ public sealed class LayoutStack : Layout
         DistributionItem[] heights = new DistributionItem[count];
         for (int i = 0; i < count; i++)
         {
-            LayoutChild child = context.Child(i);
+            LayoutChild child = children[i];
             heights[i] = child.HeightItem(child.WidthIn(size.X));
         }
         Distribution.Distribute(heights, size.Y - Gaps(count), sizes);
         float block = 0;
         for (int i = 0; i < count; i++)
         {
-            context.Child(i).Place(0, block, size.X, sizes[i]);
+            children[i].Place(0, block, size.X, sizes[i]);
             block += sizes[i] + gap;
         }
     }
 
-    private float[] RowWidths(MeasureContext context, float width)
+    private float[] RowWidths(LayoutChildren children, float width)
     {
-        int count = context.ChildCount;
+        int count = children.Count;
         DistributionItem[] items = new DistributionItem[count];
         for (int i = 0; i < count; i++)
         {
-            items[i] = context.Child(i).WidthItem();
+            items[i] = children[i].WidthItem();
         }
         float[] widths = new float[count];
         Distribution.Distribute(items, width - Gaps(count), widths);

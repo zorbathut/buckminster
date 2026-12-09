@@ -157,6 +157,16 @@ internal sealed class UiProbeLayout : Layout
 
     public bool PlaceChildren { get; set; } = true;
 
+    public IReadOnlyList<NodeSlot> SlotList { get; init; } = UiTest.ItemsOnly;
+
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return SlotList;
+        }
+    }
+
     public override Type? ParamsType
     {
         get
@@ -181,9 +191,13 @@ internal sealed class UiProbeLayout : Layout
         OnArrange?.Invoke(context);
         if (PlaceChildren)
         {
-            for (int i = 0; i < context.ChildCount; i++)
+            foreach (NodeSlot slot in SlotList)
             {
-                context.Child(i).Place(0, 0, size.X, size.Y);
+                LayoutChildren children = context.Children(slot);
+                for (int i = 0; i < children.Count; i++)
+                {
+                    children[i].Place(0, 0, size.X, size.Y);
+                }
             }
         }
     }
@@ -225,6 +239,14 @@ internal sealed class UiVirtualList : Layout
         }
     }
 
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return UiTest.ItemsOnly;
+        }
+    }
+
     public override Type? ParamsType
     {
         get
@@ -260,7 +282,7 @@ internal sealed class UiVirtualList : Layout
             if (!realized.ContainsKey(row))
             {
                 Node node = context.Root.CreateNode();
-                context.Realize(node);
+                context.Realize(NodeSlot.Items, node);
                 // A fresh row may be configured freely during this arrange.
                 node.Layout = new UiBox(0, 100, RowHeight, RowHeight);
                 node.Width = SizeSpec.Grow(1);
@@ -268,9 +290,9 @@ internal sealed class UiVirtualList : Layout
                 Created++;
             }
         }
-        for (int i = 0; i < context.ChildCount; i++)
+        for (int i = 0; i < context.Children(NodeSlot.Items).Count; i++)
         {
-            LayoutChild child = context.Child(i);
+            LayoutChild child = context.Children(NodeSlot.Items)[i];
             int row = RowOf(child);
             if (row < 0)
             {
@@ -389,6 +411,14 @@ internal sealed class UiPaintProbe : Layout
         }
     }
 
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return UiTest.ItemsOnly;
+        }
+    }
+
     public override Type? ParamsType
     {
         get
@@ -416,9 +446,9 @@ internal sealed class UiPaintProbe : Layout
         {
             throw new InvalidOperationException("UiPaintProbe told to throw");
         }
-        for (int index = 0; index < context.ChildCount; index++)
+        for (int index = 0; index < context.Children(NodeSlot.Items).Count; index++)
         {
-            context.Child(index).Skip();
+            context.Children(NodeSlot.Items)[index].Skip();
         }
     }
 
@@ -432,6 +462,9 @@ internal sealed class UiPaintProbe : Layout
 
 internal static class UiTest
 {
+    // The slot list of a test layout that places a list of children.
+    public static IReadOnlyList<NodeSlot> ItemsOnly { get; } = new[] { NodeSlot.Items };
+
     public static UiRoot Root(float width, float height)
     {
         return new UiRoot(new Vector2F(width, height), 1, null, new Theme());
@@ -472,6 +505,14 @@ internal sealed record UiPlaceParams(Rect2F Rect) : ILayoutParams;
 // Places each child exactly at its UiPlaceParams, so input tests can lay out overlapping and nested rectangles directly; its own size is the space it gets.
 internal sealed class UiPlaceLayout : Layout
 {
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return UiTest.ItemsOnly;
+        }
+    }
+
     public override Type? ParamsType
     {
         get
@@ -492,11 +533,71 @@ internal sealed class UiPlaceLayout : Layout
 
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        for (int i = 0; i < context.ChildCount; i++)
+        for (int i = 0; i < context.Children(NodeSlot.Items).Count; i++)
         {
-            LayoutChild child = context.Child(i);
+            LayoutChild child = context.Children(NodeSlot.Items)[i];
             Rect2F rect = child.Params<UiPlaceParams>().Rect;
             child.PlaceExact(rect.Min.X, rect.Min.Y, rect.Size.X, rect.Size.Y);
+        }
+    }
+}
+
+// Two slots: a single Lead and a list of Rest, laid in a row lead first, each child at its natural width and the row's height; Duplicate names its slots alike, to be refused.
+internal sealed class UiTwoSlots : Layout
+{
+    public static NodeSlot Lead { get; } = NodeSlot.Single("Lead");
+
+    public static NodeSlot Rest { get; } = NodeSlot.List("Rest");
+
+    public bool Duplicate { get; init; }
+
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return Duplicate ? new[] { Lead, NodeSlot.List("Lead") } : new[] { Lead, Rest };
+        }
+    }
+
+    public override Type? ParamsType
+    {
+        get
+        {
+            return null;
+        }
+    }
+
+    public override Extent MeasureWidth(MeasureContext context)
+    {
+        float natural = 0;
+        foreach (NodeSlot slot in Slots)
+        {
+            LayoutChildren children = context.Children(slot);
+            for (int i = 0; i < children.Count; i++)
+            {
+                natural += children[i].MeasureWidth().Natural;
+            }
+        }
+        return new Extent(natural, natural);
+    }
+
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    {
+        return new ExtentHeight(10, 10, null);
+    }
+
+    public override void Arrange(ArrangeContext context, Vector2F size)
+    {
+        float inline = 0;
+        foreach (NodeSlot slot in Slots)
+        {
+            LayoutChildren children = context.Children(slot);
+            for (int i = 0; i < children.Count; i++)
+            {
+                float width = children[i].MeasureWidth().Natural;
+                children[i].Place(inline, 0, width, size.Y);
+                inline += width;
+            }
         }
     }
 }

@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 - Shaders and shader sets (`.shaderset`).
 - Web window events (`canvas.buckminster-window`).
 - Mouse input (`Window.MouseButton`).
-- UI layout, paint, drawing, themed looks, basic widgets and tooltips, size observers, and input with focus and keyboard or gamepad navigation (`Buckminster.Ui`, `Theme`, `Widgets`, `UiInput`, `UiWindowInput`, `UserValue`, `Node.SizeChanged`).
+- UI layout with named child slots, paint, drawing, themed looks, basic widgets and tooltips, size observers, and input with focus and keyboard or gamepad navigation (`Buckminster.Ui`, `NodeSlot`, `Theme`, `Widgets`, `UiInput`, `UiWindowInput`, `UserValue`, `Node.SizeChanged`).
 - A reactive UI layer, building the UI from plain C# over the game's model (`Buckminster.Ui.Reactive`, `UiReactive`, `UiBuilder`, `UiModifiers`), with custom widgets (`UiBuilder.Widget`).
 - Text: shaping, line breaking and drawing, with a bundled default font (`Buckminster.Text`, `LayoutText`).
 - Text input and IME on every host, with a text field (`LayoutTextField`, `Window.TextInserted`, `Window.SetTextInput`).

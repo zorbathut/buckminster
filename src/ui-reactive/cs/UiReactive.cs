@@ -297,7 +297,13 @@ public sealed class UiReactive : IDisposable
     private void Reconcile(UiFrame frame)
     {
         Node parent = frame.Parent;
-        IReadOnlyList<Node> current = parent.Children;
+        IReadOnlyList<NodeSlot> slots = parent.Slots;
+        if (slots.Count != 1)
+        {
+            throw new InvalidOperationException($"UI reactive: node {parent.Id} is built into, so its layout must have one slot, but it has {(parent.Layout == null ? "no layout" : $"{slots.Count} ({parent.Layout.GetType().Name})")}.");
+        }
+        NodeSlot slot = slots[0];
+        IReadOnlyList<Node> current = parent.ChildrenIn(slot);
         int at = 0;
         foreach (Node child in frame.Children)
         {
@@ -306,24 +312,34 @@ public sealed class UiReactive : IDisposable
                 at++;
                 continue;
             }
-            if (child.Parent == parent)
+            if (child.Parent == parent && child.ParentSlot == slot)
             {
                 parent.Move(child, at);
             }
             else
             {
+                if (!slot.Many && current.Count > 0)
+                {
+                    // Something the layer didn't make holds the slot (a node the app added, or one a create function put there): it stays, and the built node waits outside.
+                    ReportForeign(current[0], parent, slot);
+                    continue;
+                }
                 child.Parent?.Remove(child);
-                parent.Insert(at, child);
+                parent.Insert(slot, at, child);
             }
             at++;
         }
         for (int i = at; i < current.Count; i++)
         {
-            Node other = current[i];
-            if (!made.Contains(other) && !other.IsRealized && reportedForeign.Add(other))
-            {
-                Log.Error($"UI reactive: node {other.Id} is a child of node {parent.Id}, whose children the reactive layer builds, but the layer didn't make it; it stays, after the built children. Build it with the layer, or put it under an island (UiBuilder.Island).", "ui");
-            }
+            ReportForeign(current[i], parent, slot);
+        }
+    }
+
+    private void ReportForeign(Node other, Node parent, NodeSlot slot)
+    {
+        if (!made.Contains(other) && !other.IsRealized && reportedForeign.Add(other))
+        {
+            Log.Error($"UI reactive: node {other.Id} is a child of node {parent.Id}, in its {slot.Name} slot, whose children the reactive layer builds, but the layer didn't make it; it stays, {(slot.Many ? "after the built children" : "and the node built there is left out")}. Build it with the layer, or put it under an island (UiBuilder.Island).", "ui");
         }
     }
 }

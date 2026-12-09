@@ -15,6 +15,15 @@ public abstract class Layout
     /// <summary>The type of per-child parameters this layout reads from its children (<see cref="Node.LayoutParams"/>), or null if it reads none. A child carrying parameters of any other type is refused.</summary>
     public abstract Type? ParamsType { get; }
 
+    /// <summary>The slots its node keeps children in (<see cref="Node.ChildrenIn"/>), in the order they paint and navigate; none, the default, for a layout that takes no children. Read once, when the layout is set on its node, so it must not change; names must be unique.</summary>
+    public virtual IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return Array.Empty<NodeSlot>();
+        }
+    }
+
     /// <summary>Whether this layout's measured size never depends on its children. If so, changes below the node stop there instead of remeasuring its ancestors.</summary>
     public virtual bool MeasuresWithoutChildren
     {
@@ -83,7 +92,7 @@ public abstract class Layout
     {
     }
 
-    /// <summary>Checks <paramref name="child"/>'s parameters when they are set on an attached child, or when a child carrying one is attached; throw to refuse it. The default accepts anything.</summary>
+    /// <summary>Checks <paramref name="child"/>'s parameters when they are set on an attached child, when a child carrying some is attached, and when this layout is about to be set on a node that has children (before it is the node's, so it mustn't rely on its node then); throw to refuse it. The default accepts anything.</summary>
     protected internal virtual void ValidateChildParams(Node child, ILayoutParams parameters)
     {
     }

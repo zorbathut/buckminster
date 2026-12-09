@@ -111,14 +111,7 @@ public sealed class LayoutProgress : Layout
     /// <inheritdoc/>
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        if (context.ChildCount > 0)
-        {
-            Log.ErrorOnce($"UI layout: node {context.NodeId} is a progress bar, which has no place for children; they stay unplaced.", "ui", this);
-        }
-        for (int index = 0; index < context.ChildCount; index++)
-        {
-            context.Child(index).Skip();
-        }
+        // It has no slots, so no children to place.
     }
 
     /// <inheritdoc/>

@@ -43,7 +43,7 @@ public sealed class InputButton : InputBehavior
     }
 }
 
-/// <summary>Factories for the basic widgets. A widget is a plain <see cref="Node"/> set up for its part: its look (a <see cref="StyleSlot"/>, so it follows the root's theme unless given a <see cref="Node.Style"/>), its hit-testing, focus and semantics, and for an interactive one, a behaviour that the caller makes and keeps (such as <see cref="InputButton"/>). Content is the caller's: add children and give the node a layout as for any node. Sizing, placement and look overrides are the caller's too, and a factory leaves them at the bare node's defaults, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.</summary>
+/// <summary>Factories for the basic widgets. A widget is a plain <see cref="Node"/> set up for its part: its look (a <see cref="StyleSlot"/>, so it follows the root's theme unless given a <see cref="Node.Style"/>), its hit-testing, focus and semantics, and for an interactive one, a behaviour that the caller makes and keeps (such as <see cref="InputButton"/>). Content is the caller's: give the node a layout, then add children to its slots, as for any node. Sizing, placement and look overrides are the caller's too, and a factory leaves them at the bare node's defaults, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.</summary>
 public static class Widgets
 {
     /// <summary>A panel: a node in the theme's panel look, which a pointer passes through.</summary>
@@ -62,7 +62,7 @@ public static class Widgets
         return node;
     }
 
-    /// <summary>A button: a node in the theme's button look that a pointer hits, that navigation can focus (a click doesn't take focus from the game), that assistive tech sees as a button named from its content, and that <paramref name="input"/> makes activate. Give it content as children (a label, an icon, anything) and a layout to place them.</summary>
+    /// <summary>A button: a node in the theme's button look that a pointer hits, that navigation can focus (a click doesn't take focus from the game), that assistive tech sees as a button named from its content, and that <paramref name="input"/> makes activate. Give it a layout, then content as children (a label, an icon, anything).</summary>
     public static Node Button(UiRoot root, InputButton input)
     {
         Node node = root.CreateNode();

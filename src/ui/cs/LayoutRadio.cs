@@ -231,6 +231,15 @@ public sealed class LayoutRadio<T> : Layout
     }
 
     /// <inheritdoc/>
+    public override IReadOnlyList<NodeSlot> Slots
+    {
+        get
+        {
+            return [NodeSlot.Content];
+        }
+    }
+
+    /// <inheritdoc/>
     public override Extent MeasureWidth(MeasureContext context)
     {
         return IndicatorRow.MeasureWidth(context, EffectiveStyle);
