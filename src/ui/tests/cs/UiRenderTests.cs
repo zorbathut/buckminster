@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Buckminster.Input;
 using Buckminster.Rhl;
 using Buckminster.Rll;
 using Buckminster.Text;
@@ -162,6 +163,77 @@ public class UiRenderTests
         }
         await RenderTest.Settle(context, demesne);
         Golden.Check("ui-text", pixels, (int)width, (int)height, tolerance: 3);
+    }
+
+    // The default theme at scale 1.25 over a game-cleared target: a panel with its label, and four buttons, the first focused with focus visible (its ring), the second hovered by the mouse with its tooltip shown below, the third held by a pen and the fourth disabled. A golden pins the default look's numbers in every state, labels taking their button's ink, the ring drawn over the content, and the tooltip's box and text.
+    [Test]
+    public async Task DefaultTheme_Golden()
+    {
+        const float scale = 1.25f;
+        Vector2F surface = new Vector2F(320, 96);
+        uint width = (uint)(surface.X * scale);
+        uint height = (uint)(surface.Y * scale);
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, width, height);
+            using UiRenderer ui = new UiRenderer(renderer);
+            using FontLibrary fonts = new FontLibrary();
+
+            UiRoot root = new UiRoot(surface, scale, fonts, Theme.CreateDefault());
+            Layer layer = root.AddLayer("main");
+            layer.Navigation = true;
+            Node column = layer.Root;
+            column.Layout = new LayoutStack(Axis.Vertical) { Gap = 4 };
+            column.Padding = new Thickness(4, 4, 4, 4);
+            Node panel = Widgets.Panel(root);
+            panel.Padding = new Thickness(4, 2, 4, 2);
+            panel.Layout = new LayoutStack(Axis.Vertical);
+            panel.Add(Widgets.Label(root, "Panel"));
+            column.Add(panel);
+            Node row = root.CreateNode();
+            row.Layout = new LayoutStack(Axis.Horizontal) { Gap = 4 };
+            column.Add(row);
+            Node[] buttons = new Node[4];
+            string[] names = ["Focused", "Hovered", "Pressed", "Disabled"];
+            for (int index = 0; index < buttons.Length; index++)
+            {
+                buttons[index] = Widgets.Button(root, new InputButton());
+                buttons[index].Layout = new LayoutStack(Axis.Vertical);
+                buttons[index].Add(Widgets.Label(root, names[index]));
+                row.Add(buttons[index]);
+            }
+            buttons[1].Tooltip = new Tooltip("A tooltip");
+            buttons[3].Enabled = false;
+            root.UpdateLayout();
+
+            UiInput input = new UiInput();
+            UiSurface inputSurface = input.AddSurface();
+            input.Attach(inputSurface, root);
+            Pointer pen = input.PrimaryUser.AddPointer(PointerKind.Pen);
+            input.Update(0);
+            input.PointerMove(inputSurface, input.Mouse, (buttons[1].AbsoluteRect.Min + buttons[1].AbsoluteRect.Max) / 2 * scale, KeyModifiers.None);
+            input.PointerButton(inputSurface, pen, MouseButton.Left, true, false, (buttons[2].AbsoluteRect.Min + buttons[2].AbsoluteRect.Max) / 2 * scale, KeyModifiers.None);
+            input.Navigate(input.PrimaryUser, NavAction.Left, NavPhase.Pressed, false);
+            input.Navigate(input.PrimaryUser, NavAction.Left, NavPhase.Released, false);
+            input.Update(1);
+            Assert.That((input.PrimaryUser.Focused, input.PrimaryUser.FocusVisible), Is.EqualTo((buttons[0], true)));
+            Assert.That((buttons[1].IsHovered, buttons[2].IsPressed, layer.PopupList.Count), Is.EqualTo((true, true, 1)));
+
+            using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
+            using (Pass game = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Linear(0.02f, 0.05f, 0.1f, 1.0f), null, ModeRequest.None))
+            {
+                game.End();
+            }
+            ui.Draw(root, encoder, target.View, TargetFormat, target.Texture.Width, target.Texture.Height);
+            context.Device.Queue.Submit([encoder.Finish()]);
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Golden.Check("ui-default-theme", pixels, (int)width, (int)height, tolerance: 3);
     }
 
     [Test]
