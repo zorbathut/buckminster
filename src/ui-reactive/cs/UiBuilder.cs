@@ -183,7 +183,7 @@ public sealed partial class UiBuilder
         UiComponentGroup<TArgs>? group = entry as UiComponentGroup<TArgs>;
         if (group == null || group.Body.Method != body.Method)
         {
-            CheckStatic(body);
+            CheckStatic(body, "a component's body");
             group = new UiComponentGroup<TArgs>(body) { Site = site };
             Place(entry, group);
         }
@@ -274,6 +274,7 @@ public sealed partial class UiBuilder
             group = new UiPopupGroup(content) { Site = site };
             Place(entry, group);
         }
+        group.Target.Boundary = boundary;
         group.Layer = layer;
         group.Owner = owner;
         group.Placement = placement;
@@ -291,6 +292,131 @@ public sealed partial class UiBuilder
         PopScope();
     }
 
+    // ---------- Widgets
+
+    /// <summary>A widget: the node <paramref name="create"/> makes from <paramref name="args"/> the first time this call happens, found again by later runs, with the state kept beside it, for the widget's own code to set this run's values on through the handle it returns. This is what every widget call is built on, the builder's own included: a custom widget is an extension method on <see cref="UiBuilder"/> that calls this, forwarding its own caller's <paramref name="file"/> and <paramref name="line"/> (a widget's place is where it is called), sets everything it takes on the state each run, defaults included, and returns <see cref="UiWidget{TState}.Leaf"/> or <see cref="UiWidget{TState}.Open"/>; it builds nothing else, and UI made of several builder calls is a component. A different <paramref name="create"/> at the same place makes a new node. If the state is <see cref="IDisposable"/>, it is disposed when the node leaves the build.</summary>
+    public UiWidget<TState> Widget<TArgs, TState>(scoped in TArgs args, UiCreate<TArgs, TState> create, string file, int line) where TState : class
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        return MakeWidget(create.Method, in args, create, create, new UiSite(file, line));
+    }
+
+    /// <summary>A widget whose create function needs no arguments, as <see cref="Widget{TArgs, TState}"/>.</summary>
+    public UiWidget<TState> Widget<TState>(UiCreate<TState> create, string file, int line) where TState : class
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        return MakeWidget(create.Method, in create, Argless<TState>.Create, create, new UiSite(file, line));
+    }
+
+    // Runs an argument-free create function as one taking it as its argument, so both forms share one path.
+    private static class Argless<TState> where TState : class
+    {
+        public static readonly UiCreate<UiCreate<TState>, TState> Create = static (UiWidgetContext context, in UiCreate<TState> create) =>
+        {
+            return create(context);
+        };
+    }
+
+    /// <summary>The innermost widget object of type <typeparamref name="T"/> that encloses this call, given by a widget's <see cref="UiWidget{TState}.Open"/> (a radio button's group, say); refused if none does.</summary>
+    public T Enclosing<T>() where T : class
+    {
+        CheckRunning();
+        for (int i = frames.Count - 1; i >= 0; i--)
+        {
+            if (frames[i]?.Enclosing is T found)
+            {
+                return found;
+            }
+        }
+        throw new InvalidOperationException($"UI reactive: this call needs to be inside a widget that gives a {NameOf(typeof(T))}, and none encloses it.");
+    }
+
+    // A type's name as code spells it, for messages: RadioGroup<Int32>, not RadioGroup`1.
+    private static string NameOf(Type type)
+    {
+        if (!type.IsGenericType)
+        {
+            return type.Name;
+        }
+        string name = type.Name.Substring(0, type.Name.IndexOf('`'));
+        return name + "<" + string.Join(", ", Array.ConvertAll(type.GetGenericArguments(), NameOf)) + ">";
+    }
+
+    // A widget of `kind` at site: found, or made by create and placed once it returns. A static-only create function (`mustBeStatic`, the app's) is checked when it first runs, so a call never allocates a closure unnoticed.
+    internal UiWidget<TState> MakeWidget<TArgs, TState>(object kind, scoped in TArgs args, UiCreate<TArgs, TState> create, Delegate? mustBeStatic, UiSite site) where TState : class
+    {
+        UiNodeEntry? entry = FindNode(site, kind, out UiEntry? old);
+        if (entry == null)
+        {
+            if (mustBeStatic != null)
+            {
+                CheckStatic(mustBeStatic, "a widget's create function");
+            }
+            UiWidgetContext context = new UiWidgetContext(this);
+            (Node node, TState state) = create(context, in args);
+            if (node == null || state == null)
+            {
+                throw new InvalidOperationException($"UI reactive: the create function of the widget at {site} returned no node or no state.");
+            }
+            if (node.Parent != null || node.Root != Root)
+            {
+                throw new InvalidOperationException($"UI reactive: the create function of the widget at {site} must return a new detached node of the root it's given.");
+            }
+            entry = AddNode(site, old, kind, node, state);
+            entry.Target.Boundary = boundary;
+            context.Adopt(entry.Target);
+        }
+        Emit(entry.Node);
+        return new UiWidget<TState>(this, entry);
+    }
+
+    // A widget's cell was set this run: its node is settled with its component.
+    internal void Touch(IUiCell cell)
+    {
+        CheckRunning();
+        UiTarget target = cell.Owner ?? throw new InvalidOperationException("UI reactive: a widget's cells are set each run, after its create function returns, never in it.");
+        if (!reactive.IsMade(target.Node))
+        {
+            throw new InvalidOperationException("UI reactive: a widget's cell was set after its node left the build.");
+        }
+        if (target.Boundary != boundary)
+        {
+            throw new InvalidOperationException("UI reactive: a widget's cells are set by the component that builds the widget, never by another (such as one that found it through Enclosing).");
+        }
+        TrackTarget(target);
+        cell.Now = true;
+    }
+
+    // A widget that is a leaf this run has no content: any it had goes.
+    internal UiNode LeafOf(UiNodeEntry entry)
+    {
+        if (entry.Content != null)
+        {
+            entry.Content.Dispose(reactive);
+            entry.Content = null;
+        }
+        return new UiNode(this, entry.Target);
+    }
+
+    internal void AfterHandler()
+    {
+        reactive.Request();
+    }
+
+    internal void PendingSeen()
+    {
+        reactive.PendingSeen = true;
+    }
+
+    private void TrackTarget(UiTarget target)
+    {
+        if (!target.Listed)
+        {
+            target.Listed = true;
+            (boundary!.Targets ??= new List<UiTarget>()).Add(target);
+        }
+    }
+
     // ---------- Modifiers
 
     internal UiTarget Mark(UiTarget target, UiModifier which)
@@ -300,13 +426,9 @@ public sealed partial class UiBuilder
         if (((target.Last | target.Now) & bit) == 0 && !UiModifiers.IsUnset(target.Node, which))
         {
             // Unset is what a run that stops setting it puts back, so a value from elsewhere would be lost then.
-            Log.Error($"UI reactive: node {target.Node.Id}'s {which} was already set when a modifier first set it (by an island's create function, a widget's factory, or a direct write); a property modifiers set must be left unset otherwise.", "ui");
+            Log.Error($"UI reactive: node {target.Node.Id}'s {which} was already set when a modifier first set it (by a widget's create function, or a direct write); a property modifiers set must be left unset otherwise.", "ui");
         }
-        if (!target.Listed)
-        {
-            target.Listed = true;
-            (boundary!.Targets ??= new List<UiTarget>()).Add(target);
-        }
+        TrackTarget(target);
         target.Now |= bit;
         return target;
     }
@@ -314,23 +436,13 @@ public sealed partial class UiBuilder
     internal void ObserveSize(UiTarget target, Action<SizeChange> handler)
     {
         Mark(target, UiModifier.SizeChanged);
-        target.SizeHandler = handler;
-        if (target.SizeWrapper == null)
+        if (target.SizeCell == null)
         {
-            UiTarget made = target;
-            target.SizeWrapper = change =>
-            {
-                try
-                {
-                    made.SizeHandler?.Invoke(change);
-                }
-                finally
-                {
-                    reactive.Request();
-                }
-            };
+            target.SizeCell = new UiHandler<SizeChange>(this);
+            ((IUiCell)target.SizeCell).Owner = target;
         }
-        target.Node.SizeChanged = target.SizeWrapper;
+        target.SizeCell.Set(handler);
+        target.Node.SizeChanged = target.SizeCell.Invoke;
     }
 
     // ---------- Matching calls to what they made
@@ -382,9 +494,9 @@ public sealed partial class UiBuilder
         return null;
     }
 
-    private UiNodeEntry AddNode(UiSite site, UiEntry? old, object kind, Node node, object? widget)
+    private UiNodeEntry AddNode(UiSite site, UiEntry? old, object kind, Node node, object state)
     {
-        UiNodeEntry entry = new UiNodeEntry(kind, node, widget) { Site = site, Run = run };
+        UiNodeEntry entry = new UiNodeEntry(kind, node, state) { Site = site, Run = run };
         Place(old, entry);
         reactive.Made(node);
         return entry;
@@ -402,11 +514,16 @@ public sealed partial class UiBuilder
     }
 
     // Opens entry's node as a container: its content is a scope of its own, built into its frame.
-    private UiScope OpenContent(UiNodeEntry entry, object? widget)
+    internal UiScope OpenContent(UiNodeEntry entry, object? enclosing)
     {
+        CheckRunning();
+        if (entry.Content != null && entry.Content.Run == run)
+        {
+            throw new InvalidOperationException($"UI reactive: the widget at {entry.Site} opened its content twice in one run.");
+        }
         entry.Content ??= new UiGroup { Site = entry.Site };
         int depth = OpenFrame(entry.Node, entry.Content);
-        frames[^1]!.Widget = widget;
+        frames[^1]!.Enclosing = enclosing;
         return new UiScope(this, depth, entry.Target);
     }
 
@@ -518,12 +635,13 @@ public sealed partial class UiBuilder
         Log.Error($"UI reactive: the component at {group.Site} failed; it keeps what it showed last and tries again next run. {exception}", "ui");
     }
 
-    private static void CheckStatic(Delegate body)
+    // `what` (a component's body, a widget's create function) must capture nothing: given what it needs as arguments, it runs again on its own, and calling it allocates nothing.
+    private static void CheckStatic(Delegate body, string what)
     {
         object? target = body.Target;
         if (target != null && target.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Length > 0)
         {
-            throw new ArgumentException($"UI reactive: a component's body must be a static lambda or a static method, so it can run again on its own, but {body.Method.Name} holds state ({target.GetType().Name}); pass what it needs as the component's arguments.", nameof(body));
+            throw new ArgumentException($"UI reactive: {what} must be a static lambda or a static method, but {body.Method.Name} holds state ({target.GetType().Name}); pass what it needs as arguments.", nameof(body));
         }
     }
 }

@@ -107,6 +107,11 @@ public class UiReactiveTests
                 }
                 ui.Slider(0.5, new SliderRange(0, 1, 0.1), static value => { });
                 ui.Progress(0.25, 0, 1);
+                ui.RxGauge(0.5, static value => { }, static () => { }, null);
+                using (ui.RxTabs("bar"))
+                {
+                    ui.RxTab();
+                }
                 ui.Dropdown(1, Options, static chosen => { });
                 ui.TextField("text", static text => { });
                 ui.Island(static root => root.CreateNode());
@@ -128,7 +133,7 @@ public class UiReactiveTests
     }
 
     // The calls EveryCall makes: a builder call it misses fails this, so the re-run tests cover the whole vocabulary.
-    private static readonly string[] EveryCallMakes = ["Button", "CheckBox", "Component", "Container", "Dropdown", "Island", "Key", "Label", "Layer", "Panel", "Popup", "Progress", "Radio", "RadioGroup", "Scroll", "Slider", "Stack", "State", "TextField"];
+    private static readonly string[] EveryCallMakes = ["Button", "CheckBox", "Component", "Container", "Dropdown", "Enclosing", "Island", "Key", "Label", "Layer", "Panel", "Popup", "Progress", "Radio", "RadioGroup", "Scroll", "Slider", "Stack", "State", "TextField", "Widget"];
 
     [Test]
     public void Vocabulary_IsAllExercisedByTheRerunTests()
@@ -504,6 +509,8 @@ public class UiReactiveTests
         rig.Frame();
         Assert.That(() => kept!.Label("late"), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
         Assert.That(() => kept!.Key(1), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
+        Assert.That(() => kept!.Widget(static (UiWidgetContext context) => (context.Root.CreateNode(), new object()), "file", 1), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
+        Assert.That(() => kept!.Enclosing<object>(), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
     }
 
     // ---------- Runs the layer asks for itself
@@ -1194,6 +1201,489 @@ public class UiReactiveTests
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("Width was already set"));
         rig.Frame();
         rig.Rerun();
+    }
+
+    // ---------- Custom widgets
+
+    [Test]
+    public void CustomWidget_KeepsItsNodeAndState_AndTakesModifiers()
+    {
+        RxGaugeState[] seen = new RxGaugeState[1];
+        Node? gauge = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                gauge = ui.RxGauge(0.5, static value => { }, null, seen).Width(SizeSpec.Fixed(90)).Node;
+                ui.RxGauge(0.25, static value => { }, null, null);
+            }
+        });
+        rig.Frame();
+        Node first = gauge!;
+        RxGaugeState state = seen[0];
+        Assert.That(rig.Main.Root.Children, Has.Count.EqualTo(2), "two gauges side by side are two places");
+        Assert.That(state.Slider.Value.Value, Is.EqualTo(0.5));
+        Assert.That(first.Width, Is.EqualTo(SizeSpec.Fixed(90)));
+
+        rig.Rerun();
+        Assert.That(gauge, Is.SameAs(first));
+        Assert.That(seen[0], Is.SameAs(state));
+    }
+
+    [Test]
+    public void CustomWidget_Handler_IsTheRunsAndGoesWhenNoLongerSet()
+    {
+        RxModel model = new RxModel { Flag = true };
+        RxGaugeState[] seen = new RxGaugeState[1];
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.RxGauge(0.5, static value => { }, model.Flag ? () => model.Count++ : null, seen);
+            }
+        });
+        rig.Frame();
+        int runs = rig.Runs;
+        seen[0].Ping.Invoke();
+        Assert.That(model.Count, Is.EqualTo(1));
+        rig.Frame();
+        Assert.That(rig.Runs, Is.EqualTo(runs + 1), "the handler asked for a run");
+
+        model.Flag = false;
+        rig.Rerun();
+        runs = rig.Runs;
+        seen[0].Ping.Invoke();
+        rig.Frame();
+        Assert.That(model.Count, Is.EqualTo(1), "a run stopped setting it, so it fires nothing");
+        Assert.That(rig.Runs, Is.EqualTo(runs));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void CustomWidget_Value_LandsAnEchoOrARefusal(bool rejecting)
+    {
+        RxModel model = new RxModel { Rejecting = rejecting };
+        double shown = 0.5;
+        RxGaugeState[] seen = new RxGaugeState[1];
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.RxGauge(shown, value =>
+                {
+                    if (!model.Rejecting)
+                    {
+                        shown = value;
+                    }
+                }, null, seen);
+            }
+        });
+        rig.Frame();
+        seen[0].Slider.Value.Propose(0.8);
+        for (int frame = 0; frame < 90; frame++)
+        {
+            rig.Frame();
+        }
+        Assert.That(seen[0].Slider.Value.Value, Is.EqualTo(rejecting ? 0.5 : 0.8));
+        Assert.That(seen[0].Slider.Value.IsPending, Is.False);
+    }
+
+    [Test]
+    public void CustomWidget_Enclosing_FindsTheInnermost()
+    {
+        List<Node> tabs = new List<Node>();
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            tabs.Clear();
+            using (ui.Layer(rig.Main))
+            {
+                using (ui.RxTabs("outer"))
+                {
+                    tabs.Add(ui.RxTab().Node);
+                    using (ui.RxTabs("inner"))
+                    {
+                        tabs.Add(ui.RxTab().Node);
+                    }
+                    using (ui.Stack(Axis.Vertical))
+                    {
+                        tabs.Add(ui.RxTab().Node);
+                    }
+                }
+            }
+        });
+        rig.Frame();
+        Assert.That(tabs.Select(TextOf), Is.EqualTo(new[] { "outer", "inner", "outer" }), "a nearer widget of another kind doesn't hide it");
+    }
+
+    [Test]
+    public void CustomWidget_Enclosing_OutsideAnyIsRefused()
+    {
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.RxTab();
+            }
+        });
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains(nameof(RxTabsState)));
+        rig.Frame();
+    }
+
+    [Test]
+    public void CustomWidget_ADifferentCreate_ReplacesTheNode()
+    {
+        RxModel model = new RxModel();
+        Node? made = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                made = model.Flag ? ui.RxGauge(0.5, static value => { }, null, null).Node : ui.Label("label").Node;
+            }
+        });
+        rig.Frame();
+        Node label = made!;
+        model.Flag = true;
+        rig.Rerun();
+        Assert.That(made, Is.Not.SameAs(label));
+        Assert.That(label.Parent, Is.Null);
+        Assert.That(rig.Main.Root.Children.Single(), Is.SameAs(made));
+    }
+
+    [Test]
+    public void CustomWidget_ACreateThatThrows_PlacesNothing()
+    {
+        RxModel model = new RxModel();
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.Component(model, static (UiBuilder ui, in RxModel model) =>
+                {
+                    _ = model.Flag ? ui.RxBroken() : ui.Label("kept");
+                });
+            }
+        });
+        rig.Frame();
+        Node kept = rig.Main.Root.Children.Single();
+        model.Flag = true;
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("broken create"));
+        rig.Rerun();
+        Assert.That(rig.Main.Root.Children.Single(), Is.SameAs(kept), "the failing component keeps what was there");
+
+        model.Flag = false;
+        rig.Rerun();
+        Assert.That(rig.Main.Root.Children.Single(), Is.SameAs(kept), "and the place still holds it");
+    }
+
+    [Test]
+    public void CustomWidget_ThrowingAfterItsCreate_IsWholeNextRun()
+    {
+        RxModel model = new RxModel { Throw = true };
+        RxGaugeState[] seen = new RxGaugeState[1];
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.Component((model, seen), static (UiBuilder ui, in (RxModel Model, RxGaugeState[] Seen) args) =>
+                {
+                    ui.RxGauge(args.Model.Throw ? -1 : 0.3, static value => { }, null, args.Seen);
+                });
+            }
+        });
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("negative gauge"));
+        rig.Frame();
+        RxGaugeState state = seen[0];
+
+        model.Throw = false;
+        rig.Rerun();
+        Assert.That(seen[0], Is.SameAs(state), "the next run finds the widget it made");
+        Assert.That(state.Slider.Value.Value, Is.EqualTo(0.3));
+        Assert.That(rig.Main.Root.Children, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void CustomWidget_State_IsDisposedWhenItsNodeLeaves_NotWhenItsComponentFails()
+    {
+        RxModel model = new RxModel { Flag = true };
+        RxGaugeState[] seen = new RxGaugeState[1];
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.Component((model, seen), static (UiBuilder ui, in (RxModel Model, RxGaugeState[] Seen) args) =>
+                {
+                    if (args.Model.Throw)
+                    {
+                        throw new InvalidOperationException("boom");
+                    }
+                    if (args.Model.Flag)
+                    {
+                        ui.RxGauge(0.5, static value => { }, null, args.Seen);
+                    }
+                });
+            }
+        });
+        rig.Frame();
+        RxGaugeState state = seen[0];
+
+        model.Throw = true;
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("boom"));
+        rig.Rerun();
+        Assert.That(state.Disposals, Is.Zero);
+
+        model.Throw = false;
+        model.Flag = false;
+        rig.Rerun();
+        Assert.That(state.Disposals, Is.EqualTo(1));
+        rig.Rerun();
+        Assert.That(state.Disposals, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void CustomWidget_StateThatThrowsOnDispose_IsReported_AndTheRunCompletes()
+    {
+        RxModel model = new RxModel { Flag = true };
+        RxGaugeState[] seen = new RxGaugeState[1];
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                if (model.Flag)
+                {
+                    ui.RxGauge(0.5, static value => { }, null, seen);
+                }
+                ui.Label("count " + model.Count);
+            }
+        });
+        rig.Frame();
+        seen[0].ThrowOnDispose = true;
+        model.Flag = false;
+        model.Count = 1;
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("gauge dispose"));
+        rig.Rerun();
+        Assert.That(TextOf(rig.Main.Root.Children.Single()), Is.EqualTo("count 1"));
+        Assert.That(seen[0].Disposals, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void CustomWidget_State_IsDisposedWithTheLayer()
+    {
+        RxGaugeState[] seen = new RxGaugeState[1];
+        RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.RxGauge(0.5, static value => { }, null, seen);
+            }
+        });
+        rig.Frame();
+        rig.Dispose();
+        Assert.That(seen[0].Disposals, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void CustomWidget_CellSetByAnotherComponent_IsRefused()
+    {
+        RxGaugeState[] seen = new RxGaugeState[1];
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.RxGauge(0.5, static value => { }, null, seen);
+                ui.Component(seen, static (UiBuilder ui, in RxGaugeState[] seen) =>
+                {
+                    seen[0].Ping.Set(static () => { });
+                });
+            }
+        });
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("component that builds the widget"));
+        rig.Frame();
+    }
+
+    [Test]
+    public void CustomWidget_CellSetAfterItsNodeLeft_IsRefused()
+    {
+        RxModel model = new RxModel { Flag = true };
+        RxGaugeState[] seen = new RxGaugeState[1];
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                if (model.Flag)
+                {
+                    ui.RxGauge(0.5, static value => { }, null, seen);
+                }
+                else
+                {
+                    seen[0].Ping.Set(static () => { });
+                }
+            }
+        });
+        rig.Frame();
+        model.Flag = false;
+        rig.Rerun();
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("left the build"));
+        rig.Rerun();
+    }
+
+    [Test]
+    public void CustomWidget_ValueNoLongerSet_RefusesAPendingChange()
+    {
+        RxModel model = new RxModel { Flag = true };
+        RxGaugeState[] seen = new RxGaugeState[1];
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.RxGauge(0.5, model.Flag ? static value => { } : null, null, seen);
+            }
+        });
+        rig.Frame();
+        UserValue<double> value = seen[0].Slider.Value;
+        value.Propose(0.9);
+        Assert.That(value.IsPending, Is.True);
+        model.Flag = false;
+        rig.Rerun();
+        Assert.That(value.IsPending, Is.False);
+        Assert.That(value.Value, Is.EqualTo(0.5));
+    }
+
+    [Test]
+    public void CustomWidget_CellsAreMadeOnlyInCreate()
+    {
+        RxGaugeState[] seen = new RxGaugeState[1];
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.RxGauge(0.5, static value => { }, null, seen);
+            }
+        });
+        rig.Frame();
+        Assert.That(() => seen[0].Context.Handler(), Throws.InvalidOperationException.With.Message.Contains("create function"));
+    }
+
+    [Test]
+    public void CustomWidget_CellSetInCreate_IsRefused()
+    {
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.RxEager();
+            }
+        });
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("never in it"));
+        rig.Frame();
+        Assert.That(rig.Main.Root.Children, Is.Empty, "nothing was placed");
+    }
+
+    [Test]
+    public void CustomWidget_HandlerAFailingRunDidntReach_StaysUntilARunGoesThrough()
+    {
+        RxModel model = new RxModel { Flag = true };
+        RxGaugeState[] seen = new RxGaugeState[1];
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.Component((model, seen), static (UiBuilder ui, in (RxModel Model, RxGaugeState[] Seen) args) =>
+                {
+                    if (args.Model.Throw)
+                    {
+                        throw new InvalidOperationException("boom");
+                    }
+                    RxModel model = args.Model;
+                    ui.RxGauge(0.5, static value => { }, model.Flag ? () => model.Count++ : null, args.Seen);
+                });
+            }
+        });
+        rig.Frame();
+        model.Throw = true;
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("boom"));
+        rig.Rerun();
+        seen[0].Ping.Invoke();
+        Assert.That(model.Count, Is.EqualTo(1), "the failing run keeps it");
+
+        model.Throw = false;
+        model.Flag = false;
+        rig.Rerun();
+        seen[0].Ping.Invoke();
+        Assert.That(model.Count, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Widget_SameStateADifferentCreate_ReplacesTheNode()
+    {
+        RxModel model = new RxModel();
+        Node? made = null;
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                using (UiScope scope = model.Flag ? ui.Panel(Axis.Vertical) : ui.Stack(Axis.Vertical))
+                {
+                    made = scope.Node;
+                }
+            }
+        });
+        rig.Frame();
+        Node stack = made!;
+        model.Flag = true;
+        rig.Rerun();
+        Assert.That(made, Is.Not.SameAs(stack));
+        Assert.That(made!.StyleSlot, Is.EqualTo(StyleSlot.Panel));
+    }
+
+    [Test]
+    public void Radio_OutsideAGroup_NamesTheGroupItNeeds()
+    {
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                using (ui.Radio(1))
+                {
+                }
+            }
+        });
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("RadioGroup<Int32>"));
+        rig.Frame();
+    }
+
+    [Test]
+    public void Widget_ALeafThisRun_LosesItsContent()
+    {
+        RxModel model = new RxModel { Flag = true };
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.RxSwitch(model.Flag, false);
+            }
+        });
+        rig.Frame();
+        Node widget = rig.Main.Root.Children.Single();
+        Node inside = widget.Children.Single();
+        model.Flag = false;
+        rig.Rerun();
+        Assert.That(widget.Children, Is.Empty);
+        Assert.That(inside.Parent, Is.Null);
+    }
+
+    [Test]
+    public void Widget_OpenedTwiceInARun_IsRefused()
+    {
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.RxSwitch(true, true);
+            }
+        });
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("twice"));
+        rig.Frame();
     }
 
     // ---------- Cost

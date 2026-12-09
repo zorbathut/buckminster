@@ -38,6 +38,9 @@ public sealed class UiBuilder
     /// A dropdown choosing among options, showing value, controlled as Int32) is. An equal options list each run costs nothing.
     public UiNode Dropdown<T>(T value, IReadOnlyList<DropdownOption<T>> options, Action<T> changed, string file = "", int line = 0);
 
+    /// The innermost widget object of type T that encloses this call, given by a widget's Object) (a radio button's group, say); refused if none does.
+    public T Enclosing<T>() where T : class;
+
     /// An island: a node create makes once, whose children (and everything else) the app manages itself, for UI the builder has no call for. A property the build code sets on it through a modifier (UiModifiers) create must leave unset: a run that stops setting it puts it back to unset. A different create method at the same place makes a new node; a capturing lambda stays the same method each run.
     public UiNode Island(Func<UiRoot, Node> create, string file = "", int line = 0);
 
@@ -79,6 +82,48 @@ public sealed class UiBuilder
 
     /// A text field showing text, controlled as Int32) is: changed hears the text when an edit is committed.
     public UiNode TextField(string text, Action<string> changed, string file = "", int line = 0);
+
+    /// A widget: the node create makes from args the first time this call happens, found again by later runs, with the state kept beside it, for the widget's own code to set this run's values on through the handle it returns. This is what every widget call is built on, the builder's own included: a custom widget is an extension method on UiBuilder that calls this, forwarding its own caller's file and line (a widget's place is where it is called), sets everything it takes on the state each run, defaults included, and returns Leaf or Object); it builds nothing else, and UI made of several builder calls is a component. A different create at the same place makes a new node. If the state is IDisposable, it is disposed when the node leaves the build.
+    public UiWidget<TState> Widget<TArgs, TState>(in TArgs args, UiCreate<TArgs, TState> create, string file, int line) where TState : class;
+
+    /// A widget whose create function needs no arguments, as Int32).
+    public UiWidget<TState> Widget<TState>(UiCreate<TState> create, string file, int line) where TState : class;
+}
+
+/// Makes a widget's node and the state kept beside it (Int32)), once, from the call's args; it makes the widget's handler and value cells through context. The node must be new and detached, of Root; properties modifiers set (UiModifiers) it must leave unset. It must be a static lambda or method (checked), so calling the widget allocates nothing; its method is the widget's kind, so two widgets sharing one create function are one kind.
+public delegate (Node, TState) UiCreate<TArgs, TState>(UiWidgetContext context, in TArgs args);
+
+/// Makes a widget's node and the state kept beside it (Int32)), once; as UiCreate`2, without arguments.
+public delegate (Node, TState) UiCreate<TState>(UiWidgetContext context);
+
+/// A widget's handler taking nothing (Handler): give Invoke to what calls it, once, and the app's handler to Action), each run. Once a run stops setting it, it fires nothing.
+public sealed class UiHandler
+{
+    /// Calls this run's handler, then asks for a run.
+    public Action Invoke { get; }
+
+    /// Makes handler this run's.
+    public void Set(Action handler);
+}
+
+/// A widget's handler taking two arguments (Handler``2), as UiHandler.
+public sealed class UiHandler<T1, T2>
+{
+    /// Calls this run's handler, then asks for a run.
+    public Action<T1, T2> Invoke { get; }
+
+    /// Makes handler this run's.
+    public void Set(Action<T1, T2> handler);
+}
+
+/// A widget's handler taking one argument (Handler``1), as UiHandler.
+public sealed class UiHandler<T>
+{
+    /// Calls this run's handler, then asks for a run.
+    public Action<T> Invoke { get; }
+
+    /// Makes handler this run's.
+    public void Set(Action<T> handler);
 }
 
 /// A keyed scope (Int32)). Open it with using.
@@ -198,5 +243,48 @@ public sealed class UiState<T>
 {
     /// The value. Writing it is refused during a run (build code reads state, never writes it) and from another thread; an equal write does nothing.
     public T Value { get; set; }
+}
+
+/// A widget's controlled value (UserValue{``0})): each run gives it the app's value and the handler a user's change goes to. A change shows as pending until the app's value follows; while one is pending, runs are asked for every frame, so the echo (or a refusal) always lands. Once a run stops setting it (or its node leaves), a pending change is refused at once, and later ones go nowhere. The cell owns the value's UserChanged.
+public sealed class UiValue<T>
+{
+    /// Shows current, the app's value, and sends this run's user changes to changed.
+    public void Set(T current, Action<T> changed);
+}
+
+/// A widget's handle during the run that built it, for the widget's own code (an extension method on UiBuilder), never returned to the app: a leaf widget returns Leaf, a container Object). It takes modifiers (UiModifiers), as the widget's caller does.
+[Obsolete("Types with embedded references are not supported in this version of your compiler.")]
+public readonly struct UiWidget<TState> : IUiModifiable
+{
+    /// The widget's node.
+    public Node Node { get; }
+
+    /// The state the create function made, for this run's writes.
+    public TState State { get; }
+
+    /// The handle a leaf widget returns to the app. Content the node had (from an earlier run's Object)) goes.
+    public UiNode Leaf();
+
+    /// Opens the node's content, what's built inside the scope it returns, which a container widget returns to the app. Calls inside find enclosing (unless something nearer of its type is) through Enclosing``1.
+    public UiScope Open(object? enclosing);
+}
+
+/// What a widget's create function (UiCreate`2) makes its node with: the root, and the cells through which each run hands the widget the app's handlers and values. Cells are made only while the widget is created.
+public sealed class UiWidgetContext
+{
+    /// The tree the widget is built in, for creating its node.
+    public UiRoot Root { get; }
+
+    /// A cell for a handler taking nothing.
+    public UiHandler Handler();
+
+    /// A cell for a handler taking two arguments.
+    public UiHandler<T1, T2> Handler<T1, T2>();
+
+    /// A cell for a handler taking one argument.
+    public UiHandler<T> Handler<T>();
+
+    /// A cell controlling value, which it makes controlled (Controlled), its user's changes going to the handler each run gives it.
+    public UiValue<T> Value<T>(UserValue<T> value);
 }
 ```

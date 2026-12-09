@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 
 namespace Buckminster.Ui;
 
@@ -51,29 +50,25 @@ internal abstract class UiEntry
     public abstract void Dispose(UiReactive reactive);
 }
 
-// A node a builder call made, with the objects its kind keeps beside it (a widget's layout or behaviour) and the app's handler.
+// A node a widget call made (UiBuilder.Widget), with the state its create function keeps beside it.
 internal sealed class UiNodeEntry : UiEntry
 {
-    public UiNodeEntry(object kind, Node node, object? widget)
+    public UiNodeEntry(object kind, Node node, object state)
     {
         Kind = kind;
         Node = node;
-        Widget = widget;
+        State = state;
         Target = new UiTarget(node);
     }
 
-    // What made it: a builder method's marker, or an island's create method, so a different kind at the same site replaces the node.
+    // What made it, a create function's method, so a different kind at the same site replaces the node.
     public object Kind { get; }
 
     public Node Node { get; }
 
-    public object? Widget { get; }
+    public object State { get; }
 
     public UiTarget Target { get; }
-
-    // The app's handler as of the last run, and the delegate given to the widget once, which calls it and asks for a run.
-    public Delegate? Handler;
-    public Delegate? Wrapper;
 
     // The identity scope of the node's content, for a container.
     public UiGroup? Content;
@@ -83,12 +78,20 @@ internal sealed class UiNodeEntry : UiEntry
         Content?.Dispose(reactive);
         Node.Parent?.Remove(Node);
         reactive.Forget(Node);
-        // An island's node may live on in the app's hands, so it leaves with nothing the layer set; a node the layer made itself is dropped.
-        if (Kind is MethodInfo)
+        // A create function may hand out a node the app keeps, so it leaves with nothing the layer set, and its handlers fire nothing.
+        UiModifiers.Reset(Target, Target.Last | Target.Now);
+        Target.Last = 0;
+        Target.Now = 0;
+        if (Target.Cells != null)
         {
-            UiModifiers.Reset(Target, Target.Last | Target.Now);
-            Target.Last = 0;
-            Target.Now = 0;
+            foreach (IUiCell cell in Target.Cells)
+            {
+                cell.Clear();
+            }
+        }
+        if (State is IDisposable disposable)
+        {
+            reactive.Retire(disposable);
         }
     }
 }
@@ -124,8 +127,8 @@ internal sealed class UiFrame
     // A component failed while this frame was open, so its list is cut short: the node's children stay as they were.
     public bool Incomplete;
 
-    // A widget its content looks up, such as the radio group radio buttons join.
-    public object? Widget;
+    // What its content finds with UiBuilder.Enclosing, such as the radio group radio buttons join.
+    public object? Enclosing;
 }
 
 // An identity scope: a component's body, a key, a container's content, a layer or a popup. Its calls are matched by site (and keys by value) against what it made last run.
@@ -434,9 +437,14 @@ internal sealed class UiTarget
     // Whether its component's list of nodes with modifiers holds it.
     public bool Listed;
 
-    // The app's size observer as of this run, and the delegate given to the node, which calls it and asks for a run.
-    public Action<SizeChange>? SizeHandler;
-    public Action<SizeChange>? SizeWrapper;
+    // The widget's handler and value cells (UiWidgetContext), settled with the modifiers.
+    public List<IUiCell>? Cells;
+
+    // The component (or the reactive layer's body) whose code builds the node, the only one that may set its cells.
+    public UiGroup? Boundary;
+
+    // The size observer the SizeChanged modifier gives the node, made the first time it's set.
+    public UiHandler<SizeChange>? SizeCell;
 
     public bool Has(UiModifier which)
     {

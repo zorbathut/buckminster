@@ -245,7 +245,7 @@ public static class UiModifiers
                 return new UiModifierProperty(static node => node.SizeChanged == null, static target =>
                 {
                     target.Node.SizeChanged = null;
-                    target.SizeHandler = null;
+                    ((IUiCell?)target.SizeCell)?.Clear();
                 });
             default:
                 throw new InvalidOperationException($"UI reactive: no unset value for modifier {which}.");

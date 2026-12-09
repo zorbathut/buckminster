@@ -24,6 +24,8 @@ public sealed class UiReactive : IDisposable
     private readonly List<UiFrame> frameOrder = new List<UiFrame>();
     // The popups this run built, in the order it built them, opened or moved once it is done.
     private readonly List<UiPopupGroup> popupsBuilt = new List<UiPopupGroup>();
+    // Widget states that left the build, disposed once the run is done, outside the layer's bookkeeping.
+    private readonly List<IDisposable> retired = new List<IDisposable>();
     // Nodes reported as added by someone else, so each is reported once.
     private readonly HashSet<Node> reportedForeign = new HashSet<Node>();
     private bool disposed;
@@ -86,6 +88,7 @@ public sealed class UiReactive : IDisposable
         {
             Root.Rebuild = null;
         }
+        DisposeRetired();
     }
 
     internal void CheckThread()
@@ -126,7 +129,7 @@ public sealed class UiReactive : IDisposable
             frame.Run = RunNumber;
             frame.Children.Clear();
             frame.Incomplete = false;
-            frame.Widget = null;
+            frame.Enclosing = null;
         }
         return frame;
     }
@@ -152,6 +155,7 @@ public sealed class UiReactive : IDisposable
         {
             IsRunning = false;
         }
+        DisposeRetired();
         if (PendingSeen)
         {
             // Asked during the rebuild, so it lands at the next frame's Update.
@@ -159,7 +163,7 @@ public sealed class UiReactive : IDisposable
         }
     }
 
-    // Resets what a component's code set on its nodes through modifiers last run but not this one; a component that failed keeps all it set, this run's joining the last. A component that didn't run (an enclosing one failed first) isn't settled, so it keeps everything too.
+    // Resets what a component's code set on its nodes through modifiers and widget cells last run but not this one; a component that failed keeps all it set, this run's joining the last. A component that didn't run (an enclosing one failed first) isn't settled, so it keeps everything too.
     internal void Settle(List<UiTarget> targets, bool failing)
     {
         int kept = 0;
@@ -171,6 +175,7 @@ public sealed class UiReactive : IDisposable
                 target.Listed = false;
                 continue;
             }
+            bool holding = false;
             if (failing)
             {
                 target.Last |= target.Now;
@@ -185,7 +190,27 @@ public sealed class UiReactive : IDisposable
                 target.Last = target.Now;
             }
             target.Now = 0;
-            if (target.Last == 0)
+            if (target.Cells != null)
+            {
+                foreach (IUiCell cell in target.Cells)
+                {
+                    if (failing)
+                    {
+                        // A failing run keeps its cells as they were: one it didn't reach may still hold a handler.
+                        holding = true;
+                    }
+                    else if (!cell.Now)
+                    {
+                        cell.Clear();
+                    }
+                    else
+                    {
+                        holding = true;
+                    }
+                    cell.Now = false;
+                }
+            }
+            if (target.Last == 0 && !holding)
             {
                 target.Listed = false;
                 continue;
@@ -193,6 +218,28 @@ public sealed class UiReactive : IDisposable
             targets[kept++] = target;
         }
         targets.RemoveRange(kept, targets.Count - kept);
+    }
+
+    internal void Retire(IDisposable state)
+    {
+        retired.Add(state);
+    }
+
+    // App code, so a throw is reported and the rest are still disposed.
+    private void DisposeRetired()
+    {
+        for (int i = 0; i < retired.Count; i++)
+        {
+            try
+            {
+                retired[i].Dispose();
+            }
+            catch (Exception exception)
+            {
+                Log.Error($"UI reactive: disposing a widget's state threw: {exception}", "ui");
+            }
+        }
+        retired.Clear();
     }
 
     internal void PopupBuilt(UiPopupGroup group)
