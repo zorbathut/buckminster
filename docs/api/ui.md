@@ -682,6 +682,36 @@ public sealed class LayoutScroll : Layout
     public override Vector2F Reveal(Rect2F rect);
 }
 
+/// A horizontal slider: a thumb along a track, filled from the inline start to the thumb, choosing a number in Range. It has no children.
+public sealed class LayoutSlider : Layout
+{
+    /// A slider from 0 to 1, continuous, at 0.
+    public LayoutSlider();
+
+    /// The value shown: Value clamped to Range and snapped to its step.
+    public double AppliedValue { get; }
+    public InputBehavior? Behavior { get; }
+    public bool MeasuresWithoutChildren { get; }
+
+    /// How far Page Up and Page Down move it; null (the default) for a tenth of the range, but at least a step. Finite and positive.
+    public double? PageStep { get; set; }
+
+    /// The bounds and step. Min and Max finite with Min no more than Max; Step finite and non-negative. Default 0 to 1, continuous. Changing it never changes Value, only what it applies as.
+    public SliderRange Range { get; set; }
+    public Type? SlotType { get; }
+
+    /// The parts' look, or null (the default) for the theme's (SliderParts).
+    public StyleSlider? Style { get; set; }
+
+    /// The value, which the user changes by dragging or stepping and the app may set too. Kept as set; what shows is AppliedValue. The user's changes are always in range and on a step.
+    public UserValue<double> Value { get; }
+    public override void Arrange(ArrangeContext context, Vector2F size);
+    public override Semantics? Describe();
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    public override Extent MeasureWidth(MeasureContext context);
+    public override void Paint(PaintContext context, Vector2F size);
+}
+
 /// Lays children out in a row (Horizontal) or a column (Vertical), Gap apart. Space along the axis is shared by Single}); across it, each child gets the full content size and sits by its own alignment, or fills it if it grows.
 public sealed class LayoutStack : Layout
 {
@@ -1527,6 +1557,16 @@ public readonly struct SizeSpec : IEquatable<SizeSpec>
     public override string ToString();
 }
 
+/// A slider's bounds and step: values run from Min to Max, both included (on purpose: closed, since both ends are values a user picks), in steps of Step counted from Min, or continuously when it is 0. Max may fall between steps, and is still reachable.
+public readonly struct SliderRange : IEquatable<SliderRange>
+{
+    /// A slider's bounds and step: values run from Min to Max, both included (on purpose: closed, since both ends are values a user picks), in steps of Step counted from Min, or continuously when it is 0. Max may fall between steps, and is still reachable.
+    public SliderRange(double Min, double Max, double Step);
+    public double Max { get; set; }
+    public double Min { get; set; }
+    public double Step { get; set; }
+}
+
 /// Where a child sits in a LayoutGrid: its first row and column, and how many of each it spans (at least 1).
 public sealed class SlotGrid : IEquatable<SlotGrid>, ILayoutSlot
 {
@@ -1651,6 +1691,30 @@ public sealed class StyleProgress : IEquatable<StyleProgress>
     public float Width { get; set; }
 }
 
+/// A slider's parts (LayoutSlider): a track across its width, the fill from its start to the thumb, and the thumb. The track and fill take the node's interaction state; the thumb its own, pressed while dragged and hovered while a pointer is over it.
+public sealed class StyleSlider : IEquatable<StyleSlider>
+{
+    public StyleSlider();
+
+    /// The fill's box, over the track from its start to the thumb's centre.
+    public StyleBox Fill { get; set; }
+
+    /// The track's thickness, centred across the slider. Finite and non-negative.
+    public float Thickness { get; set; }
+
+    /// The thumb's box.
+    public StyleBox Thumb { get; set; }
+
+    /// The thumb's side; the slider is at least this tall. Finite and non-negative.
+    public float ThumbSize { get; set; }
+
+    /// The track's box.
+    public StyleBox Track { get; set; }
+
+    /// The width a slider asks for. Finite and non-negative.
+    public float Width { get; set; }
+}
+
 /// Which of the theme's default looks a node takes while its own Style is null. The widget factories set it, so a node assigned no look of its own follows the theme it's shown with.
 public enum StyleSlot
 {
@@ -1671,6 +1735,9 @@ public enum StyleSlot
 
     /// Radio.
     Radio = 5,
+
+    /// Slider.
+    Slider = 6,
 }
 
 /// How text is set: its font, size, weight and colour. Text takes a style from its own layout, else from the nearest node up its parent chain that sets one (TextStyle, or a Text), else the theme's Text; popup content starts again from the theme rather than taking its owner's.
@@ -1793,6 +1860,12 @@ public sealed class Theme
 
     /// A radio button's indicator.
     public StyleIndicator RadioParts { get; set; }
+
+    /// A slider's own box, around its parts: its focus ring, mainly.
+    public StyleBox Slider { get; set; }
+
+    /// A slider's track, fill and thumb.
+    public StyleSlider SliderParts { get; set; }
 
     /// The text style where nothing up a text's chain sets one.
     public StyleText Text { get; set; }
@@ -2115,5 +2188,8 @@ public static class Widgets
 
     /// A radio group: a node group is bound to (a group binds to one node), whose radio buttons (LayoutRadio{``0})) go inside it, laid out as the caller likes. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.
     public static Node RadioGroup<T>(UiRoot root, RadioGroup<T> group);
+
+    /// A slider: a node laid out by slider in the theme's slider look, that a pointer hits, navigation can focus, and assistive tech sees as a slider.
+    public static Node Slider(UiRoot root, LayoutSlider slider);
 }
 ```

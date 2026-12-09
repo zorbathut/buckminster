@@ -98,6 +98,12 @@ public static class Widgets
         return Interactive(root, StyleSlot.Radio, radio);
     }
 
+    /// <summary>A slider: a node laid out by <paramref name="slider"/> in the theme's slider look, that a pointer hits, navigation can focus, and assistive tech sees as a slider.</summary>
+    public static Node Slider(UiRoot root, LayoutSlider slider)
+    {
+        return Interactive(root, StyleSlot.Slider, slider);
+    }
+
     /// <summary>A progress bar: a node laid out by <paramref name="progress"/>, which a pointer passes through.</summary>
     public static Node Progress(UiRoot root, LayoutProgress progress)
     {

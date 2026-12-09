@@ -220,6 +220,38 @@ public sealed record class StyleIndicator
     }
 }
 
+/// <summary>A slider's parts (<see cref="LayoutSlider"/>): a track across its width, the fill from its start to the thumb, and the thumb. The track and fill take the node's interaction state; the thumb its own, pressed while dragged and hovered while a pointer is over it.</summary>
+public sealed record class StyleSlider
+{
+    /// <summary>The width a slider asks for. Finite and non-negative.</summary>
+    public float Width { get; init; } = 128;
+
+    /// <summary>The track's thickness, centred across the slider. Finite and non-negative.</summary>
+    public float Thickness { get; init; } = 8;
+
+    /// <summary>The thumb's side; the slider is at least this tall. Finite and non-negative.</summary>
+    public float ThumbSize { get; init; } = 16;
+
+    /// <summary>The track's box.</summary>
+    public StyleBox Track { get; init; } = new StyleBox();
+
+    /// <summary>The fill's box, over the track from its start to the thumb's centre.</summary>
+    public StyleBox Fill { get; init; } = new StyleBox();
+
+    /// <summary>The thumb's box.</summary>
+    public StyleBox Thumb { get; init; } = new StyleBox();
+
+    internal void Validate(string where, UiRoot? root)
+    {
+        Lengths.CheckStyle(Width, where, nameof(Width));
+        Lengths.CheckStyle(Thickness, where, nameof(Thickness));
+        Lengths.CheckStyle(ThumbSize, where, nameof(ThumbSize));
+        StyleParts.Check(Track, where, nameof(Track), root);
+        StyleParts.Check(Fill, where, nameof(Fill), root);
+        StyleParts.Check(Thumb, where, nameof(Thumb), root);
+    }
+}
+
 /// <summary>A progress bar's parts (<see cref="LayoutProgress"/>): a track, and a fill from its start as far as the value goes. Both take the node's interaction state.</summary>
 public sealed record class StyleProgress
 {
@@ -277,6 +309,9 @@ public enum StyleSlot
 
     /// <summary><see cref="Theme.Radio"/>.</summary>
     Radio,
+
+    /// <summary><see cref="Theme.Slider"/>.</summary>
+    Slider,
 }
 
 /// <summary>A UI's default looks, held by each <see cref="UiRoot"/>: what a node takes when it names no look of its own (<see cref="StyleSlot"/>), and the text style at the top of every chain. Data only, like every style; the fonts it names are the root's (<see cref="UiRoot.Fonts"/>). A game builds one in code, from <see cref="CreateDefault"/>'s looks or its own (each a record, so <c>with</c> derives one look from another); a different palette, such as a high-contrast one, is a second theme assigned to the root.</summary>
@@ -306,6 +341,12 @@ public sealed class Theme
     /// <summary>A radio button's indicator.</summary>
     public StyleIndicator RadioParts { get; init; } = new StyleIndicator();
 
+    /// <summary>A slider's own box, around its parts: its focus ring, mainly.</summary>
+    public StyleBox Slider { get; init; } = new StyleBox();
+
+    /// <summary>A slider's track, fill and thumb.</summary>
+    public StyleSlider SliderParts { get; init; } = new StyleSlider();
+
     /// <summary>A progress bar's track and fill.</summary>
     public StyleProgress Progress { get; init; } = new StyleProgress();
 
@@ -322,6 +363,7 @@ public sealed class Theme
         Color pressed = Srgb(0, 0, 0, 0.6f);
         Color disabled = Srgb(0.1f, 0.1f, 0.1f, 0.3f);
         Color grabber = Srgb(1, 1, 1, 0.4f);
+        Color grabberHover = Srgb(1, 1, 1, 0.75f);
         StyleLook focus = new StyleLook { BorderWidth = 2, Border = Srgb(1, 1, 1, 0.75f) };
         StyleBox button = new StyleBox
         {
@@ -370,6 +412,16 @@ public sealed class Theme
             CheckBoxParts = new StyleIndicator { Size = 16, Gap = 4, Off = indicatorBox, Mark = mark },
             Radio = row,
             RadioParts = new StyleIndicator { Size = 16, Gap = 4, Off = round, Mark = mark with { Normal = mark.Normal with { CornerRadius = 4 } } },
+            Slider = new StyleBox { Focus = focus with { CornerRadius = 4 } },
+            SliderParts = new StyleSlider
+            {
+                Width = 128,
+                Thickness = 8,
+                ThumbSize = 16,
+                Track = new StyleBox { Normal = new StyleLook { Fill = normal, CornerRadius = 4 }, Disabled = new StyleLook { Fill = disabled } },
+                Fill = new StyleBox { Normal = new StyleLook { Fill = grabber, CornerRadius = 4 }, Hovered = new StyleLook { Fill = grabberHover }, Disabled = new StyleLook { Fill = disabled } },
+                Thumb = new StyleBox { Normal = new StyleLook { Fill = Srgb(1, 1, 1, 1), CornerRadius = 8 }, Hovered = new StyleLook { Fill = Srgb(1, 1, 1, 1), BorderWidth = 2, Border = Srgb(0.6f, 0.6f, 0.6f, 1) }, Pressed = new StyleLook { Fill = Srgb(0.875f, 0.875f, 0.875f, 1) }, Disabled = new StyleLook { Fill = Srgb(1, 1, 1, 0.3f) } },
+            },
             Progress = new StyleProgress
             {
                 Width = 128,
@@ -397,6 +449,7 @@ public sealed class Theme
             StyleSlot.Tooltip => Tooltip.Box,
             StyleSlot.CheckBox => CheckBox,
             StyleSlot.Radio => Radio,
+            StyleSlot.Slider => Slider,
             _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "Not a StyleSlot."),
         };
     }
@@ -413,6 +466,8 @@ public sealed class Theme
         Required(CheckBoxParts, nameof(CheckBoxParts)).Validate("Theme.CheckBoxParts", root);
         Required(Radio, nameof(Radio)).Validate("Theme.Radio", root);
         Required(RadioParts, nameof(RadioParts)).Validate("Theme.RadioParts", root);
+        Required(Slider, nameof(Slider)).Validate("Theme.Slider", root);
+        Required(SliderParts, nameof(SliderParts)).Validate("Theme.SliderParts", root);
         Required(Progress, nameof(Progress)).Validate("Theme.Progress", root);
     }
 

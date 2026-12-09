@@ -26,6 +26,11 @@ internal static class UiWidgetLooks
         return new StyleBox { Normal = new StyleLook { Fill = fill } };
     }
 
+    private static StyleBox Thumbish()
+    {
+        return new StyleBox { Normal = new StyleLook { Fill = Thumb }, Hovered = new StyleLook { Fill = ThumbHovered }, Pressed = new StyleLook { Fill = ThumbPressed } };
+    }
+
     public static Theme Theme()
     {
         StyleIndicator indicator = new StyleIndicator
@@ -40,6 +45,7 @@ internal static class UiWidgetLooks
         {
             CheckBoxParts = indicator,
             RadioParts = indicator,
+            SliderParts = new StyleSlider { Width = 100, Thickness = 4, ThumbSize = 10, Track = Box(Track), Fill = Box(Fill), Thumb = Thumbish() },
             Progress = new StyleProgress { Width = 100, Thickness = 10, Track = Box(Track), Fill = Box(Fill) },
         };
     }
@@ -254,6 +260,160 @@ public class UiRadioTests : UiInputFixture
         SemanticNode[] options = tree.All(SemanticRole.RadioButton).ToArray();
         Assert.That(options.Select(option => option.Toggled), Is.EqualTo(new SemanticToggled?[] { SemanticToggled.False, SemanticToggled.True, SemanticToggled.False }));
         Assert.That(options.All(option => option.Parent == group), Is.True);
+    }
+}
+
+// Sliders: dragging, stepping, coercion, assistive tech and the thumb's look.
+[TestFixture]
+public class UiSliderTests : UiInputFixture
+{
+    // A slider 110 wide: its thumb (10) travels 100, so x = 5 + value * 100 over the range 0..1.
+    private static (UiInputRig Rig, Node Node, LayoutSlider Slider) Slider(bool navigation = false)
+    {
+        UiInputRig rig = UiWidgetLooks.Rig(navigation);
+        LayoutSlider slider = new LayoutSlider();
+        Node node = UiWidgetLooks.Place(rig, Widgets.Slider(rig.Root, slider), 0, 0, 110, 10);
+        rig.Layout();
+        rig.Input.Update(0);
+        return (rig, node, slider);
+    }
+
+    [Test]
+    public void Slider_APressOnTheThumbKeepsItsGrip_OneOnTheTrackJumps_AndEachDragCommitsOnce()
+    {
+        (UiInputRig rig, Node _, LayoutSlider slider) = Slider();
+        List<double> committed = new List<double>();
+        slider.Value.Committed = committed.Add;
+        rig.Press(8, 5);
+        Assert.That(slider.Value.Value, Is.EqualTo(0), "a press on the thumb doesn't move it");
+        rig.Move(58, 5);
+        Assert.That(slider.Value.Value, Is.EqualTo(0.5).Within(1e-6), "it follows from where it was taken");
+        rig.Release(58, 5);
+        rig.Press(85, 5);
+        Assert.That(slider.Value.Value, Is.EqualTo(0.8).Within(1e-6), "a press on the track jumps there");
+        rig.Move(95, 5);
+        rig.Release(95, 5);
+        Assert.That(committed, Is.EqualTo(new[] { 0.5, 0.9 }).Within(1e-6));
+    }
+
+    [Test]
+    public void Slider_AnotherButtonDuringADrag_Reverts()
+    {
+        (UiInputRig rig, Node _, LayoutSlider slider) = Slider();
+        rig.Press(5, 5);
+        rig.Move(55, 5);
+        rig.Press(55, 5, MouseButton.Right);
+        Assert.That(slider.Value.Value, Is.EqualTo(0));
+        rig.Move(80, 5);
+        Assert.That(slider.Value.Value, Is.EqualTo(0), "the drag is over");
+    }
+
+    [Test]
+    public void Slider_LeftAndRightStep_MirroredRightToLeft_WhileUpAndDownNavigate()
+    {
+        (UiInputRig rig, Node node, LayoutSlider slider) = Slider(navigation: true);
+        Node below = rig.Button(rig.Page, "below", 0, 50);
+        rig.Layout();
+        slider.Range = new SliderRange(0, 10, 1);
+        Assert.That(rig.Input.PrimaryUser.Focused, Is.SameAs(node));
+        rig.Tap(KeyCode.ArrowRight);
+        rig.Tap(KeyCode.ArrowRight);
+        rig.Tap(KeyCode.ArrowLeft);
+        Assert.That(slider.Value.Value, Is.EqualTo(1));
+        node.Direction = Direction.Rtl;
+        rig.Layout();
+        rig.Tap(KeyCode.ArrowLeft);
+        Assert.That(slider.Value.Value, Is.EqualTo(2), "in right-to-left, left is toward the end");
+        rig.Tap(KeyCode.End);
+        Assert.That(slider.Value.Value, Is.EqualTo(10));
+        rig.Tap(KeyCode.PageDown);
+        Assert.That(slider.Value.Value, Is.EqualTo(9), "a page is a tenth of the range");
+        rig.Tap(KeyCode.Home);
+        Assert.That(slider.Value.Value, Is.EqualTo(0));
+        rig.Tap(KeyCode.ArrowDown);
+        rig.Layout();
+        Assert.That(rig.Input.PrimaryUser.Focused, Is.SameAs(below));
+    }
+
+    [Test]
+    public void Slider_KeepsItsValueAsSet_AndAppliesItCoerced()
+    {
+        (UiInputRig _, Node _, LayoutSlider slider) = Slider();
+        slider.Value.Value = 7.3;
+        slider.Range = new SliderRange(0, 5, 2);
+        Assert.That((slider.Value.Value, slider.AppliedValue), Is.EqualTo((7.3, 5.0)), "Max is reachable off the steps");
+        slider.Range = new SliderRange(1, 20, 2);
+        Assert.That(slider.AppliedValue, Is.EqualTo(7), "snapped to steps from Min");
+        Assert.Throws<ArgumentOutOfRangeException>(() => slider.Range = new SliderRange(2, 1, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => slider.Value.Value = double.NaN);
+    }
+
+    [Test]
+    public void Slider_ByTouch_DragsOnlyAlongItsTrack()
+    {
+        (UiInputRig rig, Node _, LayoutSlider slider) = Slider();
+        Pointer finger = rig.Input.PrimaryUser.AddPointer(PointerKind.Touch);
+        rig.Press(5, 5, pointer: finger);
+        rig.Move(5, 40, pointer: finger);
+        rig.Move(7, 60, pointer: finger);
+        Assert.That(slider.Value.Value, Is.EqualTo(0), "a swipe across it isn't a drag");
+        rig.Release(7, 60, pointer: finger);
+        rig.Press(5, 5, pointer: finger);
+        rig.Move(55, 5, pointer: finger);
+        Assert.That(slider.Value.Value, Is.EqualTo(0.5).Within(1e-6));
+        rig.Release(55, 5, pointer: finger);
+    }
+
+    [Test]
+    public void Slider_ASecondTouchWaitsOutTheFirstsDrag()
+    {
+        (UiInputRig rig, Node _, LayoutSlider slider) = Slider();
+        List<double> committed = new List<double>();
+        slider.Value.Committed = committed.Add;
+        Pointer first = rig.Input.PrimaryUser.AddPointer(PointerKind.Touch);
+        Pointer second = rig.Input.PrimaryUser.AddPointer(PointerKind.Touch);
+        rig.Press(5, 5, pointer: first);
+        rig.Press(80, 5, pointer: second);
+        rig.Move(55, 5, pointer: first);
+        rig.Move(30, 5, pointer: second);
+        Assert.That(slider.Value.Value, Is.EqualTo(0.5).Within(1e-6));
+        rig.Release(30, 5, pointer: second);
+        rig.Release(55, 5, pointer: first);
+        Assert.That(committed, Is.EqualTo(new[] { 0.5 }).Within(1e-6));
+    }
+
+    [Test]
+    public void Slider_AssistiveTechSetsAndStepsIt()
+    {
+        (UiInputRig rig, Node node, LayoutSlider slider) = Slider();
+        slider.Range = new SliderRange(0, 10, 2);
+        rig.Input.Perform(node, SemanticAction.SetValue, 5, "");
+        Assert.That(slider.Value.Value, Is.EqualTo(6), "an assistive value is coerced like the user's");
+        rig.Input.Perform(node, SemanticAction.Increment, 0, "");
+        Assert.That(slider.Value.Value, Is.EqualTo(8));
+        SemanticNode described = rig.Input.SemanticsOf(rig.Surface).Get(SemanticRole.Slider);
+        Assert.That(described.Range, Is.EqualTo(new SemanticRange(8, 0, 10, 2)));
+    }
+
+    [Test]
+    public void Slider_TheThumbHoversAndPressesOnItsOwn()
+    {
+        (UiInputRig rig, Node node, LayoutSlider _) = Slider();
+        rig.Move(80, 5);
+        Assert.That(UiWidgetLooks.Fills(node), Does.Contain(UiWidgetLooks.Thumb).And.Not.Contain(UiWidgetLooks.ThumbHovered), "over the track, not the thumb");
+        rig.Move(5, 5);
+        Assert.That(UiWidgetLooks.Fills(node), Does.Contain(UiWidgetLooks.ThumbHovered));
+        rig.Press(5, 5);
+        Assert.That(UiWidgetLooks.Fills(node), Does.Contain(UiWidgetLooks.ThumbPressed));
+        rig.Release(5, 5);
+        rig.Move(150, 150);
+        Assert.That(UiWidgetLooks.Fills(node), Does.Contain(UiWidgetLooks.Thumb));
+        Node other = rig.Box(rig.Page, 0, 100, 50, 50);
+        rig.Layout();
+        rig.Press(10, 110);
+        rig.Move(5, 5);
+        Assert.That(UiWidgetLooks.Fills(node), Does.Contain(UiWidgetLooks.Thumb).And.Not.Contain(UiWidgetLooks.ThumbHovered), "nothing hovers while another node's press is under way");
+        rig.Release(5, 5);
     }
 }
 

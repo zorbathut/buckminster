@@ -16,6 +16,20 @@ internal static class WidgetParts
         }
     }
 
+    // The state of a part with its own hover and drag (a thumb): the node's disabled first, then dragged, then hovered.
+    public static BoxState PartState(Node node, bool dragged, bool hovered)
+    {
+        if (!node.IsEnabled)
+        {
+            return BoxState.Disabled;
+        }
+        if (dragged)
+        {
+            return BoxState.Pressed;
+        }
+        return hovered ? BoxState.Hovered : BoxState.Normal;
+    }
+
     // `rect` inset by `inset` on every side, never below nothing.
     public static Rect2F Inset(Rect2F rect, Thickness inset, bool rtl)
     {
@@ -30,6 +44,43 @@ internal static class WidgetParts
     public static float PhysicalX(float start, float length, float width, bool rtl)
     {
         return rtl ? width - start - length : start;
+    }
+}
+
+// Where the pointers hovering a widget's node are, so a part (a thumb) knows whether one is over it. Hover itself is the node's, as input resolved it (Entered and Left), so a part never hovers when its node doesn't, as while another interaction owns the pointer; this only adds where.
+internal sealed class PartHover
+{
+    private readonly Dictionary<Pointer, Vector2F?> pointers = new Dictionary<Pointer, Vector2F?>();
+
+    public void Entered(Pointer pointer)
+    {
+        pointers.TryAdd(pointer, null);
+    }
+
+    public void Left(Pointer pointer)
+    {
+        pointers.Remove(pointer);
+    }
+
+    // A move over the node, at `at` in the layout's paint coordinates.
+    public void Moved(Pointer pointer, Vector2F at)
+    {
+        if (pointers.ContainsKey(pointer))
+        {
+            pointers[pointer] = at;
+        }
+    }
+
+    public bool Over(Rect2F rect)
+    {
+        foreach (Vector2F? at in pointers.Values)
+        {
+            if (at is Vector2F point && point.X >= rect.Min.X && point.X < rect.Max.X && point.Y >= rect.Min.Y && point.Y < rect.Max.Y)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 }
 
