@@ -39,6 +39,7 @@ internal static class UiWidgetLooks
         return new Theme
         {
             CheckBoxParts = indicator,
+            RadioParts = indicator,
             Progress = new StyleProgress { Width = 100, Thickness = 10, Track = Box(Track), Fill = Box(Fill) },
         };
     }
@@ -156,6 +157,103 @@ public class UiCheckBoxTests : UiInputFixture
         node.Direction = Direction.Rtl;
         rig.Layout();
         Assert.That(UiWidgetLooks.RectOf(node, UiWidgetLooks.On).Max.X, Is.EqualTo(node.Bounds.Size.X), "the indicator at the inline start, on the right");
+    }
+}
+
+// Radio groups: choosing, arrows inside the group, and what arriving focus doesn't do.
+[TestFixture]
+public class UiRadioTests : UiInputFixture
+{
+    private static (UiInputRig Rig, RadioGroup<string> Group, Node[] Buttons, Node Before, Node After) Group(string initial = "a")
+    {
+        UiInputRig rig = UiWidgetLooks.Rig(navigation: true);
+        Node before = rig.Button(rig.Page, "before", 0, 0, 40, 10);
+        RadioGroup<string> group = new RadioGroup<string>(initial);
+        Node node = UiWidgetLooks.Place(rig, Widgets.RadioGroup(rig.Root, group), 0, 20, 60, 60);
+        node.Layout = new LayoutStack(Axis.Vertical);
+        string[] values = ["a", "b", "c"];
+        Node[] buttons = values.Select(value =>
+        {
+            Node button = Widgets.Radio(rig.Root, new LayoutRadio<string>(group, value));
+            node.Add(button);
+            return button;
+        }).ToArray();
+        Node after = rig.Button(rig.Page, "after", 0, 100, 40, 10);
+        rig.Layout();
+        rig.Input.Update(0);
+        return (rig, group, buttons, before, after);
+    }
+
+    private static bool[] Checked(Node[] buttons)
+    {
+        return buttons.Select(button => ((LayoutRadio<string>)button.Layout!).IsChecked).ToArray();
+    }
+
+    [Test]
+    public void Radio_AClickChoosesIt_AndTheOthersRepaint()
+    {
+        (UiInputRig rig, RadioGroup<string> group, Node[] buttons, Node _, Node _) = Group();
+        Assert.That(Checked(buttons), Is.EqualTo(new[] { true, false, false }));
+        Assert.That(UiWidgetLooks.Fills(buttons[0]), Is.EqualTo(new[] { UiWidgetLooks.On, UiWidgetLooks.Mark }));
+        rig.Press(5, buttons[1].Bounds.Min.Y + 25);
+        rig.Release(5, buttons[1].Bounds.Min.Y + 25);
+        Assert.That(group.Value.Value, Is.EqualTo("b"));
+        Assert.That(Checked(buttons), Is.EqualTo(new[] { false, true, false }));
+        Assert.That(UiWidgetLooks.Fills(buttons[0]), Is.EqualTo(new[] { UiWidgetLooks.Off }), "the old choice repaints");
+        group.Value.Value = "z";
+        Assert.That(Checked(buttons), Is.EqualTo(new[] { false, false, false }), "a value no button has checks none");
+    }
+
+    [Test]
+    public void Radio_ArrowsAlongTheGroupChoose_AndLeaveAtTheEnds()
+    {
+        (UiInputRig rig, RadioGroup<string> group, Node[] buttons, Node before, Node after) = Group();
+        UiUser user = rig.Input.PrimaryUser;
+        Assert.That(user.Focused, Is.SameAs(before));
+        rig.Tap(KeyCode.ArrowDown);
+        Assert.That(user.Focused, Is.SameAs(buttons[0]));
+        Assert.That(group.Value.Value, Is.EqualTo("a"), "focus arriving chooses nothing");
+        group.Value.Value = "c";
+        rig.Tap(KeyCode.ArrowDown);
+        rig.Layout();
+        Assert.That((user.Focused, group.Value.Value), Is.EqualTo((buttons[1], "b")));
+        rig.Tap(KeyCode.ArrowDown);
+        rig.Layout();
+        Assert.That((user.Focused, group.Value.Value), Is.EqualTo((buttons[2], "c")));
+        rig.Tap(KeyCode.ArrowRight);
+        rig.Layout();
+        Assert.That((user.Focused, group.Value.Value), Is.EqualTo((buttons[2], "c")), "across the axis isn't the group's");
+        rig.Tap(KeyCode.ArrowDown);
+        rig.Layout();
+        Assert.That((user.Focused, group.Value.Value), Is.EqualTo((after, "c")), "past the last button, navigation carries on out");
+        rig.Tap(KeyCode.ArrowUp);
+        rig.Layout();
+        Assert.That(group.Value.Value, Is.EqualTo("c"), "coming back in chooses nothing");
+    }
+
+    [Test]
+    public void Radio_ButtonsComeAndGoWithTheTree()
+    {
+        (UiInputRig rig, RadioGroup<string> group, Node[] buttons, Node _, Node _) = Group("b");
+        Node groupNode = group.Node!;
+        groupNode.Remove(buttons[1]);
+        Node again = Widgets.Radio(rig.Root, new LayoutRadio<string>(group, "b"));
+        groupNode.Add(again);
+        rig.Layout();
+        Assert.That(((LayoutRadio<string>)again.Layout!).IsChecked, Is.True);
+        Assert.That(((LayoutRadio<string>)buttons[1].Layout!).IsChecked, Is.False, "outside its group's node, a button shows nothing");
+        Assert.Throws<InvalidOperationException>(() => Widgets.RadioGroup(rig.Root, group), "a group binds once");
+    }
+
+    [Test]
+    public void Radio_IsARadioGroupOfRadioButtons()
+    {
+        (UiInputRig rig, RadioGroup<string> _, Node[] buttons, Node _, Node _) = Group("b");
+        SemanticTree tree = rig.Input.SemanticsOf(rig.Surface);
+        SemanticNode group = tree.Get(SemanticRole.RadioGroup);
+        SemanticNode[] options = tree.All(SemanticRole.RadioButton).ToArray();
+        Assert.That(options.Select(option => option.Toggled), Is.EqualTo(new SemanticToggled?[] { SemanticToggled.False, SemanticToggled.True, SemanticToggled.False }));
+        Assert.That(options.All(option => option.Parent == group), Is.True);
     }
 }
 

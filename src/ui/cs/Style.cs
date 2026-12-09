@@ -192,7 +192,7 @@ public sealed record class StyleTooltip
     }
 }
 
-/// <summary>A check box's indicator (<see cref="LayoutCheck"/>): a square box at the start of the row, and a mark inside it while checked. Both boxes take their node's interaction state, so the row's hover, press and disabled reach them; checked only picks <see cref="On"/> over <see cref="Off"/>.</summary>
+/// <summary>A check box's or radio button's indicator (<see cref="LayoutCheck"/>, <see cref="LayoutRadio{T}"/>): a square box at the start of the row, and a mark inside it while checked. Both boxes take their node's interaction state, so the row's hover, press and disabled reach them; checked only picks <see cref="On"/> over <see cref="Off"/>.</summary>
 public sealed record class StyleIndicator
 {
     /// <summary>The indicator's side, in logical units. Finite and non-negative.</summary>
@@ -274,6 +274,9 @@ public enum StyleSlot
 
     /// <summary><see cref="Theme.CheckBox"/>.</summary>
     CheckBox,
+
+    /// <summary><see cref="Theme.Radio"/>.</summary>
+    Radio,
 }
 
 /// <summary>A UI's default looks, held by each <see cref="UiRoot"/>: what a node takes when it names no look of its own (<see cref="StyleSlot"/>), and the text style at the top of every chain. Data only, like every style; the fonts it names are the root's (<see cref="UiRoot.Fonts"/>). A game builds one in code, from <see cref="CreateDefault"/>'s looks or its own (each a record, so <c>with</c> derives one look from another); a different palette, such as a high-contrast one, is a second theme assigned to the root.</summary>
@@ -296,6 +299,12 @@ public sealed class Theme
 
     /// <summary>A check box's indicator.</summary>
     public StyleIndicator CheckBoxParts { get; init; } = new StyleIndicator();
+
+    /// <summary>A radio button's row.</summary>
+    public StyleBox Radio { get; init; } = new StyleBox();
+
+    /// <summary>A radio button's indicator.</summary>
+    public StyleIndicator RadioParts { get; init; } = new StyleIndicator();
 
     /// <summary>A progress bar's track and fill.</summary>
     public StyleProgress Progress { get; init; } = new StyleProgress();
@@ -346,6 +355,7 @@ public sealed class Theme
             Normal = new StyleLook { Fill = Srgb(1, 1, 1, 1), CornerRadius = 1 },
             Disabled = new StyleLook { Fill = Srgb(1, 1, 1, 0.5f) },
         };
+        StyleBox round = indicatorBox with { Normal = indicatorBox.Normal with { CornerRadius = 8 } };
         return new Theme
         {
             Text = new StyleText { Size = 16, Weight = 400, Color = Srgb(1, 1, 1, 1) },
@@ -358,6 +368,8 @@ public sealed class Theme
             },
             CheckBox = row,
             CheckBoxParts = new StyleIndicator { Size = 16, Gap = 4, Off = indicatorBox, Mark = mark },
+            Radio = row,
+            RadioParts = new StyleIndicator { Size = 16, Gap = 4, Off = round, Mark = mark with { Normal = mark.Normal with { CornerRadius = 4 } } },
             Progress = new StyleProgress
             {
                 Width = 128,
@@ -384,6 +396,7 @@ public sealed class Theme
             StyleSlot.Button => Button,
             StyleSlot.Tooltip => Tooltip.Box,
             StyleSlot.CheckBox => CheckBox,
+            StyleSlot.Radio => Radio,
             _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "Not a StyleSlot."),
         };
     }
@@ -398,6 +411,8 @@ public sealed class Theme
         Required(Tooltip, nameof(Tooltip)).Validate("Theme.Tooltip", root);
         Required(CheckBox, nameof(CheckBox)).Validate("Theme.CheckBox", root);
         Required(CheckBoxParts, nameof(CheckBoxParts)).Validate("Theme.CheckBoxParts", root);
+        Required(Radio, nameof(Radio)).Validate("Theme.Radio", root);
+        Required(RadioParts, nameof(RadioParts)).Validate("Theme.RadioParts", root);
         Required(Progress, nameof(Progress)).Validate("Theme.Progress", root);
     }
 

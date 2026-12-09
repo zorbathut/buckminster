@@ -622,6 +622,32 @@ public sealed class LayoutProgress : Layout
     public override void Paint(PaintContext context, Vector2F size);
 }
 
+/// A radio button: an indicator at the inline start, then at most one content child (its label, or anything). It is checked while its Group's value equals its Value, as long as it sits inside the group's node, and activating anywhere on it (a primary press released over it, or Accept) chooses its value. It paints the indicator from Style in its node's interaction state. Set a node up as one with LayoutRadio{``0}).
+public sealed class LayoutRadio<T> : Layout
+{
+    /// A radio button choosing value in group.
+    public LayoutRadio(RadioGroup<T>? group, T value);
+    public InputBehavior? Behavior { get; }
+
+    /// The group it chooses in; null for none, which leaves it unchecked and inert.
+    public RadioGroup<T>? Group { get; set; }
+
+    /// Whether it shows as checked: inside its group's node, with the group's value its own.
+    public bool IsChecked { get; }
+    public Type? SlotType { get; }
+
+    /// The indicator's look, or null (the default) for the theme's (RadioParts).
+    public StyleIndicator? Style { get; set; }
+
+    /// The value it chooses.
+    public T Value { get; set; }
+    public override void Arrange(ArrangeContext context, Vector2F size);
+    public override Semantics? Describe();
+    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    public override Extent MeasureWidth(MeasureContext context);
+    public override void Paint(PaintContext context, Vector2F size);
+}
+
 /// A vertical scroll viewport over at most one child. The content is laid out at the viewport's width; if it is then taller than the viewport, BarThickness is reserved for a scrollbar and the content is laid out again at the narrower width. That decision is made once per arrange, so a bar can't flicker on and off. The content is placed at -Offset, clamped to the scrollable range, and clipped to the viewport when drawn.
 public sealed class LayoutScroll : Layout
 {
@@ -1312,6 +1338,22 @@ public sealed class Popup
     public Placement Placement { get; set; }
 }
 
+/// A set of radio buttons that one value chooses between: the group holds the value, and each button (LayoutRadio`1) is checked while it equals the button's own. Bind it to the node its buttons sit inside with RadioGroup{``0}); that node becomes a focus scope assistive tech sees as a radio group, and while focus is on one of its buttons, an arrow along Axis moves focus to the next button and chooses it. At the last button, or across the axis, arrows navigate out as usual, and focus arriving from outside chooses nothing.
+public sealed class RadioGroup<T>
+{
+    /// A group choosing initial, which may match none of its buttons.
+    public RadioGroup(T initial);
+
+    /// The axis its buttons are laid out along, which its arrows follow. Default vertical.
+    public Axis Axis { get; set; }
+
+    /// The node the group is bound to, once RadioGroup{``0}) has bound it.
+    public Node? Node { get; }
+
+    /// The value chosen, which the user changes by choosing a button and the app may set too. A value no button has checks none.
+    public UserValue<T> Value { get; }
+}
+
 /// One node of a SemanticTree: a UI node's semantics as assistive tech sees them, after merging, naming and pruning.
 public sealed class SemanticNode
 {
@@ -1549,7 +1591,7 @@ public sealed class StyleBox : IEquatable<StyleBox>
     public StyleText? Text { get; set; }
 }
 
-/// A check box's indicator (LayoutCheck): a square box at the start of the row, and a mark inside it while checked. Both boxes take their node's interaction state, so the row's hover, press and disabled reach them; checked only picks On over Off.
+/// A check box's or radio button's indicator (LayoutCheck, LayoutRadio`1): a square box at the start of the row, and a mark inside it while checked. Both boxes take their node's interaction state, so the row's hover, press and disabled reach them; checked only picks On over Off.
 public sealed class StyleIndicator : IEquatable<StyleIndicator>
 {
     public StyleIndicator();
@@ -1626,6 +1668,9 @@ public enum StyleSlot
 
     /// CheckBox.
     CheckBox = 4,
+
+    /// Radio.
+    Radio = 5,
 }
 
 /// How text is set: its font, size, weight and colour. Text takes a style from its own layout, else from the nearest node up its parent chain that sets one (TextStyle, or a Text), else the theme's Text; popup content starts again from the theme rather than taking its owner's.
@@ -1742,6 +1787,12 @@ public sealed class Theme
 
     /// A progress bar's track and fill.
     public StyleProgress Progress { get; set; }
+
+    /// A radio button's row.
+    public StyleBox Radio { get; set; }
+
+    /// A radio button's indicator.
+    public StyleIndicator RadioParts { get; set; }
 
     /// The text style where nothing up a text's chain sets one.
     public StyleText Text { get; set; }
@@ -2058,5 +2109,11 @@ public static class Widgets
 
     /// A progress bar: a node laid out by progress, which a pointer passes through.
     public static Node Progress(UiRoot root, LayoutProgress progress);
+
+    /// A radio button: a node laid out by radio (an indicator, then the node's one child as its label) in the theme's radio look, that a pointer hits, navigation can focus, and assistive tech sees as a radio button named from its content. Put it inside its group's node.
+    public static Node Radio<T>(UiRoot root, LayoutRadio<T> radio);
+
+    /// A radio group: a node group is bound to (a group binds to one node), whose radio buttons (LayoutRadio{``0})) go inside it, laid out as the caller likes. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.
+    public static Node RadioGroup<T>(UiRoot root, RadioGroup<T> group);
 }
 ```

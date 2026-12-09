@@ -78,6 +78,7 @@ public class UiStyleTests : UiInputFixture
         UiRoot root = UiTest.Root(100, 100);
         Assert.That(() => root.Theme = new Theme { Progress = new StyleProgress { Thickness = -1 } }, Throws.ArgumentException.With.Message.Contains("Theme.Progress's Thickness"));
         Assert.That(() => root.Theme = new Theme { CheckBoxParts = new StyleIndicator { Size = -1 } }, Throws.ArgumentException.With.Message.Contains("Theme.CheckBoxParts's Size"));
+        Assert.That(() => root.Theme = new Theme { RadioParts = new StyleIndicator { Mark = new StyleBox { Padding = new Thickness(-1, 0, 0, 0) } } }, Throws.ArgumentException.With.Message.Contains("Theme.RadioParts.Mark"));
     }
 
     // A data layer (Dec) builds objects through a no-argument constructor and sets their members, skipping any other constructor: every look type must be buildable that way, or a look written as data could never load.

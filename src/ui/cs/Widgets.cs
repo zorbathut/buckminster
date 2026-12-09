@@ -80,6 +80,24 @@ public static class Widgets
         return Interactive(root, StyleSlot.CheckBox, check);
     }
 
+    /// <summary>A radio group: a node <paramref name="group"/> is bound to (a group binds to one node), whose radio buttons (<see cref="Radio{T}"/>) go inside it, laid out as the caller likes. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.</summary>
+    public static Node RadioGroup<T>(UiRoot root, RadioGroup<T> group)
+    {
+        Node node = root.CreateNode();
+        node.FocusScope = true;
+        node.NavEdge = NavEdge.Exit;
+        node.Semantics = new Semantics { Role = SemanticRole.RadioGroup };
+        node.Behaviors.Add(new RadioGroupInput<T>(group));
+        group.Bind(node);
+        return node;
+    }
+
+    /// <summary>A radio button: a node laid out by <paramref name="radio"/> (an indicator, then the node's one child as its label) in the theme's radio look, that a pointer hits, navigation can focus, and assistive tech sees as a radio button named from its content. Put it inside its group's node.</summary>
+    public static Node Radio<T>(UiRoot root, LayoutRadio<T> radio)
+    {
+        return Interactive(root, StyleSlot.Radio, radio);
+    }
+
     /// <summary>A progress bar: a node laid out by <paramref name="progress"/>, which a pointer passes through.</summary>
     public static Node Progress(UiRoot root, LayoutProgress progress)
     {
@@ -97,5 +115,21 @@ public static class Widgets
         node.Focusable = Focusable.Navigation;
         node.Layout = layout;
         return node;
+    }
+
+    // A radio group's arrows: its node hears them from the focused button on their way up.
+    private sealed class RadioGroupInput<T> : InputBehavior
+    {
+        private readonly RadioGroup<T> group;
+
+        public RadioGroupInput(RadioGroup<T> group)
+        {
+            this.group = group;
+        }
+
+        public override void Navigate(NavInput nav)
+        {
+            group.Navigate(nav);
+        }
     }
 }
