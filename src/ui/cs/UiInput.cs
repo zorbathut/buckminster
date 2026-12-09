@@ -186,6 +186,15 @@ public sealed partial class UiInput
     private readonly Dictionary<UiSurface, Modality> modalities = new Dictionary<UiSurface, Modality>();
     private double now;
     private bool busy;
+
+    // Whether an input call is under way, so the frame step can refuse to run inside one.
+    internal bool IsDispatching
+    {
+        get
+        {
+            return busy;
+        }
+    }
     private int nextPointerId;
 
     /// <summary>A context with one user, who owns the mouse.</summary>

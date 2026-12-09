@@ -14,6 +14,9 @@ public readonly record struct NodeId(int Value)
     }
 }
 
+/// <summary>A node's size as last delivered to its observer (<see cref="Node.SizeChanged"/>), null on the first delivery, and its size now; both in logical units.</summary>
+public readonly record struct SizeChange(Vector2F? Previous, Vector2F Current);
+
 /// <summary>An element of the retained UI tree. There is one node type: behaviour attaches as a <see cref="Ui.Layout"/> strategy, and widgets are compositions of nodes. Nodes are created by <see cref="UiRoot.CreateNode"/> and belong to that root for life.</summary>
 /// <remarks>Sizes are in logical units. A node's size on each axis follows its <see cref="Width"/>/<see cref="Height"/> rule, clamped by its min and max: an authored max beats a measured minimum, and a container never gives a child less than its minimum (content overflows instead). Setting a property to its current value does nothing.</remarks>
 public sealed class Node
@@ -43,6 +46,8 @@ public sealed class Node
     private StyleText? textStyle;
     private Tooltip? tooltip;
     private Dictionary<object, object?>? inheritedLocal;
+    private Action<SizeChange>? sizeChanged;
+    private Vector2F? sizeDelivered;
 
     // Input: hit participation, the enabled switch and modality, and the attached behaviours.
     private static readonly EnabledMarker EnabledKey = new EnabledMarker();
@@ -606,6 +611,59 @@ public sealed class Node
             root.CheckMutation(this, Invalidation.None, nameof(Tooltip));
             tooltip = value;
         }
+    }
+
+    /// <summary>Called by <see cref="UiRoot.Update"/> after layout, in tree order: on this node's first layout once set, and whenever its size, rounded to physical pixels, differs from the size last delivered. Writes made here (to nodes, or state a reactive layer rebuilds from) are laid out within the same <see cref="UiRoot.Update"/>. Reassigning it keeps what was last delivered, so a reactive layer setting a fresh delegate every run doesn't call it again; setting it from null starts over. An exception it throws is reported, and the rest are still called.</summary>
+    public Action<SizeChange>? SizeChanged
+    {
+        get
+        {
+            return sizeChanged;
+        }
+        set
+        {
+            if (sizeChanged == null)
+            {
+                sizeDelivered = null;
+            }
+            sizeChanged = value;
+        }
+    }
+
+    // Calls this subtree's size observers whose size changed since they last heard, in tree order; returns whether any was called. Unplaced nodes are skipped with their subtrees: they have no current size.
+    internal bool DeliverSizes(float scale, List<Node> called)
+    {
+        if (!placed)
+        {
+            return false;
+        }
+        bool any = false;
+        if (sizeChanged != null && (sizeDelivered is not Vector2F last || PixelSize(last, scale) != PixelSize(size, scale)))
+        {
+            Vector2F? previous = sizeDelivered;
+            sizeDelivered = size;
+            any = true;
+            called.Add(this);
+            try
+            {
+                sizeChanged(new SizeChange(previous, size));
+            }
+            catch (Exception exception)
+            {
+                Log.Error($"UI: node {Id}'s size observer threw: {exception}", "ui");
+            }
+        }
+        // By index: an observer may change the children, and the ones it adds are laid out next pass.
+        for (int i = 0; i < children.Count; i++)
+        {
+            any |= children[i].DeliverSizes(scale, called);
+        }
+        return any;
+    }
+
+    private static (float, float) PixelSize(Vector2F value, float scale)
+    {
+        return (MathF.Round(value.X * scale), MathF.Round(value.Y * scale));
     }
 
     // ---------- Paint properties

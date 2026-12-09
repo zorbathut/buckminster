@@ -1102,6 +1102,9 @@ public sealed class Node
     /// What this node is to assistive tech and to tests that find nodes by role and name, over what its layout says (Describe); null for nothing of its own. A node with semantics, from either, or a focusable one, is in the surface's semantics tree (UiSurface)). Changing it lays nothing out or paints nothing.
     public Semantics? Semantics { get; set; }
 
+    /// Called by Update after layout, in tree order: on this node's first layout once set, and whenever its size, rounded to physical pixels, differs from the size last delivered. Writes made here (to nodes, or state a reactive layer rebuilds from) are laid out within the same Update. Reassigning it keeps what was last delivered, so a reactive layer setting a fresh delegate every run doesn't call it again; setting it from null starts over. An exception it throws is reported, and the rest are still called.
+    public Action<SizeChange>? SizeChanged { get; set; }
+
     /// Parameters this node's parent's layout reads, such as a SlotPin; null if the parent needs none. A slot of a type the parent doesn't read is refused when the parent measures.
     public ILayoutSlot? Slot { get; set; }
 
@@ -1575,6 +1578,15 @@ public sealed class Semantics : IEquatable<Semantics>
 
     /// The text of a label or text field, or a range's value as text ("38%").
     public string? Value { get; set; }
+}
+
+/// A node's size as last delivered to its observer (SizeChanged), null on the first delivery, and its size now; both in logical units.
+public readonly struct SizeChange : IEquatable<SizeChange>
+{
+    /// A node's size as last delivered to its observer (SizeChanged), null on the first delivery, and its size now; both in logical units.
+    public SizeChange(Vector2F? Previous, Vector2F Current);
+    public Vector2F Current { get; set; }
+    public Vector2F? Previous { get; set; }
 }
 
 /// How a node's size on one axis is chosen.
@@ -2116,6 +2128,9 @@ public sealed class UiRenderer : IDisposable
 /// One UI tree for one surface: its layers, its nodes, and the layout pass. Everything layout keeps lives here or on nodes, so independent roots never interfere.
 public sealed class UiRoot
 {
+    /// The most passes Update makes after its first, when rebuilds and size observers keep asking for more.
+    public const int UpdateExtraPasses = 4;
+
     /// Creates an empty tree for a surface of surfaceSize logical units, at scale physical pixels per logical unit, setting text in fonts (null for a tree that shows no text) and showing theme's looks.
     public UiRoot(Vector2F surfaceSize, float scale, FontLibrary? fonts, Theme theme);
 
@@ -2124,6 +2139,9 @@ public sealed class UiRoot
 
     /// The layers, bottom first.
     public IReadOnlyList<Layer> Layers { get; }
+
+    /// The reactive layer's rebuild, run by Update when one was requested (RequestRebuild): the one slot through which a layer that builds this tree from app state takes part in the frame. Null, the default, for a tree built by hand.
+    public Action? Rebuild { get; set; }
 
     /// Insets from the surface's edges that popups are kept within when clamped (notches, TV overscan). Unlike layout thicknesses these are physical: Start is the left edge and End the right, whatever the content's direction. Each side must be finite and non-negative.
     public Thickness SafeArea { get; set; }
@@ -2145,6 +2163,12 @@ public sealed class UiRoot
 
     /// Brings layout up to date (UpdateLayout), then repaints every node whose draw list is stale (see Painter and Vector2F)). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.
     public void Paint();
+
+    /// Asks the next Update (or, from a size observer, the current one's next pass) to run Rebuild. Asked during Rebuild itself, it is for the next frame's Update, so a rebuild that wants another can't spin.
+    public void RequestRebuild();
+
+    /// The frame step: runs a requested Rebuild, lays out (UpdateLayout), and calls the size observers whose size changed (SizeChanged), repeating while either asks for more, up to UpdateExtraPasses passes after the first; past that, the error is reported and what is left waits for the next frame. Call it once a frame, after input and before Double) and drawing: it is where app code runs besides input, while layout, paint and drawing never run any. Refused from inside itself, a layout, a paint, or an input call.
+    public void Update();
 
     /// Lays out everything that changed since the last call. Refused from inside a layout.
     public void UpdateLayout();

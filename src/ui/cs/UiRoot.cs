@@ -5,12 +5,19 @@ using Buckminster.Text;
 namespace Buckminster.Ui;
 
 /// <summary>One UI tree for one surface: its layers, its nodes, and the layout pass. Everything layout keeps lives here or on nodes, so independent roots never interfere.</summary>
-/// <remarks>The caller drives layout with <see cref="UpdateLayout"/>, then paint with <see cref="Paint"/> (which <see cref="UiRenderer"/> also runs). Layers lay out in order, each layer's root first and then its popups in the order they opened, so a popup can be placed against anything laid out before it.</remarks>
+/// <remarks>The caller drives each frame with <see cref="Update"/> (rebuilds, layout and size observers), then paint with <see cref="Paint"/> (which <see cref="UiRenderer"/> also runs); <see cref="UpdateLayout"/> alone lays out with no app code. Layers lay out in order, each layer's root first and then its popups in the order they opened, so a popup can be placed against anything laid out before it.</remarks>
 public sealed class UiRoot
 {
     private readonly List<Layer> layers = new List<Layer>();
     private readonly List<Frame> frames = new List<Frame>();
     private int nextNodeId = 1;
+    private bool rebuildRequested;
+    private bool updating;
+    private bool rebuilding;
+    private bool rebuildNextFrame;
+    // Update's scratch, kept so a frame step allocates no lists.
+    private readonly List<Node> updateTops = new List<Node>();
+    private readonly List<Node> updateCalled = new List<Node>();
     private Vector2F surfaceSize;
     private float scale;
     private Thickness safeArea;
@@ -226,6 +233,90 @@ public sealed class UiRoot
         Layer layer = new Layer(this, name, layers.Count);
         layers.Add(layer);
         return layer;
+    }
+
+    /// <summary>The most passes <see cref="Update"/> makes after its first, when rebuilds and size observers keep asking for more.</summary>
+    public const int UpdateExtraPasses = 4;
+
+    /// <summary>The reactive layer's rebuild, run by <see cref="Update"/> when one was requested (<see cref="RequestRebuild"/>): the one slot through which a layer that builds this tree from app state takes part in the frame. Null, the default, for a tree built by hand.</summary>
+    public Action? Rebuild { get; set; }
+
+    /// <summary>Asks the next <see cref="Update"/> (or, from a size observer, the current one's next pass) to run <see cref="Rebuild"/>. Asked during <see cref="Rebuild"/> itself, it is for the next frame's <see cref="Update"/>, so a rebuild that wants another can't spin.</summary>
+    public void RequestRebuild()
+    {
+        if (rebuilding)
+        {
+            rebuildNextFrame = true;
+            return;
+        }
+        rebuildRequested = true;
+    }
+
+    /// <summary>The frame step: runs a requested <see cref="Rebuild"/>, lays out (<see cref="UpdateLayout"/>), and calls the size observers whose size changed (<see cref="Node.SizeChanged"/>), repeating while either asks for more, up to <see cref="UpdateExtraPasses"/> passes after the first; past that, the error is reported and what is left waits for the next frame. Call it once a frame, after input and before <see cref="UiInput.Update"/> and drawing: it is where app code runs besides input, while layout, paint and drawing never run any. Refused from inside itself, a layout, a paint, or an input call.</summary>
+    public void Update()
+    {
+        CheckIdle(nameof(Update));
+        if (updating)
+        {
+            throw new InvalidOperationException("UI: Update called from inside Update (a rebuild or a size observer).");
+        }
+        if (Input != null && Input.IsDispatching)
+        {
+            throw new InvalidOperationException("UI: Update called from inside an input call; call it once a frame, after input.");
+        }
+        updating = true;
+        if (rebuildNextFrame)
+        {
+            rebuildNextFrame = false;
+            rebuildRequested = true;
+        }
+        try
+        {
+            List<Node> called = updateCalled;
+            for (int pass = 0; ; pass++)
+            {
+                if (rebuildRequested)
+                {
+                    rebuildRequested = false;
+                    rebuilding = true;
+                    try
+                    {
+                        Rebuild?.Invoke();
+                    }
+                    finally
+                    {
+                        rebuilding = false;
+                    }
+                }
+                UpdateLayout();
+                called.Clear();
+                // A snapshot, since an observer may open or close popups.
+                updateTops.Clear();
+                foreach (Node top in TopsInOrder())
+                {
+                    updateTops.Add(top);
+                }
+                bool delivered = false;
+                foreach (Node top in updateTops)
+                {
+                    delivered |= top.DeliverSizes(scale, called);
+                }
+                if (!delivered && !rebuildRequested)
+                {
+                    return;
+                }
+                if (pass == UpdateExtraPasses)
+                {
+                    string observers = called.Count == 0 ? "none" : string.Join(", ", called.ConvertAll(node => node.Id.ToString()));
+                    Log.Error($"UI: Update still had work after {UpdateExtraPasses + 1} passes (size observers called in the last: {observers}; rebuild requested: {rebuildRequested}); the rest waits for the next frame. Observers and rebuilds that keep changing what the other reads never settle.", "ui");
+                    return;
+                }
+            }
+        }
+        finally
+        {
+            updating = false;
+        }
     }
 
     /// <summary>Lays out everything that changed since the last call. Refused from inside a layout.</summary>
