@@ -236,6 +236,108 @@ public class UiRenderTests
         Golden.Check("ui-default-theme", pixels, (int)width, (int)height, tolerance: 3);
     }
 
+    // The default theme's value widgets at scale 1.25: check boxes unchecked, checked and checked but disabled; a radio group with its second button chosen; a slider at 0.4 with focus visible (its ring) and its thumb hovered by the mouse; a progress bar at 0.6; a dropdown; and a scroll view showing its bar. A golden pins their parts' default numbers.
+    [Test]
+    public async Task DefaultThemeWidgets_Golden()
+    {
+        const float scale = 1.25f;
+        Vector2F surface = new Vector2F(320, 150);
+        uint width = (uint)(surface.X * scale);
+        uint height = (uint)(surface.Y * scale);
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, width, height);
+            using UiRenderer ui = new UiRenderer(renderer);
+            using FontLibrary fonts = new FontLibrary();
+
+            UiRoot root = new UiRoot(surface, scale, fonts, Theme.CreateDefault());
+            Layer layer = root.AddLayer("main");
+            layer.Navigation = true;
+            Node columns = layer.Root;
+            columns.Layout = new LayoutStack(Axis.Horizontal) { Gap = 8 };
+            columns.Padding = new Thickness(4, 4, 4, 4);
+            Node left = root.CreateNode();
+            left.Layout = new LayoutStack(Axis.Vertical) { Gap = 2 };
+            columns.Add(left);
+            string[] checks = ["Off", "On", "Disabled"];
+            foreach (string name in checks)
+            {
+                LayoutCheck check = new LayoutCheck();
+                check.Checked.Value = name != "Off";
+                Node box = Widgets.CheckBox(root, check);
+                box.Add(Widgets.Label(root, name));
+                box.Enabled = name != "Disabled";
+                left.Add(box);
+            }
+            RadioGroup<int> group = new RadioGroup<int>(1);
+            Node radios = Widgets.RadioGroup(root, group);
+            radios.Layout = new LayoutStack(Axis.Vertical);
+            left.Add(radios);
+            for (int index = 0; index < 2; index++)
+            {
+                Node radio = Widgets.Radio(root, new LayoutRadio<int>(group, index));
+                radio.Add(Widgets.Label(root, index == 0 ? "First" : "Second"));
+                radios.Add(radio);
+            }
+            Node right = root.CreateNode();
+            right.Layout = new LayoutStack(Axis.Vertical) { Gap = 6 };
+            columns.Add(right);
+            LayoutSlider slider = new LayoutSlider();
+            slider.Value.Value = 0.4;
+            Node sliderNode = Widgets.Slider(root, slider);
+            right.Add(sliderNode);
+            right.Add(Widgets.Progress(root, new LayoutProgress { Value = 0.6 }));
+            LayoutDropdown<int> dropdown = new LayoutDropdown<int>(0) { Options = [new DropdownOption<int>(0, "Dropdown"), new DropdownOption<int>(1, "Other")] };
+            Node dropdownRow = root.CreateNode();
+            dropdownRow.Layout = new LayoutStack(Axis.Horizontal);
+            dropdownRow.Add(Widgets.Dropdown(root, dropdown));
+            right.Add(dropdownRow);
+            Node scroll = root.CreateNode();
+            scroll.Layout = new LayoutScroll();
+            scroll.Height = SizeSpec.Fixed(30);
+            scroll.Width = SizeSpec.Fixed(100);
+            Node lines = root.CreateNode();
+            lines.Layout = new LayoutStack(Axis.Vertical);
+            for (int index = 0; index < 4; index++)
+            {
+                lines.Add(Widgets.Label(root, $"Line {index + 1}"));
+            }
+            scroll.Add(lines);
+            right.Add(scroll);
+            root.UpdateLayout();
+
+            UiInput input = new UiInput();
+            UiSurface inputSurface = input.AddSurface();
+            input.Attach(inputSurface, root);
+            input.Update(0);
+            input.PrimaryUser.Focus(sliderNode);
+            input.Navigate(input.PrimaryUser, NavAction.Right, NavPhase.Pressed, false);
+            input.Navigate(input.PrimaryUser, NavAction.Right, NavPhase.Released, false);
+            root.UpdateLayout();
+            Rect2F thumb = sliderNode.AbsoluteRect;
+            input.PointerMove(inputSurface, input.Mouse, new Vector2F(thumb.Min.X + 0.41f * (thumb.Size.X - 16) + 8, (thumb.Min.Y + thumb.Max.Y) / 2) * scale, KeyModifiers.None);
+            input.Update(0.1);
+            Assert.That((input.PrimaryUser.Focused, input.PrimaryUser.FocusVisible), Is.EqualTo((sliderNode, true)));
+            Assert.That(slider.Value.Value, Is.EqualTo(0.41).Within(1e-9), "Right stepped it a hundredth");
+
+            using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
+            using (Pass game = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Linear(0.02f, 0.05f, 0.1f, 1.0f), null, ModeRequest.None))
+            {
+                game.End();
+            }
+            ui.Draw(root, encoder, target.View, TargetFormat, target.Texture.Width, target.Texture.Height);
+            context.Device.Queue.Submit([encoder.Finish()]);
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        // The browser's GPU anti-aliases a box edge lying exactly on a pixel boundary inside a node (the indicators', marks' and thumb's left edges) a tenth of coverage short of native's: about 80 edge pixels, none more than 20 levels off.
+        Golden.Check("ui-default-widgets", pixels, (int)width, (int)height, tolerance: 3, outliersAllowed: 100);
+    }
+
     [Test]
     public async Task Batching_ATextureChangeSplitsABatch_AndImagesLandInLocalCoordinates()
     {
