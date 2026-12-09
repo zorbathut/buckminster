@@ -128,6 +128,13 @@ public sealed class ArrangeContext
         return new LayoutChild(child, this);
     }
 
+    /// <summary>Repaints the arranging node: for a layout whose own <see cref="Layout.Paint"/> draws what this arrange decided (a scroll view's bar appearing as its content grows), which would otherwise stay as last painted while the node's size doesn't change. Arrange is the one place a layout can mark this, as its properties' setters are refused during it.</summary>
+    public void Repaint()
+    {
+        CheckOpen();
+        node.ArrangeRepaints();
+    }
+
     /// <summary>Removes a child this layout realized. Children added through the tree API can't be released.</summary>
     public void Release(Node child)
     {

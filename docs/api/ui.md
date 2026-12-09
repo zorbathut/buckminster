@@ -45,6 +45,9 @@ public sealed class ArrangeContext
 
     /// Removes a child this layout realized. Children added through the tree API can't be released.
     public void Release(Node child);
+
+    /// Repaints the arranging node: for a layout whose own Vector2F) draws what this arrange decided (a scroll view's bar appearing as its content grows), which would otherwise stay as last painted while the node's size doesn't change. Arrange is the one place a layout can mark this, as its properties' setters are refused during it.
+    public void Repaint();
 }
 
 /// A layout axis.
@@ -436,6 +439,9 @@ public abstract class Layout
     /// What the node is to assistive tech, from what the layout knows (a text's text, a field's value and selection), read each time the semantics tree is built; the node's own Semantics overrides it field by field. Null, the default, for nothing. Like measure it must change nothing.
     public virtual Semantics? Describe();
 
+    /// Whether a pointer at point hits the node itself, in the coordinates Vector2F) draws in (physical, from the content box's top-left), for a layout whose node passes hits through to its children (Children) but paints something of its own that takes input: a scroll view's bar. Asked only where no child is hit. Like measure it must change nothing. The default hits nothing.
+    public virtual bool HitsContent(Vector2F point);
+
     /// The content's minimum and natural height at content width width.
     public abstract ExtentHeight MeasureHeight(MeasureContext context, float width);
 
@@ -648,7 +654,7 @@ public sealed class LayoutRadio<T> : Layout
     public override void Paint(PaintContext context, Vector2F size);
 }
 
-/// A vertical scroll viewport over at most one child. The content is laid out at the viewport's width; if it is then taller than the viewport, BarThickness is reserved for a scrollbar and the content is laid out again at the narrower width. That decision is made once per arrange, so a bar can't flicker on and off. The content is placed at -Offset, clamped to the scrollable range, and clipped to the viewport when drawn.
+/// A vertical scroll viewport over at most one child. The content is laid out at the viewport's width; if it is then taller than the viewport, the scroll bar's width (BarThickness, else its style's) is reserved at the inline end and the content is laid out again at the narrower width. That decision is made once per arrange, so a bar can't flicker on and off. The content is placed at -Offset, clamped to the scrollable range, and clipped to the viewport when drawn. The bar is painted from Style: a track, and a thumb as long as the share of the content in view.
 public sealed class LayoutScroll : Layout
 {
     public LayoutScroll();
@@ -659,10 +665,10 @@ public sealed class LayoutScroll : Layout
     /// Whether the last arrange reserved the scrollbar.
     public bool BarShown { get; }
 
-    /// The width reserved for a vertical scrollbar when the content overflows. Finite and non-negative.
-    public float BarThickness { get; set; }
+    /// The width reserved for the scroll bar when the content overflows, over its style's (Thickness); null (the default) for the style's. Finite and non-negative.
+    public float? BarThickness { get; set; }
 
-    /// Scrolling: the wheel over the viewport, and dragging with touch or a pen. A mouse drag never scrolls, so dragging an item out of a scrolling list is never taken from it.
+    /// Scrolling: the wheel over the viewport, dragging the content with touch or a pen, and the bar: its thumb dragged, its track pressed to move a page. A mouse drag on the content never scrolls, so dragging an item out of a scrolling list is never taken from it.
     public InputBehavior? Behavior { get; }
     public bool ClipsChildren { get; }
 
@@ -673,12 +679,17 @@ public sealed class LayoutScroll : Layout
     public UserValue<float> Offset { get; }
     public Type? SlotType { get; }
 
+    /// The bar's look, or null (the default) for the theme's (ScrollBar).
+    public StyleScrollBar? Style { get; set; }
+
     /// How far one wheel notch scrolls, in logical units. Finite and non-negative; default 48 (three lines of 16-unit text).
     public float WheelStep { get; set; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override Semantics? Describe();
+    public override bool HitsContent(Vector2F point);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
+    public override void Paint(PaintContext context, Vector2F size);
     public override Vector2F Reveal(Rect2F rect);
 }
 
@@ -1691,6 +1702,24 @@ public sealed class StyleProgress : IEquatable<StyleProgress>
     public float Width { get; set; }
 }
 
+/// A scroll view's bar (LayoutScroll): a track along its inline end and a thumb whose length shows how much of the content is in view. The track takes the node's disabled state; the thumb its own, pressed while dragged and hovered while a pointer is over it.
+public sealed class StyleScrollBar : IEquatable<StyleScrollBar>
+{
+    public StyleScrollBar();
+
+    /// The shortest the thumb gets, however long the content. Finite and non-negative.
+    public float MinThumb { get; set; }
+
+    /// The bar's width, reserved beside the content when it overflows, unless the scroll view sets its own BarThickness. Finite and non-negative.
+    public float Thickness { get; set; }
+
+    /// The thumb's box.
+    public StyleBox Thumb { get; set; }
+
+    /// The track's box.
+    public StyleBox Track { get; set; }
+}
+
 /// A slider's parts (LayoutSlider): a track across its width, the fill from its start to the thumb, and the thumb. The track and fill take the node's interaction state; the thumb its own, pressed while dragged and hovered while a pointer is over it.
 public sealed class StyleSlider : IEquatable<StyleSlider>
 {
@@ -1860,6 +1889,9 @@ public sealed class Theme
 
     /// A radio button's indicator.
     public StyleIndicator RadioParts { get; set; }
+
+    /// A scroll view's bar.
+    public StyleScrollBar ScrollBar { get; set; }
 
     /// A slider's own box, around its parts: its focus ring, mainly.
     public StyleBox Slider { get; set; }

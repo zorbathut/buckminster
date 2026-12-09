@@ -72,6 +72,12 @@ public abstract class Layout
         return null;
     }
 
+    /// <summary>Whether a pointer at <paramref name="point"/> hits the node itself, in the coordinates <see cref="Paint"/> draws in (physical, from the content box's top-left), for a layout whose node passes hits through to its children (<see cref="HitMode.Children"/>) but paints something of its own that takes input: a scroll view's bar. Asked only where no child is hit. Like measure it must change nothing. The default hits nothing.</summary>
+    public virtual bool HitsContent(Vector2F point)
+    {
+        return false;
+    }
+
     /// <summary>Paints the node's content, such as an image or text, into <paramref name="context"/>, within a content box of <paramref name="size"/> whose top-left is (0, 0). Coordinates are physical (x rightward) whatever the content's direction. Runs after layout, only when the node needs repainting; like measure it must change nothing. The default paints nothing.</summary>
     public virtual void Paint(PaintContext context, Vector2F size)
     {

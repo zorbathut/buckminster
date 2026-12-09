@@ -252,6 +252,30 @@ public sealed record class StyleSlider
     }
 }
 
+/// <summary>A scroll view's bar (<see cref="LayoutScroll"/>): a track along its inline end and a thumb whose length shows how much of the content is in view. The track takes the node's disabled state; the thumb its own, pressed while dragged and hovered while a pointer is over it.</summary>
+public sealed record class StyleScrollBar
+{
+    /// <summary>The bar's width, reserved beside the content when it overflows, unless the scroll view sets its own <see cref="LayoutScroll.BarThickness"/>. Finite and non-negative.</summary>
+    public float Thickness { get; init; } = 8;
+
+    /// <summary>The shortest the thumb gets, however long the content. Finite and non-negative.</summary>
+    public float MinThumb { get; init; } = 16;
+
+    /// <summary>The track's box.</summary>
+    public StyleBox Track { get; init; } = new StyleBox();
+
+    /// <summary>The thumb's box.</summary>
+    public StyleBox Thumb { get; init; } = new StyleBox();
+
+    internal void Validate(string where, UiRoot? root)
+    {
+        Lengths.CheckStyle(Thickness, where, nameof(Thickness));
+        Lengths.CheckStyle(MinThumb, where, nameof(MinThumb));
+        StyleParts.Check(Track, where, nameof(Track), root);
+        StyleParts.Check(Thumb, where, nameof(Thumb), root);
+    }
+}
+
 /// <summary>A progress bar's parts (<see cref="LayoutProgress"/>): a track, and a fill from its start as far as the value goes. Both take the node's interaction state.</summary>
 public sealed record class StyleProgress
 {
@@ -347,6 +371,9 @@ public sealed class Theme
     /// <summary>A slider's track, fill and thumb.</summary>
     public StyleSlider SliderParts { get; init; } = new StyleSlider();
 
+    /// <summary>A scroll view's bar.</summary>
+    public StyleScrollBar ScrollBar { get; init; } = new StyleScrollBar();
+
     /// <summary>A progress bar's track and fill.</summary>
     public StyleProgress Progress { get; init; } = new StyleProgress();
 
@@ -364,6 +391,7 @@ public sealed class Theme
         Color disabled = Srgb(0.1f, 0.1f, 0.1f, 0.3f);
         Color grabber = Srgb(1, 1, 1, 0.4f);
         Color grabberHover = Srgb(1, 1, 1, 0.75f);
+        Color grabberPressed = Srgb(0.75f, 0.75f, 0.75f, 0.75f);
         StyleLook focus = new StyleLook { BorderWidth = 2, Border = Srgb(1, 1, 1, 0.75f) };
         StyleBox button = new StyleBox
         {
@@ -422,6 +450,13 @@ public sealed class Theme
                 Fill = new StyleBox { Normal = new StyleLook { Fill = grabber, CornerRadius = 4 }, Hovered = new StyleLook { Fill = grabberHover }, Disabled = new StyleLook { Fill = disabled } },
                 Thumb = new StyleBox { Normal = new StyleLook { Fill = Srgb(1, 1, 1, 1), CornerRadius = 8 }, Hovered = new StyleLook { Fill = Srgb(1, 1, 1, 1), BorderWidth = 2, Border = Srgb(0.6f, 0.6f, 0.6f, 1) }, Pressed = new StyleLook { Fill = Srgb(0.875f, 0.875f, 0.875f, 1) }, Disabled = new StyleLook { Fill = Srgb(1, 1, 1, 0.3f) } },
             },
+            ScrollBar = new StyleScrollBar
+            {
+                Thickness = 8,
+                MinThumb = 16,
+                Track = new StyleBox { Normal = new StyleLook { Fill = normal, CornerRadius = 4 } },
+                Thumb = new StyleBox { Normal = new StyleLook { Fill = grabber, CornerRadius = 4 }, Hovered = new StyleLook { Fill = grabberHover }, Pressed = new StyleLook { Fill = grabberPressed } },
+            },
             Progress = new StyleProgress
             {
                 Width = 128,
@@ -468,6 +503,7 @@ public sealed class Theme
         Required(RadioParts, nameof(RadioParts)).Validate("Theme.RadioParts", root);
         Required(Slider, nameof(Slider)).Validate("Theme.Slider", root);
         Required(SliderParts, nameof(SliderParts)).Validate("Theme.SliderParts", root);
+        Required(ScrollBar, nameof(ScrollBar)).Validate("Theme.ScrollBar", root);
         Required(Progress, nameof(Progress)).Validate("Theme.Progress", root);
     }
 

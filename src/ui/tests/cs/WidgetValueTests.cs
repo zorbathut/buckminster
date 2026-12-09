@@ -46,6 +46,7 @@ internal static class UiWidgetLooks
             CheckBoxParts = indicator,
             RadioParts = indicator,
             SliderParts = new StyleSlider { Width = 100, Thickness = 4, ThumbSize = 10, Track = Box(Track), Fill = Box(Fill), Thumb = Thumbish() },
+            ScrollBar = new StyleScrollBar { Thickness = 10, MinThumb = 10, Track = Box(Track), Thumb = Thumbish() },
             Progress = new StyleProgress { Width = 100, Thickness = 10, Track = Box(Track), Fill = Box(Fill) },
         };
     }
@@ -414,6 +415,110 @@ public class UiSliderTests : UiInputFixture
         rig.Move(5, 5);
         Assert.That(UiWidgetLooks.Fills(node), Does.Contain(UiWidgetLooks.Thumb).And.Not.Contain(UiWidgetLooks.ThumbHovered), "nothing hovers while another node's press is under way");
         rig.Release(5, 5);
+    }
+}
+
+// The scroll view's bar: where it sits, what hits it, and dragging and paging.
+[TestFixture]
+public class UiScrollBarTests : UiInputFixture
+{
+    // A 100x100 viewport over 400 of content: the thumb is 25 long and travels 75 for 300 of offset.
+    private static (UiInputRig Rig, Node Scroll, LayoutScroll Layout) Scroll()
+    {
+        UiInputRig rig = UiWidgetLooks.Rig();
+        LayoutScroll layout = new LayoutScroll();
+        Node scroll = rig.Root.CreateNode();
+        scroll.Layout = layout;
+        UiWidgetLooks.Place(rig, scroll, 0, 0, 100, 100);
+        Node content = rig.Root.CreateNode();
+        content.Height = SizeSpec.Fixed(400);
+        scroll.Add(content);
+        rig.Layout();
+        rig.Input.Update(0);
+        return (rig, scroll, layout);
+    }
+
+    [Test]
+    public void ScrollBar_IsReservedAndPaintedAtTheThemesWidth_UnlessTheViewSetsItsOwn()
+    {
+        (UiInputRig rig, Node scroll, LayoutScroll layout) = Scroll();
+        Assert.That(layout.BarShown, Is.True);
+        Assert.That(UiWidgetLooks.RectOf(scroll, UiWidgetLooks.Track), Is.EqualTo(UiTest.R(90, 0, 10, 100)));
+        Assert.That(UiWidgetLooks.RectOf(scroll, UiWidgetLooks.Thumb), Is.EqualTo(UiTest.R(90, 0, 10, 25)));
+        scroll.Direction = Direction.Rtl;
+        rig.Layout();
+        Assert.That(UiWidgetLooks.RectOf(scroll, UiWidgetLooks.Track).Min.X, Is.EqualTo(0), "at the inline end: the left, right to left");
+        layout.BarThickness = 4;
+        rig.Layout();
+        Assert.That(UiWidgetLooks.RectOf(scroll, UiWidgetLooks.Track).Size.X, Is.EqualTo(4));
+    }
+
+    [Test]
+    public void ScrollBar_TakesPresses_WhileTheViewsEmptySpacePassesThem()
+    {
+        UiInputRig rig = UiWidgetLooks.Rig();
+        Node under = rig.Box(rig.Page, 0, 0, 200, 200);
+        LayoutScroll layout = new LayoutScroll();
+        Node scroll = rig.Root.CreateNode();
+        scroll.Layout = layout;
+        UiWidgetLooks.Place(rig, scroll, 0, 0, 100, 100);
+        Node content = rig.Root.CreateNode();
+        content.Height = SizeSpec.Fixed(400);
+        content.Width = SizeSpec.Fixed(20);
+        scroll.Add(content);
+        rig.Layout();
+        UiInputRecorder below = rig.Record(under, "under", UiInputRecorder.Join.Track);
+        rig.Press(50, 50);
+        rig.Release(50, 50);
+        Assert.That(rig.Log, Has.Some.StartsWith("under press"), "the viewport's empty space isn't the view's");
+        rig.Log.Clear();
+        rig.Press(95, 90);
+        rig.Release(95, 90);
+        Assert.That(rig.Log, Has.None.StartsWith("under press"));
+        Assert.That(layout.Offset.Value, Is.EqualTo(100), "a press on the track below the thumb moves a page");
+    }
+
+    [Test]
+    public void ScrollBar_TheThumbDragsInProportion_AndAMouseDragOnTheContentDoesNot()
+    {
+        (UiInputRig rig, Node _, LayoutScroll layout) = Scroll();
+        rig.Press(95, 10);
+        rig.Move(95, 25);
+        Assert.That(layout.Offset.Value, Is.EqualTo(60).Within(1e-4), "15 of 75 travel is a fifth of 300");
+        rig.Move(95, 200);
+        Assert.That(layout.Offset.Value, Is.EqualTo(300).Within(1e-4));
+        rig.Release(95, 200);
+        rig.Press(40, 50);
+        rig.Move(40, 10);
+        rig.Release(40, 10);
+        Assert.That(layout.Offset.Value, Is.EqualTo(300).Within(1e-4));
+    }
+
+    [Test]
+    public void ScrollBar_ShowsOnceTheContentGrowsPastTheView_AtAnUnchangedSize()
+    {
+        (UiInputRig rig, Node scroll, LayoutScroll layout) = Scroll();
+        scroll.Children[0].Height = SizeSpec.Fixed(50);
+        rig.Layout();
+        Assert.That(UiWidgetLooks.Fills(scroll), Is.Empty);
+        scroll.Children[0].Height = SizeSpec.Fixed(200);
+        rig.Layout();
+        Assert.That(UiWidgetLooks.RectOf(scroll, UiWidgetLooks.Thumb), Is.EqualTo(UiTest.R(90, 0, 10, 50)));
+    }
+
+    [Test]
+    public void ScrollBar_LeavesPressesOnContentOverIt_ToTheContent()
+    {
+        (UiInputRig rig, Node scroll, LayoutScroll layout) = Scroll();
+        Node wide = rig.Box(scroll.Children[0], 0, 0, 100, 100);
+        scroll.Children[0].Layout = new UiPlaceLayout();
+        wide.Slot = new UiPlaceSlot(UiTest.R(0, 0, 100, 100));
+        rig.Layout();
+        rig.Record(wide, "wide", UiInputRecorder.Join.Track);
+        rig.Press(95, 90);
+        rig.Release(95, 90);
+        Assert.That(rig.Log, Has.Some.StartsWith("wide press"));
+        Assert.That(layout.Offset.Value, Is.EqualTo(0), "the bar takes only presses on the view itself");
     }
 }
 

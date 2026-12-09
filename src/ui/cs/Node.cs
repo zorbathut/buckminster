@@ -875,6 +875,12 @@ public sealed class Node
         MeasureChanged(this, root.FreshStop(this));
     }
 
+    // The arranging layout's own paint follows from what it just decided (ArrangeContext.Repaint).
+    internal void ArrangeRepaints()
+    {
+        paintDirty = true;
+    }
+
     internal void AttachRealized(Node child)
     {
         CheckAttachable(child);
@@ -1846,6 +1852,12 @@ public sealed class Node
         {
             return new Vector2F(EffectiveDirection == Direction.Rtl ? EffectivePadding.End : EffectivePadding.Start, EffectivePadding.Top);
         }
+    }
+
+    // Whether the node's layout takes a pointer at `local` (the node's logical coordinates from its top-left) as a hit on the node itself.
+    internal bool LayoutHits(Vector2F local)
+    {
+        return layout != null && !failed && layout.HitsContent(local - ContentOrigin);
     }
 
     private void PaintBox(List<DrawCommand> list, ResolvedBox box)

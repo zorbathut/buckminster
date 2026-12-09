@@ -838,7 +838,7 @@ public sealed partial class UiInput
                 }
             }
         }
-        if (node.Hit == HitMode.Self && Inside(Intersect(clip, edges), position))
+        if (Inside(Intersect(clip, edges), position) && (node.Hit == HitMode.Self || node.LayoutHits(Local(node, position))))
         {
             return node;
         }
