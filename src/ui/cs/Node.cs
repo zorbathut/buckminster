@@ -752,7 +752,8 @@ public sealed class Node
     /// <summary>Sets <paramref name="property"/> on this node, for it and every descendant that doesn't set its own.</summary>
     public void SetInherited<T>(InheritedProperty<T> property, T value)
     {
-        if (inheritedLocal != null && inheritedLocal.TryGetValue(property, out object? current) && Equals(current, value))
+        // Compared as T, so an equal write of a value type doesn't box.
+        if (inheritedLocal != null && inheritedLocal.TryGetValue(property, out object? current) && (current is T same ? EqualityComparer<T>.Default.Equals(same, value) : current == null && value == null))
         {
             return;
         }

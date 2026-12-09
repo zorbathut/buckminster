@@ -358,6 +358,20 @@ public class UiDirectionTests
         Assert.That(inheritingNode.Bounds.Size.X, Is.EqualTo(80));
         Assert.That(own.Calls, Is.EqualTo(ownCalls));
     }
+
+    [Test]
+    [RequiresCoreClr]
+    public void InheritedValue_EqualWrite_AllocatesNothing()
+    {
+        UiRoot root = UiTest.Root(100, 100);
+        Node column = UiTest.Layer(root, Axis.Vertical);
+        column.Direction = Direction.Rtl;
+        // A first equal write warms up what the comparison uses once per process.
+        column.Direction = Direction.Rtl;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        column.Direction = Direction.Rtl;
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
 }
 
 [TestFixture]
