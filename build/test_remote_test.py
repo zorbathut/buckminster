@@ -376,5 +376,14 @@ class Worker(unittest.TestCase):
             self.assertIn("--resolve", f.read())
 
 
+
+class GitLocation(unittest.TestCase):
+    def test_check_keeps_the_same_overrides_out_of_the_unit_tests(self) -> None:
+        # tools/check.py lists them inline (it can't import this directory's modules); its unit tests build repositories with git, which these would redirect into the real one.
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "check.py"), encoding="utf-8") as f:
+            check = f.read()
+        for name in test_remote.GIT_LOCATION_VARS:
+            self.assertIn(f'"{name}"', check)
+
 if __name__ == "__main__":
     unittest.main()

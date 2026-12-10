@@ -18,6 +18,9 @@ def run(args: list[str]) -> None:
         sys.exit(1)
     # Before any gate: pyright needs Node, and clippy runs webgpu-sys's build script, which needs the wgpu-native artifact, so a fresh machine fails (or is offered installs) here rather than inside a gate.
     tc = toolchains.ensure_toolchains(NEEDS)
+    # The repository-location overrides git exports to what it runs (`git rebase -x`, hooks): the unit tests build throwaway repositories with git, and under these their writes land in this repository instead (its config made bare, its user replaced). The same set build/test_remote.py's GIT_LOCATION_VARS keeps out of its own git calls.
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_PREFIX"):
+        os.environ.pop(name, None)
     # The tooling's unit tests: generator fences and table invariants that only a hand-built registry or the tree's own project files reach, and the source conventions over the tree (conventions.py). In-process, so the environment is this script's (tools/ on sys.path, as `from lib import ...` needs); discovery, so a new *_test.py cannot silently not run.
     suite = unittest.TestLoader().discover(start_dir=os.path.join(util.repo_root(), "tools", "lib"), pattern="*_test.py")
     # build/ is the remote test runner's own stdlib-only home (build/README.md), run outside tool.bat; its modules import each other as top-level modules, which discovery from its own directory provides.
