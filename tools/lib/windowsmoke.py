@@ -30,6 +30,14 @@ CONTENT_EXTENT = 0.8
 RING_RADIUS = 0.6
 
 
+# The demo's checker of single device pixels (ModuleDemoSurface.cs's PixelCheckerOrigin and PixelCheckerSize): a square of this many pixels, this far from the window's bottom-left corner in both directions, inside the margin the content leaves.
+PIXEL_CHECKER_ORIGIN = 8
+PIXEL_CHECKER_SIZE = 16
+
+# The display scale the windowed smoke runs the desktop host at (winit's WINIT_X11_SCALE_FACTOR), so the demo's logical window size and its reported scale differ from its pixels.
+DESKTOP_SCALE = 1.5
+
+
 def ring_points(width: int, height: int) -> list[tuple[int, int]]:
     """Pixels on the circle the demo's quads are centered on, one per degree."""
     radius = RING_RADIUS * min(width, height) / 2
@@ -107,8 +115,10 @@ MOUSE_STEPS = [
     Step(["mouseup", "1"], ["mouse Left up at * modifiers=None", "mouse outside"], None),
 ]
 
+# The demo's window is 640x360 logical pixels, shown at DESKTOP_SCALE. It opens under the pointer, which Xvfb starts mid-screen and which ignores moves until a client has a window, so the mouse first leaves it, and the mouse steps start outside as on the web.
 STEPS = [
-    Step([], [], (640, 360)),
+    Step([], ["mouse inside"], (960, 540)),
+    Step(MOUSE_LEAVE, ["mouse outside"], None),
     Step(["windowfocus", "--sync", "{wid}"], ["focus gained"], None),
     *KEY_STEPS,
     *MOUSE_STEPS,
@@ -129,14 +139,14 @@ def clear_color_srgb() -> tuple[int, int, int]:
 
 
 def demo_events(stdout: str) -> list[str]:
-    """The structured tails of ModuleDemoWindowed's key, text, mouse, focus, resize and semantics lines, in order."""
+    """The structured tails of ModuleDemoWindowed's key, text, mouse, focus, resize, scale and semantics lines, in order."""
     tails: list[str] = []
     for line in stdout.splitlines():
         index = line.find(_DEMO_MARKER)
         if index < 0:
             continue
         tail = line[index + len(_DEMO_MARKER):]
-        if tail.startswith(("key ", "text ", "preedit ", "delete ", "mouse ", "focus ", "resized to ", "semantic")):
+        if tail.startswith(("key ", "text ", "preedit ", "delete ", "mouse ", "focus ", "resized to ", "scale ", "semantic")):
             tails.append(tail)
     return tails
 
@@ -146,7 +156,7 @@ def expected_events(steps: list[Step]) -> list[str]:
 
 
 def match_events(events: list[str], expected: list[str]) -> tuple[int, str | None]:
-    """How many of `expected` the events meet in order, and why matching broke off, if it did. Key, text and mouse lines must match exactly in sequence; an extra focus or resize line is skipped, since Xvfb without a window manager sends some of its own."""
+    """How many of `expected` the events meet in order, and why matching broke off, if it did. Key, text and mouse lines must match exactly in sequence; an extra focus, resize or scale line is skipped, since Xvfb without a window manager sends some of its own."""
     matched = 0
     for event in events:
         if matched < len(expected) and fnmatch.fnmatchcase(event, expected[matched]):
@@ -225,8 +235,32 @@ def color_matches(actual: tuple[int, int, int], expected: tuple[int, int, int]) 
     return all(abs(a - e) <= COLOR_TOLERANCE for a, e in zip(actual, expected))
 
 
+def _pixel_checker_rows(height: int) -> range:
+    return range(height - PIXEL_CHECKER_ORIGIN - PIXEL_CHECKER_SIZE, height - PIXEL_CHECKER_ORIGIN)
+
+
+def _pixel_checker_columns() -> range:
+    return range(PIXEL_CHECKER_ORIGIN, PIXEL_CHECKER_ORIGIN + PIXEL_CHECKER_SIZE)
+
+
+def pixel_checker_reasons(image: Image) -> list[str]:
+    """Why the demo's checker of single device pixels isn't shown one texel per pixel, or an empty list: every pixel of it black or white, and each unlike its right and lower neighbors. A surface the compositor resamples shows grays (a fractional scale) or doubled pixels (a whole one)."""
+    black, white = (0, 0, 0), (255, 255, 255)
+    rows = _pixel_checker_rows(image.height)
+    columns = _pixel_checker_columns()
+    for y in rows:
+        for x in columns:
+            actual = image.pixel(x, y)
+            if not color_matches(actual, black) and not color_matches(actual, white):
+                return [f"pixel ({x}, {y}) of the demo's pixel checker is #{actual[0]:02X}{actual[1]:02X}{actual[2]:02X}, neither black nor white: the surface is resampled, not one texel per display pixel"]
+            for neighbor in ((x + 1, y), (x, y + 1)):
+                if neighbor[0] in columns and neighbor[1] in rows and color_matches(image.pixel(*neighbor), actual):
+                    return [f"pixels ({x}, {y}) and {neighbor} of the demo's pixel checker are both #{actual[0]:02X}{actual[1]:02X}{actual[2]:02X}, where they alternate: the surface is scaled, not one texel per display pixel"]
+    return []
+
+
 def shot_reasons(image: Image, size: tuple[int, int]) -> list[str]:
-    """Why a screenshot is not the demo's frame filling a window of `size`, or an empty list: clear color everywhere outside the content's box, content (anything but the clear color) at the center where the cube is, and somewhere on the ring the quads are centered on. The whole margin is checked, so after a resize the area beyond the old size proves the surface was reconfigured."""
+    """Why a screenshot is not the demo's frame filling a window of `size`, or an empty list: clear color everywhere outside the content's box but the pixel checker, which shows single pixels, content (anything but the clear color) at the center where the cube is, and somewhere on the ring the quads are centered on. The whole margin is checked, so after a resize the area beyond the old size proves the surface was reconfigured."""
     if (image.width, image.height) != size:
         return [f"the window shows {image.width}x{image.height}, expected {size[0]}x{size[1]}"]
     expected = clear_color_srgb()
@@ -234,12 +268,14 @@ def shot_reasons(image: Image, size: tuple[int, int]) -> list[str]:
     margin_x = (1 - CONTENT_EXTENT) / 2 * image.width - 1
     margin_y = (1 - CONTENT_EXTENT) / 2 * image.height - 1
     reasons: list[str] = []
+    checker_rows = _pixel_checker_rows(image.height)
+    checker_columns = _pixel_checker_columns()
     stride = image.width * 3
     for y in range(image.height):
         row = image.rgb[y * stride:(y + 1) * stride]
         inside_y = margin_y <= y < image.height - margin_y
         for x in range(image.width):
-            if inside_y and margin_x <= x < image.width - margin_x:
+            if (inside_y and margin_x <= x < image.width - margin_x) or (y in checker_rows and x in checker_columns):
                 continue
             actual = (row[x * 3], row[x * 3 + 1], row[x * 3 + 2])
             if not color_matches(actual, expected):
@@ -247,6 +283,7 @@ def shot_reasons(image: Image, size: tuple[int, int]) -> list[str]:
                 break
         if reasons:
             break
+    reasons += pixel_checker_reasons(image)
     center = image.pixel(image.width // 2, image.height // 2)
     if color_matches(center, expected):
         reasons.append(f"the center of the {size[0]}x{size[1]} window is the clear color #{center[0]:02X}{center[1]:02X}{center[2]:02X}, where the demo's cube should be")
@@ -383,6 +420,33 @@ def xdotool(args: list[str], env: dict[str, str]) -> str:
     return completed.stdout
 
 
+class CaptureFailed(StepFailed):
+    """ImageMagick's import failed, as it does until the window is mapped."""
+
+
+def capture_window(wid: str, env: dict[str, str]) -> Image:
+    """The X window `wid` as the server shows it, through ImageMagick's import. Raises CaptureFailed when import fails, as it does for a window not yet mapped, and StepFailed when it hangs or writes something unreadable."""
+    try:
+        completed = subprocess.run(["import", "-window", wid, "-depth", "8", "ppm:-"], env=env, capture_output=True, timeout=_STEP_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise StepFailed(f"ImageMagick's import hung for {_STEP_TIMEOUT}s")
+    if completed.returncode != 0:
+        raise CaptureFailed(f"import failed with exit code {completed.returncode}: {completed.stderr.decode(errors='replace').strip()}")
+    try:
+        return parse_ppm(completed.stdout)
+    except ValueError as error:
+        raise StepFailed(f"ImageMagick's import wrote an unreadable screenshot: {error}")
+
+
+def dump_image(image: Image, dump_dir: str, name: str) -> str:
+    """Writes `image` into `dump_dir` as `name`.ppm, for a failure to point at; returns its path."""
+    os.makedirs(dump_dir, exist_ok=True)
+    path = os.path.join(dump_dir, f"{name}.ppm")
+    with open(path, "wb") as dump:
+        dump.write(b"P6\n%d %d\n255\n" % (image.width, image.height) + image.rgb)
+    return path
+
+
 def _await_shot(wid: str, size: tuple[int, int], env: dict[str, str], dump_dir: str, name: str) -> None:
     """Polls screenshots until one passes or the step timeout passes; a failure dumps the last shot into `dump_dir`."""
     deadline = time.monotonic() + _STEP_TIMEOUT
@@ -390,28 +454,17 @@ def _await_shot(wid: str, size: tuple[int, int], env: dict[str, str], dump_dir: 
     image: Image | None = None
     while time.monotonic() < deadline:
         try:
-            completed = subprocess.run(["import", "-window", wid, "-depth", "8", "ppm:-"], env=env, capture_output=True, timeout=_STEP_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            raise StepFailed(f"ImageMagick's import hung for {_STEP_TIMEOUT}s")
-        if completed.returncode == 0:
-            try:
-                image = parse_ppm(completed.stdout)
-            except ValueError as error:
-                raise StepFailed(f"ImageMagick's import wrote an unreadable screenshot: {error}")
+            image = capture_window(wid, env)
             reasons = shot_reasons(image, size)
             if not reasons:
                 return
-        else:
+        except CaptureFailed as error:
             # Expected until the window is mapped; kept in case it never is.
-            reasons = [f"import failed with exit code {completed.returncode}: {completed.stderr.decode(errors='replace').strip()}"]
+            reasons = [str(error)]
         # Polling for a frame, not pacing the steps: the window maps and renders on the host's own clock.
         time.sleep(0.1)
     if image is not None:
-        os.makedirs(dump_dir, exist_ok=True)
-        path = os.path.join(dump_dir, f"{_DUMP_PREFIX}{name}.ppm")
-        with open(path, "wb") as dump:
-            dump.write(b"P6\n%d %d\n255\n" % (image.width, image.height) + image.rgb)
-        reasons.append(f"last screenshot dumped to {path}")
+        reasons.append(f"last screenshot dumped to {dump_image(image, dump_dir, f'{_DUMP_PREFIX}{name}')}")
     raise StepFailed(f"after {_STEP_TIMEOUT}s of screenshots: " + "; ".join(reasons))
 
 
@@ -440,6 +493,7 @@ def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
             # winit picks Wayland whenever WAYLAND_DISPLAY is set, which would put the window on the developer's desktop instead of Xvfb.
             env.pop("WAYLAND_DISPLAY", None)
             env["VK_DRIVER_FILES"] = icd
+            env["WINIT_X11_SCALE_FACTOR"] = str(DESKTOP_SCALE)
             print(f"Executing on {display} with {icd}: {dotnet} {host_dll}")
             host = subprocess.Popen([dotnet, host_dll], cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
             assert host.stdout is not None and host.stderr is not None
@@ -477,6 +531,9 @@ def _drive(host: subprocess.Popen[str], stdout: _OutputCollector, env: dict[str,
     # The window exists once the demo logs its creation; its title is the demo's, a prefix match.
     if not _await_lines(host, stdout, lambda text: f"{_DEMO_MARKER}window " in text):
         raise StepFailed("the demo never logged its window's creation")
+    created = f"created at 960x540 scale {DESKTOP_SCALE}"
+    if created not in stdout.text():
+        raise StepFailed(f"the demo's window wasn't {created}: {[line for line in stdout.text().splitlines() if f'{_DEMO_MARKER}window ' in line]}")
     found = xdotool(["search", "--sync", "--name", "^Buckminster demo"], env).split()
     if len(found) != 1:
         raise StepFailed(f"expected exactly one 'Buckminster demo' window, xdotool found {found}")

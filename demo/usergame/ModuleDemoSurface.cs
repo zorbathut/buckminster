@@ -7,7 +7,7 @@ using Buckminster.Rll;
 
 namespace Buckminster.Usergame.Demo;
 
-// The windowed demo's render half: every frame, through the RHL, a spinning cube and a ring of tinted, alpha-blended quads over a fixed clear color in ModuleDemoWindowed's window. Owns the windowed composition's demesne and publishes Demesne.Current.
+// The windowed demo's render half: every frame, through the RHL, a spinning cube and a ring of tinted, alpha-blended quads over a fixed clear color in ModuleDemoWindowed's window, and a checker of single device pixels in its bottom-left margin. Owns the windowed composition's demesne and publishes Demesne.Current.
 internal sealed class ModuleDemoSurface : IModule, IModuleRender
 {
     // tools/lib/windowsmoke.py's CLEAR_COLOR_LINEAR repeats this color, and the windowed smoke fails when the two disagree.
@@ -19,6 +19,9 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
     private const int QuadCount = 12;
     private const float QuadRingRadius = 0.6f;
     private const float QuadHalfSize = 0.08f;
+    // A black and white checker of single texels, drawn texel for device pixel at a fixed device-pixel offset from the window's bottom-left corner (the bottom, since a browser draws its toolbar's shadow over a page's top rows), so a screenshot shows whether the surface is one texel per display pixel: anything that resamples it shows grays or doubled pixels there. windowsmoke.py's PIXEL_CHECKER_ORIGIN and PIXEL_CHECKER_SIZE repeat these; the checker sits inside the margin the content leaves on any window the smokes use.
+    private const int PixelCheckerOrigin = 8;
+    private const int PixelCheckerSize = 16;
     // Radians per second of simulated time.
     private const float SpinRate = 0.9f;
 
@@ -43,6 +46,9 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
     private Renderer? renderer;
     private DepthTarget? depth;
     private Texture? checker;
+    private Texture? pixelChecker;
+    private ShaderSetQuad.Material? pixelMaterial;
+    private Drawable? pixels;
     private Sampler? sampler;
     private ShaderSetQuad.Material? quadMaterial;
     private Material? cubeMaterial;
@@ -96,7 +102,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
 
     public void Render()
     {
-        if (surface == null || context == null || renderer == null || quads == null || cubeDrawable == null)
+        if (surface == null || context == null || renderer == null || quads == null || cubeDrawable == null || pixels == null)
         {
             return;
         }
@@ -136,6 +142,11 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
                 Vector4 tint = Color.Linear(0.5f + 0.5f * MathF.Cos(around), 0.5f + 0.5f * MathF.Cos(around + 2.1f), 0.5f + 0.5f * MathF.Cos(around + 4.2f), 0.75f).Premultiply().ToVector4();
                 quads.Draw(pass, new ShaderSetQuad.DrawParameters { Transform = transform, DrawTint = tint });
             }
+            // Device pixels to normalized device coordinates: the quad's unit square becomes the checker's pixel-aligned box, up from the bottom edge.
+            float width = frame.Texture.Width;
+            float height = frame.Texture.Height;
+            Matrix4x4 patch = Matrix4x4.CreateScale(2f * PixelCheckerSize / width, 2f * PixelCheckerSize / height, 1f) * Matrix4x4.CreateTranslation(-1f + 2f * PixelCheckerOrigin / width, -1f + 2f * PixelCheckerOrigin / height, 0f);
+            pixels.Draw(pass, new ShaderSetQuad.DrawParameters { Transform = patch, DrawTint = Vector4.One });
             pass.End();
         }
         device.Queue.Submit([encoder.Finish()]);
@@ -154,6 +165,11 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         // The RHL objects before their renderer, which releases what they hand it.
         quads = null;
         cubeDrawable = null;
+        pixels = null;
+        pixelMaterial?.Dispose();
+        pixelMaterial = null;
+        pixelChecker?.Dispose();
+        pixelChecker = null;
         quad?.Dispose();
         quad = null;
         cube?.Dispose();
@@ -198,6 +214,20 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         quadMaterial.SetImageSampler(sampler);
         quadMaterial.SetTint(Vector4.One);
         cubeMaterial = ShaderSetCube.Load(renderer).CreateMaterial();
+        byte[] pixelTexels = new byte[PixelCheckerSize * PixelCheckerSize * 4];
+        for (int texel = 0; texel < PixelCheckerSize * PixelCheckerSize; texel++)
+        {
+            byte value = (texel / PixelCheckerSize + texel % PixelCheckerSize) % 2 == 0 ? (byte)255 : (byte)0;
+            pixelTexels[texel * 4] = value;
+            pixelTexels[texel * 4 + 1] = value;
+            pixelTexels[texel * 4 + 2] = value;
+            pixelTexels[texel * 4 + 3] = 255;
+        }
+        pixelChecker = renderer.CreateTexture<byte>(PixelCheckerSize, PixelCheckerSize, RenderTextureFormat.Rgba8UnormSrgb, pixelTexels, TextureContents.ColorPremultiplied);
+        pixelMaterial = new ShaderSetQuad.Material(renderer);
+        pixelMaterial.SetImage(pixelChecker);
+        pixelMaterial.SetImageSampler(sampler);
+        pixelMaterial.SetTint(Vector4.One);
         QuadVertex[] quadVertices =
         [
             new QuadVertex { Position = new Vector2(0f, 0f), Uv = new Vector2(0f, 1f) },
@@ -209,6 +239,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         cube = Cube(renderer);
         quads = new Drawable(quad, quadMaterial);
         cubeDrawable = new Drawable(cube, cubeMaterial);
+        pixels = new Drawable(quad, pixelMaterial);
     }
 
     // Six faces of a cube from -0.5 to 0.5, each in one packed color (RGBA bytes, read as Unorm8x4).

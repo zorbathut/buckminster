@@ -241,7 +241,7 @@ class Page:
         return _as_dict(result.get("result")).get("value")
 
     def screenshot_png(self, x: float, y: float, width: float, height: float) -> bytes:
-        """A PNG of the given CSS-pixel rectangle at one image pixel per CSS pixel. Headed browsers only see WebGPU canvases."""
+        """A PNG of the given CSS-pixel rectangle at the browser's device scale (`device_scale`), rendered again for the capture: a page zoom isn't included, and a zoomed page comes out resampled. Headed browsers only see WebGPU canvases."""
         result = self._client.command("Page.captureScreenshot", {"format": "png", "clip": {"x": x, "y": y, "width": width, "height": height, "scale": 1}}, session=self._session)
         data = result.get("data")
         if not isinstance(data, str):

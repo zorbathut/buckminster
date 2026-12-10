@@ -4,6 +4,7 @@ import os
 import platform
 import tempfile
 import unittest
+from collections.abc import Callable
 
 from lib import windowsmoke
 
@@ -32,13 +33,28 @@ def _solid(width: int, height: int, color: tuple[int, int, int]) -> windowsmoke.
     return windowsmoke.Image(width, height, bytes(color) * (width * height))
 
 
-def _framed(width: int, height: int, clear: tuple[int, int, int], ring: bool = True) -> windowsmoke.Image:
-    """The clear color with black pixels standing in for the demo's content: one at the center for the cube, and one on the ring for the quads, unless `ring` is false."""
+def _checker(rgb: bytearray, width: int, pixel: Callable[[int, int], tuple[int, int, int]]) -> None:
+    """Paints the demo's pixel checker's square with `pixel(x, y)`."""
+    height = len(rgb) // 3 // width
+    end = windowsmoke.PIXEL_CHECKER_ORIGIN + windowsmoke.PIXEL_CHECKER_SIZE
+    for y in range(height - end, height - windowsmoke.PIXEL_CHECKER_ORIGIN):
+        for x in range(windowsmoke.PIXEL_CHECKER_ORIGIN, end):
+            at = (y * width + x) * 3
+            rgb[at:at + 3] = bytes(pixel(x, y))
+
+
+def _alternating(x: int, y: int) -> tuple[int, int, int]:
+    return (255, 255, 255) if (x + y) % 2 == 0 else (0, 0, 0)
+
+
+def _framed(width: int, height: int, clear: tuple[int, int, int], ring: bool = True, checker: Callable[[int, int], tuple[int, int, int]] = _alternating) -> windowsmoke.Image:
+    """The clear color with black pixels standing in for the demo's content: one at the center for the cube, and one on the ring for the quads, unless `ring` is false; and the pixel checker painted by `checker`."""
     rgb = bytearray(bytes(clear) * (width * height))
     marks = [(width // 2, height // 2)] + ([windowsmoke.ring_points(width, height)[0]] if ring else [])
     for x, y in marks:
         at = (y * width + x) * 3
         rgb[at:at + 3] = bytes(3)
+    _checker(rgb, width, checker)
     return windowsmoke.Image(width, height, bytes(rgb))
 
 
@@ -143,22 +159,31 @@ class Shot(unittest.TestCase):
 
     def test_the_clear_color_around_a_drawn_center_passes_within_tolerance(self) -> None:
         red, green, blue = windowsmoke.clear_color_srgb()
-        self.assertEqual(windowsmoke.shot_reasons(_framed(40, 30, (red + windowsmoke.COLOR_TOLERANCE, green, blue)), (40, 30)), [])
+        self.assertEqual(windowsmoke.shot_reasons(_framed(300, 200, (red + windowsmoke.COLOR_TOLERANCE, green, blue)), (300, 200)), [])
 
     def test_a_slate_or_black_window_fails(self) -> None:
-        self.assertGreaterEqual(len(windowsmoke.shot_reasons(_solid(40, 30, _SLATE), (40, 30))), 1)
-        self.assertGreaterEqual(len(windowsmoke.shot_reasons(_solid(40, 30, (0, 0, 0)), (40, 30))), 1)
+        self.assertGreaterEqual(len(windowsmoke.shot_reasons(_solid(300, 200, _SLATE), (300, 200))), 1)
+        self.assertGreaterEqual(len(windowsmoke.shot_reasons(_solid(300, 200, (0, 0, 0)), (300, 200))), 1)
 
     def test_a_frame_without_the_ring_fails(self) -> None:
-        reasons = windowsmoke.shot_reasons(_framed(40, 30, windowsmoke.clear_color_srgb(), ring=False), (40, 30))
+        reasons = windowsmoke.shot_reasons(_framed(300, 200, windowsmoke.clear_color_srgb(), ring=False), (300, 200))
         self.assertEqual(len(reasons), 1)
         self.assertIn("ring", reasons[0])
 
     def test_a_clear_window_without_the_content_fails(self) -> None:
-        reasons = windowsmoke.shot_reasons(_solid(40, 30, windowsmoke.clear_color_srgb()), (40, 30))
-        self.assertEqual(len(reasons), 2, "neither the cube at the center nor the quads on the ring")
-        self.assertIn("center", reasons[0])
-        self.assertIn("ring", reasons[1])
+        reasons = windowsmoke.shot_reasons(_solid(300, 200, windowsmoke.clear_color_srgb()), (300, 200))
+        self.assertEqual(len(reasons), 3, "neither the pixel checker, nor the cube at the center, nor the quads on the ring")
+        self.assertIn("checker", reasons[0])
+        self.assertIn("center", reasons[1])
+        self.assertIn("ring", reasons[2])
+
+    def test_a_resampled_pixel_checker_fails(self) -> None:
+        # A fractional scale blends neighbors into grays; a whole one doubles pixels.
+        gray = windowsmoke.shot_reasons(_framed(300, 200, windowsmoke.clear_color_srgb(), checker=lambda x, y: (128, 128, 128) if x == 15 else _alternating(x, y)), (300, 200))
+        doubled = windowsmoke.shot_reasons(_framed(300, 200, windowsmoke.clear_color_srgb(), checker=lambda x, y: _alternating(x // 2, y // 2)), (300, 200))
+        self.assertEqual((len(gray), len(doubled)), (1, 1))
+        self.assertIn("neither black nor white", gray[0])
+        self.assertIn("alternate", doubled[0])
 
     def test_a_black_region_beyond_the_old_size_fails(self) -> None:
         image = _framed(800, 450, windowsmoke.clear_color_srgb())

@@ -1,4 +1,4 @@
-"""The web page smoke: the demo project's web executable, published and loaded in a headed Chrome on an Xvfb of its own, at a device pixel ratio of 2 so CSS and device pixels differ. Its window must fill the viewport and draw its frame there, report its size as the canvas's in device pixels, take real X keystrokes and mouse input (the windowed smoke's key and mouse steps, so the hosts must agree on what a key or a click reports, positions included) and follow a resize of the browser window, all with nothing on the console at warning level or above. The pixels are judged by the windowed smoke's verdict (windowsmoke.shot_reasons), since both show the same demo frame: the same clear color, sRGB-encoded on both, and the same content inside it.
+"""The web page smoke: the demo project's web executable, published and loaded in a headed Chrome on an Xvfb of its own, at a device pixel ratio of 2 so CSS and device pixels differ. Its window must fill the viewport and draw its frame there, report its size as the canvas's in device pixels, take real X keystrokes and mouse input (the windowed smoke's key and mouse steps, so the hosts must agree on what a key or a click reports, positions included) and follow a resize of the browser window, then a change of the device pixel ratio, which it reports as its scale and a resize and draws one texel per pixel at, the last again on the page reloaded without devicePixelContentBoxSize (Safari's fallback), all with nothing on the console at warning level or above. The pixels are judged by the windowed smoke's verdict (windowsmoke.shot_reasons), since both show the same demo frame: the same clear color, sRGB-encoded on both, and the same content inside it.
 
 Headed because headless Chrome both loses the WebGPU device when a canvas frame is acquired and leaves canvases blank in screenshots (wasmbrowser._ChromePipe)."""
 
@@ -17,6 +17,8 @@ WINDOW_LINE = "ModuleDemoWindowed: window "
 # The page's title while the demo runs (its window's), which names the browser window to xdotool.
 _TITLE = "^Buckminster demo"
 DEVICE_SCALE = 2
+# The device pixel ratio once the page is zoomed to 110% at the end, as the demo logs it: fractional, so a canvas a pixel off its device box would be resampled and show it. DevTools' emulated ratio changes devicePixelRatio without the media-query or resize notifications a real change sends, so the smoke zooms for real.
+ZOOMED_SCALE = "2.2"
 # Browser window sizes, kept small because every frame check decodes the screenshot in Python: the first frame's, then the resize step's.
 _FIRST_SIZE = (640, 560)
 _RESIZED_SIZE = (800, 640)
@@ -131,13 +133,17 @@ def _drive(page: wasmbrowser.Page, env: dict[str, str], dump_dir: str, expected:
     """Runs the steps against the live page, appending each step's expected demo lines to `expected` as it goes. Returns early when a step's lines are missing or contradicted, leaving run() to name the line; raises StepFailed when the drive itself cannot go on."""
     if not _await(page, lambda: WINDOW_LINE in _console_text(page.console)):
         raise windowsmoke.StepFailed("the page never logged its window")
+    # Created at the page's ratio, its logical size in device pixels before the page's CSS sizes it.
+    created = [line for line in _console_text(page.console).splitlines() if WINDOW_LINE in line]
+    if not created[0].endswith(f"created at 1280x720 scale {DEVICE_SCALE}"):
+        raise windowsmoke.StepFailed(f"the demo's 640x360 logical window wasn't created at 1280x720 device pixels and scale {DEVICE_SCALE}: {created[0]!r}")
     found = windowsmoke.xdotool(["search", "--sync", "--name", _TITLE], env).split()
     if len(found) != 1:
         raise windowsmoke.StepFailed(f"expected exactly one browser window titled {_TITLE!r}, xdotool found {found}")
     wid = found[0]
     windowsmoke.xdotool(["windowsize", "--sync", wid, str(_FIRST_SIZE[0]), str(_FIRST_SIZE[1])], env)
     # The window fills the viewport, so its size is the viewport's in device pixels, reported as a resize.
-    first = _resized_and_drawn(page, dump_dir, expected, "first-frame", None)
+    first = _resized_and_drawn(page, env, wid, dump_dir, expected, "first-frame", None, DEVICE_SCALE, 0)
     windowsmoke.xdotool(["windowfocus", "--sync", wid], env)
     for step in windowsmoke.KEY_STEPS:
         windowsmoke.xdotool(step.action, env)
@@ -151,7 +157,46 @@ def _drive(page: wasmbrowser.Page, env: dict[str, str], dump_dir: str, expected:
     if not _drive_semantics(page, env, expected):
         return
     windowsmoke.xdotool(["windowsize", "--sync", wid, str(_RESIZED_SIZE[0]), str(_RESIZED_SIZE[1])], env)
-    _resized_and_drawn(page, dump_dir, expected, "resized-frame", first)
+    resized = _resized_and_drawn(page, env, wid, dump_dir, expected, "resized-frame", first, DEVICE_SCALE, 0)
+    # A browser zoom changes the ratio and, on a canvas filling the viewport, not its device size: the window reports only its new scale, and still draws one texel per pixel.
+    _zoom(page, env, "ctrl+equal")
+    _scaled_and_drawn(page, env, wid, dump_dir, ZOOMED_SCALE, resized, "zoomed-frame", 0)
+    _drive_css_box_fallback(page, env, wid, dump_dir, resized)
+
+
+def _zoom(page: wasmbrowser.Page, env: dict[str, str], keys: str) -> None:
+    """Zooms the page with the browser's own chord. The canvas blocks every key's default, so focus leaves it first, for the page, whose keys go to the browser."""
+    page.evaluate("document.activeElement.blur(); 0")
+    windowsmoke.xdotool(["key", keys], env)
+
+
+def _scaled_and_drawn(page: wasmbrowser.Page, env: dict[str, str], wid: str, dump_dir: str, scale: str, size: tuple[int, int], name: str, start: int) -> None:
+    """Waits for the demo to log the window's scale as `scale` in the console from line `start` on, with the canvas still filling the viewport at `size` device pixels at that ratio, then for a frame passing at that size. Raises StepFailed when it never does."""
+    rect: list[float] = []
+
+    def settled() -> bool:
+        nonlocal rect
+        rect = _canvas_rect(page)
+        return f"scale {scale}" in _demo_events(_console_text(page.console[start:])) and _fills_viewport(rect, _viewport(page)) and _device_size(rect, float(scale)) == size
+
+    if not _await(page, settled):
+        raise windowsmoke.StepFailed(f"{name}: the demo never logged the scale {scale} with the canvas filling the viewport at {size[0]}x{size[1]} device pixels (canvas {rect}, the demo's scale lines {[line for line in _demo_events(_console_text(page.console[start:])) if line.startswith('scale ')]})")
+    _await_frame(page, env, wid, rect, size, float(scale) != DEVICE_SCALE, dump_dir, name)
+
+
+def _drive_css_box_fallback(page: wasmbrowser.Page, env: dict[str, str], wid: str, dump_dir: str, size: tuple[int, int]) -> None:
+    """The page reloaded without devicePixelContentBoxSize, as Safari lacks it, where the window's device size is its CSS box times the ratio: still zoomed (Chrome keeps a site's zoom), it must start one texel per pixel at `size`, and zooming back out must keep it so."""
+    start = len(page.console)
+    page.command("Page.addScriptToEvaluateOnNewDocument", {"source": "delete ResizeObserverEntry.prototype.devicePixelContentBoxSize;"})
+    page.command("Page.reload")
+    if not _await(page, lambda: WINDOW_LINE in _console_text(page.console[start:])):
+        raise windowsmoke.StepFailed("the page reloaded without devicePixelContentBoxSize never logged its window")
+    created = [line for line in page.console[start:] if WINDOW_LINE in line]
+    if not created[0].endswith(f"scale {ZOOMED_SCALE}"):
+        raise windowsmoke.StepFailed(f"the reloaded page's window wasn't created at the zoomed scale {ZOOMED_SCALE}: {created[0]!r}")
+    _resized_and_drawn(page, env, wid, dump_dir, [], "fallback-zoomed-frame", None, float(ZOOMED_SCALE), start)
+    _zoom(page, env, "ctrl+minus")
+    _scaled_and_drawn(page, env, wid, dump_dir, str(DEVICE_SCALE), size, "fallback-unzoomed-frame", start)
 
 
 def _drive_mouse(page: wasmbrowser.Page, env: dict[str, str], expected: list[str]) -> bool:
@@ -301,8 +346,8 @@ def _drive_semantics(page: wasmbrowser.Page, env: dict[str, str], expected: list
     return _await_events(page, expected)
 
 
-def _resized_and_drawn(page: wasmbrowser.Page, dump_dir: str, expected: list[str], name: str, previous: tuple[int, int] | None) -> tuple[int, int]:
-    """Waits for the canvas to fill the viewport at a size other than `previous` and for the demo to log that size in device pixels as a resize, then for a frame passing at that size; returns the size. Raises StepFailed when the canvas never settles there."""
+def _resized_and_drawn(page: wasmbrowser.Page, env: dict[str, str], wid: str, dump_dir: str, expected: list[str], name: str, previous: tuple[int, int] | None, scale: float, start: int) -> tuple[int, int]:
+    """Waits for the canvas to fill the viewport at a size other than `previous` in device pixels at the device pixel ratio `scale`, and for the demo to log that size as a resize in the console from line `start` on, then for a frame passing at that size; returns the size. Raises StepFailed when the canvas never settles there."""
     rect: list[float] = []
     viewport: list[float] = []
 
@@ -310,16 +355,21 @@ def _resized_and_drawn(page: wasmbrowser.Page, dump_dir: str, expected: list[str
         nonlocal rect, viewport
         rect = _canvas_rect(page)
         viewport = _viewport(page)
-        size = _device_size(rect)
-        return size is not None and size != previous and rect == [0.0, 0.0, *viewport] and f"resized to {size[0]}x{size[1]}" in _demo_events(_console_text(page.console))
+        size = _device_size(rect, scale)
+        return size is not None and size != previous and _fills_viewport(rect, viewport) and f"resized to {size[0]}x{size[1]}" in _demo_events(_console_text(page.console[start:]))
 
     if not _await(page, settled):
-        raise windowsmoke.StepFailed(f"{name}: the canvas never settled filling the viewport with its size logged as a resize (canvas {rect}, viewport {viewport}, previous size {previous}, the demo's resize lines {[line for line in _demo_events(_console_text(page.console)) if line.startswith('resized to ')]})")
-    size = _device_size(rect)
+        raise windowsmoke.StepFailed(f"{name}: the canvas never settled filling the viewport with its size logged as a resize (canvas {rect}, viewport {viewport}, previous size {previous}, the demo's resize lines {[line for line in _demo_events(_console_text(page.console[start:])) if line.startswith('resized to ')]})")
+    size = _device_size(rect, scale)
     assert size is not None
     expected.append(f"resized to {size[0]}x{size[1]}")
-    _await_frame(page, rect, size, dump_dir, name)
+    _await_frame(page, env, wid, rect, size, scale != DEVICE_SCALE, dump_dir, name)
     return size
+
+
+def _fills_viewport(rect: list[float], viewport: list[float]) -> bool:
+    """Whether the canvas's CSS rect fills the viewport from its corner. The viewport's size is reported in whole CSS pixels, which a zoomed page's needn't be, so the sizes agree to within a pixel; the device size each caller checks pins the rest."""
+    return len(rect) == 4 and len(viewport) == 2 and rect[:2] == [0.0, 0.0] and abs(rect[2] - viewport[0]) < 1 and abs(rect[3] - viewport[1]) < 1
 
 
 def _viewport(page: wasmbrowser.Page) -> list[float]:
@@ -336,30 +386,37 @@ def _canvas_rect(page: wasmbrowser.Page) -> list[float]:
     return [float(value) for value in rect]  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
 
 
-def _device_size(rect: list[float]) -> tuple[int, int] | None:
-    """The canvas's size in device pixels, as the page's ResizeObserver reports it."""
+def _device_size(rect: list[float], scale: float) -> tuple[int, int] | None:
+    """The canvas's size in device pixels at the device pixel ratio `scale`, as the page's ResizeObserver reports it."""
     if not rect:
         return None
-    return (round(rect[2] * DEVICE_SCALE), round(rect[3] * DEVICE_SCALE))
+    return (round(rect[2] * scale), round(rect[3] * scale))
 
 
-def _await_frame(page: wasmbrowser.Page, rect: list[float], size: tuple[int, int], dump_dir: str, name: str) -> None:
-    """Screenshots the canvas until a frame passes at `size` (a capture is in device pixels); raises StepFailed with the last frame's reasons, dumping it, when none does."""
+def _await_frame(page: wasmbrowser.Page, env: dict[str, str], wid: str, rect: list[float], size: tuple[int, int], zoomed: bool, dump_dir: str, name: str) -> None:
+    """Screenshots the canvas at CSS `rect` until a frame passes at `size` device pixels; raises StepFailed with the last frame's reasons, dumping it, when none does. DevTools captures the whole frame, but only at the browser's own device scale: it renders a zoomed page again without the zoom and resamples. So a `zoomed` page is judged by the demo's pixel checker alone, from the X server's pixels: the canvas fills the viewport, which is the bottom of the browser window, and the checker sits in its bottom-left corner, clear of the shadow the browser's toolbar casts over the viewport's top rows."""
     deadline = time.monotonic() + _TIMEOUT
-    shot: bytes | None = None
+    frame: windowsmoke.Image | None = None
     reasons = ["no screenshot was taken"]
     while time.monotonic() < deadline:
-        shot = page.screenshot_png(rect[0], rect[1], rect[2], rect[3])
-        reasons = windowsmoke.shot_reasons(decode_png(shot), size)
+        if zoomed:
+            window = windowsmoke.capture_window(wid, env)
+            if window.width != size[0] or window.height < size[1]:
+                reasons = [f"the browser window shows {window.width}x{window.height}, too small for a {size[0]}x{size[1]} canvas filling its width"]
+            else:
+                top = window.height - size[1]
+                stride = window.width * 3
+                frame = windowsmoke.Image(size[0], size[1], b"".join(window.rgb[(top + y) * stride:(top + y + 1) * stride] for y in range(size[1])))
+                reasons = windowsmoke.pixel_checker_reasons(frame)
+        else:
+            frame = decode_png(page.screenshot_png(rect[0], rect[1], rect[2], rect[3]))
+            reasons = windowsmoke.shot_reasons(frame, size)
         if not reasons:
             return
         # Polling for a frame: the page renders on the browser's clock.
         time.sleep(0.5)
-    if shot is not None:
-        path = os.path.join(dump_dir, f"web-page-smoke-{name}.png")
-        with open(path, "wb") as handle:
-            handle.write(shot)
-        reasons.append(f"last screenshot dumped to {path}")
+    if frame is not None:
+        reasons.append(f"last screenshot dumped to {windowsmoke.dump_image(frame, dump_dir, f'web-page-smoke-{name}')}")
     raise windowsmoke.StepFailed(f"{name}: after {_TIMEOUT}s of screenshots: " + "; ".join(reasons))
 
 
