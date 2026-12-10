@@ -25,6 +25,8 @@ class Need(enum.Enum):
     NODE = "node"
     CHROME = "chrome"
     WINDOWED_SMOKE = "windowed-smoke"
+    # A software Vulkan driver, for native rendering on machines with no GPU: lavapipe on Linux.
+    SOFTWARE_VULKAN = "software-vulkan"
 
 
 # What each command resolves before it starts, so a command never provisions (or prompts for) what it doesn't use: no Chrome or Xvfb for a build. A command's set covers the commands it runs as subprocesses, or their resolution (and any prompt) would land after its own work.
@@ -36,7 +38,7 @@ CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE})
 # test's tail runs check and api.
 TEST = BUILD | CHECK
 # Linux-only, like its browser driver and windowed smoke (POSIX pipes and X11); its static-check row runs check.
-TEST_ALL = TEST | {Need.CHROME, Need.WINDOWED_SMOKE}
+TEST_ALL = TEST | {Need.CHROME, Need.WINDOWED_SMOKE, Need.SOFTWARE_VULKAN}
 
 
 def command_needs(command: str) -> frozenset[Need] | None:
@@ -132,6 +134,9 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             # Imported here: windowsmoke owns the smoke's prerequisites, and nothing else needs its module loaded.
             from lib import windowsmoke
             prerequisites.extend(windowsmoke.PREREQUISITES)
+        if Need.SOFTWARE_VULKAN in needs and sys.platform.startswith("linux"):
+            from lib import windowsmoke
+            prerequisites.append(windowsmoke.LAVAPIPE)
         if prerequisites:
             provision.require(session, prerequisites, provision.package_manager())
     except provision.Abort as error:

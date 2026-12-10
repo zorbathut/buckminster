@@ -269,15 +269,17 @@ def _on_path(tool: str) -> Callable[[], bool]:
     return lambda: shutil.which(tool) is not None
 
 
-# What the smoke needs from the system, which test-all offers to install before it starts (tools/lib/provision.py) and run() re-checks.
+# What the smoke needs from the system beyond LAVAPIPE (below), which test-all offers to install before it starts (tools/lib/provision.py) and run() re-checks.
 PREREQUISITES = [
     provision.Prerequisite(name="Xvfb", purpose="the windowed smoke's display", present=_on_path("Xvfb"), packages={"pacman": ("xorg-server-xvfb",), "apt-get": ("xvfb",), "dnf": ("xorg-x11-server-Xvfb",)}),
     provision.Prerequisite(name="xdotool", purpose="the windowed smoke's input driver", present=_on_path("xdotool"), packages={"pacman": ("xdotool",), "apt-get": ("xdotool",), "dnf": ("xdotool",)}),
     provision.Prerequisite(name="ImageMagick's import", purpose="the windowed smoke's screenshots", present=_on_path("import"), packages={"pacman": ("imagemagick",), "apt-get": ("imagemagick",), "dnf": ("ImageMagick",)}),
     # winit loads it at run time to read the keyboard on X11 (and panics without it), so no link step catches its absence; desktops have it, minimal systems and containers don't.
     provision.Prerequisite(name="libxkbcommon-x11", purpose="the windowed smoke's keyboard input under X11", present=lambda: ctypes.util.find_library("xkbcommon-x11") is not None, packages={"pacman": ("libxkbcommon-x11",), "apt-get": ("libxkbcommon-x11-0",), "dnf": ("libxkbcommon-x11",)}),
-    provision.Prerequisite(name="lavapipe (mesa's software Vulkan driver)", purpose="the windowed smoke's GPU-less renderer", present=lambda: find_lavapipe_icd(_ICD_DIRS) is not None, packages={"pacman": ("vulkan-swrast",), "apt-get": ("mesa-vulkan-drivers",), "dnf": ("mesa-vulkan-drivers",)}),
 ]
+
+# The GPU-less renderer the smoke and the native GPU tests share (toolchains.Need.SOFTWARE_VULKAN). Here because the smoke points VK_DRIVER_FILES at it (find_lavapipe_icd).
+LAVAPIPE = provision.Prerequisite(name="lavapipe (mesa's software Vulkan driver)", purpose="GPU-less native rendering (the windowed smoke and the native GPU tests)", present=lambda: find_lavapipe_icd(_ICD_DIRS) is not None, packages={"pacman": ("vulkan-swrast",), "apt-get": ("mesa-vulkan-drivers",), "dnf": ("mesa-vulkan-drivers",)})
 
 
 class _OutputCollector:
@@ -422,7 +424,7 @@ class Outcome:
 
 def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
     """Runs the windowed demo through STEPS and judges it. Each step's action waits for the previous step's lines, so the table drives the host in lockstep with no fixed delays. Raises RuntimeError when Xvfb fails to start."""
-    missing = [f"{prerequisite.name} is missing ({prerequisite.purpose}); ./tool.bat test-all offers to install it" for prerequisite in PREREQUISITES if not prerequisite.present()]
+    missing = [f"{prerequisite.name} is missing ({prerequisite.purpose}); ./tool.bat test-all offers to install it" for prerequisite in [*PREREQUISITES, LAVAPIPE] if not prerequisite.present()]
     if missing:
         return Outcome("", "", missing)
     icd = find_lavapipe_icd(_ICD_DIRS)

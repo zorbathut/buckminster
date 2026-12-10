@@ -29,7 +29,7 @@ class Needs(unittest.TestCase):
         self.assertNotIn(toolchains.Need.EMDAWNWEBGPU, toolchains.RUN_DESKTOP)
         self.assertTrue(toolchains.RUN_DESKTOP < toolchains.BUILD)
         self.assertTrue(toolchains.TEST <= toolchains.TEST_ALL)
-        self.assertTrue({toolchains.Need.CHROME, toolchains.Need.WINDOWED_SMOKE} <= toolchains.TEST_ALL)
+        self.assertTrue({toolchains.Need.CHROME, toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN} <= toolchains.TEST_ALL)
 
     def test_every_command_resolves_its_own_needs(self) -> None:
         # NEEDS is what `provision --resolve` reads for the remote test worker, so it must be what the command itself resolves.
@@ -210,7 +210,7 @@ class RemoteTestImage(unittest.TestCase):
         dockerfile = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build", "Dockerfile")
         with open(dockerfile, encoding="utf-8") as f:
             listed = {word for line in f if not line.lstrip().startswith("#") for word in line.split()}
-        for prerequisite in [toolchains._COMPILER] + windowsmoke.PREREQUISITES:
+        for prerequisite in [toolchains._COMPILER, windowsmoke.LAVAPIPE] + windowsmoke.PREREQUISITES:
             for package in prerequisite.packages.get("apt-get", ()):
                 self.assertIn(package, listed, f"{prerequisite.name}'s apt package {package} isn't in build/Dockerfile")
 
