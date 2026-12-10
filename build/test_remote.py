@@ -669,6 +669,10 @@ def main() -> None:
     log_dir = tempfile.mkdtemp(prefix=time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime()), dir=runs_dir)
     log_path = os.path.join(log_dir, "job.log")
     out_dir = os.path.abspath(options.out) if options.out else os.path.join(log_dir, "out")
+    # The job's log is UTF-8, and a crash while relaying it cancels the job. Redirected on Windows, the streams default to the locale's code page, which can't encode most of it.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
     with open(log_path, "w", encoding="utf-8") as log:
         display = Display(repo_root, sys.stdout, sys.stderr, log)
         for problem in pruning_problems:
