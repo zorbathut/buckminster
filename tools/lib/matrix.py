@@ -7,7 +7,6 @@ from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Generic, TypeVar
 
-from lib import sections
 from lib import util
 # Need and BUILD by name: Row has a field called toolchains, which would shadow the module inside the class.
 from lib.toolchains import BUILD, Need
@@ -102,13 +101,3 @@ def toolchain_needs(rows: Sequence[Row[ContextT]]) -> frozenset[Need]:
 
 def scons_targets(rows: Sequence[Row[ContextT]]) -> list[str]:
     return sorted(set(BASE_SCONS_TARGETS).union(*(row.scons_targets for row in rows)))
-
-
-def bind(rows: Sequence[Row[ContextT]], context: ContextT) -> list[sections.Section]:
-    """The rows as the scheduler's sections, each running against `context`."""
-    return [sections.Section(row.name, _bound(row, context), needs=row.needs, holds=row.holds) for row in rows]
-
-
-def _bound(row: Row[ContextT], context: ContextT) -> Callable[[], bool]:
-    # A function rather than a lambda in the comprehension, so each section keeps its own row.
-    return lambda: row.run(context)

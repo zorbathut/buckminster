@@ -1,18 +1,20 @@
-"""Concurrent sections for test-all: each section runs in a forked child of its own, in its own process group, with its output going to a log of its own, and the parent prints the logs whole in the sections' declared order.
+"""Concurrent sections for test-all: each section runs as a child process of its own, contained with everything it starts (a process group on POSIX, a Job object on Windows), with its output going to a log of its own, and the parent prints the logs whole in the sections' declared order.
 
-Children rather than threads: wasmbrowser's CDP pipe dup2s over the process's fds 3 and 4, so two browser sections in threads would break each other's pipes, and every subprocess a section starts inherits fd 1, so threads' output would interleave. Bare fork rather than multiprocessing: the scheduler needs each child's process group and fds in its own hands, and multiprocessing's pools and pipes would add threads to the parent, which fork needs single-threaded. The parent waits with os.waitpid.
+Processes rather than threads: every subprocess a section starts inherits its stdout, so threads' output would interleave, and a hung section can only be killed whole if it is a process tree of its own. A section is a command line (test-all re-executes itself to run one row; see its --child mode), so the scheduler is the same on every platform. The parent polls its children.
 
-Each section's group is its own, so a hung one can be killed whole; which puts them outside the group whoever started test-all signals (build/worker.py kills test-all's whole group). So the parent turns SIGTERM and SIGHUP into an exception that kills every running group, and kills every section's group once all have finished, when no section can still be using an MSBuild node or compiler server another one started. Linux-only, as test-all is (its smokes need Xvfb).
+Each section's group or job is its own, so a hung one can be killed whole; which puts them outside the group whoever started test-all signals (build/worker.py kills test-all's whole group). So on POSIX the parent turns SIGTERM and SIGHUP into an exception that kills every running section, and on every platform it kills every section's group or job once all have finished, when no section can still be using an MSBuild node or compiler server another one started.
 
 Sections declare what they share: `needs`, the sections whose output they consume (a failed need fails the section unrun), and `holds`, named shared trees or budgets with a capacity each (HOLDS), which at most that many running sections hold at once. A section that writes a shared tree without holding it races silently; nothing can check that for it."""
 
+import ctypes
 import dataclasses
 import os
 import signal
+import subprocess
 import sys
 import time
-import traceback
 from collections.abc import Callable, Collection, Mapping, Sequence
+from typing import cast
 
 # The named resources sections hold, and how many running sections may hold each at once.
 HOLDS: Mapping[str, int] = {
@@ -34,7 +36,8 @@ SECTION_TIMEOUT = 1800.0
 @dataclasses.dataclass(frozen=True)
 class Section:
     name: str
-    run: Callable[[], bool]
+    # The child's command line: its exit code is the verdict, 0 a pass.
+    argv: tuple[str, ...]
     needs: tuple[str, ...] = ()
     holds: tuple[str, ...] = ()
 
@@ -133,54 +136,53 @@ def printable(sections: Sequence[Section], finished: Collection[str], printed: i
     return count
 
 
-def _run_child(section: Section, log_path: str) -> None:
-    """In the forked child: its own process group, so the parent can kill everything the section started; its output to the log; the section's verdict as the exit code. Never returns."""
-    assert sys.platform != "win32", "run refuses Windows before forking"
-    code = 1
-    try:
-        os.setpgid(0, 0)
-        # The parent's handlers turn these into a cleanup the child has no part in.
-        for signum in (signal.SIGTERM, signal.SIGHUP):
-            signal.signal(signum, signal.SIG_DFL)
-        # A background group reading the terminal would stop on SIGTTIN until the backstop killed it.
-        null = os.open(os.devnull, os.O_RDONLY)
-        os.dup2(null, 0)
-        os.close(null)
-        log = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
-        os.dup2(log, 1)
-        os.dup2(log, 2)
-        os.close(log)
-        # Python's own streams too, whatever the parent had them bound to; line-buffered, as tools run under -u, so a section's own lines stay in order with its commands' output.
-        sys.stdout = open(1, "w", buffering=1, encoding="utf-8", errors="replace", closefd=False)
-        sys.stderr = open(2, "w", buffering=1, encoding="utf-8", errors="replace", closefd=False)
-        try:
-            code = 0 if section.run() else 1
-        except SystemExit as exit_:
-            # util.run exits on a failed command, which has already printed why.
-            code = 0 if exit_.code in (0, None) else 1
-        except BaseException:
-            traceback.print_exc()
-            code = 1
-    finally:
-        sys.stdout.flush()
-        sys.stderr.flush()
-        os._exit(code)
+class _Child:
+    """One section's child process and everything it starts: a session (and so a process group) of its own on POSIX, a Job object on Windows, either of which kill() ends whole."""
+
+    def __init__(self, argv: Sequence[str], log_path: str) -> None:
+        # Children write their logs as UTF-8 whatever the locale (Windows redirects stdout in its code page otherwise, which can't encode a test's output).
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        with open(log_path, "wb") as log:
+            if sys.platform == "win32":
+                self._job = _win_job()
+                # Suspended until it is in its job, so nothing it starts escapes the job.
+                self._process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | _CREATE_SUSPENDED)
+                _win_contain(self._job, self._process)
+            else:
+                self._process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+
+    def poll(self) -> int | None:
+        return self._process.poll()
+
+    def kill(self) -> None:
+        if sys.platform == "win32":
+            _win_terminate(self._job)
+        else:
+            try:
+                os.killpg(self._process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                # The group is already gone: the usual case for a section that cleaned up after itself.
+                pass
+
+    def release(self) -> None:
+        """Kills what's left of the child's tree and frees what holds it, at the end of the run."""
+        self.kill()
+        self._process.wait()
+        if sys.platform == "win32":
+            _win_close(self._job)
 
 
 def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]) -> Report:
     """Runs the sections concurrently (SLOTS at once, within HOLDS) and reports their outcomes in declared order. Prints a line as each starts and finishes, and each section's log whole, under its banner, once it and every section before it have finished."""
-    # Inline rather than in a helper: pyright narrows on it, so the POSIX calls below type-check when it checks as Windows.
-    if sys.platform == "win32":
-        raise RuntimeError("test-all's sections run in forked children, which Windows doesn't have")
     validate(sections, HOLDS)
     by_name = {section.name: section for section in sections}
     finished: dict[str, bool] = {}
     outcomes: dict[str, Outcome] = {}
-    # Each running section's child: pid, start time.
-    running: dict[str, tuple[int, float]] = {}
+    # Each running section's child, and when it started.
+    running: dict[str, tuple[_Child, float]] = {}
     unrun_reasons: dict[str, str] = {}
-    # Every group a section ran in, killed when the run ends.
-    groups: list[int] = []
+    # Every child a section ran as, released when the run ends.
+    children: list[_Child] = []
     # Sections killed by the backstop, which are killed once.
     killed: set[str] = set()
     printed = 0
@@ -208,10 +210,7 @@ def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]
             sys.stdout.flush()
         printed = ready
 
-    def terminated(signum: int, _frame: object) -> None:
-        raise SystemExit(f"test-all: {signal.Signals(signum).name}")
-
-    previous = {signum: signal.signal(signum, terminated) for signum in (signal.SIGTERM, signal.SIGHUP)}
+    previous = _install_termination_handlers()
     try:
         while len(finished) < len(sections):
             step = next_step(sections, finished, running, SLOTS, HOLDS)
@@ -220,16 +219,9 @@ def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]
                 finish(name, False, 0.0)
             for name in step.start:
                 print(f"-- started {name}", flush=True)
-                # Anything buffered would be written again by the child.
-                sys.stdout.flush()
-                sys.stderr.flush()
-                pid = os.fork()
-                if pid == 0:
-                    _run_child(by_name[name], log_path(name))
-                # The child sets its group too; whichever runs first wins, and a kill can't reach the parent's group in between.
-                os.setpgid(pid, pid)
-                groups.append(pid)
-                running[name] = (pid, time.monotonic())
+                child = _Child(by_name[name].argv, log_path(name))
+                children.append(child)
+                running[name] = (child, time.monotonic())
             print_ready()
             if step.unrunnable:
                 # Failing these may have made more unrunnable.
@@ -246,10 +238,9 @@ def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]
         raise
     finally:
         # Nothing a section started outlives the run, finished or not.
-        for group in groups:
-            _kill_group(group)
-        for signum, handler in previous.items():
-            signal.signal(signum, handler)
+        for child in children:
+            child.release()
+        _restore_termination_handlers(previous)
     return Report([outcomes[section.name] for section in sections], memory_start, memory_peak[0])
 
 
@@ -257,16 +248,15 @@ def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]
 _PROGRESS_INTERVAL = 60.0
 
 
-def _reap_one(running: dict[str, tuple[int, float]], finish: Callable[[str, bool, float], None], log_path: Callable[[str], str], memory_peak: list[float], killed: set[str]) -> None:
-    """Waits for the next section's child to exit, or kills one that ran past SECTION_TIMEOUT, and records it; samples the machine's memory meanwhile. A child that exits on its own keeps its group until the run ends: an MSBuild node or compiler server it started may be serving another section's build by then."""
-    assert sys.platform != "win32", "run refuses Windows before forking"
+def _reap_one(running: dict[str, tuple[_Child, float]], finish: Callable[[str, bool, float], None], log_path: Callable[[str], str], memory_peak: list[float], killed: set[str]) -> None:
+    """Waits for the next section's child to exit, or kills one that ran past SECTION_TIMEOUT, and records it; samples the machine's memory meanwhile. A child that exits on its own keeps its group or job until the run ends: an MSBuild node or compiler server it started may be serving another section's build by then."""
     last_progress = time.monotonic()
     while True:
         for name, (child, started) in running.items():
-            pid, status = os.waitpid(child, os.WNOHANG)
-            if pid != 0:
+            code = child.poll()
+            if code is not None:
                 del running[name]
-                finish(name, os.waitstatus_to_exitcode(status) == 0, time.monotonic() - started)
+                finish(name, code == 0, time.monotonic() - started)
                 return
         memory_peak[0] = max(memory_peak[0], _memory_in_use_mib())
         now = time.monotonic()
@@ -275,14 +265,37 @@ def _reap_one(running: dict[str, tuple[int, float]], finish: Callable[[str, bool
                 killed.add(name)
                 with open(log_path(name), "a", encoding="utf-8") as log:
                     log.write(f"\nFAIL: killed after {SECTION_TIMEOUT:.0f}s, the section backstop (lib/sections.py)\n")
-                _kill_group(child)
+                child.kill()
         if now - last_progress > _PROGRESS_INTERVAL:
             last_progress = now
             print("-- still running: " + ", ".join(f"{name} ({now - started:.0f}s)" for name, (_, started) in running.items()), flush=True)
         time.sleep(0.2)
 
 
+def _install_termination_handlers() -> dict[int, object]:
+    """On POSIX, SIGTERM and SIGHUP become an exception, so the run's cleanup kills every section's group; Windows has neither, and Ctrl-C is already one."""
+    if sys.platform == "win32":
+        return {}
+
+    def terminated(signum: int, _frame: object) -> None:
+        raise SystemExit(f"test-all: {signal.Signals(signum).name}")
+
+    return {signum: signal.signal(signum, terminated) for signum in (signal.SIGTERM, signal.SIGHUP)}
+
+
+def _restore_termination_handlers(previous: Mapping[int, object]) -> None:
+    for signum, handler in previous.items():
+        signal.signal(signum, cast(signal.Handlers, handler))
+
+
 def _memory_in_use_mib() -> float:
+    """The machine's memory in use, in MiB: MemTotal less MemAvailable on Linux, the same pair from GlobalMemoryStatusEx on Windows."""
+    if sys.platform == "win32":
+        status = _MemoryStatusEx()
+        status.dwLength = ctypes.sizeof(status)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            raise ctypes.WinError()
+        return (status.ullTotalPhys - status.ullAvailPhys) / 2**20
     fields: dict[str, int] = {}
     with open("/proc/meminfo", encoding="ascii") as meminfo:
         for line in meminfo:
@@ -292,10 +305,67 @@ def _memory_in_use_mib() -> float:
     return (fields["MemTotal"] - fields["MemAvailable"]) / 1024
 
 
-def _kill_group(pid: int) -> None:
-    assert sys.platform != "win32", "run refuses Windows before forking"
-    try:
-        os.killpg(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        # The group is already gone: the usual case for a section that cleaned up after itself.
-        pass
+# --- Windows: Job objects, through ctypes (the stdlib has no binding).
+
+_CREATE_SUSPENDED = 0x00000004
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+
+
+class _MemoryStatusEx(ctypes.Structure):
+    _fields_ = [("dwLength", ctypes.c_uint32), ("dwMemoryLoad", ctypes.c_uint32), ("ullTotalPhys", ctypes.c_uint64), ("ullAvailPhys", ctypes.c_uint64), ("ullTotalPageFile", ctypes.c_uint64), ("ullAvailPageFile", ctypes.c_uint64), ("ullTotalVirtual", ctypes.c_uint64), ("ullAvailVirtual", ctypes.c_uint64), ("ullAvailExtendedVirtual", ctypes.c_uint64)]
+
+
+class _IoCounters(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_uint64) for name in ("ReadOperationCount", "WriteOperationCount", "OtherOperationCount", "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+
+class _BasicLimits(ctypes.Structure):
+    _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64), ("LimitFlags", ctypes.c_uint32), ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", ctypes.c_uint32), ("Affinity", ctypes.c_size_t), ("PriorityClass", ctypes.c_uint32), ("SchedulingClass", ctypes.c_uint32)]
+
+
+class _ExtendedLimits(ctypes.Structure):
+    _fields_ = [("BasicLimitInformation", _BasicLimits), ("IoInfo", _IoCounters), ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+
+def _win_job() -> int:
+    """A Job object that kills its processes when its last handle closes, so a crashed parent leaves nothing behind."""
+    if sys.platform != "win32":
+        raise RuntimeError("Job objects are Windows-only")
+    kernel32 = ctypes.windll.kernel32
+    kernel32.CreateJobObjectW.restype = ctypes.c_void_p
+    job = kernel32.CreateJobObjectW(None, None)
+    if not job:
+        raise ctypes.WinError()
+    limits = _ExtendedLimits()
+    limits.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not kernel32.SetInformationJobObject(ctypes.c_void_p(job), _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(limits), ctypes.sizeof(limits)):
+        raise ctypes.WinError()
+    return job
+
+
+def _win_contain(job: int, process: "subprocess.Popen[bytes]") -> None:
+    """Puts the suspended child in its job, then lets it run."""
+    if sys.platform != "win32":
+        raise RuntimeError("Job objects are Windows-only")
+    handle = ctypes.c_void_p(int(process._handle))  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownArgumentType]
+    if not ctypes.windll.kernel32.AssignProcessToJobObject(ctypes.c_void_p(job), handle):
+        process.kill()
+        raise ctypes.WinError()
+    # NtResumeProcess resumes every thread of the process; Popen keeps no handle to the main thread for ResumeThread.
+    if ctypes.windll.ntdll.NtResumeProcess(handle) != 0:
+        process.kill()
+        raise RuntimeError(f"NtResumeProcess failed for section child {process.pid}")
+
+
+def _win_terminate(job: int) -> None:
+    if sys.platform != "win32":
+        raise RuntimeError("Job objects are Windows-only")
+    if not ctypes.windll.kernel32.TerminateJobObject(ctypes.c_void_p(job), 1):
+        raise ctypes.WinError()
+
+
+def _win_close(job: int) -> None:
+    if sys.platform != "win32":
+        raise RuntimeError("Job objects are Windows-only")
+    ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(job))

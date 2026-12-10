@@ -43,8 +43,8 @@ class Needs(unittest.TestCase):
             needs = toolchains.command_needs(name[:-3])
             if "ensure_toolchains(" in source:
                 self.assertIsNotNone(needs, f"tools/{name} resolves toolchains but declares no NEEDS")
-                # test-all alone resolves its selected rows' share instead, which is within NEEDS by construction (NEEDS is the union over every row).
-                selection_form = source.count("ensure_toolchains(matrix.toolchain_needs(runnable))") if name == "test-all.py" else 0
+                # test-all alone resolves a share of its rows' needs instead (the selection's, and in a child one row's), within NEEDS by construction (NEEDS is the union over every row).
+                selection_form = source.count("ensure_toolchains(matrix.toolchain_needs(") if name == "test-all.py" else 0
                 self.assertEqual(source.count("ensure_toolchains("), source.count("ensure_toolchains(NEEDS)") + selection_form, f"tools/{name} must resolve exactly its NEEDS")
             else:
                 self.assertIsNone(needs, f"tools/{name} declares NEEDS it never resolves")

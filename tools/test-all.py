@@ -1,7 +1,7 @@
 """`./tool.bat test-all` -- the full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser; lib/matrix.py's Target is the coarser build axis CI splits on), the demo project's desktop and web smokes, plus the static gates as their own rows, with a per-row summary. `--target` and `--row` run part of it (lib/matrix.py), provisioning and building only what that part needs. Sections run concurrently (lib/sections.py), each printed whole in the order below once it and those before it finish. Every section runs even after a failure, except one whose input a failed section was meant to produce; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
 
 import argparse
-import dataclasses
+import functools
 import os
 import shutil
 import subprocess
@@ -174,16 +174,20 @@ def _test_host_out(variant: webvariant.WebVariant) -> str:
     return os.path.join(util.repo_root(), "src", "target", "wasm-publish", "test-wasm", variant.name)
 
 
-@dataclasses.dataclass(frozen=True)
 class Context:
-    """What the rows run against: the resolved toolchains, and what the run derives from them once the build is done."""
-    tc: toolchains.Toolchains
-    src: str
-    tools: str
-    emsdk: dict[str, str]
-    threads_env: dict[str, str]
-    threads_args: list[str]
-    demo_dll: str | None
+    """What a row runs against, built in the row's own process: the resolved toolchains, and what derives from them once the build is done. The demo executable is looked up only by the rows that run it."""
+
+    def __init__(self, tc: toolchains.Toolchains) -> None:
+        self.tc = tc
+        self.src = os.path.join(util.repo_root(), "src")
+        self.tools = os.path.join(util.repo_root(), "tools")
+        self.emsdk = toolchains.emsdk_env(tc.dotnet)
+        # Rust's suite on the threaded web variants' std, so the thread tests single-threaded wasm leaves out run on wasm too. Node rather than the browser because only .NET refuses Node with threads; emscripten doesn't. Node can't load a Worker while the test thread blocks on a join, so every thread a test holds at once must find one already loaded: the pool covers the most any test starts together (rid's concurrent claims, 8) with room to spare, and a strict pool makes a test that outgrows it fail at once rather than deadlock. libtest itself runs tests on the main thread under emscripten. The heap grows because each Rust thread takes a 2 MiB stack from it, and emscripten's default 16 MiB runs out at rid's 8 (pthread_create then fails as heap corruption).
+        self.threads_env, self.threads_args = buildtargets.threads_cargo(self.emsdk, tc.cargo, "threads-tests", ["-pthread", "-sPTHREAD_POOL_SIZE=12", "-sPTHREAD_POOL_SIZE_STRICT=2", "-sALLOW_MEMORY_GROWTH=1"])
+
+    @functools.cached_property
+    def demo_dll(self) -> str | None:
+        return _demo_executable(self.tc.dotnet)
 
 
 # Why rows can't run on Windows yet: the reasons the summary prints for them there.
@@ -326,17 +330,26 @@ def _parse(args: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="./tool.bat test-all", description="Run the test matrix, or the rows of some targets, or some rows by name, with what they need.")
     parser.add_argument("--target", action="append", default=[], help=f"run every row of this target ({', '.join(target.value for target in matrix.Target)}); repeatable")
     parser.add_argument("--row", action="append", default=[], help="run this row, and the rows it needs; repeatable")
+    # Internal: the scheduler's child for one row, after the parent has provisioned and built (lib/sections.py).
+    parser.add_argument("--child", help=argparse.SUPPRESS)
     return parser.parse_args(args)
+
+
+def _run_child(name: str) -> None:
+    """One row, in the process the scheduler started for it: the parent has provisioned and built, so resolving the row's toolchains only finds them. The exit code is the verdict."""
+    row = next((row for row in ROWS if row.name == name), None)
+    if row is None:
+        raise RuntimeError(f"the scheduler asked for row {name!r}, which ROWS doesn't declare")
+    context = Context(toolchains.ensure_toolchains(matrix.toolchain_needs([row])))
+    sys.exit(0 if row.run(context) else 1)
 
 
 def run(args: list[str]) -> None:
     options = _parse(args)
+    if options.child is not None:
+        _run_child(options.child)
     try:
         selected = matrix.select(ROWS, options.target, options.row)
-    except matrix.SelectionError as error:
-        print(f"Error: {error}")
-        sys.exit(1)
-    try:
         platform = matrix.Platform.current()
     except matrix.SelectionError as error:
         print(f"Error: {error}")
@@ -353,19 +366,16 @@ def run(args: list[str]) -> None:
         sys.exit(1)
     tc = toolchains.ensure_toolchains(matrix.toolchain_needs(runnable))
     src = os.path.join(util.repo_root(), "src")
-    env = toolchains.tool_env(tc)
     build_start = time.monotonic()
-    util.run(["scons", *matrix.scons_targets(runnable)], cwd=util.repo_root(), env=env)
+    util.run(["scons", *matrix.scons_targets(runnable)], cwd=util.repo_root(), env=toolchains.tool_env(tc))
     build_seconds = time.monotonic() - build_start
-    emsdk = toolchains.emsdk_env(tc.dotnet)
-    # Rust's suite on the threaded web variants' std, so the thread tests single-threaded wasm leaves out run on wasm too. Node rather than the browser because only .NET refuses Node with threads; emscripten doesn't. Node can't load a Worker while the test thread blocks on a join, so every thread a test holds at once must find one already loaded: the pool covers the most any test starts together (rid's concurrent claims, 8) with room to spare, and a strict pool makes a test that outgrows it fail at once rather than deadlock. libtest itself runs tests on the main thread under emscripten. The heap grows because each Rust thread takes a 2 MiB stack from it, and emscripten's default 16 MiB runs out at rid's 8 (pthread_create then fails as heap corruption).
-    threads_env, threads_args = buildtargets.threads_cargo(emsdk, tc.cargo, "threads-tests", ["-pthread", "-sPTHREAD_POOL_SIZE=12", "-sPTHREAD_POOL_SIZE_STRICT=2", "-sALLOW_MEMORY_GROWTH=1"])
-    context = Context(tc=tc, src=src, tools=os.path.join(util.repo_root(), "tools"), emsdk=emsdk, threads_env=threads_env, threads_args=threads_args, demo_dll=_demo_executable(tc.dotnet))
 
     matrix_start = time.monotonic()
     # Kept when the run is cut short, since what was still running is only in there.
     log_dir = tempfile.mkdtemp(prefix="test-all-logs-", dir=os.path.join(src, "target"))
-    report = sections.run(matrix.bind(runnable, context), log_dir, _banner)
+    this = os.path.abspath(__file__)
+    schedule = [sections.Section(row.name, (sys.executable, "-u", this, "--child", row.name), needs=row.needs, holds=row.holds) for row in runnable]
+    report = sections.run(schedule, log_dir, _banner)
     shutil.rmtree(log_dir)
     matrix_seconds = time.monotonic() - matrix_start
 
