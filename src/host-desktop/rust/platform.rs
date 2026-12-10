@@ -31,12 +31,13 @@ use buckminster_windowing::held::DroppedKeys;
 use buckminster_windowing::text::TextNormalizer;
 use buckminster_windowing::{
     EventKey, EventSemanticAction, EventSemanticsActive, EventWindowCloseRequested,
-    EventWindowFocusChanged, EventWindowResized,
+    EventWindowFocusChanged,
 };
 
 use crate::semantics;
 
 use buckminster_windowing::handle;
+use buckminster_windowing::metrics::WindowMetrics;
 use buckminster_windowing::mouse::{MouseTracker, PIXELS_PER_NOTCH};
 
 // Built from the same keycode list as KeyCode, so the two can't fork. winit's KeyCode is #[non_exhaustive], so variants winit adds later degrade to Unidentified rather than failing the build: accepted, since Unidentified is loud in name and the exhaustive C#<->Rust check still holds.
@@ -71,6 +72,14 @@ struct CommandCreate {
     title: String,
     width: u32,
     height: u32,
+}
+
+// A created window as creation knew it: its handle, its client size in physical pixels and its display scale, which seed the metrics tracker.
+struct Created {
+    window: Rid<handle::Window>,
+    width: u32,
+    height: u32,
+    scale: f32,
 }
 
 // softbuffer 0RGB: dark slate -- obviously a window, obviously not rendering yet.
@@ -121,13 +130,14 @@ struct App {
     by_winit_id: HashMap<WindowId, Rid<handle::Window>>,
     events: EventQueue,
     create_queue: Vec<CommandCreate>,
-    create_results: Vec<(u64, Result<Rid<handle::Window>, String>)>,
+    create_results: Vec<(u64, Result<Created, String>)>,
     next_create_token: u64,
     // One field, not per-window: the keyboard is one device, key events only reach the focused window, and winit re-delivers modifier state on focus change, so it self-corrects (including after a ModifiersChanged dropped for a destroyed window).
     modifiers: Flags<KeyModifiers>,
     // Process-wide like `modifiers`. Cleared on every focus change, gain included: releases made while unfocused never arrive, nor does focus loss for a destroyed window, and on gain X11 re-presses every held key synthetically.
     modifier_keys_held: ModifierKeysHeld<PhysicalKey>,
     mouse: MouseTracker<winit::event::MouseButton>,
+    metrics: WindowMetrics,
     ime_keys: DroppedKeys<PhysicalKey>,
     text: TextNormalizer,
     // Opened on first use and kept: on X11 the clipboard's contents are served from it, and go when it does.
@@ -151,6 +161,7 @@ impl App {
             modifiers: Flags::empty(),
             modifier_keys_held: ModifierKeysHeld::default(),
             mouse: MouseTracker::default(),
+            metrics: WindowMetrics::default(),
             ime_keys: DroppedKeys::default(),
             text: TextNormalizer::default(),
             clipboard: None,
@@ -277,6 +288,9 @@ impl ApplicationHandler for App {
                             window.set_visible(true);
                             // Until the first present this triggers, the window is unmapped on Wayland.
                             window.request_redraw();
+                            // Narrowed to the wire's f32, which UiRoot.Scale also is.
+                            let scale = window.scale_factor() as f32;
+                            let size = window.inner_size();
                             let rid = self.windows.insert(WindowEntry {
                                 ime_caret: None,
                                 access,
@@ -288,7 +302,16 @@ impl ApplicationHandler for App {
                                 window,
                             });
                             self.by_winit_id.insert(winit_id, rid);
-                            self.create_results.push((command.token, Ok(rid)));
+                            self.metrics.created(rid, size.width, size.height, scale);
+                            self.create_results.push((
+                                command.token,
+                                Ok(Created {
+                                    window: rid,
+                                    width: size.width,
+                                    height: size.height,
+                                    scale,
+                                }),
+                            ));
                             // Always on, as on the web: the engine keeps the window's tree current, so an adapter asking for it gets it at once.
                             self.events.push(&EventSemanticsActive {
                                 window: rid,
@@ -339,11 +362,13 @@ impl ApplicationHandler for App {
                 if let Some(entry) = self.windows.get(rid) {
                     entry.window.request_redraw();
                 }
-                self.events.push(&EventWindowResized {
-                    window: rid,
-                    width: size.width,
-                    height: size.height,
-                });
+                self.metrics
+                    .resized(&mut self.events, rid, size.width, size.height);
+            }
+            // Reported at once, and the platform's suggested size is left alone, so a window keeps its logical size where the platform allows. Every backend sends its Resized for the size it then applies within this same dispatch, so it reaches C# in the same pump.
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.metrics
+                    .scale_changed(&mut self.events, rid, scale_factor as f32);
             }
             WindowEvent::CloseRequested => {
                 // Advisory: the platform layer never tears down a window on its own.
@@ -526,9 +551,13 @@ fn platform_events_poll(buf: &mut [u8]) -> Result<(u32, u32), FfiError> {
     with_platform(|state| Ok(state.app.events.poll(buf)))
 }
 
-/// Creates a native window and returns its handle. Synchronous: the command is flushed through about_to_wait by an immediate pump, and one that cannot drain (dead loop) is an error.
-#[buckminster_export(ret_names(window))]
-fn window_create(title: &str, width: u32, height: u32) -> Result<Rid<handle::Window>, FfiError> {
+/// Creates a native window of `width` x `height` physical pixels and returns its handle, its client size in physical pixels and its display scale, as best known at creation: a later difference is reported as an event. Synchronous: the command is flushed through about_to_wait by an immediate pump, and one that cannot drain (dead loop) is an error.
+#[buckminster_export(ret_names(window, actual_width, actual_height, scale))]
+fn window_create(
+    title: &str,
+    width: u32,
+    height: u32,
+) -> Result<(Rid<handle::Window>, u32, u32, f32), FfiError> {
     with_platform(|state| {
         let token = state.app.next_create_token;
         state.app.next_create_token += 1;
@@ -547,7 +576,7 @@ fn window_create(title: &str, width: u32, height: u32) -> Result<Rid<handle::Win
             .position(|(t, _)| *t == token)
         {
             match state.app.create_results.swap_remove(index).1 {
-                Ok(rid) => Ok(rid),
+                Ok(created) => Ok((created.window, created.width, created.height, created.scale)),
                 Err(message) => Err(FfiError::new(
                     FfiCode::External,
                     format!("window creation failed: {message}"),
@@ -575,6 +604,7 @@ fn window_destroy(window: Rid<handle::Window>) -> Result<(), FfiError> {
             Ok(entry) => {
                 state.app.by_winit_id.remove(&entry.window.id());
                 state.app.mouse.forget(window);
+                state.app.metrics.forget(window);
                 state.app.text.forget(window);
                 // Closes the window unless a live render surface still owns a clone of the Arc; then it survives untracked until that surface is destroyed. Correct order is surface-then-window; the surface's clone makes the wrong order safe, not invisible.
                 drop(entry);

@@ -54,6 +54,11 @@ public sealed class WindowingHarness
         Platform.Source.Push(new EventWindowResized { Window = window.NativeRid, Width = width, Height = height });
     }
 
+    public void PushScaleChanged(Window window, float scale)
+    {
+        Platform.Source.Push(new EventWindowScaleChanged { Window = window.NativeRid, Scale = scale });
+    }
+
     public void PushCloseRequested(Window window)
     {
         Platform.Source.Push(new EventWindowCloseRequested { Window = window.NativeRid });

@@ -16,17 +16,25 @@ function installDefaultStyle() {
     defaultStyleInstalled = true;
 }
 
-// Where the browser lacks devicePixelContentBoxSize (Safari), a window's size is its CSS box times the pixel ratio, rounded. On purpose: it can be a pixel off the true device size, and misses a pixel-ratio change that leaves the CSS box alone (zoom, moving between monitors), which is the accepted limitation for those browsers.
+// Where the browser lacks devicePixelContentBoxSize (Safari), a window's size is its CSS box times the pixel ratio, rounded. On purpose: it can be a pixel off the true device size, the accepted limitation for those browsers. A ratio change that leaves the CSS box alone (zoom, moving between monitors) fires no resize observation there, so the ratio's own listener re-derives the size (attachWindow).
 const devicePixelBoxes = typeof ResizeObserverEntry !== 'undefined' && 'devicePixelContentBoxSize' in ResizeObserverEntry.prototype;
+
+function deviceSizeOfCss(cssWidth, cssHeight) {
+    return [Math.round(cssWidth * window.devicePixelRatio), Math.round(cssHeight * window.devicePixelRatio)];
+}
 
 function deviceSize(entry) {
     if (devicePixelBoxes) {
         const box = entry.devicePixelContentBoxSize[0];
         return [box.inlineSize, box.blockSize];
     }
-    const ratio = window.devicePixelRatio || 1;
     const box = entry.contentBoxSize[0];
-    return [Math.round(box.inlineSize * ratio), Math.round(box.blockSize * ratio)];
+    return deviceSizeOfCss(box.inlineSize, box.blockSize);
+}
+
+// The page's device pixel ratio when a window is created, which C# makes the window's starting scale.
+export function pageDevicePixelRatio() {
+    return window.devicePixelRatio;
 }
 
 // One platform module's page state: its event queue, in the order events happened across all its canvases, and its canvases' observers.
@@ -34,9 +42,10 @@ export function createPlatform() {
     return { queue: [], canvases: new Map() };
 }
 
-// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel', 'semantics' (active), 'action' (node, a mirrored node's id as a decimal string, action, number, text). A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last reported (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
+// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels, every observation, deduped by the Rust half), 'scale' (scale: the page's devicePixelRatio), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel', 'semantics' (active), 'action' (node, a mirrored node's id as a decimal string, action, number, text). A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last observed (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
 const recordFields = {
     resized: ['width', 'height'],
+    scale: ['scale'],
     focus: ['focused'],
     key: ['code', 'key', 'pressed', 'repeat', 'composing', 'shift', 'control', 'alt', 'meta'],
     text: ['session', 'how', 'text'],
@@ -94,16 +103,36 @@ export function attachWindow(platform, id, handle) {
     const queue = (event) => {
         platform.queue.push({ window: handle, ...event });
     };
-    let reported = [canvas.width, canvas.height];
+    // The canvas's size in device pixels as last observed, for turning positions between CSS and device pixels; every observation goes to the Rust half, which reports only a change.
+    let observed = [canvas.width, canvas.height];
+    // Its CSS box as last observed, from which the Safari fallback re-derives the device size when only the ratio changes.
+    let observedCss = null;
     const observer = new ResizeObserver((entries) => {
-        const size = deviceSize(entries[entries.length - 1]);
-        // The first observation, at the created size, is no change.
-        if (size[0] !== reported[0] || size[1] !== reported[1]) {
-            reported = size;
-            queue({ kind: 'resized', width: size[0], height: size[1] });
-        }
+        const entry = entries[entries.length - 1];
+        observedCss = [entry.contentBoxSize[0].inlineSize, entry.contentBoxSize[0].blockSize];
+        observed = deviceSize(entry);
+        queue({ kind: 'resized', width: observed[0], height: observed[1] });
     });
     observer.observe(canvas, devicePixelBoxes ? { box: 'device-pixel-content-box' } : {});
+    // The page's device pixel ratio is the window's display scale (never the canvas's own measured CSS-to-device ratio, which rounding jitters on every resize). A media query matching the current ratio stops matching when it changes, so each change re-arms the listener at the new ratio.
+    let ratioQuery = null;
+    // The scale goes first, as everywhere: a size change follows the scale change that caused it.
+    const onRatioChange = () => {
+        watchRatio();
+        if (!devicePixelBoxes && observedCss !== null) {
+            observed = deviceSizeOfCss(observedCss[0], observedCss[1]);
+            queue({ kind: 'resized', width: observed[0], height: observed[1] });
+        }
+    };
+    const watchRatio = () => {
+        queue({ kind: 'scale', scale: window.devicePixelRatio });
+        ratioQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+        ratioQuery.addEventListener('change', onRatioChange, { once: true });
+    };
+    watchRatio();
+    const stopRatio = () => {
+        ratioQuery.removeEventListener('change', onRatioChange);
+    };
     // The window's text agent: a hidden textarea that holds focus while something in the window is editing text, so the browser's IME, its text events and its paste chord work (Flutter's approach). It mirrors the field's committed text and selection as the engine last pushed them (setTextInput), sits at the field's caret so the IME's candidates appear there, and is the window as far as focus goes: the window is focused while the canvas or the textarea is.
     const agent = document.createElement('textarea');
     agent.className = 'buckminster-text-agent';
@@ -259,7 +288,7 @@ export function attachWindow(platform, id, handle) {
         };
     };
     const position = (box, event) => {
-        return { x: event.clientX - box.left, y: event.clientY - box.top, cssWidth: box.cssWidth, cssHeight: box.cssHeight, deviceWidth: reported[0], deviceHeight: reported[1] };
+        return { x: event.clientX - box.left, y: event.clientY - box.top, cssWidth: box.cssWidth, cssHeight: box.cssHeight, deviceWidth: observed[0], deviceHeight: observed[1] };
     };
     const isMouse = (event) => {
         return event.pointerType === 'mouse' || event.pointerType === 'pen';
@@ -321,7 +350,7 @@ export function attachWindow(platform, id, handle) {
     canvas.addEventListener('contextmenu', (event) => {
         event.preventDefault();
     });
-    platform.canvases.set(id, { observer, text, canvas, contentBox, size: () => reported, mirror, attachMirror, focusTarget, ownsFocus });
+    platform.canvases.set(id, { observer, stopRatio, text, canvas, contentBox, size: () => observed, mirror, attachMirror, focusTarget, ownsFocus });
     canvas.focus({ preventScroll: true });
     queue({ kind: 'semantics', active: true });
 }
@@ -329,6 +358,7 @@ export function attachWindow(platform, id, handle) {
 export function removeCanvas(platform, id) {
     const entry = platform.canvases.get(id);
     entry.observer.disconnect();
+    entry.stopRatio();
     entry.text.agent.remove();
     if (entry.mirror.container !== null) {
         entry.mirror.container.remove();
@@ -362,14 +392,14 @@ export function setTextInput(platform, id, active, session, value, selectionStar
         agent.value = value;
         agent.setSelectionRange(selectionStart, selectionEnd);
     }
-    // From the window's device pixels to the page's, through the content box and the size the window last reported, as the mouse's positions go the other way.
+    // From the window's device pixels to the page's, through the content box and the size last observed, as the mouse's positions go the other way.
     const box = entry.contentBox();
     const [deviceWidth, deviceHeight] = entry.size();
-    const scaleX = deviceWidth > 0 ? box.cssWidth / deviceWidth : 1;
-    const scaleY = deviceHeight > 0 ? box.cssHeight / deviceHeight : 1;
-    agent.style.left = `${box.left + caretX * scaleX}px`;
-    agent.style.top = `${box.top + caretY * scaleY}px`;
-    agent.style.height = `${Math.max(1, caretHeight * scaleY)}px`;
+    const cssPerDeviceX = deviceWidth > 0 ? box.cssWidth / deviceWidth : 1;
+    const cssPerDeviceY = deviceHeight > 0 ? box.cssHeight / deviceHeight : 1;
+    agent.style.left = `${box.left + caretX * cssPerDeviceX}px`;
+    agent.style.top = `${box.top + caretY * cssPerDeviceY}px`;
+    agent.style.height = `${Math.max(1, caretHeight * cssPerDeviceY)}px`;
     rehost(entry);
     if (entry.ownsFocus() && document.activeElement !== agent) {
         agent.focus({ preventScroll: true });
@@ -471,7 +501,7 @@ function parseNode(fields) {
 }
 
 // A node's element, as its record says: its ARIA role and states, and its box, from its parent's top-left, in CSS pixels.
-function describe(element, record, scale, isRoot) {
+function describe(element, record, cssPerDevice, isRoot) {
     element.dataset.node = record.id;
     if (!isRoot && record.role !== 'textbox') {
         setAttribute(element, 'role', record.role);
@@ -503,7 +533,7 @@ function describe(element, record, scale, isRoot) {
         element.prepend(document.createTextNode(record.value));
     }
     if (!isRoot) {
-        element.style.cssText = `position: absolute; left: ${record.x * scale}px; top: ${record.y * scale}px; width: ${record.width * scale}px; height: ${record.height * scale}px; margin: 0; padding: 0; overflow: ${record.clips ? 'hidden' : 'visible'};`;
+        element.style.cssText = `position: absolute; left: ${record.x * cssPerDevice}px; top: ${record.y * cssPerDevice}px; width: ${record.width * cssPerDevice}px; height: ${record.height * cssPerDevice}px; margin: 0; padding: 0; overflow: ${record.clips ? 'hidden' : 'visible'};`;
     }
 }
 
@@ -532,7 +562,7 @@ export function applySemantics(platform, id, update) {
     }
     const box = entry.contentBox();
     const [deviceWidth] = entry.size();
-    const scale = deviceWidth > 0 ? box.cssWidth / deviceWidth : 1;
+    const cssPerDevice = deviceWidth > 0 ? box.cssWidth / deviceWidth : 1;
     const listed = [];
     for (const line of lines.slice(1)) {
         const fields = line.split('\t');
@@ -583,7 +613,7 @@ export function applySemantics(platform, id, update) {
     }
     for (const { record, element } of listed) {
         const isRoot = record.id === root;
-        describe(element, record, scale, isRoot);
+        describe(element, record, cssPerDevice, isRoot);
         // In order, moving only what is out of place, so a new sibling never moves (and blurs, ending a composition in) the element holding focus.
         const wanted = record.children.map((child) => mirror.elements.get(child)).filter((child) => child !== undefined);
         const active = document.activeElement;
@@ -613,7 +643,7 @@ export function applySemantics(platform, id, update) {
     // Placed at every update, so a page that scrolled or moved the canvas meanwhile is caught up with.
     const rootRecord = mirror.records.get(root);
     if (rootRecord !== undefined) {
-        mirror.container.style.cssText = `position: fixed; left: ${box.left + rootRecord.x * scale}px; top: ${box.top + rootRecord.y * scale}px; width: ${rootRecord.width * scale}px; height: ${rootRecord.height * scale}px; margin: 0; padding: 0; pointer-events: none; opacity: 0; overflow: visible;`;
+        mirror.container.style.cssText = `position: fixed; left: ${box.left + rootRecord.x * cssPerDevice}px; top: ${box.top + rootRecord.y * cssPerDevice}px; width: ${rootRecord.width * cssPerDevice}px; height: ${rootRecord.height * cssPerDevice}px; margin: 0; padding: 0; pointer-events: none; opacity: 0; overflow: visible;`;
     }
     mirror.focus = focus;
     mirror.focusFirst = focusFirst === '1';

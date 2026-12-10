@@ -64,21 +64,24 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
         return Native.WebEventsPoll(events, buffer);
     }
 
-    RidWindow IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
+    NativeWindowCreated IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
     {
         // Asked first, on its own: it refuses a call from the wrong thread before the page makes a canvas no window would own. A JS number, which a wasm32 pthread pointer fits exactly.
         double thread = Native.WebPlatformCanvasThread();
+        float scale = (float)PageDevicePixelRatio();
         string id = CreateCanvas((int)width, (int)height, thread);
         SetTitle(title);
         RidWindow window = Native.WebWindowCreate(id);
         canvases.Add(window, id);
+        Native.WebEventsWindowCreated(events, window, width, height, scale);
         AttachWindow(page!, id, window.Raw.ToString(CultureInfo.InvariantCulture));
-        return window;
+        return new NativeWindowCreated(window, width, height, scale);
     }
 
     void IPlatformWindowing.DestroyNativeWindow(RidWindow window)
     {
         Native.WebWindowDestroy(window);
+        Native.WebEventsWindowDestroyed(events, window);
         RemoveCanvas(page!, canvases[window]);
         canvases.Remove(window);
     }
@@ -132,6 +135,9 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
 
     [JSImport("createCanvas", JsModule)]
     private static partial string CreateCanvas(int width, int height, double thread);
+
+    [JSImport("pageDevicePixelRatio", JsModule)]
+    private static partial double PageDevicePixelRatio();
 
     [JSImport("attachWindow", JsModule)]
     private static partial void AttachWindow(JSObject platform, string id, string window);

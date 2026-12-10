@@ -54,12 +54,15 @@ public sealed class ModulePlatformFake : IModule, IPlatformEventSource, IPlatfor
         return ((IPlatformEventSource)Source).Poll(buffer);
     }
 
-    RidWindow IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
+    /// <summary>The display scale windows are created at, as a monitor's would be. A test changing it later pushes the scale change itself.</summary>
+    public float DisplayScale { get; set; } = 1f;
+
+    NativeWindowCreated IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
     {
         // Distinct, so windows stay separately addressable.
         RidWindow window = new RidWindow(nextRid++);
         live.Add(window);
-        return window;
+        return new NativeWindowCreated(window, width, height, DisplayScale);
     }
 
     void IPlatformWindowing.DestroyNativeWindow(RidWindow window)

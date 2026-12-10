@@ -16,6 +16,9 @@ public sealed class ModulePlatformFake : IModule, IPlatformClipboard, IPlatformE
     /// What the clipboard holds, as writes left it; a paste request pastes it to the asking window.
     public string Clipboard { get; set; }
     public Type[] Dependencies { get; }
+
+    /// The display scale windows are created at, as a monitor's would be. A test changing it later pushes the scale change itself.
+    public float DisplayScale { get; set; }
     public int LiveWindowCount { get; }
 
     /// Every semantics update the windows were pushed, in order.
@@ -46,6 +49,7 @@ public sealed class WindowingHarness
     public void PushMouseMoved(Window window, MouseMoveEventData move);
     public void PushMouseWheel(Window window, MouseWheelEventData wheel);
     public void PushResized(Window window, uint width, uint height);
+    public void PushScaleChanged(Window window, float scale);
     public void PushSemanticAction(Window window, SemanticActionEventData action);
     public void PushSemanticsActive(Window window, bool active);
     public void PushTextDelete(Window window, TextDeleteEventData delete);

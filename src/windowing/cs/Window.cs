@@ -7,7 +7,7 @@ namespace Buckminster.Os;
 
 // A window as ModuleWindow manages it, backed by a native window from the platform. Id is the per-module creation-order index, stable across runs where native RIDs are not, so a future recorded trace would key on it. Close is cooperative: CloseRequested is advisory, Destroy is the teardown, and calling Destroy from a CloseRequested handler is the expected idiom.
 //
-// An event whose state the window stores passes only the window, and handlers read the new state from it (Resized: Width and Height, updated before the event fires); an event carrying state the window does not store passes it as an argument (FocusChanged's bool, Key's KeyEventData, the mouse events' payloads).
+// An event whose state the window stores passes only the window, and handlers read the new state from it (Resized: Width and Height, ScaleChanged: Scale, each updated before its event fires); an event carrying state the window does not store passes it as an argument (FocusChanged's bool, Key's KeyEventData, the mouse events' payloads).
 public sealed class Window
 {
     private readonly ModuleWindow module;
@@ -23,6 +23,8 @@ public sealed class Window
     public string Title { get; private set; }
     public uint Width { get; private set; }
     public uint Height { get; private set; }
+    /// <summary>The display scale where the window is shown: physical pixels per logical pixel, from the OS's display scaling and, on the web, the page's zoom. Always finite and positive. <see cref="Width"/> and <see cref="Height"/> are physical; divided by this, they are the window's size in logical pixels.</summary>
+    public float Scale { get; private set; }
     public bool IsDestroyed { get; private set; }
     /// <summary>What the window's text agent was last told: the field being edited, or null when nothing is.</summary>
     public TextInputState? TextInput { get; private set; }
@@ -30,6 +32,8 @@ public sealed class Window
     public bool SemanticsActive { get; private set; }
 
     public event Action<Window>? Resized;
+    /// <summary>The window's <see cref="Scale"/> changed: it moved to a monitor of another scale, the OS's scaling changed, or the page was zoomed. A size change it causes comes as its own <see cref="Resized"/>: on desktop at once after this, in the same pump, and on the web possibly a frame later.</summary>
+    public event Action<Window>? ScaleChanged;
     public event Action<Window>? CloseRequested;
     public event Action<Window, KeyEventData>? Key;
     public event Action<Window, TextInsertEventData>? TextInserted;
@@ -61,6 +65,11 @@ public sealed class Window
         public void RaiseResized(uint width, uint height)
         {
             window.RaiseResized(width, height);
+        }
+
+        public void RaiseScaleChanged(float scale)
+        {
+            window.RaiseScaleChanged(scale);
         }
 
         public void RaiseCloseRequested()
@@ -131,21 +140,22 @@ public sealed class Window
     }
 
     // The only way to make a Window, so none exists without its write side handed to its maker.
-    internal static Window Create(ModuleWindow module, uint id, RidWindow nativeRid, string title, uint width, uint height, out IWindowController controller)
+    internal static Window Create(ModuleWindow module, uint id, string title, NativeWindowCreated created, out IWindowController controller)
     {
-        Window window = new Window(module, id, nativeRid, title, width, height);
+        Window window = new Window(module, id, title, created);
         controller = new Controller(window);
         return window;
     }
 
-    private Window(ModuleWindow module, uint id, RidWindow nativeRid, string title, uint width, uint height)
+    private Window(ModuleWindow module, uint id, string title, NativeWindowCreated created)
     {
         this.module = module;
         Id = id;
-        NativeRid = nativeRid;
+        NativeRid = created.Window;
         Title = title;
-        Width = width;
-        Height = height;
+        Width = created.Width;
+        Height = created.Height;
+        Scale = created.Scale;
     }
 
     public void SetTitle(string title)
@@ -204,6 +214,12 @@ public sealed class Window
         Width = width;
         Height = height;
         Resized?.Invoke(this);
+    }
+
+    private void RaiseScaleChanged(float scale)
+    {
+        Scale = scale;
+        ScaleChanged?.Invoke(this);
     }
 
     private void RaiseCloseRequested()

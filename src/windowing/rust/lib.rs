@@ -1,7 +1,8 @@
-//! The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `mouse`), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, DPI/scale, monitors) lands here too.
+//! The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `metrics`, `mouse`), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
 
 pub mod handle;
 pub mod held;
+pub mod metrics;
 pub mod mouse;
 pub mod text;
 
@@ -19,6 +20,15 @@ pub struct EventWindowResized {
     pub window: Rid<handle::Window>,
     pub width: u32,
     pub height: u32,
+}
+
+/// A window's display scale changed: how many physical pixels make one logical pixel where it is shown, from the OS's display scaling and, on the web, the page's zoom. Always finite and positive. Reported on its own, never folded into a resize: on desktop the resize the change causes follows it at once, and on the web the two can arrive a frame apart.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventWindowScaleChanged {
+    pub window: Rid<handle::Window>,
+    pub scale: f32,
 }
 
 /// The user asked the window to close. Advisory only: the consumer decides whether to destroy.

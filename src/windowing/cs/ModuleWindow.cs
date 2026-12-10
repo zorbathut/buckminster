@@ -33,6 +33,7 @@ public sealed class ModuleWindow : IModule
         platform = Engine.Module<IPlatformWindowing>();
         ModuleEvents events = Engine.Module<ModuleEvents>();
         events.Register<EventWindowResized>(OnResized);
+        events.Register<EventWindowScaleChanged>(OnScaleChanged);
         events.Register<EventWindowCloseRequested>(OnCloseRequested);
         events.Register<EventWindowFocusChanged>(OnFocusChanged);
         events.Register<EventKey>(OnKey);
@@ -69,13 +70,14 @@ public sealed class ModuleWindow : IModule
         get { return platform ?? throw new InvalidOperationException("ModuleWindow has no platform until the engine initializes it"); }
     }
 
+    /// <summary>Creates a window of <paramref name="width"/> x <paramref name="height"/> physical pixels. Its <see cref="Window.Width"/>, <see cref="Window.Height"/> and <see cref="Window.Scale"/> start as the platform best knew them at creation and may change before its first frame (a Wayland window learns its scale once shown; a web page lays its canvas out to its own CSS), so whatever depends on them follows <see cref="Window.Resized"/> and <see cref="Window.ScaleChanged"/> rather than reading them once.</summary>
     public Window CreateWindow(string title, uint width, uint height)
     {
-        RidWindow nativeRid = Platform.CreateNativeWindow(title, width, height);
-        Window window = Window.Create(this, nextWindowId, nativeRid, title, width, height, out IWindowController controller);
+        NativeWindowCreated created = Platform.CreateNativeWindow(title, width, height);
+        Window window = Window.Create(this, nextWindowId, title, created, out IWindowController controller);
         nextWindowId += 1;
         windows.Add(window);
-        byNativeRid.Add(nativeRid, controller);
+        byNativeRid.Add(created.Window, controller);
         return window;
     }
 
@@ -101,6 +103,14 @@ public sealed class ModuleWindow : IModule
         if (Resolve(e.Window, out IWindowController? controller))
         {
             controller.RaiseResized(e.Width, e.Height);
+        }
+    }
+
+    private void OnScaleChanged(in EventWindowScaleChanged e)
+    {
+        if (Resolve(e.Window, out IWindowController? controller))
+        {
+            controller.RaiseScaleChanged(e.Scale);
         }
     }
 

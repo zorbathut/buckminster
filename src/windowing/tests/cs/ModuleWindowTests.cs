@@ -160,6 +160,7 @@ public class ModuleWindowTests
         Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
         List<string> journal = new List<string>();
         window.Resized += w => journal.Add("resized");
+        window.ScaleChanged += w => journal.Add("scale-changed");
         window.Key += (w, key) => journal.Add("key");
         window.FocusChanged += (w, focused) => journal.Add("focus");
         window.CloseRequested += w => journal.Add("close-requested");
@@ -168,6 +169,7 @@ public class ModuleWindowTests
         window.MouseWheel += (w, wheel) => journal.Add("mouse-wheel");
         window.MouseInsideChanged += (w, inside) => journal.Add("mouse-inside");
         harness.PushResized(window, 800, 600);
+        harness.PushScaleChanged(window, 2f);
         harness.PushKey(window, new KeyEventData(KeyCode.Space, default, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
         harness.PushFocusChanged(window, true);
         harness.PushCloseRequested(window);
@@ -178,7 +180,7 @@ public class ModuleWindowTests
         window.Destroy();
         harness.PumpEvents();
         Assert.That(journal, Is.Empty);
-        Assert.That(window.Width, Is.EqualTo(320u));
+        Assert.That((window.Width, window.Scale), Is.EqualTo((320u, 1f)));
 
         // The same inside one pump: the close handler destroys the window, and the key record queued behind it is dropped rather than delivered.
         Window second = harness.ModuleWindow.CreateWindow("second", 320, 240);
@@ -221,6 +223,26 @@ public class ModuleWindowTests
         harness.PumpEvents();
         Assert.That(window.Width, Is.EqualTo(800u));
         Assert.That(window.Height, Is.EqualTo(600u));
+    }
+
+    [Test]
+    public void Scale_StartsAsCreationReportedIt_AndUpdatesBeforeScaleChangedFires()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        harness.Platform.DisplayScale = 1.5f;
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 301, 201);
+        Window other = harness.ModuleWindow.CreateWindow("other", 301, 201);
+        Assert.That((window.Width, window.Height, window.Scale), Is.EqualTo((301u, 201u, 1.5f)));
+        float seen = 0;
+        window.ScaleChanged += w => seen = w.Scale;
+        harness.Platform.Source.Push(new EventWindowScaleChanged { Window = window.NativeRid, Scale = 2.25f });
+        harness.PumpEvents();
+        Assert.Multiple(() =>
+        {
+            Assert.That(seen, Is.EqualTo(2.25f));
+            Assert.That(other.Scale, Is.EqualTo(1.5f));
+        });
     }
 
     [Test]

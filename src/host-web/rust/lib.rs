@@ -7,7 +7,7 @@ mod semantics;
 
 use std::sync::Mutex;
 
-use buckminster_core::event::{EventPayload, EventQueue};
+use buckminster_core::event::EventQueue;
 use buckminster_core::ffi::{FfiCode, FfiError, Flags, buckminster_export};
 use buckminster_core::rid::{Rid, RidAllocator};
 #[cfg(target_os = "emscripten")]
@@ -17,11 +17,11 @@ use buckminster_input::modifiers::ModifierKeysHeld;
 use buckminster_input::{KeyModifiers, MouseButton, TextDeleteDirection};
 use buckminster_windowing::handle::Window;
 use buckminster_windowing::held::{DroppedKeys, HeldInWindows};
+use buckminster_windowing::metrics::WindowMetrics;
 use buckminster_windowing::mouse::{MouseTracker, PIXELS_PER_NOTCH};
 use buckminster_windowing::text::TextNormalizer;
 use buckminster_windowing::{
     EventKey, EventSemanticAction, EventSemanticsActive, EventWindowFocusChanged,
-    EventWindowResized,
 };
 
 struct WebWindow {
@@ -156,6 +156,8 @@ struct WebEvents {
     keys_held: HeldInWindows<String, (KeyCode, u32)>,
     // Buttons by their DOM `button` number. A window destroyed with buttons down leaves its state until the queue goes, as its keys do.
     mouse: MouseTracker<i32>,
+    // Seeded per window at creation (web_events_window_created), forgotten at its destruction (web_events_window_destroyed).
+    metrics: WindowMetrics,
     // Keys pressed into a composition, by DOM `code`: the page reports them, marked, and they and their releases go no further, as on desktop.
     ime_keys: DroppedKeys<String>,
     text: TextNormalizer,
@@ -188,14 +190,6 @@ fn with_event_queue<R>(
     })
 }
 
-fn push_event<T: EventPayload>(
-    queue: Rid<handle::WebEvents>,
-    what: &str,
-    event: &T,
-) -> Result<(), FfiError> {
-    with_event_queue(queue, what, |queue| queue.events.push(event))
-}
-
 /// Creates a platform instance's event queue, which the page's events are pushed onto and polled from.
 #[buckminster_export(ret_names(queue))]
 fn web_events_create() -> Result<Rid<handle::WebEvents>, FfiError> {
@@ -205,9 +199,35 @@ fn web_events_create() -> Result<Rid<handle::WebEvents>, FfiError> {
             modifier_keys_held: ModifierKeysHeld::default(),
             keys_held: HeldInWindows::default(),
             mouse: MouseTracker::default(),
+            metrics: WindowMetrics::default(),
             ime_keys: DroppedKeys::default(),
             text: TextNormalizer::default(),
         }))
+    })
+}
+
+/// Tells the queue a window's client size in device pixels and display scale as its creation reported them to the engine, so the page's first observations of the same values report nothing and any difference is reported. Before the page starts the window's events.
+#[buckminster_export]
+fn web_events_window_created(
+    queue: Rid<handle::WebEvents>,
+    window: Rid<Window>,
+    width: u32,
+    height: u32,
+    scale: f32,
+) -> Result<(), FfiError> {
+    with_event_queue(queue, "web events window created", |queue| {
+        queue.metrics.created(window, width, height, scale)
+    })
+}
+
+/// Tells the queue a window is gone, so its size and scale are forgotten and a report the page queued for it before it went is dropped.
+#[buckminster_export]
+fn web_events_window_destroyed(
+    queue: Rid<handle::WebEvents>,
+    window: Rid<Window>,
+) -> Result<(), FfiError> {
+    with_event_queue(queue, "web events window destroyed", |queue| {
+        queue.metrics.forget(window)
     })
 }
 
@@ -235,6 +255,7 @@ fn web_events_poll(queue: Rid<handle::WebEvents>, buf: &mut [u8]) -> Result<(u32
 /// Queues one pump's page events, as host.js `takeEvents` encodes them: a record per line, its fields split by tabs, the kind first, then the window's handle in decimal and the kind's own fields in this order:
 ///
 /// - `resized`: width, height (device pixels)
+/// - `scale`: scale (the page's `devicePixelRatio`)
 /// - `focus`: focused
 /// - `key`: code, key, pressed, repeat, composing (the page's text element was composing: the key is the IME's), then the modifiers
 /// - `text`: session, how (`typed`, `commit` or `paste`), text
@@ -270,6 +291,7 @@ fn push_record(queue: Rid<handle::WebEvents>, record: &str) -> Result<(), FfiErr
             fields.parse("width")?,
             fields.parse("height")?,
         ),
+        "scale" => web_event_scale_changed(queue, window, fields.parse("scale")?),
         "focus" => web_event_focus_changed(queue, window, fields.bool("focused")?),
         "key" => {
             let code = fields.text("code")?;
@@ -505,22 +527,31 @@ fn percent_decode(text: &str) -> Option<String> {
     String::from_utf8(decoded).ok()
 }
 
-/// Queues a window's resize to `width` x `height` device pixels.
+/// A window's canvas measured `width` x `height` device pixels: queued as a resize when that differs from the size last reported.
 fn web_event_resized(
     queue: Rid<handle::WebEvents>,
     window: Rid<Window>,
     width: u32,
     height: u32,
 ) -> Result<(), FfiError> {
-    push_event(
-        queue,
-        "web event resized",
-        &EventWindowResized {
-            window,
-            width,
-            height,
-        },
-    )
+    with_event_queue(queue, "web event resized", |queue| {
+        queue
+            .metrics
+            .resized(&mut queue.events, window, width, height)
+    })
+}
+
+/// The page's device pixel ratio is `scale`: queued as the window's scale change when that differs from the scale last reported.
+fn web_event_scale_changed(
+    queue: Rid<handle::WebEvents>,
+    window: Rid<Window>,
+    scale: f32,
+) -> Result<(), FfiError> {
+    with_event_queue(queue, "web event scale", |queue| {
+        queue
+            .metrics
+            .scale_changed(&mut queue.events, window, scale)
+    })
 }
 
 /// Queues a window's focus gain or loss. A loss first releases every key and mouse button still down in the window, cancelled and with no modifiers, as X11 reports focus-out releases.
@@ -795,7 +826,11 @@ fn modifier_bit(code: &str, key: &str) -> Option<KeyModifiers> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buckminster_windowing::{EventTextDelete, EventTextInsert, EventTextPreedit};
+    use buckminster_core::event::EventPayload;
+    use buckminster_windowing::{
+        EventTextDelete, EventTextInsert, EventTextPreedit, EventWindowResized,
+        EventWindowScaleChanged,
+    };
 
     // The same keys desktop's key_character pins, read from the DOM's `key`: the hosts agree where the web can know the answer.
     #[buckminster_test_support::test]
@@ -851,6 +886,8 @@ mod tests {
     #[buckminster_test_support::test]
     fn pushed_events_poll_as_windowing_records_in_order() {
         let queue = web_events_create().expect("create");
+        // Seeded at another size, so the resize below is a change.
+        web_events_window_created(queue, Rid::from_raw(7), 1, 1, 1.0).expect("seed");
         let window = Rid::<Window>::from_raw(7);
         web_event_resized(queue, window, 640, 360).expect("resized");
         web_event_focus_changed(queue, window, true).expect("focus");
@@ -950,10 +987,46 @@ mod tests {
         web_events_destroy(queue).expect("destroy");
     }
 
+    // Size and scale records against what creation reported: the page sends every raw observation, and only a difference is queued. A scale the page can't have produced fails the push.
+    #[buckminster_test_support::test]
+    fn size_and_scale_records_report_only_differences_from_creation() {
+        let queue = web_events_create().expect("create");
+        let window = Rid::<Window>::from_raw(7);
+        web_events_window_created(queue, window, 640, 360, 2.0).expect("seed");
+        web_events_push(
+            queue,
+            "resized\t7\t640\t360\nscale\t7\t2\nscale\t7\t2.200000047683716\nresized\t7\t704\t396\nresized\t7\t704\t396\n",
+        )
+        .expect("push");
+        let mut buf = [0u8; 1024];
+        let (written, remaining) = web_events_poll(queue, &mut buf).expect("poll");
+        assert_eq!(remaining, 0);
+        let mut records = Vec::new();
+        let mut at = 0;
+        while at < written as usize {
+            let (_, size) = header(&buf[at..]);
+            records.push(&buf[at..at + 12 + size]);
+            at += 12 + size;
+        }
+        assert_eq!(records.len(), 2);
+        let scale: EventWindowScaleChanged = payload(records[0]);
+        assert_eq!((scale.window, scale.scale), (window, 2.2));
+        let resized: EventWindowResized = payload(records[1]);
+        assert_eq!((resized.width, resized.height), (704, 396));
+        assert!(web_events_push(queue, "scale\t7\tlarge\n").is_err());
+        // A report the page queued before the window went is dropped.
+        web_events_window_destroyed(queue, window).expect("forget");
+        web_events_push(queue, "resized\t7\t1\t1\nscale\t7\t3\n").expect("push");
+        assert_eq!(web_events_poll(queue, &mut buf).expect("poll"), (0, 0));
+        web_events_destroy(queue).expect("destroy");
+    }
+
     // The page's encoding (host.js takeEvents) against the parser: each kind's fields in their order, an escaped key, and the modifiers' bit order.
     #[buckminster_test_support::test]
     fn pushed_records_translate_as_the_event_functions_do() {
         let queue = web_events_create().expect("create");
+        // Seeded at another size, so the resize below is a change.
+        web_events_window_created(queue, Rid::from_raw(7), 1, 1, 1.0).expect("seed");
         web_events_push(
             queue,
             "resized\t7\t640\t360\nfocus\t7\t1\nkey\t7\tShiftLeft\tShift\t1\t0\t0\t1\t0\t0\t0\nkey\t7\tBackslash\t%C3%A9%09\t1\t1\t0\t0\t1\t1\t1\n",

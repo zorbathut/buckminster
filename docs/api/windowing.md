@@ -8,12 +8,14 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ### `crate`
 
-> The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `mouse`), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, DPI/scale, monitors) lands here too.
+> The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `metrics`, `mouse`), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
 
 ```rust
 pub mod handle;
 
 pub mod held;
+
+pub mod metrics;
 
 pub mod mouse;
 
@@ -27,6 +29,15 @@ pub struct EventWindowResized {
     pub window: Rid<handle::Window>,
     pub width: u32,
     pub height: u32,
+}
+
+/// A window's display scale changed: how many physical pixels make one logical pixel where it is shown, from the OS's display scaling and, on the web, the page's zoom. Always finite and positive. Reported on its own, never folded into a resize: on desktop the resize the change causes follows it at once, and on the web the two can arrive a frame apart.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventWindowScaleChanged {
+    pub window: Rid<handle::Window>,
+    pub scale: f32,
 }
 
 /// The user asked the window to close. Advisory only: the consumer decides whether to destroy.
@@ -250,6 +261,43 @@ impl<K: PartialEq> DroppedKeys<K> {
 }
 ```
 
+### `crate::metrics`
+
+> A window's size and display scale's one path onto the wire: every host seeds a [`WindowMetrics`] with what it knew at creation and feeds it every raw size and scale report, and it pushes `EventWindowResized` and `EventWindowScaleChanged` only for a value that differs from the last one known, so the hosts dedupe alike by construction (ARCHITECTURE "Hosts behave alike"). Creation's values are a best guess on some platforms (a Wayland window has no output until shown, a web canvas is laid out by the page after it exists), so a later report that differs is always pushed: the seed is what makes that correction exact rather than a guess at what C# was told.
+
+```rust
+/// One host's last reported size and scale per window.
+#[derive(Default)]
+pub struct WindowMetrics {
+    /* private fields */
+}
+
+impl WindowMetrics {
+    /// Seeds `window` with the size and scale creation reported to C#, so a report of the same values pushes nothing. A host seeds a window before the platform can report anything for it.
+    pub fn created(&mut self, window: Rid<Window>, width: u32, height: u32, scale: f32);
+
+    /// The platform says `window`'s client area is `width` x `height` device pixels.
+    pub fn resized(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        width: u32,
+        height: u32,
+    );
+
+    /// The platform says `window`'s display scale is `scale`, which its source keeps finite and positive (winit asserts it; a browser's `devicePixelRatio` is).
+    pub fn scale_changed(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        scale: f32,
+    );
+
+    /// Forgets a destroyed window, reporting nothing for it.
+    pub fn forget(&mut self, window: Rid<Window>);
+}
+```
+
 ### `crate::mouse`
 
 > The mouse's one path onto the wire: every host feeds its platform's raw mouse reports to a [`MouseTracker`], which keeps what the records' contracts need (the last position, whether the mouse is inside, the buttons held) and pushes `EventMouse*` records, so the hosts agree by construction (ARCHITECTURE "Hosts behave alike").
@@ -375,6 +423,8 @@ public sealed class ModuleWindow : IModule
 {
     /// The window module a host boot-lists beside its platform module; it finds the platform and ModuleEvents at Initialize.
     public ModuleWindow();
+
+    /// Creates a window of width x height physical pixels. Its Width, Height and Scale start as the platform best knew them at creation and may change before its first frame (a Wayland window learns its scale once shown; a web page lays its canvas out to its own CSS), so whatever depends on them follows Resized and ScaleChanged rather than reading them once.
     public Window CreateWindow(string title, uint width, uint height);
 }
 
@@ -385,6 +435,9 @@ public sealed class Window
     public uint Height { get; }
     public uint Id { get; }
     public bool IsDestroyed { get; }
+
+    /// The display scale where the window is shown: physical pixels per logical pixel, from the OS's display scaling and, on the web, the page's zoom. Always finite and positive. Width and Height are physical; divided by this, they are the window's size in logical pixels.
+    public float Scale { get; }
 
     /// Whether assistive tech is reading the window, so its semantics writer pushes what it shows (Window)). Both hosts keep it on from a window's start: the web can't tell whether a screen reader runs, and desktop answers its screen reader from the tree it was pushed.
     public bool SemanticsActive { get; }
@@ -402,6 +455,9 @@ public sealed class Window
     public event Action<Window, MouseMoveEventData>? MouseMoved;
     public event Action<Window, MouseWheelEventData>? MouseWheel;
     public event Action<Window>? Resized;
+
+    /// The window's Scale changed: it moved to a monitor of another scale, the OS's scaling changed, or the page was zoomed. A size change it causes comes as its own Resized: on desktop at once after this, in the same pump, and on the web possibly a frame later.
+    public event Action<Window>? ScaleChanged;
 
     /// Assistive tech asked a node of the window's semantics tree to do something; its writer, a UI bridge, carries it out.
     public event Action<Window, SemanticActionEventData>? SemanticAction;
@@ -651,6 +707,18 @@ public struct EventWindowResized : IEventPayload
     public void BuckminsterValidate();
 }
 
+/// A window's display scale changed: how many physical pixels make one logical pixel where it is shown, from the OS's display scaling and, on the web, the page's zoom. Always finite and positive. Reported on its own, never folded into a resize: on desktop the resize the change causes follows it at once, and on the web the two can arrive a frame apart.
+public struct EventWindowScaleChanged : IEventPayload
+{
+    public float Scale;
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Nothing to check: this payload has no enum or bool fields at any depth. Present so ModuleEvents validates every payload through one contract.
+    public void BuckminsterValidate();
+}
+
 /// An opaque handle to a Rust-side Window. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.
 public readonly struct RidWindow : IEquatable<RidWindow>
 {
@@ -696,8 +764,8 @@ public interface IPlatformSemantics
 /// A platform's native windows, which the boot list's ModuleWindow creates and destroys through: exactly the window operations it consumes. A host's platform module implements it; event delivery is the separate IPlatformEventSource.
 public interface IPlatformWindowing
 {
-    /// A new native window, its handle minted by the platform's window allocator.
-    RidWindow CreateNativeWindow(string title, uint width, uint height);
+    /// A new native window of width x height physical pixels, its handle minted by the platform's window allocator, with its client size in physical pixels and its display scale as best known at creation. A later difference is reported as an event, so the platform's tracking must start from these same values.
+    NativeWindowCreated CreateNativeWindow(string title, uint width, uint height);
 
     /// Destroys a native window this platform created.
     void DestroyNativeWindow(RidWindow window);
@@ -707,6 +775,17 @@ public interface IPlatformWindowing
 
     /// Retitles a native window this platform created.
     void SetNativeWindowTitle(RidWindow window, string title);
+}
+
+/// A native window as its creation knew it: its handle, its client size in physical pixels and its display scale (physical pixels per logical pixel, finite and positive).
+public readonly struct NativeWindowCreated : IEquatable<NativeWindowCreated>
+{
+    /// A native window as its creation knew it: its handle, its client size in physical pixels and its display scale (physical pixels per logical pixel, finite and positive).
+    public NativeWindowCreated(RidWindow Window, uint Width, uint Height, float Scale);
+    public uint Height { get; set; }
+    public float Scale { get; set; }
+    public uint Width { get; set; }
+    public RidWindow Window { get; set; }
 }
 
 /// Host-facing access to a window.

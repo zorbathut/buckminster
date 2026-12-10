@@ -7,6 +7,8 @@ internal interface IWindowController
 {
     void RaiseResized(uint width, uint height);
 
+    void RaiseScaleChanged(float scale);
+
     void RaiseCloseRequested();
 
     void RaiseFocusChanged(bool focused);

@@ -6,6 +6,9 @@
 #[ignore = "needs a display server; run manually"]
 fn create_pump_destroy_round_trip() {
     let mut window: u64 = 0;
+    let mut width: u32 = 0;
+    let mut height: u32 = 0;
+    let mut scale: f32 = 0.0;
     let title = "buckminster window_live probe";
     let code = unsafe {
         crate::platform::buckminster_window_create(
@@ -14,6 +17,9 @@ fn create_pump_destroy_round_trip() {
             320,
             240,
             &mut window,
+            &mut width,
+            &mut height,
+            &mut scale,
         )
     };
     assert_eq!(
@@ -21,6 +27,10 @@ fn create_pump_destroy_round_trip() {
         "window create failed (is a display server available?)"
     );
     assert_ne!(window, 0);
+    assert!(
+        scale > 0.0,
+        "a created window reports a positive display scale, got {scale}"
+    );
 
     // A few pumps to let the compositor configure the window; poll everything that shows up.
     let mut seen_any = false;
