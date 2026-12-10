@@ -2,6 +2,7 @@
 name = "buckminster-wasm-root"
 version.workspace = true
 edition = "2024"
+license = "MIT"
 
 [lib]
 path = "rust/lib.rs"
