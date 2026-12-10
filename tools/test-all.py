@@ -205,6 +205,12 @@ def _wasm_sections(dotnet: str, chrome: str, variant: webvariant.WebVariant) -> 
     return cells
 
 
+# Clears a directory the run regenerates. A missing one is the clean state; any other failure (on Windows, a file another process still holds) raises, failing the section, because a half-cleared tree would let stale output pass.
+def _remove_tree(path: str) -> None:
+    if os.path.lexists(path):
+        shutil.rmtree(path)
+
+
 # The code of src/WasmLink.props's backstop refusal, which _check_variant_backstop expects.
 _BACKSTOP_REFUSAL = "BUCKMINSTERWEB001"
 
@@ -219,8 +225,8 @@ def _check_variant_backstop(dotnet: str) -> bool:
     try:
         completed = subprocess.run(command, cwd=util.repo_root(), capture_output=True, text=True, timeout=600)
     finally:
-        shutil.rmtree(variant.obj_root(host), ignore_errors=True)
-        shutil.rmtree(os.path.join(host, "bin", os.path.basename(variant.obj_root(host))), ignore_errors=True)
+        _remove_tree(variant.obj_root(host))
+        _remove_tree(os.path.join(host, "bin", os.path.basename(variant.obj_root(host))))
     if completed.returncode != 0 and _BACKSTOP_REFUSAL in completed.stdout:
         print("refused as expected")
         return True
@@ -264,7 +270,7 @@ def run(args: list[str]) -> None:
         ok = True
         try:
             # Staging dirs are keyed on hash-suffixed binary names; clear the parent so stale ones don't accumulate.
-            shutil.rmtree(os.path.join(src, "target", "browser-rust-tests"), ignore_errors=True)
+            _remove_tree(os.path.join(src, "target", "browser-rust-tests"))
             binaries = wasmbrowser.list_rust_wasm_test_binaries(tc.cargo, emsdk)
             if not binaries:
                 print("FAIL: no wasm test binaries found")
