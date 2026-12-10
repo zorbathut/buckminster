@@ -457,10 +457,15 @@ def list_rust_wasm_test_binaries(cargo: str, env: dict[str, str]) -> list[str]:
     return binaries
 
 
+def rust_staging_root() -> str:
+    """Where stage_rust_test stages, one dir per test binary: every browser's Rust row serves what it finds there."""
+    return os.path.join(util.repo_root(), "src", "target", "browser-rust-tests")
+
+
 def stage_rust_test(js_path: str) -> str:
-    """Copy one test binary's .js/.wasm pair into a staging dir with a generated harness page; returns the dir."""
+    """Copy one test binary's .js/.wasm pair into a staging dir under rust_staging_root with a generated harness page; returns the dir."""
     name = os.path.splitext(os.path.basename(js_path))[0]
-    staging = os.path.join(util.repo_root(), "src", "target", "browser-rust-tests", name)
+    staging = os.path.join(rust_staging_root(), name)
     os.makedirs(staging, exist_ok=True)
     shutil.copy2(js_path, staging)
     shutil.copy2(os.path.splitext(js_path)[0] + ".wasm", staging)

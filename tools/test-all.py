@@ -142,19 +142,28 @@ def _publish_wasm(dotnet: str, csproj: str, out: str, variant: webvariant.WebVar
         return None
 
 
-# The web page smoke: the demo project's web executable, published and loaded in a headed browser (driver and verdict: websmoke). The build's build-projects step already generated its glue.
-def _run_web_page_smoke(dotnet: str, browser: browsers.Browser, executable: str, variant: webvariant.WebVariant) -> bool:
+def _demo_layout() -> projectgen.Layout | None:
     try:
-        layout = projectgen.plan(os.path.join(util.repo_root(), "demo", "usergame"), util.repo_root())
+        return projectgen.plan(os.path.join(util.repo_root(), "demo", "usergame"), util.repo_root())
     except projectgen.ProjectError as error:
         print(f"FAIL: {error}")
+        return None
+
+
+# The demo project's web executable, published for the variant's page rows; the build's build-projects step already generated its glue.
+def _publish_web_page(dotnet: str, variant: webvariant.WebVariant) -> bool:
+    layout = _demo_layout()
+    return layout is not None and _publish_wasm(dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), variant) is not None
+
+
+# The web page smoke: the demo project's web executable, as its publish row left it, loaded in a headed browser (driver and verdict: websmoke).
+def _run_web_page_smoke(browser: browsers.Browser, executable: str, variant: webvariant.WebVariant) -> bool:
+    layout = _demo_layout()
+    if layout is None:
         return False
     out = projectgen.web_publish_dir(layout, variant)
-    page = _publish_wasm(dotnet, layout.web_project, out, variant)
-    if page is None:
-        return False
     try:
-        outcome = websmoke.run(browser, executable, page, os.path.join(out, browser.name, "smoke-failures"), variant.isolated)
+        outcome = websmoke.run(browser, executable, wasmnative.served_dir(out), os.path.join(out, browser.name, "smoke-failures"), variant.isolated)
     except (RuntimeError, OSError) as error:
         print(f"FAIL: {error}")
         return False
@@ -223,9 +232,10 @@ def _blockers(*reasons: Mapping[matrix.Platform, str]) -> Mapping[matrix.Platfor
 
 
 def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
-    """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in each browser, and the demo project's page in each browser. The AOT publishes hold the "aot" budget."""
+    """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in each browser, and the demo project's page, published once in a row of its own and smoked in each browser. The AOT publishes hold the "aot" budget."""
     publish_holds = ("aot",) if variant.aot else ()
     publish_name = _cell_name("cs-wasm-publish", variant)
+    page_publish_name = _cell_name("cs-web-page-publish", variant)
 
     def publish(context: Context) -> bool:
         return _publish_wasm(context.tc.dotnet, os.path.join(context.src, "test-wasm", "cs", "Buckminster.Tests.Wasm.csproj"), _test_host_out(variant), variant) is not None
@@ -249,7 +259,7 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
 
     def page_cell(browser: browsers.Browser) -> Callable[[Context], bool]:
         def run(context: Context) -> bool:
-            return _run_web_page_smoke(context.tc.dotnet, browser, browser.executable(context.tc), variant)
+            return _run_web_page_smoke(browser, browser.executable(context.tc), variant)
         return run
 
     web = matrix.Target.WEB
@@ -257,10 +267,11 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
     rows: list[matrix.Row[Context]] = [matrix.Row(publish_name, web, publish, holds=publish_holds, scons_targets=build)]
     if variant.runs_on_node:
         rows.append(matrix.Row(_cell_name("cs-wasm-node", variant), web, node, needs=(publish_name,), toolchains=frozenset({toolchains.Need.NODE})))
+    rows.append(matrix.Row(page_publish_name, web, lambda context: _publish_web_page(context.tc.dotnet, variant), holds=publish_holds, scons_targets=build))
     for browser in browsers.ALL:
         rows.append(matrix.Row(_cell_name(browser.row_name("cs-wasm-browser"), variant), web, browser_cell(browser), needs=(publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=browser.unsupported))
     for browser in browsers.ALL:
-        rows.append(matrix.Row(_cell_name(browser.row_name("cs-web-page"), variant), web, page_cell(browser), holds=publish_holds, toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, scons_targets=build, unsupported=_blockers(browser.unsupported, _PAGE_SMOKE)))
+        rows.append(matrix.Row(_cell_name(browser.row_name("cs-web-page"), variant), web, page_cell(browser), needs=(page_publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=_blockers(browser.unsupported, _PAGE_SMOKE)))
     return rows
 
 
@@ -311,23 +322,34 @@ def _rust_native(context: Context) -> bool:
     return ok
 
 
+def _rust_wasm_browser_stage(context: Context) -> bool:
+    try:
+        # Staging dirs are keyed on hash-suffixed binary names; clear the parent so stale ones don't accumulate.
+        _remove_tree(wasmbrowser.rust_staging_root())
+        binaries = wasmbrowser.list_rust_wasm_test_binaries(context.tc.cargo, context.emsdk)
+        if not binaries:
+            print("FAIL: no wasm test binaries found")
+            return False
+        for binary in binaries:
+            print(f"staged {wasmbrowser.stage_rust_test(binary)}")
+    except (RuntimeError, OSError) as error:
+        print(f"FAIL: {error}")
+        return False
+    return True
+
+
 def _rust_wasm_browser(browser: browsers.Browser) -> Callable[[Context], bool]:
-    """The Rust wasm test binaries, each staged into its own page and run headless: the Rust wasm suite renders nothing."""
+    """The staged Rust wasm test binaries, each in its own page, headless: the Rust wasm suite renders nothing."""
     def run(context: Context) -> bool:
+        root = wasmbrowser.rust_staging_root()
+        staged = sorted(os.listdir(root)) if os.path.isdir(root) else []
+        if not staged:
+            print(f"FAIL: nothing is staged in {root}")
+            return False
         ok = True
-        try:
-            # Staging dirs are keyed on hash-suffixed binary names; clear the parent so stale ones don't accumulate.
-            _remove_tree(os.path.join(context.src, "target", "browser-rust-tests"))
-            binaries = wasmbrowser.list_rust_wasm_test_binaries(context.tc.cargo, context.emsdk)
-            if not binaries:
-                print("FAIL: no wasm test binaries found")
-                ok = False
-            for binary in binaries:
-                staging = wasmbrowser.stage_rust_test(binary)
-                ok = _run_browser_page(browser, browser.executable(context.tc), staging, "index.html", os.path.basename(binary), os.path.join(staging, browser.name, "golden-failures"), wasmbrowser.HEADLESS, False) and ok
-        except (RuntimeError, OSError) as error:
-            print(f"FAIL: {error}")
-            ok = False
+        for name in staged:
+            staging = os.path.join(root, name)
+            ok = _run_browser_page(browser, browser.executable(context.tc), staging, "index.html", name, os.path.join(staging, browser.name, "golden-failures"), wasmbrowser.HEADLESS, False) and ok
         return ok
     return run
 
@@ -346,7 +368,9 @@ ROWS: list[matrix.Row[Context]] = [
     matrix.Row("rust-wasm-node", matrix.Target.WEB, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=context.src, env=context.emsdk, timeout=600), holds=("cargo",), toolchains=frozenset({toolchains.Need.NODE})),
     # Its own target and build dirs (buildtargets.threads_cargo), so no cargo hold.
     matrix.Row("rust-wasm-node-threads", matrix.Target.WEB, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *context.threads_args], cwd=context.src, env=context.threads_env, timeout=900), toolchains=frozenset({toolchains.Need.NODE})),
-    *[matrix.Row(browser.row_name("rust-wasm-browser"), matrix.Target.WEB, _rust_wasm_browser(browser), holds=("cargo",), toolchains=browser.needs, unsupported=browser.unsupported) for browser in browsers.ALL],
+    # Staged once for every browser's row, which then holds nothing while its browser runs.
+    matrix.Row("rust-wasm-browser-stage", matrix.Target.WEB, _rust_wasm_browser_stage, holds=("cargo",)),
+    *[matrix.Row(browser.row_name("rust-wasm-browser"), matrix.Target.WEB, _rust_wasm_browser(browser), needs=("rust-wasm-browser-stage",), toolchains=browser.needs, unsupported=browser.unsupported) for browser in browsers.ALL],
     matrix.Row("cs-native", matrix.Target.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
     matrix.Row("cs-desktop-host", matrix.Target.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
     matrix.Row("cs-desktop-windowed", matrix.Target.DESKTOP, lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOWED_SMOKE),

@@ -1,8 +1,23 @@
-"""Unit tests for the browser axis: the browsers keep their rows apart."""
+"""Unit tests for the browser axis: the browsers keep their rows apart, and test-all's twin rows share their inputs through rows of their own."""
 
+import importlib.util
+import os
 import unittest
+from types import ModuleType
 
 from lib import browsers
+from lib import matrix
+from lib import toolchains
+from lib import util
+
+
+def _test_all() -> ModuleType:
+    path = os.path.join(util.repo_root(), "tools", "test-all.py")
+    spec = importlib.util.spec_from_file_location("buckminster_test_all_rows", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class Browsers(unittest.TestCase):
@@ -13,6 +28,29 @@ class Browsers(unittest.TestCase):
 
     def test_chrome_is_the_unsuffixed_reference(self) -> None:
         self.assertEqual(browsers.CHROME.suffix, "")
+
+
+class BrowserRows(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.rows: dict[str, matrix.Row[object]] = {row.name: row for row in _test_all().ROWS}
+
+    def test_headed_browser_rows_can_start_their_xvfb(self) -> None:
+        # They run headed on an Xvfb of their own on Linux, which the windowed smoke's prerequisites provide.
+        for name, row in self.rows.items():
+            if name.startswith(("cs-wasm-browser", "cs-web-page")) and "publish" not in name:
+                self.assertIn(toolchains.Need.WINDOWED_SMOKE, row.toolchains, name)
+
+    def test_twin_rows_share_their_input_through_a_row_of_its_own(self) -> None:
+        # Two browsers' rows publishing or staging into one tree at once would race; each needs the one row that does it.
+        for name, row in self.rows.items():
+            if name.startswith("cs-web-page") and "publish" not in name:
+                self.assertEqual([need for need in row.needs if need.startswith("cs-web-page-publish")], [need for need in row.needs], name)
+                self.assertEqual(len(row.needs), 1, name)
+                self.assertEqual(row.scons_targets, (), name)
+            if name.startswith("rust-wasm-browser") and name != "rust-wasm-browser-stage":
+                self.assertEqual(row.needs, ("rust-wasm-browser-stage",), name)
+                self.assertEqual(row.holds, (), name)
 
 
 if __name__ == "__main__":
