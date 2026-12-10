@@ -342,7 +342,7 @@ public class LogPipelineTests
         // Emitted by log::error! in demesne.rs: category and file are stamped by the macro, not passed from C#.
         Assert.That(received, Has.Count.EqualTo(2));
         Assert.That(received[0].Category, Is.EqualTo("buckminster_core::demesne"));
-        Assert.That(received[0].File, Does.Contain("demesne.rs"));
+        Assert.That(received[0].File, Does.EndWith("core/rust/demesne.rs"));
         Assert.That(received[0].Line, Is.GreaterThan(0));
         Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
     }

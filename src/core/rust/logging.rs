@@ -195,9 +195,14 @@ pub(crate) fn install_panic_hook() {
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             let capture = PanicCapture {
-                location: info
-                    .location()
-                    .map_or_else(String::new, |location| location.to_string()),
+                location: info.location().map_or_else(String::new, |location| {
+                    format!(
+                        "{}:{}:{}",
+                        source_path(Cow::Borrowed(location.file())),
+                        location.line(),
+                        location.column()
+                    )
+                }),
                 trace: std::backtrace::Backtrace::force_capture(),
             };
             PANIC_STASH.with(|stash| *stash.borrow_mut() = Some(capture));
@@ -403,6 +408,15 @@ impl log::Log for LoggerBuckminster {
     fn flush(&self) {}
 }
 
+// Source paths as records carry them: /-separated on every platform, as C#'s are, since rustc writes file!() with the build host's separator. Unconditional, because cfg!(windows) names the target and wasm built on Windows carries backslashes too; records' paths are for matching and display, never for opening, so a backslash inside a Unix file name is the only loss.
+fn source_path<'a>(file: Cow<'a, str>) -> Cow<'a, str> {
+    if file.contains('\\') {
+        Cow::Owned(file.replace('\\', "/"))
+    } else {
+        file
+    }
+}
+
 // Both producers converge here. Callers have already passed the global max_level gate. native_capture is false for managed records: their interesting stack is spliced at delivery, and a native capture would only show the log export's plumbing.
 fn emit_record(
     level: i32,
@@ -412,6 +426,7 @@ fn emit_record(
     native_capture: bool,
     message: String,
 ) {
+    let file = source_path(file);
     if level <= LEVEL_STDERR.load(Ordering::Relaxed) {
         channel_immediate(level, &category, &file, line, &message);
     }
@@ -740,6 +755,18 @@ mod tests {
     use super::*;
 
     #[buckminster_test_support::test]
+    fn source_paths_are_slash_separated_on_every_target() {
+        assert_eq!(
+            source_path(Cow::Borrowed(r"core\rust\demesne.rs")),
+            "core/rust/demesne.rs"
+        );
+        assert_eq!(
+            source_path(Cow::Borrowed("core/rust/demesne.rs")),
+            "core/rust/demesne.rs"
+        );
+    }
+
+    #[buckminster_test_support::test]
     fn override_matching_is_segment_aware() {
         assert!(override_applies("winit", "winit"));
         assert!(override_applies("winit", "winit::event_loop"));
@@ -865,8 +892,8 @@ mod tests {
         assert!(result.is_err());
         let capture = take_panic_capture().expect("the hook stashed a capture");
         assert!(
-            capture.location.contains("logging.rs"),
-            "location names this file: {}",
+            capture.location.contains("core/rust/logging.rs"),
+            "location names this file, /-separated on every platform: {}",
             capture.location
         );
         #[cfg(not(target_os = "emscripten"))]

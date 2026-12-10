@@ -54,6 +54,7 @@ All notable changes to this project will be documented in this file.
 - Generated bindings broken by raw identifiers (`r#type`).
 - Desktop window creation crashing on Windows.
 - Absolute build-machine source paths in C# log records and PDBs on Windows.
+- Backslash-separated source paths in Rust log records and panic reports on Windows.
 - Toolchain downloads failing certificate verification on Windows when Windows hadn't yet installed the server's root certificate.
 
 ## [0.0.0-dev] - 2026-12-01
