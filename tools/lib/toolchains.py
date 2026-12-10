@@ -11,7 +11,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import urllib.request
 
 from lib import provision
 from lib import util
@@ -299,9 +298,7 @@ def _install_rustup(homes: dict[str, str]) -> None:
     env.update(homes)
     with tempfile.TemporaryDirectory() as tmp:
         installer = os.path.join(tmp, os.path.basename(url))
-        print(f"Downloading {url}")
-        with urllib.request.urlopen(url, timeout=300) as response, open(installer, "wb") as out:
-            shutil.copyfileobj(response, out)
+        provision.download(url, installer)
         os.chmod(installer, os.stat(installer).st_mode | stat.S_IXUSR)
         # No default toolchain: rustup installs the rust-toolchain.toml pin (with its components/targets) on first cargo use, and any other would be a wasted multi-hundred-MB download. Minimal profile: rustc/cargo/std only.
         util.run([installer, "-y", "--no-modify-path", "--profile", "minimal", "--default-toolchain", "none"], env=env)
@@ -405,11 +402,11 @@ def _install_dotnet(target: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         if util.platformswitch(linux=False, windows=True, mac=False):
             script = os.path.join(tmp, "dotnet-install.ps1")
-            _download_to("https://dot.net/v1/dotnet-install.ps1", script)
+            provision.download("https://dot.net/v1/dotnet-install.ps1", script)
             util.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Channel", channel, "-InstallDir", target])
         else:
             script = os.path.join(tmp, "dotnet-install.sh")
-            _download_to("https://dot.net/v1/dotnet-install.sh", script)
+            provision.download("https://dot.net/v1/dotnet-install.sh", script)
             util.run(["bash", script, "--channel", channel, "--install-dir", target])
 
 
@@ -446,12 +443,6 @@ def _check_windows_path_room(root: str, deepest_relative: int) -> None:
         raise provision.Abort(f"cannot read the LongPathsEnabled registry value ({error}), needed to check that {root} leaves room for the SDK's deepest paths")
     if enabled != 1:
         raise provision.Abort(f"installing into {root} would create paths longer than Windows' 260-character limit, and long paths are disabled. Clone the repo to a shorter path, run `./tool.bat provision user-wide` to install under your profile instead, or enable long paths (needs admin).")
-
-
-def _download_to(url: str, dest: str) -> None:
-    print(f"Downloading {url}")
-    with urllib.request.urlopen(url, timeout=300) as response, open(dest, "wb") as out:
-        shutil.copyfileobj(response, out)
 
 
 def emsdk_env(dotnet: str) -> dict[str, str]:
@@ -672,7 +663,7 @@ def _node_asset(platform_name: str, extension: str, executable: str) -> provisio
 
 def _node_sha256(asset: provision.Asset) -> str:
     listing_url = f"https://nodejs.org/dist/v{_NODE_VERSION}/SHASUMS256.txt"
-    with urllib.request.urlopen(listing_url, timeout=60) as response:
+    with provision.open_url(listing_url, timeout=60) as response:
         listing = response.read().decode("utf-8")
     name = os.path.basename(asset.url)
     for line in listing.splitlines():

@@ -5,6 +5,7 @@ import dataclasses
 import errno
 import functools
 import hashlib
+import http.client
 import os
 import platform
 import shutil
@@ -281,9 +282,14 @@ def resolve_artifact(session: Session, artifact: Artifact) -> str:
     return dest
 
 
-def _download(url: str, dest: str) -> None:
+def open_url(url: str, timeout: float) -> http.client.HTTPResponse:
+    """urlopen for every fetch under tools/. build/test_remote.py is stdlib-only by design and fetches with plain urlopen."""
+    return urllib.request.urlopen(url, timeout=timeout)
+
+
+def download(url: str, dest: str) -> None:
     print(f"Downloading {url}")
-    with urllib.request.urlopen(url, timeout=300) as response, open(dest, "wb") as out:
+    with open_url(url, timeout=300) as response, open(dest, "wb") as out:
         shutil.copyfileobj(response, out)
 
 
@@ -301,7 +307,7 @@ def _install_artifact(artifact: Artifact, asset: Asset, dest: str) -> None:
     staging = tempfile.mkdtemp(prefix=".staging-", dir=os.path.dirname(dest))
     try:
         archive = os.path.join(staging, os.path.basename(asset.url))
-        _download(asset.url, archive)
+        download(asset.url, archive)
         if artifact.sha256 is not None:
             expected = artifact.sha256(asset)
             actual = sha256_of(archive)
