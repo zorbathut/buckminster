@@ -1,6 +1,7 @@
 """`./tool.bat test-all` -- the full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser; lib/matrix.py's Target is the coarser build axis CI splits on), the demo project's desktop and web smokes, plus the static gates as their own rows, with a per-row summary. `--target` and `--row` run part of it (lib/matrix.py), provisioning and building only what that part needs. Sections run concurrently (lib/sections.py), each printed whole in the order below once it and those before it finish. Every section runs even after a failure, except one whose input a failed section was meant to produce; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
 
 import argparse
+import contextlib
 import functools
 import os
 import shutil
@@ -8,9 +9,11 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable, Generator, Mapping
 from types import MappingProxyType
 from typing import cast
 
+from lib import browsers
 from lib import buildtargets
 from lib import desktopsmoke
 from lib import matrix
@@ -38,9 +41,9 @@ def _run_section(command: list[str], cwd: str, env: dict[str, str] | None = None
         return False
 
 
-def _run_browser_page(chrome: str, serve_dir: str, page: str, label: str, dump_dir: str, display: str | None = None, isolated: bool = False) -> bool:
+def _run_browser_page(browser: browsers.Browser, executable: str, serve_dir: str, page: str, label: str, dump_dir: str, screen: wasmbrowser.Screen, isolated: bool) -> bool:
     try:
-        run = wasmbrowser.run_page(chrome, serve_dir, page, display, isolated=isolated)
+        run = wasmbrowser.run_page(functools.partial(browser.open_page, executable, serve_dir, page, screen, None, isolated))
     except (RuntimeError, OSError) as error:
         # TimeoutError is an OSError; either way the section fails and the summary still prints.
         print(f"FAIL: {label}: {error}")
@@ -53,16 +56,19 @@ def _run_browser_page(chrome: str, serve_dir: str, page: str, label: str, dump_d
         print(f"golden failure dump: {path}")
     if run.code is None:
         print(f"FAIL: {label}: the page never produced the BUCKMINSTER-TEST-EXIT sentinel (see captured output above)")
-        _trace_rerun(chrome, serve_dir, page, label, display, isolated)
+        if browser.trace_opener is not None:
+            _trace_rerun(browser.trace_opener, executable, serve_dir, page, label, screen, isolated)
+        else:
+            print(f"no traced rerun: {browser.name}'s driver can't collect caught exceptions (WAITING.md \"WebDriver BiDi: no pause on caught exceptions\"); the Chrome row's rerun names them if it fails the same way")
         return False
     return run.code == 0
 
 
-# After an abort or hang, one more run with every JS exception traced, so the failure names the exception behind it (an abort over a swallowed JS exception otherwise says only "panic in a function that cannot unwind"). Diagnostic only: the cell has failed whatever this run does, and tracing shifts timing enough that it may not fail at all.
-def _trace_rerun(chrome: str, serve_dir: str, page: str, label: str, display: str | None, isolated: bool) -> None:
+# After an abort or hang, one more run with every JS exception traced (browsers.Browser.trace_opener), so the failure names the exception behind it (an abort over a swallowed JS exception otherwise says only "panic in a function that cannot unwind"). Diagnostic only: the cell has failed whatever this run does, and tracing shifts timing enough that it may not fail at all.
+def _trace_rerun(trace_opener: wasmbrowser.PageOpener, executable: str, serve_dir: str, page: str, label: str, screen: wasmbrowser.Screen, isolated: bool) -> None:
     print(f"--- {label}: rerunning with JS exceptions traced ---")
     try:
-        run = wasmbrowser.run_page(chrome, serve_dir, page, display, trace_exceptions=True, isolated=isolated)
+        run = wasmbrowser.run_page(functools.partial(trace_opener, executable, serve_dir, page, screen, None, isolated))
     except (RuntimeError, OSError) as error:
         print(f"the traced rerun failed to run: {error}")
         return
@@ -72,6 +78,17 @@ def _trace_rerun(chrome: str, serve_dir: str, page: str, label: str, display: st
     if run.code is None:
         print("--- traced rerun's console tail ---")
         print("\n".join(run.console[-12:]))
+
+
+# A headed browser's screen for the block: an Xvfb of its own on Linux, logging to log_path, and the session's own desktop on Windows, which has no display a test can own.
+@contextlib.contextmanager
+def _headed_screen(log_path: str) -> Generator[wasmbrowser.Screen, None, None]:
+    if sys.platform == "win32":
+        yield wasmbrowser.DESKTOP
+        return
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    with windowsmoke.xvfb(log_path) as display:
+        yield wasmbrowser.x_display(display)
 
 
 # The desktop demo smoke: the demo project's built executable runs its headless composition to 100 ticks and exits clean (verdict: desktopsmoke.judge). Runs the dll scons built (dotnet run would rebuild outside scons's rust-before-dotnet ordering).
@@ -126,17 +143,18 @@ def _publish_wasm(dotnet: str, csproj: str, out: str, variant: webvariant.WebVar
 
 
 # The web page smoke: the demo project's web executable, published and loaded in a headed browser (driver and verdict: websmoke). The build's build-projects step already generated its glue.
-def _run_web_page_smoke(dotnet: str, chrome: str, variant: webvariant.WebVariant) -> bool:
+def _run_web_page_smoke(dotnet: str, browser: browsers.Browser, executable: str, variant: webvariant.WebVariant) -> bool:
     try:
         layout = projectgen.plan(os.path.join(util.repo_root(), "demo", "usergame"), util.repo_root())
     except projectgen.ProjectError as error:
         print(f"FAIL: {error}")
         return False
-    page = _publish_wasm(dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), variant)
+    out = projectgen.web_publish_dir(layout, variant)
+    page = _publish_wasm(dotnet, layout.web_project, out, variant)
     if page is None:
         return False
     try:
-        outcome = websmoke.run(chrome, page, os.path.join(projectgen.web_publish_dir(layout, variant), "smoke-failures"), variant.isolated)
+        outcome = websmoke.run(browser, executable, page, os.path.join(out, browser.name, "smoke-failures"), variant.isolated)
     except (RuntimeError, OSError) as error:
         print(f"FAIL: {error}")
         return False
@@ -190,16 +208,22 @@ class Context:
         return _demo_executable(self.tc.dotnet)
 
 
-# Why rows can't run on Windows yet: the reasons the summary prints for them there.
-_CDP_PIPE = "the browser driver speaks CDP over fds 3/4, POSIX-only until its Windows channel lands"
-_HEADLESS_BROWSER = MappingProxyType({matrix.Platform.WINDOWS: _CDP_PIPE})
-_HEADED_BROWSER = MappingProxyType({matrix.Platform.WINDOWS: f"{_CDP_PIPE}; and it runs headed on an Xvfb of its own"})
-_PAGE_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: f"{_CDP_PIPE}; and it drives the page with xdotool on Xvfb, X11-only until the Win32 input driver lands"})
+# Why rows can't run on a platform yet, beyond their browser's own reasons (browsers.Browser.unsupported): the reasons the summary prints.
+_PAGE_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "it drives the page with xdotool on Xvfb, X11-only until the Win32 input driver lands"})
 _WINDOWED_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until the Win32 input driver lands"})
 
 
+def _blockers(*reasons: Mapping[matrix.Platform, str]) -> Mapping[matrix.Platform, str]:
+    """Every blocker per platform, joined, so lifting one doesn't leave the row to crash on the next (matrix.Row.unsupported)."""
+    joined: dict[matrix.Platform, str] = {}
+    for table in reasons:
+        for platform, reason in table.items():
+            joined[platform] = f"{joined[platform]}; and {reason}" if platform in joined else reason
+    return MappingProxyType(joined)
+
+
 def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
-    """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in the browser, and the demo project's page. The AOT publishes hold the "aot" budget."""
+    """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in each browser, and the demo project's page in each browser. The AOT publishes hold the "aot" budget."""
     publish_holds = ("aot",) if variant.aot else ()
     publish_name = _cell_name("cs-wasm-publish", variant)
 
@@ -207,26 +231,36 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
         return _publish_wasm(context.tc.dotnet, os.path.join(context.src, "test-wasm", "cs", "Buckminster.Tests.Wasm.csproj"), _test_host_out(variant), variant) is not None
 
     def node(context: Context) -> bool:
-        # One publish serves both test host cells: its two entry scripts (Node's main.mjs, the browser's index.html) share a bundle.
+        # One publish serves every test host cell: its entry scripts (Node's main.mjs, the browser's index.html) share a bundle.
         return _run_section(["node", "main.mjs"], cwd=wasmnative.served_dir(_test_host_out(variant)), timeout=600)
 
-    def browser(context: Context) -> bool:
-        bundle = wasmnative.served_dir(_test_host_out(variant))
-        # Headed, on an Xvfb of its own: the suite's canvas tests need a headed browser (lib/wasmbrowser.py _ChromePipe).
-        try:
-            with windowsmoke.xvfb(os.path.join(os.path.dirname(bundle), "xvfb.log")) as display:
-                return _run_browser_page(context.tc.chrome, bundle, "index.html", "wasm test page", os.path.join(os.path.dirname(bundle), "golden-failures"), display, isolated=variant.isolated)
-        except (RuntimeError, OSError) as error:
-            print(f"FAIL: {error}")
-            return False
+    def browser_cell(browser: browsers.Browser) -> Callable[[Context], bool]:
+        def run(context: Context) -> bool:
+            bundle = wasmnative.served_dir(_test_host_out(variant))
+            written = os.path.join(os.path.dirname(bundle), browser.name)
+            # Headed: the suite's canvas tests need a headed browser (lib/wasmbrowser.py _ChromePipe, lib/wasmbrowserfirefox.py).
+            try:
+                with _headed_screen(os.path.join(written, "xvfb.log")) as screen:
+                    return _run_browser_page(browser, browser.executable(context.tc), bundle, "index.html", "wasm test page", os.path.join(written, "golden-failures"), screen, variant.isolated)
+            except (RuntimeError, OSError) as error:
+                print(f"FAIL: {error}")
+                return False
+        return run
+
+    def page_cell(browser: browsers.Browser) -> Callable[[Context], bool]:
+        def run(context: Context) -> bool:
+            return _run_web_page_smoke(context.tc.dotnet, browser, browser.executable(context.tc), variant)
+        return run
 
     web = matrix.Target.WEB
     build = tuple(variant.scons_targets)
     rows: list[matrix.Row[Context]] = [matrix.Row(publish_name, web, publish, holds=publish_holds, scons_targets=build)]
     if variant.runs_on_node:
         rows.append(matrix.Row(_cell_name("cs-wasm-node", variant), web, node, needs=(publish_name,), toolchains=frozenset({toolchains.Need.NODE})))
-    rows.append(matrix.Row(_cell_name("cs-wasm-browser", variant), web, browser, needs=(publish_name,), toolchains=frozenset({toolchains.Need.CHROME, toolchains.Need.WINDOWED_SMOKE}), unsupported=_HEADED_BROWSER))
-    rows.append(matrix.Row(_cell_name("cs-web-page", variant), web, lambda context: _run_web_page_smoke(context.tc.dotnet, context.tc.chrome, variant), holds=publish_holds, toolchains=frozenset({toolchains.Need.CHROME, toolchains.Need.WINDOWED_SMOKE}), scons_targets=build, unsupported=_PAGE_SMOKE))
+    for browser in browsers.ALL:
+        rows.append(matrix.Row(_cell_name(browser.row_name("cs-wasm-browser"), variant), web, browser_cell(browser), needs=(publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=browser.unsupported))
+    for browser in browsers.ALL:
+        rows.append(matrix.Row(_cell_name(browser.row_name("cs-web-page"), variant), web, page_cell(browser), holds=publish_holds, toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, scons_targets=build, unsupported=_blockers(browser.unsupported, _PAGE_SMOKE)))
     return rows
 
 
@@ -277,22 +311,25 @@ def _rust_native(context: Context) -> bool:
     return ok
 
 
-def _rust_wasm_browser(context: Context) -> bool:
-    ok = True
-    try:
-        # Staging dirs are keyed on hash-suffixed binary names; clear the parent so stale ones don't accumulate.
-        _remove_tree(os.path.join(context.src, "target", "browser-rust-tests"))
-        binaries = wasmbrowser.list_rust_wasm_test_binaries(context.tc.cargo, context.emsdk)
-        if not binaries:
-            print("FAIL: no wasm test binaries found")
+def _rust_wasm_browser(browser: browsers.Browser) -> Callable[[Context], bool]:
+    """The Rust wasm test binaries, each staged into its own page and run headless: the Rust wasm suite renders nothing."""
+    def run(context: Context) -> bool:
+        ok = True
+        try:
+            # Staging dirs are keyed on hash-suffixed binary names; clear the parent so stale ones don't accumulate.
+            _remove_tree(os.path.join(context.src, "target", "browser-rust-tests"))
+            binaries = wasmbrowser.list_rust_wasm_test_binaries(context.tc.cargo, context.emsdk)
+            if not binaries:
+                print("FAIL: no wasm test binaries found")
+                ok = False
+            for binary in binaries:
+                staging = wasmbrowser.stage_rust_test(binary)
+                ok = _run_browser_page(browser, browser.executable(context.tc), staging, "index.html", os.path.basename(binary), os.path.join(staging, browser.name, "golden-failures"), wasmbrowser.HEADLESS, False) and ok
+        except (RuntimeError, OSError) as error:
+            print(f"FAIL: {error}")
             ok = False
-        for binary in binaries:
-            staging = wasmbrowser.stage_rust_test(binary)
-            ok = _run_browser_page(context.tc.chrome, staging, "index.html", os.path.basename(binary), os.path.join(staging, "golden-failures")) and ok
-    except (RuntimeError, OSError) as error:
-        print(f"FAIL: {error}")
-        ok = False
-    return ok
+        return ok
+    return run
 
 
 def _cs_native(context: Context) -> bool:
@@ -305,11 +342,11 @@ def _cs_native(context: Context) -> bool:
 # In the order the logs and the summary list them. What each holds: see lib/sections.py HOLDS.
 ROWS: list[matrix.Row[Context]] = [
     matrix.Row("rust-native", matrix.Target.DESKTOP, _rust_native, holds=("cargo",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
-    # Node cells get timeouts because a hung wasm runtime would stall the matrix (and CI) forever; the browser cells are bounded by the CDP driver's own timeout. Default-members only: the dump bin never builds for wasm.
+    # Node cells get timeouts because a hung wasm runtime would stall the matrix (and CI) forever; the browser cells are bounded by their drivers' own timeouts. Default-members only: the dump bin never builds for wasm.
     matrix.Row("rust-wasm-node", matrix.Target.WEB, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=context.src, env=context.emsdk, timeout=600), holds=("cargo",), toolchains=frozenset({toolchains.Need.NODE})),
     # Its own target and build dirs (buildtargets.threads_cargo), so no cargo hold.
     matrix.Row("rust-wasm-node-threads", matrix.Target.WEB, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *context.threads_args], cwd=context.src, env=context.threads_env, timeout=900), toolchains=frozenset({toolchains.Need.NODE})),
-    matrix.Row("rust-wasm-browser", matrix.Target.WEB, _rust_wasm_browser, holds=("cargo",), toolchains=frozenset({toolchains.Need.CHROME}), unsupported=_HEADLESS_BROWSER),
+    *[matrix.Row(browser.row_name("rust-wasm-browser"), matrix.Target.WEB, _rust_wasm_browser(browser), holds=("cargo",), toolchains=browser.needs, unsupported=browser.unsupported) for browser in browsers.ALL],
     matrix.Row("cs-native", matrix.Target.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
     matrix.Row("cs-desktop-host", matrix.Target.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
     matrix.Row("cs-desktop-windowed", matrix.Target.DESKTOP, lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOWED_SMOKE),

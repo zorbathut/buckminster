@@ -1,4 +1,4 @@
-"""The web page smoke: the demo project's web executable, published and loaded in a headed Chrome on an Xvfb of its own, at a device pixel ratio of 2 so CSS and device pixels differ. Its window must fill the viewport and draw its frame there, report its size as the canvas's in device pixels, take real X keystrokes and mouse input (the windowed smoke's key and mouse steps, so the hosts must agree on what a key or a click reports, positions included) and follow a resize of the browser window, then a change of the device pixel ratio, which it reports as its scale and a resize and draws one texel per pixel at, the last again on the page reloaded without devicePixelContentBoxSize (Safari's fallback), all with nothing on the console at warning level or above. The pixels are judged by the windowed smoke's verdict (windowsmoke.shot_reasons), since both show the same demo frame: the same clear color, sRGB-encoded on both, and the same content inside it.
+"""The web page smoke: the demo project's web executable, published and loaded in a headed browser (lib/browsers.py) on an Xvfb of its own, at a device pixel ratio of 2 so CSS and device pixels differ. Its window must fill the viewport and draw its frame there, report its size as the canvas's in device pixels, take real X keystrokes and mouse input (the windowed smoke's key and mouse steps, so the hosts must agree on what a key or a click reports, positions included) and follow a resize of the browser window, then a change of the device pixel ratio, which it reports as its scale and a resize and draws one texel per pixel at, the last again on the page reloaded without devicePixelContentBoxSize (Safari's fallback), all with nothing on the console at warning level or above. The pixels are judged by the windowed smoke's verdict (windowsmoke.shot_reasons), since both show the same demo frame: the same clear color, sRGB-encoded on both, and the same content inside it.
 
 Headed because headless Chrome both loses the WebGPU device when a canvas frame is acquired and leaves canvases blank in screenshots (wasmbrowser._ChromePipe)."""
 
@@ -9,6 +9,7 @@ import time
 import zlib
 from collections.abc import Callable
 
+from lib import browsers
 from lib import wasmbrowser
 from lib import windowsmoke
 
@@ -93,14 +94,14 @@ class Outcome:
     reasons: list[str]
 
 
-def run(chrome: str, page_dir: str, dump_dir: str, isolated: bool) -> Outcome:
+def run(browser: browsers.Browser, executable: str, page_dir: str, dump_dir: str, isolated: bool) -> Outcome:
     """Loads the page and drives it: the first passing frame, the key steps, a resize and its passing frame. A step that never completes ends the drive with its reason (the last frame checked is dumped into dump_dir). isolated as wasmbrowser.open_page: a threaded web variant's page needs it."""
     missing = [f"{prerequisite.name} is missing ({prerequisite.purpose}); ./tool.bat test-all offers to install it" for prerequisite in windowsmoke.PREREQUISITES if prerequisite.name == "xdotool" and not prerequisite.present()]
     if missing:
         return Outcome(console=[], reasons=missing)
     os.makedirs(dump_dir, exist_ok=True)
     with windowsmoke.xvfb(os.path.join(dump_dir, "xvfb.log")) as display:
-        with wasmbrowser.open_page(chrome, page_dir, "index.html", display, device_scale=DEVICE_SCALE, isolated=isolated) as page:
+        with browser.open_page(executable, page_dir, "index.html", wasmbrowser.x_display(display), DEVICE_SCALE, isolated) as page:
             env = dict(os.environ)
             env["DISPLAY"] = display
             expected: list[str] = []
@@ -129,7 +130,7 @@ def _demo_events(text: str) -> list[str]:
     return [event for event in windowsmoke.demo_events(before) if not event.startswith("mouse ")] + windowsmoke.demo_events(after)
 
 
-def _drive(page: wasmbrowser.Page, env: dict[str, str], dump_dir: str, expected: list[str]) -> None:
+def _drive(page: wasmbrowser.LoadedPage, env: dict[str, str], dump_dir: str, expected: list[str]) -> None:
     """Runs the steps against the live page, appending each step's expected demo lines to `expected` as it goes. Returns early when a step's lines are missing or contradicted, leaving run() to name the line; raises StepFailed when the drive itself cannot go on."""
     if not _await(page, lambda: WINDOW_LINE in _console_text(page.console)):
         raise windowsmoke.StepFailed("the page never logged its window")
@@ -164,13 +165,13 @@ def _drive(page: wasmbrowser.Page, env: dict[str, str], dump_dir: str, expected:
     _drive_css_box_fallback(page, env, wid, dump_dir, resized)
 
 
-def _zoom(page: wasmbrowser.Page, env: dict[str, str], keys: str) -> None:
+def _zoom(page: wasmbrowser.LoadedPage, env: dict[str, str], keys: str) -> None:
     """Zooms the page with the browser's own chord. The canvas blocks every key's default, so focus leaves it first, for the page, whose keys go to the browser."""
     page.evaluate("document.activeElement.blur(); 0")
     windowsmoke.xdotool(["key", keys], env)
 
 
-def _scaled_and_drawn(page: wasmbrowser.Page, env: dict[str, str], wid: str, dump_dir: str, scale: str, size: tuple[int, int], name: str, start: int) -> None:
+def _scaled_and_drawn(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, dump_dir: str, scale: str, size: tuple[int, int], name: str, start: int) -> None:
     """Waits for the demo to log the window's scale as `scale` in the console from line `start` on, with the canvas still filling the viewport at `size` device pixels at that ratio, then for a frame passing at that size. Raises StepFailed when it never does."""
     rect: list[float] = []
 
@@ -184,11 +185,10 @@ def _scaled_and_drawn(page: wasmbrowser.Page, env: dict[str, str], wid: str, dum
     _await_frame(page, env, wid, rect, size, float(scale) != DEVICE_SCALE, dump_dir, name)
 
 
-def _drive_css_box_fallback(page: wasmbrowser.Page, env: dict[str, str], wid: str, dump_dir: str, size: tuple[int, int]) -> None:
+def _drive_css_box_fallback(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, dump_dir: str, size: tuple[int, int]) -> None:
     """The page reloaded without devicePixelContentBoxSize, as Safari lacks it, where the window's device size is its CSS box times the ratio: still zoomed (Chrome keeps a site's zoom), it must start one texel per pixel at `size`, and zooming back out must keep it so."""
     start = len(page.console)
-    page.command("Page.addScriptToEvaluateOnNewDocument", {"source": "delete ResizeObserverEntry.prototype.devicePixelContentBoxSize;"})
-    page.command("Page.reload")
+    page.reload_with_preload("delete ResizeObserverEntry.prototype.devicePixelContentBoxSize;")
     if not _await(page, lambda: WINDOW_LINE in _console_text(page.console[start:])):
         raise windowsmoke.StepFailed("the page reloaded without devicePixelContentBoxSize never logged its window")
     created = [line for line in page.console[start:] if WINDOW_LINE in line]
@@ -199,7 +199,7 @@ def _drive_css_box_fallback(page: wasmbrowser.Page, env: dict[str, str], wid: st
     _scaled_and_drawn(page, env, wid, dump_dir, str(DEVICE_SCALE), size, "fallback-unzoomed-frame", start)
 
 
-def _drive_mouse(page: wasmbrowser.Page, env: dict[str, str], expected: list[str]) -> bool:
+def _drive_mouse(page: wasmbrowser.LoadedPage, env: dict[str, str], expected: list[str]) -> bool:
     """Runs the windowed smoke's mouse steps against the page, appending their expected lines; True when every step's lines arrived. Their moves are in the canvas's device pixels, translated to the screen through where the canvas is on it, which this learns from a listener of its own rather than from the host's reports, so the host's coordinate scaling is checked, not assumed. At the device pixel ratio the browser runs at, X screen pixels are device pixels."""
     # Out of the browser window first, so the steps start with the mouse outside the canvas, as on desktop.
     windowsmoke.xdotool(windowsmoke.MOUSE_LEAVE, env)
@@ -244,7 +244,7 @@ def _drive_mouse(page: wasmbrowser.Page, env: dict[str, str], expected: list[str
 _TEXT_STEPS_MARKER = "buckminster-smoke: text steps begin"
 
 
-def _drive_text(page: wasmbrowser.Page, env: dict[str, str], expected: list[str]) -> bool:
+def _drive_text(page: wasmbrowser.LoadedPage, env: dict[str, str], expected: list[str]) -> bool:
     """Drives the page's text agent, which only the web has: F2 has the demo say a field is editing, so the hidden textarea takes focus; then typing, an IME composition (through the protocol, as no IME runs under Xvfb), Backspace (a key, not text) and a paste reach the demo as the same records desktop sends, and F3 hands focus back to the canvas. The window counts as focused throughout. True when every step's lines arrived."""
     page.evaluate(f"console.log({_TEXT_STEPS_MARKER!r}); 0")
     windowsmoke.xdotool(["key", "F2"], env)
@@ -257,12 +257,12 @@ def _drive_text(page: wasmbrowser.Page, env: dict[str, str], expected: list[str]
     expected += ["key KeyX down char=x modifiers=None", "text Typed 'x'", "key KeyX up char=x modifiers=None"]
     if not _await_events(page, expected):
         return False
-    page.command("Input.imeSetComposition", {"text": "\u306b", "selectionStart": 1, "selectionEnd": 1})
+    page.ime_compose("\u306b")
     expected += ["preedit '\u306b'"]
     if not _await_events(page, expected):
         return False
     # Committing, the browser shows the final text as the composition, then clears it as the text goes in.
-    page.command("Input.insertText", {"text": "\u65e5\u672c"})
+    page.ime_commit("\u65e5\u672c")
     expected += ["preedit '\u65e5\u672c'", "preedit ''", "text Composed '\u65e5\u672c'"]
     if not _await_events(page, expected):
         return False
@@ -270,8 +270,7 @@ def _drive_text(page: wasmbrowser.Page, env: dict[str, str], expected: list[str]
     expected += ["key Backspace down modifiers=None", "key Backspace up modifiers=None"]
     if not _await_events(page, expected):
         return False
-    page.browser_command("Browser.grantPermissions", {"permissions": ["clipboardReadWrite", "clipboardSanitizedWrite"]})
-    page.command("Runtime.evaluate", {"expression": "navigator.clipboard.writeText('pasted')", "awaitPromise": True})
+    page.write_clipboard("pasted")
     # Control held around the V, as the shared key steps hold modifiers: xdotool's chord form lets Control go first.
     windowsmoke.xdotool(["keydown", "Control_L"], env)
     windowsmoke.xdotool(["key", "v"], env)
@@ -297,7 +296,7 @@ _SEMANTICS_STEPS_MARKER = "buckminster-smoke: semantics steps begin"
 _MIRROR = "document.querySelector('.buckminster-semantics')"
 
 
-def _drive_semantics(page: wasmbrowser.Page, env: dict[str, str], expected: list[str]) -> bool:
+def _drive_semantics(page: wasmbrowser.LoadedPage, env: dict[str, str], expected: list[str]) -> bool:
     """Drives the page's accessibility mirror, which only the web has, with the demo's stand-in tree (F4 pushes it, F5 moves its focus on): the mirror shows it with ARIA roles and names and hides the canvas; DOM focus follows the engine's; a click and a focus from assistive tech come back as requests; the textarea moves into the focused field's element while text input is on, and from one field to the next, without the window losing focus; and Tab on the last field leaves the window. True when every step's lines arrived."""
     if "semantics active" not in windowsmoke.demo_events(_console_text(page.console)):
         raise windowsmoke.StepFailed("the page never reported its accessibility mirror active")
@@ -346,7 +345,7 @@ def _drive_semantics(page: wasmbrowser.Page, env: dict[str, str], expected: list
     return _await_events(page, expected)
 
 
-def _resized_and_drawn(page: wasmbrowser.Page, env: dict[str, str], wid: str, dump_dir: str, expected: list[str], name: str, previous: tuple[int, int] | None, scale: float, start: int) -> tuple[int, int]:
+def _resized_and_drawn(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, dump_dir: str, expected: list[str], name: str, previous: tuple[int, int] | None, scale: float, start: int) -> tuple[int, int]:
     """Waits for the canvas to fill the viewport at a size other than `previous` in device pixels at the device pixel ratio `scale`, and for the demo to log that size as a resize in the console from line `start` on, then for a frame passing at that size; returns the size. Raises StepFailed when the canvas never settles there."""
     rect: list[float] = []
     viewport: list[float] = []
@@ -372,14 +371,14 @@ def _fills_viewport(rect: list[float], viewport: list[float]) -> bool:
     return len(rect) == 4 and len(viewport) == 2 and rect[:2] == [0.0, 0.0] and abs(rect[2] - viewport[0]) < 1 and abs(rect[3] - viewport[1]) < 1
 
 
-def _viewport(page: wasmbrowser.Page) -> list[float]:
+def _viewport(page: wasmbrowser.LoadedPage) -> list[float]:
     size = page.evaluate("[innerWidth, innerHeight]")
     if not isinstance(size, list) or len(size) != 2:  # pyright: ignore[reportUnknownArgumentType]
         return []
     return [float(value) for value in size]  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
 
 
-def _canvas_rect(page: wasmbrowser.Page) -> list[float]:
+def _canvas_rect(page: wasmbrowser.LoadedPage) -> list[float]:
     rect = page.evaluate("(() => { const c = document.querySelector('canvas'); if (!c) { return null; } const r = c.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()")
     if not isinstance(rect, list) or len(rect) != 4:  # pyright: ignore[reportUnknownArgumentType]
         return []
@@ -393,7 +392,7 @@ def _device_size(rect: list[float], scale: float) -> tuple[int, int] | None:
     return (round(rect[2] * scale), round(rect[3] * scale))
 
 
-def _await_frame(page: wasmbrowser.Page, env: dict[str, str], wid: str, rect: list[float], size: tuple[int, int], zoomed: bool, dump_dir: str, name: str) -> None:
+def _await_frame(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, rect: list[float], size: tuple[int, int], zoomed: bool, dump_dir: str, name: str) -> None:
     """Screenshots the canvas at CSS `rect` until a frame passes at `size` device pixels; raises StepFailed with the last frame's reasons, dumping it, when none does. DevTools captures the whole frame, but only at the browser's own device scale: it renders a zoomed page again without the zoom and resamples. So a `zoomed` page is judged by the demo's pixel checker alone, from the X server's pixels: the canvas fills the viewport, which is the bottom of the browser window, and the checker sits in its bottom-left corner, clear of the shadow the browser's toolbar casts over the viewport's top rows."""
     deadline = time.monotonic() + _TIMEOUT
     frame: windowsmoke.Image | None = None
@@ -420,7 +419,7 @@ def _await_frame(page: wasmbrowser.Page, env: dict[str, str], wid: str, rect: li
     raise windowsmoke.StepFailed(f"{name}: after {_TIMEOUT}s of screenshots: " + "; ".join(reasons))
 
 
-def _await_events(page: wasmbrowser.Page, expected: list[str]) -> bool:
+def _await_events(page: wasmbrowser.LoadedPage, expected: list[str]) -> bool:
     """Waits until the demo's lines meet `expected` or contradict it; True when met."""
     def outcome() -> tuple[int, str | None]:
         return windowsmoke.match_events(_demo_events(_console_text(page.console)), expected)
@@ -429,7 +428,7 @@ def _await_events(page: wasmbrowser.Page, expected: list[str]) -> bool:
     return outcome() == (len(expected), None)
 
 
-def _await(page: wasmbrowser.Page, done: Callable[[], bool]) -> bool:
+def _await(page: wasmbrowser.LoadedPage, done: Callable[[], bool]) -> bool:
     """Polls `done` until it holds or the timeout passes. Each poll evaluates in the page, since console lines arrive only with the driver's protocol traffic."""
     deadline = time.monotonic() + _TIMEOUT
     while time.monotonic() < deadline:

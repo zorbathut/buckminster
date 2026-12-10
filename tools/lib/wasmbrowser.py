@@ -1,6 +1,6 @@
-"""Shared browser-test driver for the DOM-sentinel protocol: the page buffers all output into <pre id="out"> and ends with a BUCKMINSTER-TEST-EXIT:<code> line. Two producers (the Rust libtest harness page generated here, and the C# web host's main.js), one driver.
+"""The browser cells' shared driving, and Chrome's driver. Shared: the DOM-sentinel protocol (the page buffers all output into <pre id="out"> and ends with a BUCKMINSTER-TEST-EXIT:<code> line; two producers, the Rust libtest harness page generated here and the C# web host's main.js), the page server, and the LoadedPage/PageOpener seam every browser's driver meets.
 
-Why CDP: --dump-dom's snapshot timing follows virtual-time heuristics and races async wasm work. Over --remote-debugging-pipe (\\0-framed JSON on inherited fds 3/4; no websockets or extra binaries) the driver polls the live DOM until the sentinel or a real timeout, so a hung page fails loudly with whatever it produced."""
+Why CDP for Chrome: --dump-dom's snapshot timing follows virtual-time heuristics and races async wasm work. Over --remote-debugging-pipe (\\0-framed JSON on inherited fds 3/4; no websockets or extra binaries) the driver polls the live DOM until the sentinel or a real timeout, so a hung page fails loudly with whatever it produced."""
 
 import sys
 
@@ -19,8 +19,9 @@ import shutil
 import subprocess
 import threading
 import time
-from collections.abc import Generator
-from typing import cast
+from collections.abc import Callable, Generator
+from contextlib import AbstractContextManager
+from typing import Protocol, cast
 
 from lib import util
 from lib import webvariant
@@ -37,6 +38,82 @@ class _HandlerQuietIsolated(_HandlerQuiet):
         for name, value in webvariant.ISOLATION_HEADERS:
             self.send_header(name, value)
         super().end_headers()
+
+
+@dataclasses.dataclass(frozen=True)
+class Screen:
+    """Where a browser shows its window: nowhere (headless), on an X display of the caller's (an Xvfb), or on the session's own desktop (Windows, which has no display a test can own)."""
+    headed: bool
+    # The X display a headed browser opens on; None for headless, and for the desktop.
+    display: str | None
+
+
+HEADLESS = Screen(headed=False, display=None)
+DESKTOP = Screen(headed=True, display=None)
+
+
+def x_display(display: str) -> Screen:
+    return Screen(headed=True, display=display)
+
+
+class LoadedPage(Protocol):
+    """A page loaded in a browser, live for its opener's block: what the drivers built on it (run_page, websmoke) may do with it, whichever browser and protocol is underneath."""
+
+    @property
+    def console(self) -> list[str]:
+        """The page's console as it arrives, one "<level>: <text>" line per entry in Chrome's level words (log, info, debug, warning, error, assert), and "exception: <description>" plus its frames for an uncaught exception. websmoke.console_reasons keys on these prefixes, so every driver maps its protocol's levels onto them."""
+        ...
+
+    @property
+    def caught(self) -> list[str]:
+        """Caught JS exceptions with their stacks, from a run that traced them; empty otherwise."""
+        ...
+
+    def evaluate(self, expression: str, timeout: float | None = None) -> object:
+        """The expression's value, JSON-shaped, or None when it has none. `timeout` overrides the driver's per-command wait."""
+        ...
+
+    def screenshot_png(self, x: float, y: float, width: float, height: float) -> bytes:
+        """A PNG of the given CSS-pixel rectangle, in device pixels."""
+        ...
+
+    def write_clipboard(self, text: str) -> None:
+        """Puts `text` on the system clipboard from the page, as a user-activated write would."""
+        ...
+
+    def ime_compose(self, text: str) -> None:
+        """An IME composition showing `text` in the focused element, through the browser's own input-method path. Raises where the browser's protocol can't (browsers.Browser.ime)."""
+        ...
+
+    def ime_commit(self, text: str) -> None:
+        """Commits the composition as `text`. Raises where ime_compose does."""
+        ...
+
+    def reload_with_preload(self, source: str) -> None:
+        """Reloads the page with the script `source` evaluated in it before any of the page's own, as on every later load; returns once the reload is asked for, not once it is done."""
+        ...
+
+
+class PageOpener(Protocol):
+    """A browser's driver: serves `serve_dir` and loads `page` in that browser, on `screen`, for the block. device_scale, when set, is the device pixel ratio the browser renders at; isolated serves the page cross-origin isolated (webvariant.ISOLATION_HEADERS)."""
+
+    def __call__(self, executable: str, serve_dir: str, page: str, screen: Screen, device_scale: float | None, isolated: bool, /) -> AbstractContextManager[LoadedPage]:
+        ...
+
+
+@contextlib.contextmanager
+def serve(serve_dir: str, isolated: bool) -> Generator[str, None, None]:
+    """Serves `serve_dir` over local HTTP for the block, yielding its origin; cross-origin isolated (webvariant.ISOLATION_HEADERS) when asked, as a threaded web variant needs."""
+    handler = functools.partial(_HandlerQuietIsolated if isolated else _HandlerQuiet, directory=serve_dir)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=10)
 
 
 # WebGPU on Chrome's software Vulkan (SwiftShader), the adapter the web goldens are pinned against: no GPU or driver needed, and the same rasterizer everywhere. Lavapipe can't be swapped in (Chrome doesn't adopt an external Vulkan ICD for WebGPU), so the browser cells and the windowed smoke run different software rasterizers, which the goldens' tolerance absorbs.
@@ -209,7 +286,7 @@ class PageRun:
 
 
 class Page:
-    """A page served from a directory and loaded in Chrome, live for the `open_page` block: evaluate expressions in it, screenshot it, and read its console as it arrives."""
+    """A page served from a directory and loaded in Chrome, live for the `open_page` block (LoadedPage)."""
 
     def __init__(self, client: _ChromePipe, session: str) -> None:
         self._client = client
@@ -223,13 +300,19 @@ class Page:
     def caught(self) -> list[str]:
         return self._client.caught
 
-    def command(self, method: str, params: dict[str, object] | None = None) -> dict[str, object]:
-        """A DevTools protocol command to the page (Input.imeSetComposition, say), returning its result."""
-        return self._client.command(method, params, session=self._session)
+    def write_clipboard(self, text: str) -> None:
+        self._client.command("Browser.grantPermissions", {"permissions": ["clipboardReadWrite", "clipboardSanitizedWrite"]})
+        self._client.command("Runtime.evaluate", {"expression": f"navigator.clipboard.writeText({json.dumps(text)})", "awaitPromise": True}, session=self._session)
 
-    def browser_command(self, method: str, params: dict[str, object] | None = None) -> dict[str, object]:
-        """A DevTools protocol command to the browser rather than the page (Browser.grantPermissions)."""
-        return self._client.command(method, params)
+    def ime_compose(self, text: str) -> None:
+        self._client.command("Input.imeSetComposition", {"text": text, "selectionStart": len(text), "selectionEnd": len(text)}, session=self._session)
+
+    def ime_commit(self, text: str) -> None:
+        self._client.command("Input.insertText", {"text": text}, session=self._session)
+
+    def reload_with_preload(self, source: str) -> None:
+        self._client.command("Page.addScriptToEvaluateOnNewDocument", {"source": source}, session=self._session)
+        self._client.command("Page.reload", {}, session=self._session)
 
     def evaluate(self, expression: str, timeout: float | None = None) -> object:
         """The expression's value, by value (JSON-shaped), or None when it has none. `timeout` overrides the client's per-command wait, for a caller with a deadline of its own."""
@@ -267,45 +350,41 @@ def describe_paused(params: dict[str, object]) -> str | None:
 
 
 @contextlib.contextmanager
-def open_page(chrome: str, serve_dir: str, page: str, display: str | None = None, trace_exceptions: bool = False, device_scale: float | None = None, isolated: bool = False) -> Generator[Page, None, None]:
-    """Serve `serve_dir` over local HTTP and load `page` in Chrome for the block. Headless unless `display` names an X display for a headed browser (see _ChromePipe), whose throwaway profile lives under src/target.
+def open_page(chrome: str, serve_dir: str, page: str, screen: Screen, device_scale: float | None, isolated: bool, trace_exceptions: bool = False) -> Generator[Page, None, None]:
+    """Chrome's PageOpener. A headed Chrome gets a throwaway profile under src/target (see _ChromePipe).
 
-    device_scale as _ChromePipe's. With isolated, the page is served cross-origin isolated (webvariant.ISOLATION_HEADERS), as a threaded web variant needs. With trace_exceptions, every JS exception the page throws, caught or not, is collected with its stack (_ChromePipe.caught). It finds the exception behind an abort a catch swallowed: a JS exception crossing a Rust frame aborts the run with only `panic in a function that cannot unwind`. Each exception pauses the page for a protocol round trip, which shifts timing, so a timing-dependent failure can hide under it."""
-    profile_dir = None if display is None else os.path.join(util.repo_root(), "src", "target", "browser-profiles", f"{os.getpid()}-{time.monotonic_ns()}")
-    client = _ChromePipe(chrome, None if display is None or profile_dir is None else (display, profile_dir), device_scale)
-    handler = functools.partial(_HandlerQuietIsolated if isolated else _HandlerQuiet, directory=serve_dir)
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
+    With trace_exceptions, every JS exception the page throws, caught or not, is collected with its stack (_ChromePipe.caught). It finds the exception behind an abort a catch swallowed: a JS exception crossing a Rust frame aborts the run with only `panic in a function that cannot unwind`. Each exception pauses the page for a protocol round trip, which shifts timing, so a timing-dependent failure can hide under it."""
+    if screen.headed and screen.display is None:
+        raise RuntimeError("headed Chrome needs an X display; the desktop transport (Windows) isn't built yet")
+    profile_dir = None if screen.display is None else os.path.join(util.repo_root(), "src", "target", "browser-profiles", f"{os.getpid()}-{time.monotonic_ns()}")
+    client = _ChromePipe(chrome, None if screen.display is None or profile_dir is None else (screen.display, profile_dir), device_scale)
     try:
-        # Blank first, so the console is being listened to before the page's first line runs.
-        target = client.command("Target.createTarget", {"url": "about:blank"})
-        attach = client.command("Target.attachToTarget", {"targetId": target["targetId"], "flatten": True})
-        session = attach["sessionId"]
-        assert isinstance(session, str)
-        client.command("Runtime.enable", session=session)
-        if trace_exceptions:
-            client.command("Debugger.enable", session=session)
-            client.command("Debugger.setPauseOnExceptions", {"state": "all"}, session=session)
-        client.command("Page.navigate", {"url": f"http://127.0.0.1:{server.server_address[1]}/{page}"}, session=session)
-        yield Page(client, session)
+        with serve(serve_dir, isolated) as origin:
+            # Blank first, so the console is being listened to before the page's first line runs.
+            target = client.command("Target.createTarget", {"url": "about:blank"})
+            attach = client.command("Target.attachToTarget", {"targetId": target["targetId"], "flatten": True})
+            session = attach["sessionId"]
+            assert isinstance(session, str)
+            client.command("Runtime.enable", session=session)
+            if trace_exceptions:
+                client.command("Debugger.enable", session=session)
+                client.command("Debugger.setPauseOnExceptions", {"state": "all"}, session=session)
+            client.command("Page.navigate", {"url": f"{origin}/{page}"}, session=session)
+            yield Page(client, session)
     finally:
         client.close()
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=10)
         if profile_dir is not None:
             shutil.rmtree(profile_dir, ignore_errors=True)
 
 
-def run_page(chrome: str, serve_dir: str, page: str, display: str | None = None, timeout: float = 300, trace_exceptions: bool = False, isolated: bool = False) -> PageRun:
-    """Load a page of the DOM-sentinel protocol (module doc) and poll until the sentinel appears or `timeout` real seconds pass. trace_exceptions and isolated as open_page."""
+def run_page(open_loaded: Callable[[], AbstractContextManager[LoadedPage]], timeout: float = 300) -> PageRun:
+    """Loads a page of the DOM-sentinel protocol (module doc) through `open_loaded`, a PageOpener with its arguments bound, and polls until the sentinel appears or `timeout` real seconds pass."""
     text = ""
     code: int | None = None
-    with open_page(chrome, serve_dir, page, display, trace_exceptions, isolated=isolated) as loaded:
+    with open_loaded() as loaded:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            # The page answers only between the suite's synchronous stretches, which a loaded machine (test-all's concurrent sections) can stretch past the client's usual wait; the run's own deadline is the bound that matters.
+            # The page answers only between the suite's synchronous stretches, which a loaded machine (test-all's concurrent sections) can stretch past the driver's usual wait; the run's own deadline is the bound that matters.
             raw = loaded.evaluate("(document.getElementById('out') || {}).textContent || ''", timeout=max(1.0, deadline - time.monotonic()))
             text = raw if isinstance(raw, str) else ""
             sentinel = re.search(r"BUCKMINSTER-TEST-EXIT:(-?\d+)\s*$", text.strip())
