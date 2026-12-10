@@ -12,7 +12,7 @@ public abstract class Layout
 {
     internal Node? Owner { get; set; }
 
-    /// <summary>The type of per-child parameters this layout reads from its children (<see cref="Node.LayoutParams"/>), or null if it reads none. A child carrying parameters of any other type is refused.</summary>
+    /// <summary>The type of per-child parameters this layout reads from its children (<see cref="Node.LayoutParams"/>), or null if it reads none. A child carrying parameters of any other type is refused when they are set or it is added, so this must not change while the layout is on a node, and nor may what <see cref="ValidateChildParams"/> accepts.</summary>
     public abstract Type? ParamsType { get; }
 
     /// <summary>The slots its node keeps children in (<see cref="Node.ChildrenIn"/>), in the order they paint and navigate; none, the default, for a layout that takes no children. Read once, when the layout is set on its node, so it must not change; names must be unique.</summary>

@@ -159,6 +159,19 @@ internal sealed class UiProbeLayout : Layout
 
     public IReadOnlyList<NodeSlot> SlotList { get; init; } = UiTest.ItemsOnly;
 
+    // The parameters it reads, and whether it refuses every one it's shown.
+    public Type? ParamsOf { get; init; }
+
+    public bool RefuseParams { get; init; }
+
+    protected internal override void ValidateChildParams(Node child, ILayoutParams parameters)
+    {
+        if (RefuseParams)
+        {
+            throw new InvalidOperationException($"UiProbeLayout refuses node {child.Id}'s parameters.");
+        }
+    }
+
     public override IReadOnlyList<NodeSlot> Slots
     {
         get
@@ -171,7 +184,7 @@ internal sealed class UiProbeLayout : Layout
     {
         get
         {
-            return null;
+            return ParamsOf;
         }
     }
 

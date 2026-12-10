@@ -433,7 +433,7 @@ public abstract class Layout
     /// Whether this layout's measured size never depends on its children. If so, changes below the node stop there instead of remeasuring its ancestors.
     public bool MeasuresWithoutChildren { get; }
 
-    /// The type of per-child parameters this layout reads from its children (LayoutParams), or null if it reads none. A child carrying parameters of any other type is refused.
+    /// The type of per-child parameters this layout reads from its children (LayoutParams), or null if it reads none. A child carrying parameters of any other type is refused when they are set or it is added, so this must not change while the layout is on a node, and nor may what ILayoutParams) accepts.
     public Type? ParamsType { get; }
 
     /// The slots its node keeps children in (NodeSlot)), in the order they paint and navigate; none, the default, for a layout that takes no children. Read once, when the layout is set on its node, so it must not change; names must be unique.
@@ -1083,7 +1083,7 @@ public sealed class Node
     /// How this node measures and places its children, and the slots it keeps them in (Slots); null for a leaf, which takes no children. A layout is refused while the node has children it has no slot for, or whose LayoutParams it doesn't read: children are never moved between slots. Children the old layout realized are released with it.
     public Layout? Layout { get; set; }
 
-    /// Parameters this node's parent's layout reads, such as a ParamsPin; null if the parent needs none. Parameters of a type the parent doesn't read are refused when the parent measures, or when the parent takes a layout that doesn't read them.
+    /// Parameters this node's parent's layout reads, such as a ParamsPin; null if the parent needs none. Parameters of a type the parent's layout doesn't read (ParamsType), or that it refuses, are refused when they are set on a child, when a child carrying them is added, and when the parent takes a layout that doesn't read them; a detached node takes any.
     public ILayoutParams? LayoutParams { get; set; }
 
     /// The largest height this node takes, padding included; it beats a measured minimum, and the content clips. Default unbounded.

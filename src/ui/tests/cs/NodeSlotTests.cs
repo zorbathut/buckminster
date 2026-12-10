@@ -207,6 +207,25 @@ public class UiNodeSlotTests
     }
 
     [Test]
+    public void ParamsTheLayoutDoesntRead_AreRefusedWhenAddedOrSet()
+    {
+        UiRoot root = UiTest.Root(200, 100);
+        Node stack = UiTest.Leaf(root, new LayoutStack(Axis.Vertical));
+        Node pins = UiTest.Leaf(root, new LayoutPin());
+        Node pinned = Box(root, 10);
+        pinned.LayoutParams = new ParamsPin([new Pin(0, null, 0, 0)], []);
+        Assert.Throws<InvalidOperationException>(() => stack.Add(pinned));
+        Assert.That(pinned.Parent, Is.Null);
+        pins.Add(pinned);
+        Assert.Throws<InvalidOperationException>(() => pinned.LayoutParams = new ParamsGrid(0, 0));
+        Assert.That(pinned.LayoutParams, Is.InstanceOf<ParamsPin>());
+        Node stacked = Box(root, 10);
+        stack.Add(stacked);
+        Assert.Throws<InvalidOperationException>(() => stacked.LayoutParams = new ParamsPin([], []));
+        Assert.That(stacked.LayoutParams, Is.Null);
+    }
+
+    [Test]
     public void SlotsNamedAlike_AreTheSameSlot_SoASwapKeepsTheirChildren()
     {
         UiRoot root = UiTest.Root(200, 100);
@@ -239,19 +258,6 @@ public class UiNodeSlotTests
     }
 
     [Test]
-    public void Swap_ChecksTheChildrensParamsWithTheNewLayout()
-    {
-        UiRoot root = UiTest.Root(200, 100);
-        Node node = UiTest.Leaf(root, new LayoutStack(Axis.Vertical));
-        Node outsider = Box(root, 10);
-        Node child = Box(root, 10);
-        child.LayoutParams = new ParamsPin([new Pin(0, outsider, 1, 0)], []);
-        node.Add(child);
-        Assert.Throws<InvalidOperationException>(() => node.Layout = new LayoutPin());
-        Assert.That(node.Layout, Is.InstanceOf<LayoutStack>());
-    }
-
-    [Test]
     public void Swap_ReleasesWhatTheOldLayoutRealized()
     {
         UiRoot root = UiTest.Root(200, 100);
@@ -271,6 +277,36 @@ public class UiNodeSlotTests
         Assert.That(realized.Parent, Is.Null);
         Assert.That(realized.IsRealized, Is.False);
         Assert.That(probe.Children, Is.Empty);
+    }
+
+    [Test]
+    public void Swap_AsksTheNewLayoutAboutTheChildrensParams()
+    {
+        UiRoot root = UiTest.Root(200, 100);
+        Node node = UiTest.Leaf(root, new UiProbeLayout { ParamsOf = typeof(UiPlaceParams) });
+        Node child = Box(root, 10);
+        child.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 10, 10));
+        node.Add(child);
+        Assert.Throws<InvalidOperationException>(() => node.Layout = new UiProbeLayout { ParamsOf = typeof(UiPlaceParams), RefuseParams = true });
+        Assert.That(((UiProbeLayout)node.Layout!).RefuseParams, Is.False);
+        node.Layout = new UiProbeLayout { ParamsOf = typeof(UiPlaceParams) };
+        Assert.That(node.Children, Is.EqualTo(new[] { child }));
+    }
+
+    [Test]
+    public void RealizingAChildWhoseParamsTheLayoutDoesntRead_FailsItsArrange()
+    {
+        using EngineScope scope = new EngineScope();
+        UiRoot root = UiTest.Root(200, 100);
+        Node page = UiTest.Layer(root, Axis.Vertical);
+        UiProbeLayout layout = new UiProbeLayout();
+        Node probe = UiTest.Add(page, layout);
+        Node realized = Box(root, 10);
+        realized.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 10, 10));
+        layout.OnArrange = context => context.Realize(NodeSlot.Items, realized);
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {probe.Id}'s layout") && record.Message.Contains(nameof(UiPlaceParams)));
+        root.UpdateLayout();
+        Assert.That(realized.Parent, Is.Null);
     }
 
     [Test]

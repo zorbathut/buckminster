@@ -1563,6 +1563,29 @@ public class UiReactiveTests
     }
 
     [Test]
+    public void ParamsTheParentDoesntRead_LeaveTheNodeOut_AndTheRestOfTheRunLands()
+    {
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                using (ui.Stack(Axis.Vertical))
+                {
+                    ui.Label("misplaced").LayoutParams(new ParamsGrid(0, 0));
+                    ui.Label("kept");
+                }
+                ui.Label("after");
+            }
+        });
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("left out") && record.Message.Contains(nameof(ParamsGrid)));
+        rig.Frame();
+        rig.Rerun();
+        Node stack = rig.Main.Root.Children[0];
+        Assert.That(Labels(stack), Is.EqualTo(new[] { "kept" }));
+        Assert.That(Labels(rig.Main.Root), Is.EqualTo(new[] { "after" }));
+    }
+
+    [Test]
     public void CustomWidget_Enclosing_OutsideAnyIsRefused()
     {
         using RxRig rig = new RxRig((ui, rig) =>

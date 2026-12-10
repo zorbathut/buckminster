@@ -237,7 +237,7 @@ public sealed class Node
         }
     }
 
-    /// <summary>Parameters this node's parent's layout reads, such as a <see cref="ParamsPin"/>; null if the parent needs none. Parameters of a type the parent doesn't read are refused when the parent measures, or when the parent takes a layout that doesn't read them.</summary>
+    /// <summary>Parameters this node's parent's layout reads, such as a <see cref="ParamsPin"/>; null if the parent needs none. Parameters of a type the parent's layout doesn't read (<see cref="Layout.ParamsType"/>), or that it refuses, are refused when they are set on a child, when a child carrying them is added, and when the parent takes a layout that doesn't read them; a detached node takes any.</summary>
     public ILayoutParams? LayoutParams
     {
         get
@@ -254,7 +254,7 @@ public sealed class Node
             CheckNotLayerRoot(nameof(LayoutParams));
             if (value != null && parent?.layout != null)
             {
-                parent.layout.ValidateChildParams(this, value);
+                parent.CheckParams(parent.layout, this, value);
             }
             layoutParams = value;
             SizingChanged();
@@ -935,18 +935,7 @@ public sealed class Node
         {
             throw new ArgumentOutOfRangeException(nameof(index), index, $"Node {Id}'s {slot.Name} slot has {target.Nodes.Count} children.");
         }
-        if (child.layoutParams != null)
-        {
-            child.parent = this;
-            try
-            {
-                layout!.ValidateChildParams(child, child.layoutParams);
-            }
-            finally
-            {
-                child.parent = null;
-            }
-        }
+        CheckAttachedParams(child);
         target.Nodes.Insert(index, child);
         children.Insert(Offset(target) + index, child);
         child.parent = this;
@@ -1012,6 +1001,7 @@ public sealed class Node
         {
             throw new InvalidOperationException($"UI layout: node {Id}'s layout can only realize children into a slot that holds a list, and {slot.Name} holds one child.");
         }
+        CheckAttachedParams(child);
         children.Insert(Offset(target) + target.Nodes.Count, child);
         target.Nodes.Add(child);
         child.parent = this;
@@ -1047,6 +1037,35 @@ public sealed class Node
         {
             throw new InvalidOperationException($"UI tree: node {Id}'s {target.Slot.Name} slot holds one child, node {target.Nodes[0].Id}, so it can't take node {child.Id} as well.");
         }
+    }
+
+    // Refuses a child about to be attached whose parameters this node's layout doesn't read or refuses; its parent is set while the layout looks, as it will be.
+    private void CheckAttachedParams(Node child)
+    {
+        if (child.layoutParams == null)
+        {
+            return;
+        }
+        child.parent = this;
+        try
+        {
+            CheckParams(layout!, child, child.layoutParams);
+        }
+        finally
+        {
+            child.parent = null;
+        }
+    }
+
+    // Refuses parameters `layout` (this node's, or one it's about to take) doesn't read, or refuses itself.
+    private void CheckParams(Layout layout, Node child, ILayoutParams parameters)
+    {
+        Type? expected = layout.ParamsType;
+        if (expected == null || !expected.IsInstanceOfType(parameters))
+        {
+            throw new InvalidOperationException($"UI tree: node {child.Id} carries a {parameters.GetType().Name}, which a {layout.GetType().Name} (on node {Id}) doesn't read{(expected == null ? "" : $" (it reads {expected.Name})")}.");
+        }
+        layout.ValidateChildParams(child, parameters);
     }
 
     private ChildSlot SlotFor(NodeSlot slot)
@@ -1117,18 +1136,15 @@ public sealed class Node
                 throw new InvalidOperationException($"UI tree: node {Id} can't take {nextName}, which has no {current.Slot.Name} slot for its children there; remove them first.");
             }
         }
-        Type? expected = next?.ParamsType;
-        foreach (Node child in children)
+        if (next != null)
         {
-            if (child.layoutParams == null || child.realizedBy != null)
+            foreach (Node child in children)
             {
-                continue;
+                if (child.layoutParams != null && child.realizedBy == null)
+                {
+                    CheckParams(next, child, child.layoutParams);
+                }
             }
-            if (expected == null || !expected.IsInstanceOfType(child.layoutParams))
-            {
-                throw new InvalidOperationException($"UI tree: node {Id} can't take {nextName}: its child {child.Id} carries a {child.layoutParams.GetType().Name}, which {nextName} doesn't read{(expected == null ? "" : $" (it reads {expected.Name})")}.");
-            }
-            next!.ValidateChildParams(child, child.layoutParams);
         }
         return result;
     }
@@ -1797,7 +1813,6 @@ public sealed class Node
         root.PushMeasure(this);
         try
         {
-            CheckChildParams();
             Extent extent = layout.MeasureWidth(new MeasureContext(this));
             Validate(extent.Min, extent.Natural, "MeasureWidth");
             lastGoodWidth = extent;
@@ -1824,7 +1839,6 @@ public sealed class Node
         root.PushMeasure(this);
         try
         {
-            CheckChildParams();
             ExtentHeight extent = layout.MeasureHeight(new MeasureContext(this), contentWidth);
             Validate(extent.Min, extent.Natural, "MeasureHeight");
             if (extent.Baseline is float baseline && !float.IsFinite(baseline))
@@ -1843,18 +1857,6 @@ public sealed class Node
         finally
         {
             root.PopFrame();
-        }
-    }
-
-    private void CheckChildParams()
-    {
-        Type? expected = layout!.ParamsType;
-        foreach (Node child in children)
-        {
-            if (child.layoutParams != null && (expected == null || !expected.IsInstanceOfType(child.layoutParams)))
-            {
-                throw new InvalidOperationException($"child {child.Id} carries a {child.layoutParams.GetType().Name}, which {LayoutTypeName} doesn't read{(expected == null ? "" : $" (it reads {expected.Name})")}.");
-            }
         }
     }
 

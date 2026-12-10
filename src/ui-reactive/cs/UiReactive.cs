@@ -321,7 +321,16 @@ public sealed class UiReactive : IDisposable
                     continue;
                 }
                 child.Parent?.Remove(child);
-                parent.Insert(slot, at, child);
+                try
+                {
+                    parent.Insert(slot, at, child);
+                }
+                catch (InvalidOperationException exception)
+                {
+                    // The node's parent refuses it (its LayoutParams, say): it is left out, reported, and the rest of the run still lands.
+                    Log.ErrorOnce($"UI reactive: node {child.Id} couldn't go into node {parent.Id}'s {slot.Name} slot, so it's left out: {exception.Message}", "ui", child);
+                    continue;
+                }
             }
             at++;
         }
