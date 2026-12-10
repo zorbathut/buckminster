@@ -124,8 +124,9 @@ def load_packages(engine_root: str) -> dict[str, Package]:
         csprojs = sorted(glob.glob(os.path.join(module_dir, "cs", "*.csproj")))
         if len(csprojs) != 1:
             raise ProjectError(f"{marker}: a package needs exactly one cs/*.csproj, found {len(csprojs)}")
-        projects[name] = os.path.normcase(os.path.normpath(csprojs[0]))
-    by_project = {project: name for name, project in projects.items()}
+        projects[name] = os.path.normpath(csprojs[0])
+    # Compared case-folded on Windows, where a reference may differ in case from the file and still resolve; the stored path keeps the file's own case, since the generated props emit it.
+    by_project = {os.path.normcase(project): name for name, project in projects.items()}
     packages: dict[str, Package] = {}
     for name, project in projects.items():
         depends: list[str] = []
