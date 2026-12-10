@@ -8,13 +8,14 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 
 - **Since:** 2026-12-10 (Windows CI).
 - **Waiting on:** a wgpu-native release containing a wgpu fix that makes D3D12 render-pass clears of 32-bit integer targets exact. wgpu's D3D12 backend clears through `ClearRenderTargetView`, whose clear is FLOAT[4], so a value past 2^24 lands on a neighbour. Reported in [gfx-rs/wgpu#10879](https://github.com/gfx-rs/wgpu/issues/10879), where we offered a regression test (branch `dx12-large-integer-clear` on the `zorbathut/wgpu` fork); a fix PR waits on the maintainers' answer.
-- **Check:** `d3d12_integer_clears_are_still_inexact_without_the_workaround` in `src/rll/rust/resource.rs` fails on a D3D12 adapter once a wgpu-native bump (`src/webgpu-sys/wgpu-native-version`) fixes it. It runs in Windows CI on WARP, and locally when the instance is created with `WGPUInstanceExtras` limited to DX12.
-- **Not covered:** the web never arms the workaround, since a browser reports its backend as WebGPU. Firefox on Windows runs WebGPU on wgpu's D3D12 backend, so it probably has the same bug (unverified); Chrome's Dawn already draws these clears itself.
+- **How it's armed:** render init's clear probe (`ClearProbe` in `src/rll/rust/workaround.rs`) clears a 1×1 R32Uint to 2^24+1 and reads it back, and arms the workaround when the value comes back as an f32 neighbour. So it also arms in a browser whose WebGPU runs on wgpu's D3D12, such as Firefox on Windows (unverified), and it switches itself off once the provider is fixed; every init logs the probe's reading at Info.
+- **Check:** `integer_clears_are_still_inexact_where_the_probe_armed_the_workaround` in `src/rll/rust/resource.rs` fails on a D3D12 adapter once a wgpu-native bump (`src/webgpu-sys/wgpu-native-version`) fixes it. It runs in Windows CI on WARP, and locally when the instance is created with `WGPUInstanceExtras` limited to DX12. For Firefox, the probe's Info line in a browser run on Windows says whether it still arms; test-all drives only Chrome so far, so that run is by hand.
 - **Then:**
-  1. Delete `src/rll/rust/workaround.rs`'s `ClearDraw` and `clear_draw_needed`, and the `Workarounds` field, file and `RenderState` home if it was the last workaround.
-  2. Drop the drawn clear from `RenderPassEncoderEntry::begin` in `src/rll/rust/command.rs`, along with `integer_clear_bits`.
-  3. Drop `set_clear_draw` from `src/rll/rust/render.rs`, the canary test, the clear-draw tests and `integer_clears_are_exact`'s drawn half in `src/rll/rust/resource.rs`.
-  4. Drop the sentence about it in ARCHITECTURE (`src/rll`).
+  1. Delete `src/rll/rust/workaround.rs`'s `ClearDraw`, `clear_draw_needed` and `ClearProbe`, and the `Workarounds` field, file and `RenderState` home if it was the last workaround.
+  2. Drop init's Probing stage from `src/rll/rust/render.rs` (`Stage::Probing`, `settle_probe`, `RenderCore`'s probe fields), so the device request goes straight to Ready.
+  3. Drop the drawn clear from `RenderPassEncoderEntry::begin` in `src/rll/rust/command.rs`, along with `integer_clear_bits`.
+  4. Drop `set_clear_draw` and `backend_is_d3d12` from `src/rll/rust/render.rs`, the probe's tests there, the canary test, the clear-draw tests and `integer_clears_are_exact`'s drawn half in `src/rll/rust/resource.rs`.
+  5. Drop the sentence about it in ARCHITECTURE (`src/rll`).
 
 ## Mono wasm AOT: a generic element-equality loop traps
 

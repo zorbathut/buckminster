@@ -894,7 +894,8 @@ mod tests {
     fn ready_demesne() -> Rid<core_handle::Demesne> {
         let demesne = ok(demesne_create(), "demesne create failed");
         ok(render_init_start(demesne), "init start failed");
-        let mut pumps = 0;
+        // Time-bounded, not pump-bounded: init's clear probe waits on the GPU, which a fast pump loop can outrun.
+        let started = std::time::Instant::now();
         loop {
             let status = ok(render_pump(demesne), "pump failed");
             assert_ne!(
@@ -905,8 +906,10 @@ mod tests {
             if status == RenderInitStatus::Ready {
                 break demesne;
             }
-            pumps += 1;
-            assert!(pumps < 1000, "render init never became ready");
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(30),
+                "render init never became ready"
+            );
         }
     }
 

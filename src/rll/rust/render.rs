@@ -1,4 +1,4 @@
-//! Per-demesne WebGPU initialization as an async state machine: `render_init_start` requests the adapter, and `render_pump` processes completions and advances adapter -> device -> Ready. Nothing here blocks on the GPU: the browser can't, so desktop doesn't either.
+//! Per-demesne WebGPU initialization as an async state machine: `render_init_start` requests the adapter, and `render_pump` processes completions and advances adapter -> device -> clear probe -> Ready. Nothing here blocks on the GPU: the browser can't, so desktop doesn't either.
 //!
 //! Callback discipline: every request uses AllowProcessEvents, so completions fire only inside wgpuInstanceProcessEvents, on the pumping thread, while the pump holds the demesne mutex. Callbacks therefore never touch the demesne; they write into the completion slot (a leaf mutex) and return. Uncaptured-error (modeless) and device-lost (which also fires on device release) may fire from any thread at any time and only call `log::`, which is thread-safe.
 
@@ -189,6 +189,10 @@ impl Drop for DeferredReports {
 // Raw wgpu handles are plain pointers, so Send doesn't derive; RenderState derives it once this and the entry types carry it. Send is sound: wgpu-native's objects are internally synchronized (wgpu's Rust API exposes them as Send+Sync). It is required because demesne destroy may drop this state on another thread.
 struct RenderCore {
     stage: Stage,
+    // Present exactly while stage is Probing.
+    probe: Option<crate::workaround::ClearProbe>,
+    // The clear probe's verdict, which Ready arms the workarounds from (tests may override it).
+    clear_draw_needed: bool,
     completions: Arc<Mutex<Completions>>,
     instance: wg::WGPUInstance,
     lost_watch: Arc<DeviceLostWatch>,
@@ -227,6 +231,8 @@ impl RenderState {
             deferred: DeferredReports::new(demesne_raw),
             core: RenderCore {
                 stage,
+                probe: None,
+                clear_draw_needed: false,
                 completions,
                 instance,
                 lost_watch: Arc::new(DeviceLostWatch {
@@ -829,6 +835,12 @@ enum Stage {
     RequestingDevice {
         adapter: wg::WGPUAdapter,
     },
+    // The device is up, and init's clear probe (core.probe) is in flight.
+    Probing {
+        adapter: wg::WGPUAdapter,
+        device: wg::WGPUDevice,
+        queue: wg::WGPUQueue,
+    },
     Ready {
         adapter: wg::WGPUAdapter,
         device: wg::WGPUDevice,
@@ -849,10 +861,17 @@ unsafe impl Send for Completions {}
 impl Drop for RenderCore {
     fn drop(&mut self) {
         self.lost_watch.tearing_down.store(true, Ordering::Release);
+        // The probe's texture and buffer go before the device they came from.
+        self.probe = None;
         // Releasing the instance with a request in flight is the provider's cancellation path; the slot's Arc accounting tolerates the callback firing during release or never (see the callback comment).
         unsafe {
             match self.stage {
-                Stage::Ready {
+                Stage::Probing {
+                    adapter,
+                    device,
+                    queue,
+                }
+                | Stage::Ready {
                     adapter,
                     device,
                     queue,
@@ -1083,20 +1102,20 @@ pub(crate) fn render_pump(demesne: Rid<handle::Demesne>) -> Result<RenderInitSta
             unsafe { wg::wgpuInstanceProcessEvents(state.core.instance) };
         }
         state.deferred.deliver();
-        let was_ready = matches!(state.core.stage, Stage::Ready { .. });
         advance(&mut state.core, raw);
-        // Ready is terminal and only advance reaches it, so this runs once per device.
-        if !was_ready
-            && let Stage::Ready {
-                adapter, device, ..
-            } = state.core.stage
+        // Once Ready, the workarounds match the probe's verdict.
+        if let Stage::Ready { device, .. } = state.core.stage
+            && state.workarounds.clear_draw.is_some() != state.core.clear_draw_needed
         {
-            state.workarounds = crate::workaround::Workarounds::for_device(adapter, device, raw);
+            state.workarounds =
+                crate::workaround::Workarounds::new(device, state.core.clear_draw_needed);
         }
         Ok(match state.core.stage {
             Stage::Ready { .. } => RenderInitStatus::Ready,
             Stage::Failed => RenderInitStatus::Failed,
-            Stage::RequestingAdapter | Stage::RequestingDevice { .. } => RenderInitStatus::Pending,
+            Stage::RequestingAdapter | Stage::RequestingDevice { .. } | Stage::Probing { .. } => {
+                RenderInitStatus::Pending
+            }
         })
     })
 }
@@ -1171,17 +1190,84 @@ fn advance(core: &mut RenderCore, demesne_raw: u64) {
                 return;
             }
             let queue = unsafe { wg::wgpuDeviceGetQueue(device) };
-            core.stage = Stage::Ready {
+            core.probe = Some(crate::workaround::ClearProbe::start(device, queue));
+            core.stage = Stage::Probing {
                 adapter,
                 device,
                 queue,
             };
         }
+        Stage::Probing { .. } => {
+            let outcome = core
+                .probe
+                .as_ref()
+                .expect("Probing implies a probe")
+                .outcome();
+            settle_probe(core, outcome, demesne_raw);
+        }
         Stage::Ready { .. } | Stage::Failed => {}
     }
 }
 
-/// Arms or disarms the clear-draw workaround on a ready demesne whatever its backend, so tests exercise it on providers that clear exactly, and can watch D3D12 without it. Returns whether it was armed.
+// The probing step's decision, split out so tests can inject an outcome.
+fn settle_probe(
+    core: &mut RenderCore,
+    outcome: crate::workaround::ClearProbeOutcome,
+    demesne_raw: u64,
+) {
+    use crate::workaround::{
+        CLEAR_PROBE_VALUE, ClearProbeOutcome, ClearProbeVerdict, clear_probe_verdict,
+    };
+    let Stage::Probing {
+        adapter,
+        device,
+        queue,
+    } = core.stage
+    else {
+        panic!("settle_probe outside Probing");
+    };
+    let failure = match outcome {
+        ClearProbeOutcome::Pending => return,
+        ClearProbeOutcome::Failed(why) => format!("its readback failed: {why}"),
+        ClearProbeOutcome::Read(read) => match clear_probe_verdict(read) {
+            ClearProbeVerdict::Unexpected => format!(
+                "a clear to {CLEAR_PROBE_VALUE} read back as {read}, neither exact nor an f32 neighbour"
+            ),
+            verdict => {
+                core.clear_draw_needed = verdict == ClearProbeVerdict::ThroughF32;
+                log::info!(
+                    "render init on demesne {demesne_raw:#x}: a 32-bit integer clear to {CLEAR_PROBE_VALUE} read back as {read}, so integer clears f32 can't hold are {}",
+                    if core.clear_draw_needed {
+                        "drawn instead"
+                    } else {
+                        "left to the provider"
+                    }
+                );
+                core.probe = None;
+                core.stage = Stage::Ready {
+                    adapter,
+                    device,
+                    queue,
+                };
+                return;
+            }
+        },
+    };
+    log::error!(
+        "render init failed on demesne {demesne_raw:#x}: the integer clear probe {failure}"
+    );
+    core.probe = None;
+    // A deliberate release, like teardown's: the loss it causes (delivered later, on web) is not a fault.
+    core.lost_watch.tearing_down.store(true, Ordering::Release);
+    unsafe {
+        wg::wgpuQueueRelease(queue);
+        wg::wgpuDeviceRelease(device);
+        wg::wgpuAdapterRelease(adapter);
+    }
+    core.stage = Stage::Failed;
+}
+
+/// Overrides the clear probe's verdict on a ready demesne, arming or disarming the clear draw, so tests exercise it on providers that clear exactly and can watch an inexact provider without it. Returns the verdict it replaced, which on a fresh demesne is the probe's.
 #[cfg(test)]
 pub(crate) fn set_clear_draw(demesne: Rid<handle::Demesne>, armed: bool) -> bool {
     with_demesne(demesne, |d| {
@@ -1189,9 +1275,32 @@ pub(crate) fn set_clear_draw(demesne: Rid<handle::Demesne>, armed: bool) -> bool
         let Stage::Ready { device, .. } = state.core.stage else {
             panic!("set_clear_draw needs a ready demesne");
         };
-        let was_armed = state.workarounds.clear_draw.is_some();
-        state.workarounds.clear_draw = armed.then(|| crate::workaround::ClearDraw::new(device));
+        let was_armed = state.core.clear_draw_needed;
+        state.core.clear_draw_needed = armed;
+        state.workarounds = crate::workaround::Workarounds::new(device, armed);
         Ok(was_armed)
+    })
+    .expect("demesne is live")
+}
+
+/// A ready demesne's adapter backend.
+#[cfg(test)]
+pub(crate) fn backend_type(demesne: Rid<handle::Demesne>) -> wg::WGPUBackendType {
+    with_demesne(demesne, |d| {
+        let state = state_mut(d).expect("render init was started");
+        let Stage::Ready { adapter, .. } = state.core.stage else {
+            panic!("backend_type needs a ready demesne");
+        };
+        let mut info: wg::WGPUAdapterInfo = unsafe { std::mem::zeroed() };
+        let status = unsafe { wg::wgpuAdapterGetInfo(adapter, &mut info) };
+        assert_eq!(
+            status,
+            wg::WGPUStatus_WGPUStatus_Success,
+            "adapter info query failed"
+        );
+        let backend = info.backendType;
+        unsafe { wg::wgpuAdapterInfoFreeMembers(info) };
+        Ok(backend)
     })
     .expect("demesne is live")
 }
@@ -1211,12 +1320,12 @@ mod tests {
         }
     }
 
-    // Against the real provider: Ready within bounded pumps, no call blocking.
+    // Against the real provider: Ready within bounded time, no call blocking. Bounded by time rather than pump count, since init's clear probe waits on the GPU.
     #[buckminster_test_support::test]
-    fn init_reaches_ready_within_bounded_pumps() {
+    fn init_reaches_ready_within_bounded_time() {
         let demesne = ok(demesne_create(), "demesne create failed");
         ok(render_init_start(demesne), "init start failed");
-        let mut pumps = 0;
+        let started = std::time::Instant::now();
         loop {
             let status = ok(render_pump(demesne), "pump failed");
             assert_ne!(
@@ -1227,10 +1336,9 @@ mod tests {
             if status == RenderInitStatus::Ready {
                 break;
             }
-            pumps += 1;
             assert!(
-                pumps < 1000,
-                "render init never became ready after {pumps} pumps"
+                started.elapsed() < std::time::Duration::from_secs(30),
+                "render init never became ready within 30s"
             );
         }
         // Ready is stable: further pumps keep reporting it.
@@ -1274,6 +1382,91 @@ mod tests {
             "failure is permanent"
         );
         ok(demesne_destroy(demesne), "demesne destroy failed");
+    }
+
+    // A demesne whose init is waiting on its clear probe.
+    fn probing_demesne() -> Rid<handle::Demesne> {
+        let demesne = ok(demesne_create(), "demesne create failed");
+        ok(render_init_start(demesne), "init start failed");
+        for _ in 0..1000 {
+            ok(render_pump(demesne), "pump failed");
+            let probing = ok(
+                with_demesne(demesne, |d| {
+                    let state = state_mut(d).expect("init_start attached the render state");
+                    Ok(matches!(state.core.stage, Stage::Probing { .. }))
+                }),
+                "stage read failed",
+            );
+            if probing {
+                return demesne;
+            }
+        }
+        panic!("render init never reached its clear probe");
+    }
+
+    // Settles a probing demesne's probe with `outcome`, then reports what the next pump says and whether the clear draw was armed.
+    fn settle_with(outcome: crate::workaround::ClearProbeOutcome) -> (RenderInitStatus, bool) {
+        let demesne = probing_demesne();
+        ok(
+            with_demesne(demesne, |d| {
+                let raw = demesne.raw();
+                let state = state_mut(d).expect("init_start attached the render state");
+                settle_probe(&mut state.core, outcome, raw);
+                Ok(())
+            }),
+            "injection failed",
+        );
+        let status = ok(render_pump(demesne), "pump failed");
+        let armed = ok(
+            with_demesne(demesne, |d| {
+                Ok(state_mut(d)
+                    .expect("init_start attached the render state")
+                    .workarounds
+                    .clear_draw
+                    .is_some())
+            }),
+            "workaround read failed",
+        );
+        ok(demesne_destroy(demesne), "demesne destroy failed");
+        (status, armed)
+    }
+
+    // An exact clear leaves the clear draw off; an f32 neighbour arms it.
+    #[buckminster_test_support::test]
+    fn the_clear_probe_arms_the_clear_draw_only_for_an_f32_neighbour() {
+        use crate::workaround::ClearProbeOutcome::Read;
+        assert_eq!(
+            settle_with(Read(16_777_217)),
+            (RenderInitStatus::Ready, false)
+        );
+        assert_eq!(
+            settle_with(Read(16_777_216)),
+            (RenderInitStatus::Ready, true)
+        );
+    }
+
+    // A probe that can't gather its evidence fails init rather than guessing.
+    #[buckminster_test_support::test]
+    fn a_clear_probe_that_proves_nothing_fails_init() {
+        for _ in 0..2 {
+            log.expect(log::Level::Error, |record| {
+                record.target == "buckminster_rll::render"
+                    && record.message.contains("integer clear probe")
+            });
+        }
+        use crate::workaround::ClearProbeOutcome::{Failed, Read};
+        assert_eq!(settle_with(Read(0)).0, RenderInitStatus::Failed);
+        assert_eq!(
+            settle_with(Failed(String::from("injected failure"))).0,
+            RenderInitStatus::Failed
+        );
+    }
+
+    // Destroying a demesne with its probe's readback in flight releases the probe before the device.
+    #[buckminster_test_support::test]
+    fn destroy_mid_probe_is_clean() {
+        let demesne = probing_demesne();
+        ok(demesne_destroy(demesne), "destroy mid-probe failed");
     }
 
     // Must neither hang nor crash: the provider's cancellation path runs during instance release.

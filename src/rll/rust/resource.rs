@@ -641,7 +641,7 @@ pub enum RenderReadbackStatus {
 }
 
 // A texture's readback in flight: the copy is submitted and the staging buffer's map requested; ProcessEvents (RenderPump) delivers the map into `slot`. Nothing waits on the GPU, which is what lets the browser run it.
-struct Readback {
+pub(crate) struct Readback {
     buffer: wg::WGPUBuffer,
     bytes_per_row: u32,
     slot: Arc<Mutex<MapDone>>,
@@ -656,7 +656,7 @@ impl Drop for Readback {
 
 impl Readback {
     // Copy into a mappable staging buffer with 256-aligned rows, submit, and request the map.
-    fn start(
+    pub(crate) fn start(
         device: wg::WGPUDevice,
         queue: wg::WGPUQueue,
         raw_texture: wg::WGPUTexture,
@@ -725,7 +725,7 @@ impl Readback {
         }
     }
 
-    fn status(&self) -> RenderReadbackStatus {
+    pub(crate) fn status(&self) -> RenderReadbackStatus {
         match &self.slot.lock().expect(MAP_SLOT_POISON).result {
             None => RenderReadbackStatus::Pending,
             Some((status, _)) if *status == wg::WGPUMapAsyncStatus_WGPUMapAsyncStatus_Success => {
@@ -736,7 +736,7 @@ impl Readback {
     }
 
     // Error or Aborted on the engine's own request usually follows a rejected copy (a texture without CopySrc usage), which the start call's error scope reported as Validation.
-    fn failure(&self) -> String {
+    pub(crate) fn failure(&self) -> String {
         match &self.slot.lock().expect(MAP_SLOT_POISON).result {
             Some((status, message)) => format!("status {status}: {message}"),
             None => String::from("(still pending)"),
@@ -744,7 +744,7 @@ impl Readback {
     }
 
     // Repacks the 256-aligned rows tightly.
-    fn copy_out(
+    pub(crate) fn copy_out(
         &self,
         width: u32,
         height: u32,
@@ -837,7 +837,8 @@ mod tests {
     fn ready_demesne() -> Rid<core_handle::Demesne> {
         let demesne = ok(demesne_create(), "demesne create failed");
         ok(render_init_start(demesne), "init start failed");
-        let mut pumps = 0;
+        // Time-bounded, not pump-bounded: init's clear probe waits on the GPU, which a fast pump loop can outrun.
+        let started = std::time::Instant::now();
         loop {
             let status = ok(render_pump(demesne), "pump failed");
             assert_ne!(
@@ -848,8 +849,10 @@ mod tests {
             if status == RenderInitStatus::Ready {
                 break demesne;
             }
-            pumps += 1;
-            assert!(pumps < 1000, "render init never became ready");
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(30),
+                "render init never became ready"
+            );
         }
     }
 
@@ -1194,7 +1197,7 @@ mod tests {
         )
     }
 
-    // Clears a 3x2 integer target through `attachment` (given its view) and reads its texels back as each channel's 32 bits; `clear_draw` arms or disarms the D3D12 clear-draw workaround whatever the backend, and None leaves it as the backend decided.
+    // Clears a 3x2 integer target through `attachment` (given its view) and reads its texels back as each channel's 32 bits; `clear_draw` arms or disarms the clear-draw workaround whatever the provider, and None leaves it as init's clear probe decided.
     fn clear_and_read(
         format: RenderTextureFormat,
         clear_draw: Option<bool>,
@@ -1268,7 +1271,7 @@ mod tests {
         bits.chunks_exact(channels).map(<[u32]>::to_vec).collect()
     }
 
-    // Integer targets clear through the integer clear values, exactly: 2^24 + 1 and -(2^24 + 1) are the first integers f32 can't hold, so a path through f32 would land on a neighbour, and 2^32 - 256 and i32::MIN are the largest magnitudes f32 holds, which the workaround leaves to the provider. Each runs as the backend decides (drawn on D3D12) and again drawn whatever the backend; every channel holds a different value, so a draw writing the wrong channel shows.
+    // Integer targets clear through the integer clear values, exactly: 2^24 + 1 and -(2^24 + 1) are the first integers f32 can't hold, so a path through f32 would land on a neighbour, and 2^32 - 256 and i32::MIN are the largest magnitudes f32 holds, which the workaround leaves to the provider. Each runs as init's clear probe decided (drawn on D3D12) and again drawn whatever the backend; every channel holds a different value, so a draw writing the wrong channel shows.
     #[buckminster_test_support::test]
     fn integer_clears_are_exact() {
         for clear_draw in [None, Some(true)] {
@@ -1340,12 +1343,25 @@ mod tests {
         }
     }
 
-    // Watches for the upstream fix (WAITING.md "wgpu D3D12: integer clears go through f32"): on a backend that arms the workaround, the provider's own clear is still inexact. Once a wgpu-native bump makes this fail, the workaround can go.
+    // Watches for the upstream fix (WAITING.md "wgpu D3D12: integer clears go through f32"): on D3D12 the probe must still find the provider's own clear inexact, and wherever it armed the workaround, a clear without it is indeed inexact. Once a wgpu-native bump fixes D3D12, this fails, and the workaround can go. On Vulkan, which clears exactly, the probe must not arm it.
     #[buckminster_test_support::test]
-    fn d3d12_integer_clears_are_still_inexact_without_the_workaround() {
+    fn integer_clears_are_still_inexact_where_the_probe_armed_the_workaround() {
         let demesne = ready_demesne();
+        let backend = crate::render::backend_type(demesne);
         let armed = crate::render::set_clear_draw(demesne, false);
         ok(demesne_destroy(demesne), "demesne destroy failed");
+        if backend == wg::WGPUBackendType_WGPUBackendType_D3D12 {
+            assert!(
+                armed,
+                "the clear probe found D3D12 clearing integers exactly: wgpu fixed it, so retire the workaround (WAITING.md)"
+            );
+        }
+        if backend == wg::WGPUBackendType_WGPUBackendType_Vulkan {
+            assert!(
+                !armed,
+                "the clear probe armed the workaround on Vulkan, which clears integers exactly"
+            );
+        }
         if !armed {
             return;
         }
@@ -1354,7 +1370,7 @@ mod tests {
         });
         assert_ne!(
             bits, [16_777_217; 6],
-            "wgpu now clears integers exactly on D3D12: retire the workaround (WAITING.md)"
+            "the probe armed the workaround, but the provider's own clear is exact"
         );
     }
 

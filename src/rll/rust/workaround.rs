@@ -4,40 +4,142 @@ use std::ptr;
 
 use buckminster_webgpu_sys::webgpu as wg;
 
+use crate::resource::{Readback, RenderReadbackStatus};
 use crate::vocab::{ClearKind, RenderTextureFormat, no_label, string_view};
 
 /// The workarounds a demesne's device needs, decided once at Ready.
 #[derive(Default)]
 pub(crate) struct Workarounds {
-    /// wgpu's D3D12 backend clears render targets through ClearRenderTargetView, which takes FLOAT[4], so a 32-bit integer clear that f32 can't hold lands on a neighbour. Armed on D3D12 only. See WAITING.md "wgpu D3D12: integer clears go through f32".
+    /// wgpu's D3D12 backend clears render targets through ClearRenderTargetView, which takes FLOAT[4], so a 32-bit integer clear that f32 can't hold lands on a neighbour. Armed when init's clear probe saw that happen. See WAITING.md "wgpu D3D12: integer clears go through f32".
     pub(crate) clear_draw: Option<ClearDraw>,
 }
 
 impl Workarounds {
-    /// The workarounds the device behind `adapter` needs.
-    pub(crate) fn for_device(
-        adapter: wg::WGPUAdapter,
-        device: wg::WGPUDevice,
-        demesne_raw: u64,
-    ) -> Workarounds {
-        let mut info: wg::WGPUAdapterInfo = unsafe { std::mem::zeroed() };
-        let status = unsafe { wg::wgpuAdapterGetInfo(adapter, &mut info) };
-        if status != wg::WGPUStatus_WGPUStatus_Success {
-            log::error!(
-                "render init on demesne {demesne_raw:#x}: the adapter info query failed (status {status}), so no provider workarounds are armed"
-            );
-            return Workarounds::default();
-        }
-        let backend = info.backendType;
-        unsafe { wg::wgpuAdapterInfoFreeMembers(info) };
-        if backend != wg::WGPUBackendType_WGPUBackendType_D3D12 {
-            return Workarounds::default();
-        }
-        log::info!(
-            "render on demesne {demesne_raw:#x}: D3D12 backend, so integer clears f32 can't hold are drawn instead"
-        );
+    /// The workarounds init's probes asked for.
+    pub(crate) fn new(device: wg::WGPUDevice, clear_draw: bool) -> Workarounds {
         Workarounds {
-            clear_draw: Some(ClearDraw::new(device)),
+            clear_draw: clear_draw.then(|| ClearDraw::new(device)),
+        }
+    }
+}
+
+/// The value the clear probe clears to: the first integer f32 can't hold.
+pub(crate) const CLEAR_PROBE_VALUE: u32 = 16_777_217;
+
+/// Where the clear probe's readback stands.
+pub(crate) enum ClearProbeOutcome {
+    Pending,
+    Read(u32),
+    Failed(String),
+}
+
+/// What a clear probe's readback says about the provider.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ClearProbeVerdict {
+    /// The clear came back exact: no workaround needed.
+    Exact,
+    /// The clear came back as an f32 neighbour: the provider clears through f32, so arm the clear draw.
+    ThroughF32,
+    /// Neither, so the probe itself went wrong (a rejected clear leaves zeroes) and proves nothing.
+    Unexpected,
+}
+
+pub(crate) fn clear_probe_verdict(read: u32) -> ClearProbeVerdict {
+    if read == CLEAR_PROBE_VALUE {
+        ClearProbeVerdict::Exact
+    } else if read == CLEAR_PROBE_VALUE - 1 || read == CLEAR_PROBE_VALUE + 1 {
+        ClearProbeVerdict::ThroughF32
+    } else {
+        ClearProbeVerdict::Unexpected
+    }
+}
+
+/// Init's check of whether the provider clears 32-bit integer targets exactly: a 1x1 R32Uint cleared to CLEAR_PROBE_VALUE and read back through the pump, since the browser can't wait on the GPU.
+pub(crate) struct ClearProbe {
+    texture: wg::WGPUTexture,
+    readback: Readback,
+}
+// Raw wgpu handles; same justification as RenderCore.
+unsafe impl Send for ClearProbe {}
+
+impl Drop for ClearProbe {
+    fn drop(&mut self) {
+        unsafe { wg::wgpuTextureRelease(self.texture) };
+    }
+}
+
+impl ClearProbe {
+    pub(crate) fn start(device: wg::WGPUDevice, queue: wg::WGPUQueue) -> ClearProbe {
+        let descriptor = wg::WGPUTextureDescriptor {
+            nextInChain: ptr::null_mut(),
+            label: string_view("rll: integer clear probe"),
+            usage: wg::WGPUTextureUsage_RenderAttachment | wg::WGPUTextureUsage_CopySrc,
+            dimension: wg::WGPUTextureDimension_WGPUTextureDimension_2D,
+            size: wg::WGPUExtent3D {
+                width: 1,
+                height: 1,
+                depthOrArrayLayers: 1,
+            },
+            format: RenderTextureFormat::R32Uint.to_wgpu(),
+            mipLevelCount: 1,
+            sampleCount: 1,
+            viewFormatCount: 0,
+            viewFormats: ptr::null(),
+        };
+        unsafe {
+            let texture = wg::wgpuDeviceCreateTexture(device, &descriptor);
+            let view = wg::wgpuTextureCreateView(texture, ptr::null());
+            let attachment = wg::WGPURenderPassColorAttachment {
+                nextInChain: ptr::null_mut(),
+                view,
+                depthSlice: wg::WGPU_DEPTH_SLICE_UNDEFINED,
+                resolveTarget: ptr::null_mut(),
+                loadOp: wg::WGPULoadOp_WGPULoadOp_Clear,
+                storeOp: wg::WGPUStoreOp_WGPUStoreOp_Store,
+                clearValue: wg::WGPUColor {
+                    r: f64::from(CLEAR_PROBE_VALUE),
+                    g: 0.0,
+                    b: 0.0,
+                    a: 0.0,
+                },
+            };
+            let pass_descriptor = wg::WGPURenderPassDescriptor {
+                nextInChain: ptr::null_mut(),
+                label: no_label(),
+                colorAttachmentCount: 1,
+                colorAttachments: &attachment,
+                depthStencilAttachment: ptr::null(),
+                occlusionQuerySet: ptr::null_mut(),
+                timestampWrites: ptr::null(),
+            };
+            let encoder = wg::wgpuDeviceCreateCommandEncoder(device, ptr::null());
+            let pass = wg::wgpuCommandEncoderBeginRenderPass(encoder, &pass_descriptor);
+            wg::wgpuRenderPassEncoderEnd(pass);
+            wg::wgpuRenderPassEncoderRelease(pass);
+            let commands = wg::wgpuCommandEncoderFinish(encoder, ptr::null());
+            // Submitted ahead of the readback's copy on the same queue, so the copy sees the clear.
+            wg::wgpuQueueSubmit(queue, 1, &commands);
+            wg::wgpuCommandBufferRelease(commands);
+            wg::wgpuCommandEncoderRelease(encoder);
+            wg::wgpuTextureViewRelease(view);
+            ClearProbe {
+                texture,
+                readback: Readback::start(device, queue, texture, 1, 1, 4),
+            }
+        }
+    }
+
+    pub(crate) fn outcome(&self) -> ClearProbeOutcome {
+        match self.readback.status() {
+            RenderReadbackStatus::Pending => ClearProbeOutcome::Pending,
+            RenderReadbackStatus::Failed => ClearProbeOutcome::Failed(self.readback.failure()),
+            RenderReadbackStatus::Ready => {
+                let mut texel = [0u8; 4];
+                match self.readback.copy_out(1, 1, 4, &mut texel) {
+                    Ok(()) => ClearProbeOutcome::Read(u32::from_le_bytes(texel)),
+                    Err(error) => ClearProbeOutcome::Failed(error.message),
+                }
+            }
         }
     }
 }
@@ -170,7 +272,9 @@ impl ClearDraw {
         let descriptor = wg::WGPURenderPassDescriptor {
             nextInChain: ptr::null_mut(),
             // Named, since its validation errors surface in the caller's begin.
-            label: string_view("rll: exact integer clear (D3D12 workaround, see WAITING.md)"),
+            label: string_view(
+                "rll: exact integer clear (workaround for clears through f32, see WAITING.md)",
+            ),
             colorAttachmentCount: 1,
             colorAttachments: &attachment,
             depthStencilAttachment: ptr::null(),
