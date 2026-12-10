@@ -104,6 +104,13 @@ impl TextureEntry {
         self.format
     }
 
+    // Every format readback accepts is uncompressed, so it has a texel size.
+    fn texel_bytes(&self) -> u32 {
+        self.format
+            .texel_bytes()
+            .expect("readback refuses formats without a texel size")
+    }
+
     pub(crate) fn new(
         texture: wg::WGPUTexture,
         width: u32,
@@ -222,7 +229,7 @@ impl TextureEntry {
         self.format
     }
 
-    /// Starts reading a texture of 4-byte texels (RGBA8, or R32Uint and R32Sint for integer targets; made with CopySrc usage) back: copies it into a mappable buffer and requests the map. RenderPump completes it; poll ReadbackStatus, then ReadbackTake. One readback per texture at a time. For goldens and tooling, never sim input; WebGPU has no counterpart (it maps buffers instead).
+    /// Starts reading a texture back (RGBA8, or a 32-bit integer format for integer targets; made with CopySrc usage): copies it into a mappable buffer and requests the map. RenderPump completes it; poll ReadbackStatus, then ReadbackTake. One readback per texture at a time. For goldens and tooling, never sim input; WebGPU has no counterpart (it maps buffers instead).
     #[object(internal)]
     #[expect(unused_variables)]
     fn readback_start(
@@ -231,18 +238,22 @@ impl TextureEntry {
         ctx: TextureCtx<'_>,
     ) -> Result<(), FfiError> {
         let gpu = ctx.device.live();
-        // The copy moves raw 4-byte texels, so any other format would come back as wrong bytes rather than an error.
+        // The copy moves raw texels, taken tightly packed, so a format outside these could come back as wrong bytes rather than an error.
         if !matches!(
             self.format,
             RenderTextureFormat::Rgba8Unorm
                 | RenderTextureFormat::Rgba8UnormSrgb
                 | RenderTextureFormat::R32Uint
                 | RenderTextureFormat::R32Sint
+                | RenderTextureFormat::Rg32Uint
+                | RenderTextureFormat::Rg32Sint
+                | RenderTextureFormat::Rgba32Uint
+                | RenderTextureFormat::Rgba32Sint
         ) {
             return Err(FfiError::new(
                 FfiCode::InvalidArgument,
                 format!(
-                    "render_texture_readback_start: the texture is {:?}; readback takes Rgba8Unorm, Rgba8UnormSrgb, R32Uint or R32Sint",
+                    "render_texture_readback_start: the texture is {:?}; readback takes Rgba8Unorm, Rgba8UnormSrgb or a 32-bit integer format",
                     self.format
                 ),
             ));
@@ -259,6 +270,7 @@ impl TextureEntry {
             self.texture,
             self.width,
             self.height,
+            self.texel_bytes(),
         ));
         Ok(())
     }
@@ -295,7 +307,7 @@ impl TextureEntry {
                 "render_texture_readback_take: no readback was started on this texture",
             ));
         };
-        let expected = self.width as usize * self.height as usize * 4;
+        let expected = self.width as usize * self.height as usize * self.texel_bytes() as usize;
         if pixels.len() != expected {
             return Err(FfiError::new(
                 FfiCode::InvalidArgument,
@@ -321,7 +333,7 @@ impl TextureEntry {
                 ))
             }
             RenderReadbackStatus::Ready => {
-                let result = readback.copy_out(self.width, self.height, pixels);
+                let result = readback.copy_out(self.width, self.height, self.texel_bytes(), pixels);
                 self.readback = None;
                 result
             }
@@ -650,8 +662,9 @@ impl Readback {
         raw_texture: wg::WGPUTexture,
         width: u32,
         height: u32,
+        texel_bytes: u32,
     ) -> Readback {
-        let bytes_per_row = (width * 4).div_ceil(256) * 256;
+        let bytes_per_row = (width * texel_bytes).div_ceil(256) * 256;
         let buffer_size = bytes_per_row as u64 * height as u64;
         let buffer_descriptor = wg::WGPUBufferDescriptor {
             nextInChain: ptr::null_mut(),
@@ -731,7 +744,13 @@ impl Readback {
     }
 
     // Repacks the 256-aligned rows tightly.
-    fn copy_out(&self, width: u32, height: u32, pixels: &mut [u8]) -> Result<(), FfiError> {
+    fn copy_out(
+        &self,
+        width: u32,
+        height: u32,
+        texel_bytes: u32,
+        pixels: &mut [u8],
+    ) -> Result<(), FfiError> {
         let size = self.bytes_per_row as usize * height as usize;
         // Not wgpuBufferReadMappedRange (the header's wasm-preferred accessor): wgpu-native v29 panics todo!() on it inside a C frame, an instant abort. Revisit when the pin moves.
         let mapped = unsafe { wg::wgpuBufferGetConstMappedRange(self.buffer, 0, size) };
@@ -741,7 +760,7 @@ impl Readback {
                 "render_texture_readback_take: the mapped range came back null despite a successful map",
             ));
         }
-        let row_bytes = width as usize * 4;
+        let row_bytes = (width * texel_bytes) as usize;
         for row in 0..height as usize {
             unsafe {
                 std::ptr::copy_nonoverlapping(
