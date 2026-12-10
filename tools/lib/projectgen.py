@@ -4,6 +4,7 @@ A package is an engine module directory marked by src/<module>/package.xml, whos
 
 import glob
 import html
+import json
 import os
 import re
 import subprocess
@@ -469,14 +470,25 @@ def build(project_dir: str, engine_root: str, dotnet: str, shader_tools: shaderg
     return layout
 
 
+def _desktop_properties(layout: Layout, engine_root: str, dotnet: str, names: list[str]) -> dict[str, str]:
+    """MSBuild's values of the desktop executable's `names`, so callers never hand-assemble bin/ and obj/ paths."""
+    result = subprocess.run([dotnet, "msbuild", layout.desktop_project, *[f"-getProperty:{name}" for name in names]], cwd=engine_root, capture_output=True, text=True, timeout=120)
+    # Infrastructure, not a user mistake: the project just built.
+    if result.returncode != 0:
+        raise RuntimeError(f"could not ask MSBuild for {layout.desktop_project}'s {', '.join(names)} (exit {result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
+    # MSBuild answers one property as its bare value, several as JSON.
+    try:
+        values = json.loads(result.stdout)["Properties"] if len(names) > 1 else {names[0]: result.stdout.strip()}
+    except (json.JSONDecodeError, KeyError) as error:
+        raise RuntimeError(f"could not read MSBuild's answer for {layout.desktop_project}'s {', '.join(names)}: {error}: {result.stdout.strip()}") from error
+    if not all(values.get(name) for name in names):
+        raise RuntimeError(f"MSBuild gave {layout.desktop_project} no {', '.join(name for name in names if not values.get(name))}")
+    return {name: str(values[name]) for name in names}
+
+
 def executable(layout: Layout, engine_root: str, dotnet: str) -> str:
     """The built desktop executable's dll, as MSBuild names it, so callers never hand-assemble bin/ paths."""
-    result = subprocess.run([dotnet, "msbuild", layout.desktop_project, "-getProperty:TargetPath"], cwd=engine_root, capture_output=True, text=True, timeout=120)
-    path = result.stdout.strip()
-    if result.returncode != 0 or not path:
-        # Infrastructure, not a user mistake: the project just built.
-        raise RuntimeError(f"could not ask MSBuild for {layout.desktop_project}'s TargetPath (exit {result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
-    return path
+    return _desktop_properties(layout, engine_root, dotnet, ["TargetPath"])["TargetPath"]
 
 
 def web_publish_dir(layout: Layout, variant: webvariant.WebVariant) -> str:
