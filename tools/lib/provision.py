@@ -105,6 +105,71 @@ def platform_key() -> tuple[str, str]:
     return (util.platformswitch(linux="linux", windows="windows", mac="darwin"), platform.machine())
 
 
+# CI's caches (.github/workflows/ci.yml), defined here once: what each holds (cache_paths) and what its key hashes (cache_sources), so a key changes exactly when a restored cache could be stale. The install root and rustup's pinned toolchain are keyed by the pins and the code that provisions them, cargo's registry by the lockfile, NuGet's package cache by the MSBuild files that reference packages; every key also carries the runner image's version, since a hosted runner's preinstalled SDK decides some of what lands in them (on Windows the wasm workload installs into it).
+CACHE_NAMES = ("tools", "cargo", "nuget")
+
+
+def cache_sources(name: str, repo: str) -> list[str]:
+    """The repo-relative files cache `name`'s key hashes."""
+    if name == "tools":
+        return ["global.json", "src/rust-toolchain.toml", "src/webgpu-sys/wgpu-native-version", "tools/lib/emdawnwebgpu.py", "tools/lib/poetry.lock", "tools/lib/provision.py", "tools/lib/toolchains.py"]
+    if name == "cargo":
+        return ["src/Cargo.lock", "src/rust-toolchain.toml"]
+    if name == "nuget":
+        # Tracked files only: build outputs under obj/ carry generated .props of their own.
+        listed = subprocess.run(["git", "ls-files", "--", "*.csproj", "*.props", "*.targets", "global.json"], cwd=repo, capture_output=True, text=True, check=True).stdout
+        return sorted(listed.split())
+    raise ValueError(f"unknown cache {name!r} (caches: {', '.join(CACHE_NAMES)})")
+
+
+def cache_paths(name: str, repo: str) -> list[str]:
+    """What cache `name` holds, as actions/cache paths (globs, ~, and ! exclusions)."""
+    if name == "tools":
+        # Not the tools' own pip/poetry download caches under .tools/cache: the bootstrap fills those before any restore, so they'd only bloat the cache. Only the pinned Rust toolchain, not the runner image's own.
+        return [LOCAL_DIRNAME, f"!{LOCAL_DIRNAME}/cache", f"~/.rustup/toolchains/{rust_channel(repo)}-*"]
+    if name == "cargo":
+        return ["~/.cargo/registry/index", "~/.cargo/registry/cache", "~/.cargo/git/db"]
+    if name == "nuget":
+        return ["~/.nuget/packages"]
+    raise ValueError(f"unknown cache {name!r} (caches: {', '.join(CACHE_NAMES)})")
+
+
+def rust_channel(repo: str) -> str:
+    """src/rust-toolchain.toml's pinned channel, which rustup names the toolchain's directory after."""
+    path = os.path.join(repo, "src", "rust-toolchain.toml")
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            key, _, value = line.partition("=")
+            if key.strip() == "channel":
+                return value.strip().strip('"')
+    raise RuntimeError(f"{path} names no channel")
+
+
+def github_cache_outputs(repo: str) -> str:
+    """Every cache's key and paths as GitHub step outputs (<name>_key, and <name>_paths as a multi-line value), for the workflow to plumb into actions/cache without naming a file of its own."""
+    lines: list[str] = []
+    for name in CACHE_NAMES:
+        lines.append(f"{name}_key={cache_key(name, repo, cache_sources(name, repo))}")
+        lines.append(f"{name}_paths<<BUCKMINSTER_CACHE_PATHS")
+        lines.extend(cache_paths(name, repo))
+        lines.append("BUCKMINSTER_CACHE_PATHS")
+    return "\n".join(lines) + "\n"
+
+
+def cache_key(name: str, repo: str, sources: list[str]) -> str:
+    """`name`'s key on this platform and runner image: a digest of each source's path and content, so renaming, adding or editing one changes it."""
+    digest = hashlib.sha256()
+    for relative in sorted(sources):
+        digest.update(relative.encode("utf-8") + b"\0")
+        with open(os.path.join(repo, relative), "rb") as handle:
+            digest.update(hashlib.sha256(handle.read()).digest())
+    # GitHub's hosted runners name their image in the environment; elsewhere there is no image to track.
+    image = os.environ.get("ImageVersion", "")
+    digest.update(image.encode("utf-8"))
+    os_name, machine = platform_key()
+    return f"{name}-{os_name}-{machine}-{digest.hexdigest()[:24]}"
+
+
 def _run_echoed(command: list[str]) -> int:
     print("Executing: " + " ".join(command))
     return subprocess.run(command).returncode

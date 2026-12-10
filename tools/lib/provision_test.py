@@ -312,5 +312,45 @@ class BuildScriptAgreement(unittest.TestCase):
         self.assertIn('root.join("buckminster")', source)
 
 
+class CacheKeys(unittest.TestCase):
+    def test_a_key_changes_with_its_sources_and_only_them(self) -> None:
+        with tempfile.TemporaryDirectory() as repo:
+            for name, content in (("pins.txt", "1"), ("code.py", "x"), ("other.txt", "unrelated")):
+                with open(os.path.join(repo, name), "w", encoding="utf-8") as f:
+                    f.write(content)
+            sources = ["pins.txt", "code.py"]
+            first = provision.cache_key("tools", repo, sources)
+            self.assertEqual(provision.cache_key("tools", repo, list(reversed(sources))), first)
+            with open(os.path.join(repo, "other.txt"), "w", encoding="utf-8") as f:
+                f.write("changed")
+            self.assertEqual(provision.cache_key("tools", repo, sources), first)
+            with open(os.path.join(repo, "pins.txt"), "w", encoding="utf-8") as f:
+                f.write("2")
+            self.assertNotEqual(provision.cache_key("tools", repo, sources), first)
+            self.assertNotEqual(provision.cache_key("cargo", repo, sources), provision.cache_key("tools", repo, sources))
+
+    def test_every_cache_names_sources_that_exist(self) -> None:
+        repo = util.repo_root()
+        for name in provision.CACHE_NAMES:
+            sources = provision.cache_sources(name, repo)
+            self.assertTrue(sources, f"cache {name} hashes nothing")
+            for relative in sources:
+                self.assertTrue(os.path.isfile(os.path.join(repo, relative)), f"cache {name}'s source {relative} doesn't exist")
+        with self.assertRaises(ValueError):
+            provision.cache_sources("bogus", repo)
+
+    def test_the_github_outputs_carry_each_caches_key_and_paths(self) -> None:
+        text = provision.github_cache_outputs(util.repo_root())
+        for name in provision.CACHE_NAMES:
+            self.assertIn(f"\n{name}_key={name}-", "\n" + text)
+            block = text.split(f"{name}_paths<<BUCKMINSTER_CACHE_PATHS\n", 1)[1].split("\nBUCKMINSTER_CACHE_PATHS\n", 1)[0]
+            self.assertEqual(block.split("\n"), provision.cache_paths(name, util.repo_root()))
+
+    def test_the_tools_cache_holds_the_pinned_rust_toolchain_only(self) -> None:
+        paths = provision.cache_paths("tools", util.repo_root())
+        self.assertIn(f"~/.rustup/toolchains/{provision.rust_channel(util.repo_root())}-*", paths)
+        self.assertIn(f"!{provision.LOCAL_DIRNAME}/cache", paths)
+
+
 if __name__ == "__main__":
     unittest.main()
