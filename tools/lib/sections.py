@@ -24,6 +24,8 @@ HOLDS: Mapping[str, int] = {
     "shared-tree": 1,
     # AOT publishes, the memory hogs (about 2.5 GB each at peak), so a small machine doesn't swap.
     "aot": 2,
+    # The session's own desktop, which a row showing a window on Windows uses (no display there is a test's own): one at a time, so no two windows fight over focus (matrix.Row.desktop).
+    "desktop": 1,
 }
 
 # How many sections run at once.

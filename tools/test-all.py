@@ -269,7 +269,7 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
         rows.append(matrix.Row(_cell_name("cs-wasm-node", variant), web, node, needs=(publish_name,), toolchains=frozenset({toolchains.Need.NODE})))
     rows.append(matrix.Row(page_publish_name, web, lambda context: _publish_web_page(context.tc.dotnet, variant), holds=publish_holds, scons_targets=build))
     for browser in browsers.ALL:
-        rows.append(matrix.Row(_cell_name(browser.row_name("cs-wasm-browser"), variant), web, browser_cell(browser), needs=(publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=browser.unsupported))
+        rows.append(matrix.Row(_cell_name(browser.row_name("cs-wasm-browser"), variant), web, browser_cell(browser), needs=(publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=browser.unsupported, desktop=True))
     for browser in browsers.ALL:
         rows.append(matrix.Row(_cell_name(browser.row_name("cs-web-page"), variant), web, page_cell(browser), needs=(page_publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=_blockers(browser.unsupported, _PAGE_SMOKE)))
     return rows
@@ -435,7 +435,7 @@ def run(args: list[str]) -> None:
     # Kept when the run is cut short, since what was still running is only in there.
     log_dir = tempfile.mkdtemp(prefix="test-all-logs-", dir=os.path.join(src, "target"))
     this = os.path.abspath(__file__)
-    schedule = [sections.Section(row.name, (sys.executable, "-u", this, "--child", row.name), needs=row.needs, holds=row.holds) for row in runnable]
+    schedule = [sections.Section(row.name, (sys.executable, "-u", this, "--child", row.name), needs=row.needs, holds=matrix.holds_on(row, platform)) for row in runnable]
     report = sections.run(schedule, log_dir, _banner)
     shutil.rmtree(log_dir)
     matrix_seconds = time.monotonic() - matrix_start

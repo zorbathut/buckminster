@@ -2,6 +2,7 @@
 
 import dataclasses
 import enum
+import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
@@ -39,6 +40,11 @@ BASE_TOOLCHAINS: frozenset[Need] = BUILD
 
 _NO_PLATFORMS: Mapping[Platform, str] = MappingProxyType({})
 
+# Turns on a run's desktop rows (Row.desktop) on Windows, which otherwise don't run there: they put windows over the user's own and take input focus. A CI job that runs them must set it to 1.
+DESKTOP_OPT_IN = "BUCKMINSTER_ALLOW_DESKTOP_INPUT"
+# The hold every desktop row takes on Windows (sections.HOLDS).
+_DESKTOP_HOLD = "desktop"
+
 
 @dataclasses.dataclass(frozen=True)
 class Row(Generic[ContextT]):
@@ -53,6 +59,8 @@ class Row(Generic[ContextT]):
     scons_targets: tuple[str, ...] = ()
     # Platforms the row can't run on yet, each with the reason the summary prints: every blocker, so lifting one doesn't leave the row to crash on the next.
     unsupported: Mapping[Platform, str] = _NO_PLATFORMS
+    # Shows a window on the session's own desktop on Windows, where no display is a test's own: such rows hold the desktop one at a time and run only on the user's opt-in (DESKTOP_OPT_IN), both derived here (holds_on, unrunnable).
+    desktop: bool = False
 
 
 class SelectionError(Exception):
@@ -81,9 +89,21 @@ def select(rows: Sequence[Row[ContextT]], targets: Sequence[str], names: Sequenc
     return [row for row in rows if row.name in chosen]
 
 
+def holds_on(row: Row[ContextT], platform: Platform) -> tuple[str, ...]:
+    """What the row holds when it runs on `platform`: its own holds, and the desktop for a desktop row on Windows."""
+    return row.holds + ((_DESKTOP_HOLD,) if row.desktop and platform == Platform.WINDOWS else ())
+
+
+def _reasons(row: Row[ContextT], platform: Platform) -> list[str]:
+    reasons = [row.unsupported[platform]] if platform in row.unsupported else []
+    if row.desktop and platform == Platform.WINDOWS and os.environ.get(DESKTOP_OPT_IN) != "1":
+        reasons.append(f"it shows windows on your desktop and takes its focus; set {DESKTOP_OPT_IN}=1 to let it")
+    return reasons
+
+
 def unrunnable(rows: Sequence[Row[ContextT]], platform: Platform) -> dict[str, str]:
-    """The rows `platform` can't run, each with its reason: those unsupported there, and those needing one that is (transitively)."""
-    reasons = {row.name: row.unsupported[platform] for row in rows if platform in row.unsupported}
+    """The rows `platform` can't run, each with its reason: those unsupported there (a desktop row on Windows without the opt-in included), and those needing one that is (transitively)."""
+    reasons = {row.name: "; and ".join(_reasons(row, platform)) for row in rows if _reasons(row, platform)}
     grew = True
     while grew:
         grew = False

@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from types import MappingProxyType
 
 from lib import matrix
+from lib import sections
 from lib import toolchains
 from lib import util
 
@@ -98,6 +99,38 @@ class RealRows(unittest.TestCase):
         targets = {row.target for row in _real_rows()}
         self.assertEqual(targets, set(matrix.Target))
 
+
+class DesktopOptIn(unittest.TestCase):
+    # The opt-in is process environment, so each test sets it both ways around itself.
+    def setUp(self) -> None:
+        self._saved = os.environ.pop(matrix.DESKTOP_OPT_IN, None)
+        self.addCleanup(self._restore)
+
+    def _restore(self) -> None:
+        os.environ.pop(matrix.DESKTOP_OPT_IN, None)
+        if self._saved is not None:
+            os.environ[matrix.DESKTOP_OPT_IN] = self._saved
+
+    def _desktop_row(self) -> matrix.Row[None]:
+        return matrix.Row("shows", matrix.Target.WEB, lambda _: True, holds=("cargo",), desktop=True)
+
+    def test_a_desktop_row_needs_the_opt_in_on_windows_only(self) -> None:
+        rows = [self._desktop_row(), _row("needs-it", matrix.Target.WEB, needs=("shows",))]
+        reasons = matrix.unrunnable(rows, W)
+        self.assertEqual(set(reasons), {"shows", "needs-it"})
+        self.assertIn(matrix.DESKTOP_OPT_IN, reasons["shows"])
+        self.assertEqual(matrix.unrunnable(rows, matrix.Platform.LINUX), {})
+
+    def test_the_opt_in_lets_it_run(self) -> None:
+        os.environ[matrix.DESKTOP_OPT_IN] = "1"
+        self.assertEqual(matrix.unrunnable([self._desktop_row()], W), {})
+
+    def test_a_desktop_row_holds_the_desktop_on_windows_only(self) -> None:
+        self.assertEqual(matrix.holds_on(self._desktop_row(), W), ("cargo", "desktop"))
+        self.assertEqual(matrix.holds_on(self._desktop_row(), matrix.Platform.LINUX), ("cargo",))
+
+    def test_the_desktop_hold_exists(self) -> None:
+        self.assertIn("desktop", sections.HOLDS)
 
 if __name__ == "__main__":
     unittest.main()
