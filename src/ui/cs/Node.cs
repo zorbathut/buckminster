@@ -217,6 +217,13 @@ public sealed class Node
             }
             layout = value;
             slots = next;
+            foreach (ChildSlot slot in next)
+            {
+                foreach (Node child in slot.Nodes)
+                {
+                    child.parentSlot = slot.Slot;
+                }
+            }
             slotList = Array.AsReadOnly(Array.ConvertAll(next, slot => slot.Slot));
             RebuildChildren();
             // Read once: it is the participant input keeps track of, so it must not change under an interaction.
@@ -943,7 +950,7 @@ public sealed class Node
         target.Nodes.Insert(index, child);
         children.Insert(Offset(target) + index, child);
         child.parent = this;
-        child.parentSlot = slot;
+        child.parentSlot = target.Slot;
         child.MarkSubtreeDirty();
         MeasureChanged(this, root.FreshStop(this));
     }
@@ -1001,14 +1008,14 @@ public sealed class Node
     {
         CheckAttachable(child);
         ChildSlot target = SlotFor(slot);
-        if (!slot.Many)
+        if (!target.Slot.Many)
         {
             throw new InvalidOperationException($"UI layout: node {Id}'s layout can only realize children into a slot that holds a list, and {slot.Name} holds one child.");
         }
         children.Insert(Offset(target) + target.Nodes.Count, child);
         target.Nodes.Add(child);
         child.parent = this;
-        child.parentSlot = slot;
+        child.parentSlot = target.Slot;
         child.realizedBy = this;
         child.MarkSubtreeDirty();
     }
@@ -1097,11 +1104,15 @@ public sealed class Node
                     kept = current;
                 }
             }
-            result[i] = kept ?? new ChildSlot(slot);
+            if (kept != null && !slot.Many && Authored(kept) > 1)
+            {
+                throw new InvalidOperationException($"UI tree: node {Id} can't take {nextName}, whose {slot.Name} slot holds one child, while the node has {Authored(kept)} there; remove all but one first.");
+            }
+            result[i] = kept == null ? new ChildSlot(slot) : kept.Declared(slot);
         }
         foreach (ChildSlot current in slots)
         {
-            if (current.Nodes.Exists(child => child.realizedBy == null) && Array.IndexOf(result, current) < 0)
+            if (current.Nodes.Exists(child => child.realizedBy == null) && Array.FindIndex(result, kept => kept.Slot == current.Slot) < 0)
             {
                 throw new InvalidOperationException($"UI tree: node {Id} can't take {nextName}, which has no {current.Slot.Name} slot for its children there; remove them first.");
             }
@@ -1120,6 +1131,20 @@ public sealed class Node
             next!.ValidateChildParams(child, child.layoutParams);
         }
         return result;
+    }
+
+    // How many of slot's children were added through the tree API rather than realized.
+    private static int Authored(ChildSlot slot)
+    {
+        int count = 0;
+        foreach (Node child in slot.Nodes)
+        {
+            if (child.realizedBy == null)
+            {
+                count++;
+            }
+        }
+        return count;
     }
 
     // Where slot's children start among all the children.
@@ -1146,20 +1171,35 @@ public sealed class Node
         }
     }
 
-    // One slot's children, kept across a layout swap that keeps the slot.
+    // One slot's children, kept across a layout swap to one with a slot of the same name.
     private sealed class ChildSlot
     {
         public ChildSlot(NodeSlot slot)
         {
             Slot = slot;
+            Nodes = new List<Node>();
             View = Nodes.AsReadOnly();
         }
 
+        private ChildSlot(NodeSlot slot, ChildSlot kept)
+        {
+            Slot = slot;
+            Nodes = kept.Nodes;
+            View = kept.View;
+        }
+
+        // The new layout's slot of this name, holding these children.
         public NodeSlot Slot { get; }
 
-        public List<Node> Nodes { get; } = new List<Node>();
+        public List<Node> Nodes { get; }
 
         public System.Collections.ObjectModel.ReadOnlyCollection<Node> View { get; }
+
+        // This slot's children, under the slot of the same name a new layout declares.
+        public ChildSlot Declared(NodeSlot slot)
+        {
+            return new ChildSlot(slot, this);
+        }
     }
 
     private void CheckAttachable(Node child)

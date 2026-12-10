@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Buckminster.Ui;
 using NUnit.Framework;
 
@@ -157,7 +158,7 @@ public class UiNodeSlotTests
     }
 
     [Test]
-    public void SlotsNamedAlike_AreRefused()
+    public void SlotsNamedAlike_InOneLayout_AreRefused()
     {
         UiRoot root = UiTest.Root(200, 100);
         Node node = root.CreateNode();
@@ -206,6 +207,38 @@ public class UiNodeSlotTests
     }
 
     [Test]
+    public void SlotsNamedAlike_AreTheSameSlot_SoASwapKeepsTheirChildren()
+    {
+        UiRoot root = UiTest.Root(200, 100);
+        Node node = UiTest.Leaf(root, new LayoutStack(Axis.Vertical));
+        Node child = Box(root, 10);
+        node.Add(child);
+        NodeSlot own = NodeSlot.List("Items");
+        node.Layout = new UiProbeLayout { SlotList = [own] };
+        Assert.That(node.Children, Is.EqualTo(new[] { child }));
+        Assert.That(node.ChildrenIn(NodeSlot.Items), Is.EqualTo(new[] { child }));
+        Assert.That(child.ParentSlot, Is.SameAs(own));
+    }
+
+    [Test]
+    public void SwapToASingleSlotOfTheSameName_KeepsOneChild_AndRefusesSeveral()
+    {
+        UiRoot root = UiTest.Root(200, 100);
+        Node node = UiTest.Leaf(root, new LayoutStack(Axis.Vertical));
+        Node first = Box(root, 10);
+        Node second = Box(root, 10);
+        node.Add(first);
+        node.Add(second);
+        NodeSlot single = NodeSlot.Single("Items");
+        Assert.Throws<InvalidOperationException>(() => node.Layout = new UiProbeLayout { SlotList = [single] });
+        Assert.That(node.Layout, Is.InstanceOf<LayoutStack>());
+        node.Remove(second);
+        node.Layout = new UiProbeLayout { SlotList = [single] };
+        Assert.Throws<InvalidOperationException>(() => node.Add(NodeSlot.Items, second));
+        Assert.That(first.ParentSlot!.Many, Is.False);
+    }
+
+    [Test]
     public void Swap_ChecksTheChildrensParamsWithTheNewLayout()
     {
         UiRoot root = UiTest.Root(200, 100);
@@ -238,5 +271,20 @@ public class UiNodeSlotTests
         Assert.That(realized.Parent, Is.Null);
         Assert.That(realized.IsRealized, Is.False);
         Assert.That(probe.Children, Is.Empty);
+    }
+
+    [Test]
+    public void SlotEquality_IsByName_WhateverTheShape()
+    {
+        NodeSlot list = NodeSlot.List("Body");
+        NodeSlot single = NodeSlot.Single("Body");
+        NodeSlot? none = null;
+        Assert.That(list == single, Is.True);
+        Assert.That(list != NodeSlot.List("Header"), Is.True);
+        Assert.That(none == null, Is.True);
+        Assert.That(list == none, Is.False);
+        Assert.That(none == list, Is.False);
+        Dictionary<NodeSlot, int> keyed = new Dictionary<NodeSlot, int> { [list] = 1 };
+        Assert.That(keyed[single], Is.EqualTo(1));
     }
 }

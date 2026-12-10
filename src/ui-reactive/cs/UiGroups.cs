@@ -152,7 +152,8 @@ internal sealed class UiFrame
 
     public Node Parent { get; }
 
-    public NodeSlot Slot { get; }
+    // The slot as its node's layout declares it this run: a swap may keep the name but change whether it holds a list.
+    public NodeSlot Slot;
 
     public List<Node> Children { get; } = new List<Node>();
 

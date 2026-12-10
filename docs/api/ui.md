@@ -1198,8 +1198,8 @@ public readonly struct NodeId : IEquatable<NodeId>
     public override string ToString();
 }
 
-/// A named place for children that a layout declares (Slots), holding one child or a list. Each child of a node sits in one of its layout's slots, and a child a slot can't take is refused when it is added. Slots are told apart by identity; the name is for diagnostics and tools. Layouts of the same shape share Items or Content, so a node whose layout is swapped for another of the same shape keeps its children.
-public sealed class NodeSlot
+/// A named place for children that a layout declares (Slots), holding one child or a list. Each child of a node sits in one of its layout's slots, and a child a slot can't take is refused when it is added. Slots are the same slot when their names are, ordinally, so a node whose layout is swapped for another with a slot of the same name keeps the children there, and data can name a slot; Items and Content are the names the engine's layouts use.
+public sealed class NodeSlot : IEquatable<NodeSlot>
 {
     /// The one child a scroll view scrolls, or a check box or radio button shows as its label.
     public static NodeSlot Content { get; }
@@ -1207,11 +1207,16 @@ public sealed class NodeSlot
     /// The list of children a stack, flow, grid or pin container places.
     public static NodeSlot Items { get; }
 
-    /// Whether the slot holds a list of children rather than at most one.
+    /// Whether the slot holds a list of children rather than at most one. Slots named alike may differ in this, so it is the declaring layout's: ask a node's own slot (Slots, ParentSlot).
     public bool Many { get; }
 
     /// The slot's name, unique among its layout's slots.
     public string Name { get; }
+
+    /// Whether other is named alike, which makes it the same slot whether or not it holds a list.
+    public bool Equals(NodeSlot? other);
+    public override bool Equals(object? obj);
+    public override int GetHashCode();
 
     /// A slot named name holding a list of children.
     public static NodeSlot List(string name);
@@ -1219,6 +1224,12 @@ public sealed class NodeSlot
     /// A slot named name holding at most one child.
     public static NodeSlot Single(string name);
     public override string ToString();
+
+    /// Whether a and b are the same slot: both null, or named alike.
+    public static bool operator ==(NodeSlot? a, NodeSlot? b);
+
+    /// Whether a and b are different slots.
+    public static bool operator !=(NodeSlot? a, NodeSlot? b);
 }
 
 /// Where a painter or a layout's Vector2F) puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.

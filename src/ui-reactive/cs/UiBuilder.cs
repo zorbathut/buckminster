@@ -531,8 +531,7 @@ public sealed partial class UiBuilder
         {
             throw new InvalidOperationException($"UI reactive: the widget at {entry.Site} opened node {into.Id}, which isn't its node or a node beneath it that its create function made.");
         }
-        // Refuses a slot into's layout doesn't have, here rather than when the run reconciles.
-        into.ChildrenIn(slot);
+        slot = DeclaredSlot(into, slot);
         UiContentGroup? content = null;
         if (entry.Contents != null)
         {
@@ -576,6 +575,20 @@ public sealed partial class UiBuilder
             throw new InvalidOperationException($"UI reactive: node {node.Id} ({(site == null ? "a layer's root" : $"opened at {site}")}) is built into, so its layout must have one slot, but it has {(node.Layout == null ? "no layout" : $"{slots.Count} ({node.Layout.GetType().Name})")}. Give it a layout with one slot, or build it with a widget that opens each slot by name (UiWidget.Open(enclosing, into, slot)).");
         }
         return slots[0];
+    }
+
+    // The slot of into's layout named as `slot` is, which says whether it holds a list; refused here, rather than when the run reconciles, if it has none.
+    private static NodeSlot DeclaredSlot(Node into, NodeSlot slot)
+    {
+        IReadOnlyList<NodeSlot> slots = into.Slots;
+        for (int i = 0; i < slots.Count; i++)
+        {
+            if (slots[i] == slot)
+            {
+                return slots[i];
+            }
+        }
+        throw new InvalidOperationException($"UI reactive: node {into.Id}'s layout ({into.Layout?.GetType().Name ?? "none"}) has no {slot.Name} slot.");
     }
 
     // Refuses a second node built into a slot that holds one, at the call that builds it.

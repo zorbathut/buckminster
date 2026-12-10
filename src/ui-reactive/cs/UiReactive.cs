@@ -115,7 +115,7 @@ public sealed class UiReactive : IDisposable
         reportedForeign.Remove(node);
     }
 
-    // This run's frame for parent's slot, cleared on the run's first visit.
+    // This run's frame for parent's slot (as parent's layout declares it), cleared on the run's first visit.
     internal UiFrame FrameFor(Node parent, NodeSlot slot)
     {
         if (!frames.TryGetValue((parent, slot), out UiFrame? frame))
@@ -127,6 +127,7 @@ public sealed class UiReactive : IDisposable
         if (frame.Run != RunNumber)
         {
             frame.Run = RunNumber;
+            frame.Slot = slot;
             frame.Children.Clear();
             frame.Incomplete = false;
             frame.Enclosing = null;
