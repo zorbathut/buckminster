@@ -9,6 +9,7 @@ import http.client
 import os
 import platform
 import shutil
+import ssl
 import stat
 import subprocess
 import sys
@@ -282,9 +283,18 @@ def resolve_artifact(session: Session, artifact: Artifact) -> str:
     return dest
 
 
+@functools.cache
+def _tls_context() -> ssl.SSLContext:
+    # Verifies through the OS (CryptoAPI on Windows) rather than OpenSSL over a snapshot of its trust store: Windows installs most roots lazily, the first time CryptoAPI meets them, so python's own snapshot can lack a root every browser trusts (github.com's Sectigo E46 on a fresh install). pip verifies the same way.
+    # Imported here because bootstrap.py imports this module under the system python, before the venv that holds truststore exists.
+    import truststore
+
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
 def open_url(url: str, timeout: float) -> http.client.HTTPResponse:
-    """urlopen for every fetch under tools/. build/test_remote.py is stdlib-only by design and fetches with plain urlopen."""
-    return urllib.request.urlopen(url, timeout=timeout)
+    """urlopen for every fetch under tools/, verifying TLS through the OS trust store. build/test_remote.py is stdlib-only by design and fetches with plain urlopen."""
+    return urllib.request.urlopen(url, timeout=timeout, context=_tls_context())
 
 
 def download(url: str, dest: str) -> None:
