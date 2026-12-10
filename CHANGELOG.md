@@ -52,6 +52,7 @@ All notable changes to this project will be documented in this file.
 - `./tool.bat test-all`'s windowed smoke crashing on systems without libxkbcommon-x11.
 - wgpu-native missing from the build output when cargo's `build.build-dir` is set.
 - Generated bindings broken by raw identifiers (`r#type`).
+- Desktop window creation crashing on Windows.
 - Absolute build-machine source paths in C# log records and PDBs on Windows.
 - Toolchain downloads failing certificate verification on Windows when Windows hadn't yet installed the server's root certificate.
 

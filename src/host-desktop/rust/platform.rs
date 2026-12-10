@@ -239,6 +239,12 @@ impl ApplicationHandler for App {
                 .with_title(&command.title)
                 .with_inner_size(PhysicalSize::new(command.width, command.height))
                 .with_visible(false);
+            // winit's file drag-and-drop calls OleInitialize, which needs a single-threaded COM apartment and panics on the platform thread when the host made it MTA, as .NET does for Main and every thread it starts. Nothing consumes file drops yet; supporting them means an STA platform thread.
+            #[cfg(target_os = "windows")]
+            let attributes = {
+                use winit::platform::windows::WindowAttributesExtWindows;
+                attributes.with_drag_and_drop(false)
+            };
             match event_loop.create_window(attributes) {
                 Ok(window) => {
                     let window = Arc::new(window);
