@@ -9,6 +9,18 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster.Ui`
 
 ```csharp
+/// Keeps a UI root fitted to a window: its Scale is the window's display scale and its SurfaceSize the window's size in logical units, set when the fit is made and again whenever the window's size or scale changes, so the UI stays the same size on screen wherever the window is shown and draws one texel per physical pixel. While it lives, the fit is the root's one writer of both: a game with its own scale policy (a pixel-art HUD at a whole scale, a UI-size setting) sets them itself and makes no fit.
+public sealed class UiWindowFit : IDisposable
+{
+    /// Fits root to window now, and keeps it fitted until disposed.
+    public UiWindowFit(UiRoot root, Window window);
+    public UiRoot Root { get; }
+    public Window Window { get; }
+
+    /// Stops following the window, leaving the root as last fitted.
+    public void Dispose();
+}
+
 /// Feeds a window's input to a surface of a UiInput, and raises its own events for what the UI didn't use. Once a window is bridged, the game reads its input from these events, never from the window's own, which also deliver what the UI used. Positions need no converting: the window's device pixels are the surface's pixels. Keys and text go to the context's primary user (KeyEventData)), whose editing the bridge tells the window's text input about at every Double) (TextInputState})). While assistive tech reads the window (SemanticsActive) it also pushes the surface's semantics at every update, the nodes that changed, and carries assistive tech's requests to the nodes they name (String)). The bridge is the window's one writer of both.
 public sealed class UiWindowInput : IDisposable
 {
