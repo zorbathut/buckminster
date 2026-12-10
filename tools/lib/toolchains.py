@@ -37,8 +37,6 @@ RUN_DESKTOP = BUILD - {Need.EMDAWNWEBGPU}
 CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE})
 # test's tail runs check and api.
 TEST = BUILD | CHECK
-# Linux-only, like its browser driver and windowed smoke (POSIX pipes and X11); its static-check row runs check.
-TEST_ALL = TEST | {Need.CHROME, Need.WINDOWED_SMOKE, Need.SOFTWARE_VULKAN}
 
 
 def command_needs(command: str) -> frozenset[Need] | None:

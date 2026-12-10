@@ -1,5 +1,6 @@
-"""`./tool.bat test-all` -- the full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser), the demo project's desktop and web smokes, plus the static gates as their own rows, with a per-row summary. Sections run concurrently (lib/sections.py), each printed whole in the order below once it and those before it finish. Every section runs even after a failure, except one whose input a failed section was meant to produce; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
+"""`./tool.bat test-all` -- the full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser; lib/matrix.py's Target is the coarser build axis CI splits on), the demo project's desktop and web smokes, plus the static gates as their own rows, with a per-row summary. `--target` and `--row` run part of it (lib/matrix.py), provisioning and building only what that part needs. Sections run concurrently (lib/sections.py), each printed whole in the order below once it and those before it finish. Every section runs even after a failure, except one whose input a failed section was meant to produce; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
 
+import argparse
 import dataclasses
 import os
 import shutil
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import MappingProxyType
 from typing import cast
 
 from lib import buildtargets
@@ -21,10 +23,6 @@ from lib import wasmnative
 from lib import websmoke
 from lib import webvariant
 from lib import windowsmoke
-
-# What this command resolves before it starts (toolchains.ensure_toolchains); `./tool.bat provision --resolve test-all` reads it too.
-NEEDS = toolchains.TEST_ALL
-
 
 def _banner(name: str) -> None:
     print()
@@ -188,6 +186,14 @@ class Context:
     demo_dll: str | None
 
 
+# Why rows can't run on Windows yet: the reasons the summary prints for them there.
+_CDP_PIPE = "the browser driver speaks CDP over fds 3/4, POSIX-only until its Windows channel lands"
+_HEADLESS_BROWSER = MappingProxyType({matrix.Platform.WINDOWS: _CDP_PIPE})
+_HEADED_BROWSER = MappingProxyType({matrix.Platform.WINDOWS: f"{_CDP_PIPE}; and it runs headed on an Xvfb of its own"})
+_PAGE_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: f"{_CDP_PIPE}; and it drives the page with xdotool on Xvfb, X11-only until the Win32 input driver lands"})
+_WINDOWED_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until the Win32 input driver lands"})
+
+
 def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
     """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in the browser, and the demo project's page. The AOT publishes hold the "aot" budget."""
     publish_holds = ("aot",) if variant.aot else ()
@@ -210,11 +216,13 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
             print(f"FAIL: {error}")
             return False
 
-    rows: list[matrix.Row[Context]] = [matrix.Row(publish_name, publish, holds=publish_holds)]
+    web = matrix.Target.WEB
+    build = tuple(variant.scons_targets)
+    rows: list[matrix.Row[Context]] = [matrix.Row(publish_name, web, publish, holds=publish_holds, scons_targets=build)]
     if variant.runs_on_node:
-        rows.append(matrix.Row(_cell_name("cs-wasm-node", variant), node, needs=(publish_name,)))
-    rows.append(matrix.Row(_cell_name("cs-wasm-browser", variant), browser, needs=(publish_name,)))
-    rows.append(matrix.Row(_cell_name("cs-web-page", variant), lambda context: _run_web_page_smoke(context.tc.dotnet, context.tc.chrome, variant), holds=publish_holds))
+        rows.append(matrix.Row(_cell_name("cs-wasm-node", variant), web, node, needs=(publish_name,), toolchains=frozenset({toolchains.Need.NODE})))
+    rows.append(matrix.Row(_cell_name("cs-wasm-browser", variant), web, browser, needs=(publish_name,), toolchains=frozenset({toolchains.Need.CHROME, toolchains.Need.WINDOWED_SMOKE}), unsupported=_HEADED_BROWSER))
+    rows.append(matrix.Row(_cell_name("cs-web-page", variant), web, lambda context: _run_web_page_smoke(context.tc.dotnet, context.tc.chrome, variant), holds=publish_holds, toolchains=frozenset({toolchains.Need.CHROME, toolchains.Need.WINDOWED_SMOKE}), scons_targets=build, unsupported=_PAGE_SMOKE))
     return rows
 
 
@@ -292,33 +300,62 @@ def _cs_native(context: Context) -> bool:
 
 # In the order the logs and the summary list them. What each holds: see lib/sections.py HOLDS.
 ROWS: list[matrix.Row[Context]] = [
-    matrix.Row("rust-native", _rust_native, holds=("cargo",)),
+    matrix.Row("rust-native", matrix.Target.DESKTOP, _rust_native, holds=("cargo",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
     # Node cells get timeouts because a hung wasm runtime would stall the matrix (and CI) forever; the browser cells are bounded by the CDP driver's own timeout. Default-members only: the dump bin never builds for wasm.
-    matrix.Row("rust-wasm-node", lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=context.src, env=context.emsdk, timeout=600), holds=("cargo",)),
+    matrix.Row("rust-wasm-node", matrix.Target.WEB, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=context.src, env=context.emsdk, timeout=600), holds=("cargo",), toolchains=frozenset({toolchains.Need.NODE})),
     # Its own target and build dirs (buildtargets.threads_cargo), so no cargo hold.
-    matrix.Row("rust-wasm-node-threads", lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *context.threads_args], cwd=context.src, env=context.threads_env, timeout=900)),
-    matrix.Row("rust-wasm-browser", _rust_wasm_browser, holds=("cargo",)),
-    matrix.Row("cs-native", _cs_native, holds=("shared-tree",)),
-    matrix.Row("cs-desktop-host", lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
-    matrix.Row("cs-desktop-windowed", lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
+    matrix.Row("rust-wasm-node-threads", matrix.Target.WEB, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *context.threads_args], cwd=context.src, env=context.threads_env, timeout=900), toolchains=frozenset({toolchains.Need.NODE})),
+    matrix.Row("rust-wasm-browser", matrix.Target.WEB, _rust_wasm_browser, holds=("cargo",), toolchains=frozenset({toolchains.Need.CHROME}), unsupported=_HEADLESS_BROWSER),
+    matrix.Row("cs-native", matrix.Target.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
+    matrix.Row("cs-desktop-host", matrix.Target.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
+    matrix.Row("cs-desktop-windowed", matrix.Target.DESKTOP, lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOWED_SMOKE),
     # A raw Release build, outside any publish lane: it restores into the libraries' shared obj/.
-    matrix.Row("web-variant-backstop", lambda context: _check_variant_backstop(context.tc.dotnet), holds=("shared-tree",)),
+    matrix.Row("web-variant-backstop", matrix.Target.WEB, lambda context: _check_variant_backstop(context.tc.dotnet), holds=("shared-tree",)),
     *[row for variant in _WEB_VARIANTS for row in _wasm_rows(variant)],
-    # Gates as matrix rows: the matrix can't be green while CI's check or api steps would fail. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
-    matrix.Row("static-check", lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",)),
-    matrix.Row("api-check", lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),
+    # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
+    matrix.Row("static-check", matrix.Target.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
+    matrix.Row("api-check", matrix.Target.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),
 ]
 
 
+# What `./tool.bat provision --resolve test-all` provisions: every row's needs, whatever a run selects, so a remote worker is ready for any selection. A run itself resolves only its selection's (matrix.toolchain_needs).
+NEEDS = matrix.toolchain_needs(ROWS)
+
+
+def _parse(args: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="./tool.bat test-all", description="Run the test matrix, or the rows of some targets, or some rows by name, with what they need.")
+    parser.add_argument("--target", action="append", default=[], help=f"run every row of this target ({', '.join(target.value for target in matrix.Target)}); repeatable")
+    parser.add_argument("--row", action="append", default=[], help="run this row, and the rows it needs; repeatable")
+    return parser.parse_args(args)
+
+
 def run(args: list[str]) -> None:
-    if args:
-        print(f"test-all takes no arguments (got: {' '.join(args)})")
+    options = _parse(args)
+    try:
+        selected = matrix.select(ROWS, options.target, options.row)
+    except matrix.SelectionError as error:
+        print(f"Error: {error}")
         sys.exit(1)
-    tc = toolchains.ensure_toolchains(NEEDS)
+    try:
+        platform = matrix.Platform.current()
+    except matrix.SelectionError as error:
+        print(f"Error: {error}")
+        sys.exit(1)
+    not_run = matrix.unrunnable(selected, platform)
+    runnable = [row for row in selected if row.name not in not_run]
+    # A row asked for by name that can't run is no pass: the user wanted its evidence. A target's unrunnable rows are reported instead, since a target names many rows across platforms.
+    for name in options.row:
+        if name in not_run:
+            print(f"Error: row '{name}' can't run on {platform.value}: {not_run[name]}")
+            sys.exit(1)
+    if not runnable:
+        print(f"Error: none of the selected rows can run on {platform.value}; a run that checks nothing would pass with no evidence")
+        sys.exit(1)
+    tc = toolchains.ensure_toolchains(matrix.toolchain_needs(runnable))
     src = os.path.join(util.repo_root(), "src")
     env = toolchains.tool_env(tc)
     build_start = time.monotonic()
-    util.run(["scons", "build", *sorted({target for variant in _WEB_VARIANTS for target in variant.scons_targets})], cwd=util.repo_root(), env=env)
+    util.run(["scons", *matrix.scons_targets(runnable)], cwd=util.repo_root(), env=env)
     build_seconds = time.monotonic() - build_start
     emsdk = toolchains.emsdk_env(tc.dotnet)
     # Rust's suite on the threaded web variants' std, so the thread tests single-threaded wasm leaves out run on wasm too. Node rather than the browser because only .NET refuses Node with threads; emscripten doesn't. Node can't load a Worker while the test thread blocks on a join, so every thread a test holds at once must find one already loaded: the pool covers the most any test starts together (rid's concurrent claims, 8) with room to spare, and a strict pool makes a test that outgrows it fail at once rather than deadlock. libtest itself runs tests on the main thread under emscripten. The heap grows because each Rust thread takes a 2 MiB stack from it, and emscripten's default 16 MiB runs out at rid's 8 (pthread_create then fails as heap corruption).
@@ -328,15 +365,22 @@ def run(args: list[str]) -> None:
     matrix_start = time.monotonic()
     # Kept when the run is cut short, since what was still running is only in there.
     log_dir = tempfile.mkdtemp(prefix="test-all-logs-", dir=os.path.join(src, "target"))
-    report = sections.run(matrix.bind(ROWS, context), log_dir, _banner)
+    report = sections.run(matrix.bind(runnable, context), log_dir, _banner)
     shutil.rmtree(log_dir)
     matrix_seconds = time.monotonic() - matrix_start
 
     _banner("summary")
     print(f"{'build':40s}      {build_seconds:7.1f}s")
-    for outcome in report.outcomes:
-        print(f"{outcome.name:40s} {'PASS' if outcome.passed else 'FAIL'} {outcome.seconds:7.1f}s")
+    outcomes = {outcome.name: outcome for outcome in report.outcomes}
+    for row in selected:
+        if row.name in not_run:
+            print(f"{row.name:40s} NOT RUN  {not_run[row.name]}")
+        else:
+            outcome = outcomes[row.name]
+            print(f"{row.name:40s} {'PASS' if outcome.passed else 'FAIL'} {outcome.seconds:7.1f}s")
     print(f"{'total (wall clock)':40s}      {build_seconds + matrix_seconds:7.1f}s")
+    if not_run:
+        print(f"{len(not_run)} of {len(selected)} rows not run on {platform.value} (reasons above)")
     print(f"memory in use: {report.memory_start_mib:.0f} MiB at the start, {report.memory_peak_mib:.0f} MiB at the peak")
     sys.exit(0 if all(outcome.passed for outcome in report.outcomes) else 1)
 

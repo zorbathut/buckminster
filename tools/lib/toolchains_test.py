@@ -28,8 +28,9 @@ class Needs(unittest.TestCase):
         # A desktop run never links wasm, so it never provisions the web provider.
         self.assertNotIn(toolchains.Need.EMDAWNWEBGPU, toolchains.RUN_DESKTOP)
         self.assertTrue(toolchains.RUN_DESKTOP < toolchains.BUILD)
-        self.assertTrue(toolchains.TEST <= toolchains.TEST_ALL)
-        self.assertTrue({toolchains.Need.CHROME, toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN} <= toolchains.TEST_ALL)
+        test_all = toolchains.command_needs("test-all")
+        assert test_all is not None
+        self.assertTrue(toolchains.TEST <= test_all)
 
     def test_every_command_resolves_its_own_needs(self) -> None:
         # NEEDS is what `provision --resolve` reads for the remote test worker, so it must be what the command itself resolves.
@@ -42,7 +43,9 @@ class Needs(unittest.TestCase):
             needs = toolchains.command_needs(name[:-3])
             if "ensure_toolchains(" in source:
                 self.assertIsNotNone(needs, f"tools/{name} resolves toolchains but declares no NEEDS")
-                self.assertEqual(source.count("ensure_toolchains("), source.count("ensure_toolchains(NEEDS)"), f"tools/{name} must resolve exactly its NEEDS")
+                # test-all alone resolves its selected rows' share instead, which is within NEEDS by construction (NEEDS is the union over every row).
+                selection_form = source.count("ensure_toolchains(matrix.toolchain_needs(runnable))") if name == "test-all.py" else 0
+                self.assertEqual(source.count("ensure_toolchains("), source.count("ensure_toolchains(NEEDS)") + selection_form, f"tools/{name} must resolve exactly its NEEDS")
             else:
                 self.assertIsNone(needs, f"tools/{name} declares NEEDS it never resolves")
 
