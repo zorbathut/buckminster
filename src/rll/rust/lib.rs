@@ -11,3 +11,4 @@ mod resource;
 // Public: the platform host calls render_surface_create Rust-to-Rust, since platform pointers have no FFI vocabulary.
 pub mod surface;
 pub mod vocab;
+mod workaround;

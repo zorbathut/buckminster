@@ -821,8 +821,8 @@ mod tests {
     };
     use crate::render::{RenderInitStatus, render_init_start, render_pump};
     use crate::vocab::{
-        RenderLoadOp, RenderPassColorAttachment, RenderPassDescriptor, RenderStoreOp,
-        RenderTextureUsage,
+        RenderLoadOp, RenderPassColorAttachment, RenderPassDepthStencilAttachment,
+        RenderPassDescriptor, RenderStoreOp, RenderTextureUsage,
     };
     use buckminster_general::Color;
     use buckminster_general::vector::{Vector4I, Vector4U};
@@ -893,12 +893,22 @@ mod tests {
         width: usize,
         height: usize,
     ) -> Vec<u8> {
+        read_back_texels(demesne, texture, width, height, 4)
+    }
+
+    fn read_back_texels(
+        demesne: Rid<core_handle::Demesne>,
+        texture: Rid<handle::Texture>,
+        width: usize,
+        height: usize,
+        texel_bytes: usize,
+    ) -> Vec<u8> {
         ok(
             render_texture_readback_start(demesne, texture),
             "readback start failed",
         );
         pump_until_settled(demesne, texture);
-        let mut pixels = vec![0u8; width * height * 4];
+        let mut pixels = vec![0u8; width * height * texel_bytes];
         ok(
             render_texture_readback_take(demesne, texture, &mut pixels),
             "readback take failed",
@@ -1184,12 +1194,16 @@ mod tests {
         )
     }
 
-    // Clears a 3x2 integer target through `attachment` (given its view) and reads its texels back.
+    // Clears a 3x2 integer target through `attachment` (given its view) and reads its texels back as each channel's 32 bits; `clear_draw` arms or disarms the D3D12 clear-draw workaround whatever the backend, and None leaves it as the backend decided.
     fn clear_and_read(
         format: RenderTextureFormat,
+        clear_draw: Option<bool>,
         attachment: impl Fn(Rid<handle::TextureView>) -> RenderPassColorAttachment<'static>,
-    ) -> Vec<u8> {
+    ) -> Vec<u32> {
         let demesne = ready_demesne();
+        if let Some(armed) = clear_draw {
+            crate::render::set_clear_draw(demesne, armed);
+        }
         let texture = texture_of(demesne, format, 3, 2);
         let view = ok(
             render_texture_view_create(demesne, texture),
@@ -1217,54 +1231,307 @@ mod tests {
             "finish failed",
         );
         ok(render_queue_submit(demesne, &[commands]), "submit failed");
-        let pixels = read_back(demesne, texture, 3, 2);
+        let texel_bytes = format.texel_bytes().expect("an integer format") as usize;
+        let pixels = read_back_texels(demesne, texture, 3, 2, texel_bytes);
         ok(demesne_destroy(demesne), "demesne destroy failed");
         pixels
+            .chunks_exact(4)
+            .map(|bits| u32::from_le_bytes(bits.try_into().expect("4 bytes")))
+            .collect()
     }
 
-    // Integer targets clear through the integer clear values, exactly: 2^24 + 1 and -(2^24 + 1) are the first integers f32 can't hold, so a path through f32 would land on a neighbour.
+    fn uint_clear(
+        view: Rid<handle::TextureView>,
+        value: Vector4U,
+    ) -> RenderPassColorAttachment<'static> {
+        attachment(view, RenderLoadOp::Clear, None, Some(value), None)
+    }
+
+    fn sint_clear(
+        view: Rid<handle::TextureView>,
+        value: Vector4I,
+    ) -> RenderPassColorAttachment<'static> {
+        attachment(view, RenderLoadOp::Clear, None, None, Some(value))
+    }
+
+    fn uint_x(x: u32) -> Vector4U {
+        Vector4U {
+            x,
+            y: 0,
+            z: 0,
+            w: 0,
+        }
+    }
+
+    // Each texel's channels, given the format's channel count.
+    fn texels(bits: &[u32], channels: usize) -> Vec<Vec<u32>> {
+        bits.chunks_exact(channels).map(<[u32]>::to_vec).collect()
+    }
+
+    // Integer targets clear through the integer clear values, exactly: 2^24 + 1 and -(2^24 + 1) are the first integers f32 can't hold, so a path through f32 would land on a neighbour, and 2^32 - 256 and i32::MIN are the largest magnitudes f32 holds, which the workaround leaves to the provider. Each runs as the backend decides (drawn on D3D12) and again drawn whatever the backend; every channel holds a different value, so a draw writing the wrong channel shows.
     #[buckminster_test_support::test]
     fn integer_clears_are_exact() {
-        let uint = clear_and_read(RenderTextureFormat::R32Uint, |view| {
-            attachment(
-                view,
-                RenderLoadOp::Clear,
-                None,
-                Some(Vector4U {
-                    x: 16_777_217,
-                    y: 0,
-                    z: 0,
-                    w: 0,
-                }),
-                None,
-            )
-        });
-        for texel in uint.chunks_exact(4) {
+        for clear_draw in [None, Some(true)] {
+            for value in [16_777_217, u32::MAX, 4_294_967_040] {
+                let bits = clear_and_read(RenderTextureFormat::R32Uint, clear_draw, |view| {
+                    uint_clear(view, uint_x(value))
+                });
+                assert_eq!(bits, [value; 6], "clear_draw: {clear_draw:?}");
+            }
+            for value in [-16_777_217, i32::MIN] {
+                let bits = clear_and_read(RenderTextureFormat::R32Sint, clear_draw, |view| {
+                    sint_clear(
+                        view,
+                        Vector4I {
+                            x: value,
+                            y: 0,
+                            z: 0,
+                            w: 0,
+                        },
+                    )
+                });
+                assert_eq!(bits, [value as u32; 6], "clear_draw: {clear_draw:?}");
+            }
+            let rg = Vector4U {
+                x: 7,
+                y: 16_777_219,
+                z: 0,
+                w: 0,
+            };
+            let bits = clear_and_read(RenderTextureFormat::Rg32Uint, clear_draw, |view| {
+                uint_clear(view, rg)
+            });
             assert_eq!(
-                u32::from_le_bytes(texel.try_into().expect("4 bytes")),
-                16_777_217
+                texels(&bits, 2),
+                vec![vec![7, 16_777_219]; 6],
+                "clear_draw: {clear_draw:?}"
+            );
+            let rgba = Vector4U {
+                x: 16_777_217,
+                y: 3,
+                z: u32::MAX,
+                w: 16_777_221,
+            };
+            let bits = clear_and_read(RenderTextureFormat::Rgba32Uint, clear_draw, |view| {
+                uint_clear(view, rgba)
+            });
+            assert_eq!(
+                texels(&bits, 4),
+                vec![vec![16_777_217, 3, u32::MAX, 16_777_221]; 6],
+                "clear_draw: {clear_draw:?}"
+            );
+            let rgba = Vector4I {
+                x: -5,
+                y: -16_777_217,
+                z: i32::MAX,
+                w: 16_777_219,
+            };
+            let bits = clear_and_read(RenderTextureFormat::Rgba32Sint, clear_draw, |view| {
+                sint_clear(view, rgba)
+            });
+            let expected: Vec<u32> = [-5, -16_777_217, i32::MAX, 16_777_219]
+                .map(|value: i32| value as u32)
+                .to_vec();
+            assert_eq!(
+                texels(&bits, 4),
+                vec![expected; 6],
+                "clear_draw: {clear_draw:?}"
             );
         }
-        let sint = clear_and_read(RenderTextureFormat::R32Sint, |view| {
-            attachment(
-                view,
-                RenderLoadOp::Clear,
-                None,
-                None,
-                Some(Vector4I {
-                    x: -16_777_217,
-                    y: 0,
-                    z: 0,
-                    w: 0,
-                }),
-            )
-        });
-        for texel in sint.chunks_exact(4) {
-            assert_eq!(
-                i32::from_le_bytes(texel.try_into().expect("4 bytes")),
-                -16_777_217
-            );
+    }
+
+    // Watches for the upstream fix (WAITING.md "wgpu D3D12: integer clears go through f32"): on a backend that arms the workaround, the provider's own clear is still inexact. Once a wgpu-native bump makes this fail, the workaround can go.
+    #[buckminster_test_support::test]
+    fn d3d12_integer_clears_are_still_inexact_without_the_workaround() {
+        let demesne = ready_demesne();
+        let armed = crate::render::set_clear_draw(demesne, false);
+        ok(demesne_destroy(demesne), "demesne destroy failed");
+        if !armed {
+            return;
         }
+        let bits = clear_and_read(RenderTextureFormat::R32Uint, Some(false), |view| {
+            uint_clear(view, uint_x(16_777_217))
+        });
+        assert_ne!(
+            bits, [16_777_217; 6],
+            "wgpu now clears integers exactly on D3D12: retire the workaround (WAITING.md)"
+        );
+    }
+
+    // A drawn clear leaves the rest of the pass as the caller described it: the float attachment beside it clears as asked, and a depth attachment rides along.
+    #[buckminster_test_support::test]
+    fn clear_draws_leave_the_rest_of_the_pass_alone() {
+        let demesne = ready_demesne();
+        crate::render::set_clear_draw(demesne, true);
+        let uint_texture = texture_of(demesne, RenderTextureFormat::R32Uint, 3, 2);
+        let float_texture = texture_of(demesne, RenderTextureFormat::Rgba8Unorm, 3, 2);
+        let depth_texture = texture_of(demesne, RenderTextureFormat::Depth32Float, 3, 2);
+        let uint_view = ok(
+            render_texture_view_create(demesne, uint_texture),
+            "view create failed",
+        );
+        let float_view = ok(
+            render_texture_view_create(demesne, float_texture),
+            "view create failed",
+        );
+        let depth_view = ok(
+            render_texture_view_create(demesne, depth_texture),
+            "view create failed",
+        );
+        let encoder = ok(
+            render_command_encoder_create(demesne),
+            "encoder create failed",
+        );
+        let attachments = [
+            uint_clear(uint_view, uint_x(16_777_217)),
+            cleared(
+                float_view,
+                Color {
+                    r: 1.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 1.0,
+                },
+            ),
+        ];
+        let pass = ok(
+            render_pass_encoder_begin(
+                demesne,
+                encoder,
+                RenderPassDescriptor {
+                    color_attachments: DescList::slice(&attachments),
+                    depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                        view: depth_view,
+                        depth_load_op: RenderLoadOp::Clear,
+                        depth_store_op: RenderStoreOp::Store,
+                        depth_clear_value: 0.5,
+                        lifetime: PhantomData,
+                    }),
+                },
+            ),
+            "begin failed",
+        );
+        ok(render_pass_encoder_end(demesne, pass), "end failed");
+        let commands = ok(
+            render_command_buffer_finish(demesne, encoder),
+            "finish failed",
+        );
+        ok(render_queue_submit(demesne, &[commands]), "submit failed");
+        assert_eq!(
+            read_back(demesne, uint_texture, 3, 2),
+            16_777_217u32.to_le_bytes().repeat(6)
+        );
+        assert_eq!(
+            read_back(demesne, float_texture, 3, 2),
+            [255, 0, 0, 255].repeat(6)
+        );
+        ok(demesne_destroy(demesne), "demesne destroy failed");
+    }
+
+    // The drawn clear runs in a pass of its own, so the caller's pass starts with no pipeline bound: a draw before set_pipeline is still refused.
+    #[buckminster_test_support::test]
+    fn clear_draws_leave_no_pipeline_bound() {
+        let demesne = ready_demesne();
+        crate::render::set_clear_draw(demesne, true);
+        let view = ok(
+            render_texture_view_create(
+                demesne,
+                texture_of(demesne, RenderTextureFormat::R32Uint, 3, 2),
+            ),
+            "view create failed",
+        );
+        let encoder = ok(
+            render_command_encoder_create(demesne),
+            "encoder create failed",
+        );
+        let attachments = [uint_clear(view, uint_x(16_777_217))];
+        let pass = ok(
+            render_pass_encoder_begin(
+                demesne,
+                encoder,
+                RenderPassDescriptor {
+                    color_attachments: DescList::slice(&attachments),
+                    depth_stencil_attachment: None,
+                },
+            ),
+            "begin failed",
+        );
+        ok(
+            render_pass_encoder_draw(demesne, pass, 3, 1, 0, 0),
+            "draw failed",
+        );
+        ok(render_pass_encoder_end(demesne, pass), "end failed");
+        let error = render_command_buffer_finish(demesne, encoder)
+            .expect_err("a draw with no pipeline must fail the encoder");
+        assert_eq!(error.code, FfiCode::Validation);
+        ok(demesne_destroy(demesne), "demesne destroy failed");
+    }
+
+    // A begin refused for a later colour attachment, or for its depth attachment, records nothing for an earlier attachment's drawn clear: the target keeps its zeroed contents.
+    #[buckminster_test_support::test]
+    fn refused_begins_record_no_clear_draw() {
+        let demesne = ready_demesne();
+        crate::render::set_clear_draw(demesne, true);
+        let uint_texture = texture_of(demesne, RenderTextureFormat::R32Uint, 3, 2);
+        let uint_view = ok(
+            render_texture_view_create(demesne, uint_texture),
+            "view create failed",
+        );
+        let float_view = ok(
+            render_texture_view_create(
+                demesne,
+                texture_of(demesne, RenderTextureFormat::Rgba8Unorm, 3, 2),
+            ),
+            "view create failed",
+        );
+        let stale_view = ok(
+            render_texture_view_create(
+                demesne,
+                texture_of(demesne, RenderTextureFormat::Depth32Float, 3, 2),
+            ),
+            "view create failed",
+        );
+        ok(
+            render_texture_view_destroy(demesne, stale_view),
+            "view destroy failed",
+        );
+        let encoder = ok(
+            render_command_encoder_create(demesne),
+            "encoder create failed",
+        );
+        let later_colour_refused = [
+            uint_clear(uint_view, uint_x(16_777_217)),
+            uint_clear(float_view, uint_x(1)),
+        ];
+        let only_uint = [uint_clear(uint_view, uint_x(16_777_217))];
+        let refusals = [
+            RenderPassDescriptor {
+                color_attachments: DescList::slice(&later_colour_refused),
+                depth_stencil_attachment: None,
+            },
+            RenderPassDescriptor {
+                color_attachments: DescList::slice(&only_uint),
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: stale_view,
+                    depth_load_op: RenderLoadOp::Clear,
+                    depth_store_op: RenderStoreOp::Store,
+                    depth_clear_value: 1.0,
+                    lifetime: PhantomData,
+                }),
+            },
+        ];
+        for descriptor in refusals {
+            let error = render_pass_encoder_begin(demesne, encoder, descriptor)
+                .expect_err("the begin must be refused");
+            assert_eq!(error.code, FfiCode::InvalidArgument);
+        }
+        let commands = ok(
+            render_command_buffer_finish(demesne, encoder),
+            "finish failed",
+        );
+        ok(render_queue_submit(demesne, &[commands]), "submit failed");
+        assert_eq!(read_back(demesne, uint_texture, 3, 2), [0; 24]);
+        ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
     // Each clear the target couldn't use is refused, naming the attachment, rather than ignored or misread.

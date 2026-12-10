@@ -13,6 +13,7 @@ use crate::vocab::{
     ClearKind, RenderExtent3D, RenderIndexFormat, RenderLoadOp, RenderPassColorAttachment,
     RenderPassDescriptor, RenderTexelCopyBufferLayout, RenderTexelCopyTextureInfo, no_label,
 };
+use crate::workaround::clear_draw_needed;
 
 pub(crate) struct CommandEncoderEntry {
     encoder: wg::WGPUCommandEncoder,
@@ -100,7 +101,7 @@ impl RenderPassEncoderEntry {
     ) -> Result<RenderPassEncoderEntry, FfiError> {
         const CALL: &str = "render_pass_encoder_begin";
         let raw_encoder = resolve(ctx.encoders, encoder, CALL, "command encoder")?.encoder;
-        let attachments = descriptor
+        let mut attachments = descriptor
             .color_attachments
             .iter()
             .enumerate()
@@ -112,16 +113,21 @@ impl RenderPassEncoderEntry {
                         format!("{CALL}: color_attachments[{index}]: {why}"),
                     )
                 })?;
-                let view = view.view;
-                Ok(wg::WGPURenderPassColorAttachment {
+                let drawn = ctx.workarounds.clear_draw.as_ref().and_then(|clear_draw| {
+                    integer_clear_bits(&attachment)
+                        .filter(|&bits| clear_draw_needed(view.format, bits))
+                        .map(|bits| (clear_draw, view.format, bits))
+                });
+                let raw = wg::WGPURenderPassColorAttachment {
                     nextInChain: ptr::null_mut(),
-                    view,
+                    view: view.view,
                     depthSlice: wg::WGPU_DEPTH_SLICE_UNDEFINED,
                     resolveTarget: ptr::null_mut(),
                     loadOp: attachment.load_op.to_wgpu(),
                     storeOp: attachment.store_op.to_wgpu(),
                     clearValue: clear,
-                })
+                };
+                Ok((raw, drawn))
             })
             .collect::<Result<Vec<_>, FfiError>>()?;
         let depth = descriptor
@@ -143,6 +149,15 @@ impl RenderPassEncoderEntry {
                 })
             })
             .transpose()?;
+        // Recorded only once every attachment, depth included, has passed its checks, so a refused begin leaves the encoder untouched.
+        for (raw, drawn) in &mut attachments {
+            if let Some((clear_draw, format, bits)) = drawn {
+                clear_draw.record(raw_encoder, raw.view, *format, *bits);
+                raw.loadOp = wg::WGPULoadOp_WGPULoadOp_Load;
+            }
+        }
+        let attachments: Vec<wg::WGPURenderPassColorAttachment> =
+            attachments.into_iter().map(|(raw, _)| raw).collect();
         let raw = wg::WGPURenderPassDescriptor {
             nextInChain: ptr::null_mut(),
             label: no_label(),
@@ -443,6 +458,19 @@ pub(crate) fn render_queue_write_texture(
         )
     };
     Ok(())
+}
+
+/// An integer Clear's value as each channel's 32 bits (an i32 as its two's complement), or None for a float clear or a Load.
+fn integer_clear_bits(attachment: &RenderPassColorAttachment<'_>) -> Option<[u32; 4]> {
+    if attachment.load_op != RenderLoadOp::Clear {
+        return None;
+    }
+    if let Some(clear) = attachment.clear_value_uint {
+        return Some([clear.x, clear.y, clear.z, clear.w]);
+    }
+    attachment
+        .clear_value_sint
+        .map(|clear| [clear.x, clear.y, clear.z, clear.w].map(|value| value as u32))
 }
 
 /// The clear a color attachment writes, widened to WebGPU's doubles (exact for every u32 and i32): a Clear load takes exactly the clear value for its format's kind, and a Load takes none, so a clear that would be ignored or misread is refused rather than guessed at.

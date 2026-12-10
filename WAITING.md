@@ -4,6 +4,18 @@ Workarounds and fixes that wait on something outside this repo: an upstream merg
 
 This is not PLAN.md's "Consciously deferred" list, which holds work we chose to postpone. An entry belongs here only when something someone else does would let us remove code or a pin. Add one whenever a workaround goes in for an upstream bug, and remove it in the commit that removes the workaround.
 
+## wgpu D3D12: integer clears go through f32
+
+- **Since:** 2026-12-10 (Windows CI).
+- **Waiting on:** a wgpu-native release containing a wgpu fix that makes D3D12 render-pass clears of 32-bit integer targets exact. wgpu's D3D12 backend clears through `ClearRenderTargetView`, whose clear is FLOAT[4], so a value past 2^24 lands on a neighbour. Reported in [gfx-rs/wgpu#10879](https://github.com/gfx-rs/wgpu/issues/10879), where we offered a regression test (branch `dx12-large-integer-clear` on the `zorbathut/wgpu` fork); a fix PR waits on the maintainers' answer.
+- **Check:** `d3d12_integer_clears_are_still_inexact_without_the_workaround` in `src/rll/rust/resource.rs` fails on a D3D12 adapter once a wgpu-native bump (`src/webgpu-sys/wgpu-native-version`) fixes it. It runs in Windows CI on WARP, and locally when the instance is created with `WGPUInstanceExtras` limited to DX12.
+- **Not covered:** the web never arms the workaround, since a browser reports its backend as WebGPU. Firefox on Windows runs WebGPU on wgpu's D3D12 backend, so it probably has the same bug (unverified); Chrome's Dawn already draws these clears itself.
+- **Then:**
+  1. Delete `src/rll/rust/workaround.rs`'s `ClearDraw` and `clear_draw_needed`, and the `Workarounds` field, file and `RenderState` home if it was the last workaround.
+  2. Drop the drawn clear from `RenderPassEncoderEntry::begin` in `src/rll/rust/command.rs`, along with `integer_clear_bits`.
+  3. Drop `set_clear_draw` from `src/rll/rust/render.rs`, the canary test, the clear-draw tests and `integer_clears_are_exact`'s drawn half in `src/rll/rust/resource.rs`.
+  4. Drop the sentence about it in ARCHITECTURE (`src/rll`).
+
 ## Mono wasm AOT: a generic element-equality loop traps
 
 - **Since:** 2026-12-09 (M18).

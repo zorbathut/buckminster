@@ -61,6 +61,8 @@ pub(crate) struct RenderState {
     pub(crate) textures: Registry<crate::handle::Texture, crate::resource::TextureEntry>,
     pub(crate) buffers: Registry<crate::handle::Buffer, crate::resource::BufferEntry>,
     pub(crate) surfaces: Registry<crate::handle::Surface, crate::surface::SurfaceEntry>,
+    // Before core: its pipelines belong to the device.
+    pub(crate) workarounds: crate::workaround::Workarounds,
     // Before core: its teardown report needs nothing from the device, and pops still in flight die with the instance.
     deferred: DeferredReports,
     core: RenderCore,
@@ -221,6 +223,7 @@ impl RenderState {
             textures: RidAllocator::new("rll::textures"),
             buffers: RidAllocator::new("rll::buffers"),
             surfaces: RidAllocator::new("rll::surfaces"),
+            workarounds: crate::workaround::Workarounds::default(),
             deferred: DeferredReports::new(demesne_raw),
             core: RenderCore {
                 stage,
@@ -362,6 +365,7 @@ pub(crate) struct PassCtx<'a> {
         &'a Registry<crate::handle::RenderPipeline, crate::resource::RenderPipelineEntry>,
     pub(crate) buffers: &'a Registry<crate::handle::Buffer, crate::resource::BufferEntry>,
     pub(crate) bind_groups: &'a Registry<crate::handle::BindGroup, crate::binding::BindGroupEntry>,
+    pub(crate) workarounds: &'a crate::workaround::Workarounds,
 }
 
 pub(crate) struct QueueCtx<'a> {
@@ -562,6 +566,7 @@ pub(crate) fn render_pass_encoder_children(
         pipelines,
         buffers,
         bind_groups,
+        workarounds,
         ..
     } = state_mut(d)?;
     Some((
@@ -572,6 +577,7 @@ pub(crate) fn render_pass_encoder_children(
             pipelines,
             buffers,
             bind_groups,
+            workarounds,
         },
     ))
 }
@@ -1077,7 +1083,16 @@ pub(crate) fn render_pump(demesne: Rid<handle::Demesne>) -> Result<RenderInitSta
             unsafe { wg::wgpuInstanceProcessEvents(state.core.instance) };
         }
         state.deferred.deliver();
+        let was_ready = matches!(state.core.stage, Stage::Ready { .. });
         advance(&mut state.core, raw);
+        // Ready is terminal and only advance reaches it, so this runs once per device.
+        if !was_ready
+            && let Stage::Ready {
+                adapter, device, ..
+            } = state.core.stage
+        {
+            state.workarounds = crate::workaround::Workarounds::for_device(adapter, device, raw);
+        }
         Ok(match state.core.stage {
             Stage::Ready { .. } => RenderInitStatus::Ready,
             Stage::Failed => RenderInitStatus::Failed,
@@ -1164,6 +1179,21 @@ fn advance(core: &mut RenderCore, demesne_raw: u64) {
         }
         Stage::Ready { .. } | Stage::Failed => {}
     }
+}
+
+/// Arms or disarms the clear-draw workaround on a ready demesne whatever its backend, so tests exercise it on providers that clear exactly, and can watch D3D12 without it. Returns whether it was armed.
+#[cfg(test)]
+pub(crate) fn set_clear_draw(demesne: Rid<handle::Demesne>, armed: bool) -> bool {
+    with_demesne(demesne, |d| {
+        let state = state_mut(d).expect("render init was started");
+        let Stage::Ready { device, .. } = state.core.stage else {
+            panic!("set_clear_draw needs a ready demesne");
+        };
+        let was_armed = state.workarounds.clear_draw.is_some();
+        state.workarounds.clear_draw = armed.then(|| crate::workaround::ClearDraw::new(device));
+        Ok(was_armed)
+    })
+    .expect("demesne is live")
 }
 
 // Needs a WebGPU adapter (real driver or lavapipe; GPU-less CI runs on lavapipe, which test-all's windowed-smoke prerequisites install).
