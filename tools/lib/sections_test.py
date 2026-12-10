@@ -2,6 +2,7 @@
 
 import io
 import os
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -65,6 +66,7 @@ class Printable(unittest.TestCase):
         self.assertEqual(sections.printable(listed, {"a", "b", "c"}, 1), 3)
 
 
+@unittest.skipIf(sys.platform == "win32", "sections run in forked children, which Windows doesn't have")
 class Run(unittest.TestCase):
     def test_every_section_runs_in_a_child_and_reports_its_verdict(self) -> None:
         # The real fork path, on sections that only print: verdicts, unrun dependents, and the logs printed whole in declared order.
