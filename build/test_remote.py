@@ -623,12 +623,16 @@ def prune_runs(runs_dir: str, clock: Clock) -> list[str]:
     return problems
 
 
+# The signals that end a run from outside; Windows has no SIGHUP.
+TERMINATION_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGTERM,) if sys.platform == "win32" else (signal.SIGTERM, signal.SIGHUP)
+
+
 def raise_interrupt(signum: int, frame: FrameType | None) -> None:
     raise KeyboardInterrupt
 
 
 def ignore_signals() -> None:
-    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    for signum in (signal.SIGINT, *TERMINATION_SIGNALS):
         signal.signal(signum, signal.SIG_IGN)
 
 
@@ -651,8 +655,8 @@ def main() -> None:
         # Required, never defaulted: this repository's own remotes are public.
         parser.error(f"missing {' and '.join(missing)}")
 
-    signal.signal(signal.SIGTERM, raise_interrupt)
-    signal.signal(signal.SIGHUP, raise_interrupt)
+    for signum in TERMINATION_SIGNALS:
+        signal.signal(signum, raise_interrupt)
     try:
         repo_root = git(os.getcwd(), ["rev-parse", "--show-toplevel"]).decode("utf-8").strip()
     except Unavailable as e:
