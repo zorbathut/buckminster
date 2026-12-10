@@ -55,7 +55,6 @@ class InstallRoot(_TempCache):
     def test_a_tree_without_git_is_its_own_main_checkout(self) -> None:
         self.assertEqual(provision.local_root(self.repo), os.path.join(self.repo, provision.LOCAL_DIRNAME))
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "worktree links are symlinks here; Windows junctions are covered by CI's build job")
     def test_a_worktree_links_its_tools_to_the_main_checkouts(self) -> None:
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"]
         subprocess.run(git + ["init", "-q", self.repo], check=True)
@@ -65,12 +64,10 @@ class InstallRoot(_TempCache):
         self.assertEqual(os.path.realpath(provision.main_checkout(worktree)), os.path.realpath(self.repo))
         provision.ensure_worktree_link(worktree)
         link = os.path.join(worktree, provision.LOCAL_DIRNAME)
-        self.assertTrue(os.path.islink(link))
         self.assertEqual(os.path.realpath(link), os.path.realpath(os.path.join(self.repo, provision.LOCAL_DIRNAME)))
         # Idempotent: the invariant is checked every run.
         provision.ensure_worktree_link(worktree)
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "as above")
     def test_a_worktree_with_its_own_tools_dir_is_refused(self) -> None:
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"]
         subprocess.run(git + ["init", "-q", self.repo], check=True)

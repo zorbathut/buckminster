@@ -45,7 +45,8 @@ def main_checkout(repo: str) -> str:
     result = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=repo, capture_output=True, text=True, timeout=60)
     if result.returncode != 0:
         raise RuntimeError(f"`git rev-parse --git-common-dir` failed in {repo}: {result.stderr.strip()}")
-    return os.path.dirname(result.stdout.strip())
+    # normpath: git prints / even on Windows, where a / path breaks the commands it reaches (mklink reads /Users as a switch).
+    return os.path.normpath(os.path.dirname(result.stdout.strip()))
 
 
 def local_root(repo: str) -> str:
