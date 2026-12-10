@@ -177,12 +177,13 @@ def class_names(tree: ShaderTree, standalone: tuple[str, ...]) -> dict[str, str]
     return names
 
 
-def _tool_inputs(engine_root: str) -> list[str]:
+# Each input with its stamp label: the naga tool's crate files relative to the engine root, and this emitter's modules by name, since they live beside this file rather than under any engine root a caller passes (a test's fake one can sit on another drive).
+def tool_inputs(engine_root: str) -> list[tuple[str, str]]:
     crate = os.path.join(engine_root, "src", "shader-compile")
-    files = [os.path.join(crate, "Cargo.toml")]
-    files.extend(sorted(glob.glob(os.path.join(crate, "rust", "**", "*.rs"), recursive=True)))
-    files.extend(os.path.abspath(path) for path in (__file__, shaderreflect.__file__, shaderset.__file__, strictxml.__file__, dumpjson.__file__))
-    return files
+    crate_files = [os.path.join(crate, "Cargo.toml"), *sorted(glob.glob(os.path.join(crate, "rust", "**", "*.rs"), recursive=True))]
+    inputs = [(os.path.relpath(path, engine_root), path) for path in crate_files]
+    inputs.extend((os.path.basename(path), os.path.abspath(path)) for path in (__file__, shaderreflect.__file__, shaderset.__file__, strictxml.__file__, dumpjson.__file__))
+    return inputs
 
 
 def stamp(tree: ShaderTree, tools: ShaderTools) -> str:
@@ -198,9 +199,9 @@ def stamp(tree: ShaderTree, tools: ShaderTools) -> str:
     for path in [*tree.sources, *tree.includes, *tree.shadersets, *([tree.modes] if tree.modes else [])]:
         with open(path, "rb") as handle:
             feed("input:" + _display(tree, path), handle.read())
-    for path in _tool_inputs(tools.engine_root):
+    for label, path in tool_inputs(tools.engine_root):
         with open(path, "rb") as handle:
-            feed("tool:" + os.path.relpath(path, tools.engine_root), handle.read())
+            feed("tool:" + label, handle.read())
     return digest.hexdigest()
 
 

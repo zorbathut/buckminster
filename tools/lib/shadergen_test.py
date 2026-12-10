@@ -220,6 +220,19 @@ _SET = '<shaderset format="1"><shader vertex="tri.hlsl:vs_main" fragment="tri.hl
 _MODES = '<shadermodes format="1"><mode name="low"/></shadermodes>'
 
 
+class StampTests(unittest.TestCase):
+    def test_tool_input_labels_never_climb_out_of_their_root(self) -> None:
+        # The emitter's own modules don't live under a fake engine root, which may even sit on another drive (a CI runner's checkout on D:, temp on C:), so no label may be a path out of one.
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = _Fixture(directory)
+            labels = [label for label, _ in shadergen.tool_inputs(fixture.tools.engine_root)]
+        self.assertIn(os.path.join("src", "shader-compile", "Cargo.toml"), labels)
+        self.assertIn("shadergen.py", labels)
+        for label in labels:
+            self.assertFalse(label.startswith(".."), label)
+            self.assertFalse(os.path.isabs(label), label)
+
+
 class ShaderSetBuildTests(unittest.TestCase):
     def _fixture(self, directory: str) -> _Fixture:
         fixture = _Fixture(directory)
