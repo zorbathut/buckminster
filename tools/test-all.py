@@ -1,5 +1,6 @@
 """`./tool.bat test-all` -- the full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser), the demo project's desktop and web smokes, plus the static gates as their own rows, with a per-row summary. Sections run concurrently (lib/sections.py), each printed whole in the order below once it and those before it finish. Every section runs even after a failure, except one whose input a failed section was meant to produce; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
 
+import dataclasses
 import os
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ from typing import cast
 
 from lib import buildtargets
 from lib import desktopsmoke
+from lib import matrix
 from lib import projectgen
 from lib import sections
 from lib import toolchains
@@ -174,35 +176,46 @@ def _test_host_out(variant: webvariant.WebVariant) -> str:
     return os.path.join(util.repo_root(), "src", "target", "wasm-publish", "test-wasm", variant.name)
 
 
-def _wasm_sections(dotnet: str, chrome: str, variant: webvariant.WebVariant) -> list[sections.Section]:
+@dataclasses.dataclass(frozen=True)
+class Context:
+    """What the rows run against: the resolved toolchains, and what the run derives from them once the build is done."""
+    tc: toolchains.Toolchains
+    src: str
+    tools: str
+    emsdk: dict[str, str]
+    threads_env: dict[str, str]
+    threads_args: list[str]
+    demo_dll: str | None
+
+
+def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
     """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in the browser, and the demo project's page. The AOT publishes hold the "aot" budget."""
-    src = os.path.join(util.repo_root(), "src")
     publish_holds = ("aot",) if variant.aot else ()
-    # One publish serves both test host cells: its two entry scripts (Node's main.mjs, the browser's index.html) share a bundle.
-    bundle = wasmnative.served_dir(_test_host_out(variant))
     publish_name = _cell_name("cs-wasm-publish", variant)
 
-    def publish() -> bool:
-        return _publish_wasm(dotnet, os.path.join(src, "test-wasm", "cs", "Buckminster.Tests.Wasm.csproj"), _test_host_out(variant), variant) is not None
+    def publish(context: Context) -> bool:
+        return _publish_wasm(context.tc.dotnet, os.path.join(context.src, "test-wasm", "cs", "Buckminster.Tests.Wasm.csproj"), _test_host_out(variant), variant) is not None
 
-    def node() -> bool:
-        return _run_section(["node", "main.mjs"], cwd=bundle, timeout=600)
+    def node(context: Context) -> bool:
+        # One publish serves both test host cells: its two entry scripts (Node's main.mjs, the browser's index.html) share a bundle.
+        return _run_section(["node", "main.mjs"], cwd=wasmnative.served_dir(_test_host_out(variant)), timeout=600)
 
-    def browser() -> bool:
+    def browser(context: Context) -> bool:
+        bundle = wasmnative.served_dir(_test_host_out(variant))
         # Headed, on an Xvfb of its own: the suite's canvas tests need a headed browser (lib/wasmbrowser.py _ChromePipe).
         try:
             with windowsmoke.xvfb(os.path.join(os.path.dirname(bundle), "xvfb.log")) as display:
-                return _run_browser_page(chrome, bundle, "index.html", "wasm test page", os.path.join(os.path.dirname(bundle), "golden-failures"), display, isolated=variant.isolated)
+                return _run_browser_page(context.tc.chrome, bundle, "index.html", "wasm test page", os.path.join(os.path.dirname(bundle), "golden-failures"), display, isolated=variant.isolated)
         except (RuntimeError, OSError) as error:
             print(f"FAIL: {error}")
             return False
 
-    cells = [sections.Section(publish_name, publish, holds=publish_holds)]
+    rows: list[matrix.Row[Context]] = [matrix.Row(publish_name, publish, holds=publish_holds)]
     if variant.runs_on_node:
-        cells.append(sections.Section(_cell_name("cs-wasm-node", variant), node, needs=(publish_name,)))
-    cells.append(sections.Section(_cell_name("cs-wasm-browser", variant), browser, needs=(publish_name,)))
-    cells.append(sections.Section(_cell_name("cs-web-page", variant), lambda: _run_web_page_smoke(dotnet, chrome, variant), holds=publish_holds))
-    return cells
+        rows.append(matrix.Row(_cell_name("cs-wasm-node", variant), node, needs=(publish_name,)))
+    rows.append(matrix.Row(_cell_name("cs-wasm-browser", variant), browser, needs=(publish_name,)))
+    rows.append(matrix.Row(_cell_name("cs-web-page", variant), lambda context: _run_web_page_smoke(context.tc.dotnet, context.tc.chrome, variant), holds=publish_holds))
+    return rows
 
 
 # Clears a directory the run regenerates. A missing one is the clean state; any other failure (on Windows, a file another process still holds) raises, failing the section, because a half-cleared tree would let stale output pass.
@@ -235,6 +248,68 @@ def _check_variant_backstop(dotnet: str) -> bool:
     return False
 
 
+def _rust_native(context: Context) -> bool:
+    tc = context.tc
+    # Separate invocations: plain `cargo test` covers the default-members, and each excluded crate runs in its own explicit -p invocation (reasons in src/Cargo.toml).
+    ok = _run_section([tc.cargo, "test"], cwd=context.src)
+    ok = _run_section([tc.cargo, "test", "-p", "buckminster-ffi-dump"], cwd=context.src) and ok
+    ok = _run_section([tc.cargo, "test", "-p", "buckminster-api-dump"], cwd=context.src) and ok
+    ok = _run_section([tc.cargo, "test", "-p", "buckminster-shader-compile"], cwd=context.src) and ok
+    ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-desktop"], cwd=context.src) and ok
+    # Same wgpu-native PATH setup, and no BUCKMINSTER_WGPU_NATIVE export, as in tools/test.py.
+    webgpu_env = dict(os.environ)
+    webgpu_env["PATH"] = os.pathsep.join([os.path.join(tc.wgpu_native, "lib"), webgpu_env.get("PATH", "")])
+    ok = _run_section([tc.cargo, "test", "-p", "buckminster-webgpu-sys"], cwd=context.src, env=webgpu_env) and ok
+    ok = _run_section([tc.cargo, "test", "-p", "buckminster-rll"], cwd=context.src, env=webgpu_env) and ok
+    ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-web"], cwd=context.src, env=webgpu_env) and ok
+    return ok
+
+
+def _rust_wasm_browser(context: Context) -> bool:
+    ok = True
+    try:
+        # Staging dirs are keyed on hash-suffixed binary names; clear the parent so stale ones don't accumulate.
+        _remove_tree(os.path.join(context.src, "target", "browser-rust-tests"))
+        binaries = wasmbrowser.list_rust_wasm_test_binaries(context.tc.cargo, context.emsdk)
+        if not binaries:
+            print("FAIL: no wasm test binaries found")
+            ok = False
+        for binary in binaries:
+            staging = wasmbrowser.stage_rust_test(binary)
+            ok = _run_browser_page(context.tc.chrome, staging, "index.html", os.path.basename(binary), os.path.join(staging, "golden-failures")) and ok
+    except (RuntimeError, OSError) as error:
+        print(f"FAIL: {error}")
+        ok = False
+    return ok
+
+
+def _cs_native(context: Context) -> bool:
+    ok = _run_section([context.tc.dotnet, "test", "--solution", "Buckminster.slnx", "--no-build"], cwd=util.repo_root())
+    for solution in _project_test_solutions():
+        ok = _run_section([context.tc.dotnet, "test", "--solution", solution, "--no-build"], cwd=util.repo_root()) and ok
+    return ok
+
+
+# In the order the logs and the summary list them. What each holds: see lib/sections.py HOLDS.
+ROWS: list[matrix.Row[Context]] = [
+    matrix.Row("rust-native", _rust_native, holds=("cargo",)),
+    # Node cells get timeouts because a hung wasm runtime would stall the matrix (and CI) forever; the browser cells are bounded by the CDP driver's own timeout. Default-members only: the dump bin never builds for wasm.
+    matrix.Row("rust-wasm-node", lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=context.src, env=context.emsdk, timeout=600), holds=("cargo",)),
+    # Its own target and build dirs (buildtargets.threads_cargo), so no cargo hold.
+    matrix.Row("rust-wasm-node-threads", lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *context.threads_args], cwd=context.src, env=context.threads_env, timeout=900)),
+    matrix.Row("rust-wasm-browser", _rust_wasm_browser, holds=("cargo",)),
+    matrix.Row("cs-native", _cs_native, holds=("shared-tree",)),
+    matrix.Row("cs-desktop-host", lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
+    matrix.Row("cs-desktop-windowed", lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
+    # A raw Release build, outside any publish lane: it restores into the libraries' shared obj/.
+    matrix.Row("web-variant-backstop", lambda context: _check_variant_backstop(context.tc.dotnet), holds=("shared-tree",)),
+    *[row for variant in _WEB_VARIANTS for row in _wasm_rows(variant)],
+    # Gates as matrix rows: the matrix can't be green while CI's check or api steps would fail. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
+    matrix.Row("static-check", lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",)),
+    matrix.Row("api-check", lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),
+]
+
+
 def run(args: list[str]) -> None:
     if args:
         print(f"test-all takes no arguments (got: {' '.join(args)})")
@@ -246,74 +321,14 @@ def run(args: list[str]) -> None:
     util.run(["scons", "build", *sorted({target for variant in _WEB_VARIANTS for target in variant.scons_targets})], cwd=util.repo_root(), env=env)
     build_seconds = time.monotonic() - build_start
     emsdk = toolchains.emsdk_env(tc.dotnet)
-    chrome = tc.chrome
-
-    def rust_native() -> bool:
-        # Separate invocations: plain `cargo test` covers the default-members, and each excluded crate runs in its own explicit -p invocation (reasons in src/Cargo.toml).
-        ok = _run_section([tc.cargo, "test"], cwd=src)
-        ok = _run_section([tc.cargo, "test", "-p", "buckminster-ffi-dump"], cwd=src) and ok
-        ok = _run_section([tc.cargo, "test", "-p", "buckminster-api-dump"], cwd=src) and ok
-        ok = _run_section([tc.cargo, "test", "-p", "buckminster-shader-compile"], cwd=src) and ok
-        ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-desktop"], cwd=src) and ok
-        # Same wgpu-native PATH setup, and no BUCKMINSTER_WGPU_NATIVE export, as in tools/test.py.
-        webgpu_env = dict(os.environ)
-        webgpu_env["PATH"] = os.pathsep.join([os.path.join(tc.wgpu_native, "lib"), webgpu_env.get("PATH", "")])
-        ok = _run_section([tc.cargo, "test", "-p", "buckminster-webgpu-sys"], cwd=src, env=webgpu_env) and ok
-        ok = _run_section([tc.cargo, "test", "-p", "buckminster-rll"], cwd=src, env=webgpu_env) and ok
-        ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-web"], cwd=src, env=webgpu_env) and ok
-        return ok
-
     # Rust's suite on the threaded web variants' std, so the thread tests single-threaded wasm leaves out run on wasm too. Node rather than the browser because only .NET refuses Node with threads; emscripten doesn't. Node can't load a Worker while the test thread blocks on a join, so every thread a test holds at once must find one already loaded: the pool covers the most any test starts together (rid's concurrent claims, 8) with room to spare, and a strict pool makes a test that outgrows it fail at once rather than deadlock. libtest itself runs tests on the main thread under emscripten. The heap grows because each Rust thread takes a 2 MiB stack from it, and emscripten's default 16 MiB runs out at rid's 8 (pthread_create then fails as heap corruption).
     threads_env, threads_args = buildtargets.threads_cargo(emsdk, tc.cargo, "threads-tests", ["-pthread", "-sPTHREAD_POOL_SIZE=12", "-sPTHREAD_POOL_SIZE_STRICT=2", "-sALLOW_MEMORY_GROWTH=1"])
-
-    def rust_wasm_browser() -> bool:
-        ok = True
-        try:
-            # Staging dirs are keyed on hash-suffixed binary names; clear the parent so stale ones don't accumulate.
-            _remove_tree(os.path.join(src, "target", "browser-rust-tests"))
-            binaries = wasmbrowser.list_rust_wasm_test_binaries(tc.cargo, emsdk)
-            if not binaries:
-                print("FAIL: no wasm test binaries found")
-                ok = False
-            for binary in binaries:
-                staging = wasmbrowser.stage_rust_test(binary)
-                ok = _run_browser_page(chrome, staging, "index.html", os.path.basename(binary), os.path.join(staging, "golden-failures")) and ok
-        except (RuntimeError, OSError) as error:
-            print(f"FAIL: {error}")
-            ok = False
-        return ok
-
-    def cs_native() -> bool:
-        ok = _run_section([tc.dotnet, "test", "--solution", "Buckminster.slnx", "--no-build"], cwd=util.repo_root())
-        for solution in _project_test_solutions():
-            ok = _run_section([tc.dotnet, "test", "--solution", solution, "--no-build"], cwd=util.repo_root()) and ok
-        return ok
-
-    demo_dll = _demo_executable(tc.dotnet)
-    tools = os.path.join(util.repo_root(), "tools")
-    # In the order the logs and the summary list them. What each holds: see lib/sections.py HOLDS.
-    matrix = [
-        sections.Section("rust-native", rust_native, holds=("cargo",)),
-        # Node cells get timeouts because a hung wasm runtime would stall the matrix (and CI) forever; the browser cells are bounded by the CDP driver's own timeout. Default-members only: the dump bin never builds for wasm.
-        sections.Section("rust-wasm-node", lambda: _run_section([tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=src, env=emsdk, timeout=600), holds=("cargo",)),
-        # Its own target and build dirs (buildtargets.threads_cargo), so no cargo hold.
-        sections.Section("rust-wasm-node-threads", lambda: _run_section([tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *threads_args], cwd=src, env=threads_env, timeout=900)),
-        sections.Section("rust-wasm-browser", rust_wasm_browser, holds=("cargo",)),
-        sections.Section("cs-native", cs_native, holds=("shared-tree",)),
-        sections.Section("cs-desktop-host", lambda: demo_dll is not None and _run_desktop_smoke(tc.dotnet, demo_dll), holds=("shared-tree",)),
-        sections.Section("cs-desktop-windowed", lambda: demo_dll is not None and _run_windowed_smoke(tc.dotnet, demo_dll), holds=("shared-tree",)),
-        # A raw Release build, outside any publish lane: it restores into the libraries' shared obj/.
-        sections.Section("web-variant-backstop", lambda: _check_variant_backstop(tc.dotnet), holds=("shared-tree",)),
-        *[cell for variant in _WEB_VARIANTS for cell in _wasm_sections(tc.dotnet, chrome, variant)],
-        # Gates as matrix rows: the matrix can't be green while CI's check or api steps would fail. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
-        sections.Section("static-check", lambda: _run_section([sys.executable, "-u", os.path.join(tools, "check.py")], cwd=tools), holds=("cargo",)),
-        sections.Section("api-check", lambda: _run_section([sys.executable, "-u", os.path.join(tools, "api.py"), "--check"], cwd=tools), holds=("cargo", "shared-tree")),
-    ]
+    context = Context(tc=tc, src=src, tools=os.path.join(util.repo_root(), "tools"), emsdk=emsdk, threads_env=threads_env, threads_args=threads_args, demo_dll=_demo_executable(tc.dotnet))
 
     matrix_start = time.monotonic()
     # Kept when the run is cut short, since what was still running is only in there.
     log_dir = tempfile.mkdtemp(prefix="test-all-logs-", dir=os.path.join(src, "target"))
-    report = sections.run(matrix, log_dir, _banner)
+    report = sections.run(matrix.bind(ROWS, context), log_dir, _banner)
     shutil.rmtree(log_dir)
     matrix_seconds = time.monotonic() - matrix_start
 
@@ -324,6 +339,7 @@ def run(args: list[str]) -> None:
     print(f"{'total (wall clock)':40s}      {build_seconds + matrix_seconds:7.1f}s")
     print(f"memory in use: {report.memory_start_mib:.0f} MiB at the start, {report.memory_peak_mib:.0f} MiB at the peak")
     sys.exit(0 if all(outcome.passed for outcome in report.outcomes) else 1)
+
 
 if __name__ == "__main__":
     run(sys.argv[1:])
