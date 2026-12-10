@@ -18,7 +18,7 @@ use buckminster_input::{KeyModifiers, MouseButton, TextDeleteDirection};
 use buckminster_windowing::handle::Window;
 use buckminster_windowing::held::{DroppedKeys, HeldInWindows};
 use buckminster_windowing::metrics::WindowMetrics;
-use buckminster_windowing::mouse::{MouseTracker, PIXELS_PER_NOTCH};
+use buckminster_windowing::mouse::MouseTracker;
 use buckminster_windowing::text::TextNormalizer;
 use buckminster_windowing::{
     EventKey, EventSemanticAction, EventSemanticsActive, EventWindowFocusChanged,
@@ -263,7 +263,7 @@ fn web_events_poll(queue: Rid<handle::WebEvents>, buf: &mut [u8]) -> Result<(u32
 /// - `delete`: backward
 /// - `mouse`: x, y, css_width, css_height, device_width, device_height, button, buttons, then the modifiers
 /// - `crossed`: over
-/// - `wheel`: x, y, css_width, css_height, device_width, device_height, delta_x, delta_y, delta_mode, then the modifiers
+/// - `wheel`: x, y, css_width, css_height, device_width, device_height, wheel_delta_x, wheel_delta_y (the event's legacy `wheelDeltaX`, `wheelDeltaY`), then the modifiers
 /// - `cancel`: nothing more
 /// - `semantics`: active (the page's accessibility mirror is on; it always is, from a window's start)
 /// - `action`: node (its id, decimal), action (`semantics::action_name`'s), number, text (percent-encoded): assistive tech's request of a mirrored node
@@ -386,9 +386,8 @@ fn push_record(queue: Rid<handle::WebEvents>, record: &str) -> Result<(), FfiErr
             fields.parse("css_height")?,
             fields.parse("device_width")?,
             fields.parse("device_height")?,
-            fields.parse("delta_x")?,
-            fields.parse("delta_y")?,
-            fields.parse("delta_mode")?,
+            fields.parse("wheel_delta_x")?,
+            fields.parse("wheel_delta_y")?,
             fields.modifiers()?,
         ),
         "cancel" => web_event_mouse_cancel(queue, window),
@@ -650,9 +649,6 @@ fn key_character(key: &str, modifiers: Flags<KeyModifiers>) -> u32 {
     only as u32
 }
 
-/// Lines a line-measured DOM wheel delta counts to a notch: the scroll amount Windows and GTK default to, which browsers report line deltas in. A guess where the user changed it.
-const LINES_PER_NOTCH: f32 = 3.0;
-
 /// One page mouse report's position in the window's device pixels: `x`, `y` are CSS pixels from the canvas's content box, which is `css_width` x `css_height` CSS pixels and `device_width` x `device_height` device pixels, the size the window last reported, so positions and `Window.Width` agree by construction.
 fn device_position(
     x: f64,
@@ -697,24 +693,16 @@ fn dom_button_bit(button: i32) -> u32 {
     }
 }
 
-/// A DOM wheel event's deltas in notches, signed as `EventMouseWheel` is: the DOM's positive `deltaY` scrolls down, the wheel rolled toward the user, so y flips; its positive `deltaX` scrolls right, as ours. `delta_mode` is the DOM's: 0 pixels (CSS), 1 lines, 2 pages, a page being what one notch scrolls under the setting that reports them.
-fn wheel_notches(delta_x: f64, delta_y: f64, delta_mode: u32) -> Result<(f32, f32), FfiError> {
-    let per_unit = match delta_mode {
-        0 => 1.0 / PIXELS_PER_NOTCH,
-        1 => 1.0 / LINES_PER_NOTCH,
-        2 => 1.0,
-        _ => {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!("web event mouse wheel: unknown DOM deltaMode {delta_mode}"),
-            ));
-        }
-    };
-    // Zero added so an unscrolled axis reads 0, never -0 (the DOM can report -0, and negating 0 makes one).
-    Ok((
-        delta_x as f32 * per_unit + 0.0,
-        0.0 - delta_y as f32 * per_unit + 0.0,
-    ))
+/// What the DOM's legacy `wheelDelta` counts to a notch, on every browser and platform: the one wheel measure browsers agree on. Their standard deltas don't: one notch is 120 CSS px in Chrome, 100 px in Firefox on Windows and 6 lines in Firefox under GTK, and a page reading `deltaMode` first changes Firefox's unit.
+const WHEEL_DELTA_PER_NOTCH: f32 = 120.0;
+
+/// A DOM wheel event's legacy `wheelDeltaX`, `wheelDeltaY` in notches, signed as `EventMouseWheel` is: a positive `wheelDeltaY` is the wheel rolled away from the user, as ours; a positive `wheelDeltaX` is the wheel tilted left (it is the negated `deltaX`), so x flips.
+fn wheel_notches(wheel_delta_x: f64, wheel_delta_y: f64) -> (f32, f32) {
+    // Zero added so an unscrolled axis reads 0, never -0 (negating 0 makes one, and the DOM can report one).
+    (
+        0.0 - wheel_delta_x as f32 / WHEEL_DELTA_PER_NOTCH + 0.0,
+        wheel_delta_y as f32 / WHEEL_DELTA_PER_NOTCH + 0.0,
+    )
 }
 
 /// Queues a page mouse report in a window: the mouse at (`x`, `y`), positioned as `device_position` describes, and `button` (the DOM's: the button whose press or release this is, -1 for none) changed to whether `buttons` (the DOM mask of buttons down) holds it. A button pressed or released while another is held arrives on a pointermove, which is why every report can carry a change. The mask says nothing more: a button already down when the mouse came in, or still down after its window let it go, is no press. `modifiers` are the event's own flags, reported as they are.
@@ -763,7 +751,7 @@ fn web_event_mouse_crossed(
     })
 }
 
-/// Queues a wheel turn in a window: the DOM event's `delta_x`, `delta_y` in its `delta_mode` (see `wheel_notches`), at the mouse's last reported position, as desktop's are; the event's own position, as `web_event_mouse` takes one, counts only before there is one, since it is in whole CSS pixels, coarser than the pointer events'.
+/// Queues a wheel turn in a window: the DOM event's legacy `wheel_delta_x`, `wheel_delta_y` (see `wheel_notches`), at the mouse's last reported position, as desktop's are; the event's own position, as `web_event_mouse` takes one, counts only before there is one, since it is in whole CSS pixels, coarser than the pointer events'.
 #[allow(clippy::too_many_arguments)]
 fn web_event_mouse_wheel(
     queue: Rid<handle::WebEvents>,
@@ -774,12 +762,11 @@ fn web_event_mouse_wheel(
     css_height: f64,
     device_width: u32,
     device_height: u32,
-    delta_x: f64,
-    delta_y: f64,
-    delta_mode: u32,
+    wheel_delta_x: f64,
+    wheel_delta_y: f64,
     modifiers: Flags<KeyModifiers>,
 ) -> Result<(), FfiError> {
-    let (notches_x, notches_y) = wheel_notches(delta_x, delta_y, delta_mode)?;
+    let (notches_x, notches_y) = wheel_notches(wheel_delta_x, wheel_delta_y);
     with_event_queue(queue, "web event mouse wheel", |queue| {
         let at = device_position(x, y, css_width, css_height, device_width, device_height);
         queue.mouse.wheel(
@@ -1079,7 +1066,7 @@ mod tests {
         let pushed = web_events_create().expect("create");
         web_events_push(
             pushed,
-            "mouse\t7\t10.5\t20\t100\t50\t200\t100\t2\t2\t1\t0\t0\t1\ncrossed\t7\t1\nwheel\t7\t10.5\t20\t100\t50\t200\t100\t3\t-6\t1\t1\t0\t0\t1\nmouse\t7\t11\t21\t100\t50\t200\t100\t2\t0\t1\t0\t0\t1\ncancel\t7\n",
+            "mouse\t7\t10.5\t20\t100\t50\t200\t100\t2\t2\t1\t0\t0\t1\ncrossed\t7\t1\nwheel\t7\t10.5\t20\t100\t50\t200\t100\t-120\t240\t1\t0\t0\t1\nmouse\t7\t11\t21\t100\t50\t200\t100\t2\t0\t1\t0\t0\t1\ncancel\t7\n",
         )
         .expect("push");
         let called = web_events_create().expect("create");
@@ -1089,7 +1076,7 @@ mod tests {
         .expect("mouse");
         web_event_mouse_crossed(called, window, true).expect("crossed");
         web_event_mouse_wheel(
-            called, window, 10.5, 20.0, 100.0, 50.0, 200, 100, 3.0, -6.0, 1, modifiers,
+            called, window, 10.5, 20.0, 100.0, 50.0, 200, 100, -120.0, 240.0, modifiers,
         )
         .expect("wheel");
         web_event_mouse(
@@ -1475,25 +1462,17 @@ mod tests {
 
     #[buckminster_test_support::test]
     fn wheel_deltas_are_notches_signed_as_the_wire_says() {
-        // DOM deltaY > 0 scrolls down: the wheel rolled toward the user.
-        assert_eq!(
-            wheel_notches(0.0, f64::from(PIXELS_PER_NOTCH), 0).unwrap(),
-            (0.0, -1.0)
-        );
-        assert_eq!(
-            wheel_notches(-f64::from(PIXELS_PER_NOTCH) / 2.0, 0.0, 0).unwrap(),
-            (-0.5, 0.0)
-        );
-        assert_eq!(wheel_notches(3.0, -6.0, 1).unwrap(), (1.0, 2.0));
-        assert_eq!(wheel_notches(0.0, 1.0, 2).unwrap(), (0.0, -1.0));
-        let zero = wheel_notches(-0.0, 0.0, 1).unwrap();
+        // One notch rolled away, as Chrome (120 CSS px), Firefox on Windows (100 px) and Firefox under GTK (6 lines) all report it in wheelDelta.
+        assert_eq!(wheel_notches(0.0, 120.0), (0.0, 1.0));
+        assert_eq!(wheel_notches(0.0, -120.0), (0.0, -1.0));
+        // wheelDeltaX > 0 is the wheel tilted left (it is the negated deltaX).
+        assert_eq!(wheel_notches(120.0, 0.0), (-1.0, 0.0));
+        // A touchpad's or a high-resolution wheel's fraction of a notch stays a fraction.
+        assert_eq!(wheel_notches(-60.0, 30.0), (0.5, 0.25));
+        let zero = wheel_notches(0.0, -0.0);
         assert!(
             zero.0.is_sign_positive() && zero.1.is_sign_positive(),
             "{zero:?}"
-        );
-        assert_eq!(
-            wheel_notches(0.0, 1.0, 3).unwrap_err().code,
-            FfiCode::InvalidArgument
         );
     }
 
@@ -1512,8 +1491,7 @@ mod tests {
                 640,
                 360,
                 0.0,
-                -3.0,
-                1,
+                120.0,
                 Flags::empty(),
             )
             .expect("wheel");

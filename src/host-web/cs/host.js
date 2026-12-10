@@ -53,7 +53,7 @@ const recordFields = {
     delete: ['backward'],
     mouse: ['x', 'y', 'cssWidth', 'cssHeight', 'deviceWidth', 'deviceHeight', 'button', 'buttons', 'shift', 'control', 'alt', 'meta'],
     crossed: ['over'],
-    wheel: ['x', 'y', 'cssWidth', 'cssHeight', 'deviceWidth', 'deviceHeight', 'deltaX', 'deltaY', 'deltaMode', 'shift', 'control', 'alt', 'meta'],
+    wheel: ['x', 'y', 'cssWidth', 'cssHeight', 'deviceWidth', 'deviceHeight', 'wheelDeltaX', 'wheelDeltaY', 'shift', 'control', 'alt', 'meta'],
     cancel: [],
     semantics: ['active'],
     action: ['node', 'action', 'number', 'text'],
@@ -342,9 +342,8 @@ export function attachWindow(platform, id, handle) {
     canvas.addEventListener('pointerleave', onCrossed(false));
     canvas.addEventListener('wheel', (event) => {
         event.preventDefault();
-        // deltaMode first: Firefox reports lines when it is read before the deltas.
-        const deltaMode = event.deltaMode;
-        queue({ kind: 'wheel', ...position(contentBox(), event), deltaX: event.deltaX, deltaY: event.deltaY, deltaMode, ...modifiers(event) });
+        // The legacy wheelDelta, 120 to a notch on every browser, where the standard deltas' units and scale differ by browser and platform (src/host-web/rust/lib.rs wheel_notches).
+        queue({ kind: 'wheel', ...position(contentBox(), event), wheelDeltaX: event.wheelDeltaX, wheelDeltaY: event.wheelDeltaY, ...modifiers(event) });
     }, { passive: false });
     canvas.addEventListener('contextmenu', (event) => {
         event.preventDefault();
