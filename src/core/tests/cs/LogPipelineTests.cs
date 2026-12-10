@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
 using Buckminster;
 using Buckminster.Ffi;
@@ -22,6 +23,15 @@ public class LogPipelineTests
     }
 
     // The records these tests emit deliberately: managed ones from this file, and the two the Rust demesne probe logs before its panic.
+    // Rust's root is a constant in logging.rs and C#'s is the PathMap; resolving both languages' record paths against the real tree pins them to one form by meaning, which a literal prefix can't (the constant supplies ./src/ wherever the workspace sits). Native only: a wasm host has no source tree.
+    private static void AssertNamesARealFileFromTheRepoRoot(string file)
+    {
+        if (!OperatingSystem.IsBrowser())
+        {
+            Assert.That(File.Exists(Path.Combine(Golden.RepoRoot(), file)), Is.True, $"{file} names a file under the repo root");
+        }
+    }
+
     private static bool IsFromThisFile(LogRecord record)
     {
         return record.File.EndsWith($"/{nameof(LogPipelineTests)}.cs", StringComparison.Ordinal);
@@ -320,6 +330,7 @@ public class LogPipelineTests
         Assert.That(received[0].Category, Is.EqualTo("cs"));
         Assert.That(received[0].File, Does.Contain("LogPipelineTests.cs"));
         Assert.That(received[0].File, Does.StartWith("./src/core/tests/cs/"));
+        AssertNamesARealFileFromTheRepoRoot(received[0].File);
         Assert.That(received[0].Line, Is.GreaterThan(0));
         Assert.That(received[0].ThreadId, Is.Not.Zero);
         Assert.That(received[0].Trace, Is.Null);
@@ -342,7 +353,8 @@ public class LogPipelineTests
         // Emitted by log::error! in demesne.rs: category and file are stamped by the macro, not passed from C#.
         Assert.That(received, Has.Count.EqualTo(2));
         Assert.That(received[0].Category, Is.EqualTo("buckminster_core::demesne"));
-        Assert.That(received[0].File, Does.EndWith("core/rust/demesne.rs"));
+        Assert.That(received[0].File, Is.EqualTo("./src/core/rust/demesne.rs"));
+        AssertNamesARealFileFromTheRepoRoot(received[0].File);
         Assert.That(received[0].Line, Is.GreaterThan(0));
         Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
     }

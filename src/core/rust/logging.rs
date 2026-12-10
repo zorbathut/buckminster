@@ -198,7 +198,7 @@ pub(crate) fn install_panic_hook() {
                 location: info.location().map_or_else(String::new, |location| {
                     format!(
                         "{}:{}:{}",
-                        source_path(Cow::Borrowed(location.file())),
+                        engine_source_path(Cow::Borrowed(location.file())),
                         location.line(),
                         location.column()
                     )
@@ -398,7 +398,7 @@ impl log::Log for LoggerBuckminster {
         emit_record(
             record.level() as i32,
             record.target().to_string(),
-            file,
+            engine_source_path(file),
             record.line().unwrap_or(0),
             true,
             record.args().to_string(),
@@ -408,12 +408,29 @@ impl log::Log for LoggerBuckminster {
     fn flush(&self) {}
 }
 
-// Source paths as records carry them: /-separated on every platform, as C#'s are, since rustc writes file!() with the build host's separator. Unconditional, because cfg!(windows) names the target and wasm built on Windows carries backslashes too; records' paths are for matching and display, never for opening, so a backslash inside a Unix file name is the only loss.
+// Source paths as records carry them: /-separated on every platform, as C#'s are, since rustc writes file!() with the build host's separator. Unconditional, because cfg!(windows) names the target and wasm built on Windows carries backslashes too; records' paths are for matching and display, so a backslash inside a Unix file name is the only loss. The form records carry is ARCHITECTURE.md "Logging"'s; log::Record::file() is the raw form, not it.
 fn source_path<'a>(file: Cow<'a, str>) -> Cow<'a, str> {
     if file.contains('\\') {
         Cow::Owned(file.replace('\\', "/"))
     } else {
         file
+    }
+}
+
+// Where the cargo workspace sits in the repo: cargo hands rustc workspace crates' paths relative to it, and records carry them from the repo root, as C#'s PathMap writes engine paths. Rests on only the engine's own workspace yielding relative paths: a game crate's, or a dependency's under a remap to a relative target (cargo's trim-paths), would silently read ./src/ too, so PLAN.md's release remap must keep dependency paths absolute. LogPipelineTests resolves both languages' records against the tree to pin the two roots together.
+const ENGINE_SOURCE_ROOT: &str = "./src/";
+
+// The Rust producers' path, as records carry it (ARCHITECTURE.md "Logging"): separated by source_path, then rooted if relative. Rootedness is judged by string shape, not Path::is_absolute, which reads C:/ as relative on wasm; absolute paths (crates.io and git dependencies, the standard library) and the empty path of hand-built records keep their form.
+fn engine_source_path<'a>(file: Cow<'a, str>) -> Cow<'a, str> {
+    let file = source_path(file);
+    let bytes = file.as_bytes();
+    let rooted = file.is_empty()
+        || file.starts_with('/')
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':');
+    if rooted {
+        file
+    } else {
+        Cow::Owned(format!("{ENGINE_SOURCE_ROOT}{file}"))
     }
 }
 
@@ -426,7 +443,6 @@ fn emit_record(
     native_capture: bool,
     message: String,
 ) {
-    let file = source_path(file);
     if level <= LEVEL_STDERR.load(Ordering::Relaxed) {
         channel_immediate(level, &category, &file, line, &message);
     }
@@ -741,7 +757,8 @@ fn log(level: LogLevel, category: &str, msg: &str, file: &str, line: u32) -> Res
         emit_record(
             level.buckminster_raw(),
             category.to_string(),
-            Cow::Owned(file.to_string()),
+            // Already rooted by C#'s PathMap; only a path outside its root can still carry backslashes.
+            Cow::Owned(source_path(Cow::Borrowed(file)).into_owned()),
             line,
             false,
             msg.to_string(),
@@ -764,6 +781,26 @@ mod tests {
             source_path(Cow::Borrowed("core/rust/demesne.rs")),
             "core/rust/demesne.rs"
         );
+    }
+
+    #[buckminster_test_support::test]
+    fn engine_source_paths_take_the_repo_root_and_rooted_paths_keep_theirs() {
+        let rooted = |path: &str| engine_source_path(Cow::Borrowed(path)).into_owned();
+        assert_eq!(rooted("core/rust/demesne.rs"), "./src/core/rust/demesne.rs");
+        assert_eq!(
+            rooted(r"core\rust\demesne.rs"),
+            "./src/core/rust/demesne.rs"
+        );
+        for kept in [
+            "/home/dev/.cargo/registry/src/index.crates.io-1/wgpu-core-25.0.0/src/lib.rs",
+            "/rustc/0123abcd/library/std/src/panicking.rs",
+            "C:/Users/dev/.cargo/registry/src/x/lib.rs",
+            "",
+        ] {
+            assert_eq!(rooted(kept), kept);
+        }
+        assert_eq!(rooted(r"C:\Users\dev\lib.rs"), "C:/Users/dev/lib.rs");
+        assert_eq!(rooted(r"\\server\share\lib.rs"), "//server/share/lib.rs");
     }
 
     #[buckminster_test_support::test]
@@ -892,8 +929,8 @@ mod tests {
         assert!(result.is_err());
         let capture = take_panic_capture().expect("the hook stashed a capture");
         assert!(
-            capture.location.contains("core/rust/logging.rs"),
-            "location names this file, /-separated on every platform: {}",
+            capture.location.starts_with("./src/core/rust/logging.rs:"),
+            "location names this file from the repo root, /-separated: {}",
             capture.location
         );
         #[cfg(not(target_os = "emscripten"))]

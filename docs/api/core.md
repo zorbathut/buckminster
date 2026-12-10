@@ -1099,7 +1099,7 @@ public enum LogLevelFilter
     Trace = 5,
 }
 
-/// One delivered log record. Category is the log target (Rust module path or the C# caller's category); File is repo-relative; Tick is the engine tick at emit. File and Line are ""/0 when unknown; TimeMicros is process-relative (wall-clock time is not recoverable); ThreadId is engine-assigned and comparable only to other Buckminster records; Trace is null unless captured.
+/// One delivered log record. Category is the log target (Rust module path or the C# caller's category); File is the source path in one form for both languages, such as ./src/core/cs/Engine.cs, ./src/core/rust/demesne.rs or a game project's ./File.cs (ARCHITECTURE.md "Logging"); Tick is the engine tick at emit. File and Line are ""/0 when unknown; TimeMicros is process-relative (wall-clock time is not recoverable); ThreadId is engine-assigned and comparable only to other Buckminster records; Trace is null unless captured.
 public readonly struct LogRecord
 {
     public string Category { get; }
