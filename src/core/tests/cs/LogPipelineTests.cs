@@ -319,7 +319,7 @@ public class LogPipelineTests
         // The caller attributes name this file, repo-relative via PathMap, at a real line, and two call sites differ.
         Assert.That(received[0].Category, Is.EqualTo("cs"));
         Assert.That(received[0].File, Does.Contain("LogPipelineTests.cs"));
-        Assert.That(received[0].File, Does.Not.StartWith("/"));
+        Assert.That(received[0].File, Does.StartWith("./src/core/tests/cs/"));
         Assert.That(received[0].Line, Is.GreaterThan(0));
         Assert.That(received[0].ThreadId, Is.Not.Zero);
         Assert.That(received[0].Trace, Is.Null);

@@ -276,11 +276,11 @@ def plan(project_dir: str, engine_root: str) -> Layout:
 
     generated = os.path.join(project_dir, GENERATED_DIR)
     root_ref = _msbuild_path(engine_root.rstrip(os.sep) + "/")
-    # Repo-relative source paths in CallerFilePath sites and PDBs, as the engine's own projects have (src/Directory.Build.props): the project root reads as ./, and build-machine paths stay out of the assemblies.
+    # Source paths relative to the project root, through the PathMap src/Buckminster.Common.props builds from BuckminsterPathMapRoot, as the engine's own projects have.
     common = "\n".join([
         "    <PropertyGroup>",
         f"        <BuckminsterRoot>{root_ref}</BuckminsterRoot>",
-        "        <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))/=./</PathMap>",
+        "        <BuckminsterPathMapRoot>$(MSBuildThisFileDirectory)..</BuckminsterPathMapRoot>",
         "    </PropertyGroup>",
         "    <Import Project=\"$(BuckminsterRoot)src/Buckminster.Common.props\" />",
     ])

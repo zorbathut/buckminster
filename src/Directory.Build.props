@@ -1,12 +1,13 @@
 <Project>
+    <PropertyGroup>
+        <BuckminsterSourceRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..'))</BuckminsterSourceRoot>
+        <BuckminsterPathMapRoot>$(BuckminsterSourceRoot)</BuckminsterPathMapRoot>
+    </PropertyGroup>
     <Import Project="$(MSBuildThisFileDirectory)Buckminster.Common.props" />
     <PropertyGroup>
         <Nullable>enable</Nullable>
         <ImplicitUsings>disable</ImplicitUsings>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-        <!-- Repo-relative source paths in CallerFilePath sites and PDBs, matching Rust's file!() and keeping build-machine paths out of shipped assemblies. -->
-        <BuckminsterSourceRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))/</BuckminsterSourceRoot>
-        <PathMap>$(BuckminsterSourceRoot)=./</PathMap>
         <!-- The engine version, one for both languages: Cargo.toml's [workspace.package] version is its home. -->
         <BuckminsterVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)Cargo.toml')), '(?&lt;=\[workspace\.package\]\s+version = ")[^"]+').Value)</BuckminsterVersion>
         <Version>$(BuckminsterVersion)</Version>
