@@ -18,7 +18,7 @@ namespace Buckminster.Tests;
 //
 // Async tests (`async Task`, the tests that wait for work completing on a later event-loop turn: WebGPU init, buffer maps, error-scope pops) can't run inside NUnit there: its async adapter blocks the only thread until the task completes, and the task can only complete once control returns to the event loop. So NUnit runs the synchronous tests, and AsyncTestExecutor below runs the async ones itself, awaiting each; it models only AsyncTestSubset, which the run checks first.
 //
-// Known hazards, all loud: [RequiresThread]/apartment tests throw PlatformNotSupportedException. Ceiling: NUnit's synchronous part blocks the browser main thread in one go and the CDP driver's per-command timeout is 30s (wasmbrowser.py _ChromePipe.command), so a synchronous suite over ~30s of wasm execution fails the web cell; the async part yields between tests.
+// Known hazards, all loud: [RequiresThread]/apartment tests throw PlatformNotSupportedException. Ceiling: NUnit's synchronous part blocks the browser main thread in one go and the browser drivers' per-command timeout is 30s (tools/lib/wasmbrowser.py, wasmbrowserfirefox.py), so a synchronous suite over ~30s of wasm execution fails the web cell; the async part yields between tests.
 public static class RunnerWasm
 {
     // Trimming would silently shrink the suite, so callers must root the test assembly (WasmHost.props sets TrimmerRootAssembly) and acknowledge with a suppression.

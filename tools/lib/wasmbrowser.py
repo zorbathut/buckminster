@@ -1,4 +1,4 @@
-"""The browser cells' shared driving, and Chrome's driver. Shared: the DOM-sentinel protocol (the page buffers all output into <pre id="out"> and ends with a BUCKMINSTER-TEST-EXIT:<code> line; two producers, the Rust libtest harness page generated here and the C# web host's main.js), the page server, and the LoadedPage/PageOpener seam every browser's driver meets.
+"""The browser cells' shared driving, and Chrome's driver. Shared: the DOM-sentinel protocol (the page buffers all output into <pre id="out"> and ends with a BUCKMINSTER-TEST-EXIT:<code> line; two producers, the Rust libtest harness page generated here and the C# web host's main.js), the page server, and the LoadedPage/PageOpener seam every browser's driver meets (Firefox's: wasmbrowserfirefox.py).
 
 Why CDP for Chrome: --dump-dom's snapshot timing follows virtual-time heuristics and races async wasm work. Over --remote-debugging-pipe (\\0-framed JSON on inherited fds 3/4; no websockets or extra binaries) the driver polls the live DOM until the sentinel or a real timeout, so a hung page fails loudly with whatever it produced."""
 

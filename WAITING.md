@@ -9,13 +9,48 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Since:** 2026-12-10 (Windows CI).
 - **Waiting on:** a wgpu-native release containing a wgpu fix that makes D3D12 render-pass clears of 32-bit integer targets exact. wgpu's D3D12 backend clears through `ClearRenderTargetView`, whose clear is FLOAT[4], so a value past 2^24 lands on a neighbour. Reported in [gfx-rs/wgpu#10879](https://github.com/gfx-rs/wgpu/issues/10879), where we offered a regression test (branch `dx12-large-integer-clear` on the `zorbathut/wgpu` fork); a fix PR waits on the maintainers' answer.
 - **How it's armed:** render init's clear probe (`ClearProbe` in `src/rll/rust/workaround.rs`) clears a 1×1 R32Uint to 2^24+1 and reads it back, and arms the workaround when the value comes back as an f32 neighbour. So it also arms in a browser whose WebGPU runs on wgpu's D3D12, such as Firefox on Windows (unverified), and it switches itself off once the provider is fixed; every init logs the probe's reading at Info.
-- **Check:** `integer_clears_are_still_inexact_where_the_probe_armed_the_workaround` in `src/rll/rust/resource.rs` fails on a D3D12 adapter once a wgpu-native bump (`src/webgpu-sys/wgpu-native-version`) fixes it. It runs in Windows CI on WARP, and locally when the instance is created with `WGPUInstanceExtras` limited to DX12. For Firefox, the probe's Info line in a browser run on Windows says whether it still arms; test-all drives only Chrome so far, so that run is by hand.
+- **Check:** `integer_clears_are_still_inexact_where_the_probe_armed_the_workaround` in `src/rll/rust/resource.rs` fails on a D3D12 adapter once a wgpu-native bump (`src/webgpu-sys/wgpu-native-version`) fixes it. It runs in Windows CI on WARP, and locally when the instance is created with `WGPUInstanceExtras` limited to DX12. For Firefox, whose WebGPU is wgpu: the probe's Info line in `cs-wasm-browser-firefox`'s page console on Windows says whether it still arms, and once a Firefox bump carries the fix it reads exact there.
 - **Then:**
   1. Delete `src/rll/rust/workaround.rs`'s `ClearDraw`, `clear_draw_needed` and `ClearProbe`, and the `Workarounds` field, file and `RenderState` home if it was the last workaround.
   2. Drop init's Probing stage from `src/rll/rust/render.rs` (`Stage::Probing`, `settle_probe`, `RenderCore`'s probe fields), so the device request goes straight to Ready.
   3. Drop the drawn clear from `RenderPassEncoderEntry::begin` in `src/rll/rust/command.rs`, along with `integer_clear_bits`.
   4. Drop `set_clear_draw` and `backend_is_d3d12` from `src/rll/rust/render.rs`, the probe's tests there, the canary test, the clear-draw tests and `integer_clears_are_exact`'s drawn half in `src/rll/rust/resource.rs`.
   5. Drop the sentence about it in ARCHITECTURE (`src/rll`).
+
+## Firefox on Linux: WebGPU behind a pref
+
+- **Since:** 2026-12-10 (Firefox in test-all).
+- **Waiting on:** Firefox shipping WebGPU on Linux. Release 161 ships it on Windows only; on Linux `navigator.gpu` is absent until `dom.webgpu.enabled` is set.
+- **Check:** run a Firefox browser row on Linux with the pref left out of `tools/lib/wasmbrowserfirefox.py`'s `_PREFS`; the C# suite's `[RequiresGpu]` fixtures fail there while the pref is still needed.
+- **Then:** drop `dom.webgpu.enabled` from `_PREFS`, and the sentence about it from that module's docstring.
+
+## Firefox on Windows: installed from the candidates zip
+
+- **Since:** 2026-12-10 (Firefox in test-all).
+- **Waiting on:** Mozilla publishing a Windows Firefox the provisioner can unpack, with a checksum it lists. Releases ship only installers (a 7z self-extractor and an MSI); the release candidate that became the release has a plain zip of the same build, but neither SHA256SUMS nor the signed SHA512SUMS lists it, so `tools/lib/toolchains.py` pins its checksum itself.
+- **Check:** look for a `.zip` under `https://archive.mozilla.org/pub/firefox/releases/<version>/win64/en-US/`, or the candidates zip in that release's `SHA256SUMS`.
+- **Then:** point the Windows asset at the listed file and drop `_FIREFOX_WINDOWS_ZIP_SHA256`, so `_firefox_sha256` checks every platform against Mozilla's listing.
+
+## Firefox: mouse Back and Forward never reach the page
+
+- **Since:** 2026-12-10 (Firefox in test-all).
+- **Waiting on:** the Firefox pin (`_FIREFOX_VERSION` in `tools/lib/toolchains.py`) reaching 162, which fixes [bug 2073171](https://bugzilla.mozilla.org/show_bug.cgi?id=2073171): before it, Firefox keeps the mouse's Back and Forward buttons for its own navigation and fires no DOM event for them on any platform, so a game in Firefox can't use them. 162 shipped 2026-12-08, so the pin rule allows it from 2026-12-22.
+- **Check:** with the pin at 162, open a page that logs `pointerdown`, `mousedown` and `auxclick` with their `button`, and click Back and Forward. The bug's release note promises `mousedown`, `mouseup` and `auxclick` with `button` 3 and 4, and navigation suppressed by `preventDefault()` on the `mouseup`; it doesn't mention pointer events, which are all `src/host-web/cs/host.js` listens to.
+- **Then:** set `mouse_back_forward=True` on `browsers.FIREFOX` and drop the skip in `websmoke._drive_mouse` if no browser is left without it. If 162 fires only mouse events for those buttons, `host.js` first takes Back and Forward from `mousedown`/`mouseup` and blocks the `mouseup`'s default, a host change of its own.
+
+## WebDriver BiDi: no IME composition
+
+- **Since:** 2026-12-10 (Firefox in test-all).
+- **Waiting on:** WebDriver BiDi gaining a way to drive an input method's composition, which Firefox would then implement. Its `input` module sends keys and pointers only, and Firefox no longer speaks CDP, whose `Input.imeSetComposition` drives Chrome's.
+- **Check:** the BiDi spec's `input` module (https://w3c.github.io/webdriver-bidi/), and Firefox's support for it.
+- **Then:** implement `ime_compose`/`ime_commit` in `tools/lib/wasmbrowserfirefox.py`, set `ime=True` on `browsers.FIREFOX`, and drop the skip in `websmoke._drive_text` if no browser is left without it.
+
+## WebDriver BiDi: no pause on caught exceptions
+
+- **Since:** 2026-12-10 (Firefox in test-all).
+- **Waiting on:** WebDriver BiDi gaining debugger events (pause on exceptions, caught ones included), which Firefox would then implement. Without them, a Firefox browser row that hangs or aborts gets no traced rerun naming the exception a catch swallowed.
+- **Check:** the BiDi spec (https://w3c.github.io/webdriver-bidi/) for a debugger or exception-pause module, and Firefox's support for it.
+- **Then:** collect them in `tools/lib/wasmbrowserfirefox.py` (its page's `caught`), and give `browsers.FIREFOX` a `trace_opener` that turns it on.
 
 ## Mono wasm AOT: a generic element-equality loop traps
 

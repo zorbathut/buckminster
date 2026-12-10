@@ -315,8 +315,14 @@ PREREQUISITES = [
     provision.Prerequisite(name="libxkbcommon-x11", purpose="the windowed smoke's keyboard input under X11", present=lambda: ctypes.util.find_library("xkbcommon-x11") is not None, packages={"pacman": ("libxkbcommon-x11",), "apt-get": ("libxkbcommon-x11-0",), "dnf": ("libxkbcommon-x11",)}),
 ]
 
+
+def lavapipe_icd() -> str | None:
+    """This machine's lavapipe ICD manifest, for a driver that points VK_DRIVER_FILES at it; None when lavapipe isn't installed."""
+    return find_lavapipe_icd(_ICD_DIRS)
+
+
 # The GPU-less renderer the smoke and the native GPU tests share (toolchains.Need.SOFTWARE_VULKAN). Here because the smoke points VK_DRIVER_FILES at it (find_lavapipe_icd).
-LAVAPIPE = provision.Prerequisite(name="lavapipe (mesa's software Vulkan driver)", purpose="GPU-less native rendering (the windowed smoke and the native GPU tests)", present=lambda: find_lavapipe_icd(_ICD_DIRS) is not None, packages={"pacman": ("vulkan-swrast",), "apt-get": ("mesa-vulkan-drivers",), "dnf": ("mesa-vulkan-drivers",)})
+LAVAPIPE = provision.Prerequisite(name="lavapipe (mesa's software Vulkan driver)", purpose="GPU-less native rendering (the windowed smoke and the native GPU tests)", present=lambda: lavapipe_icd() is not None, packages={"pacman": ("vulkan-swrast",), "apt-get": ("mesa-vulkan-drivers",), "dnf": ("mesa-vulkan-drivers",)})
 
 
 class _OutputCollector:

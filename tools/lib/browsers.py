@@ -8,6 +8,7 @@ from types import MappingProxyType
 from lib import matrix
 from lib import toolchains
 from lib import wasmbrowser
+from lib import wasmbrowserfirefox
 
 
 @dataclasses.dataclass(frozen=True)
@@ -23,6 +24,8 @@ class Browser:
     unsupported: Mapping[matrix.Platform, str]
     # Whether its protocol can drive a real IME composition (LoadedPage.ime_compose).
     ime: bool
+    # Whether the page gets the mouse's Back and Forward buttons (the page smoke's X buttons 8 and 9), rather than the browser navigating on them.
+    mouse_back_forward: bool
     # An opener that collects every JS exception the page throws, caught ones included (LoadedPage.caught), for the rerun after a hang; None where the driver can't.
     trace_opener: wasmbrowser.PageOpener | None
 
@@ -34,6 +37,10 @@ def _chrome(tc: toolchains.Toolchains) -> str:
     return tc.chrome
 
 
+def _firefox(tc: toolchains.Toolchains) -> str:
+    return tc.firefox
+
+
 CHROME = Browser(
     name="chrome",
     suffix="",
@@ -42,7 +49,22 @@ CHROME = Browser(
     open_page=wasmbrowser.open_page,
     unsupported=MappingProxyType({matrix.Platform.WINDOWS: "the Chrome driver speaks CDP over fds 3/4, POSIX-only until its Windows channel lands"}),
     ime=True,
+    mouse_back_forward=True,
     trace_opener=functools.partial(wasmbrowser.open_page, trace_exceptions=True),
 )
 
-ALL = (CHROME,)
+# Its WebGPU runs on lavapipe on Linux (wasmbrowserfirefox), hence the software Vulkan need, which provisions nothing elsewhere.
+FIREFOX = Browser(
+    name="firefox",
+    suffix="-firefox",
+    needs=frozenset({toolchains.Need.FIREFOX, toolchains.Need.SOFTWARE_VULKAN}),
+    executable=_firefox,
+    open_page=wasmbrowserfirefox.open_page,
+    unsupported=MappingProxyType({}),
+    ime=False,
+    # Firefox before 162 keeps them for its own back/forward (WAITING.md "Firefox: mouse Back and Forward never reach the page").
+    mouse_back_forward=False,
+    trace_opener=None,
+)
+
+ALL = (CHROME, FIREFOX)

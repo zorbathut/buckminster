@@ -1,4 +1,4 @@
-"""Unit tests for the browser axis: the browsers keep their rows apart, and test-all's twin rows share their inputs through rows of their own."""
+"""Unit tests for the browser axis: the browsers keep their rows apart, and test-all declares each browser row for every browser with what it needs."""
 
 import importlib.util
 import os
@@ -34,6 +34,22 @@ class BrowserRows(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.rows: dict[str, matrix.Row[object]] = {row.name: row for row in _test_all().ROWS}
+
+    def test_every_browser_row_has_a_twin_per_browser_with_its_needs(self) -> None:
+        chrome_rows = [name for name in self.rows if name.startswith(("rust-wasm-browser", "cs-wasm-browser", "cs-web-page")) and "publish" not in name and not name.endswith("-stage")]
+        firefox = browsers.FIREFOX
+        self.assertTrue(chrome_rows)
+        for name in chrome_rows:
+            if firefox.suffix in name:
+                continue
+            base, _, variant = name.partition("-release")
+            twin = firefox.row_name(base) + (f"-release{variant}" if variant else "")
+            self.assertIn(twin, self.rows, name)
+            self.assertLessEqual(firefox.needs, self.rows[twin].toolchains, twin)
+            self.assertLessEqual(browsers.CHROME.needs, self.rows[name].toolchains, name)
+            # Beyond its browser's, a twin needs what the row itself needs, and runs the same way.
+            self.assertEqual(self.rows[twin].toolchains - firefox.needs, self.rows[name].toolchains - browsers.CHROME.needs, twin)
+            self.assertEqual((self.rows[twin].needs, self.rows[twin].holds, self.rows[twin].desktop), (self.rows[name].needs, self.rows[name].holds, self.rows[name].desktop), twin)
 
     def test_headed_browser_rows_can_start_their_xvfb(self) -> None:
         # They run headed on an Xvfb of their own on Linux, which the windowed smoke's prerequisites provide.
