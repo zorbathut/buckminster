@@ -1,9 +1,10 @@
-"""`./tool.bat check` -- static gates: the tooling's unit tests (tools/lib/*_test.py, and build/*_test.py for the remote test runner), pyright strict over the tooling (config: [tool.pyright] in tools/lib/pyproject.toml), rustfmt, and clippy. CI-enforced."""
+"""`./tool.bat check` -- static gates: the tooling's unit tests (tools/lib/*_test.py, and build/*_test.py for the remote test runner), pyright strict over the tooling (config: [tool.pyright] in tools/lib/pyproject.toml), rustfmt, clippy, and the license gate (tools/lib/notices.py). CI-enforced."""
 
 import os
 import sys
 import unittest
 
+from lib import notices
 from lib import toolchains
 from lib import util
 from lib import webgpubindings
@@ -37,6 +38,11 @@ def run(args: list[str]) -> None:
         sys.exit(1)
     # Through the pin, never PATH; cwd src/ for rust-toolchain.toml discovery.
     cargo = tc.cargo
+    # The license gate (tools/lib/notices.py): every supported target's crates have identifiable licenses and notice texts.
+    if problems := notices.gate(cargo, toolchains.wgpu_native_artifact().version):
+        for problem in problems:
+            print(f"Error: {problem}")
+        sys.exit(1)
     src = os.path.join(util.repo_root(), "src")
     util.run([cargo, "fmt", "--check"], cwd=src)
     util.run([cargo, "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], cwd=src)

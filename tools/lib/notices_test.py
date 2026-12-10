@@ -1,0 +1,299 @@
+"""Unit tests for notices: license expressions, how a component's notice texts are found or refused, the cargo and NuGet listings it reads, and the rendered file."""
+
+import os
+import tempfile
+import unittest
+
+from lib import notices
+from lib import util
+
+
+def _write(path: str, text: str) -> str:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    return path
+
+
+def _crate(directory: str, license: str | None, name: str = "testcrate", workspace: bool = False) -> notices.Crate:
+    return notices.Crate(name=name, version="1.0.0", source_note="", license=license, license_file=None, directory=directory, workspace=workspace)
+
+
+class Expressions(unittest.TestCase):
+    def test_parse_reads_and_or_with_and_parentheses(self) -> None:
+        expression = notices.parse_expression("(MIT OR Apache-2.0) AND Unicode-3.0 OR Apache-2.0 WITH LLVM-exception", "t")
+        self.assertEqual(
+            expression,
+            notices.AnyOf(
+                (
+                    notices.AllOf((notices.AnyOf((notices.License("MIT"), notices.License("Apache-2.0"))), notices.License("Unicode-3.0"))),
+                    notices.License("Apache-2.0 WITH LLVM-exception"),
+                )
+            ),
+        )
+
+    def test_slash_reads_as_or(self) -> None:
+        self.assertEqual(notices.parse_expression("MIT/Apache-2.0", "t"), notices.AnyOf((notices.License("MIT"), notices.License("Apache-2.0"))))
+
+    def test_malformed_expressions_are_refused_naming_the_owner(self) -> None:
+        for text in ["MIT OR", "(MIT", "MIT)", "OR MIT", "MIT Apache-2.0", "MIT, Apache-2.0"]:
+            with self.subTest(text=text):
+                with self.assertRaises(notices.NoticesError) as raised:
+                    notices.parse_expression(text, "crate t")
+                self.assertIn("crate t", str(raised.exception))
+
+    def test_an_id_off_the_allow_list_is_refused_even_as_an_alternative(self) -> None:
+        with self.assertRaises(notices.NoticesError) as raised:
+            notices.check_allowed(notices.parse_expression("MIT OR LGPL-2.1-or-later", "t"), "crate t")
+        self.assertIn("LGPL-2.1-or-later", str(raised.exception))
+        notices.check_allowed(notices.parse_expression("MIT OR Apache-2.0", "t"), "crate t")
+
+
+
+class CrateTexts(unittest.TestCase):
+    def test_every_license_like_file_is_carried(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ["LICENSE-MIT", "LICENSE-THIRD-PARTY", "COPYRIGHT", "UNLICENSE", "THIRD-PARTY-NOTICES.TXT", "README.md", "Cargo.toml"]:
+                _write(os.path.join(directory, name), f"text of {name}\r\n")
+            texts = notices.crate_texts(_crate(directory, "MIT OR Unlicense"), {}, set())
+        self.assertEqual([text.name for text in texts], ["COPYRIGHT", "LICENSE-MIT", "LICENSE-THIRD-PARTY", "THIRD-PARTY-NOTICES.TXT", "UNLICENSE"])
+        self.assertEqual(texts[0].body, "text of COPYRIGHT")
+
+    def test_a_file_less_crate_is_refused_whatever_its_license(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            for license in ["MIT", "MIT OR Apache-2.0", "CC0-1.0"]:
+                with self.subTest(license=license):
+                    with self.assertRaises(notices.NoticesError) as raised:
+                        notices.crate_texts(_crate(directory, license), {}, set())
+                    self.assertIn("testcrate@1.0.0.txt", str(raised.exception))
+
+    def test_an_override_for_a_crate_with_files_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _write(os.path.join(directory, "crate", "LICENSE"), "text")
+            _write(os.path.join(directory, "overrides", "testcrate@1.0.0.txt"), "Source: https://example.invalid/LICENSE\n\ntext\n")
+            with self.assertRaises(notices.NoticesError):
+                notices.crate_texts(_crate(os.path.join(directory, "crate"), "MIT"), notices.load_overrides(os.path.join(directory, "overrides")), set())
+
+    def test_an_override_supplies_a_missing_text_and_is_recorded_as_used(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            overrides_dir = os.path.join(directory, "overrides")
+            _write(os.path.join(overrides_dir, "testcrate@1.0.0.txt"), "Source: https://example.invalid/LICENSE\n\nCopyright someone\n")
+            overrides = notices.load_overrides(overrides_dir)
+            used: set[tuple[str, str]] = set()
+            crate_dir = os.path.join(directory, "crate")
+            os.makedirs(crate_dir)
+            texts = notices.crate_texts(_crate(crate_dir, "MIT"), overrides, used)
+        self.assertEqual([text.body for text in texts], ["Copyright someone"])
+        self.assertIn("https://example.invalid/LICENSE", texts[0].name)
+        self.assertEqual(used, {("testcrate", "1.0.0")})
+        self.assertEqual(notices.stale_overrides(overrides, used), [])
+
+    def test_an_unused_override_is_stale(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _write(os.path.join(directory, "gone@2.0.0.txt"), "Source: https://example.invalid/LICENSE\n\ntext\n")
+            stale = notices.stale_overrides(notices.load_overrides(directory), set())
+        self.assertEqual(len(stale), 1)
+        self.assertIn("gone@2.0.0.txt", stale[0])
+
+    def test_malformed_overrides_are_refused(self) -> None:
+        for name, text in {"noversion.txt": "Source: x\n\ntext\n", "a@1.txt": "no source line\n\ntext\n", "b@1.txt": "Source: x\n\n", "c@1.md": "Source: x\n\ntext\n"}.items():
+            with self.subTest(name=name):
+                with tempfile.TemporaryDirectory() as directory:
+                    _write(os.path.join(directory, name), text)
+                    with self.assertRaises(notices.NoticesError):
+                        notices.load_overrides(directory)
+
+    def test_a_crate_declaring_only_a_license_file_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _write(os.path.join(directory, "LICENSE"), "text")
+            with self.assertRaises(notices.NoticesError) as raised:
+                notices.crate_texts(_crate(directory, None), {}, set())
+        self.assertIn("can't be identified", str(raised.exception))
+
+    def test_workspace_crates_are_left_to_the_buckminster_component_and_must_be_mit(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(notices.crate_components([_crate(directory, "MIT", workspace=True)], {}, set()), [])
+            with self.assertRaises(notices.NoticesError):
+                notices.crate_components([_crate(directory, None, workspace=True)], {}, set())
+        component = notices.buckminster_component("1.2.3")
+        self.assertEqual(component.texts[0].body, notices.read_text(os.path.join(util.repo_root(), "LICENSE")))
+
+
+class CargoListings(unittest.TestCase):
+    def test_parse_tree_reads_each_package_once(self) -> None:
+        output = "\n".join(
+            [
+                "buckminster-core v0.0.0-dev (/somewhere/src/core)",
+                "bitflags v2.13.1",
+                "dpi v0.1.1 (https://github.com/rust-windowing/winit?rev=5a82#5a827619)",
+                "bitflags v2.13.1 (*)",
+                "",
+            ]
+        )
+        self.assertEqual(notices.parse_tree(output), [("bitflags", "2.13.1"), ("buckminster-core", "0.0.0-dev"), ("dpi", "0.1.1")])
+        with self.assertRaises(notices.NoticesError):
+            notices.parse_tree("not a package line")
+
+    def test_metadata_names_git_revs_marks_the_workspace_and_refuses_ambiguity(self) -> None:
+        def package(name: str, source: str | None) -> dict[str, object]:
+            return {"name": name, "version": "1.0.0", "source": source, "license": "MIT", "license_file": None, "manifest_path": f"/x/{name}/Cargo.toml"}
+
+        metadata: dict[str, object] = {"packages": [package("a", "registry+https://github.com/rust-lang/crates.io-index"), package("b", "git+https://github.com/o/r?rev=abc#0123456789abcdef"), package("c", None)]}
+        crates = notices.crates_from_metadata(metadata, [("a", "1.0.0"), ("b", "1.0.0"), ("c", "1.0.0")])
+        self.assertEqual([crate.label() for crate in crates], ["a 1.0.0", "b 1.0.0 (git 0123456789ab)", "c 1.0.0"])
+        self.assertEqual([crate.workspace for crate in crates], [False, False, True])
+        self.assertEqual(crates[0].directory, "/x/a")
+        doubled: dict[str, object] = {"packages": [package("a", None), package("a", "registry+x")]}
+        with self.assertRaises(notices.NoticesError):
+            notices.crates_from_metadata(doubled, [("a", "1.0.0")])
+        with self.assertRaises(notices.NoticesError):
+            notices.crates_from_metadata(metadata, [("missing", "1.0.0")])
+
+
+class Rendering(unittest.TestCase):
+    def test_texts_are_printed_once_under_every_carrier_sorted(self) -> None:
+        apache = "Apache text\n  line two"
+        components = [
+            notices.Component(name="zeta 1", texts=(notices.Text("LICENSE-APACHE", apache), notices.Text("LICENSE-MIT", "Copyright Zeta"))),
+            notices.Component(name="alpha 1", texts=(notices.Text("LICENSE", "Apache text line two"),)),
+            notices.Component(name="Beta 1", texts=(notices.Text("COPYING", "Copyright Beta"),)),
+        ]
+        rendered = notices.render("Title", components)
+        self.assertEqual(rendered, notices.render("Title", list(reversed(components))))
+        self.assertEqual(rendered.count("Apache text"), 1)
+        self.assertIn("alpha 1: LICENSE\nzeta 1: LICENSE-APACHE\n", rendered)
+        self.assertLess(rendered.index("alpha 1: LICENSE"), rendered.index("Beta 1: COPYING"))
+        self.assertLess(rendered.index("Beta 1: COPYING"), rendered.index("zeta 1: LICENSE-MIT"))
+        self.assertTrue(rendered.startswith("Title\n"))
+
+    def test_a_component_without_texts_is_refused(self) -> None:
+        with self.assertRaises(notices.NoticesError):
+            notices.render("Title", [notices.Component(name="bare", texts=())])
+
+    def test_html_text_keeps_the_text_and_drops_the_markup(self) -> None:
+        self.assertEqual(notices.html_text("<html><body><h1>Title</h1>\n\n\n<p>One &amp; two</p></body></html>"), "Title\n\nOne & two")
+
+
+class DeclaredFiles(unittest.TestCase):
+    def test_a_missing_declared_file_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _write(os.path.join(directory, "LICENSE"), "text")
+            self.assertEqual(notices.files_component("thing", directory, ["LICENSE"]).texts[0].body, "text")
+            with self.assertRaises(notices.NoticesError):
+                notices.files_component("thing", directory, ["LICENSE", "NOTICE"])
+
+    def test_the_in_tree_components_find_their_files(self) -> None:
+        self.assertTrue(notices.inter_component().texts)
+        self.assertGreaterEqual(len(notices.webgpu_headers_component().texts), 2)
+
+    def test_rust_std_carries_the_license_texts_its_in_tree_section_names(self) -> None:
+        with tempfile.TemporaryDirectory() as sysroot:
+            doc = os.path.join(sysroot, "share", "doc", "rust")
+            # Shaped as the toolchain's: a table of contents naming both sections first.
+            _write(os.path.join(doc, "COPYRIGHT-library.html"), "<ul><li>In-tree files</li>\n<li>Out-of-tree dependencies</li></ul>\n<h2>In-tree files</h2>\n<p>License: Apache-2.0 OR MIT</p>\n<p>License: Unicode-3.0</p>\n<h2>Out-of-tree dependencies</h2>\n<p>License: Zlib</p>")
+            for license in ["Apache-2.0", "MIT", "Unicode-3.0"]:
+                _write(os.path.join(doc, "licenses", f"{license}.txt"), f"{license} text")
+            component = notices.rust_std_component(sysroot, "1.0.0")
+            self.assertEqual([text.name for text in component.texts], ["COPYRIGHT-library", "Apache-2.0.txt", "MIT.txt", "Unicode-3.0.txt"])
+            os.remove(os.path.join(doc, "licenses", "Unicode-3.0.txt"))
+            with self.assertRaises(notices.NoticesError):
+                notices.rust_std_component(sysroot, "1.0.0")
+            _write(os.path.join(doc, "COPYRIGHT-library.html"), "<h2>In-tree files</h2>\n<p>no licenses</p>\n<h2>Out-of-tree dependencies</h2>")
+            with self.assertRaises(notices.NoticesError):
+                notices.rust_std_component(sysroot, "1.0.0")
+
+
+class WgpuNative(unittest.TestCase):
+    def test_the_committed_notices_match_only_their_tag(self) -> None:
+        with open(notices.wgpu_native_notices_path(notices.WGPU_NATIVE_TRIPLES[0]), "r", encoding="utf-8") as handle:
+            tag = handle.readline().split()[1].rstrip(":")
+        self.assertIsNone(notices.wgpu_native_stamp_problem(tag))
+        self.assertIsNotNone(notices.wgpu_native_stamp_problem(tag + "-other"))
+
+    def test_the_overrides_the_committed_notices_used_are_read_back(self) -> None:
+        rendered = notices.render("t", [notices.Component(name="spirv 1.0.0+sdk", texts=(notices.Text(f"{notices.OVERRIDE_TEXT_NAME}, from https://x", "text"),)), notices.Component(name="dpi 0.1.1 (git 5a8276193638)", texts=(notices.Text(f"{notices.OVERRIDE_TEXT_NAME}, from https://y", "other"),)), notices.Component(name="plain 1.0.0", texts=(notices.Text("LICENSE", "third"),))])
+        self.assertEqual({(match.group("name"), match.group("version")) for match in notices._OVERRIDE_CARRIER.finditer(rendered)}, {("spirv", "1.0.0+sdk"), ("dpi", "0.1.1")})  # pyright: ignore[reportPrivateUsage]
+
+
+class DotnetHalf(unittest.TestCase):
+    def test_only_packages_with_shipping_assets_count_for_the_rid_target(self) -> None:
+        assets: dict[str, object] = {
+            "targets": {
+                "net11.0": {"Runtime/1.0.0": {"type": "package"}},
+                "net11.0/browser-wasm": {
+                    "Analyzer/1.0.0": {"type": "package", "build": {"build/a.props": {}}},
+                    "Placeholder/1.0.0": {"type": "package", "runtime": {"lib/net11.0/_._": {}}},
+                    "Runtime/1.0.0": {"type": "package", "runtime": {"lib/net11.0/Runtime.dll": {}}},
+                    "Native/2.0.0": {"type": "package", "runtimeTargets": {"runtimes/linux-x64/native/x.so": {}}},
+                    "Engine/0.0.0": {"type": "project"},
+                },
+            }
+        }
+        self.assertEqual(notices.shipped_packages(assets), [("Native", "2.0.0"), ("Runtime", "1.0.0")])
+
+    def test_a_package_is_identified_by_its_spdx_expression_and_must_carry_its_files(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            first = os.path.join(root, "first")
+            fallback = os.path.join(root, "fallback")
+            directory = os.path.join(fallback, "some.package", "1.0.0")
+
+            def nuspec(license: str) -> None:
+                _write(os.path.join(directory, "some.package.nuspec"), f'<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>Some.Package</id>{license}</metadata></package>')
+
+            nuspec('<license type="expression">MIT OR Apache-2.0</license>')
+            with self.assertRaises(notices.NoticesError):
+                notices.package_component([first, fallback], "Some.Package", "1.0.0")
+            _write(os.path.join(directory, "LICENSE.txt"), "Copyright Some")
+            self.assertEqual([text.body for text in notices.package_component([first, fallback], "Some.Package", "1.0.0").texts], ["Copyright Some"])
+            with self.assertRaises(notices.NoticesError):
+                notices.package_component([first], "Some.Package", "1.0.0")
+            for refused in ['<license type="file">LICENSE.txt</license>', "<licenseUrl>https://example.invalid</licenseUrl>", '<license type="expression">GPL-3.0-only</license>']:
+                with self.subTest(refused=refused):
+                    nuspec(refused)
+                    with self.assertRaises(notices.NoticesError):
+                        notices.package_component([first, fallback], "Some.Package", "1.0.0")
+
+    def test_packs_take_their_own_notices_or_the_installs(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            dotnet = os.path.join(directory, "dotnet")
+            _write(os.path.join(dotnet, "LICENSE.txt"), ".NET license")
+            _write(os.path.join(dotnet, "ThirdPartyNotices.txt"), ".NET notices")
+            bundled = os.path.join(dotnet, "packs", "Some.Host", "1.0.0")
+            os.makedirs(bundled)
+            downloaded = os.path.join(directory, "cache", "some.runtime", "1.0.0")
+            _write(os.path.join(downloaded, "LICENSE.TXT"), "runtime license")
+            _write(os.path.join(downloaded, "some.runtime.nuspec"), '<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>Some.Runtime</id></metadata></package>')
+            record = _write(os.path.join(directory, notices.RESOLVED_PACKS_FILE), f"root|{dotnet}/\npack|{bundled}\npack|{downloaded}\n")
+            components = notices.pack_components(notices.read_resolved_packs(record))
+            self.assertEqual([component.name for component in components], ["Some.Host 1.0.0 (part of .NET)", "Some.Runtime 1.0.0"])
+            self.assertEqual([text.body for text in components[0].texts], [".NET license", ".NET notices"])
+            stray = os.path.join(directory, "elsewhere", "Stray", "1.0.0")
+            os.makedirs(stray)
+            for pack in [stray, os.path.join(dotnet, "packs", "Gone", "1.0.0")]:
+                with self.subTest(pack=pack):
+                    _write(record, f"root|{dotnet}/\npack|{pack}\n")
+                    with self.assertRaises(notices.NoticesError):
+                        notices.pack_components(notices.read_resolved_packs(record))
+            _write(record, "root|x\npack|a|b|c\n")
+            with self.assertRaises(notices.NoticesError):
+                notices.read_resolved_packs(record)
+
+
+class Outputs(unittest.TestCase):
+    def test_output_problems_name_missing_files_and_parts(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _write(os.path.join(directory, notices.NOTICES_DIR, notices.ENGINE_NOTICES), "Title\n\n====\nwinit 1: LICENSE\n")
+            problems = notices.output_problems(directory, {notices.ENGINE_NOTICES: ["winit ", "Inter "], notices.DOTNET_NOTICES: []})
+            self.assertEqual(len(problems), 3)
+            self.assertIn("'Inter '", problems[0])
+            self.assertIn("Rust standard library", problems[1])
+            self.assertIn(notices.DOTNET_NOTICES, problems[2])
+            _write(os.path.join(directory, notices.NOTICES_DIR, notices.ENGINE_NOTICES), f"Title\n\n====\nwinit 1: LICENSE\n{notices.RUST_STD} 1.0: Apache-2.0.txt\n")
+            _write(os.path.join(directory, notices.NOTICES_DIR, notices.DOTNET_NOTICES), "Title\n\n====\nMicrosoft.NETCore.App.Runtime.Mono.browser-wasm 11.0.0: LICENSE.TXT\n")
+            problems = notices.output_problems(directory, notices.WEB_EXPECTED)
+            self.assertIn(".NET runtime pack's third-party notices", "\n".join(problems))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
