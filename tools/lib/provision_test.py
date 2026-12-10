@@ -2,6 +2,7 @@
 
 import io
 import os
+import pathlib
 import re
 import stat
 import subprocess
@@ -85,7 +86,7 @@ class Locking(_TempCache):
         root = provision.local_root(self.repo)
         os.makedirs(root)
         alias = os.path.join(self.home, "alias")
-        os.symlink(root, alias)
+        provision.link_dir(alias, root)
         # An install inside an install (the wasm workload right after its SDK) takes the same root's lock again; without re-entrancy this hangs.
         with session.lock(root):
             with session.lock(alias):
@@ -228,7 +229,7 @@ def _zip_with_executable(path: str, probe: str) -> None:
 
 class Artifacts(_TempCache):
     def _artifact(self, archive: str, probe: str, digest: str | None = None) -> provision.Artifact:
-        asset = provision.Asset(url="file://" + archive, probe=probe)
+        asset = provision.Asset(url=pathlib.Path(archive).as_uri(), probe=probe)
         return provision.Artifact(name="thing", version="1.0", assets={provision.platform_key(): asset}, unsupported="[unsupported]", sha256=None if digest is None else (lambda _: digest))
 
     def test_installs_locally_keeping_the_executable_bit(self) -> None:
