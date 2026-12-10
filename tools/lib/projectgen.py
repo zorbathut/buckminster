@@ -11,6 +11,7 @@ import subprocess
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 
+from lib import notices
 from lib import shadergen
 from lib import strictxml
 from lib import webvariant
@@ -467,6 +468,13 @@ def build(project_dir: str, engine_root: str, dotnet: str, shader_tools: shaderg
     code = subprocess.run(command, cwd=engine_root).returncode
     if code != 0:
         raise ProjectBuildError(f"building {layout.project_dir} failed (dotnet exit {code}; its errors are above)")
+    # The desktop output's .NET license notices, beside the engine's native half that Buckminster.Core.csproj copies in (tools/lib/notices.py).
+    properties = _desktop_properties(layout, engine_root, dotnet, ["TargetPath", "MSBuildProjectExtensionsPath"])
+    try:
+        text = notices.dotnet_notices(properties["MSBuildProjectExtensionsPath"], f"{os.path.splitext(os.path.basename(properties['TargetPath']))[0]} (desktop build): .NET notices")
+    except notices.NoticesError as error:
+        raise ProjectError(str(error)) from error
+    notices.write_if_changed(os.path.join(os.path.dirname(properties["TargetPath"]), notices.NOTICES_DIR, notices.DOTNET_NOTICES), text)
     return layout
 
 

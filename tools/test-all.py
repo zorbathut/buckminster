@@ -17,6 +17,7 @@ from lib import browsers
 from lib import buildtargets
 from lib import desktopsmoke
 from lib import matrix
+from lib import notices
 from lib import projectgen
 from lib import sections
 from lib import toolchains
@@ -153,7 +154,16 @@ def _demo_layout() -> projectgen.Layout | None:
 # The demo project's web executable, published for the variant's page rows; the build's build-projects step already generated its glue.
 def _publish_web_page(dotnet: str, variant: webvariant.WebVariant) -> bool:
     layout = _demo_layout()
-    return layout is not None and _publish_wasm(dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), variant) is not None
+    if layout is None:
+        return False
+    page = _publish_wasm(dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), variant)
+    if page is None:
+        return False
+    if problems := notices.output_problems(page, notices.WEB_EXPECTED):
+        for problem in problems:
+            print(f"FAIL: {problem}")
+        return False
+    return True
 
 
 # The web page smoke: the demo project's web executable, as its publish row left it, loaded in a headed browser (driver and verdict: websmoke).
@@ -201,10 +211,16 @@ def _project_test_solutions() -> list[str]:
 # The smokes' subject: the demo project's desktop executable, as MSBuild names it.
 def _demo_executable(dotnet: str) -> str | None:
     try:
-        return projectgen.executable(projectgen.plan(os.path.join(util.repo_root(), "demo", "usergame"), util.repo_root()), util.repo_root(), dotnet)
+        dll = projectgen.executable(projectgen.plan(os.path.join(util.repo_root(), "demo", "usergame"), util.repo_root()), util.repo_root(), dotnet)
     except (projectgen.ProjectError, RuntimeError) as error:
         print(f"FAIL: {error}")
         return None
+    # The output's license notices, which the build wrote (tools/lib/notices.py).
+    if problems := notices.output_problems(os.path.dirname(dll), notices.DESKTOP_EXPECTED):
+        for problem in problems:
+            print(f"FAIL: {problem}")
+        return None
+    return dll
 
 
 # The web build variants the matrix runs the wasm C# cells in, each a target of its own (matrix.web_target): today's default, and the two AOT variants (tools/lib/webvariant.py).

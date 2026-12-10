@@ -24,6 +24,7 @@ All notable changes to this project will be documented in this file.
 - Web build options for release, AOT and threads (`./tool.bat serve --release --aot --threads`).
 - Binding-facing and host-facing APIs (`Buckminster.Ffi`, `Buckminster.Host`, `buckminster_core::thread`, `buckminster_core::registry`), for modules and hosts built outside the engine.
 - Binding generation for more Rust shapes (`buckminster_roots!`, `#[buckminster_descriptor]`, `#[buckminster_struct(extended)]`, `#[buckminster_trait]` in any module, out-buffers of mirrored structs, event records with variable-length data via `#[buckminster_struct(event, tail)]`, descriptors taken by other modules' exports).
+- License notices for the engine and everything it ships, in every desktop build and web publish (`notices/`).
 - Testing: deterministic frame stepping (`EngineScope.IterateWithElapsed`), GPU-, browser-, multithreaded- and CoreCLR-only fixtures (`[RequiresGpu]`, `[RequiresBrowser]`, `[RequiresMultithreading]`, `[RequiresCoreClr]`), and the render tests and demo web page checked in the browser.
 - Tooling: automatic installation of missing system packages and toolchains (`./tool.bat provision`), remote test runs on ilmarinen (`build/test_remote.py`), running part of the test matrix (`./tool.bat test-all --target`, `--row`), and the web build tested in Firefox as well as Chrome (`-firefox` rows, `BUCKMINSTER_FIREFOX`, `BUCKMINSTER_ALLOW_DESKTOP_INPUT`).
 

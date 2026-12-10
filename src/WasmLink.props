@@ -60,9 +60,9 @@
             <_WasmLinkDependencies Include="$(MSBuildThisFileDirectory)host-web/js/library_buckminster_host_web.js" />
         </ItemGroup>
     </Target>
-    <!-- Buckminster.Core ships the desktop native libraries to everything that references it, as copy-to-output items, which a wasm executable has no use for: without this, every web build and publish carries about 230 MB of them beside wwwroot. Matched by path, since the SDK strips any marking metadata from items crossing a project reference. The lists are the SDK's private items, read by its copy and publish steps. -->
+    <!-- Buckminster.Core ships the desktop native libraries (and their license notices, which a web publish writes its own of) to everything that references it, as copy-to-output items, which a wasm executable has no use for: without this, every web build and publish carries about 230 MB of them beside wwwroot. Matched by path, since the SDK strips any marking metadata from items crossing a project reference. The lists are the SDK's private items, read by its copy and publish steps. -->
     <ItemGroup>
-        <_BuckminsterDesktopNative Include="$(BuckminsterNativeLibrary);$(BuckminsterWgpuNativeLibrary)" />
+        <_BuckminsterDesktopNative Include="$(BuckminsterNativeLibrary);$(BuckminsterWgpuNativeLibrary);$(BuckminsterNativeNotices)" />
     </ItemGroup>
     <!-- Two targets because a target runs once per build, and the publish lists are gathered after the build's. -->
     <Target Name="BuckminsterDropDesktopNativeFromOutput" AfterTargets="GetCopyToOutputDirectoryItems">

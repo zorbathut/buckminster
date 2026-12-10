@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 
+from lib import notices
 from lib import provision
 from lib import util
 
@@ -480,6 +481,15 @@ def emsdk_env(dotnet: str) -> dict[str, str]:
     return env
 
 
+def emscripten_notices(dotnet: str) -> notices.Component:
+    """The notices of what Emscripten compiles into a web build: its own LICENSE and every license file of the C and C++ libraries it ships under system/lib, a superset of what a link pulls in."""
+    sdk_pack = _emscripten_pack_dir(os.path.join(_sdk_root(dotnet), "packs"), "Sdk", _dotnet_rid(), _dotnet_major(dotnet))
+    root = os.path.join(sdk_pack, "tools", "emscripten")
+    system_lib = os.path.join("system", "lib")
+    files = ["LICENSE", *[os.path.join(system_lib, name) for name in notices.tree_license_files(os.path.join(root, system_lib))]]
+    return notices.files_component(f"Emscripten {_EMSCRIPTEN_PIN} (its C and C++ libraries, compiled into the web build)", root, files)
+
+
 def _dotnet_major(dotnet: str) -> int:
     try:
         result = subprocess.run([dotnet, "--version"], cwd=util.repo_root(), capture_output=True, text=True, timeout=120)
@@ -614,6 +624,13 @@ def find_wgpu_native() -> str:
     return found
 
 
+def wgpu_native_notices(triple: str) -> notices.Component:
+    """The committed notices of the pinned wgpu-native release for `triple`, the library a desktop build copies beside the game."""
+    if os.environ.get(WGPU_NATIVE_OVERRIDE) is not None:
+        print(f"Warning: {WGPU_NATIVE_OVERRIDE} points the build at a wgpu-native of your own; the notices describe the {_wgpu_native_pin()} release, not that build.")
+    return notices.wgpu_native_component(_wgpu_native_pin(), triple)
+
+
 # --- DXC (the pin is _DXC_TAG) ---
 
 
@@ -654,6 +671,11 @@ EMDAWNWEBGPU = provision.Artifact(
     unsupported="emdawnwebgpu is platform-independent source; this platform's key is missing from the table.",
     sha256=lambda asset: _EMDAWNWEBGPU_SHA256,
 )
+
+
+def emdawnwebgpu_notices(package: str) -> notices.Component:
+    """The notices of the emdawnwebgpu package (unpacked at `package`) a web build compiles in: every license file it carries."""
+    return notices.files_component(f"emdawnwebgpu {_EMDAWNWEBGPU_TAG} (Dawn's WebGPU bindings, compiled into the web build)", package, notices.tree_license_files(package))
 
 
 def _ensure_emdawnwebgpu(session: provision.Session) -> str:

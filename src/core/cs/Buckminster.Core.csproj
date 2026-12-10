@@ -16,11 +16,13 @@
         <!-- None + CopyToOutputDirectory flows through ProjectReference, so dependents get the native libraries with no wiring of their own. -->
         <None Include="$(BuckminsterNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
         <None Include="$(BuckminsterWgpuNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+        <None Include="$(BuckminsterNativeNotices)" Link="notices/buckminster.txt" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     </ItemGroup>
 
     <!-- Instructive failure when cargo hasn't run, instead of MSBuild's cryptic copy error. Skipped for design-time builds so IDE load on a clean checkout doesn't half-fail. -->
     <Target Name="BuckminsterCheckNativeLibrary" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
         <Error Condition="!Exists('$(BuckminsterNativeLibrary)')" Text="Native library not found at $(BuckminsterNativeLibrary) -- run './tool.bat build' before building the .NET solution." />
+        <Error Condition="!Exists('$(BuckminsterNativeNotices)')" Text="The engine's license notices are not at $(BuckminsterNativeNotices) -- run './tool.bat build' (its build-rust step writes them) before building the .NET solution." />
         <Error Condition="!Exists('$(BuckminsterWgpuNativeLibrary)')" Text="wgpu-native library not found at $(BuckminsterWgpuNativeLibrary) -- run './tool.bat build' (its build-rust step stages it there from the provisioned artifact) before building the .NET solution." />
     </Target>
 

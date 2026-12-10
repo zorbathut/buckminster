@@ -7,6 +7,7 @@ import subprocess
 
 from lib import emdawnwebgpu
 from lib import ffigen
+from lib import notices
 from lib import projectgen
 from lib import sconsfacade
 from lib import shadergen
@@ -50,6 +51,9 @@ def _build_rust() -> int:
     if code != 0:
         return code
     _stage_wgpu_native()
+    code = _write_native_notices(notices.DESKTOP_ROOT, None, notices.desktop_native_notices_path())
+    if code != 0:
+        return code
     # Link the webgpu-sys and rll test binaries without running them: linking against wgpu-native's import library is what a Windows build alone has to catch, before any test runs.
     code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-webgpu-sys"])
     if code != 0:
@@ -81,6 +85,22 @@ def _build_rust_wasm() -> int:
     # Copy to the DllImport-matching name; the lib prefix is not stripped in that match (docs/wasm-toolchain.md). The rename also hides the root-crate difference: on wasm the archive is built from wasm-root (core, input and windowing; the wasm hosts have no Rust half), on desktop the cdylib from host-desktop, and C# sees one library name either way.
     out_dir = os.path.join(util.repo_root(), "src", "target", "wasm32-unknown-emscripten", "debug")
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
+    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, notices.web_native_notices_path())
+
+
+# The engine's native half of the license notices (tools/lib/notices.py), written beside the library it describes once that library built: the desktop one for the host triple, with the wgpu-native beside it, the web one with what Emscripten and emdawnwebgpu compile in. A dependency whose license can't be identified fails the build here.
+def _write_native_notices(root: str, triple: str | None, path: str) -> int:
+    cargo = _tool_env("BUCKMINSTER_CARGO")
+    try:
+        if triple is None:
+            triple = notices.host_triple(cargo)
+            artifacts = [toolchains.wgpu_native_notices(triple)]
+        else:
+            artifacts = [toolchains.emscripten_notices(_tool_env("BUCKMINSTER_DOTNET")), toolchains.emdawnwebgpu_notices(_tool_env("BUCKMINSTER_EMDAWNWEBGPU"))]
+        notices.write_if_changed(path, notices.native_notices(cargo, root, triple, artifacts).text)
+    except notices.NoticesError as error:
+        print(f"Error: {error}")
+        return 1
     return 0
 
 
