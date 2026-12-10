@@ -7,12 +7,14 @@ FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d150
 # - What the tool needs before it can provision anything: Python with venv for its bootstrap, git, and what its downloads and the .NET SDK it installs need (ICU, OpenSSL, zlib).
 # - The provisioner's own system prerequisites (tools/lib/toolchains.py, tools/lib/windowsmoke.py; a test checks each is listed here): the C toolchain Rust links through, and the windowed smoke's Xvfb, xdotool, ImageMagick, lavapipe and winit's X11 keyboard library.
 # - Chrome's libraries, from the pinned Chrome's deb.deps (toolchains.chrome_deb_packages). A Chrome bump can change them; the provisioning phase then names what's missing.
+# - Firefox's libraries beyond those (toolchains._FIREFOX_PACKAGES).
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     python3 python3-venv git curl ca-certificates xz-utils unzip libicu74 libssl3t64 zlib1g locales \
     build-essential \
     xvfb xdotool imagemagick mesa-vulkan-drivers libxkbcommon-x11-0 \
     fonts-liberation libasound2t64 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libc6 libcairo2 libcups2 libcurl3-gnutls libdbus-1-3 libexpat1 libgbm1 libglib2.0-0 libgtk-3-0 libnspr4 libnss3 libpango-1.0-0 libudev1 libvulkan1 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 wget xdg-utils \
+    libx11-xcb1 \
  && rm -rf /var/lib/apt/lists/*
 
 # The caches outside the checkout that would otherwise be lost with each job's container: cargo's registry and NuGet's packages, kept in the persistent workspace under an ignored path. HOME stays ilmarinen's ephemeral /tmp, so no per-user state carries between jobs. .tools/, src/target/ and the tool's venv persist already, as ignored paths in the workspace.

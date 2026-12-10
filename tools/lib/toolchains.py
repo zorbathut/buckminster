@@ -24,6 +24,7 @@ class Need(enum.Enum):
     EMDAWNWEBGPU = "emdawnwebgpu"
     NODE = "node"
     CHROME = "chrome"
+    FIREFOX = "firefox"
     WINDOWED_SMOKE = "windowed-smoke"
     # A software Vulkan driver, for native rendering on machines with no GPU: lavapipe on Linux.
     SOFTWARE_VULKAN = "software-vulkan"
@@ -100,6 +101,10 @@ class Toolchains:
     def chrome(self) -> str:
         return self._get(Need.CHROME)
 
+    @property
+    def firefox(self) -> str:
+        return self._get(Need.FIREFOX)
+
 
 def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
     """Resolve `needs`: downloads first (they need no admin rights), then every missing system prerequisite in one prompt pass, before the command does any work. Also adjusts this process's environment (RUSTUP_HOME for a local Rust, PATH and DOTNET_ROOT for a non-system .NET, PATH for a provisioned Node), which every child inherits: the tool process is one run, and its environment is that run's."""
@@ -128,6 +133,11 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.CHROME] = chrome
             if sys.platform.startswith("linux"):
                 prerequisites.append(_chrome_libraries(chrome))
+        if Need.FIREFOX in needs:
+            firefox = _ensure_firefox(session)
+            resolved[Need.FIREFOX] = firefox
+            if sys.platform.startswith("linux"):
+                prerequisites.append(_firefox_libraries(firefox))
         if Need.WINDOWED_SMOKE in needs and sys.platform.startswith("linux"):
             # Imported here: windowsmoke owns the smoke's prerequisites, and nothing else needs its module loaded.
             from lib import windowsmoke
@@ -748,13 +758,17 @@ def _ensure_chrome(session: provision.Session) -> str:
 _CHROME_PACMAN = ("alsa-lib", "at-spi2-core", "ca-certificates", "cairo", "curl", "dbus", "expat", "glib2", "gtk3", "libcups", "libx11", "libxcb", "libxcomposite", "libxdamage", "libxext", "libxfixes", "libxkbcommon", "libxrandr", "mesa", "nspr", "nss", "pango", "systemd-libs", "ttf-liberation", "vulkan-icd-loader", "wget", "xdg-utils")
 
 
-def _missing_libraries(chrome: str) -> list[str]:
+def _missing_libraries(binary: str, owner: str, bundled: str | None) -> list[str]:
+    """The libraries `ldd binary` can't find. `bundled`, when set, is a directory of the binary's own libraries its launcher puts on the search path, which ldd must see too."""
+    env = dict(os.environ)
+    if bundled is not None:
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(path for path in (bundled, env.get("LD_LIBRARY_PATH", "")) if path)
     try:
-        result = subprocess.run(["ldd", chrome], capture_output=True, text=True, timeout=60)
+        result = subprocess.run(["ldd", binary], capture_output=True, text=True, timeout=60, env=env)
     except (subprocess.TimeoutExpired, OSError) as error:
-        raise provision.Abort(f"`ldd {chrome}` failed ({error}); cannot tell whether Chrome's libraries are installed")
+        raise provision.Abort(f"`ldd {binary}` failed ({error}); cannot tell whether {owner}'s libraries are installed")
     if result.returncode != 0:
-        raise provision.Abort(f"`ldd {chrome}` exited {result.returncode} ({result.stderr.strip()}); cannot tell whether Chrome's libraries are installed")
+        raise provision.Abort(f"`ldd {binary}` exited {result.returncode} ({result.stderr.strip()}); cannot tell whether {owner}'s libraries are installed")
     return [line.split()[0] for line in result.stdout.splitlines() if "not found" in line]
 
 
@@ -788,7 +802,79 @@ def _chrome_libraries(chrome: str) -> provision.Prerequisite:
     return provision.Prerequisite(
         name="Chrome's system libraries",
         purpose="the browser test cells' pinned Chrome",
-        present=lambda: not _missing_libraries(chrome),
+        present=lambda: not _missing_libraries(chrome, "Chrome", None),
         packages=packages,
         manual=f"install the libraries `ldd {chrome}` reports as not found",
+    )
+
+
+# --- Firefox (the browser test cells' second browser) ---
+
+
+# Always ours, never a system Firefox, for the same reason as Chrome: its version decides the WebGPU implementation (wgpu) the web cells test. Bumping: pick a release at least two weeks old from https://archive.mozilla.org/pub/firefox/releases/; find the candidate build that became it (the highest buildN under candidates/<version>-candidates/ whose win64 installer's checksum matches the release's SHA256SUMS); download that build's win64 zip, check its firefox/application.ini BuildID against the release's (win64/en-US/firefox-<version>.json in the same candidate dir names it too), and pin its build number and sha256 below; then rerun test-all on both platforms.
+_FIREFOX_VERSION = "161.0.1"
+_FIREFOX_CANDIDATE_BUILD = 1
+FIREFOX_OVERRIDE = "BUCKMINSTER_FIREFOX"
+_FIREFOX_RELEASES = f"https://archive.mozilla.org/pub/firefox/releases/{_FIREFOX_VERSION}"
+# Windows releases ship only installers. The release candidate that became the release publishes the same build as a plain zip (its application.ini carries the release's BuildID), which the existing unpacking handles; Mozilla's SHA256SUMS and signed SHA512SUMS don't list it, so its checksum is pinned here, taken from a download checked against the release's BuildID. See WAITING.md "Firefox on Windows: installed from the candidates zip".
+_FIREFOX_WINDOWS_ZIP = f"https://archive.mozilla.org/pub/firefox/candidates/{_FIREFOX_VERSION}-candidates/build{_FIREFOX_CANDIDATE_BUILD}/win64/en-US/firefox-{_FIREFOX_VERSION}.zip"
+_FIREFOX_WINDOWS_ZIP_SHA256 = "c7f4002e39683b78df62b2f74f70baaa4e7b4afc71cdf086cea601e49b566312"
+
+
+def _firefox_sha256(asset: provision.Asset) -> str:
+    if asset.url == _FIREFOX_WINDOWS_ZIP:
+        return _FIREFOX_WINDOWS_ZIP_SHA256
+    listing_url = f"{_FIREFOX_RELEASES}/SHA256SUMS"
+    with provision.open_url(listing_url, timeout=60) as response:
+        listing = response.read().decode("utf-8")
+    name = asset.url.removeprefix(f"{_FIREFOX_RELEASES}/")
+    for line in listing.splitlines():
+        digest, _, listed = line.partition("  ")
+        if listed == name:
+            return digest
+    raise provision.Abort(f"{listing_url} lists no checksum for {name}; refusing to install it unverified")
+
+
+def _firefox_linux_asset(platform_name: str) -> provision.Asset:
+    return provision.Asset(url=f"{_FIREFOX_RELEASES}/{platform_name}/en-US/firefox-{_FIREFOX_VERSION}.tar.xz", probe=os.path.join("firefox", "firefox"))
+
+
+FIREFOX = provision.Artifact(
+    name="firefox",
+    version=_FIREFOX_VERSION,
+    assets={
+        ("linux", "x86_64"): _firefox_linux_asset("linux-x86_64"),
+        ("linux", "aarch64"): _firefox_linux_asset("linux-aarch64"),
+        ("windows", "AMD64"): provision.Asset(url=_FIREFOX_WINDOWS_ZIP, probe=os.path.join("firefox", "firefox.exe")),
+    },
+    unsupported=f"Mozilla publishes Firefox for this platform only as an installer image; point {FIREFOX_OVERRIDE} at a Firefox {_FIREFOX_VERSION.split('.')[0]} binary (unpinned, so web results may differ).",
+    sha256=_firefox_sha256,
+)
+
+
+def _ensure_firefox(session: provision.Session) -> str:
+    override = os.environ.get(FIREFOX_OVERRIDE)
+    if override:
+        print(f"Warning: {FIREFOX_OVERRIDE}={override} bypasses the pinned Firefox {_FIREFOX_VERSION}; browser test results (web goldens especially) may differ from the pinned browser's.")
+        return override
+    return os.path.join(provision.resolve_artifact(session, FIREFOX), provision.artifact_asset(FIREFOX).probe)
+
+
+# Firefox's runtime libraries beyond a base system, from the Depends of Mozilla's own firefox .deb, cut to those a desktop-less machine can lack, each under its current package name (Ubuntu 24.04's t64 names for apt). The libraries are libxul.so's, not the launcher's: the launcher links almost nothing.
+_FIREFOX_PACKAGES = {
+    "apt-get": ("libasound2t64", "libgtk-3-0", "libx11-xcb1", "libdbus-1-3"),
+    "dnf": ("alsa-lib", "gtk3", "libX11-xcb", "dbus-libs"),
+    "pacman": ("alsa-lib", "gtk3", "libx11", "dbus"),
+}
+
+
+def _firefox_libraries(firefox: str) -> provision.Prerequisite:
+    directory = os.path.dirname(os.path.realpath(firefox))
+    libxul = os.path.join(directory, "libxul.so")
+    return provision.Prerequisite(
+        name="Firefox's system libraries",
+        purpose="the browser test cells' pinned Firefox",
+        present=lambda: not _missing_libraries(libxul, "Firefox", directory),
+        packages=_FIREFOX_PACKAGES,
+        manual=f"install the libraries `LD_LIBRARY_PATH={directory} ldd {libxul}` reports as not found",
     )
