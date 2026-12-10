@@ -135,6 +135,7 @@ def printable(sections: Sequence[Section], finished: Collection[str], printed: i
 
 def _run_child(section: Section, log_path: str) -> None:
     """In the forked child: its own process group, so the parent can kill everything the section started; its output to the log; the section's verdict as the exit code. Never returns."""
+    assert sys.platform != "win32", "run refuses Windows before forking"
     code = 1
     try:
         os.setpgid(0, 0)
@@ -168,6 +169,9 @@ def _run_child(section: Section, log_path: str) -> None:
 
 def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]) -> Report:
     """Runs the sections concurrently (SLOTS at once, within HOLDS) and reports their outcomes in declared order. Prints a line as each starts and finishes, and each section's log whole, under its banner, once it and every section before it have finished."""
+    # Inline rather than in a helper: pyright narrows on it, so the POSIX calls below type-check when it checks as Windows.
+    if sys.platform == "win32":
+        raise RuntimeError("test-all's sections run in forked children, which Windows doesn't have")
     validate(sections, HOLDS)
     by_name = {section.name: section for section in sections}
     finished: dict[str, bool] = {}
@@ -255,6 +259,7 @@ _PROGRESS_INTERVAL = 60.0
 
 def _reap_one(running: dict[str, tuple[int, float]], finish: Callable[[str, bool, float], None], log_path: Callable[[str], str], memory_peak: list[float], killed: set[str]) -> None:
     """Waits for the next section's child to exit, or kills one that ran past SECTION_TIMEOUT, and records it; samples the machine's memory meanwhile. A child that exits on its own keeps its group until the run ends: an MSBuild node or compiler server it started may be serving another section's build by then."""
+    assert sys.platform != "win32", "run refuses Windows before forking"
     last_progress = time.monotonic()
     while True:
         for name, (child, started) in running.items():
@@ -288,6 +293,7 @@ def _memory_in_use_mib() -> float:
 
 
 def _kill_group(pid: int) -> None:
+    assert sys.platform != "win32", "run refuses Windows before forking"
     try:
         os.killpg(pid, signal.SIGKILL)
     except ProcessLookupError:

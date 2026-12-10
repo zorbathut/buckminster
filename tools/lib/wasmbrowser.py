@@ -52,13 +52,18 @@ def _as_list(value: object) -> list[object]:
     return cast(list[object], value) if isinstance(value, list) else []
 
 
+def _require_posix() -> None:
+    # A call rather than an inline `if sys.platform == "win32": raise`: pyright, checking as Windows, treats code after an inline guard as unreachable, and would then know none of the attributes _ChromePipe.__init__ assigns.
+    if sys.platform == "win32":
+        raise RuntimeError("the browser test driver is POSIX-only for now (CDP over inherited fds)")
+
+
 class _ChromePipe:
     """Minimal CDP client over --remote-debugging-pipe: chrome reads commands on its fd 3 and writes responses on its fd 4, each a \\0-terminated JSON blob. Just enough protocol for navigate + evaluate, plus the console events that arrive between responses."""
 
     def __init__(self, chrome: str, headed: tuple[str, str] | None = None, device_scale: float | None = None) -> None:
         """Headless by default. With headed = (display, profile_dir), a headed browser on that X display with a fresh profile in profile_dir. Canvases need it: headless Chrome destroys the WebGPU device when a canvas frame is acquired, and its screenshots leave canvases blank. device_scale, when set, is the device pixel ratio the browser reports and renders at, in place of the display's."""
-        if sys.platform == "win32":
-            raise RuntimeError("the browser test driver is POSIX-only for now (CDP over inherited fds)")
+        _require_posix()
         command_read, self._command_write = os.pipe()
         self._response_read, response_write = os.pipe()
         # Hoist every pipe fd above 4: with few files open, os.pipe() hands out 3 and 4 themselves, and the claim loop below would close the very ends it's installing.
@@ -108,6 +113,7 @@ class _ChromePipe:
 
     @staticmethod
     def _hoist(fd: int) -> int:
+        assert sys.platform != "win32", "__init__ refuses Windows before hoisting"
         if fd > 4:
             return fd
         hoisted = fcntl.fcntl(fd, fcntl.F_DUPFD, 5)

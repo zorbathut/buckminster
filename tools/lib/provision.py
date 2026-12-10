@@ -193,19 +193,20 @@ class Session:
             return
         os.makedirs(root, exist_ok=True)
         with open(os.path.join(root, ".provision.lock"), "a+b") as handle:
-            if util.platformswitch(linux=False, windows=True, mac=False):
+            # sys.platform rather than util.platformswitch: pyright narrows on it, so each branch type-checks against its own platform's stdlib.
+            if sys.platform == "win32":
                 import msvcrt
                 # LK_LOCK gives up after ~10s of contention with EDEADLOCK; retry only that, so a long install elsewhere is waited out and any other failure still raises.
                 while True:
                     try:
-                        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
                         break
                     except OSError as error:
                         if error.errno != errno.EDEADLOCK:
                             raise
             else:
                 import fcntl
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
             self._held[key] = 1
             try:
                 yield

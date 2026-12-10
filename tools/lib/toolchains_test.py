@@ -189,7 +189,7 @@ class Probes(unittest.TestCase):
         self.assertEqual(chosen, os.path.join(local_dir, "dotnet"))
         self.assertTrue(toolchains._has_wasm_workload(chosen))
 
-    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root writes through 0o555")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    @unittest.skipIf(sys.platform != "win32" and os.geteuid() == 0, "root writes through 0o555")
     def test_a_root_owned_sdk_without_the_workload_is_passed_over_for_a_local_one(self) -> None:
         system = os.path.join(self.root, "system")
         self._fake_dotnet(system, workload=False)
