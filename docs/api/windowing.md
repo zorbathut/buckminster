@@ -40,6 +40,18 @@ pub struct EventWindowScaleChanged {
     pub scale: f32,
 }
 
+/// The unit a window's requested size is in. Either way the window then reports its size in physical pixels.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WindowSizeUnit {
+    /// Logical pixels: the size times the display scale, so the window looks the same size on any monitor.
+    Logical = 0,
+
+    /// Physical (device) pixels, kept through the first display scale the platform reports (a Wayland window learns it once shown). Later scale changes, a move to another monitor, keep its logical size, as for `Logical`.
+    Physical = 1,
+}
+
 /// The user asked the window to close. Advisory only: the consumer decides whether to destroy.
 #[buckminster_struct(event)]
 #[repr(C)]
@@ -424,8 +436,8 @@ public sealed class ModuleWindow : IModule
     /// The window module a host boot-lists beside its platform module; it finds the platform and ModuleEvents at Initialize.
     public ModuleWindow();
 
-    /// Creates a window of width x height physical pixels. Its Width, Height and Scale start as the platform best knew them at creation and may change before its first frame (a Wayland window learns its scale once shown; a web page lays its canvas out to its own CSS), so whatever depends on them follows Resized and ScaleChanged rather than reading them once.
-    public Window CreateWindow(string title, uint width, uint height);
+    /// Creates a window of width x height in unit. Its Width, Height and Scale start as the platform best knew them at creation and may change before its first frame (a Wayland window learns its scale once shown; a web page lays its canvas out to its own CSS), so whatever depends on them follows Resized and ScaleChanged rather than reading them once.
+    public Window CreateWindow(string title, uint width, uint height, WindowSizeUnit unit);
 }
 
 public sealed class Window
@@ -482,6 +494,16 @@ public sealed class WindowClipboard
 
     /// Puts text on the clipboard.
     public void Write(string text);
+}
+
+/// The unit a window's requested size is in. Either way the window then reports its size in physical pixels.
+public enum WindowSizeUnit : uint
+{
+    /// Logical pixels: the size times the display scale, so the window looks the same size on any monitor.
+    Logical = 0,
+
+    /// Physical (device) pixels, kept through the first display scale the platform reports (a Wayland window learns it once shown). Later scale changes, a move to another monitor, keep its logical size, as for `Logical`.
+    Physical = 1,
 }
 ```
 
@@ -764,8 +786,8 @@ public interface IPlatformSemantics
 /// A platform's native windows, which the boot list's ModuleWindow creates and destroys through: exactly the window operations it consumes. A host's platform module implements it; event delivery is the separate IPlatformEventSource.
 public interface IPlatformWindowing
 {
-    /// A new native window of width x height physical pixels, its handle minted by the platform's window allocator, with its client size in physical pixels and its display scale as best known at creation. A later difference is reported as an event, so the platform's tracking must start from these same values.
-    NativeWindowCreated CreateNativeWindow(string title, uint width, uint height);
+    /// A new native window of width x height in unit, its handle minted by the platform's window allocator, with its client size in physical pixels and its display scale as best known at creation. A later difference is reported as an event, so the platform's tracking must start from these same values.
+    NativeWindowCreated CreateNativeWindow(string title, uint width, uint height, WindowSizeUnit unit);
 
     /// Destroys a native window this platform created.
     void DestroyNativeWindow(RidWindow window);

@@ -3,7 +3,7 @@
 // Element ids are minted here, once per page, because the DOM's id namespace is the page's: platforms created one after another (the wasm test host makes one per test) must never mint the same id. Ids are the host's bookkeeping, not a styling hook: a page styles windows through the buckminster-window class.
 let nextCanvas = 1;
 
-// A window's default CSS: no focus ring (a focused game would otherwise wear one over its frame), and the size it was created at (backing store / devicePixelRatio), applied at zero specificity, so any page rule on .buckminster-window replaces it: the page decides how big a window is shown, and the window's size follows. The custom properties carry the default and are not a hook either.
+// A window's default CSS: no focus ring (a focused game would otherwise wear one over its frame), and the size it was created at in CSS pixels, applied at zero specificity, so any page rule on .buckminster-window replaces it: the page decides how big a window is shown, and the window's size follows. The custom properties carry the default and are not a hook either.
 let defaultStyleInstalled = false;
 
 function installDefaultStyle() {
@@ -32,7 +32,7 @@ function deviceSize(entry) {
     return deviceSizeOfCss(box.inlineSize, box.blockSize);
 }
 
-// The page's device pixel ratio when a window is created, which C# makes the window's starting scale.
+// The page's device pixel ratio when a window is created, which C# makes the window's starting scale and sizes its canvas by.
 export function pageDevicePixelRatio() {
     return window.devicePixelRatio;
 }
@@ -75,8 +75,8 @@ export function takeEvents(platform) {
     return events.map((event) => [event.kind, event.window, ...recordFields[event.kind].map((name) => encodeField(event[name]))].join('\t')).join('\n');
 }
 
-// A window's canvas, put in the page, returning its element id: a backing store of width x height device pixels, the unit Window.Width/Height use on every host, shown by default at that size in CSS pixels divided by the device pixel ratio, so it is sharp on high-DPI screens. Its size afterwards is whatever the page shows it at, reported as resizes; the backing store is the render surface's to set (its Configure), never the host's, so a page's CSS must give the canvas a definite size: an auto-sized canvas takes its size from the backing store, which a window reconfigured on every resize would then grow without end. `thread` is the emscripten thread the platform runs on when that is a worker, which the canvas is handed to (library_buckminster_host_web.js transferCanvas), or 0 when it is this page's thread, which keeps the canvas; set up before the handover, since the page can't size or draw a canvas it has handed over.
-export function createCanvas(width, height, thread) {
+// A window's canvas, put in the page, returning its element id: a backing store of width x height device pixels, the unit Window.Width/Height use on every host, shown by default at cssWidth x cssHeight CSS pixels, which the caller derives from the window's requested size and the device pixel ratio so the two agree and the canvas is sharp on high-DPI screens. Its size afterwards is whatever the page shows it at, reported as resizes; the backing store is the render surface's to set (its Configure), never the host's, so a page's CSS must give the canvas a definite size: an auto-sized canvas takes its size from the backing store, which a window reconfigured on every resize would then grow without end. `thread` is the emscripten thread the platform runs on when that is a worker, which the canvas is handed to (library_buckminster_host_web.js transferCanvas), or 0 when it is this page's thread, which keeps the canvas; set up before the handover, since the page can't size or draw a canvas it has handed over.
+export function createCanvas(width, height, cssWidth, cssHeight, thread) {
     installDefaultStyle();
     const canvas = document.createElement('canvas');
     const id = `buckminster-window-${nextCanvas}`;
@@ -85,9 +85,8 @@ export function createCanvas(width, height, thread) {
     canvas.className = 'buckminster-window';
     canvas.width = width;
     canvas.height = height;
-    const ratio = window.devicePixelRatio || 1;
-    canvas.style.setProperty('--buckminster-created-width', `${width / ratio}px`);
-    canvas.style.setProperty('--buckminster-created-height', `${height / ratio}px`);
+    canvas.style.setProperty('--buckminster-created-width', `${cssWidth}px`);
+    canvas.style.setProperty('--buckminster-created-height', `${cssHeight}px`);
     // Focusable, so key events reach it and a press focuses it; keys go to the focused canvas, as they go to the focused window on desktop.
     canvas.tabIndex = 0;
     document.body.appendChild(canvas);

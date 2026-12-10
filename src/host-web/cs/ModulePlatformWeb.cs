@@ -64,18 +64,26 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
         return Native.WebEventsPoll(events, buffer);
     }
 
-    NativeWindowCreated IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
+    // The canvas's backing store is the window's size in device pixels and its default CSS size the same in CSS pixels, so a logical size is the CSS size and a physical one the backing store. The page's own CSS may then show it at another size, which its first resize reports.
+    NativeWindowCreated IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height, WindowSizeUnit unit)
     {
         // Asked first, on its own: it refuses a call from the wrong thread before the page makes a canvas no window would own. A JS number, which a wasm32 pthread pointer fits exactly.
         double thread = Native.WebPlatformCanvasThread();
-        float scale = (float)PageDevicePixelRatio();
-        string id = CreateCanvas((int)width, (int)height, thread);
+        double ratio = DevicePixelRatio();
+        (uint deviceWidth, uint deviceHeight, double cssWidth, double cssHeight) = unit switch
+        {
+            // Rounded half away from zero, as winit rounds a logical size on desktop.
+            WindowSizeUnit.Logical => ((uint)Math.Round(width * ratio, MidpointRounding.AwayFromZero), (uint)Math.Round(height * ratio, MidpointRounding.AwayFromZero), (double)width, (double)height),
+            WindowSizeUnit.Physical => (width, height, width / ratio, height / ratio),
+            _ => throw new ArgumentOutOfRangeException(nameof(unit), unit, "not a window size unit"),
+        };
+        string id = CreateCanvas((int)deviceWidth, (int)deviceHeight, cssWidth, cssHeight, thread);
         SetTitle(title);
         RidWindow window = Native.WebWindowCreate(id);
         canvases.Add(window, id);
-        Native.WebEventsWindowCreated(events, window, width, height, scale);
+        Native.WebEventsWindowCreated(events, window, deviceWidth, deviceHeight, (float)ratio);
         AttachWindow(page!, id, window.Raw.ToString(CultureInfo.InvariantCulture));
-        return new NativeWindowCreated(window, width, height, scale);
+        return new NativeWindowCreated(window, deviceWidth, deviceHeight, (float)ratio);
     }
 
     void IPlatformWindowing.DestroyNativeWindow(RidWindow window)
@@ -134,10 +142,10 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
     private static partial string TakeEvents(JSObject platform);
 
     [JSImport("createCanvas", JsModule)]
-    private static partial string CreateCanvas(int width, int height, double thread);
+    private static partial string CreateCanvas(int width, int height, double cssWidth, double cssHeight, double thread);
 
     [JSImport("pageDevicePixelRatio", JsModule)]
-    private static partial double PageDevicePixelRatio();
+    private static partial double DevicePixelRatio();
 
     [JSImport("attachWindow", JsModule)]
     private static partial void AttachWindow(JSObject platform, string id, string window);

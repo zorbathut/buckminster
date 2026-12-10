@@ -19,7 +19,7 @@ public class WebCanvasTests
     {
         // Boots the modules, so ModuleWindow has found its platform.
         Engine.PumpEvents();
-        Window window = moduleWindow.CreateWindow("canvas test", 64, 32);
+        Window window = moduleWindow.CreateWindow("canvas test", 64, 32, WindowSizeUnit.Physical);
         RenderContext context = await RenderTest.ReadyContext(demesne);
         RenderSurface? surface = context.CreateSurface(window);
         Assert.That(surface, Is.Not.Null, "the web platform makes surfaces for its canvases");
@@ -172,7 +172,7 @@ public class WebCanvasTests
         using Demesne demesne = new Demesne();
         Engine.PumpEvents();
         RenderContext context = await RenderTest.ReadyContext(demesne);
-        Window window = moduleWindow.CreateWindow("late canvas", 64, 32);
+        Window window = moduleWindow.CreateWindow("late canvas", 64, 32, WindowSizeUnit.Physical);
         RenderSurface surface = context.CreateSurface(window)!;
         Assert.That(surface.PreferredFormat, Is.AnyOf(RenderTextureFormat.Rgba8UnormSrgb, RenderTextureFormat.Bgra8UnormSrgb));
         Assert.Throws<InvalidOperationException>(() => surface.Configure(new RenderSurfaceConfiguration { Format = RenderTextureFormat.R8Unorm, Usage = RenderTextureUsage.RenderAttachment, Width = 64, Height = 32 }), "a format no canvas offers is refused at Configure, canvas or no canvas");
@@ -198,7 +198,7 @@ public class WebCanvasTests
         ModuleWindow moduleWindow = new ModuleWindow();
         using EngineScope scope = new EngineScope([new ModulePlatformWeb(), new ModuleEvents(), moduleWindow]);
         Engine.PumpEvents();
-        moduleWindow.CreateWindow("gone at once", 16, 16).Destroy();
+        moduleWindow.CreateWindow("gone at once", 16, 16, WindowSizeUnit.Physical).Destroy();
         await WebPage.Import();
         await WebPage.Frames();
         Engine.PumpEvents();
@@ -217,7 +217,7 @@ public class WebCanvasTests
         {
             try
             {
-                moduleWindow.CreateWindow("wrong thread", 16, 16);
+                moduleWindow.CreateWindow("wrong thread", 16, 16, WindowSizeUnit.Physical);
                 return null;
             }
             catch (InvalidOperationException exception)

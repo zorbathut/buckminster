@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 - Shaders and shader sets (`.shaderset`).
 - Web window events (`canvas.buckminster-window`).
 - Mouse input (`Window.MouseButton`).
-- Display scaling: each window's scale (`Window.Scale`).
+- Display scaling: each window's scale, and windows sized in logical or physical pixels (`Window.Scale`, `WindowSizeUnit`).
 - UI layout with named child slots, paint, drawing, themed looks, basic widgets and tooltips, size observers, and input with focus and keyboard or gamepad navigation (`Buckminster.Ui`, `NodeSlot`, `Theme`, `Widgets`, `UiInput`, `UiWindowInput`, `UserValue`, `Node.SizeChanged`).
 - A reactive UI layer, building the UI from plain C# over the game's model (`Buckminster.Ui.Reactive`, `UiReactive`, `UiBuilder`, `UiModifiers`), with custom and composite widgets (`UiBuilder.Widget`).
 - Text: shaping, line breaking and drawing, with a bundled default font (`Buckminster.Text`, `LayoutText`).
@@ -39,6 +39,7 @@ All notable changes to this project will be documented in this file.
 - `RenderSurface.Clear` is removed, and `RenderSurface.Configure` takes a `RenderSurfaceConfiguration`.
 - Module types moved out of `Buckminster` into their topics' namespaces: `Buckminster.Rll`, `Buckminster.Os` and `Buckminster.Input`.
 - `KeyEventData`'s constructor takes `character` and `cancelled`.
+- `ModuleWindow.CreateWindow` takes the size's unit (`WindowSizeUnit`).
 - `EventQueue::drain_into` returns its counts directly, and a record too big for the buffer stays queued with its header written (`EventDrainError` is removed).
 
 ### Improved

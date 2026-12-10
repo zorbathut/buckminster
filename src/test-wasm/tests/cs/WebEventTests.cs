@@ -75,7 +75,7 @@ public class WebEventTests
 
         public Recorded(ModuleWindow moduleWindow, uint width, uint height)
         {
-            Window = moduleWindow.CreateWindow("event test", width, height);
+            Window = moduleWindow.CreateWindow("event test", width, height, WindowSizeUnit.Physical);
             Canvas = WebPage.LastCanvasId();
             Window.Key += (_, key) => Events.Add($"key {key.Code} {(key.Pressed ? "down" : "up")}{(key.Repeat ? " repeat" : "")}{(key.Cancelled ? " cancelled" : "")} modifiers={key.Modifiers}");
             Window.FocusChanged += (_, focused) => Events.Add($"focus {focused}");
@@ -207,7 +207,7 @@ public class WebEventTests
     {
         await WebPage.Import();
         using EngineScope scope = Boot(out ModuleWindow moduleWindow);
-        Window window = moduleWindow.CreateWindow("event test", 64, 32);
+        Window window = moduleWindow.CreateWindow("event test", 64, 32, WindowSizeUnit.Physical);
         List<bool> focus = new List<bool>();
         window.FocusChanged += (_, focused) => focus.Add(focused);
         Engine.PumpEvents();

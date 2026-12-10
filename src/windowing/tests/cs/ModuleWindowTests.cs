@@ -19,8 +19,8 @@ public class ModuleWindowTests
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
         ModuleWindow module = harness.ModuleWindow;
-        Window first = module.CreateWindow("first", 320, 240);
-        Window second = module.CreateWindow("second", 640, 480);
+        Window first = module.CreateWindow("first", 320, 240, WindowSizeUnit.Physical);
+        Window second = module.CreateWindow("second", 640, 480, WindowSizeUnit.Physical);
         Assert.That(first.Id, Is.EqualTo(1u));
         Assert.That(second.Id, Is.EqualTo(2u));
         Assert.That(first.Title, Is.EqualTo("first"));
@@ -34,7 +34,7 @@ public class ModuleWindowTests
         // The most natural consumer line, window.CloseRequested += destroy, must work.
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
-        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
         window.CloseRequested += w => w.Destroy();
         harness.PushCloseRequested(window);
         harness.PumpEvents();
@@ -47,7 +47,7 @@ public class ModuleWindowTests
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
         ModuleWindow module = harness.ModuleWindow;
-        Window window = module.CreateWindow("w", 320, 240);
+        Window window = module.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
         window.Destroy();
         window.Destroy();
         Assert.That(window.IsDestroyed, Is.True);
@@ -65,7 +65,7 @@ public class ModuleWindowTests
     [Test]
     public void CreateWindow_BeforeBoot_Throws()
     {
-        Assert.Throws<InvalidOperationException>(() => new ModuleWindow().CreateWindow("w", 320, 240));
+        Assert.Throws<InvalidOperationException>(() => new ModuleWindow().CreateWindow("w", 320, 240, WindowSizeUnit.Physical));
     }
 
     [Test]
@@ -76,7 +76,7 @@ public class ModuleWindowTests
         for (int cycle = 0; cycle < 2; cycle++)
         {
             using EngineScope scope = harness.Boot();
-            Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+            Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
             int resized = 0;
             window.Resized += w => resized += 1;
             harness.PushResized(window, 800, 600);
@@ -91,7 +91,7 @@ public class ModuleWindowTests
         // The live event path minus the pinvoke: scripted source, real ModuleEvents, ModuleWindow's handlers, public Window events. Under an engine because the dropped record below is logged.
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
-        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
         List<string> journal = new List<string>();
         // The window's own size has already updated when the event fires.
         window.Resized += w => journal.Add($"resized:{w.Width}x{w.Height}");
@@ -120,7 +120,7 @@ public class ModuleWindowTests
     {
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
-        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
         List<string> journal = new List<string>();
         window.TextInserted += (w, insert) => journal.Add($"insert:{insert.Text}:{insert.Kind}:{insert.Session}");
         window.TextPreedit += (w, preedit) => journal.Add($"preedit:{preedit.Text}:{preedit.HasCursor}:{preedit.CursorStart}..{preedit.CursorEnd}:{preedit.Session}");
@@ -138,7 +138,7 @@ public class ModuleWindowTests
     {
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
-        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
         TextInputState state = new TextInputState(1, "abc", 1, 2, new Rect2F(new Vector2F(10, 20), new Vector2F(11, 40)));
         window.SetTextInput(state);
         window.SetTextInput(state);
@@ -157,7 +157,7 @@ public class ModuleWindowTests
         // Records queued when a window dies address an unmapped handle: dropped at resolution, never delivered and never a throw. Under an engine because each drop is logged.
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
-        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
         List<string> journal = new List<string>();
         window.Resized += w => journal.Add("resized");
         window.ScaleChanged += w => journal.Add("scale-changed");
@@ -183,7 +183,7 @@ public class ModuleWindowTests
         Assert.That((window.Width, window.Scale), Is.EqualTo((320u, 1f)));
 
         // The same inside one pump: the close handler destroys the window, and the key record queued behind it is dropped rather than delivered.
-        Window second = harness.ModuleWindow.CreateWindow("second", 320, 240);
+        Window second = harness.ModuleWindow.CreateWindow("second", 320, 240, WindowSizeUnit.Physical);
         second.CloseRequested += w =>
         {
             journal.Add("second:close-requested");
@@ -202,7 +202,7 @@ public class ModuleWindowTests
         // Teardown code in Destroyed may pump; the window is already latched dead, so a record still queued for it must be dropped. Under an engine because the drop is logged.
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
-        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
         bool resized = false;
         window.Resized += w => resized = true;
         window.Destroyed += w => harness.PumpEvents();
@@ -218,7 +218,7 @@ public class ModuleWindowTests
         // A raw record rather than the harness's typed push, so a width/height transposition there could not cancel one in the decoder.
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
-        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
         harness.Platform.Source.Push(new EventWindowResized { Window = window.NativeRid, Width = 800, Height = 600 });
         harness.PumpEvents();
         Assert.That(window.Width, Is.EqualTo(800u));
@@ -231,17 +231,23 @@ public class ModuleWindowTests
         WindowingHarness harness = new WindowingHarness();
         harness.Platform.DisplayScale = 1.5f;
         using EngineScope scope = harness.Boot();
-        Window window = harness.ModuleWindow.CreateWindow("w", 301, 201);
-        Window other = harness.ModuleWindow.CreateWindow("other", 301, 201);
-        Assert.That((window.Width, window.Height, window.Scale), Is.EqualTo((301u, 201u, 1.5f)));
+        // 303 x 1.5 is 454.5, which rounds half away from zero to 455, as winit does, where rounding half to even would give 454.
+        Window logical = harness.ModuleWindow.CreateWindow("logical", 303, 201, WindowSizeUnit.Logical);
+        Window physical = harness.ModuleWindow.CreateWindow("physical", 303, 201, WindowSizeUnit.Physical);
+        Assert.Multiple(() =>
+        {
+            Assert.That(harness.Platform.CreateRequests, Is.EqualTo(new[] { (303u, 201u, WindowSizeUnit.Logical), (303u, 201u, WindowSizeUnit.Physical) }));
+            Assert.That((logical.Width, logical.Height, logical.Scale), Is.EqualTo((455u, 302u, 1.5f)));
+            Assert.That((physical.Width, physical.Height, physical.Scale), Is.EqualTo((303u, 201u, 1.5f)));
+        });
         float seen = 0;
-        window.ScaleChanged += w => seen = w.Scale;
-        harness.Platform.Source.Push(new EventWindowScaleChanged { Window = window.NativeRid, Scale = 2.25f });
+        logical.ScaleChanged += w => seen = w.Scale;
+        harness.Platform.Source.Push(new EventWindowScaleChanged { Window = logical.NativeRid, Scale = 2.25f });
         harness.PumpEvents();
         Assert.Multiple(() =>
         {
             Assert.That(seen, Is.EqualTo(2.25f));
-            Assert.That(other.Scale, Is.EqualTo(1.5f));
+            Assert.That(physical.Scale, Is.EqualTo(1.5f));
         });
     }
 
@@ -252,7 +258,7 @@ public class ModuleWindowTests
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
         ModuleEventSourceFake source = harness.Platform.Source;
-        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
         List<string> journal = new List<string>();
         window.Key += (w, key) => journal.Add($"{(key.Pressed ? "down" : "up")}:{(key.Repeat ? "repeat" : "fresh")}");
         source.Push(new EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = 0 });
@@ -267,7 +273,7 @@ public class ModuleWindowTests
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
         ModuleEventSourceFake source = harness.Platform.Source;
-        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
         List<KeyModifiers> seen = new List<KeyModifiers>();
         window.Key += (w, key) => seen.Add(key.Modifiers);
         source.Push(new EventKey { Window = window.NativeRid, Keycode = KeyCode.KeyA, Pressed = true, Repeat = false, Modifiers = KeyModifiers.None });
@@ -296,7 +302,7 @@ public class ModuleWindowTests
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
         ModuleEventSourceFake source = harness.Platform.Source;
-        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
         bool handled = false;
         window.Key += (w, key) => handled = true;
         source.Push(new EventKey { Window = window.NativeRid, Keycode = (KeyCode)9999, Pressed = true, Repeat = false, Modifiers = 0 });
@@ -309,8 +315,8 @@ public class ModuleWindowTests
     {
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
-        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
-        Window other = harness.ModuleWindow.CreateWindow("other", 320, 240);
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
+        Window other = harness.ModuleWindow.CreateWindow("other", 320, 240, WindowSizeUnit.Physical);
         List<string> journal = new List<string>();
         window.MouseInsideChanged += (w, inside) => journal.Add($"inside:{inside}");
         window.MouseMoved += (w, move) => journal.Add($"move:{move.Position.X},{move.Position.Y}:{(int)move.Modifiers}");
@@ -337,7 +343,7 @@ public class ModuleWindowTests
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
         ModuleEventSourceFake source = harness.Platform.Source;
-        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240);
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
         bool handled = false;
         window.MouseButton += (w, button) => handled = true;
         source.Push(new EventMouseButton { Window = window.NativeRid, Button = (MouseButton)9999, Pressed = true, X = 0, Y = 0, Modifiers = 0 });
@@ -356,9 +362,9 @@ public class ModuleWindowTests
         Window survivorTwo;
         using (EngineScope scope = harness.Boot())
         {
-            destroyed = module.CreateWindow("already gone", 320, 240);
-            survivorOne = module.CreateWindow("one", 320, 240);
-            survivorTwo = module.CreateWindow("two", 320, 240);
+            destroyed = module.CreateWindow("already gone", 320, 240, WindowSizeUnit.Physical);
+            survivorOne = module.CreateWindow("one", 320, 240, WindowSizeUnit.Physical);
+            survivorTwo = module.CreateWindow("two", 320, 240, WindowSizeUnit.Physical);
             destroyed.Destroy();
             Assert.That(harness.Platform.LiveWindowCount, Is.EqualTo(2));
         }
@@ -374,7 +380,7 @@ public class ModuleWindowTests
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
         ModuleWindow module = harness.ModuleWindow;
-        Window window = module.CreateWindow("w", 320, 240);
+        Window window = module.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
         int fired = 0;
         window.Destroyed += w =>
         {

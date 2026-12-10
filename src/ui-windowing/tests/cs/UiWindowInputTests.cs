@@ -17,7 +17,7 @@ public class UiWindowInputTests
     {
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
-        Window window = harness.ModuleWindow.CreateWindow("w", 200, 200);
+        Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
         Node page = root.AddLayer("main").Root;
         page.Layout = new LayoutStack(Axis.Vertical);
@@ -76,7 +76,7 @@ public class UiWindowInputTests
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
         using FontLibrary fonts = new FontLibrary();
-        Window window = harness.ModuleWindow.CreateWindow("w", 200, 200);
+        Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
         Node page = root.AddLayer("main").Root;
         page.Layout = new LayoutStack(Axis.Vertical);
@@ -142,7 +142,7 @@ public class UiWindowInputTests
     {
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
-        Window window = harness.ModuleWindow.CreateWindow("w", 200, 200);
+        Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
         Node page = root.AddLayer("main").Root;
         page.Layout = new LayoutStack(Axis.Vertical);

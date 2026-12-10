@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalSize;
+use winit::dpi::{LogicalSize, PhysicalSize, Size};
 use winit::dpi::{PhysicalPosition, PhysicalSize as PhysicalExtent};
 use winit::event::{ElementState, Ime, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
@@ -31,7 +31,7 @@ use buckminster_windowing::held::DroppedKeys;
 use buckminster_windowing::text::TextNormalizer;
 use buckminster_windowing::{
     EventKey, EventSemanticAction, EventSemanticsActive, EventWindowCloseRequested,
-    EventWindowFocusChanged,
+    EventWindowFocusChanged, WindowSizeUnit,
 };
 
 use crate::semantics;
@@ -72,6 +72,7 @@ struct CommandCreate {
     title: String,
     width: u32,
     height: u32,
+    unit: WindowSizeUnit,
 }
 
 // A created window as creation knew it: its handle, its client size in physical pixels and its display scale, which seed the metrics tracker.
@@ -100,6 +101,8 @@ struct WindowEntry {
     access: accesskit_winit::Adapter,
     // The window's whole tree, which the adapter's activation handler answers from.
     access_tree: semantics::Tree,
+    // A physical size it was asked for, until the first scale change: a platform that learns the scale only once the window is shown (Wayland) would otherwise keep the request's logical size, scaling it.
+    physical_request: Option<PhysicalSize<u32>>,
 }
 
 impl WindowEntry {
@@ -248,7 +251,15 @@ impl ApplicationHandler for App {
             // Created hidden and shown once set up, so whatever must exist before a window is first shown (an accessibility adapter) can be made in between.
             let attributes = Window::default_attributes()
                 .with_title(&command.title)
-                .with_inner_size(PhysicalSize::new(command.width, command.height))
+                .with_inner_size(match command.unit {
+                    WindowSizeUnit::Logical => Size::Logical(LogicalSize::new(
+                        f64::from(command.width),
+                        f64::from(command.height),
+                    )),
+                    WindowSizeUnit::Physical => {
+                        Size::Physical(PhysicalSize::new(command.width, command.height))
+                    }
+                })
                 .with_visible(false);
             // winit's file drag-and-drop calls OleInitialize, which needs a single-threaded COM apartment and panics on the platform thread when the host made it MTA, as .NET does for Main and every thread it starts. Nothing consumes file drops yet; supporting them means an STA platform thread.
             #[cfg(target_os = "windows")]
@@ -292,6 +303,12 @@ impl ApplicationHandler for App {
                             let scale = window.scale_factor() as f32;
                             let size = window.inner_size();
                             let rid = self.windows.insert(WindowEntry {
+                                physical_request: match command.unit {
+                                    WindowSizeUnit::Logical => None,
+                                    WindowSizeUnit::Physical => {
+                                        Some(PhysicalSize::new(command.width, command.height))
+                                    }
+                                },
                                 ime_caret: None,
                                 access,
                                 access_tree,
@@ -365,8 +382,24 @@ impl ApplicationHandler for App {
                 self.metrics
                     .resized(&mut self.events, rid, size.width, size.height);
             }
-            // Reported at once, and the platform's suggested size is left alone, so a window keeps its logical size where the platform allows. Every backend sends its Resized for the size it then applies within this same dispatch, so it reaches C# in the same pump.
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+            // Reported at once. The platform's suggested size is left alone, so a window keeps its logical size where the platform allows, except at the first change of a window asked for in physical pixels, which keeps those. Every backend sends its Resized for the size it then applies within this same dispatch, so it reaches C# in the same pump.
+            WindowEvent::ScaleFactorChanged {
+                scale_factor,
+                mut inner_size_writer,
+            } => {
+                if let Some(size) = self
+                    .windows
+                    .get_mut(rid)
+                    .and_then(|entry| entry.physical_request.take())
+                    && let Err(error) = inner_size_writer.request_inner_size(size)
+                {
+                    log::warn!(
+                        "window {:#x} couldn't keep its requested {}x{} physical pixels through its first scale change: {error}",
+                        rid.raw(),
+                        size.width,
+                        size.height
+                    );
+                }
                 self.metrics
                     .scale_changed(&mut self.events, rid, scale_factor as f32);
             }
@@ -551,12 +584,13 @@ fn platform_events_poll(buf: &mut [u8]) -> Result<(u32, u32), FfiError> {
     with_platform(|state| Ok(state.app.events.poll(buf)))
 }
 
-/// Creates a native window of `width` x `height` physical pixels and returns its handle, its client size in physical pixels and its display scale, as best known at creation: a later difference is reported as an event. Synchronous: the command is flushed through about_to_wait by an immediate pump, and one that cannot drain (dead loop) is an error.
+/// Creates a native window of `width` x `height` in `unit` and returns its handle, its client size in physical pixels and its display scale, as best known at creation: a later difference is reported as an event. Synchronous: the command is flushed through about_to_wait by an immediate pump, and one that cannot drain (dead loop) is an error.
 #[buckminster_export(ret_names(window, actual_width, actual_height, scale))]
 fn window_create(
     title: &str,
     width: u32,
     height: u32,
+    unit: WindowSizeUnit,
 ) -> Result<(Rid<handle::Window>, u32, u32, f32), FfiError> {
     with_platform(|state| {
         let token = state.app.next_create_token;
@@ -566,6 +600,7 @@ fn window_create(
             title: title.to_string(),
             width,
             height,
+            unit,
         });
         // The pump may also buffer unrelated events, which poll out later.
         pump_once(state);

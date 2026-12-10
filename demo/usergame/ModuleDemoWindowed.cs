@@ -31,7 +31,7 @@ public sealed class ModuleDemoWindowed : IModule
 
     public void Initialize()
     {
-        Window window = moduleWindow.CreateWindow("Buckminster demo -- Escape or close button quits", 640, 360);
+        Window window = moduleWindow.CreateWindow("Buckminster demo -- Escape or close button quits", 640, 360, WindowSizeUnit.Logical);
         Window = window;
         // The windowed smoke (tools/lib/windowsmoke.py) parses these lines: the window creation, and the tails of the key, text, mouse, focus and resize lines. Mouse moves aren't logged: they would flood an interactive run. Rewording them means updating its step table.
         Log.Info($"ModuleDemoWindowed: window {window.Id} created at {window.Width}x{window.Height}");

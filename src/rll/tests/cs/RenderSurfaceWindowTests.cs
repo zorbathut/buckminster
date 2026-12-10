@@ -18,7 +18,7 @@ public class RenderSurfaceWindowTests
         WindowingHarness harness = new WindowingHarness();
         using EngineScope scope = harness.Boot();
         using Demesne demesne = new Demesne();
-        Window window = harness.ModuleWindow.CreateWindow("surface test", 64, 64);
+        Window window = harness.ModuleWindow.CreateWindow("surface test", 64, 64, WindowSizeUnit.Physical);
         RenderContext context = new RenderContext(demesne);
         Assert.Throws<InvalidOperationException>(() => context.CreateSurface(window));
     }
@@ -30,7 +30,7 @@ public class RenderSurfaceWindowTests
         using EngineScope scope = harness.Boot();
         scope.Expect(LogLevel.Error, record => record.Category == "cs");
         using Demesne demesne = new Demesne();
-        Window window = harness.ModuleWindow.CreateWindow("surface test", 64, 64);
+        Window window = harness.ModuleWindow.CreateWindow("surface test", 64, 64, WindowSizeUnit.Physical);
         RenderContext context = await RenderTest.ReadyContext(demesne);
         Assert.That(context.CreateSurface(window), Is.Null);
     }

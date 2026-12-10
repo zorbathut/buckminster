@@ -32,7 +32,7 @@ internal sealed class ModuleWindowDefault : IModule, IModuleRender
         demesne = new Demesne();
         Demesne.Current = demesne;
         context = new RenderContext(demesne);
-        window = Engine.Module<ModuleWindow>().CreateWindow(title, Width, Height);
+        window = Engine.Module<ModuleWindow>().CreateWindow(title, Width, Height, WindowSizeUnit.Logical);
         window.Resized += w => Configure(w);
         window.CloseRequested += w =>
         {

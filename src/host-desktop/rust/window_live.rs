@@ -16,6 +16,7 @@ fn create_pump_destroy_round_trip() {
             title.len(),
             320,
             240,
+            buckminster_windowing::WindowSizeUnit::Physical as u32,
             &mut window,
             &mut width,
             &mut height,

@@ -15,6 +15,9 @@ public sealed class ModulePlatformFake : IModule, IPlatformClipboard, IPlatformE
 
     /// What the clipboard holds, as writes left it; a paste request pastes it to the asking window.
     public string Clipboard { get; set; }
+
+    /// Every creation request, in order.
+    public List<(uint, uint, WindowSizeUnit)> CreateRequests { get; }
     public Type[] Dependencies { get; }
 
     /// The display scale windows are created at, as a monitor's would be. A test changing it later pushes the scale change itself.

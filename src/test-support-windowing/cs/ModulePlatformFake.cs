@@ -57,12 +57,22 @@ public sealed class ModulePlatformFake : IModule, IPlatformEventSource, IPlatfor
     /// <summary>The display scale windows are created at, as a monitor's would be. A test changing it later pushes the scale change itself.</summary>
     public float DisplayScale { get; set; } = 1f;
 
-    NativeWindowCreated IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height)
+    /// <summary>Every creation request, in order.</summary>
+    public List<(uint Width, uint Height, WindowSizeUnit Unit)> CreateRequests { get; } = new List<(uint, uint, WindowSizeUnit)>();
+
+    NativeWindowCreated IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height, WindowSizeUnit unit)
     {
+        CreateRequests.Add((width, height, unit));
         // Distinct, so windows stay separately addressable.
         RidWindow window = new RidWindow(nextRid++);
         live.Add(window);
-        return new NativeWindowCreated(window, width, height, DisplayScale);
+        // Rounded half away from zero, as winit and the web host round a logical size.
+        return unit switch
+        {
+            WindowSizeUnit.Logical => new NativeWindowCreated(window, (uint)Math.Round(width * (double)DisplayScale, MidpointRounding.AwayFromZero), (uint)Math.Round(height * (double)DisplayScale, MidpointRounding.AwayFromZero), DisplayScale),
+            WindowSizeUnit.Physical => new NativeWindowCreated(window, width, height, DisplayScale),
+            _ => throw new ArgumentOutOfRangeException(nameof(unit), unit, "not a window size unit"),
+        };
     }
 
     void IPlatformWindowing.DestroyNativeWindow(RidWindow window)

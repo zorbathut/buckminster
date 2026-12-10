@@ -6,7 +6,7 @@ pub mod metrics;
 pub mod mouse;
 pub mod text;
 
-use buckminster_core::ffi::{Flags, buckminster_struct};
+use buckminster_core::ffi::{Flags, buckminster_enum, buckminster_struct};
 use buckminster_core::rid::Rid;
 use buckminster_input::keycode::KeyCode;
 use buckminster_input::semantics::SemanticAction;
@@ -29,6 +29,17 @@ pub struct EventWindowResized {
 pub struct EventWindowScaleChanged {
     pub window: Rid<handle::Window>,
     pub scale: f32,
+}
+
+/// The unit a window's requested size is in. Either way the window then reports its size in physical pixels.
+#[buckminster_enum(public)]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WindowSizeUnit {
+    /// Logical pixels: the size times the display scale, so the window looks the same size on any monitor.
+    Logical = 0,
+    /// Physical (device) pixels, kept through the first display scale the platform reports (a Wayland window learns it once shown). Later scale changes, a move to another monitor, keep its logical size, as for `Logical`.
+    Physical = 1,
 }
 
 /// The user asked the window to close. Advisory only: the consumer decides whether to destroy.
