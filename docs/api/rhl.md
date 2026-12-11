@@ -139,6 +139,9 @@ public sealed class Renderer : IDisposable
     /// A sampler: how shaders filter a texture and address outside it.
     public Sampler CreateSampler(RenderFilterMode filter, RenderAddressMode address);
 
+    /// A texture shaders can sample, holding image's pixels unchanged. contents declares what they hold, as for the other overload, and picks the format: colour, premultiplied or straight, is sRGB-encoded (Rgba8UnormSrgb), and Data is read unconverted (Rgba8Unorm). Nothing is converted: a decoded file's straight colour is premultiplied first (PremultiplyRgba8Srgb) to be created as ColorPremultiplied.
+    public Texture CreateTexture(Image<Rgba8> image, TextureContents contents);
+
     /// A texture shaders can sample, holding `texels`: tightly packed rows of the format's texels, width by height. `contents` declares what they hold, which consumers may check (colour is premultiplied by convention; Texels converts straight colour before upload).
     public Texture CreateTexture<T>(uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels, TextureContents contents) where T : unmanaged;
 
@@ -170,6 +173,9 @@ public sealed class ShaderSet
 /// Conversions of texel data on the CPU, before upload.
 public static class Texels
 {
+    /// Premultiplies straight-alpha pixels whose colour is sRGB-encoded, in place, as the byte overload does: for an image decoded from a file, before it is created as ColorPremultiplied.
+    public static void PremultiplyRgba8Srgb(Span<Rgba8> pixels);
+
     /// Premultiplies straight-alpha RGBA8 texels whose colour is sRGB-encoded (Rgba8UnormSrgb), in place, so they can be created as ColorPremultiplied. Each channel becomes the largest encoded byte whose linear value doesn't exceed the channel's linear value times alpha: multiplied in linear, not in the encoding, and rounded down so a premultiplied colour never exceeds its alpha.
     public static void PremultiplyRgba8Srgb(Span<byte> texels);
 }

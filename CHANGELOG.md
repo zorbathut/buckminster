@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - Standalone game projects (`project.xml`, `IUsergame`).
 - Rendering: a WebGPU-style render API (`Buckminster.Rll`) and a renderer over it (`Buckminster.Rhl`), with a notice on the web page saying why when rendering can't start (`.buckminster-notice`).
 - Shaders and shader sets (`.shaderset`).
+- CPU images, PNG decoding, and textures made from images (`Image<TPixel>`, `Rgba8`, `Buckminster.Format.Png.Read`, `Renderer.CreateTexture`).
 - Web window events (`canvas.buckminster-window`).
 - Mouse input (`Window.MouseButton`).
 - Display scaling: each window's scale, windows sized in logical or physical pixels, and UI that follows the scale (`Window.Scale`, `WindowSizeUnit`, `UiWindowFit`).

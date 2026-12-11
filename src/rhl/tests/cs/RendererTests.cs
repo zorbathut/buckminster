@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -185,6 +186,52 @@ public class RendererTests
         {
             Assert.That(Pixel(pixels, size, probes[index][0], probes[index][1]), Is.EqualTo(expected[index]), $"pixel ({probes[index][0]}, {probes[index][1]})");
         }
+    }
+
+    // An image is uploaded unchanged, in the format its contents pick. Drawn with premultiplied blending into an sRGB target, nearest sampling, one texel per pixel: an opaque mid-grey (128) comes back as 128 from either colour upload, which samples it as sRGB, and as the encoding of 128/255 from a Data upload, which samples the byte unconverted; a half-transparent white comes back as Texels.PremultiplyRgba8Srgb makes it when premultiplied first, and as full white when uploaded straight, since nothing premultiplied it.
+    [Test]
+    public async Task CreateTexture_FromImage_UploadsUnchanged()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        Rgba8[] straight = [new Rgba8(128, 128, 128, 255), new Rgba8(255, 255, 255, 128)];
+        Image<Rgba8> premultipliedImage = new Image<Rgba8>(2, 1, straight);
+        Texels.PremultiplyRgba8Srgb(premultipliedImage.Pixels);
+        (Image<Rgba8> Image, TextureContents Contents)[] uploads = [(premultipliedImage, TextureContents.ColorPremultiplied), (new Image<Rgba8>(2, 1, straight), TextureContents.ColorStraight), (new Image<Rgba8>(2, 1, straight), TextureContents.Data)];
+        List<byte[]> drawn = new List<byte[]>();
+        {
+            using Renderer renderer = new Renderer(context);
+            using Sampler nearest = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            using Mesh quad = UnitQuad(renderer);
+            foreach ((Image<Rgba8> image, TextureContents contents) in uploads)
+            {
+                Rgba8[] before = image.Pixels.ToArray();
+                using Target target = new Target(context.Device, 2, 1);
+                using Texture texture = renderer.CreateTexture(image, contents);
+                Assert.That(texture.Contents, Is.EqualTo(contents));
+                Assert.That(image.Pixels.ToArray(), Is.EqualTo(before), "the image is left unchanged");
+                using ShaderSetQuad.Material material = new ShaderSetQuad.Material(renderer);
+                material.SetImage(texture);
+                material.SetImageSampler(nearest);
+                material.SetTint(Vector4.One);
+                Drawable drawable = new Drawable(quad, material);
+                Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+                {
+                    drawable.Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(0, 0, 2, 1, 2, 1), DrawTint = Vector4.One });
+                });
+                drawn.Add(await RenderTest.ReadRgba8(context, demesne, target.Texture));
+            }
+        }
+        await RenderTest.Settle(context, demesne);
+        Rgba8 half = premultipliedImage.PixelGet(1, 0);
+        byte dataGrey = (byte)Math.Round(Color.LinearToSrgb(128 / 255f) * 255);
+        Assert.That(Pixel(drawn[0], 2, 0, 0), Is.EqualTo(new byte[] { 128, 128, 128 }).Within(1), "premultiplied, opaque");
+        Assert.That(Pixel(drawn[0], 2, 1, 0), Is.EqualTo(new[] { half.R, half.G, half.B }).Within(1), "premultiplied, half-transparent");
+        Assert.That(half.R, Is.LessThan(250), "premultiplying darkened the half-transparent white");
+        Assert.That(Pixel(drawn[1], 2, 0, 0), Is.EqualTo(new byte[] { 128, 128, 128 }).Within(1), "straight, opaque");
+        Assert.That(Pixel(drawn[1], 2, 1, 0), Is.EqualTo(new byte[] { 255, 255, 255 }).Within(1), "straight, half-transparent: uploaded unpremultiplied");
+        Assert.That(Pixel(drawn[2], 2, 0, 0), Is.EqualTo(new[] { dataGrey, dataGrey, dataGrey }).Within(1), "data, opaque");
     }
 
     // A cube turned toward the camera under a perspective projection, its faces in solid colors, drawn with the depth test, so a golden pins the transform's convention and that near faces hide far ones.

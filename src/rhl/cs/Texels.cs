@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 
 namespace Buckminster.Rhl;
 
@@ -31,6 +32,12 @@ public static class Texels
                 texels[at + channel] = LargestAtMost(linear, linear[texels[at + channel]] * coverage);
             }
         }
+    }
+
+    /// <summary>Premultiplies straight-alpha pixels whose colour is sRGB-encoded, in place, as the byte overload does: for an image decoded from a file, before it is created as <see cref="TextureContents.ColorPremultiplied"/>.</summary>
+    public static void PremultiplyRgba8Srgb(Span<Rgba8> pixels)
+    {
+        PremultiplyRgba8Srgb(MemoryMarshal.AsBytes(pixels));
     }
 
     // The largest byte whose linear value is at most `target`; the table is increasing and starts at 0, so one always exists.

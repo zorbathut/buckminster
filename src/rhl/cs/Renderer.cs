@@ -48,6 +48,19 @@ public sealed class Renderer : IDisposable
         return Texture.CreateSampled(this, width, height, format, texels, contents);
     }
 
+    /// <summary>A texture shaders can sample, holding <paramref name="image"/>'s pixels unchanged. <paramref name="contents"/> declares what they hold, as for the other overload, and picks the format: colour, premultiplied or straight, is sRGB-encoded (<see cref="RenderTextureFormat.Rgba8UnormSrgb"/>), and <see cref="TextureContents.Data"/> is read unconverted (<see cref="RenderTextureFormat.Rgba8Unorm"/>). Nothing is converted: a decoded file's straight colour is premultiplied first (<see cref="Texels.PremultiplyRgba8Srgb(Span{Rgba8})"/>) to be created as <see cref="TextureContents.ColorPremultiplied"/>.</summary>
+    public Texture CreateTexture(Image<Rgba8> image, TextureContents contents)
+    {
+        CheckUsable();
+        RenderTextureFormat format = contents switch
+        {
+            TextureContents.ColorPremultiplied or TextureContents.ColorStraight => RenderTextureFormat.Rgba8UnormSrgb,
+            TextureContents.Data => RenderTextureFormat.Rgba8Unorm,
+            _ => throw new ArgumentOutOfRangeException(nameof(contents), contents, "not a TextureContents value"),
+        };
+        return Texture.CreateSampled<Rgba8>(this, image.Width, image.Height, format, image.Pixels, contents);
+    }
+
     /// <summary>A depth target for passes to test and write depth against, cleared to the far plane (1) at each pass's start.</summary>
     public DepthTarget CreateDepthTarget(uint width, uint height)
     {
