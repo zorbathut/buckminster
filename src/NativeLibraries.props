@@ -1,7 +1,7 @@
 <Project>
     <!-- The desktop host's native libraries and their license notices: Buckminster.Core.csproj ships them to everything that references it, and src/WasmLink.props names them to keep them out of wasm executables. -->
     <PropertyGroup>
-        <!-- Where they are: the dev build's cargo output, unless a build passes its own as a global property, which every project it builds then inherits. -->
+        <!-- Where they are: the dev build's cargo output, unless the tool's export passes its own (tools/lib/export.py), which every project in its lane inherits as a global property. -->
         <BuckminsterNativeDir Condition="'$(BuckminsterNativeDir)' == ''">$(MSBuildThisFileDirectory)target/debug/</BuckminsterNativeDir>
         <!-- The desktop executor cdylib (buckminster-host-desktop, lib name "buckminster"); DllImport("buckminster") resolves both libbuckminster.so and buckminster.dll. macOS waits for the mac target. -->
         <BuckminsterNativeLibrary>$(BuckminsterNativeDir)libbuckminster.so</BuckminsterNativeLibrary>

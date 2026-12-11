@@ -707,6 +707,8 @@ def gate(cargo: str, wgpu_native_tag: str) -> list[str]:
 _NATIVE_EXPECTED = ["Buckminster ", f"{RUST_STD} ", f"{INTER}: Inter-OFL.txt", f"{WEBGPU_HEADERS}: LICENSE-webgpu-headers", f"{GODOT}: LICENSE.txt"]
 DESKTOP_EXPECTED = {ENGINE_NOTICES: [*_NATIVE_EXPECTED, "wgpu-native "], DOTNET_NOTICES: ["Microsoft.NETCore.App.Host."]}
 WEB_EXPECTED = {ENGINE_NOTICES: [*_NATIVE_EXPECTED, "Emscripten ", "emdawnwebgpu "], DOTNET_NOTICES: ["Microsoft.NETCore.App.Runtime."]}
+# A desktop export is self-contained: it ships the .NET runtime pack, whose notices no .NET install of the player's covers, beside the apphost.
+DESKTOP_EXPORT_EXPECTED = {ENGINE_NOTICES: DESKTOP_EXPECTED[ENGINE_NOTICES], DOTNET_NOTICES: ["Microsoft.NETCore.App.Host.", "Microsoft.NETCore.App.Runtime."]}
 # Texts a carrier must have, by a regex over its whole line: std's license texts (named, not included, by its notices file) and the runtime pack's third-party notices.
 _STD_TEXT = re.compile(rf"^{RUST_STD} \S+: Apache-2\.0\.txt$", re.MULTILINE)
 _RUNTIME_THIRD_PARTY = re.compile(r"^Microsoft\.NETCore\.App\.Runtime\.\S+ \S+: THIRD-PARTY-NOTICES\.TXT$", re.MULTILINE | re.IGNORECASE)
@@ -725,6 +727,6 @@ def output_problems(directory: str, expected: dict[str, list[str]]) -> list[str]
         problems += [f"{path} doesn't name {part!r}" for part in parts if f"\n{part}" not in text]
         if file == ENGINE_NOTICES and not _STD_TEXT.search(text):
             problems.append(f"{path} lacks the Rust standard library's license texts")
-        if file == DOTNET_NOTICES and parts == WEB_EXPECTED[DOTNET_NOTICES] and not _RUNTIME_THIRD_PARTY.search(text):
+        if file == DOTNET_NOTICES and "Microsoft.NETCore.App.Runtime." in parts and not _RUNTIME_THIRD_PARTY.search(text):
             problems.append(f"{path} lacks the .NET runtime pack's third-party notices")
     return problems

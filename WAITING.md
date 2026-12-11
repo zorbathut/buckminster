@@ -93,11 +93,11 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 ## The threaded web build rebuilds Rust's std on stable
 
 - **Since:** 2026-12-05 (the web build variants).
-- **Waiting on:** either a prebuilt `wasm32-unknown-emscripten` std built with atomics, or `-Zbuild-std` becoming stable. Until then, every threaded wasm cargo build (`threads_cargo` in `tools/lib/buildtargets.py`: the staticlib's `build-rust-wasm-threads` and test-all's `rust-wasm-node-threads` cell) runs the stable toolchain with `RUSTC_BOOTSTRAP=1`, which unlocks unstable flags and gives no stability promise.
-- **Check:** on each rustc bump, whether `./tool.bat build build-rust-wasm-threads` still builds, and whether cargo has stabilized `build-std` (the Cargo changelog) or rustup ships an atomics std for the target.
+- **Waiting on:** either a prebuilt `wasm32-unknown-emscripten` std built with atomics, or `-Zbuild-std` becoming stable. Until then, every threaded wasm cargo build (`threads_cargo` in `tools/lib/buildtargets.py`: the staticlib's `build-rust-wasm-threads` and test-all's `rust-wasm-node-threads` cell; and `export_cargo` there for the threaded web export, `build-rust-wasm-export-threads`) runs the stable toolchain with `RUSTC_BOOTSTRAP=1`, which unlocks unstable flags and gives no stability promise.
+- **Check:** on each rustc bump, whether `./tool.bat build build-rust-wasm-threads build-rust-wasm-export-threads` still builds, and whether cargo has stabilized `build-std` (the Cargo changelog) or rustup ships an atomics std for the target.
 - **Then:**
-  1. Drop `RUSTC_BOOTSTRAP` from `threads_cargo`.
-  2. If a prebuilt atomics std exists, drop `-Zbuild-std` and `rust-src` (`src/rust-toolchain.toml`).
+  1. Drop `RUSTC_BOOTSTRAP` from `threads_cargo` and from `export_cargo`'s threaded branch.
+  2. If a prebuilt atomics std exists, drop `-Zbuild-std` (`_THREADS_BUILD_STD`, which both use) and `rust-src` (`src/rust-toolchain.toml`), and the `/rust` path remap that only a rebuilt std needs (`cargodirs.remap_flags`).
   3. Update the threaded row of docs/wasm-toolchain.md's "Web build variants".
 
 ## naga mis-sizes non-square row-major matrices

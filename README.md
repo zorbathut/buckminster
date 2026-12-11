@@ -97,6 +97,12 @@ The same game runs in the browser: this builds its web executable and serves the
 ./tool.bat serve demo/usergame [port]
 ```
 
+A release of it, as a folder of static files to upload (`game/`) and the debug files kept beside it (`symbols/`); `linux-x64` and `windows-x64` export the desktop game instead, each on its own OS.
+
+```
+./tool.bat export demo/usergame web-release-aot ../usergame-export
+```
+
 Run cargo directly only from inside `src/`, where the pinned toolchain file lives.
 
 There isn't really a good way to "build a game on this" yet. Marathon and all that. Come pester me on Discord.

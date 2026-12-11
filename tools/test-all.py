@@ -3,6 +3,8 @@
 import argparse
 import contextlib
 import functools
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -13,14 +15,18 @@ from collections.abc import Callable, Generator, Mapping
 from types import MappingProxyType
 from typing import cast
 
+from lib import binaryid
 from lib import browsers
 from lib import buildguard
 from lib import buildtargets
 from lib import desktopsmoke
+from lib import export
 from lib import matrix
 from lib import notices
+from lib import provision
 from lib import projectgen
 from lib import sections
+from lib import shadergen
 from lib import toolchains
 from lib import util
 from lib import wasmbrowser
@@ -203,6 +209,134 @@ def _run_web_page_notice(firefox: str, variant: webvariant.WebVariant) -> bool:
     return _report_page(outcome)
 
 
+# The export rows' output folders: outside the tree, since an export refuses a folder crash recovery would delete, and one per checkout, so worktrees don't collide. A passing row removes its own; a failing one leaves it to inspect, and the next run clears it.
+def _export_out(row_name: str) -> str:
+    checkout = hashlib.sha256(os.path.abspath(util.repo_root()).encode()).hexdigest()[:8]
+    return os.path.join(provision.user_cache_root(), "export-rows", checkout, row_name)
+
+
+def _export_demo(context: "Context", target_name: str, row_name: str, symbols: str) -> str | None:
+    """Exports the demo project as `target_name` through the command's own entry point (export.export_project), its checks and build included, and returns the export's folder."""
+    out = _export_out(row_name)
+    for leftover in (out, out + ".partial", out + "-smoke-failures"):
+        _remove_tree(leftover)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    try:
+        target = export.parse_target(target_name, matrix.Platform.current())
+        return export.export_project(context.tc.dotnet, context.tc.cargo, context.tc.dxc, toolchains.tool_env(context.tc), os.path.join(util.repo_root(), "demo", "usergame"), target, symbols, out)
+    except (export.ExportError, export.BuildError, projectgen.ProjectError, shadergen.ShaderError, wasmnative.PublishError) as error:
+        print(f"FAIL: {error}")
+        return None
+
+
+def _machine_paths() -> list[bytes]:
+    """This machine's paths no exported file may name: the checkout (its .tools/ included), the user's home, cargo's home."""
+    cargo_home = os.environ.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
+    paths = [util.repo_root(), cargo_home]
+    # A home that is a shared system directory (the remote worker's container runs with HOME=/tmp) names no user, and prebuilt runtime files legitimately mention /tmp.
+    home = os.path.normpath(os.path.expanduser("~"))
+    if home not in (os.path.normpath(tempfile.gettempdir()), os.sep):
+        paths.append(home)
+    return sorted({os.path.normpath(path).encode() for path in paths})
+
+
+def _path_leaks(out: str, prebuilt: list[bytes]) -> list[str]:
+    """Every file under an export's game/ and symbols/ (which `ship` puts in the game) that names a path of this machine. A file byte-identical to a prebuilt artifact is upstream's, whose own build paths can coincide with ours (a container's /root/.cargo)."""
+    problems: list[str] = []
+    for directory, _, names in os.walk(out):
+        for name in names:
+            path = os.path.join(directory, name)
+            with open(path, "rb") as handle:
+                data = handle.read()
+            if data in prebuilt:
+                continue
+            problems += [f"{os.path.relpath(path, out)} names this machine's {machine.decode()}" for machine in _machine_paths() if machine in data]
+    return problems
+
+
+def _stamp_problems(game: str, record: dict[str, object], assemblies: list[str]) -> list[str]:
+    """Whether each assembly with a PDB carries its own repository's revision: the engine's packages and host the engine's, the rest (the game's library and executable) the project's. In the engine's own checkout the two are equal, so the mapping itself is pinned by projectgen_test."""
+    engine_assemblies = {os.path.splitext(os.path.basename(package.project))[0] for package in projectgen.load_packages(util.repo_root()).values()} | {"Buckminster.Host.Desktop", "Buckminster.Host.Web"}
+    problems: list[str] = []
+    for assembly in assemblies:
+        own = record["engine_revision"] if os.path.splitext(os.path.basename(assembly))[0] in engine_assemblies else record["project_revision"]
+        if not own:
+            problems.append(f"the record has no revision for {assembly}'s repository, though it is a git checkout")
+            continue
+        with open(os.path.join(game, assembly), "rb") as handle:
+            if f"+{own}".encode() not in handle.read():
+                problems.append(f"{assembly} doesn't carry its repository's revision +{own}")
+    return problems
+
+
+def _export_linux(context: "Context") -> bool:
+    """The desktop export row, with the symbols shipped (the web row keeps them, so both modes run): the demo exported for linux-x64 runs headless from its folder alone; no file of the export names a path of this machine; each assembly carries its repository's revision; and each debug file the record names sits beside its binary, the Rust library's matching it by build-id."""
+    out = _export_demo(context, "linux-x64", "export-linux-x64", export.SYMBOLS_SHIP)
+    if out is None:
+        return False
+    game = os.path.join(out, export.GAME_DIR)
+    with open(os.path.join(out, export.SYMBOLS_DIR, export.RECORD_FILE), encoding="utf-8") as handle:
+        record = json.load(handle)
+    with open(os.path.join(context.tc.wgpu_native, "lib", "libwgpu_native.so"), "rb") as handle:
+        problems = _path_leaks(out, [handle.read()])
+    problems += _stamp_problems(game, record, [binary["path"] for binary in record["binaries"] if binary["path"].endswith(".dll")])
+    for binary in record["binaries"]:
+        problems += [f"{binary['path']}'s debug file {debug} isn't beside it in game/" for debug in binary["debug_files"] if not os.path.isfile(os.path.join(game, debug))]
+        if "elf_build_id" in binary:
+            with open(os.path.join(game, binary["debug_files"][0]), "rb") as handle:
+                if binaryid.elf_build_id(handle.read()) != binary["elf_build_id"]:
+                    problems.append(f"{binary['debug_files'][0]}'s build-id isn't {binary['path']}'s")
+    for problem in problems:
+        print(f"FAIL: {problem}")
+    executable = os.path.join(game, "BuckminsterDemo")
+    print("Executing: " + executable + " --headless")
+    # No DOTNET_ROOT: a self-contained export must run without the .NET install the tool uses.
+    env = {name: value for name, value in os.environ.items() if name != "DOTNET_ROOT"}
+    try:
+        completed = subprocess.run([executable, "--headless"], cwd=out, env=env, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        print("FAIL: the exported demo timed out after 120s")
+        return False
+    print(completed.stdout, end="")
+    if completed.stderr:
+        print("--- host stderr ---")
+        print(completed.stderr, end="")
+    reasons = desktopsmoke.judge(completed.returncode, completed.stdout, completed.stderr)
+    for reason in reasons:
+        print(f"FAIL: {reason}")
+    if problems or reasons:
+        return False
+    _remove_tree(out)
+    return True
+
+
+def _export_web(context: "Context") -> bool:
+    """The web export row, with the symbols kept: the demo exported for web-release serves no names section and keeps a names map in symbols/ that belongs to its module, names no path of this machine in any file, carries its notices, and passes the page smoke."""
+    out = _export_demo(context, "web-release", "export-web-release", export.SYMBOLS_KEEP)
+    if out is None:
+        return False
+    game = os.path.join(out, export.GAME_DIR)
+    with open(os.path.join(out, export.SYMBOLS_DIR, export.RECORD_FILE), encoding="utf-8") as handle:
+        (module,) = json.load(handle)["binaries"]
+    problems = [problem for problem in [wasmnative.find_names_problem(os.path.join(game, module["path"]), os.path.join(out, export.SYMBOLS_DIR, *module["debug_files"]))] if problem is not None]
+    problems += notices.output_problems(game, notices.WEB_EXPECTED)
+    problems += _path_leaks(out, [])
+    for problem in problems:
+        print(f"FAIL: {problem}")
+    if problems:
+        return False
+    try:
+        outcome = websmoke.run(browsers.CHROME, browsers.CHROME.executable(context.tc), game, out + "-smoke-failures", False)
+    except (RuntimeError, OSError) as error:
+        print(f"FAIL: {error}")
+        return False
+    if not _report_page(outcome):
+        return False
+    _remove_tree(out)
+    _remove_tree(out + "-smoke-failures")
+    return True
+
+
 # The engine's projects that have tests, as the solutions dotnet test takes; the build already generated their glue.
 def _project_test_solutions() -> list[str]:
     layouts = [projectgen.plan(project_dir, util.repo_root()) for project_dir in projectgen.discover(util.repo_root())]
@@ -258,6 +392,7 @@ class Context:
 
 # Why rows can't run on a platform yet, beyond their browser's own reasons (browsers.Browser.unsupported): the reasons the summary prints.
 _PAGE_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "it drives the page with xdotool on Xvfb, X11-only until the Win32 input driver lands"})
+_EXPORT_LINUX = MappingProxyType({matrix.Platform.WINDOWS: "exports linux-x64, which builds only on Linux; windows-x64 is checked by hand"})
 _WINDOWED_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until the Win32 input driver lands"})
 
 
@@ -426,6 +561,10 @@ ROWS: list[matrix.Row[Context]] = [
     # A raw Release build, outside any publish lane: it restores into the libraries' shared obj/.
     matrix.Row("web-variant-backstop", _WEB_RUST_THREADS, lambda context: _check_variant_backstop(context.tc.dotnet), holds=("shared-tree",)),
     *[row for variant in WEB_VARIANTS for row in _wasm_rows(variant)],
+    # The release exports (tools/lib/export.py), each run through the command's own entry point. They hold cargo, since the export's scons run builds with it (the parent has built their targets already, so it finds them current); their MSBuild lanes are their own. The AOT web exports and windows-x64 are checked by hand.
+    matrix.Row("export-linux-x64", matrix.DESKTOP, _export_linux, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target("linux-x64", matrix.Platform.LINUX))), unsupported=_EXPORT_LINUX),
+    # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page smoke runs in Chrome only, since a Firefox twin would need the export kept past this row.
+    matrix.Row("export-web-release", matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), toolchains=browsers.CHROME.needs | {toolchains.Need.WINDOWED_SMOKE}, scons_targets=tuple(export.scons_targets(export.parse_target("web-release", matrix.Platform.LINUX))), unsupported=_blockers(browsers.CHROME.unsupported, _PAGE_SMOKE)),
     # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
     matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
     matrix.Row("api-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),

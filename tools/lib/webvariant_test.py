@@ -31,6 +31,9 @@ class Derivation(unittest.TestCase):
         self.assertEqual([variant.name for variant in variants], ["debug", "release", "release-aot", "release-aot-threads"])
         self.assertEqual(len({variant.obj_root("p") for variant in variants}), len(variants))
 
+    def test_all_is_every_buildable_variant_default_first(self) -> None:
+        self.assertEqual(list(webvariant.ALL), [webvariant.from_flags(flags) for flags in self._BUILDABLE])
+
     def test_default_keeps_the_sdk_layout_and_passes_no_variant(self) -> None:
         default = webvariant.from_flags([])
         self.assertTrue(default.is_default)

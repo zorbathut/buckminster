@@ -218,12 +218,12 @@ def publish_obj_root(csproj: str, flavour: Flavour) -> str:
 
 
 # The desktop host's native libraries, which Buckminster.Core ships to everything that references it and src/WasmLink.props keeps out of wasm executables: matched by name, platform prefixes and suffixes aside.
-_DESKTOP_NATIVE = re.compile(r"^(lib)?(buckminster|wgpu_native)\.(so|dll|dylib)$")
+DESKTOP_NATIVE = re.compile(r"^(lib)?(buckminster|wgpu_native)\.(so|dll|dylib)$")
 
 
 def find_desktop_natives(out: str) -> list[str]:
     """The desktop native libraries, and the desktop license notices, in a wasm publish, which should hold none: src/WasmLink.props removes them from the SDK's private copy lists, and an SDK that renamed those would bring them back without a word. Checked before the publish writes its own notices."""
-    return sorted(os.path.join(root, name) for root, _, names in os.walk(out) for name in names if _DESKTOP_NATIVE.match(name) or (name == notices.ENGINE_NOTICES and os.path.basename(root) == notices.NOTICES_DIR))
+    return sorted(os.path.join(root, name) for root, _, names in os.walk(out) for name in names if DESKTOP_NATIVE.match(name) or (name == notices.ENGINE_NOTICES and os.path.basename(root) == notices.NOTICES_DIR))
 
 
 def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.WebVariant, flavour: Flavour) -> str:

@@ -1,0 +1,398 @@
+"""The release export (`./tool.bat export`, tools/export.py): a game built as it ships, written to a folder you upload (web) or zip (desktop), with its debug files kept apart or shipped beside the binaries. This module holds the export itself, which the command and test-all's export rows both run: the target vocabulary, the output folder's lifecycle, the commit stamp, the publish, where debug files go, and the export's record.
+
+An export is a build flavour beside the web variant: release-profile Rust in target and build dirs of its own (cargodirs.EXPORT), Release C# on desktop, its own MSBuild lane per target, the commit stamp, compression on, and the debug files moved where `--symbols` says. ARCHITECTURE.md "Build tooling" has the layout of an export."""
+
+import contextlib
+import dataclasses
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+from collections.abc import Generator
+
+from lib import binaryid
+from lib import buildguard
+from lib import cargodirs
+from lib import lanes
+from lib import matrix
+from lib import notices
+from lib import platforms
+from lib import projectgen
+from lib import rustc
+from lib import shadergen
+from lib import util
+from lib import wasmnames
+from lib import wasmnative
+from lib import webvariant
+
+SYMBOLS_KEEP = "keep"
+SYMBOLS_SHIP = "ship"
+SYMBOLS = (SYMBOLS_KEEP, SYMBOLS_SHIP)
+GAME_DIR = "game"
+SYMBOLS_DIR = "symbols"
+RECORD_FILE = "export.json"
+# export.json's format version.
+RECORD_FORMAT = 1
+_WEB_PREFIX = "web-"
+_PARTIAL_SUFFIX = ".partial"
+
+
+class ExportError(Exception):
+    """A user mistake in how the export was asked for; the message is complete."""
+
+
+@dataclasses.dataclass(frozen=True)
+class WebTarget:
+    variant: webvariant.WebVariant
+
+    @property
+    def name(self) -> str:
+        return _WEB_PREFIX + self.variant.name
+
+
+@dataclasses.dataclass(frozen=True)
+class DesktopTarget:
+    platform: platforms.Platform
+
+    @property
+    def name(self) -> str:
+        return self.platform.name
+
+
+Target = WebTarget | DesktopTarget
+
+
+def all_targets() -> list[Target]:
+    """Every export target: web- plus each release web variant's name, then each desktop platform."""
+    web: list[Target] = [WebTarget(variant) for variant in webvariant.ALL if variant.release]
+    return web + [DesktopTarget(platform) for platform in platforms.PLATFORMS]
+
+
+def parse_target(text: str, host: matrix.Platform) -> Target:
+    """The target named `text`, buildable on `host`. Raises ExportError naming the targets when it's unknown, and naming the host that builds it when this one can't."""
+    targets = all_targets()
+    for target in targets:
+        if target.name != text:
+            continue
+        if isinstance(target, DesktopTarget) and target.platform.host != host:
+            raise ExportError(f"the {text} target builds only on {target.platform.host.value}, not on {host.value}: nothing is cross-compiled yet")
+        return target
+    names = ", ".join(target.name for target in targets)
+    if text.startswith(_WEB_PREFIX) and text[len(_WEB_PREFIX):] in [variant.name for variant in webvariant.ALL]:
+        raise ExportError(f"{text} is a development web variant; an export is a release build (targets: {names})")
+    raise ExportError(f"unknown export target '{text}' (targets: {names})")
+
+
+def strips_names(target: Target, symbols: str) -> bool:
+    """Whether the export moves the wasm module's names out of it: a web export that keeps its symbols out of the game."""
+    return isinstance(target, WebTarget) and symbols == SYMBOLS_KEEP
+
+
+def lane_kind(target: Target, symbols: str) -> str:
+    """The export's MSBuild lane (lanes.py): one per target, apart from every dev build's, so the stamp and the Release build never rebuild a dev lane or the other way round. An export that strips the module's names does so inside the link (wasmnames.py), so it gets a lane apart from one that ships them, or each would serve the other's module."""
+    return f"export-{target.name}" + ("-names-stripped" if strips_names(target, symbols) else "")
+
+
+def check_out_dir(out_dir: str, guarded: list[str]) -> None:
+    """Refuses an output folder the export can't create: one that exists, one a killed export left as .partial, one whose parent isn't a folder, or one under `guarded`, the folders the build guard's crash recovery deletes (buildguard.output_roots). The tool never deletes a folder the user named."""
+    out_dir = os.path.abspath(out_dir)
+    partial = out_dir + _PARTIAL_SUFFIX
+    if os.path.lexists(out_dir):
+        raise ExportError(f"{out_dir} already exists; the export writes a new folder, so name one that doesn't exist yet or remove that one")
+    if os.path.lexists(partial):
+        raise ExportError(f"{partial} already exists: an export that was killed partway left it, and it can be deleted")
+    parent = os.path.dirname(out_dir)
+    if not os.path.isdir(parent):
+        raise ExportError(f"{parent}, where the export would go, isn't a folder")
+    for root in guarded:
+        root = os.path.abspath(root)
+        if os.path.normcase(out_dir) == os.path.normcase(root) or os.path.normcase(out_dir).startswith(os.path.normcase(root).rstrip(os.sep) + os.sep):
+            raise ExportError(f"{out_dir} lies in {root}, which the tool deletes to recover from a crashed build; export somewhere else")
+
+
+def begin(out_dir: str, guarded: list[str]) -> str:
+    """Creates the export's working folder and returns it: `out_dir` plus .partial, renamed into place only once the export is complete (finish), so a killed export never leaves a folder that looks complete. Refuses what check_out_dir refuses."""
+    check_out_dir(out_dir, guarded)
+    partial = os.path.abspath(out_dir) + _PARTIAL_SUFFIX
+    os.mkdir(partial)
+    return partial
+
+
+@contextlib.contextmanager
+def working_folder(out_dir: str, guarded: list[str]) -> Generator[str]:
+    """The export's .partial folder (begin) for the block. A failure in this process (an exception, a failed build) deletes it, since there is nothing torn to inspect; a kill (Ctrl-C, a signal, util.Terminated) leaves it, which the next export there refuses until it's removed."""
+    partial = begin(out_dir, guarded)
+    try:
+        yield partial
+    except (Exception, SystemExit) as error:
+        if not isinstance(error, util.Terminated):
+            try:
+                shutil.rmtree(partial)
+            except OSError as cleanup:
+                print(f"Warning: the failed export's {partial} couldn't be removed ({cleanup}); delete it before exporting there again")
+        raise
+
+
+def finish(partial: str) -> str:
+    """Renames a complete export into place and returns its folder."""
+    out_dir = partial[:-len(_PARTIAL_SUFFIX)]
+    os.rename(partial, out_dir)
+    return out_dir
+
+
+def revision(directory: str) -> str | None:
+    """The commit of the git repository holding `directory`, with .dirty appended when the tree has uncommitted changes (untracked files included, since a source glob compiles them), or None when it isn't in a repository with a commit. Raises ExportError when git isn't installed."""
+    try:
+        inside = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=directory, capture_output=True, text=True)
+        if inside.returncode != 0 or inside.stdout.strip() != "true":
+            return None
+        head = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD"], cwd=directory, capture_output=True, text=True)
+        if head.returncode != 0:
+            # A repository without a commit yet has nothing to stamp.
+            return None
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=directory, capture_output=True, text=True, check=True)
+    except FileNotFoundError as error:
+        raise ExportError("git isn't installed, and the export stamps each assembly with its repository's commit; install git") from error
+    return head.stdout.strip() + (".dirty" if status.stdout.strip() else "")
+
+
+def stamp_properties(engine: str | None, project: str | None) -> list[str]:
+    """The -p arguments that stamp each assembly with its own repository's commit (src/Buckminster.Common.props): the engine's assemblies with the engine's, a game's own with its project's."""
+    return [f"-p:BuckminsterEngineRevision={engine or ''}", f"-p:BuckminsterProjectRevision={project or ''}"]
+
+
+def _files(root: str) -> list[str]:
+    """Every file under `root`, relative to it with / separators, sorted."""
+    found = [os.path.relpath(os.path.join(directory, name), root).replace(os.sep, "/") for directory, _, names in os.walk(root) for name in names]
+    return sorted(found)
+
+
+def move_symbols(game: str, symbols: str, paths: list[str]) -> None:
+    """Moves debug files (relative to game/) into symbols/ at the same relative paths."""
+    for path in paths:
+        target = os.path.join(symbols, path)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.move(os.path.join(game, path), target)
+
+
+def managed_pdbs(game: str) -> list[str]:
+    """The C# debug files in a desktop export's game/: each PDB beside its assembly."""
+    return [path for path in _files(game) if path.endswith(".pdb") and os.path.isfile(os.path.join(game, path[:-len(".pdb")] + ".dll"))]
+
+
+def split_elf_debug(objcopy: list[str], env: dict[str, str], library: str) -> str:
+    """Splits a native library's debug info into `<library>.debug` beside it, leaves the library with only its symbol table and a gnu debuglink naming that file, and returns the file. Never strips the symbol table: Rust frames on Linux keep their names from it when the debug file is absent. Writes new files rather than editing in place, since the library may be a hard link into the build's own output."""
+    debug = library + ".debug"
+    stripped = library + ".stripped"
+    directory = os.path.dirname(library)
+    for command in ([*objcopy, "--only-keep-debug", os.path.basename(library), os.path.basename(debug)], [*objcopy, "--strip-debug", f"--add-gnu-debuglink={os.path.basename(debug)}", os.path.basename(library), os.path.basename(stripped)]):
+        _run(command, directory, env)
+    os.replace(stripped, library)
+    return debug
+
+
+def desktop_debug_files(game: str, platform: platforms.Platform, native_dir: str, cargo: str) -> tuple[str, list[str]]:
+    """Puts the engine's native debug file beside its library in a published game/ (split out of it, or the linker's PDB copied from `native_dir`) and returns it with the C# debug files (managed_pdbs), all relative to game/. `cargo` finds rust-objcopy for the split."""
+    # Before the native debug file lands: a native PDB beside the native library would read as an assembly's.
+    pdbs = managed_pdbs(game)
+    if platform.debug_split == platforms.DebugSplit.GNU_DEBUGLINK:
+        objcopy, env = _objcopy(cargo)
+        return os.path.basename(split_elf_debug(objcopy, env, os.path.join(game, platform.library))), pdbs
+    debug = os.path.splitext(platform.library)[0] + ".pdb"
+    shutil.copyfile(os.path.join(native_dir, debug), os.path.join(game, debug))
+    return debug, pdbs
+
+
+@dataclasses.dataclass(frozen=True)
+class Binary:
+    """A shipped binary and what identifies it to its debug files: its path under game/, and the debug files, under game/ or symbols/, that belong to it."""
+
+    path: str
+    identity: dict[str, object]
+    debug_files: tuple[str, ...]
+
+
+def native_binary(game: str, platform: platforms.Platform, debug_file: str) -> Binary:
+    """The engine's native library and its identity: the ELF build-id its .debug file shares, or the PDB id. Raises ExportError when the library carries none, since nothing could then match it to its debug file."""
+    with open(os.path.join(game, platform.library), "rb") as handle:
+        data = handle.read()
+    identity: dict[str, object]
+    if platform.debug_split == platforms.DebugSplit.GNU_DEBUGLINK:
+        build_id = binaryid.elf_build_id(data)
+        if build_id is None:
+            raise ExportError(f"{platform.library} carries no GNU build-id, so its debug file can't be matched to it; the export links with -Wl,--build-id (buildtargets.export_cargo)")
+        identity = {"elf_build_id": build_id}
+    else:
+        pdb = binaryid.pe_pdb_id(data)
+        if pdb is None:
+            raise ExportError(f"{platform.library} carries no CodeView record, so its PDB can't be matched to it")
+        identity = {"pdb_guid": pdb.guid, "pdb_age": pdb.age}
+    return Binary(path=platform.library, identity=identity, debug_files=(debug_file,))
+
+
+def managed_binaries(game: str, pdbs: list[str]) -> list[Binary]:
+    """Each assembly an export carries a PDB for, with its MVID and PDB id."""
+    binaries: list[Binary] = []
+    for pdb in pdbs:
+        assembly = pdb[:-len(".pdb")] + ".dll"
+        with open(os.path.join(game, assembly), "rb") as handle:
+            data = handle.read()
+        mvid = binaryid.assembly_mvid(data)
+        pdb_id = binaryid.pe_pdb_id(data)
+        if mvid is None or pdb_id is None:
+            raise RuntimeError(f"{assembly} has a PDB beside it but no {'MVID' if mvid is None else 'CodeView record'}")
+        binaries.append(Binary(path=assembly, identity={"mvid": mvid, "pdb_guid": pdb_id.guid, "pdb_age": pdb_id.age}, debug_files=(pdb,)))
+    return binaries
+
+
+def wasm_binary(game: str, module: str, names_file: str | None) -> Binary:
+    """The web runtime's native module and its SHA-256, which its names map records too when the export moved its names out."""
+    with open(os.path.join(game, module), "rb") as handle:
+        digest = hashlib.sha256(handle.read()).hexdigest()
+    return Binary(path=module, identity={"sha256": digest}, debug_files=(names_file,) if names_file is not None else ())
+
+
+def names_map_path(module: str) -> str:
+    """Where a web export keeps a module's names map, relative to symbols/: the module's path with .names for .wasm."""
+    return module[:-len(".wasm")] + ".names"
+
+
+def write_names_map(obj_names: str, game: str, module: str, symbols: str) -> str:
+    """Copies the names map the publish wrote beside the linked module into symbols/, after checking it belongs to the served module, and returns its path relative to symbols/."""
+    try:
+        wasmnames.read_for(os.path.join(game, module), obj_names)
+    except wasmnames.NamesError as error:
+        raise RuntimeError(str(error)) from error
+    relative = names_map_path(module)
+    os.makedirs(os.path.dirname(os.path.join(symbols, relative)), exist_ok=True)
+    shutil.copyfile(obj_names, os.path.join(symbols, relative))
+    return relative
+
+
+def record(target: Target, symbols: str, engine: str | None, project: str | None, binaries: list[Binary]) -> str:
+    """export.json: the export's stamp, target and binaries, diff-stable (sorted keys, binaries by path)."""
+    content = {
+        "format": RECORD_FORMAT,
+        "target": target.name,
+        "symbols": symbols,
+        "engine_revision": engine,
+        "project_revision": project,
+        "binaries": [{"path": binary.path, **binary.identity, "debug_files": list(binary.debug_files)} for binary in sorted(binaries, key=lambda binary: binary.path)],
+    }
+    return json.dumps(content, indent=2, sort_keys=True) + "\n"
+
+
+def size(directory: str) -> int:
+    """The bytes under a folder, for the summary."""
+    return sum(os.path.getsize(os.path.join(directory, path)) for path in _files(directory))
+
+
+class BuildError(Exception):
+    """A build step of the export failed; the tool it ran has already printed why."""
+
+
+def scons_targets(target: Target) -> list[str]:
+    """What the export builds before its publish, and nothing else, so a broken demo or test host never fails a game's export.
+    - build-codegen: the FFI bindings every engine assembly compiles. It runs after build-rust (a dependency), which also leaves the dev desktop libraries that Buckminster.Core.csproj checks for in every build, a wasm one included (src/WasmLink.props then drops them).
+    - The web export's archive (build-rust-wasm-export, or its threaded twin), and the web WebGPU provider its link names (build-emdawnwebgpu, or the shared-memory build for a threaded variant): src/WasmLink.props links both.
+    - The desktop export's native libraries (build-rust-export), with wgpu-native and the notices staged beside them."""
+    if isinstance(target, WebTarget):
+        threads = target.variant.threads
+        return ["build-codegen", "build-emdawnwebgpu-threads" if threads else "build-emdawnwebgpu", "build-rust-wasm-export-threads" if threads else "build-rust-wasm-export"]
+    return ["build-codegen", "build-rust-export"]
+
+
+def _run(command: list[str], cwd: str, env: dict[str, str] | None = None) -> None:
+    print("Executing: " + " ".join(command))
+    code = subprocess.run(command, cwd=cwd, env=env).returncode
+    if code < 0:
+        # Killed by a signal, as util.run treats it: whatever it was writing may be torn.
+        raise util.Terminated(128 - code)
+    if code != 0:
+        raise BuildError(f"`{' '.join(command[:3])} ...` failed (exit {code}; its errors are above)")
+
+
+def _objcopy(cargo: str) -> tuple[list[str], dict[str, str]]:
+    """The pinned toolchain's rust-objcopy (LLVM's objcopy, which rustc ships), with the sysroot's libraries on the loader path, where its libLLVM is."""
+    sysroot = rustc.sysroot(cargo)
+    tool = os.path.join(sysroot, "lib", "rustlib", rustc.host_triple(cargo), "bin", "rust-objcopy")
+    if not os.path.isfile(tool):
+        raise RuntimeError(f"the pinned Rust toolchain has no rust-objcopy at {tool}")
+    env = dict(os.environ)
+    env["LD_LIBRARY_PATH"] = os.pathsep.join([os.path.join(sysroot, "lib"), *([env["LD_LIBRARY_PATH"]] if env.get("LD_LIBRARY_PATH") else [])])
+    return [tool], env
+
+
+def _desktop(dotnet: str, cargo: str, layout: projectgen.Layout, target: DesktopTarget, symbols: str, stamp: list[str], partial: str) -> list[Binary]:
+    platform = target.platform
+    game = os.path.join(partial, GAME_DIR)
+    lane = lane_kind(target, symbols)
+    native_dir = cargodirs.export_dir(util.repo_root(), platform.triple, threads=False)
+    # Self-contained, so a player needs no .NET install; an apphost beside the assemblies rather than one file, so the native libraries and debug files sit beside it as they do in a dev build.
+    command = [dotnet, "publish", layout.desktop_project, "-c", "Release", "-r", platform.rid, "--self-contained", "true", *lanes.properties(layout.desktop_project, lane), f"-p:BuckminsterNativeDir={native_dir.replace(os.sep, '/')}/", *stamp, "-p:PublishDocumentationFiles=false", "-o", game]
+    _run(command, util.repo_root())
+    try:
+        text = notices.dotnet_notices(lanes.obj_root(layout.desktop_project, lane), f"{os.path.basename(layout.project_dir)} ({target.name} export): .NET notices")
+    except notices.NoticesError as error:
+        raise ExportError(str(error)) from error
+    notices.write_if_changed(os.path.join(game, notices.NOTICES_DIR, notices.DOTNET_NOTICES), text)
+    if problems := notices.output_problems(game, notices.DESKTOP_EXPORT_EXPECTED):
+        raise RuntimeError("the export's license notices are incomplete: " + "; ".join(problems))
+    debug, pdbs = desktop_debug_files(game, platform, native_dir, cargo)
+    binaries = [native_binary(game, platform, debug), *managed_binaries(game, pdbs)]
+    if symbols == SYMBOLS_KEEP:
+        move_symbols(game, os.path.join(partial, SYMBOLS_DIR), [debug, *pdbs])
+    return binaries
+
+
+def _web(dotnet: str, layout: projectgen.Layout, target: WebTarget, symbols: str, stamp: list[str], partial: str) -> list[Binary]:
+    variant = target.variant
+    game = os.path.join(partial, GAME_DIR)
+    lane = lane_kind(target, symbols)
+    strips = strips_names(target, symbols)
+    native_dir = cargodirs.export_dir(util.repo_root(), notices.WEB_TRIPLE, variant.threads)
+    flavour = wasmnative.Flavour(lane=lane, properties=(f"-p:BuckminsterWasmNativeDir={native_dir.replace(os.sep, '/')}/", *stamp), engine_notices=notices.native_notices_path(native_dir), compress=True, strip_names=strips, map_paths=True)
+    page = wasmnative.publish(dotnet, layout.web_project, projectgen.export_publish_dir(layout, lane), util.repo_root(), variant, flavour)
+    shutil.copytree(page, game)
+    modules = [path for path in _files(game) if os.path.basename(path).startswith("dotnet.native") and path.endswith(".wasm")]
+    if len(modules) != 1:
+        raise RuntimeError(f"expected one dotnet.native*.wasm in the exported page, found {modules}")
+    names = write_names_map(wasmnative.names_map(wasmnative.publish_obj_root(layout.web_project, flavour)), game, modules[0], os.path.join(partial, SYMBOLS_DIR)) if strips else None
+    return [wasm_binary(game, modules[0], names)]
+
+
+def _build(dotnet: str, cargo: str, layout: projectgen.Layout, target: Target, symbols: str, stamp: list[str], partial: str) -> list[Binary]:
+    if isinstance(target, WebTarget):
+        return _web(dotnet, layout, target, symbols, stamp, partial)
+    return _desktop(dotnet, cargo, layout, target, symbols, stamp, partial)
+
+
+def _complete(partial: str, target: Target, symbols: str, engine: str | None, project: str | None, binaries: list[Binary]) -> str:
+    symbols_dir = os.path.join(partial, SYMBOLS_DIR)
+    os.makedirs(symbols_dir, exist_ok=True)
+    with open(os.path.join(symbols_dir, RECORD_FILE), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(record(target, symbols, engine, project, binaries))
+    return finish(partial)
+
+
+def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], project_dir: str, target: Target, symbols: str, out_dir: str) -> str:
+    """The export: checks the project and the output folder, builds what the target needs (scons_targets), publishes the project into out_dir/game/, puts its debug files where `symbols` says, writes the record and renames the export into place, returning its folder. Runs inside a build guard (buildguard.guard), whose token `env` carries to scons.
+
+    Raises ExportError for a user's mistake, BuildError when a build step failed (it printed why), and projectgen.ProjectError, shadergen.ShaderError and wasmnative.PublishError as those modules do. Any failure inside this process deletes the .partial folder it created; only a killed run leaves one."""
+    if not os.path.isfile(os.path.join(project_dir, projectgen.PROJECT_FILE)):
+        raise ExportError(f"{project_dir} is not a Buckminster project: it has no {projectgen.PROJECT_FILE}")
+    configured = cargodirs.configured_build_dir(util.repo_root(), cargo, env)
+    build_dir = cargodirs.expand_build_dir(util.repo_root(), configured, env) if configured is not None else None
+    guarded = [root.path for root in buildguard.output_roots(util.repo_root(), [project_dir], crashed=True, build_dir=build_dir)]
+    # Before any build, so a mistyped folder costs nothing; begin checks again when it creates the folder.
+    check_out_dir(out_dir, guarded)
+    engine = revision(util.repo_root())
+    project = revision(project_dir)
+    stamp = stamp_properties(engine, project)
+    _run(["scons", *scons_targets(target)], util.repo_root(), env)
+    buildguard.record_project(project_dir)
+    layout = projectgen.prepare(project_dir, util.repo_root(), shadergen.ShaderTools(cargo=cargo, dxc=dxc, engine_root=util.repo_root()))
+    with working_folder(out_dir, guarded) as partial:
+        binaries = _build(dotnet, cargo, layout, target, symbols, stamp, partial)
+        return _complete(partial, target, symbols, engine, project, binaries)

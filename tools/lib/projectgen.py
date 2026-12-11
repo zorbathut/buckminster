@@ -520,6 +520,11 @@ def executable(layout: Layout, engine_root: str, dotnet: str) -> str:
     return _desktop_properties(layout, engine_root, dotnet, ["TargetPath"])["TargetPath"]
 
 
+def export_publish_dir(layout: Layout, lane_kind: str) -> str:
+    """Where an export publishes the web executable before copying its page into the export, beside the dev publishes and one dir per export lane, so it never replaces a dev publish's page."""
+    return os.path.join(layout.project_dir, GENERATED_DIR, "export-publish", lane_kind)
+
+
 def web_publish_dir(layout: Layout, variant: webvariant.WebVariant) -> str:
     """Where the web executable's page is published as one web build variant; its wwwroot/ is the servable page. Beside the generated glue, so no path names the target framework, and one dir per variant, so publishing one never replaces another's page."""
     return os.path.join(layout.project_dir, GENERATED_DIR, "web-publish", variant.name)

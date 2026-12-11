@@ -1,0 +1,161 @@
+"""The identities that tie a shipped binary to its debug files, read from the binary itself, so an export's record (tools/lib/export.py) names what a reported trace has to be matched against: an ELF file's GNU build-id, a PE file's CodeView record (the GUID and age its PDB carries), and a .NET assembly's module version id (MVID)."""
+
+import dataclasses
+import struct
+import uuid
+
+_ELF_MAGIC = b"\x7fELF"
+_SHT_NOTE = 7
+_NT_GNU_BUILD_ID = 3
+_PE_DEBUG_DIRECTORY = 6
+_PE_CLR_DIRECTORY = 14
+_IMAGE_DEBUG_TYPE_CODEVIEW = 2
+_METADATA_SIGNATURE = 0x424A5342
+
+
+class BinaryError(Exception):
+    """A file that isn't the kind of binary its reader expects, or one whose structure runs past its end."""
+
+
+def _unpack(fmt: str, data: bytes, offset: int) -> tuple[int, ...]:
+    try:
+        return struct.unpack_from(fmt, data, offset)
+    except struct.error as error:
+        raise BinaryError(f"truncated binary: {error}") from error
+
+
+def elf_build_id(data: bytes) -> str | None:
+    """A 64-bit little-endian ELF file's GNU build-id, as lowercase hex, from its note sections; None when it has none. Raises BinaryError for anything but such a file."""
+    if data[:4] != _ELF_MAGIC:
+        raise BinaryError("not an ELF file")
+    if data[4] != 2 or data[5] != 1:
+        raise BinaryError("not a 64-bit little-endian ELF file")
+    (section_offset,) = _unpack("<Q", data, 0x28)
+    entry_size, count = _unpack("<HH", data, 0x3A)
+    for index in range(count):
+        header = section_offset + index * entry_size
+        (kind,) = _unpack("<I", data, header + 4)
+        if kind != _SHT_NOTE:
+            continue
+        offset, size = _unpack("<QQ", data, header + 0x18)
+        cursor, end = offset, offset + size
+        while cursor + 12 <= end:
+            name_size, desc_size, note_type = _unpack("<III", data, cursor)
+            name_start = cursor + 12
+            desc_start = name_start + (name_size + 3) // 4 * 4
+            if note_type == _NT_GNU_BUILD_ID and data[name_start:name_start + name_size] == b"GNU\0":
+                if desc_start + desc_size > len(data):
+                    raise BinaryError("truncated build-id note")
+                return data[desc_start:desc_start + desc_size].hex()
+            cursor = desc_start + (desc_size + 3) // 4 * 4
+    return None
+
+
+@dataclasses.dataclass(frozen=True)
+class _Pe:
+    data: bytes
+    directories: list[tuple[int, int]]
+    # (virtual address, virtual size, raw size, raw offset) per section.
+    sections: list[tuple[int, int, int, int]]
+
+    def offset(self, rva: int) -> int:
+        for address, virtual_size, raw_size, raw_offset in self.sections:
+            if address <= rva < address + max(virtual_size, raw_size):
+                return raw_offset + rva - address
+        raise BinaryError(f"RVA {rva:#x} lies in no section")
+
+    def directory(self, index: int) -> tuple[int, int] | None:
+        if index >= len(self.directories) or self.directories[index] == (0, 0):
+            return None
+        return self.directories[index]
+
+
+def _read_pe(data: bytes) -> _Pe:
+    if data[:2] != b"MZ":
+        raise BinaryError("not a PE file")
+    (pe_offset,) = _unpack("<I", data, 0x3C)
+    if data[pe_offset:pe_offset + 4] != b"PE\0\0":
+        raise BinaryError("not a PE file: no PE signature")
+    section_count, optional_size = _unpack("<H12xH", data, pe_offset + 6)
+    optional = pe_offset + 24
+    (magic,) = _unpack("<H", data, optional)
+    if magic == 0x10B:
+        directory_count_at = 92
+    elif magic == 0x20B:
+        directory_count_at = 108
+    else:
+        raise BinaryError(f"unknown PE optional header magic {magic:#x}")
+    (directory_count,) = _unpack("<I", data, optional + directory_count_at)
+    directories = [_unpack("<II", data, optional + directory_count_at + 4 + 8 * index) for index in range(directory_count)]
+    sections: list[tuple[int, int, int, int]] = []
+    for index in range(section_count):
+        virtual_size, address, raw_size, raw_offset = _unpack("<IIII", data, optional + optional_size + 40 * index + 8)
+        sections.append((address, virtual_size, raw_size, raw_offset))
+    return _Pe(data=data, directories=[(rva, size) for rva, size in directories], sections=sections)
+
+
+@dataclasses.dataclass(frozen=True)
+class PdbId:
+    """What a PDB must carry to belong to a PE file: the CodeView GUID and age."""
+
+    guid: str
+    age: int
+
+
+def pe_pdb_id(data: bytes) -> PdbId | None:
+    """A PE file's CodeView (RSDS) record; None when its debug directory has none. Raises BinaryError for anything but a PE file."""
+    pe = _read_pe(data)
+    directory = pe.directory(_PE_DEBUG_DIRECTORY)
+    if directory is None:
+        return None
+    rva, size = directory
+    start = pe.offset(rva)
+    for entry in range(size // 28):
+        entry_type, data_size, _, raw_offset = _unpack("<IIII", data, start + 28 * entry + 12)
+        if entry_type != _IMAGE_DEBUG_TYPE_CODEVIEW or data[raw_offset:raw_offset + 4] != b"RSDS":
+            continue
+        record = data[raw_offset:raw_offset + data_size]
+        if len(record) < 24:
+            raise BinaryError("truncated CodeView record")
+        (age,) = _unpack("<I", record, 20)
+        return PdbId(guid=str(uuid.UUID(bytes_le=record[4:20])), age=age)
+    return None
+
+
+def assembly_mvid(data: bytes) -> str | None:
+    """A .NET assembly's MVID, from its metadata's Module table; None for a PE file that isn't managed. Raises BinaryError for anything but a PE file, or metadata this can't read."""
+    pe = _read_pe(data)
+    clr = pe.directory(_PE_CLR_DIRECTORY)
+    if clr is None:
+        return None
+    metadata_rva, _ = _unpack("<II", data, pe.offset(clr[0]) + 8)
+    root = pe.offset(metadata_rva)
+    signature, version_length = _unpack("<I8xI", data, root)
+    if signature != _METADATA_SIGNATURE:
+        raise BinaryError("no metadata signature where the CLR header points")
+    cursor = root + 16 + version_length
+    (stream_count,) = _unpack("<2xH", data, cursor)
+    cursor += 4
+    streams: dict[bytes, int] = {}
+    for _ in range(stream_count):
+        offset, _size = _unpack("<II", data, cursor)
+        name_end = data.index(b"\0", cursor + 8)
+        streams[data[cursor + 8:name_end]] = root + offset
+        cursor = cursor + 8 + (name_end - cursor - 8 + 4) // 4 * 4
+    if b"#~" not in streams or b"#GUID" not in streams:
+        raise BinaryError("metadata without a compressed tables stream (#~) and a #GUID heap")
+    tables = streams[b"#~"]
+    (heap_sizes,) = _unpack("<B", data, tables + 6)
+    (valid,) = _unpack("<Q", data, tables + 8)
+    if not valid & 1:
+        raise BinaryError("metadata without a Module table")
+    row_counts = bin(valid).count("1")
+    module_row = tables + 24 + 4 * row_counts
+    # The Module row: Generation (2 bytes), Name (a #Strings index), Mvid (a #GUID index, 1-based).
+    string_size = 4 if heap_sizes & 1 else 2
+    guid_format = "<I" if heap_sizes & 2 else "<H"
+    (mvid_index,) = _unpack(guid_format, data, module_row + 2 + string_size)
+    if mvid_index == 0:
+        return None
+    guid_start = streams[b"#GUID"] + 16 * (mvid_index - 1)
+    return str(uuid.UUID(bytes_le=data[guid_start:guid_start + 16]))

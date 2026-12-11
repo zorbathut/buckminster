@@ -1,0 +1,178 @@
+"""Unit tests for the export's decisions: the target vocabulary, the output folder's lifecycle, the path remap, the lanes, and the record."""
+
+import json
+import os
+import tempfile
+import unittest
+
+from lib import export
+from lib import matrix
+from lib import platforms
+from lib import util
+from lib import webvariant
+
+
+class Targets(unittest.TestCase):
+    def test_the_targets_derive_from_the_release_variants_and_the_platforms(self) -> None:
+        names = [target.name for target in export.all_targets()]
+        expected = ["web-" + variant.name for variant in webvariant.ALL if variant.release] + [platform.name for platform in platforms.PLATFORMS]
+        self.assertEqual(names, expected)
+        self.assertIn("web-release-aot", names)
+        self.assertIn("windows-x64", names)
+
+    def test_each_target_parses_on_the_host_that_builds_it(self) -> None:
+        for target in export.all_targets():
+            host = target.platform.host if isinstance(target, export.DesktopTarget) else matrix.Platform.LINUX
+            with self.subTest(target=target.name):
+                self.assertEqual(export.parse_target(target.name, host), target)
+
+    def test_web_targets_parse_on_every_host(self) -> None:
+        for host in matrix.Platform:
+            with self.subTest(host=host):
+                self.assertIsInstance(export.parse_target("web-release", host), export.WebTarget)
+
+    def test_unknown_unbuildable_and_dev_targets_are_refused_differently(self) -> None:
+        with self.assertRaises(export.ExportError) as unknown:
+            export.parse_target("playstation", matrix.Platform.LINUX)
+        with self.assertRaises(export.ExportError) as unbuildable:
+            export.parse_target("windows-x64", matrix.Platform.LINUX)
+        with self.assertRaises(export.ExportError) as dev:
+            export.parse_target("web-debug", matrix.Platform.LINUX)
+        messages = [str(unknown.exception), str(unbuildable.exception), str(dev.exception)]
+        self.assertEqual(len(set(messages)), 3)
+        # The unknown one lists what exists; the unbuildable one names where it builds.
+        self.assertIn("linux-x64", messages[0])
+        self.assertIn(matrix.Platform.WINDOWS.value, messages[1])
+
+    def test_an_export_lane_differs_from_every_dev_lane_and_by_whether_it_strips_names(self) -> None:
+        kinds = {export.lane_kind(target, symbols) for target in export.all_targets() for symbols in export.SYMBOLS}
+        self.assertFalse(kinds & {variant.name for variant in webvariant.ALL})
+        web = export.parse_target("web-release-aot", matrix.Platform.LINUX)
+        self.assertNotEqual(export.lane_kind(web, export.SYMBOLS_KEEP), export.lane_kind(web, export.SYMBOLS_SHIP))
+        desktop = export.parse_target("linux-x64", matrix.Platform.LINUX)
+        # Desktop symbols are moved after the build, so both modes share one build.
+        self.assertEqual(export.lane_kind(desktop, export.SYMBOLS_KEEP), export.lane_kind(desktop, export.SYMBOLS_SHIP))
+
+
+class OutDir(unittest.TestCase):
+    def test_an_existing_out_dir_is_refused_and_left_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            out = os.path.join(temp, "out")
+            os.mkdir(out)
+            with open(os.path.join(out, "mine.txt"), "w") as handle:
+                handle.write("x")
+            with self.assertRaises(export.ExportError):
+                export.begin(out, [])
+            self.assertEqual(os.listdir(out), ["mine.txt"])
+            self.assertFalse(os.path.exists(out + ".partial"))
+
+    def test_the_export_is_written_to_partial_and_renamed_into_place(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            out = os.path.join(temp, "out")
+            partial = export.begin(out, [])
+            self.assertEqual(partial, out + ".partial")
+            self.assertFalse(os.path.exists(out))
+            self.assertEqual(export.finish(partial), out)
+            self.assertTrue(os.path.isdir(out))
+            self.assertFalse(os.path.exists(partial))
+
+    def test_a_torn_partial_stays_a_partial(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            out = os.path.join(temp, "out")
+            export.begin(out, [])
+            # The export died here: the next one refuses rather than finishing or deleting it.
+            with self.assertRaises(export.ExportError):
+                export.begin(out, [])
+            self.assertTrue(os.path.isdir(out + ".partial"))
+            self.assertFalse(os.path.exists(out))
+
+    def test_an_out_dir_where_crash_recovery_deletes_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            guarded = os.path.join(temp, "src", "target")
+            os.makedirs(guarded)
+            for out in (guarded, os.path.join(guarded, "export")):
+                with self.subTest(out=out), self.assertRaises(export.ExportError):
+                    export.check_out_dir(out, [guarded])
+            # A sibling whose name merely starts the same isn't inside it.
+            export.check_out_dir(guarded + "-exports", [guarded])
+
+    def test_a_failure_removes_the_partial_and_a_kill_leaves_it(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            out = os.path.join(temp, "out")
+            with self.assertRaises(RuntimeError):
+                with export.working_folder(out, []) as partial:
+                    open(os.path.join(partial, "half"), "w").close()
+                    raise RuntimeError("a refused check")
+            self.assertFalse(os.path.exists(out + ".partial"))
+            with self.assertRaises(util.Terminated):
+                with export.working_folder(out, []):
+                    raise util.Terminated(137)
+            self.assertTrue(os.path.isdir(out + ".partial"))
+            self.assertFalse(os.path.exists(out))
+
+    def test_an_out_dir_in_a_missing_folder_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(export.ExportError):
+                export.check_out_dir(os.path.join(temp, "missing", "out"), [])
+
+
+def _touch(path: str) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "wb").close()
+
+
+class DebugFiles(unittest.TestCase):
+    def test_the_native_pdb_beside_its_library_isnt_read_as_an_assemblys(self) -> None:
+        windows = next(platform for platform in platforms.PLATFORMS if platform.debug_split == platforms.DebugSplit.PDB)
+        native_pdb = os.path.splitext(windows.library)[0] + ".pdb"
+        with tempfile.TemporaryDirectory() as temp:
+            game = os.path.join(temp, "game")
+            native_dir = os.path.join(temp, "native")
+            for path in (os.path.join(game, windows.library), os.path.join(game, "TestGame.dll"), os.path.join(game, "TestGame.pdb"), os.path.join(native_dir, native_pdb)):
+                _touch(path)
+            debug, pdbs = export.desktop_debug_files(game, windows, native_dir, "")
+            self.assertEqual(debug, native_pdb)
+            self.assertTrue(os.path.isfile(os.path.join(game, native_pdb)))
+            self.assertEqual(pdbs, ["TestGame.pdb"])
+
+
+def _binary(path: str) -> export.Binary:
+    return export.Binary(path=path, identity={"sha256": "ab" * 32}, debug_files=(path + ".names",))
+
+
+class Record(unittest.TestCase):
+    def test_the_record_is_versioned_sorted_and_stable(self) -> None:
+        target = export.parse_target("web-release", matrix.Platform.LINUX)
+        first = export.record(target, export.SYMBOLS_KEEP, "abc.dirty", None, [_binary("b.wasm"), _binary("a.wasm")])
+        second = export.record(target, export.SYMBOLS_KEEP, "abc.dirty", None, [_binary("a.wasm"), _binary("b.wasm")])
+        self.assertEqual(first, second)
+        content = json.loads(first)
+        self.assertEqual(content["format"], export.RECORD_FORMAT)
+        self.assertEqual(content["target"], "web-release")
+        self.assertEqual(content["engine_revision"], "abc.dirty")
+        self.assertIsNone(content["project_revision"])
+        self.assertEqual([binary["path"] for binary in content["binaries"]], ["a.wasm", "b.wasm"])
+        self.assertEqual(list(content), sorted(content))
+
+
+class Stamp(unittest.TestCase):
+    def test_a_folder_outside_any_repository_has_no_revision(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertIsNone(export.revision(temp))
+
+    def test_a_missing_git_is_a_clean_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.environ.get("PATH", "")
+            os.environ["PATH"] = temp
+            try:
+                with self.assertRaises(export.ExportError):
+                    export.revision(temp)
+            finally:
+                os.environ["PATH"] = path
+
+    def test_each_repository_stamps_its_own_assemblies(self) -> None:
+        self.assertEqual(export.stamp_properties("e1", None), ["-p:BuckminsterEngineRevision=e1", "-p:BuckminsterProjectRevision="])
+
+
+if __name__ == "__main__":
+    unittest.main()

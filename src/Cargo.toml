@@ -13,6 +13,11 @@ winit = { git = "https://github.com/rust-windowing/winit", rev = "5a82761936380f
 [workspace.package]
 version = "0.0.0-dev"
 
-# Release backtraces need file:line; "line-tables-only" is the minimum for symbolized frames. A future release wasm build should opt back out (backtraces are Unsupported there), but not via [target] rustflags, which would strip dev wasm debug info too.
+# Release backtraces need file:line; "line-tables-only" is the minimum for symbolized frames. The export's wasm build opts back out (backtraces are Unsupported there) through its environment, not [target] rustflags, which would strip dev wasm debug info too.
 [profile.release]
 debug = "line-tables-only"
+
+# What `./tool.bat export` builds the native libraries with (tools/lib/buildtargets.py export_cargo): release, whose line tables an export splits out of the desktop library into a debug file of its own. Never strip: Linux frames keep their names from the symbol table when that file is absent.
+[profile.export]
+inherits = "release"
+strip = "none"

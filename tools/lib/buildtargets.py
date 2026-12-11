@@ -127,8 +127,72 @@ def threads_cargo(env: dict[str, str], cargo: str, dir_name: str, link_args: lis
     if configured is not None:
         env["CARGO_BUILD_BUILD_DIR"] = cargodirs.separate_build_dir(configured, dir_name)
     # Replaces any configured rustflags for these builds; the workspace configures none.
-    env["RUSTFLAGS"] = " ".join(["-C target-feature=+atomics,+bulk-memory,+mutable-globals", *(f"-C link-arg={arg}" for arg in link_args)])
-    return env, ["-Zbuild-std=std,panic_unwind", "--target-dir", cargodirs.separate_target_dir(util.repo_root(), dir_name)]
+    env["RUSTFLAGS"] = " ".join([*_THREADS_RUSTFLAGS, *(f"-C link-arg={arg}" for arg in link_args)])
+    return env, [_THREADS_BUILD_STD, "--target-dir", cargodirs.separate_target_dir(util.repo_root(), dir_name)]
+
+
+_THREADS_RUSTFLAGS = ("-C", "target-feature=+atomics,+bulk-memory,+mutable-globals")
+_THREADS_BUILD_STD = "-Zbuild-std=std,panic_unwind"
+# The cargo setup of an export build (tools/lib/export.py) for `triple`: the export profile, in target and build dirs of its own (cargodirs.EXPORT), since the path remap is a rustflag and cargo refingerprints every crate on it; the remap itself (cargodirs.remap_flags); on Linux the GNU build-id the export's record and debug file pair the library by; on wasm no debug info, which the link drops anyway; no build-machine rpath (BUCKMINSTER_EXPORT); and for the threaded web export a std rebuilt with atomics, as threads_cargo's. The flags go in CARGO_ENCODED_RUSTFLAGS, which splits on a separator no path holds, so a home with a space in it remaps whole. Returns the environment, the extra cargo arguments, and the directory cargo writes the outputs to.
+def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool) -> tuple[dict[str, str], list[str], str]:
+    env = dict(env)
+    dir_name = "export-threads" if threads else "export"
+    target_dir = cargodirs.separate_target_dir(util.repo_root(), dir_name)
+    configured = cargodirs.configured_build_dir(util.repo_root(), cargo, env)
+    build_dir = None
+    if configured is not None:
+        env["CARGO_BUILD_BUILD_DIR"] = cargodirs.separate_build_dir(configured, dir_name)
+        build_dir = cargodirs.expand_build_dir(util.repo_root(), env["CARGO_BUILD_BUILD_DIR"], env)
+    cargo_home = env.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
+    rust_src = os.path.join(rustc.sysroot(cargo), "lib", "rustlib", "src", "rust")
+    flags = cargodirs.remap_flags(cargodirs.workspace_root(util.repo_root()), target_dir, build_dir, cargo_home, rust_src)
+    args = ["--profile", cargodirs.EXPORT_PROFILE, "--target", triple, "--target-dir", target_dir]
+    if threads:
+        env["RUSTC_BOOTSTRAP"] = "1"
+        flags += _THREADS_RUSTFLAGS
+        args.append(_THREADS_BUILD_STD)
+    if "-linux-" in triple:
+        flags += ["-C", "link-arg=-Wl,--build-id"]
+    if triple == notices.WEB_TRIPLE:
+        env["CARGO_PROFILE_EXPORT_DEBUG"] = "false"
+    # The build scripts' switch for what only a shipped library must leave out (src/host-desktop/build.rs).
+    env["BUCKMINSTER_EXPORT"] = "1"
+    # Replaces any configured rustflags for these builds; the workspace configures none.
+    env.pop("RUSTFLAGS", None)
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+    return env, args, cargodirs.export_dir(util.repo_root(), triple, threads)
+
+
+def _run_export_cargo(command: list[str], env: dict[str, str]) -> int:
+    print("Executing: CARGO_ENCODED_RUSTFLAGS='" + env["CARGO_ENCODED_RUSTFLAGS"].replace("\x1f", " ") + "' " + " ".join(command))
+    return subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env).returncode
+
+
+# An export's desktop native libraries, for the host's triple (nothing is cross-compiled): the cdylib in the export profile, with wgpu-native and the license notices staged beside it as build-rust stages the dev build's, where an export's publish points src/NativeLibraries.props.
+def _build_rust_export() -> int:
+    cargo = _tool_env("BUCKMINSTER_CARGO")
+    try:
+        triple = rustc.host_triple(cargo)
+    except rustc.RustcError as error:
+        print(f"Error: {error}")
+        return 1
+    env, args, out_dir = export_cargo(dict(os.environ), cargo, triple, threads=False)
+    code = _run_export_cargo([cargo, "build", "-p", "buckminster-host-desktop", *args], env)
+    if code != 0:
+        return code
+    _stage_wgpu_native(out_dir)
+    return _write_native_notices(notices.DESKTOP_ROOT, None, notices.native_notices_path(out_dir))
+
+
+# An export's web archive, plain or threaded: build-rust-wasm's and build-rust-wasm-threads' in the export profile, with the license notices beside it.
+def _build_rust_wasm_export(threads: bool) -> int:
+    cargo = _tool_env("BUCKMINSTER_CARGO")
+    env, args, out_dir = export_cargo(dict(os.environ), cargo, notices.WEB_TRIPLE, threads)
+    code = _run_export_cargo([cargo, "rustc", "-p", "buckminster-wasm-root", "--crate-type", "staticlib", *args], env)
+    if code != 0:
+        return code
+    shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
+    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, notices.native_notices_path(out_dir))
 
 
 # The web WebGPU provider, staged where src/WasmLink.props links it (module doc in emdawnwebgpu.py), plain for the default build and compiled for shared memory for the threaded variants. Fast when nothing changed: the stamp decides.
@@ -235,6 +299,10 @@ def define() -> None:
     # The threaded web variants' archives, outside the default build: only a threaded publish links them, and webvariant.WebVariant.scons_targets is how the tools that publish one ask for them.
     rust_wasm_threads = sconsfacade.phony("build-rust-wasm-threads", _build_rust_wasm_threads)
     sconsfacade.phony("build-emdawnwebgpu-threads", _build_emdawnwebgpu_threads)
+    # An export's release-profile native builds (tools/lib/export.py), outside the default build: only `./tool.bat export` asks for them.
+    rust_export = sconsfacade.phony("build-rust-export", _build_rust_export)
+    rust_wasm_export = sconsfacade.phony("build-rust-wasm-export", lambda: _build_rust_wasm_export(threads=False))
+    rust_wasm_export_threads = sconsfacade.phony("build-rust-wasm-export-threads", lambda: _build_rust_wasm_export(threads=True))
     codegen = sconsfacade.phony("build-codegen", _build_codegen)
     shaders = sconsfacade.phony("build-shaders", _build_shaders)
     dotnet = sconsfacade.phony("build-dotnet", _build_dotnet)
@@ -244,6 +312,10 @@ def define() -> None:
     sconsfacade.depends(codegen, rust)
     # Both cargo runs of the Rust staticlibs lock the same workspace (Cargo.lock), so one after the other.
     sconsfacade.depends(rust_wasm_threads, rust_wasm)
+    # The export builds use dirs of their own but lock the same Cargo.lock, so each after the dev build its export always runs beside.
+    sconsfacade.depends(rust_export, rust)
+    sconsfacade.depends(rust_wasm_export, rust_wasm)
+    sconsfacade.depends(rust_wasm_export_threads, rust_wasm)
     sconsfacade.depends(dotnet, rust)
     sconsfacade.depends(dotnet, rust_wasm)
     sconsfacade.depends(dotnet, web_provider)

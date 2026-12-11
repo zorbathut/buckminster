@@ -417,7 +417,7 @@ fn source_path<'a>(file: Cow<'a, str>) -> Cow<'a, str> {
     }
 }
 
-// Where the cargo workspace sits in the repo: cargo hands rustc workspace crates' paths relative to it, and records carry them from the repo root, as C#'s PathMap writes engine paths. Rests on only the engine's own workspace yielding relative paths: a game crate's, or a dependency's under a remap to a relative target (cargo's trim-paths), would silently read ./src/ too, so PLAN.md's release remap must keep dependency paths absolute. LogPipelineTests resolves both languages' records against the tree to pin the two roots together.
+// Where the cargo workspace sits in the repo: cargo hands rustc workspace crates' paths relative to it, and records carry them from the repo root, as C#'s PathMap writes engine paths. Rests on only the engine's own workspace yielding relative paths: a game crate's, or a dependency's under a remap to a relative target (cargo's trim-paths), would silently read ./src/ too, so the export's remap keeps every path outside the workspace absolute-shaped (tools/lib/cargodirs.py remap_flags). LogPipelineTests resolves both languages' records against the tree to pin the two roots together.
 const ENGINE_SOURCE_ROOT: &str = "./src/";
 
 // The Rust producers' path, as records carry it (ARCHITECTURE.md "Logging"): separated by source_path, then rooted if relative. Rootedness is judged by string shape, not Path::is_absolute, which reads C:/ as relative on wasm; absolute paths (crates.io and git dependencies, the standard library) and the empty path of hand-built records keep their form.
@@ -801,6 +801,24 @@ mod tests {
         }
         assert_eq!(rooted(r"C:\Users\dev\lib.rs"), "C:/Users/dev/lib.rs");
         assert_eq!(rooted(r"\\server\share\lib.rs"), "//server/share/lib.rs");
+    }
+
+    // The paths an export's remap gives everything outside the workspace (tools/lib/cargodirs.py remap_flags) stay theirs, not the engine's; the workspace's own map to the relative form cargo already gives them.
+    #[buckminster_test_support::test]
+    fn engine_source_paths_keep_the_exports_remapped_paths() {
+        for kept in [
+            "/cargo/registry/src/index.crates.io-1/wgpu-core-25.0.0/src/lib.rs",
+            "/cargo/git/checkouts/winit-1/5a82761/src/lib.rs",
+            "/rust/library/std/src/panicking.rs",
+            "/target/x86_64-unknown-linux-gnu/export/build/x/out/gen.rs",
+            "/build/build/x/out/gen.rs",
+        ] {
+            assert_eq!(engine_source_path(Cow::Borrowed(kept)), kept);
+        }
+        assert_eq!(
+            engine_source_path(Cow::Borrowed("core/rust/demesne.rs")),
+            "./src/core/rust/demesne.rs"
+        );
     }
 
     #[buckminster_test_support::test]

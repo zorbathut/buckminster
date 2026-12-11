@@ -68,6 +68,23 @@ class WebVariant:
 
 DEFAULT = WebVariant(release=False, aot=False, threads=False)
 
+
+def _buildable() -> tuple[WebVariant, ...]:
+    variants: list[WebVariant] = []
+    for release in (False, True):
+        for aot in (False, True):
+            for threads in (False, True):
+                try:
+                    variants.append(WebVariant(release=release, aot=aot, threads=threads))
+                except VariantError:
+                    # Unbuildable combinations are what this enumeration leaves out.
+                    continue
+    return tuple(variants)
+
+
+# Every buildable variant, the default first.
+ALL = _buildable()
+
 # What makes a page cross-origin isolated, which a variant's pages need when WebVariant.isolated says so: whatever serves them sends these.
 ISOLATION_HEADERS = (("Cross-Origin-Opener-Policy", "same-origin"), ("Cross-Origin-Embedder-Policy", "require-corp"))
 

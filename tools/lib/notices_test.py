@@ -294,6 +294,16 @@ class Outputs(unittest.TestCase):
             problems = notices.output_problems(directory, notices.WEB_EXPECTED)
             self.assertIn(".NET runtime pack's third-party notices", "\n".join(problems))
 
+    def test_a_desktop_export_needs_the_runtime_packs_third_party_notices(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            pack_lines = "Microsoft.NETCore.App.Host.linux-x64 11.0.0 (part of .NET): LICENSE.txt\nMicrosoft.NETCore.App.Runtime.linux-x64 11.0.0: LICENSE.TXT\n"
+            _write(os.path.join(directory, notices.NOTICES_DIR, notices.DOTNET_NOTICES), "Title\n\n====\n" + pack_lines)
+            problems = notices.output_problems(directory, {notices.DOTNET_NOTICES: notices.DESKTOP_EXPORT_EXPECTED[notices.DOTNET_NOTICES]})
+            self.assertEqual(len(problems), 1)
+            self.assertIn(".NET runtime pack's third-party notices", problems[0])
+            _write(os.path.join(directory, notices.NOTICES_DIR, notices.DOTNET_NOTICES), "Title\n\n====\n" + pack_lines + "Microsoft.NETCore.App.Runtime.linux-x64 11.0.0: THIRD-PARTY-NOTICES.TXT\n")
+            self.assertEqual(notices.output_problems(directory, {notices.DOTNET_NOTICES: notices.DESKTOP_EXPORT_EXPECTED[notices.DOTNET_NOTICES]}), [])
+
 
 if __name__ == "__main__":
     unittest.main()

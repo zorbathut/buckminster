@@ -6,8 +6,10 @@ import subprocess
 
 # Each kind of threaded wasm build, by the dir name its target and build dirs are named for: the staticlib the threaded web variants link, and test-all's Rust threads test cell (buildtargets.threads_cargo).
 THREADED = ("threads", "threads-tests")
+# Each kind of export build (buildtargets.export_cargo): the release-profile native libraries every export target builds, and the threaded web export's staticlib, whose std is rebuilt with atomics as THREADED's is.
+EXPORT = ("export", "export-threads")
 # Every build that gets target and build dirs of its own, because its flags (which cargo fingerprints) differ from the default build's, so sharing dirs would rebuild each from scratch whenever the other ran.
-SEPARATE = THREADED
+SEPARATE = THREADED + EXPORT
 
 
 def target_dir(repo_root: str) -> str:
@@ -28,6 +30,23 @@ def separate_target_dir(repo_root: str, name: str) -> str:
     if name not in SEPARATE:
         raise ValueError(f"{name!r} isn't a build cargodirs.SEPARATE declares")
     return os.path.join(target_dir(repo_root), name)
+
+
+# The cargo profile an export builds with (src/Cargo.toml).
+EXPORT_PROFILE = "export"
+
+
+def export_dir(repo_root: str, triple: str, threads: bool) -> str:
+    """Where an export build (buildtargets.export_cargo) puts a triple's native library and what is staged beside it (wgpu-native, the license notices), which an export's publish points src/NativeLibraries.props or src/WasmLink.props at."""
+    return os.path.join(separate_target_dir(repo_root, "export-threads" if threads else "export"), triple, EXPORT_PROFILE)
+
+
+def remap_flags(workspace: str, target_dir: str, build_dir: str | None, cargo_home: str, rust_src: str) -> list[str]:
+    """rustc's path remaps for an export build (buildtargets.export_cargo), so no build-machine path reaches a shipped binary or its debug file.
+
+    The workspace maps to nothing, so its crates' paths read as cargo already hands them to rustc, relative to it, and the debug info's compile dir is empty. Everything else maps to an absolute-shaped prefix: the export's target dir to /target and its build dir to /build (build scripts' generated sources), crates.io and git dependencies under cargo's home to /cargo/registry/... and /cargo/git/..., and a rebuilt std (rust-src, for the threaded web export) to /rust/.... Absolute-shaped on purpose: the engine's log records tell the engine's own files by their relative paths (src/core/rust/logging.rs), so anything else remapped to a relative path would read as the engine's. rustc applies the last remap that matches, so the target dir, which lies inside the workspace, comes after it. The prebuilt std already reads /rustc/<hash>/."""
+    remaps = [(workspace, ""), (target_dir, "/target"), *([(build_dir, "/build")] if build_dir is not None else []), (cargo_home, "/cargo"), (rust_src, "/rust")]
+    return [f"--remap-path-prefix={os.path.normpath(source)}={replacement}" for source, replacement in remaps]
 
 
 def workspace_root(repo_root: str) -> str:

@@ -1,4 +1,4 @@
-"""Questions for the pinned Rust toolchain's rustc: its sysroot and its host triple, which the license notices and the build need."""
+"""Questions for the pinned Rust toolchain's rustc: its sysroot and its host triple, which the license notices, the export's path remap and its debug-info split all need."""
 
 import os
 import subprocess

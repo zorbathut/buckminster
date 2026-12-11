@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - Vector and rect types with arithmetic (`Vector2F`, `Rect2F` and their siblings).
 - Godot's value types, for porting Godot C# games, with conversions to the engine's own (`compat-godot`).
 - Web build options for release, AOT and threads (`./tool.bat serve --release --aot --threads`).
+- Release exports of a game for the web and desktop (`./tool.bat export`).
 - Binding-facing and host-facing APIs (`Buckminster.Ffi`, `Buckminster.Host`, `buckminster_core::thread`, `buckminster_core::registry`), for modules and hosts built outside the engine.
 - Binding generation for more Rust shapes (`buckminster_roots!`, `#[buckminster_descriptor]`, `#[buckminster_struct(extended)]`, `#[buckminster_trait]` in any module, out-buffers of mirrored structs, event records with variable-length data via `#[buckminster_struct(event, tail)]`, descriptors taken by other modules' exports).
 - License notices for the engine and everything it ships, in every desktop build and web publish (`notices/`).
