@@ -76,7 +76,7 @@ impl SurfaceEntry {
         configuration: RenderSurfaceConfiguration<'_>,
     ) -> Result<(), FfiError>;
 
-    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again, and one left alive is reported at the next acquire. Fails when no frame is out, or when its texture was destroyed first. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.
+    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again, and one left alive is reported at the next acquire. Fails when no frame is out, or when its texture was destroyed first. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop. A surface's first successful Present logs an Info record saying so.
     fn present(
         &mut self,
         surface: Rid<handle::Surface>,
@@ -1382,7 +1382,7 @@ public sealed class RenderSurface : IDisposable
     /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, mid-resize, or lost with its window): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after (RenderFrame does both). Fails when the surface was never configured or already has a frame out. Destroying the texture before Present abandons the frame, an error the next call reports and recovers from.
     public RenderTexture? GetCurrentTexture();
 
-    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again, and one left alive is reported at the next acquire. Fails when no frame is out, or when its texture was destroyed first. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.
+    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again, and one left alive is reported at the next acquire. Fails when no frame is out, or when its texture was destroyed first. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop. A surface's first successful Present logs an Info record saying so.
     public void Present();
 }
 

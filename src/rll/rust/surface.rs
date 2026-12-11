@@ -192,6 +192,9 @@ fn canvas_surface(instance: wg::WGPUInstance, selector: &std::ffi::CStr) -> wg::
     unsafe { wg::wgpuInstanceCreateSurface(instance, &descriptor) }
 }
 
+// What a surface's first successful present logs after its handle, once per surface: the evidence a project drew. On web, where Present only ends the frame, it means the first frame was submitted.
+const FIRST_PRESENT: &str = "presented its first frame";
+
 pub(crate) struct SurfaceEntry {
     // Null exactly while `pending` holds a selector.
     surface: wg::WGPUSurface,
@@ -204,6 +207,8 @@ pub(crate) struct SurfaceEntry {
     frame_leak_reported: bool,
     // Consecutive acquires that found the surface lost, since the last good one (saturating).
     lost_streak: u32,
+    // Whether FIRST_PRESENT was logged.
+    first_present_logged: bool,
     // Owned so the handles stay valid for the surface's lifetime; never read again after construction. None for a canvas.
     _window: Option<Box<dyn SurfaceWindow>>,
 }
@@ -638,6 +643,7 @@ impl SurfaceEntry {
                             frame: Frame::None,
                             frame_leak_reported: false,
                             lost_streak: 0,
+                            first_present_logged: false,
                             _window: window,
                         });
                     }
@@ -660,6 +666,7 @@ impl SurfaceEntry {
             frame: Frame::None,
             frame_leak_reported: false,
             lost_streak: 0,
+            first_present_logged: false,
             _window: window,
         })
     }
@@ -751,7 +758,7 @@ impl SurfaceEntry {
         Ok(())
     }
 
-    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again, and one left alive is reported at the next acquire. Fails when no frame is out, or when its texture was destroyed first. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.
+    /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again, and one left alive is reported at the next acquire. Fails when no frame is out, or when its texture was destroyed first. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop. A surface's first successful Present logs an Info record saying so.
     #[expect(unused_variables)]
     fn present(&mut self, surface: Rid<handle::Surface>, ctx: DeviceCtx) -> Result<(), FfiError> {
         const CALL: &str = "render_surface_present";
@@ -780,10 +787,6 @@ impl SurfaceEntry {
         };
         self.frame = Frame::Presented(token);
         // The browser presents a canvas's frame itself when the animation-frame task that rendered it returns; emdawnwebgpu aborts on an explicit present. So on web, Present only ends the frame.
-        #[cfg(target_os = "emscripten")]
-        {
-            Ok(())
-        }
         #[cfg(not(target_os = "emscripten"))]
         {
             let status = unsafe { wg::wgpuSurfacePresent(self.surface) };
@@ -796,8 +799,12 @@ impl SurfaceEntry {
                     ),
                 ));
             }
-            Ok(())
         }
+        if !self.first_present_logged {
+            self.first_present_logged = true;
+            log::info!("{CALL}: surface {:#x} {FIRST_PRESENT}", surface.raw());
+        }
+        Ok(())
     }
 
     /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.
@@ -1188,6 +1195,7 @@ mod tests {
             frame,
             frame_leak_reported: false,
             lost_streak: 0,
+            first_present_logged: false,
             _window: None,
         }
     }
@@ -1309,6 +1317,7 @@ mod tests {
                     frame: Frame::None,
                     frame_leak_reported: false,
                     lost_streak: 0,
+                    first_present_logged: false,
                     _window: Some(Box::new(window)),
                 }))
             }),

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Buckminster;
 using Buckminster.Ffi;
@@ -62,6 +63,43 @@ public class WebCanvasTests
         surface.Destroy();
         window.Destroy();
         await RenderTest.Settle(context, demesne);
+    }
+
+    // The record of a surface's first present (src/rll/rust/surface.rs FIRST_PRESENT).
+    private const string FirstPresent = "presented its first frame";
+
+    // A surface's first present is logged once, the evidence a project drew; later ones aren't. Counted after the scope closes, since Shutdown drains the last records.
+    [Test]
+    public async Task Present_LogsTheSurfacesFirstFrameOnce()
+    {
+        await HostWeb.ImportHostScript();
+        int firstPresents = 0;
+        ModuleWindow moduleWindow = new ModuleWindow();
+        using (new EngineScope([new ModulePlatformWeb(), new ModuleEvents(), moduleWindow], observe: record =>
+        {
+            if (record.Level == LogLevel.Info && record.Message.Contains(FirstPresent))
+            {
+                Interlocked.Increment(ref firstPresents);
+            }
+        }))
+        {
+            using Demesne demesne = new Demesne();
+            (RenderContext context, Window window, RenderSurface surface) = await CanvasSurface(moduleWindow, demesne);
+            for (int i = 0; i < 2; i++)
+            {
+                RenderTexture? frame = surface.GetCurrentTexture();
+                Assert.That(frame, Is.Not.Null);
+                RenderTextureView view = frame!.CreateView();
+                Clear(context.Device, view);
+                surface.Present();
+                view.Destroy();
+                frame.Destroy();
+            }
+            surface.Destroy();
+            window.Destroy();
+            await RenderTest.Settle(context, demesne);
+        }
+        Assert.That(firstPresents, Is.EqualTo(1));
     }
 
     // The backing store Configure sets must never feed back into the window's size: the default style gives the canvas a definite CSS size, so a surface configured at any size leaves the displayed size, and so the window, alone. An auto-sized canvas would take the configured size and report it as a resize.
