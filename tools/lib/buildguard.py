@@ -189,7 +189,7 @@ def output_roots(tree: str, projects: list[str], crashed: bool, build_dir: str |
         roots.append(Root(cargodirs.target_dir(tree), "cargo's outputs, which a crash can zero behind fingerprints that reached disk"))
         if build_dir is not None:
             roots.append(Root(build_dir, "cargo's intermediates (build.build-dir)"))
-            roots.extend(Root(cargodirs.threaded_build_dir(build_dir, name), "a threaded build's cargo intermediates") for name in cargodirs.THREADED)
+            roots.extend(Root(cargodirs.separate_build_dir(build_dir, name), "a separate build's cargo intermediates") for name in cargodirs.SEPARATE)
     unique: dict[str, Root] = {}
     for root in roots:
         unique.setdefault(os.path.normcase(os.path.abspath(root.path)), root)

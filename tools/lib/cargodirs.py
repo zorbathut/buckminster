@@ -1,11 +1,13 @@
-"""Where the engine's cargo builds put their outputs: the workspace's target dir, a configured build dir (cargo's build.build-dir, which keeps intermediates out of target/), and the threaded wasm builds' dirs of their own (buildtargets.threads_cargo). The build reads these to place its builds, and the build guard (buildguard.py) to clear them after a crash."""
+"""Where the engine's cargo builds put their outputs: the workspace's target dir, a configured build dir (cargo's build.build-dir, which keeps intermediates out of target/), and the dirs of their own that the builds with different flags get (SEPARATE). The build reads these to place its builds, and the build guard (buildguard.py) to clear them after a crash."""
 
 import json
 import os
 import subprocess
 
-# Each kind of threaded wasm build, by the dir name its target and build dirs are named for: the staticlib the threaded web variants link, and test-all's Rust threads test cell.
+# Each kind of threaded wasm build, by the dir name its target and build dirs are named for: the staticlib the threaded web variants link, and test-all's Rust threads test cell (buildtargets.threads_cargo).
 THREADED = ("threads", "threads-tests")
+# Every build that gets target and build dirs of its own, because its flags (which cargo fingerprints) differ from the default build's, so sharing dirs would rebuild each from scratch whenever the other ran.
+SEPARATE = THREADED
 
 
 def target_dir(repo_root: str) -> str:
@@ -22,9 +24,9 @@ def dev_wasm_dir(repo_root: str) -> str:
     return os.path.join(target_dir(repo_root), "wasm32-unknown-emscripten", "debug")
 
 
-def threaded_target_dir(repo_root: str, name: str) -> str:
-    if name not in THREADED:
-        raise ValueError(f"{name!r} isn't a threaded build cargodirs.THREADED declares")
+def separate_target_dir(repo_root: str, name: str) -> str:
+    if name not in SEPARATE:
+        raise ValueError(f"{name!r} isn't a build cargodirs.SEPARATE declares")
     return os.path.join(target_dir(repo_root), name)
 
 
@@ -65,8 +67,8 @@ def expand_build_dir(repo_root: str, configured: str, env: dict[str, str]) -> st
     return expanded
 
 
-def threaded_build_dir(configured: str, name: str) -> str:
-    """A threaded build's sibling of the configured build dir, suffixed with its name."""
-    if name not in THREADED:
-        raise ValueError(f"{name!r} isn't a threaded build cargodirs.THREADED declares")
+def separate_build_dir(configured: str, name: str) -> str:
+    """A separate build's sibling of the configured build dir, suffixed with its name."""
+    if name not in SEPARATE:
+        raise ValueError(f"{name!r} isn't a build cargodirs.SEPARATE declares")
     return configured + "-" + name

@@ -186,7 +186,7 @@ class RecoveryTests(unittest.TestCase):
             # As this machine's config writes it: an absolute prefix and cargo's {workspace-root}. On Windows that root is drive-absolute and can't nest under a prefix, so the workspace's path goes there without its drive, the shape the guard's ownership check accepts.
             configured = cache + os.path.splitdrive(cargodirs.workspace_root(tree))[1] if os.name == "nt" else cache + "/{workspace-root}"
             build_dir = cargodirs.expand_build_dir(tree, configured, {})
-            for directory in (build_dir, *(cargodirs.threaded_build_dir(build_dir, name) for name in cargodirs.THREADED)):
+            for directory in (build_dir, *(cargodirs.separate_build_dir(build_dir, name) for name in cargodirs.SEPARATE)):
                 _touch(os.path.join(directory, "debug", "incremental", "x"))
             _plant_marker(tree, "boot-before-the-crash", [])
             with contextlib.redirect_stdout(io.StringIO()) as out, _guard(tree, _FakePlatform(_BOOT), buildguard.BuildDir(path=build_dir, problem=None)):

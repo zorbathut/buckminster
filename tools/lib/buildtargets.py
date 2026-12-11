@@ -113,7 +113,7 @@ def _build_rust_wasm_threads() -> int:
     code = subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env).returncode
     if code != 0:
         return code
-    out_dir = os.path.join(cargodirs.threaded_target_dir(util.repo_root(), "threads"), "wasm32-unknown-emscripten", "debug")
+    out_dir = os.path.join(cargodirs.separate_target_dir(util.repo_root(), "threads"), "wasm32-unknown-emscripten", "debug")
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
     return 0
 
@@ -125,10 +125,10 @@ def threads_cargo(env: dict[str, str], cargo: str, dir_name: str, link_args: lis
     # A configured build dir would be shared with the default build, and the threaded build's flags invalidate the host artifacts there, so each build recompiled the other's proc-macros. A threaded build gets a sibling of it instead; with none configured, its own target dir already holds its intermediates apart.
     configured = cargodirs.configured_build_dir(util.repo_root(), cargo, env)
     if configured is not None:
-        env["CARGO_BUILD_BUILD_DIR"] = cargodirs.threaded_build_dir(configured, dir_name)
+        env["CARGO_BUILD_BUILD_DIR"] = cargodirs.separate_build_dir(configured, dir_name)
     # Replaces any configured rustflags for these builds; the workspace configures none.
     env["RUSTFLAGS"] = " ".join(["-C target-feature=+atomics,+bulk-memory,+mutable-globals", *(f"-C link-arg={arg}" for arg in link_args)])
-    return env, ["-Zbuild-std=std,panic_unwind", "--target-dir", cargodirs.threaded_target_dir(util.repo_root(), dir_name)]
+    return env, ["-Zbuild-std=std,panic_unwind", "--target-dir", cargodirs.separate_target_dir(util.repo_root(), dir_name)]
 
 
 # The web WebGPU provider, staged where src/WasmLink.props links it (module doc in emdawnwebgpu.py), plain for the default build and compiled for shared memory for the threaded variants. Fast when nothing changed: the stamp decides.
