@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
+from types import MappingProxyType
 from typing import cast
 
 from lib import util
@@ -44,6 +45,8 @@ class Section:
     argv: tuple[str, ...]
     needs: tuple[str, ...] = ()
     holds: tuple[str, ...] = ()
+    # Set in the child's environment on top of the parent's.
+    env: Mapping[str, str] = dataclasses.field(default_factory=lambda: MappingProxyType({}))
 
 
 @dataclasses.dataclass
@@ -78,9 +81,9 @@ class Report:
     outcomes: dict[str, Outcome] = dataclasses.field(default_factory=lambda: {})
     # The sections ready to run, waiting or running, that haven't finished.
     scheduled: dict[str, Schedule] = dataclasses.field(default_factory=lambda: {})
-    # The machine's memory in use (MemTotal less MemAvailable) when the run started, and at its highest while it ran, in MiB: what the run cost the machine, for sizing SLOTS and the holds. Per-section figures would mislead, since a .NET build does its work in reused MSBuild nodes and compiler servers that aren't the section's own processes.
-    memory_start_mib: float = 0.0
-    memory_peak_mib: float = 0.0
+    # The machine's memory in use (MemTotal less MemAvailable) when the run started, and at its highest while it ran, in MiB: what the run cost the machine, for sizing SLOTS and the holds. Per-section figures would mislead, since a .NET build does its work in reused MSBuild nodes and compiler servers that aren't the section's own processes. None until the run starts.
+    memory_start_mib: float | None = None
+    memory_peak_mib: float | None = None
     # The sections the backstop killed, which may have died mid-write.
     killed: set[str] = dataclasses.field(default_factory=lambda: set())
 
@@ -170,9 +173,9 @@ def printable(sections: Sequence[Section], finished: Collection[str], printed: i
 class _Child:
     """One section's child process and everything it starts: a session (and so a process group) of its own on POSIX, a Job object on Windows, either of which kill() ends whole."""
 
-    def __init__(self, argv: Sequence[str], log_path: str) -> None:
+    def __init__(self, argv: Sequence[str], log_path: str, extra_env: Mapping[str, str]) -> None:
         # Children write their logs as UTF-8 whatever the locale (Windows redirects stdout in its code page otherwise, which can't encode a test's output).
-        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", **extra_env)
         with open(log_path, "wb") as log:
             if sys.platform == "win32":
                 self._job = _win_job()
@@ -262,7 +265,7 @@ def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]
                 finish(name, False, 0.0)
             for name in step.start:
                 print(f"-- started {name}", flush=True)
-                child = _Child(by_name[name].argv, log_path(name))
+                child = _Child(by_name[name].argv, log_path(name), by_name[name].env)
                 children.append(child)
                 running[name] = (child, now)
                 report.scheduled[name].started_at = now
@@ -301,7 +304,7 @@ def _reap_one(running: dict[str, tuple[_Child, float]], finish: Callable[[str, b
                 del running[name]
                 finish(name, code == 0, time.monotonic() - started)
                 return
-        report.memory_peak_mib = max(report.memory_peak_mib, _memory_in_use_mib())
+        report.memory_peak_mib = max(report.memory_peak_mib or 0.0, _memory_in_use_mib())
         now = time.monotonic()
         for name, (child, started) in running.items():
             if now - started > SECTION_TIMEOUT and name not in report.killed:
@@ -333,19 +336,30 @@ def _restore_termination_handlers(previous: Mapping[int, object]) -> None:
 
 def _memory_in_use_mib() -> float:
     """The machine's memory in use, in MiB: MemTotal less MemAvailable on Linux, the same pair from GlobalMemoryStatusEx on Windows."""
+    total, available = _memory_mib()
+    return total - available
+
+
+def memory_total_mib() -> float:
+    """The machine's memory, in MiB."""
+    return _memory_mib()[0]
+
+
+def _memory_mib() -> tuple[float, float]:
+    """The machine's total and available memory, in MiB."""
     if sys.platform == "win32":
         status = _MemoryStatusEx()
         status.dwLength = ctypes.sizeof(status)
         if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
             raise ctypes.WinError()
-        return (status.ullTotalPhys - status.ullAvailPhys) / 2**20
+        return status.ullTotalPhys / 2**20, status.ullAvailPhys / 2**20
     fields: dict[str, int] = {}
     with open("/proc/meminfo", encoding="ascii") as meminfo:
         for line in meminfo:
             key, value = line.split(":", 1)
             fields[key] = int(value.split()[0])
     # /proc/meminfo counts in KiB.
-    return (fields["MemTotal"] - fields["MemAvailable"]) / 1024
+    return fields["MemTotal"] / 1024, fields["MemAvailable"] / 1024
 
 
 # --- Windows: Job objects, through ctypes (the stdlib has no binding).

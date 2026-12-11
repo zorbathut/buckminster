@@ -1,4 +1,4 @@
-"""Where a tool run's time goes: spans that processes write as they go.
+"""Where a tool run's time goes: spans that processes write as they go, which test-all's per-run record (lib/timingrecord.py) is built from. See ARCHITECTURE.md "Where test-all's time goes".
 
 A span is a named stretch of one process's work. `span(name)` appends a begin line and an end line to the JSONL file SINK_ENV names, so a process killed mid-span still leaves its begin. With no sink set, spans record nothing: timing is telemetry a caller opts into, not part of what the code does, and a sink that can't be written is reported and then ignored. A process's children inherit its sink and its open span (PARENT_ENV), so a scons run's targets land in the spans of whoever started it (test-all's build, or a row that runs scons itself), nested under the span that ran scons.
 

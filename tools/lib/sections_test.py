@@ -183,6 +183,13 @@ class Waits(unittest.TestCase):
             sections.run(listed, logs, lambda _: None, report)
         self.assertIsNone(report.outcomes["after"].schedule)
 
+    def test_a_sections_env_reaches_its_child(self) -> None:
+        listed = [sections.Section("reads", _python("import os, sys; sys.exit(0 if os.environ['BUCKMINSTER_SECTIONS_TEST'] == 'given' else 1)"), env={"BUCKMINSTER_SECTIONS_TEST": "given"})]
+        with tempfile.TemporaryDirectory() as logs, redirect_stdout(io.StringIO()):
+            report = sections.Report()
+            sections.run(listed, logs, lambda _: None, report)
+        self.assertTrue(report.outcomes["reads"].passed)
+
 
 if __name__ == "__main__":
     unittest.main()

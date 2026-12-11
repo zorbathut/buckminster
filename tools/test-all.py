@@ -9,8 +9,11 @@ import os
 import shutil
 import subprocess
 import sys
+import secrets
+import socket
 import tempfile
 import time
+import traceback
 from collections.abc import Callable, Generator, Mapping
 from types import MappingProxyType
 from typing import cast
@@ -30,6 +33,7 @@ from lib import sections
 from lib import shadergen
 from lib import suites
 from lib import timing
+from lib import timingrecord
 from lib import toolchains
 from lib import util
 from lib import wasmbrowser
@@ -722,45 +726,127 @@ def run(args: list[str]) -> None:
     if not runnable:
         print(f"Error: none of the selected rows can run on {platform.value}; a run that checks nothing would pass with no evidence")
         sys.exit(1)
-    tc = toolchains.ensure_toolchains(matrix.toolchain_needs(runnable))
-    src = os.path.join(util.repo_root(), "src")
-    with buildguard.guard(tc.cargo):
-        build_start = time.monotonic()
-        util.run(["scons", *matrix.scons_targets(runnable)], cwd=util.repo_root(), env=toolchains.tool_env(tc))
-        build_seconds = time.monotonic() - build_start
+    _run_recorded(args, selected, runnable, not_run, platform)
 
-        matrix_start = time.monotonic()
-        # Kept when the run is cut short, since what was still running is only in there.
-        log_dir = tempfile.mkdtemp(prefix="test-all-logs-", dir=os.path.join(src, "target"))
-        this = os.path.abspath(__file__)
-        schedule = [sections.Section(row.name, (sys.executable, "-u", this, "--child", row.name), needs=row.needs, holds=matrix.holds_on(row, platform)) for row in runnable]
-        report = sections.Report()
-        sections.run(schedule, log_dir, _banner, report)
-        shutil.rmtree(log_dir)
-        matrix_seconds = time.monotonic() - matrix_start
-        # After every section, so it sees everything they wrote.
-        _banner("build-outputs-covered")
-        covered = _check_outputs_covered()
 
-        _banner("summary")
-        print(f"{'build':40s}      {build_seconds:7.1f}s")
-        outcomes = report.outcomes
-        for row in selected:
-            if row.name in not_run:
-                print(f"{row.name:40s} NOT RUN  {not_run[row.name]}")
-            else:
-                outcome = outcomes[row.name]
-                print(f"{row.name:40s} {'PASS' if outcome.passed else 'FAIL'} {outcome.seconds:7.1f}s")
-        print(f"{'build-outputs-covered':40s} {'PASS' if covered else 'FAIL'}")
-        print(f"{'total (wall clock)':40s}      {build_seconds + matrix_seconds:7.1f}s")
-        if not_run:
-            print(f"{len(not_run)} of {len(selected)} rows not run on {platform.value} (reasons above)")
-        print(f"memory in use: {report.memory_start_mib:.0f} MiB at the start, {report.memory_peak_mib:.0f} MiB at the peak")
-        if report.killed:
-            # The backstop's kill may have torn what the section was writing, so the tree stays marked unfinished (tools/lib/buildguard.py).
-            raise util.Terminated(1)
-        sys.exit(0 if covered and all(outcome.passed for outcome in report.outcomes.values()) else 1)
+def _git_facts(root: str) -> tuple[str | None, bool | None]:
+    """The checkout's commit and whether its tree differs from it, untracked files included; neither for a tree without git metadata (an extracted archive), or when git can't say, which is reported, since the record is telemetry and mustn't stop the run."""
+    if not os.path.exists(os.path.join(root, ".git")):
+        return None, None
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True)
+    status = subprocess.run(["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True)
+    if commit.returncode != 0 or status.returncode != 0:
+        print(f"warning: the timing record won't name the commit: git failed ({(commit.stderr or status.stderr).strip()})")
+        return None, None
+    return commit.stdout.strip(), bool(status.stdout.strip())
 
+
+def _run_recorded(args: list[str], selected: list[matrix.Row[Context]], runnable: list[matrix.Row[Context]], not_run: Mapping[str, str], platform: matrix.Platform) -> None:
+    """Provisions, builds and runs the rows, and records where the time went (lib/timing.py, lib/timingrecord.py): every exit that test-all's own process survives writes the run's record, to the main checkout's history. The record is telemetry: failing to write it is reported, never a failed run."""
+    anchor = time.monotonic()
+    started = time.time()
+    root = util.repo_root()
+    commit, dirty = _git_facts(root)
+    worktree = os.path.basename(root)
+    record_path = timingrecord.history_path(provision.main_checkout(root), worktree, started, secrets.token_hex(4))
+    # The run's own spans, fresh. Set in this process's environment, so the build's scons inherits it; each row's child gets a sink of its own instead, and whatever sink or open span this process was started under is replaced.
+    run_sink = record_path + ".spans"
+    try:
+        os.makedirs(os.path.dirname(run_sink), exist_ok=True)
+        open(run_sink, "w", encoding="utf-8").close()
+        os.environ[timing.SINK_ENV] = run_sink
+    except OSError as error:
+        print(f"warning: no timing record for this run: couldn't create {run_sink}: {error}")
+        os.environ.pop(timing.SINK_ENV, None)
+    os.environ.pop(timing.PARENT_ENV, None)
+    report = sections.Report()
+    log_dir: str | None = None
+    outcome = "error"
+    record: dict[str, object] | None = None
+
+    def build_record() -> dict[str, object]:
+        now = time.monotonic()
+        facts = timingrecord.RunFacts(
+            started_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started)),
+            commit=commit,
+            dirty=dirty,
+            worktree=worktree,
+            argv=args,
+            rows=[row.name for row in selected],
+            not_run=not_run,
+            complete=len(selected) == len(ROWS),
+            host={"name": socket.gethostname(), "platform": platform.value, "cpus": os.cpu_count(), "memory_mib": round(sections.memory_total_mib()), "cargo_build_jobs": os.environ.get("CARGO_BUILD_JOBS"), "slots": sections.SLOTS, "holds": dict(sections.HOLDS)},
+            outcome=outcome,
+            memory_start_mib=report.memory_start_mib,
+            memory_peak_mib=report.memory_peak_mib,
+        )
+        # No log dir: the run stopped before the matrix, so no row ran.
+        rows = [] if log_dir is None else [timingrecord.row_entry(row.name, report, os.path.join(log_dir, f"{row.name}.spans"), anchor, now) for row in runnable]
+        return timingrecord.run_record(facts, timing.read_spans(run_sink, anchor), rows)
+
+    try:
+        with contextlib.ExitStack() as guarded:
+            with timing.span("provision"):
+                tc = toolchains.ensure_toolchains(matrix.toolchain_needs(runnable))
+            with timing.span("guard"):
+                guarded.enter_context(buildguard.guard(tc.cargo))
+            command = ["scons", *matrix.scons_targets(runnable)]
+            with timing.span(timingrecord.BUILD_SPAN) as build:
+                code = util.run(command, check=False, cwd=root, env=toolchains.tool_env(tc))
+                build.ok = code == 0
+            if code != 0:
+                outcome = "build-failed"
+                print(f"Command failed with exit code {code}: " + " ".join(command))
+                sys.exit(code)
+
+            with timing.span(timingrecord.MATRIX_SPAN):
+                # Kept when the run is cut short, since what was still running is only in there.
+                log_dir = tempfile.mkdtemp(prefix="test-all-logs-", dir=os.path.join(root, "src", "target"))
+                this = os.path.abspath(__file__)
+                schedule = [sections.Section(row.name, (sys.executable, "-u", this, "--child", row.name), needs=row.needs, holds=matrix.holds_on(row, platform), env={timing.SINK_ENV: os.path.join(log_dir, f"{row.name}.spans")}) for row in runnable]
+                sections.run(schedule, log_dir, _banner, report)
+            # After every section, so it sees everything they wrote.
+            _banner(timingrecord.COVERED_SPAN)
+            with timing.span(timingrecord.COVERED_SPAN) as checked:
+                covered = _check_outputs_covered()
+                checked.ok = covered
+            passed = covered and all(each.passed for each in report.outcomes.values())
+            outcome = "killed" if report.killed else "passed" if passed else "failed"
+            record = build_record()
+            shutil.rmtree(log_dir)
+
+            _banner("summary")
+            for line in timingrecord.summary_lines(record):
+                print(line)
+            print(f"{'total (wall clock)':40s}      {time.monotonic() - anchor:7.1f}s")
+            if not_run:
+                print(f"{len(not_run)} of {len(selected)} rows not run on {platform.value} (reasons above)")
+            memory = cast(dict[str, int], record["memory_mib"])
+            print(f"memory in use: {memory['start']} MiB at the start, {memory['peak']} MiB at the peak")
+            if report.killed:
+                # The backstop's kill may have torn what the section was writing, so the tree stays marked unfinished (tools/lib/buildguard.py).
+                raise util.Terminated(1)
+            sys.exit(0 if passed else 1)
+    except (KeyboardInterrupt, util.Terminated):
+        if outcome not in ("killed", "passed", "failed"):
+            outcome = "interrupted"
+        raise
+    finally:
+        _write_run_record(record_path, run_sink, record, build_record)
+
+
+def _write_run_record(record_path: str, run_sink: str, record: dict[str, object] | None, build_record: Callable[[], dict[str, object]]) -> None:
+    """Writes the run's record, built now unless the run got as far as building it, and says where. Any failure here, a bug included, is reported with its trace and doesn't change how the run ended: the record is telemetry."""
+    if os.environ.get(timing.SINK_ENV) != run_sink:
+        # The sink couldn't be created; that was reported when the run began.
+        return
+    try:
+        timingrecord.write_record(record_path, record if record is not None else build_record())
+        os.remove(run_sink)
+    except Exception:
+        print(f"warning: couldn't write the run's timing record {record_path}:\n{traceback.format_exc()}")
+        return
+    print(f"timing record: {record_path}")
 
 if __name__ == "__main__":
     run(sys.argv[1:])
