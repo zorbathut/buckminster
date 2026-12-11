@@ -37,6 +37,9 @@ PIXEL_CHECKER_SIZE = 16
 # The display scale the windowed smoke runs the desktop host at (winit's WINIT_X11_SCALE_FACTOR), so the demo's logical window size and its reported scale differ from its pixels.
 DESKTOP_SCALE = 1.5
 
+# The demo's 640x360 logical window in device pixels at DESKTOP_SCALE.
+DEMO_SIZE = (960, 540)
+
 
 def ring_points(width: int, height: int) -> list[tuple[int, int]]:
     """Pixels on the circle the demo's quads are centered on, one per degree."""
@@ -117,7 +120,7 @@ MOUSE_STEPS = [
 
 # The demo's window is 640x360 logical pixels, shown at DESKTOP_SCALE. It opens under the pointer, which Xvfb starts mid-screen and which ignores moves until a client has a window, so the mouse first leaves it, and the mouse steps start outside as on the web.
 STEPS = [
-    Step([], ["mouse inside"], (960, 540)),
+    Step([], ["mouse inside"], DEMO_SIZE),
     Step(MOUSE_LEAVE, ["mouse outside"], None),
     Step(["windowfocus", "--sync", "{wid}"], ["focus gained"], None),
     *KEY_STEPS,
@@ -453,7 +456,7 @@ def dump_image(image: Image, dump_dir: str, name: str) -> str:
     return path
 
 
-def _await_shot(wid: str, size: tuple[int, int], env: dict[str, str], dump_dir: str, name: str) -> None:
+def await_shot(wid: str, size: tuple[int, int], env: dict[str, str], dump_dir: str, name: str) -> None:
     """Polls screenshots until one passes or the step timeout passes; a failure dumps the last shot into `dump_dir`."""
     deadline = time.monotonic() + _STEP_TIMEOUT
     reasons = ["no screenshot was taken"]
@@ -474,6 +477,30 @@ def _await_shot(wid: str, size: tuple[int, int], env: dict[str, str], dump_dir: 
     raise StepFailed(f"after {_STEP_TIMEOUT}s of screenshots: " + "; ".join(reasons))
 
 
+def missing_prerequisites() -> list[str]:
+    """Why a demo smoke can't run on this machine, or an empty list."""
+    return [f"{prerequisite.name} is missing ({prerequisite.purpose}); ./tool.bat test-all offers to install it" for prerequisite in [*PREREQUISITES, LAVAPIPE] if not prerequisite.present()]
+
+
+def demo_env(display: str, icd: str) -> dict[str, str]:
+    """The desktop host's environment for a demo smoke: on the Xvfb `display`, rendering through the lavapipe ICD `icd`, at DESKTOP_SCALE."""
+    env = dict(os.environ)
+    env["DISPLAY"] = display
+    # winit picks Wayland whenever WAYLAND_DISPLAY is set, which would put the window on the developer's desktop instead of Xvfb.
+    env.pop("WAYLAND_DISPLAY", None)
+    env["VK_DRIVER_FILES"] = icd
+    env["WINIT_X11_SCALE_FACTOR"] = str(DESKTOP_SCALE)
+    return env
+
+
+def find_demo_window(env: dict[str, str]) -> str:
+    """The demo window's X id, waiting for it to exist; its title is the demo's, a prefix match."""
+    found = xdotool(["search", "--sync", "--name", "^Buckminster demo"], env).split()
+    if len(found) != 1:
+        raise StepFailed(f"expected exactly one 'Buckminster demo' window, xdotool found {found}")
+    return found[0]
+
+
 @dataclass(frozen=True)
 class Outcome:
     stdout: str
@@ -483,7 +510,7 @@ class Outcome:
 
 def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
     """Runs the windowed demo through STEPS and judges it. Each step's action waits for the previous step's lines, so the table drives the host in lockstep with no fixed delays. Raises RuntimeError when Xvfb fails to start."""
-    missing = [f"{prerequisite.name} is missing ({prerequisite.purpose}); ./tool.bat test-all offers to install it" for prerequisite in [*PREREQUISITES, LAVAPIPE] if not prerequisite.present()]
+    missing = missing_prerequisites()
     if missing:
         return Outcome("", "", missing)
     icd = find_lavapipe_icd(_ICD_DIRS)
@@ -494,12 +521,7 @@ def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
         xvfb, display = _start_xvfb(xvfb_log)
         host: subprocess.Popen[str] | None = None
         try:
-            env = dict(os.environ)
-            env["DISPLAY"] = display
-            # winit picks Wayland whenever WAYLAND_DISPLAY is set, which would put the window on the developer's desktop instead of Xvfb.
-            env.pop("WAYLAND_DISPLAY", None)
-            env["VK_DRIVER_FILES"] = icd
-            env["WINIT_X11_SCALE_FACTOR"] = str(DESKTOP_SCALE)
+            env = demo_env(display, icd)
             print(f"Executing on {display} with {icd}: {dotnet} {host_dll}")
             host = subprocess.Popen([dotnet, host_dll], cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
             assert host.stdout is not None and host.stderr is not None
@@ -537,13 +559,10 @@ def _drive(host: subprocess.Popen[str], stdout: _OutputCollector, env: dict[str,
     # The window exists once the demo logs its creation; its title is the demo's, a prefix match.
     if not _await_lines(host, stdout, lambda text: f"{_DEMO_MARKER}window " in text):
         raise StepFailed("the demo never logged its window's creation")
-    created = f"created at 960x540 scale {DESKTOP_SCALE}"
+    created = f"created at {DEMO_SIZE[0]}x{DEMO_SIZE[1]} scale {DESKTOP_SCALE}"
     if created not in stdout.text():
         raise StepFailed(f"the demo's window wasn't {created}: {[line for line in stdout.text().splitlines() if f'{_DEMO_MARKER}window ' in line]}")
-    found = xdotool(["search", "--sync", "--name", "^Buckminster demo"], env).split()
-    if len(found) != 1:
-        raise StepFailed(f"expected exactly one 'Buckminster demo' window, xdotool found {found}")
-    wid = found[0]
+    wid = find_demo_window(env)
     expected: list[str] = []
     for index, step in enumerate(STEPS):
         if step.action:
@@ -553,7 +572,7 @@ def _drive(host: subprocess.Popen[str], stdout: _OutputCollector, env: dict[str,
         if not _met(stdout.text(), expected):
             return
         if step.shot is not None:
-            _await_shot(wid, step.shot, env, dump_dir, f"step{index}")
+            await_shot(wid, step.shot, env, dump_dir, f"step{index}")
 
 
 def _met(text: str, expected: list[str]) -> bool:

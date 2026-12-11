@@ -128,8 +128,12 @@ def _run_desktop_smoke(dotnet: str, dll: str) -> bool:
 
 # The windowed demo smoke: the same executable on an owned Xvfb with lavapipe, driven by xdotool (driver and verdict: windowsmoke). Screenshot failures dump next to the dll, where CI's failure upload collects them.
 def _run_windowed_smoke(dotnet: str, dll: str) -> bool:
+    return _report_window_smoke(lambda: windowsmoke.run(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "golden-failures")))
+
+
+def _report_window_smoke(run: Callable[[], windowsmoke.Outcome]) -> bool:
     try:
-        outcome = windowsmoke.run(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "golden-failures"))
+        outcome = run()
     except (RuntimeError, OSError) as error:
         print(f"FAIL: {error}")
         return False
