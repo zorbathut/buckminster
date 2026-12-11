@@ -43,7 +43,7 @@ public sealed class ArrangeContext
     /// Removes a child this layout realized. Children added through the tree API can't be released.
     public void Release(Node child);
 
-    /// Repaints the arranging node: for a layout whose own Vector2F) draws what this arrange decided (a scroll view's bar appearing as its content grows), which would otherwise stay as last painted while the node's size doesn't change. Arrange is the one place a layout can mark this, as its properties' setters are refused during it.
+    /// Repaints the arranging node: for a layout whose own Paint draws what this arrange decided (a scroll view's bar appearing as its content grows), which would otherwise stay as last painted while the node's size doesn't change. Arrange is the one place a layout can mark this, as its properties' setters are refused during it.
     public void Repaint();
 }
 
@@ -138,13 +138,13 @@ public enum FocusCause
     /// A pointer press on a node focusable by press, or one the game took ending a press-given focus.
     Press = 2,
 
-    /// The app: Node), or editing beginning on a node.
+    /// The app: Focus, or editing beginning on a node.
     Code = 3,
 
     /// The input repairing focus: the focused node left, was disabled or went under a modal, or a navigation scope came to the top.
     Restore = 4,
 
-    /// Assistive tech, such as a screen reader moving to a node (String)). A text field starts editing, as it does for Tab.
+    /// Assistive tech, such as a screen reader moving to a node (Perform). A text field starts editing, as it does for Tab.
     Assistive = 5,
 }
 
@@ -229,7 +229,7 @@ public abstract class InputBehavior
 {
     protected InputBehavior();
 
-    /// Assistive tech asked this node to set its value, step it, or expand or collapse (SemanticRequest); call Use when it's done. Asked only of the node itself. A click arrives as Accept, through NavInput).
+    /// Assistive tech asked this node to set its value, step it, or expand or collapse (SemanticRequest); call Use when it's done. Asked only of the node itself. A click arrives as Accept, through Navigate.
     public virtual void Assist(SemanticRequest request);
 
     /// Another button went down or up during an interaction this behaviour takes part in.
@@ -238,7 +238,7 @@ public abstract class InputBehavior
     /// What this behaviour's editing shows the platform's text input while user edits its node: the text, selection and caret. Null, the default, for a behaviour that edits nothing.
     public virtual TextEditView? EditView(UiUser user);
 
-    /// A user started or stopped editing this node (Node)).
+    /// A user started or stopped editing this node (BeginEditing).
     public virtual void EditingChanged(EditingChange change);
 
     /// The interaction this behaviour took part in ended for it, exactly once.
@@ -268,13 +268,13 @@ public abstract class InputBehavior
     /// A press on the hit path, on its way up from the target. Call Track or Claim to take part in the interaction it starts.
     public virtual void Press(PointerPress press);
 
-    /// A key, on its way down from the outermost node to the focused one, before any KeyInput).
+    /// A key, on its way down from the outermost node to the focused one, before any Key.
     public virtual void PreviewKey(KeyInput key);
 
     /// A navigation action, on its way down from the outermost node to the focused one.
     public virtual void PreviewNavigate(NavInput nav);
 
-    /// A press on the hit path, on its way down from the outermost node, before any PointerPress). Claiming here takes the interaction before descendants see it.
+    /// A press on the hit path, on its way down from the outermost node, before any Press. Claiming here takes the interaction before descendants see it.
     public virtual void PreviewPress(PointerPress press);
 
     /// Text for this node, which a user is editing: an insert at the caret, the IME's composition, or a deletion.
@@ -284,7 +284,7 @@ public abstract class InputBehavior
     public virtual void Wheel(WheelTurn turn);
 }
 
-/// A button's input: it activates on a primary press released over its node (a press dragged off and released elsewhere doesn't), and on Accept released while it or something inside it is focused, never on a cancelled release. While a pointer holds it down, or Accept, its node is pressed (IsPressed), which its look shows. Attach it with InputButton), or to a node set up as you like.
+/// A button's input: it activates on a primary press released over its node (a press dragged off and released elsewhere doesn't), and on Accept released while it or something inside it is focused, never on a cancelled release. While a pointer holds it down, or Accept, its node is pressed (IsPressed), which its look shows. Attach it with Button, or to a node set up as you like.
 public sealed class InputButton : InputBehavior
 {
     public InputButton();
@@ -427,28 +427,28 @@ public abstract class Layout
     /// Whether the node's children are clipped to its rectangle when drawn, whatever ClipChildren says. Scroll viewports clip.
     public bool ClipsChildren { get; }
 
-    /// Whether what the layout paints itself (Vector2F)) is clipped to the node's rectangle when drawn: a single-line text field scrolling its text. Default false. Children are clipped by ClipsChildren instead.
+    /// Whether what the layout paints itself (Paint) is clipped to the node's rectangle when drawn: a single-line text field scrolling its text. Default false. Children are clipped by ClipsChildren instead.
     public bool ClipsContent { get; }
 
     /// Whether this layout's measured size never depends on its children. If so, changes below the node stop there instead of remeasuring its ancestors.
     public bool MeasuresWithoutChildren { get; }
 
-    /// The type of per-child parameters this layout reads from its children (LayoutParams), or null if it reads none. A child carrying parameters of any other type is refused when they are set or it is added, so this must not change while the layout is on a node, and nor may what ILayoutParams) accepts.
+    /// The type of per-child parameters this layout reads from its children (LayoutParams), or null if it reads none. A child carrying parameters of any other type is refused when they are set or it is added, so this must not change while the layout is on a node, and nor may what ValidateChildParams accepts.
     public Type? ParamsType { get; }
 
-    /// The slots its node keeps children in (NodeSlot)), in the order they paint and navigate; none, the default, for a layout that takes no children. Read once, when the layout is set on its node, so it must not change; names must be unique.
+    /// The slots its node keeps children in (ChildrenIn), in the order they paint and navigate; none, the default, for a layout that takes no children. Read once, when the layout is set on its node, so it must not change; names must be unique.
     public IReadOnlyList<NodeSlot> Slots { get; }
 
     /// Places every child within a content box of size, in logical coordinates (inline start, block start).
     public abstract void Arrange(ArrangeContext context, Vector2F size);
 
-    /// For changes String) can't express: checks the change, runs apply, and marks the node with invalidation. The caller skips equal values itself, outside any method building apply's closure, which C# allocates on entry to that method, equal value or not.
+    /// For changes Set can't express: checks the change, runs apply, and marks the node with invalidation. The caller skips equal values itself, outside any method building apply's closure, which C# allocates on entry to that method, equal value or not.
     protected void Change(string property, Invalidation invalidation, Action apply);
 
     /// What the node is to assistive tech, from what the layout knows (a text's text, a field's value and selection), read each time the semantics tree is built; the node's own Semantics overrides it field by field. Null, the default, for nothing. Like measure it must change nothing.
     public virtual Semantics? Describe();
 
-    /// Whether a pointer at point hits the node itself, in the coordinates Vector2F) draws in (physical, from the content box's top-left), for a layout whose node passes hits through to its children (Children) but paints something of its own that takes input: a scroll view's bar. Asked only where no child is hit. Like measure it must change nothing. The default hits nothing.
+    /// Whether a pointer at point hits the node itself, in the coordinates Paint draws in (physical, from the content box's top-left), for a layout whose node passes hits through to its children (Children) but paints something of its own that takes input: a scroll view's bar. Asked only where no child is hit. Like measure it must change nothing. The default hits nothing.
     public virtual bool HitsContent(Vector2F point);
 
     /// The content's minimum and natural height at content width width.
@@ -470,7 +470,7 @@ public abstract class Layout
     protected internal virtual void ValidateChildParams(Node child, ILayoutParams parameters);
 }
 
-/// A check box: an indicator at the inline start, checked or not, then at most one content child (its label, or anything), which activating anywhere on the node toggles: a primary press released over it, or Accept. It paints the indicator from Style in its node's interaction state, so the whole row's hover, press and disabled reach it. Set a node up as one with LayoutCheck).
+/// A check box: an indicator at the inline start, checked or not, then at most one content child (its label, or anything), which activating anywhere on the node toggles: a primary press released over it, or Accept. It paints the indicator from Style in its node's interaction state, so the whole row's hover, press and disabled reach it. Set a node up as one with CheckBox.
 public sealed class LayoutCheck : Layout
 {
     /// An unchecked check box.
@@ -547,7 +547,7 @@ public readonly struct LayoutChildren
     public LayoutChild this[int index] { get; }
 }
 
-/// A dropdown: it shows the label of the option its Value chooses, then an arrow, and activating it (a primary press released over it, or Accept) opens a list of its Options below it, in a popup in its own layer. Choosing an option there sets the value and closes the list; a press outside the list, or Back, closes it without choosing. Opened by navigation, focus starts on the chosen option. It has no children: it measures to its widest label, so choosing never resizes it, and sets its text in the style and ink its node gives it. Assistive tech sees a button with the chosen label as its value, expanded while the list is open. Set a node up as one with LayoutDropdown{``0}).
+/// A dropdown: it shows the label of the option its Value chooses, then an arrow, and activating it (a primary press released over it, or Accept) opens a list of its Options below it, in a popup in its own layer. Choosing an option there sets the value and closes the list; a press outside the list, or Back, closes it without choosing. Opened by navigation, focus starts on the chosen option. It has no children: it measures to its widest label, so choosing never resizes it, and sets its text in the style and ink its node gives it. Assistive tech sees a button with the chosen label as its value, expanded while the list is open. Set a node up as one with Dropdown.
 public sealed class LayoutDropdown<T> : Layout
 {
     /// A dropdown choosing initial, with no options yet.
@@ -597,7 +597,7 @@ public sealed class LayoutFlow : Layout
     public override Extent MeasureWidth(MeasureContext context);
 }
 
-/// Lays children out in cells given by their ParamsGrids. Columns are sized first, from the children's widths; rows then from the children's heights at their cells' widths. A track's rule is Fit (by content), Single), or Single) (content, plus a weighted share of spare space). A child spanning several tracks spreads whatever its size exceeds the tracks' total over the non-fixed tracks it spans, equally.
+/// Lays children out in cells given by their ParamsGrids. Columns are sized first, from the children's widths; rows then from the children's heights at their cells' widths. A track's rule is Fit (by content), Fixed, or Grow (content, plus a weighted share of spare space). A child spanning several tracks spreads whatever its size exceeds the tracks' total over the non-fixed tracks it spans, equally.
 public sealed class LayoutGrid : Layout
 {
     /// A grid with one column per entry of columns.
@@ -656,7 +656,7 @@ public sealed class LayoutPin : Layout
     protected internal override void ValidateChildParams(Node child, ILayoutParams parameters);
 }
 
-/// A progress bar: a track filled from the inline start as far as Value goes from Min to Max. Display only: nothing the user does changes it. Each is kept as set and the fill applies the value clamped, so they can be set in any order; while Max is no more than Min, it shows empty. It has no children, and paints from Style in its node's interaction state. Set a node up as one with LayoutProgress).
+/// A progress bar: a track filled from the inline start as far as Value goes from Min to Max. Display only: nothing the user does changes it. Each is kept as set and the fill applies the value clamped, so they can be set in any order; while Max is no more than Min, it shows empty. It has no children, and paints from Style in its node's interaction state. Set a node up as one with Progress.
 public sealed class LayoutProgress : Layout
 {
     public LayoutProgress();
@@ -684,7 +684,7 @@ public sealed class LayoutProgress : Layout
     public override void Paint(PaintContext context, Vector2F size);
 }
 
-/// A radio button: an indicator at the inline start, then at most one content child (its label, or anything). It is checked while its Group's value equals its Value, as long as it sits inside the group's node, and activating anywhere on it (a primary press released over it, or Accept) chooses its value. It paints the indicator from Style in its node's interaction state. Set a node up as one with LayoutRadio{``0}).
+/// A radio button: an indicator at the inline start, then at most one content child (its label, or anything). It is checked while its Group's value equals its Value, as long as it sits inside the group's node, and activating anywhere on it (a primary press released over it, or Accept) chooses its value. It paints the indicator from Style in its node's interaction state. Set a node up as one with Radio.
 public sealed class LayoutRadio<T> : Layout
 {
     /// A radio button choosing value in group.
@@ -781,7 +781,7 @@ public sealed class LayoutSlider : Layout
     public override void Paint(PaintContext context, Vector2F size);
 }
 
-/// Lays children out in a row (Horizontal) or a column (Vertical), Gap apart. Space along the axis is shared by Single}); across it, each child gets the full content size and sits by its own alignment, or fills it if it grows.
+/// Lays children out in a row (Horizontal) or a column (Vertical), Gap apart. Space along the axis is shared by Distribute; across it, each child gets the full content size and sits by its own alignment, or fills it if it grows.
 public sealed class LayoutStack : Layout
 {
     /// A stack along axis.
@@ -851,7 +851,7 @@ public sealed class LayoutTextField : Layout
     /// The text's colour (straight alpha), over everything else; null (the default) for its own Style's colour, else the ink its node inherits (InheritedInk), else its inherited style's colour.
     public Color? Color { get; set; }
 
-    /// Each user edit while a session is under way, once the filter has accepted it: for search-as-you-type, or showing that someone is typing. Read-only; to change the text mid-session, use TextCaretPolicy).
+    /// Each user edit while a session is under way, once the filter has accepted it: for search-as-you-type, or showing that someone is typing. Read-only; to change the text mid-session, use SetText.
     public Action<TextEdit>? Edited { get; set; }
 
     /// The user editing the field, or null.
@@ -860,7 +860,7 @@ public sealed class LayoutTextField : Layout
     /// The families the text is set in, in fallback order and all from one library, over its style's family; null (the default) for the style's. At least one.
     public IReadOnlyList<FontFamily>? Families { get; set; }
 
-    /// Checks each user edit before it applies: given the edit, returns the text to accept (the proposed text, or a corrected one) or null to refuse it. Runs on typing, deleting, cutting, pasting and the IME's commit, never on composition in progress, and never on TextCaretPolicy).
+    /// Checks each user edit before it applies: given the edit, returns the text to accept (the proposed text, or a corrected one) or null to refuse it. Runs on typing, deleting, cutting, pasting and the IME's commit, never on composition in progress, and never on SetText.
     public Func<TextEdit, string?>? Filter { get; set; }
 
     /// The most text a user can enter, in user-perceived characters (grapheme clusters, so an emoji counts one); null for no limit, the default. An insert past it is cut short at a character boundary; text the app sets is never cut.
@@ -944,7 +944,7 @@ public enum NavAction
 /// What directional or sequential navigation does at the edge of a focus scope. Default Stop.
 public enum NavEdge
 {
-    /// Focus stays; the scope hears NavFailure).
+    /// Focus stays; the scope hears NavigationFailed.
     Stop = 0,
 
     /// Focus wraps to the far side of the scope.
@@ -982,7 +982,7 @@ public sealed class NavInput
     public void Use();
 }
 
-/// An authored override of where navigation in one direction goes from a node: Auto (the default, a spatial search), Node) a node, or Block.
+/// An authored override of where navigation in one direction goes from a node: Auto (the default, a spatial search), To a node, or Block.
 public readonly struct NavNeighbor : IEquatable<NavNeighbor>
 {
     public static NavNeighbor Auto { get; }
@@ -1077,7 +1077,7 @@ public sealed class Node
     /// Whether this node is pressed: a pointer interaction it takes part in is under way with its pointer over the node, or a user holds Accept (a key or a gamepad's button) whose press one of its behaviours took. An assistive tech's click presses nothing.
     public bool IsPressed { get; }
 
-    /// Whether this node was added by its parent's layout (Node)) rather than through the tree API.
+    /// Whether this node was added by its parent's layout (Realize) rather than through the tree API.
     public bool IsRealized { get; }
 
     /// How this node measures and places its children, and the slots it keeps them in (Slots); null for a leaf, which takes no children. A layout is refused while the node has children it has no slot for, or whose LayoutParams it doesn't read: children are never moved between slots. Children the old layout realized are released with it.
@@ -1119,7 +1119,7 @@ public sealed class Node
     /// The tree this node belongs to.
     public UiRoot Root { get; }
 
-    /// What this node is to assistive tech and to tests that find nodes by role and name, over what its layout says (Describe); null for nothing of its own. A node with semantics, from either, or a focusable one, is in the surface's semantics tree (UiSurface)). Changing it lays nothing out or paints nothing.
+    /// What this node is to assistive tech and to tests that find nodes by role and name, over what its layout says (Describe); null for nothing of its own. A node with semantics, from either, or a focusable one, is in the surface's semantics tree (SemanticsOf). Changing it lays nothing out or paints nothing.
     public Semantics? Semantics { get; set; }
 
     /// Called by Update after layout, in tree order: on this node's first layout once set, and whenever its size, rounded to physical pixels, differs from the size last delivered. Writes made here (to nodes, or state a reactive layer rebuilds from) are laid out within the same Update. Reassigning it keeps what was last delivered, so a reactive layer setting a fresh delegate every run doesn't call it again; setting it from null starts over. An exception it throws is reported, and the rest are still called.
@@ -1146,7 +1146,7 @@ public sealed class Node
     /// The width rule. Default Fit.
     public SizeSpec Width { get; set; }
 
-    /// Appends child, a detached node of the same tree, to the one slot this node's layout has. Refused if it has none or several: name the slot with Node) then.
+    /// Appends child, a detached node of the same tree, to the one slot this node's layout has. Refused if it has none or several: name the slot with Add then.
     public void Add(Node child);
 
     /// Appends child, a detached node of the same tree, to slot, one of this node's layout's slots.
@@ -1232,7 +1232,7 @@ public sealed class NodeSlot : IEquatable<NodeSlot>
     public static bool operator !=(NodeSlot? a, NodeSlot? b);
 }
 
-/// Where a painter or a layout's Vector2F) puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.
+/// Where a painter or a layout's Paint puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.
 public sealed class PaintContext
 {
     /// The node being painted.
@@ -1508,7 +1508,7 @@ public sealed class Popup
     /// The popup's content node, whose size is measured from its rules and capped by the safe area.
     public Node Content { get; }
 
-    /// Whether it is open: true from Placement) until Popup), after which this popup never opens again.
+    /// Whether it is open: true from Open until Close, after which this popup never opens again.
     public bool IsOpen { get; }
 
     /// The layer it's open in.
@@ -1524,7 +1524,7 @@ public sealed class Popup
     public Placement Placement { get; set; }
 }
 
-/// A set of radio buttons that one value chooses between: the group holds the value, and each button (LayoutRadio`1) is checked while it equals the button's own. Bind it to the node its buttons sit inside with RadioGroup{``0}); that node becomes a focus scope assistive tech sees as a radio group, and while focus is on one of its buttons, an arrow along Axis moves focus to the next button and chooses it. At the last button, or across the axis, arrows navigate out as usual, and focus arriving from outside chooses nothing.
+/// A set of radio buttons that one value chooses between: the group holds the value, and each button (LayoutRadio) is checked while it equals the button's own. Bind it to the node its buttons sit inside with RadioGroup; that node becomes a focus scope assistive tech sees as a radio group, and while focus is on one of its buttons, an arrow along Axis moves focus to the next button and chooses it. At the last button, or across the axis, arrows navigate out as usual, and focus arriving from outside chooses nothing.
 public sealed class RadioGroup<T>
 {
     /// A group choosing initial, which may match none of its buttons.
@@ -1533,7 +1533,7 @@ public sealed class RadioGroup<T>
     /// The axis its buttons are laid out along, which its arrows follow. Default vertical.
     public Axis Axis { get; set; }
 
-    /// The node the group is bound to, once RadioGroup{``0}) has bound it.
+    /// The node the group is bound to, once RadioGroup has bound it.
     public Node? Node { get; }
 
     /// The value chosen, which the user changes by choosing a button and the app may set too. A value no button has checks none.
@@ -1589,7 +1589,7 @@ public readonly struct SemanticRange : IEquatable<SemanticRange>
     public double Value { get; set; }
 }
 
-/// An action assistive tech asked of a node, for its behaviours (SemanticRequest)): SetValue, Increment, Decrement, Expand or Collapse. Focus, ScrollIntoView and Click never arrive here; the input does the first two itself, and Click arrives as Accept.
+/// An action assistive tech asked of a node, for its behaviours (Assist): SetValue, Increment, Decrement, Expand or Collapse. Focus, ScrollIntoView and Click never arrive here; the input does the first two itself, and Click arrives as Accept.
 public sealed class SemanticRequest
 {
     public SemanticAction Action { get; }
@@ -1618,7 +1618,7 @@ public readonly struct SemanticSelection : IEquatable<SemanticSelection>
     public int Focus { get; set; }
 }
 
-/// A snapshot of one surface's semantics (UiSurface)): what assistive tech is shown, and what tests query by role and name. Queries are strict: String) wants exactly one match, as a user would find exactly one "OK" button.
+/// A snapshot of one surface's semantics (SemanticsOf): what assistive tech is shown, and what tests query by role and name. Queries are strict: Get wants exactly one match, as a user would find exactly one "OK" button.
 public sealed class SemanticTree
 {
     /// The node with the primary user's focus, or null.
@@ -1702,7 +1702,7 @@ public enum SizeKind
     Grow = 2,
 }
 
-/// A node's size rule on one axis: Fit, Single)(size) or Single)(weight).
+/// A node's size rule on one axis: Fit, Fixed(size) or Grow(weight).
 public readonly struct SizeSpec : IEquatable<SizeSpec>
 {
     /// Sized by content.
@@ -1759,7 +1759,7 @@ public sealed class StyleBox : IEquatable<StyleBox>
     public StyleText? Text { get; set; }
 }
 
-/// A dropdown's own parts (LayoutDropdown`1): the arrow after its label. Its box is a node look (Dropdown), and so are its list's (DropdownList, DropdownItem).
+/// A dropdown's own parts (LayoutDropdown): the arrow after its label. Its box is a node look (Dropdown), and so are its list's (DropdownList, DropdownItem).
 public sealed class StyleDropdown : IEquatable<StyleDropdown>
 {
     public StyleDropdown();
@@ -1771,7 +1771,7 @@ public sealed class StyleDropdown : IEquatable<StyleDropdown>
     public float Gap { get; set; }
 }
 
-/// A check box's or radio button's indicator (LayoutCheck, LayoutRadio`1): a square box at the start of the row, and a mark inside it while checked. Both boxes take their node's interaction state, so the row's hover, press and disabled reach them; checked only picks On over Off.
+/// A check box's or radio button's indicator (LayoutCheck, LayoutRadio): a square box at the start of the row, and a mark inside it while checked. Both boxes take their node's interaction state, so the row's hover, press and disabled reach them; checked only picks On over Off.
 public sealed class StyleIndicator : IEquatable<StyleIndicator>
 {
     public StyleIndicator();
@@ -1940,7 +1940,7 @@ public sealed class StyleTooltip : IEquatable<StyleTooltip>
     public float WrapWidth { get; set; }
 }
 
-/// Where the caret goes when the app replaces a field's text while it is being edited (TextCaretPolicy)).
+/// Where the caret goes when the app replaces a field's text while it is being edited (SetText).
 public enum TextCaretPolicy
 {
     /// To the end of the new text: chat cleared after sending, a recalled history line.
@@ -2108,17 +2108,17 @@ public sealed class UiInput
     public Pointer Mouse { get; }
     public UiUser PrimaryUser { get; }
 
-    /// The context's clock, in seconds, as Double) last set it.
+    /// The context's clock, in seconds, as Update last set it.
     public double Time { get; }
 
-    /// How long, in seconds of the context's clock (Double)), a pointer must rest on a node before its tooltip shows. Default 0.5.
+    /// How long, in seconds of the context's clock (Update), a pointer must rest on a node before its tooltip shows. Default 0.5.
     public double TooltipDelay { get; set; }
 
     /// The delay instead of TooltipDelay when another tooltip went away just before, so moving from one node to the next shows each at once. Default 0.05.
     public double TooltipReshowDelay { get; set; }
     public IReadOnlyList<UiUser> Users { get; }
 
-    /// Raised at the end of every Double), once hover and the invariants have caught up: where a bridge reads what changed during the frame, such as UiUser).
+    /// Raised at the end of every Update, once hover and the invariants have caught up: where a bridge reads what changed during the frame, such as TextInputOf.
     public event Action<UiInput>? Updated;
     public UiSurface AddSurface();
     public UiUser AddUser();
@@ -2138,7 +2138,7 @@ public sealed class UiInput
     /// A navigation action for user from a source other than keys (a gamepad), with its phase: a press is routed like a key's, and its repeats and release follow whoever took the press. cancelled marks a release the user didn't make.
     public InputResult Navigate(UiUser user, NavAction action, NavPhase phase, bool cancelled);
 
-    /// Does what assistive tech asks of node, as the primary user: what a platform reports, and what tests use to act as a screen reader would. Focus moves focus there (Assistive); ScrollIntoView scrolls it into view; Click is Accept, focusing the node first if it can take focus, then pressed and released on the way Accept goes from a focused node, so a handler on an ancestor hears it, without disturbing a key the user holds; the rest go to the node's behaviours (SemanticRequest)), with number or text for SetValue. A request for a node that has gone, been disabled or gone under a modal is dropped, since assistive tech acts on a tree a frame old.
+    /// Does what assistive tech asks of node, as the primary user: what a platform reports, and what tests use to act as a screen reader would. Focus moves focus there (Assistive); ScrollIntoView scrolls it into view; Click is Accept, focusing the node first if it can take focus, then pressed and released on the way Accept goes from a focused node, so a handler on an ancestor hears it, without disturbing a key the user holds; the rest go to the node's behaviours (Assist), with number or text for SetValue. A request for a node that has gone, been disabled or gone under a modal is dropped, since assistive tech acts on a tree a frame old.
     public void Perform(Node node, SemanticAction action, double? number = null, string? text = null);
 
     /// A button went down or up at position. cancelled marks a release the user didn't make (focus loss), which ends the interaction for everyone in it without activating anything.
@@ -2175,7 +2175,7 @@ public sealed class UiInput
     public InputResult Wheel(UiSurface surface, Pointer pointer, Vector2F delta, Vector2F position, KeyModifiers modifiers);
 }
 
-/// Draws UiRoots with an RHL Renderer. Each UInt32) is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Dispose it before its renderer: that releases its own GPU objects and every image material it made. Like everything that draws, it runs on its renderer's demesne thread, and it rasterizes text there into its glyph atlas, calling each text's FontLibrary, which other threads may be using too.
+/// Draws UiRoots with an RHL Renderer. Each Draw is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Dispose it before its renderer: that releases its own GPU objects and every image material it made. Like everything that draws, it runs on its renderer's demesne thread, and it rasterizes text there into its glyph atlas, calling each text's FontLibrary, which other threads may be using too.
 public sealed class UiRenderer : IDisposable
 {
     /// A UI renderer drawing with renderer.
@@ -2224,13 +2224,13 @@ public sealed class UiRoot
     /// Creates a detached node of this tree.
     public Node CreateNode();
 
-    /// Brings layout up to date (UpdateLayout), then repaints every node whose draw list is stale (see Painter and Vector2F)). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.
+    /// Brings layout up to date (UpdateLayout), then repaints every node whose draw list is stale (see Painter and Paint). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.
     public void Paint();
 
     /// Asks the next Update (or, from a size observer, the current one's next pass) to run Rebuild. Asked during Rebuild itself, it is for the next frame's Update, so a rebuild that wants another can't spin.
     public void RequestRebuild();
 
-    /// The frame step: runs a requested Rebuild, lays out (UpdateLayout), and calls the size observers whose size changed (SizeChanged), repeating while either asks for more, up to UpdateExtraPasses passes after the first; past that, the error is reported and what is left waits for the next frame. Call it once a frame, after input and before Double) and drawing: it is where app code runs besides input, while layout, paint and drawing never run any. Refused from inside itself, a layout, a paint, or an input call.
+    /// The frame step: runs a requested Rebuild, lays out (UpdateLayout), and calls the size observers whose size changed (SizeChanged), repeating while either asks for more, up to UpdateExtraPasses passes after the first; past that, the error is reported and what is left waits for the next frame. Call it once a frame, after input and before Update and drawing: it is where app code runs besides input, while layout, paint and drawing never run any. Refused from inside itself, a layout, a paint, or an input call.
     public void Update();
 
     /// Lays out everything that changed since the last call. Refused from inside a layout.
@@ -2305,7 +2305,7 @@ public sealed class UserValue<T>
     /// How long a pending proposal waits for its echo before a different app write wins, in seconds. Default 1; finite and non-negative.
     public double PendingTimeout { get; set; }
 
-    /// The user changed the value (uncontrolled), or asks for it (controlled), with the change's revision, which an app that round-trips it passes back to Int32) or Int32). Fires for every step of a drag.
+    /// The user changed the value (uncontrolled), or asks for it (controlled), with the change's revision, which an app that round-trips it passes back to SetEcho or Reject. Fires for every step of a drag.
     public Action<T, int>? UserChanged { get; set; }
 
     /// The value shown. Writing it is the app's channel.
@@ -2330,7 +2330,7 @@ public sealed class UserValue<T>
     public void SetEcho(T value, int echoed);
 }
 
-/// Who changed a UserValue`1.
+/// Who changed a UserValue.
 public enum ValueOrigin
 {
     /// The app wrote Value.
@@ -2383,7 +2383,7 @@ public static class Widgets
     /// A radio button: a node laid out by radio (an indicator, then the node's one child as its label) in the theme's radio look, that a pointer hits, navigation can focus, and assistive tech sees as a radio button named from its content. Put it inside its group's node.
     public static Node Radio<T>(UiRoot root, LayoutRadio<T> radio);
 
-    /// A radio group: a node group is bound to (a group binds to one node), whose radio buttons (LayoutRadio{``0})) go inside it, laid out as the caller likes. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.
+    /// A radio group: a node group is bound to (a group binds to one node), whose radio buttons (Radio) go inside it, laid out as the caller likes. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.
     public static Node RadioGroup<T>(UiRoot root, RadioGroup<T> group);
 
     /// A slider: a node laid out by slider in the theme's slider look, that a pointer hits, navigation can focus, and assistive tech sees as a slider.

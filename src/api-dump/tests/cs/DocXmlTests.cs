@@ -32,6 +32,13 @@ public class DocXmlTests
     }
 
     [Test]
+    public void Crefs_RenderTheirMembersLastName()
+    {
+        DocXml docs = ParseMember("<member name=\"T:Fixture.Refs\"><summary>See <see cref=\"T:Fixture.Other\"/>, <see cref=\"M:Fixture.Other.Convert(Fixture.Thing,System.Int32)\"/> and <see cref=\"M:Fixture.Other.Make\"/>, as <see cref=\"M:Fixture.Other.Register``1(Fixture.Handler{``0})\"/> in <see cref=\"T:Fixture.Box`1\"/>.</summary></member>");
+        Assert.That(docs.SummaryFor("T:Fixture.Refs"), Is.EqualTo("See Other, Convert and Make, as Register in Box."));
+    }
+
+    [Test]
     public void Summary_YieldsItsFirstLine()
     {
         Assert.That(ParseMember("<member name=\"T:Fixture.Good\"><summary>\n  First line.\n  Second line.\n</summary></member>").SummaryFor("T:Fixture.Good"), Is.EqualTo("First line."));

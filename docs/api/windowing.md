@@ -451,7 +451,7 @@ public sealed class Window
     /// The display scale where the window is shown: physical pixels per logical pixel, from the OS's display scaling and, on the web, the page's zoom. Always finite and positive. Width and Height are physical; divided by this, they are the window's size in logical pixels.
     public float Scale { get; }
 
-    /// Whether assistive tech is reading the window, so its semantics writer pushes what it shows (Window)). Both hosts keep it on from a window's start: the web can't tell whether a screen reader runs, and desktop answers its screen reader from the tree it was pushed.
+    /// Whether assistive tech is reading the window, so its semantics writer pushes what it shows (Semantics). Both hosts keep it on from a window's start: the web can't tell whether a screen reader runs, and desktop answers its screen reader from the tree it was pushed.
     public bool SemanticsActive { get; }
 
     /// What the window's text agent was last told: the field being edited, or null when nothing is.
@@ -776,7 +776,7 @@ public interface IPlatformClipboard
     void WriteClipboard(string text);
 }
 
-/// A platform's assistive-tech bridge: AccessKit on desktop, the page's accessibility mirror on the web. A platform module implements it beside IPlatformWindowing when it has one; Window) finds it. Activation and assistive tech's requests come back as events (EventSemanticsActive, EventSemanticAction).
+/// A platform's assistive-tech bridge: AccessKit on desktop, the page's accessibility mirror on the web. A platform module implements it beside IPlatformWindowing when it has one; Semantics finds it. Activation and assistive tech's requests come back as events (EventSemanticsActive, EventSemanticAction).
 public interface IPlatformSemantics
 {
     /// Applies a change to window's semantics tree, in AccessKit's shape (SemanticUpdate). Called only while the window's semantics are active, the first time with the whole tree.
@@ -820,7 +820,7 @@ public static class WindowHost
     public static WindowSemantics? Semantics(this Window window);
 }
 
-/// A window's assistive-tech bridge, as its one semantics writer uses it (Window)): a UI bridge pushes what assistive tech is shown, while SemanticsActive.
+/// A window's assistive-tech bridge, as its one semantics writer uses it (Semantics): a UI bridge pushes what assistive tech is shown, while SemanticsActive.
 public sealed class WindowSemantics
 {
     /// Applies a change to the window's semantics tree: each listed node replaces its old self, a node leaves by its parent being listed without it, and the focus comes with every update. Push only while SemanticsActive, the first time after it turns on with the whole tree.

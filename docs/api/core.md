@@ -1267,7 +1267,7 @@ public struct FfiWireSpan
 /// An event payload's wire contract, implemented by generated event mirrors.
 public interface IEventPayload
 {
-    /// Whether the type's records carry a variable-length byte tail after the struct; such a type is claimed with HandlerEventTail{``0}).
+    /// Whether the type's records carry a variable-length byte tail after the struct; such a type is claimed with Register.
     bool BuckminsterHasTail { get; }
 
     /// The event type's id on the wire.
@@ -1300,10 +1300,10 @@ public sealed class ModuleEvents : IModule
     /// Pumps the source and dispatches every record it has.
     public void PumpEvents();
 
-    /// Claims event type T: each of its records is decoded, validated and handed to `handler`. Claimants register in their Initialize, which runs after this module's because they depend on it; registrations last until this module shuts down. One handler per type: a second registration of a type is refused. A type with a tail is claimed with the overload that takes a HandlerEventTail`1.
+    /// Claims event type T: each of its records is decoded, validated and handed to `handler`. Claimants register in their Initialize, which runs after this module's because they depend on it; registrations last until this module shuts down. One handler per type: a second registration of a type is refused. A type with a tail is claimed with the overload that takes a HandlerEventTail.
     public void Register<T>(HandlerEvent<T> handler) where T : unmanaged, IEventPayload;
 
-    /// Claims event type T, which carries a tail, as HandlerEvent{``0}) claims one without.
+    /// Claims event type T, which carries a tail, as Register claims one without.
     public void Register<T>(HandlerEventTail<T> handler) where T : unmanaged, IEventPayload;
 
     /// Drops every registration: claimants register again at their next Initialize.

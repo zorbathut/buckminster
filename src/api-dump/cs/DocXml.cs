@@ -102,9 +102,13 @@ internal sealed class DocXml
                     }
                     else if (reference != null)
                     {
-                        // cref values carry a "T:"-style prefix and a dotted path; the last segment is the readable name.
+                        // cref values carry a "T:"-style prefix, a dotted path and, for a method, a parameter list whose types are dotted too; the path's last segment, less its generic arity (`1, ``1), is the readable name.
                         string trimmed = reference.Length > 2 && reference[1] == ':' ? reference.Substring(2) : reference;
-                        builder.Append(trimmed.Split('.').Last());
+                        int parameters = trimmed.IndexOf('(');
+                        string path = parameters >= 0 ? trimmed.Substring(0, parameters) : trimmed;
+                        string name = path.Split('.').Last();
+                        int arity = name.IndexOf('`');
+                        builder.Append(arity >= 0 ? name.Substring(0, arity) : name);
                     }
                     break;
                 }

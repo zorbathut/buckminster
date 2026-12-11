@@ -21,7 +21,7 @@ public sealed class UiWindowFit : IDisposable
     public void Dispose();
 }
 
-/// Feeds a window's input to a surface of a UiInput, and raises its own events for what the UI didn't use. Once a window is bridged, the game reads its input from these events, never from the window's own, which also deliver what the UI used. Positions need no converting: the window's device pixels are the surface's pixels. Keys and text go to the context's primary user (KeyEventData)), whose editing the bridge tells the window's text input about at every Double) (TextInputState})). While assistive tech reads the window (SemanticsActive) it also pushes the surface's semantics at every update, the nodes that changed, and carries assistive tech's requests to the nodes they name (String)). The bridge is the window's one writer of both.
+/// Feeds a window's input to a surface of a UiInput, and raises its own events for what the UI didn't use. Once a window is bridged, the game reads its input from these events, never from the window's own, which also deliver what the UI used. Positions need no converting: the window's device pixels are the surface's pixels. Keys and text go to the context's primary user (Key), whose editing the bridge tells the window's text input about at every Update (SetTextInput). While assistive tech reads the window (SemanticsActive) it also pushes the surface's semantics at every update, the nodes that changed, and carries assistive tech's requests to the nodes they name (Perform). The bridge is the window's one writer of both.
 public sealed class UiWindowInput : IDisposable
 {
     /// Bridges window to surface of input; its mouse is the context's Mouse.

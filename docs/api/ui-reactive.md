@@ -32,13 +32,13 @@ public sealed class UiBuilder
     /// Runs body as a component: its calls are a scope of their own, its state lives as long as this call keeps happening, and if it throws, the error is reported (once while it keeps failing the same way), it keeps what it showed last run, and it tries again next run. The nodes it builds go where the call is, any number of them. A different body at the same place is a different component.
     public void Component<TArgs>(in TArgs args, ComponentBody<TArgs> body, string file = "", int line = 0);
 
-    /// A container create makes once (a grid, a flow, a node with a custom layout), whose children are what's built inside, as for Int32). As for an island, a property set through a modifier create must leave unset.
+    /// A container create makes once (a grid, a flow, a node with a custom layout), whose children are what's built inside, as for Stack. As for an island, a property set through a modifier create must leave unset.
     public UiScope Container(Func<UiRoot, Node> create, string file = "", int line = 0);
 
-    /// A dropdown choosing among options, showing value, controlled as Int32) is. An equal options list each run costs nothing.
+    /// A dropdown choosing among options, showing value, controlled as CheckBox is. An equal options list each run costs nothing.
     public UiNode Dropdown<T>(T value, IReadOnlyList<DropdownOption<T>> options, Action<T> changed, string file = "", int line = 0);
 
-    /// The innermost widget object of type T that encloses this call, given by a widget's Object) (a radio button's group, say); refused if none does.
+    /// The innermost widget object of type T that encloses this call, given by a widget's Open (a radio button's group, say); refused if none does.
     public T Enclosing<T>() where T : class;
 
     /// An island: a node create makes once, whose children (and everything else) the app manages itself, for UI the builder has no call for. A property the build code sets on it through a modifier (UiModifiers) create must leave unset: a run that stops setting it puts it back to unset. A different create method at the same place makes a new node; a capturing lambda stays the same method each run.
@@ -62,16 +62,16 @@ public sealed class UiBuilder
     /// A progress bar showing value between min and max.
     public UiNode Progress(double value, double min, double max, string file = "", int line = 0);
 
-    /// A radio button choosing value in the innermost enclosing Int32) of the same type. What's built inside is its label.
+    /// A radio button choosing value in the innermost enclosing RadioGroup of the same type. What's built inside is its label.
     public UiScope Radio<T>(T value, string file = "", int line = 0);
 
-    /// A radio group whose chosen value is value, controlled as Int32) is, its buttons (Int32)) built inside and stacked along axis, which is also the axis its arrows move along.
+    /// A radio group whose chosen value is value, controlled as CheckBox is, its buttons (Radio) built inside and stacked along axis, which is also the axis its arrows move along.
     public UiScope RadioGroup<T>(T value, Action<T> changed, Axis axis, string file = "", int line = 0);
 
     /// A vertical scroll view of what's built inside. Its offset is the user's (Offset, on the returned node's layout).
     public UiScope Scroll(string file = "", int line = 0);
 
-    /// A slider over range showing value, controlled as Int32) is: changed hears every step of a drag.
+    /// A slider over range showing value, controlled as CheckBox is: changed hears every step of a drag.
     public UiNode Slider(double value, SliderRange range, Action<double> changed, string file = "", int line = 0);
 
     /// A stack of what's built inside, along axis with gap between items.
@@ -80,23 +80,23 @@ public sealed class UiBuilder
     /// A value the UI owns, starting at initial and kept from run to run while this call keeps happening. Write it from handlers and observers, never during a run.
     public UiState<T> State<T>(T initial, string file = "", int line = 0);
 
-    /// A text field showing text, controlled as Int32) is: changed hears the text when an edit is committed.
+    /// A text field showing text, controlled as CheckBox is: changed hears the text when an edit is committed.
     public UiNode TextField(string text, Action<string> changed, string file = "", int line = 0);
 
-    /// A widget: the node create makes from args the first time this call happens, found again by later runs, with the state kept beside it, for the widget's own code to set this run's values on through the handle it returns. This is what every widget call is built on, the builder's own included: a custom widget is an extension method on UiBuilder that calls this, forwarding its own caller's file and line (a widget's place is where it is called), sets everything it takes on the state each run, defaults included, and returns Leaf or a scope from Object) (or, for a composite, NodeSlot)); it builds nothing else, and UI made of several builder calls is a component. A different create at the same place makes a new node. If the state is IDisposable, it is disposed when the node leaves the build.
+    /// A widget: the node create makes from args the first time this call happens, found again by later runs, with the state kept beside it, for the widget's own code to set this run's values on through the handle it returns. This is what every widget call is built on, the builder's own included: a custom widget is an extension method on UiBuilder that calls this, forwarding its own caller's file and line (a widget's place is where it is called), sets everything it takes on the state each run, defaults included, and returns Leaf or a scope from Open (or, for a composite, Open); it builds nothing else, and UI made of several builder calls is a component. A different create at the same place makes a new node. If the state is IDisposable, it is disposed when the node leaves the build.
     public UiWidget<TState> Widget<TArgs, TState>(in TArgs args, UiCreate<TArgs, TState> create, string file, int line) where TState : class;
 
-    /// A widget whose create function needs no arguments, as Int32).
+    /// A widget whose create function needs no arguments, as Widget.
     public UiWidget<TState> Widget<TState>(UiCreate<TState> create, string file, int line) where TState : class;
 }
 
-/// Makes a widget's node and the state kept beside it (Int32)), once, from the call's args; it makes the widget's handler and value cells through context. The node must be new and detached, of Root; properties modifiers set (UiModifiers) it must leave unset. It must be a static lambda or method (checked), so calling the widget allocates nothing; its method is the widget's kind, so two widgets sharing one create function are one kind.
+/// Makes a widget's node and the state kept beside it (Widget), once, from the call's args; it makes the widget's handler and value cells through context. The node must be new and detached, of Root; properties modifiers set (UiModifiers) it must leave unset. It must be a static lambda or method (checked), so calling the widget allocates nothing; its method is the widget's kind, so two widgets sharing one create function are one kind.
 public delegate (Node, TState) UiCreate<TArgs, TState>(UiWidgetContext context, in TArgs args);
 
-/// Makes a widget's node and the state kept beside it (Int32)), once; as UiCreate`2, without arguments.
+/// Makes a widget's node and the state kept beside it (Widget), once; as UiCreate, without arguments.
 public delegate (Node, TState) UiCreate<TState>(UiWidgetContext context);
 
-/// A widget's handler taking nothing (Handler): give Invoke to what calls it, once, and the app's handler to Action), each run. Once a run stops setting it, it fires nothing.
+/// A widget's handler taking nothing (Handler): give Invoke to what calls it, once, and the app's handler to Set, each run. Once a run stops setting it, it fires nothing.
 public sealed class UiHandler
 {
     /// Calls this run's handler, then asks for a run.
@@ -106,7 +106,7 @@ public sealed class UiHandler
     public void Set(Action handler);
 }
 
-/// A widget's handler taking two arguments (Handler``2), as UiHandler.
+/// A widget's handler taking two arguments (Handler), as UiHandler.
 public sealed class UiHandler<T1, T2>
 {
     /// Calls this run's handler, then asks for a run.
@@ -116,7 +116,7 @@ public sealed class UiHandler<T1, T2>
     public void Set(Action<T1, T2> handler);
 }
 
-/// A widget's handler taking one argument (Handler``1), as UiHandler.
+/// A widget's handler taking one argument (Handler), as UiHandler.
 public sealed class UiHandler<T>
 {
     /// Calls this run's handler, then asks for a run.
@@ -126,7 +126,7 @@ public sealed class UiHandler<T>
     public void Set(Action<T> handler);
 }
 
-/// A keyed scope (Int32)). Open it with using.
+/// A keyed scope (Key). Open it with using.
 [Obsolete("Types with embedded references are not supported in this version of your compiler.")]
 public readonly struct UiKeyScope
 {
@@ -134,7 +134,7 @@ public readonly struct UiKeyScope
     public void Dispose();
 }
 
-/// A layer's content (Int32)): the calls made before it is disposed go inside the layer's root. Open it with using.
+/// A layer's content (Layer): the calls made before it is disposed go inside the layer's root. Open it with using.
 [Obsolete("Types with embedded references are not supported in this version of your compiler.")]
 public readonly struct UiLayerScope
 {
@@ -169,13 +169,13 @@ public static class UiModifiers
     /// What the node's parent's layout places it by (LayoutParams), such as a grid's cell; unset, none.
     public static T LayoutParams<T>(this T target, ILayoutParams parameters) where T : IUiModifiable;
 
-    /// The largest height (MaxHeight); unset, unbounded. A minimum above it that this run hasn't set is dropped first, as for Single).
+    /// The largest height (MaxHeight); unset, unbounded. A minimum above it that this run hasn't set is dropped first, as for MinWidth.
     public static T MaxHeight<T>(this T target, float height) where T : IUiModifiable;
 
-    /// The largest width (MaxWidth); unset, unbounded. A minimum above it that this run hasn't set is dropped first, as for Single).
+    /// The largest width (MaxWidth); unset, unbounded. A minimum above it that this run hasn't set is dropped first, as for MinWidth.
     public static T MaxWidth<T>(this T target, float width) where T : IUiModifiable;
 
-    /// The smallest height (MinHeight); unset, 0. A maximum below it that this run hasn't set is lifted first, as for Single).
+    /// The smallest height (MinHeight); unset, 0. A maximum below it that this run hasn't set is lifted first, as for MinWidth.
     public static T MinHeight<T>(this T target, float height) where T : IUiModifiable;
 
     /// The smallest width (MinWidth); unset, 0. A maximum below it that this run hasn't set is lifted first, so a minimum and a maximum set by turns in different runs never clash.
@@ -211,7 +211,7 @@ public readonly struct UiNode : IUiModifiable
 /// The reactive layer for one UiRoot: it runs the app's build code and keeps the tree in step with what that code says, so the app describes its UI as plain C# (if, foreach, reads of its own model) instead of changing nodes. Each run executes the whole build again; every builder call (UiBuilder) finds the node it made last run at the same place in the code, and sets its properties, which costs nothing where they're unchanged, and what a run no longer builds goes.
 public sealed class UiReactive : IDisposable
 {
-    /// Takes over root's rebuild (Rebuild, which must be free), running body to build its UI, first at the next Update. The body starts outside every layer: open one with Int32) to put nodes in it.
+    /// Takes over root's rebuild (Rebuild, which must be free), running body to build its UI, first at the next Update. The body starts outside every layer: open one with Layer to put nodes in it.
     public UiReactive(UiRoot root, Action<UiBuilder> body);
 
     /// Whether a run is under way.
@@ -238,21 +238,21 @@ public readonly struct UiScope : IUiModifiable
     public void Dispose();
 }
 
-/// A value the UI itself owns (a panel's expanded flag, a window's position), made by Int32) and kept as long as the call that made it keeps happening. Writing a different value asks for a run.
+/// A value the UI itself owns (a panel's expanded flag, a window's position), made by State and kept as long as the call that made it keeps happening. Writing a different value asks for a run.
 public sealed class UiState<T>
 {
     /// The value. Writing it is refused during a run (build code reads state, never writes it) and from another thread; an equal write does nothing.
     public T Value { get; set; }
 }
 
-/// A widget's controlled value (UserValue{``0})): each run gives it the app's value and the handler a user's change goes to. A change shows as pending until the app's value follows; while one is pending, runs are asked for every frame, so the echo (or a refusal) always lands. Once a run stops setting it (or its node leaves), a pending change is refused at once, and later ones go nowhere. The cell owns the value's UserChanged.
+/// A widget's controlled value (Value): each run gives it the app's value and the handler a user's change goes to. A change shows as pending until the app's value follows; while one is pending, runs are asked for every frame, so the echo (or a refusal) always lands. Once a run stops setting it (or its node leaves), a pending change is refused at once, and later ones go nowhere. The cell owns the value's UserChanged.
 public sealed class UiValue<T>
 {
     /// Shows current, the app's value, and sends this run's user changes to changed.
     public void Set(T current, Action<T> changed);
 }
 
-/// A widget's handle during the run that built it, for the widget's own code (an extension method on UiBuilder), never returned to the app itself (a composite with several slots wraps it in a handle of its own that opens each, and content none opens in a run goes): a leaf widget returns Leaf, a container a scope from Object), or from NodeSlot) for its content in a node beneath it. It takes modifiers (UiModifiers), as the widget's caller does.
+/// A widget's handle during the run that built it, for the widget's own code (an extension method on UiBuilder), never returned to the app itself (a composite with several slots wraps it in a handle of its own that opens each, and content none opens in a run goes): a leaf widget returns Leaf, a container a scope from Open, or from Open for its content in a node beneath it. It takes modifiers (UiModifiers), as the widget's caller does.
 [Obsolete("Types with embedded references are not supported in this version of your compiler.")]
 public readonly struct UiWidget<TState> : IUiModifiable
 {
@@ -262,17 +262,17 @@ public readonly struct UiWidget<TState> : IUiModifiable
     /// The state the create function made, for this run's writes.
     public TState State { get; }
 
-    /// The handle a leaf widget returns to the app. Content the node had (from an earlier run's Object)) goes.
+    /// The handle a leaf widget returns to the app. Content the node had (from an earlier run's Open) goes.
     public UiNode Leaf();
 
-    /// Opens the node's content, what's built inside the scope it returns, in the one slot its layout has, which a container widget returns to the app. Calls inside find enclosing (unless something nearer of its type is) through Enclosing``1.
+    /// Opens the node's content, what's built inside the scope it returns, in the one slot its layout has, which a container widget returns to the app. Calls inside find enclosing (unless something nearer of its type is) through Enclosing.
     public UiScope Open(object? enclosing);
 
-    /// Opens content built into slot of into, the widget's node or a node beneath it that its create function made (refused for one the layer built): how a composite widget puts what's built inside where it belongs (a frame's body, not beside its title). The scope's modifiers still go to the widget's node. Each node and slot opens at most once a run, and content a run doesn't open goes, as Leaf takes it all. Calls inside find enclosing as with Object).
+    /// Opens content built into slot of into, the widget's node or a node beneath it that its create function made (refused for one the layer built): how a composite widget puts what's built inside where it belongs (a frame's body, not beside its title). The scope's modifiers still go to the widget's node. Each node and slot opens at most once a run, and content a run doesn't open goes, as Leaf takes it all. Calls inside find enclosing as with Open.
     public UiScope Open(object? enclosing, Node into, NodeSlot slot);
 }
 
-/// What a widget's create function (UiCreate`2) makes its node with: the root, and the cells through which each run hands the widget the app's handlers and values. Cells are made only while the widget is created.
+/// What a widget's create function (UiCreate) makes its node with: the root, and the cells through which each run hands the widget the app's handlers and values. Cells are made only while the widget is created.
 public sealed class UiWidgetContext
 {
     /// The tree the widget is built in, for creating its node.
