@@ -21,6 +21,8 @@ from lib import windowsmoke
 _PREFS: dict[str, object] = {
     # WebGPU is off by default on Linux (161); a no-op where it already ships.
     "dom.webgpu.enabled": True,
+    # Firefox blocklists WebGPU on adapters it doesn't trust, which includes a GPU-less Windows runner's (Hyper-V video, WARP underneath): there requestAdapter returns null without it. A no-op on an adapter it allows.
+    "gfx.webgpu.ignore-blocklist": True,
     # The pin holds only if the browser never updates itself, and an update check mid-run would be traffic and a prompt.
     "app.update.disabledForTesting": True,
     "app.update.auto": False,
