@@ -108,7 +108,7 @@ internal sealed class ModuleRaymarch : IModule, IModuleRender
             dragTravel += MathF.Abs(dx) + MathF.Abs(dy);
             lastMouse = move.Position;
             float perPixel = 3f / MathF.Max(1f, w.Height);
-            yaw -= dx * perPixel;
+            yaw += dx * perPixel;
             pitch = Math.Clamp(pitch + dy * perPixel, 0.05f, 1.45f);
         };
         created.MouseWheel += (w, wheel) =>
