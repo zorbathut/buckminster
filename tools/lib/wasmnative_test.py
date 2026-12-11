@@ -1,9 +1,10 @@
-"""Unit tests for the publish's checks: function names in a wasm module, a publish's identity as a web build variant, and the desktop native libraries it must not carry."""
+"""Unit tests for the publish's checks: function names in a wasm module, a publish's identity as a web build variant, where a publish's flavour keeps the names, and the desktop native libraries it must not carry."""
 
 import os
 import tempfile
 import unittest
 
+from lib import wasmnames
 from lib import wasmnative
 from lib import webvariant
 
@@ -66,13 +67,61 @@ class VariantIdentity(unittest.TestCase):
                 tree = _publish_tree(os.path.join(temp, str(index)), published.threads, published.aot)
                 for asked in variants:
                     with self.subTest(published=published.name, asked=asked.name):
-                        mismatches = wasmnative.find_variant_mismatches(tree, asked)
+                        mismatches = wasmnative.find_variant_mismatches(tree, asked, None)
                         self.assertEqual(mismatches == [], asked == published, mismatches)
 
     def test_a_drifted_layout_is_a_mismatch_not_a_pass(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             os.makedirs(os.path.join(temp, "_framework"))
-            self.assertTrue(wasmnative.find_variant_mismatches(temp, webvariant.DEFAULT))
+            self.assertTrue(wasmnative.find_variant_mismatches(temp, webvariant.DEFAULT, None))
+
+
+class NamesByFlavour(unittest.TestCase):
+    """The names check a publish runs on its served module, for a flavour that keeps the names in it (names map None) and for one that moves them into a names map."""
+
+    _NAMED = _HEADER + _TYPE_SECTION + _custom_section("name", _FUNCTION_NAMES)
+    _STRIPPED = _HEADER + _TYPE_SECTION
+
+    def _module(self, temp: str, content: bytes) -> str:
+        path = os.path.join(temp, "dotnet.native.abc.wasm")
+        with open(path, "wb") as handle:
+            handle.write(content)
+        return path
+
+    def _map(self, temp: str, names: dict[int, str], module: bytes) -> str:
+        path = os.path.join(temp, "dotnet.native.names")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(wasmnames.render(names, module))
+        return path
+
+    def test_a_kept_names_publish_passes_with_names_and_fails_without(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertIsNone(wasmnative.find_names_problem(self._module(temp, self._NAMED), None))
+            self.assertIsNotNone(wasmnative.find_names_problem(self._module(temp, self._STRIPPED), None))
+
+    def test_a_stripped_export_passes_with_its_own_map(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            module = self._module(temp, self._STRIPPED)
+            self.assertIsNone(wasmnative.find_names_problem(module, self._map(temp, {0: "f"}, self._STRIPPED)))
+
+    def test_a_stripping_publish_whose_module_kept_its_names_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            module = self._module(temp, self._NAMED)
+            self.assertIsNotNone(wasmnative.find_names_problem(module, self._map(temp, {0: "f"}, self._NAMED)))
+
+    def test_a_stripped_module_with_another_modules_map_or_none_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            module = self._module(temp, self._STRIPPED)
+            self.assertIsNotNone(wasmnative.find_names_problem(module, self._map(temp, {0: "f"}, self._NAMED)))
+            self.assertIsNotNone(wasmnative.find_names_problem(module, os.path.join(temp, "missing.names")))
+
+    def test_the_aot_identity_is_read_from_the_map_of_a_stripped_module(self) -> None:
+        aot = webvariant.WebVariant(release=True, aot=True, threads=False)
+        with tempfile.TemporaryDirectory() as temp:
+            tree = _publish_tree(os.path.join(temp, "tree"), threaded=False, aot=False)
+            names = self._map(temp, {0: "Buckminster_Core_Buckminster_Engine_Initialize_Buckminster_EngineConfig"}, b"")
+            self.assertEqual(wasmnative.find_variant_mismatches(tree, aot, names), [])
+            self.assertTrue(wasmnative.find_variant_mismatches(tree, aot, None))
 
 
 class DesktopNatives(unittest.TestCase):

@@ -14,11 +14,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 from lib import cargodirs
 from lib import lanes
 from lib import notices
 from lib import util
+from lib import wasmnames
 from lib import webvariant
 
 _TABLE_FILE = "wasm_m2n_invoke.g.h"
@@ -37,19 +39,6 @@ def find_checkable_pairs(obj_root: str, kind: str) -> list[str]:
     return pairs
 
 
-def _read_leb128(data: bytes, offset: int) -> tuple[int, int]:
-    value = shift = 0
-    while True:
-        if offset >= len(data):
-            raise ValueError("truncated LEB128")
-        byte = data[offset]
-        offset += 1
-        value |= (byte & 0x7F) << shift
-        shift += 7
-        if not byte & 0x80:
-            return value, offset
-
-
 _WASM_MAGIC = b"\0asm"
 _NAME_SUBSECTION_FUNCTIONS = 1
 
@@ -62,19 +51,19 @@ def find_missing_function_names(module: bytes) -> str | None:
         offset = 8  # past the magic and version
         while offset < len(module):
             section_id = module[offset]
-            size, body = _read_leb128(module, offset + 1)
+            size, body = wasmnames.read_leb128(module, offset + 1)
             end = body + size
             if end > len(module):
                 return "a section runs past the end of the file"
             if section_id == 0:
-                title_length, title_start = _read_leb128(module, body)
+                title_length, title_start = wasmnames.read_leb128(module, body)
                 cursor = title_start + title_length
                 if module[title_start:cursor] == b"name":
                     while cursor < end:
                         subsection_id = module[cursor]
-                        subsection_size, subsection_body = _read_leb128(module, cursor + 1)
+                        subsection_size, subsection_body = wasmnames.read_leb128(module, cursor + 1)
                         if subsection_id == _NAME_SUBSECTION_FUNCTIONS:
-                            count, _ = _read_leb128(module, subsection_body)
+                            count, _ = wasmnames.read_leb128(module, subsection_body)
                             return None if count > 0 else "its function-names list is empty"
                         cursor = subsection_body + subsection_size
                     return "its names section has no function names"
@@ -138,13 +127,13 @@ class PublishError(Exception):
     pass
 
 
-# What tells a publish's variant apart in what it serves: the threaded runtime's loader says so (it refuses non-browser hosts with this text), and an AOT publish carries the engine's own methods compiled to wasm, named in the names section every variant keeps (src/WasmLink.props). One exact method's symbol, not a prefix: an interpreted module has native-to-interp stubs named after managed callbacks (wasm_native_to_interp_Buckminster_Core_...), which a prefix could match.
+# What tells a publish's variant apart in what it serves: the threaded runtime's loader says so (it refuses non-browser hosts with this text), and an AOT publish carries the engine's own methods compiled to wasm, named in the module's names section (src/WasmLink.props), or in the names map an export that keeps its symbols out moved them to (tools/lib/wasmnames.py). One exact method's symbol, not a prefix: an interpreted module has native-to-interp stubs named after managed callbacks (wasm_native_to_interp_Buckminster_Core_...), which a prefix could match.
 _THREADED_LOADER_TEXT = b"This build of dotnet is multi-threaded"
 _AOT_ENGINE_SYMBOL = re.compile(rb"(?<!to_interp_)Buckminster_Core_Buckminster_Engine_Initialize_")
 
 
-def find_variant_mismatches(wwwroot: str, variant: webvariant.WebVariant) -> list[str]:
-    """Where a publish's served files contradict the variant it was asked for, human-described; empty when they agree. So a cell can't pass while testing some other variant than its name says."""
+def find_variant_mismatches(wwwroot: str, variant: webvariant.WebVariant, names_map: str | None) -> list[str]:
+    """Where a publish's served files contradict the variant it was asked for, human-described; empty when they agree. So a cell can't pass while testing some other variant than its name says. `names_map` is where the served module's names went when the publish moved them out of it, None when it kept them."""
     framework = os.path.join(wwwroot, "_framework")
     loaders = [path for path in glob.glob(os.path.join(framework, "dotnet.*.js")) if re.fullmatch(r"dotnet\.[a-z0-9]+\.js", os.path.basename(path))]
     modules = glob.glob(os.path.join(framework, "dotnet.native*.wasm"))
@@ -152,7 +141,7 @@ def find_variant_mismatches(wwwroot: str, variant: webvariant.WebVariant) -> lis
         return [f"expected one fingerprinted dotnet.js and one dotnet.native*.wasm in {framework}, found {len(loaders)} and {len(modules)}; the publish layout has drifted (tools/lib/wasmnative.py)"]
     with open(loaders[0], "rb") as handle:
         threaded = _THREADED_LOADER_TEXT in handle.read()
-    with open(modules[0], "rb") as handle:
+    with open(names_map if names_map is not None else modules[0], "rb") as handle:
         aot = _AOT_ENGINE_SYMBOL.search(handle.read()) is not None
     problems: list[str] = []
     if threaded != variant.threads:
@@ -174,7 +163,7 @@ def tool_publish_root(repo_root: str) -> str:
 
 @dataclasses.dataclass(frozen=True)
 class Flavour:
-    """How a publish builds beyond its web variant: its lane, what it passes MSBuild, the notices it serves, and whether it compresses. Serve and test-all publish dev_flavour's."""
+    """How a publish builds beyond its web variant: a dev publish's (dev_flavour, behind serve and test-all) or an export's (tools/export.py)."""
 
     # Its MSBuild lane's kind (lanes.py).
     lane: str
@@ -184,11 +173,43 @@ class Flavour:
     engine_notices: str
     # Whether the SDK writes precompressed .br and .gz siblings.
     compress: bool
+    # Whether the link moves the module's function names into a names map (src/WasmLink.props BuckminsterStripWasmNames), which the publish's names checks then read.
+    strip_names: bool
+    # Whether the native compile maps the build machine's paths out of the module (src/WasmLink.props BuckminsterWasmMapPaths).
+    map_paths: bool
 
 
 def dev_flavour(variant: webvariant.WebVariant) -> Flavour:
-    """A dev publish: in its variant's own lane, linking the dev build's archive (src/WasmLink.props' default) and serving the default web build's notices, since the threaded build links the same crates and std sources; and uncompressed, because every dev caller serves the publish from a server that ignores the precompressed siblings, and Brotli at the SDK's maximum quality takes about a minute over an AOT build's 40 MB module."""
-    return Flavour(lane=variant.name, properties=(), engine_notices=notices.native_notices_path(cargodirs.dev_wasm_dir(util.repo_root())), compress=False)
+    """A dev publish: in its variant's own lane, linking the dev build's archive (src/WasmLink.props' default) and serving the default web build's notices, since the threaded build links the same crates and std sources; uncompressed, because every dev caller serves the publish from a server that ignores the precompressed siblings, and Brotli at the SDK's maximum quality takes about a minute over an AOT build's 40 MB module; and keeping its names, which an AOT build's managed stacks come from (src/core/cs/ManagedStackTrace.cs)."""
+    return Flavour(lane=variant.name, properties=(), engine_notices=notices.native_notices_path(cargodirs.dev_wasm_dir(util.repo_root())), compress=False, strip_names=False, map_paths=False)
+
+
+NAMES_MAP_FILE = "dotnet.native.names"
+
+
+def names_map(obj_root: str) -> str:
+    """The names map a publish that strips names wrote beside its linked module, in its one for-publish pair (src/WasmLink.props BuckminsterStripWasmNames)."""
+    pairs = find_checkable_pairs(obj_root, "publish")
+    if len(pairs) != 1:
+        raise PublishError(f"expected one for-publish pair under {obj_root}, found {len(pairs)}; the obj layout has drifted (tools/lib/wasmnative.py)")
+    return os.path.join(pairs[0], NAMES_MAP_FILE)
+
+
+def find_names_problem(served: str, names_map_path: str | None) -> str | None:
+    """Why a publish's served module doesn't carry function names where its flavour says, or None. A publish that keeps them must have them in the module; one that moves them out must have none left there, and a names map, belonging to that module by its hash, that names functions."""
+    with open(served, "rb") as handle:
+        module = handle.read()
+    if names_map_path is None:
+        if problem := find_missing_function_names(module):
+            return f"{served} lacks function names ({problem}), so browser stack frames would read `$func<N>`; a publish keeps them unless the project sets WasmNativeStrip=true or the runtime pack changed (src/WasmLink.props, docs/wasm-toolchain.md)"
+        return None
+    if find_missing_function_names(module) is None:
+        return f"{served} still carries its names section, though this publish moves them into a names map: src/WasmLink.props's BuckminsterStripWasmNames didn't run after the link"
+    try:
+        names = wasmnames.read_for(served, names_map_path)
+    except wasmnames.NamesError as error:
+        return str(error)
+    return None if names else f"the names map {names_map_path} names no function"
 
 
 def publish_obj_root(csproj: str, flavour: Flavour) -> str:
@@ -206,11 +227,17 @@ def find_desktop_natives(out: str) -> list[str]:
 
 
 def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.WebVariant, flavour: Flavour) -> str:
-    """Publishes a wasm executable as one web build variant into `out` and returns its servable wwwroot. Wasm cells and pages run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server). Publishing relinks the native runtime, so the variant's for-publish m2n pairs are checked and healed here, as the build heals its for-build ones. Raises PublishError, after dotnet has printed its errors, when the publish fails or staleness survives a forced relink, when the served module lacks function names, when it carries the desktop native libraries, when what was published isn't the variant asked for, or when its license notices can't be written."""
+    """Publishes a wasm executable as one web build variant into `out` and returns its servable wwwroot. Wasm cells and pages run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server). Publishing relinks the native runtime, so the variant's for-publish m2n pairs are checked and healed here, as the build heals its for-build ones. Raises PublishError, after dotnet has printed its errors, when the publish fails or staleness survives a forced relink, when the served module lacks function names where the flavour keeps them, when it carries the desktop native libraries, when what was published isn't the variant asked for, or when its license notices can't be written."""
     obj_root = publish_obj_root(csproj, flavour)
     # A fresh dir: publish adds files without removing a previous publish's, and fingerprinted names don't overwrite, so stale assets (two dotnet.<hash>.js) would accumulate.
     shutil.rmtree(out, ignore_errors=True)
-    command = [dotnet, "publish", csproj, "-c", variant.configuration, *variant.msbuild_properties(), *lanes.properties(csproj, flavour.lane), *flavour.properties, f"-p:CompressionEnabled={str(flavour.compress).lower()}", "-o", out]
+    command = [dotnet, "publish", csproj, "-c", variant.configuration, *variant.msbuild_properties(), *lanes.properties(csproj, flavour.lane), *flavour.properties, f"-p:CompressionEnabled={str(flavour.compress).lower()}"]
+    if flavour.strip_names:
+        # The tool's own Python runs the strip (tools/lib/wasmnames.py).
+        command += ["-p:BuckminsterWasmStripNames=true", f"-p:BuckminsterPython={sys.executable}"]
+    if flavour.map_paths:
+        command.append("-p:BuckminsterWasmMapPaths=true")
+    command += ["-o", out]
 
     def run() -> None:
         print("Executing: " + " ".join(command))
@@ -233,16 +260,16 @@ def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.We
         if not pairs or any(find_problems(pair) for pair in pairs):
             raise PublishError("m2n staleness survived a forced full re-publish; this is a real bug, not incremental staleness")
     wwwroot = served_dir(out)
-    # The served copy, which is what a browser's stack frames come from; src/WasmLink.props keeps its names in every variant.
+    # The served copy, which is what a browser's stack frames come from; src/WasmLink.props keeps its names in every variant, unless the flavour moves them out.
     served = sorted(glob.glob(os.path.join(wwwroot, "_framework", "dotnet.native*.wasm")))
     if len(served) != 1:
         raise PublishError(f"expected one dotnet.native*.wasm in the publish of {csproj}, found {len(served)}; the publish layout has drifted (tools/lib/wasmnative.py)")
-    with open(served[0], "rb") as module_file:
-        if problem := find_missing_function_names(module_file.read()):
-            raise PublishError(f"{served[0]} lacks function names ({problem}), so browser stack frames would read `$func<N>`; a publish keeps them unless the project sets WasmNativeStrip=true or the runtime pack changed (src/WasmLink.props, docs/wasm-toolchain.md)")
+    names = names_map(obj_root) if flavour.strip_names else None
+    if problem := find_names_problem(served[0], names):
+        raise PublishError(problem)
     if natives := find_desktop_natives(out):
         raise PublishError(f"the publish of {csproj} carries the desktop native libraries ({', '.join(natives)}); src/WasmLink.props's BuckminsterDropDesktopNative targets no longer reach the SDK's copy lists, which an SDK bump may have renamed")
-    mismatches = find_variant_mismatches(wwwroot, variant)
+    mismatches = find_variant_mismatches(wwwroot, variant, names)
     if mismatches:
         raise PublishError(f"the publish of {csproj} isn't the {variant.name} web variant it was asked for: {'; '.join(mismatches)} (src/WasmLink.props, tools/lib/webvariant.py)")
     write_notices(wwwroot, obj_root, flavour.engine_notices, f"{os.path.splitext(os.path.basename(csproj))[0]} ({variant.name} web build)")
@@ -252,7 +279,7 @@ def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.We
 def write_notices(wwwroot: str, obj_root: str, native: str, title: str) -> None:
     """The page's license notices (tools/lib/notices.py), served beside it: the engine's native half the build wrote at `native`, and what this publish's .NET build resolved, from its restore in `obj_root`."""
     if not os.path.isfile(native):
-        raise PublishError(f"the engine's web license notices are not at {native}; run ./tool.bat build (its build-rust-wasm step writes them)")
+        raise PublishError(f"the engine's web license notices are not at {native}; run ./tool.bat build (its build-rust-wasm step writes them, or an export's build-rust-wasm-export)")
     try:
         dotnet_text = notices.dotnet_notices(obj_root, f"{title}: .NET notices")
     except notices.NoticesError as error:
