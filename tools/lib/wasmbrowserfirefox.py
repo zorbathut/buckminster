@@ -39,6 +39,8 @@ _PREFS: dict[str, object] = {
     "dom.max_chrome_script_run_time": 0,
     # Windows throttles a window it thinks is covered, which on a developer's desktop is most of the time.
     "widget.windows.window_occlusion_tracking.enabled": False,
+    # The title bar is left to the window manager, as Chrome's is under the page smoke's Xvfb, which runs none, so there is no frame at all. Firefox's own (tabs in the title bar) frames its X window in a 5-pixel border on Linux, GTK's client-side decorations, which a capture of the window includes, so its pixels would no longer end where the viewport does. Elsewhere it only moves the tab strip below a native title bar.
+    "browser.tabs.inTitlebar": 0,
     # The automation endpoint only, with nothing else remote.
     "remote.active-protocols": 1,
 }

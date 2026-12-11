@@ -464,7 +464,7 @@ def _device_size(rect: list[float], scale: float) -> tuple[int, int] | None:
 
 
 def _await_frame(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, rect: list[float], size: tuple[int, int], zoomed: bool, dump_dir: str, name: str) -> None:
-    """Screenshots the canvas at CSS `rect` until a frame passes at `size` device pixels; raises StepFailed with the last frame's reasons, dumping it, when none does. DevTools captures the whole frame, but only at the browser's own device scale: it renders a zoomed page again without the zoom and resamples. So a `zoomed` page is judged by the demo's pixel checker alone, from the X server's pixels: the canvas fills the viewport, which is the bottom of the browser window, and the checker sits in its bottom-left corner, clear of the shadow the browser's toolbar casts over the viewport's top rows."""
+    """Screenshots the canvas at CSS `rect` until a frame passes at `size` device pixels; raises StepFailed with the last frame's reasons, dumping it, when none does. DevTools captures the whole frame, but only at the browser's own device scale: it renders a zoomed page again without the zoom and resamples. So a `zoomed` page is judged by the demo's pixel checker alone, from the X server's pixels: the canvas fills the viewport, which is the bottom of the browser window and its full width, the browser drawing no frame of its own around it, and the checker sits in its bottom-left corner, clear of the shadow the browser's toolbar casts over the viewport's top rows."""
     deadline = time.monotonic() + _TIMEOUT
     frame: windowsmoke.Image | None = None
     reasons = ["no screenshot was taken"]
