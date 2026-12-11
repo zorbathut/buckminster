@@ -167,6 +167,11 @@ def _run_web_page_smoke(browser: browsers.Browser, executable: str, variant: web
     except (RuntimeError, OSError) as error:
         print(f"FAIL: {error}")
         return False
+    return _report_page(outcome)
+
+
+# A page row's console and verdict, printed; whether it passed.
+def _report_page(outcome: websmoke.Outcome) -> bool:
     print("--- page console ---")
     print("\n".join(outcome.console))
     for reason in outcome.reasons:

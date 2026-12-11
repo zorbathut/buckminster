@@ -80,9 +80,13 @@ def decode_png(data: bytes) -> windowsmoke.Image:
     return windowsmoke.Image(width=width, height=height, rgb=bytes(rgb))
 
 
+# The console levels that fail a page (wasmbrowser.LoadedPage.console's words): the engine's Warn and Error records reach the console's error stream.
+_FAILING_LEVELS = ("error:", "warning:", "exception:", "assert:")
+
+
 def console_reasons(console: list[str]) -> list[str]:
-    """Why the page's console fails the smoke: any error, warning or uncaught exception (the engine's Warn and Error records reach the console's error stream), and a missing window line."""
-    reasons = [f"the page logged: {line}" for line in console if line.startswith(("error:", "warning:", "exception:", "assert:"))]
+    """Why the page's console fails the smoke: any error, warning or uncaught exception, and a missing window line."""
+    reasons = [f"the page logged: {line}" for line in console if line.startswith(_FAILING_LEVELS)]
     if not any(WINDOW_LINE in line for line in console):
         reasons.append(f"the page never logged its window ({WINDOW_LINE!r}): the project's code didn't run, or didn't get as far")
     return reasons
