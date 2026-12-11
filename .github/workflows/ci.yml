@@ -1,10 +1,10 @@
-# CI: the test matrix split by host and target. Each job runs tools/test-all.py's rows for one target (--target), so this file names no rows and a new row runs in CI by being declared; ARCHITECTURE.md "The test matrix" describes the rows and the jobs.
+# CI: the test matrix split by host and target. Each job runs tools/test-all.py's rows for one target (--target), so this file names no rows and a new row runs in CI by being declared; ARCHITECTURE.md "The test matrix" describes the rows and the jobs. The targets are listed once, in the `&targets` line both hosts share, kept a one-line flow sequence so tools/lib/matrix_test.py can read it without a YAML parser and pin it to the targets the rows declare: a new web variant fails check until it's listed here. The steps both hosts run alike are written once too, in the Linux job, and aliased in the Windows one.
 #
 # Discipline notes:
 # - Do NOT add raw cargo steps here: rustup resolves rust-toolchain.toml from the invocation cwd, so a root-cwd cargo call silently ignores the pin. Cargo runs only inside the tools (cwd=src/).
-# - No hand-written install steps: the tool provisions everything itself (tools/lib/provision.py), and BUCKMINSTER_PROVISION_YES makes its system-package prompts answer "install all", so CI runs exactly the provisioning users get. On Linux the runner's root-owned system .NET lacks the wasm workload, so the tool installs a local SDK into .tools/dotnet; on Windows the runner is admin, so the workload installs into the system SDK, which no cache holds.
+# - No hand-written install steps: the tool provisions everything itself (tools/lib/provision.py), and BUCKMINSTER_PROVISION_YES makes its system-package prompts answer "install all", so CI runs exactly the provisioning users get. On Linux the runner's root-owned system .NET lacks the wasm workload, so the tool installs a local SDK into .tools/dotnet; on Windows the runner is admin, so the workload installs into the system SDK, which no cache holds, so each Windows job installs it again.
 # - `./tool.bat check` runs before anything builds: the build heals stale webgpu-sys bindings in place, and only check refuses them, so a check after a build would pass a commit whose bindings are stale.
-# - Caches hold downloads, never build trees: CI proves the from-scratch build a fresh clone gets, and a restored tree could let stale incremental state hide a regression. `./tool.bat provision --github-cache-outputs` defines them, keys and paths both (tools/lib/provision.py); each job adds its own name to the keys, since what a job provisions decides what lands in them. The weekly scheduled run restores none, so provisioning from nothing keeps being proven.
+# - Caches hold downloads, never build trees: CI proves the from-scratch build a fresh clone gets, and a restored tree could let stale incremental state hide a regression. `./tool.bat provision --github-cache-outputs` defines them, keys and paths both (tools/lib/provision.py). What a job provisions and restores decides what lands in them, so keys carry more than the tool's: the install root's carries the target's family (CACHE_FAMILY), since a family's targets provision the same toolchains; cargo's and NuGet's carry the target, since the web variants restore different runtime packs and build-std's crates, falling back to a sibling's entry. The weekly scheduled run restores none, so provisioning from nothing keeps being proven.
 name: ci
 on:
   push:
@@ -21,8 +21,10 @@ jobs:
       fail-fast: false
       matrix:
         # The desktop job also runs the static gates (the gate target).
-        target: [desktop, web]
+        target: &targets [desktop, web-debug, web-release-aot, web-release-aot-threads]
     runs-on: ubuntu-24.04
+    env:
+      CACHE_FAMILY: ${{ startsWith(matrix.target, 'web-') && 'web' || matrix.target }}
     steps:
       - uses: actions/checkout@v5
       # The package index only: the tool's apt-get installs (lavapipe, the windowed smoke's X tools, Chrome's libraries) need a current one, and refreshing it is no install.
@@ -31,35 +33,41 @@ jobs:
       - name: Cache keys and paths
         id: caches
         run: ./tool.bat provision --github-cache-outputs
-      - name: Restore the install root and the pinned Rust toolchain
+      - &restore_tools
+        name: Restore the install root and the pinned Rust toolchain
         if: github.event_name != 'schedule'
         uses: actions/cache@v4
         with:
           path: ${{ steps.caches.outputs.tools_paths }}
-          key: ${{ steps.caches.outputs.tools_key }}-${{ matrix.target }}
-      - name: Restore cargo's registry
+          key: ${{ steps.caches.outputs.tools_key }}-${{ env.CACHE_FAMILY }}
+      - &restore_cargo
+        name: Restore cargo's registry
         if: github.event_name != 'schedule'
         uses: actions/cache@v4
         with:
           path: ${{ steps.caches.outputs.cargo_paths }}
           key: ${{ steps.caches.outputs.cargo_key }}-${{ matrix.target }}
-      - name: Restore NuGet's packages
+          restore-keys: ${{ steps.caches.outputs.cargo_key }}-${{ env.CACHE_FAMILY }}
+      - &restore_nuget
+        name: Restore NuGet's packages
         if: github.event_name != 'schedule'
         uses: actions/cache@v4
         with:
           path: ${{ steps.caches.outputs.nuget_paths }}
           key: ${{ steps.caches.outputs.nuget_key }}-${{ matrix.target }}
+          restore-keys: ${{ steps.caches.outputs.nuget_key }}-${{ env.CACHE_FAMILY }}
       - name: Static gates, before anything builds
         if: matrix.target == 'desktop'
         run: ./tool.bat check
       - name: Test matrix (${{ matrix.target }})
         run: ./tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
       # A failed golden test dumps the actual image and a diff mask next to the test binary, a failed windowed smoke its last screenshot next to the demo's executable, and a failed page smoke its screenshots under the web publish; this upload is the only way to see them in CI.
-      - name: Upload failure dumps
+      - &upload_failures
+        name: Upload failure dumps
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: failures-linux-${{ matrix.target }}
+          name: failures-${{ runner.os }}-${{ matrix.target }}
           path: |
             src/*/tests/cs/bin/**/golden-failures/**
             src/target/**/golden-failures/**
@@ -69,9 +77,16 @@ jobs:
           # The smokes' dumps sit under a project's .buckminster/, which upload-artifact skips as hidden unless told otherwise.
           include-hidden-files: true
 
-  # The static gates and the build, until test-all's scheduler runs on Windows and Windows desktop and web jobs take this one's place (PLAN.md). Through tool.bat's cmd branch deliberately (the double-click path); its on-failure pause is CI-defused inside tool.bat. One tool.bat per step: a cmd script that runs a batch file without `call` never returns to it.
+  # As the Linux job, through tool.bat's cmd branch deliberately (the double-click path); its on-failure pause is CI-defused inside tool.bat. One tool.bat per step: a cmd script that runs a batch file without `call` never returns to it. The hosted runner has an interactive desktop, so the rows that take it (matrix.Row.desktop) run, one at a time; rows Windows can't run yet are reported NOT RUN with their reason.
   windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: *targets
     runs-on: windows-latest
+    env:
+      CACHE_FAMILY: ${{ startsWith(matrix.target, 'web-') && 'web' || matrix.target }}
+      BUCKMINSTER_ALLOW_DESKTOP_INPUT: "1"
     defaults:
       run:
         shell: cmd
@@ -80,27 +95,12 @@ jobs:
       - name: Cache keys and paths
         id: caches
         run: .\tool.bat provision --github-cache-outputs
-      - name: Restore the install root and the pinned Rust toolchain
-        if: github.event_name != 'schedule'
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.caches.outputs.tools_paths }}
-          key: ${{ steps.caches.outputs.tools_key }}-windows
-      - name: Restore cargo's registry
-        if: github.event_name != 'schedule'
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.caches.outputs.cargo_paths }}
-          key: ${{ steps.caches.outputs.cargo_key }}-windows
-      - name: Restore NuGet's packages
-        if: github.event_name != 'schedule'
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.caches.outputs.nuget_paths }}
-          key: ${{ steps.caches.outputs.nuget_key }}-windows
+      - *restore_tools
+      - *restore_cargo
+      - *restore_nuget
       - name: Static gates, before anything builds (pyright for both platforms, rustfmt, clippy over Windows cfg)
+        if: matrix.target == 'desktop'
         run: .\tool.bat check
-      - name: Build (native + wasm + solution)
-        run: .\tool.bat build
-      - name: API surface dump staleness gate (the dump must not differ by platform)
-        run: .\tool.bat api --check
+      - name: Test matrix (${{ matrix.target }})
+        run: .\tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
+      - *upload_failures

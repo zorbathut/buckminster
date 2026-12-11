@@ -50,7 +50,7 @@ def _build_rust() -> int:
     if code != 0:
         return code
     _stage_wgpu_native()
-    # Link the webgpu-sys and rll test binaries without running them: linking against wgpu-native's import library is what a Windows build alone, as CI's Windows job runs, has to catch while the Windows job doesn't run the tests.
+    # Link the webgpu-sys and rll test binaries without running them: linking against wgpu-native's import library is what a Windows build alone has to catch, before any test runs.
     code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-webgpu-sys"])
     if code != 0:
         return code

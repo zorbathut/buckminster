@@ -5,6 +5,7 @@ import importlib.util
 import os
 import types
 import unittest
+import unittest.mock
 from collections.abc import Sequence
 from types import MappingProxyType
 
@@ -98,6 +99,21 @@ def _real_rows() -> Sequence[matrix.Row[object]]:
     return rows
 
 
+def _ci_lines() -> list[str]:
+    with open(os.path.join(util.repo_root(), ".github", "workflows", "ci.yml"), encoding="utf-8") as handle:
+        return handle.read().splitlines()
+
+
+def _ci_targets() -> list[str]:
+    """The target list ci.yml's jobs share through its `&targets` anchor, written as a one-line flow sequence so this can read it without a YAML parser."""
+    path = os.path.join(util.repo_root(), ".github", "workflows", "ci.yml")
+    lines = [line for line in _ci_lines() if "&targets [" in line]
+    if len(lines) != 1:
+        raise AssertionError(f"{path} should hold exactly one `&targets [...]` line, the target list its jobs share; found {len(lines)}")
+    listed = lines[0].split("&targets [", 1)[1].split("]", 1)[0]
+    return [item.strip() for item in listed.split(",") if item.strip()]
+
+
 class RealRows(unittest.TestCase):
     def test_names_are_unique_and_needs_name_rows(self) -> None:
         rows = _real_rows()
@@ -123,6 +139,33 @@ class RealRows(unittest.TestCase):
         for row in rows:
             for need in row.needs:
                 self.assertEqual(by_name[need].target, row.target, f"{row.name} needs {need}, which is in another target")
+
+    def test_ci_runs_every_target(self) -> None:
+        # The gates ride in each host's desktop job (--target gate there), so the shared list names the rest, and every host's job takes the list.
+        targets = {row.target.name for row in _real_rows()} - {matrix.GATE.name}
+        self.assertEqual(sorted(_ci_targets()), sorted(targets))
+        target_lines = [line.strip() for line in _ci_lines() if line.strip().startswith("target:")]
+        self.assertEqual(len(target_lines), len(matrix.Platform))
+        self.assertTrue(target_lines[0].startswith("target: &targets ["), target_lines[0])
+        self.assertEqual(target_lines[1:], ["target: *targets"] * (len(target_lines) - 1))
+        self.assertEqual(len([line for line in _ci_lines() if "matrix.target == 'desktop' && '--target gate'" in line]), len(matrix.Platform))
+
+    def test_ci_cache_family_follows_the_web_prefix(self) -> None:
+        # ci.yml's CACHE_FAMILY takes a target's family from its name: web- for the web family, and the name itself for the others.
+        for row in _real_rows():
+            if row.target.family == matrix.TargetFamily.WEB:
+                self.assertTrue(row.target.name.startswith("web-"), row.target.name)
+            else:
+                self.assertEqual(row.target.name, row.target.family.value)
+
+    def test_every_ci_job_has_a_row_it_can_run(self) -> None:
+        # As CI runs: with the desktop opt-in set. A job whose every row is NOT RUN fails ("none of the selected rows can run").
+        with unittest.mock.patch.dict(os.environ, {matrix.DESKTOP_OPT_IN: "1"}):
+            for platform in matrix.Platform:
+                for target in _ci_targets():
+                    selected = matrix.select(_real_rows(), [target], [])
+                    unrunnable = matrix.unrunnable(selected, platform)
+                    self.assertTrue([row for row in selected if row.name not in unrunnable], f"{platform.value} can run none of {target}'s rows")
 
 
 class DesktopOptIn(unittest.TestCase):

@@ -35,7 +35,7 @@ GATE = Target(TargetFamily.GATE, "gate")
 
 
 def web_target(variant: WebVariant) -> Target:
-    """The target of a web build variant's rows."""
+    """The target of a web build variant's rows. CI's jobs key the family's caches on the `web-` prefix (.github/workflows/ci.yml CACHE_FAMILY)."""
     return Target(TargetFamily.WEB, f"web-{variant.name}")
 
 
