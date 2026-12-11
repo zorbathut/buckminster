@@ -15,7 +15,11 @@
     <Target Name="BuckminsterRecordResolvedPacks" AfterTargets="ResolveFrameworkReferences" Condition="'$(OutputType)' == 'Exe' and '$(DesignTimeBuild)' != 'true'">
         <ItemGroup>
             <_BuckminsterResolvedPackLine Include="root|$(NetCoreRoot)" />
-            <_BuckminsterResolvedPackLine Include="@(ResolvedRuntimePack->'pack|%(PackageDirectory)')" />
+            <!-- Only the runtime packs of frameworks the project references: a self-contained build resolves one for every framework the SDK knows (ASP.NET Core's too), but ships only the referenced ones. Keyed by framework name, so the Exclude matches FrameworkReference's identities. -->
+            <_BuckminsterRuntimePack Include="@(ResolvedRuntimePack->'%(FrameworkName)')" />
+            <_BuckminsterUnreferencedRuntimePack Include="@(_BuckminsterRuntimePack)" Exclude="@(FrameworkReference)" />
+            <_BuckminsterRuntimePack Remove="@(_BuckminsterUnreferencedRuntimePack)" />
+            <_BuckminsterResolvedPackLine Include="@(_BuckminsterRuntimePack->'pack|%(PackageDirectory)')" />
             <_BuckminsterResolvedPackLine Include="@(ResolvedAppHostPack->'pack|%(PackageDirectory)')" />
         </ItemGroup>
         <WriteLinesToFile File="$(MSBuildProjectExtensionsPath)buckminster-resolved-packs.txt" Lines="@(_BuckminsterResolvedPackLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
