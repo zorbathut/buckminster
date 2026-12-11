@@ -13,6 +13,8 @@
     <ItemGroup>
         <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
         <PackageReference Include="NUnit3TestAdapter" Version="6.2.0" />
+        <!-- The test platform at the floor coverlet.MTP needs, for every test build, so a coverage run and a normal one run on the same platform; NUnit3TestAdapter alone would bring an older one. Referenced through its MSBuild half, which pins the platform itself to [2.5.2, 3.0), so the two agree (the adapter's other platform extensions stay at the adapter's version). In lockstep with NUnit3TestAdapter: an adapter needing a newer platform fails restore as a downgrade until this moves with it. -->
+        <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="2.5.2" />
         <!-- test-support for EngineScope and the attribute below; other references are declared per test project. -->
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support/cs/Buckminster.Tests.Support.csproj" />
         <!-- Every test assembly runs an empty engine cycle after each test, so a record stranded outside any engine fails the test that stranded it. The wasm test host carries the same item (src/WasmHost.props). -->
