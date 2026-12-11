@@ -1,0 +1,21 @@
+"""MSBuild lanes: a build tree of its own, under obj/ and bin/ of every project one build of an executable touches, the engine's libraries and a game's own project included. The tool's publishes build in lanes, one per web variant, so publishes of different executables or variants (test-all's concurrent cells) never share a library's build, restore included."""
+
+import hashlib
+import os
+
+
+def name(csproj: str, kind: str) -> str:
+    """The lane's directory name for one executable and one kind of build (a web variant's name). The path's hash tells apart two projects' identically named executables (every game's is Web.csproj). Two builds of the same executable and kind share the lane, as they share an output dir, and must not run at once."""
+    digest = hashlib.sha256(os.path.abspath(csproj).encode()).hexdigest()[:8]
+    return f"lane-{os.path.splitext(os.path.basename(csproj))[0]}-{digest}-{kind}"
+
+
+def obj_root(csproj: str, kind: str) -> str:
+    """The executable's intermediates in its lane. Known by construction: the lane's paths are global properties (properties), which no project file can override."""
+    return os.path.join(os.path.dirname(csproj), "obj", name(csproj, kind))
+
+
+def properties(csproj: str, kind: str) -> list[str]:
+    """The -p arguments that put a build in its lane: relative paths, so each project resolves them under its own dir, and hard links for copy-to-output files, or every library in every lane would hold its own copies of whatever its references ship."""
+    lane = name(csproj, kind)
+    return [f"-p:BaseIntermediateOutputPath=obj/{lane}/", f"-p:BaseOutputPath=bin/{lane}/", "-p:CreateHardLinksForAdditionalFilesIfPossible=true"]

@@ -9,12 +9,12 @@ The .NET wasm build precompiles one interp-to-native trampoline per pinvoke sign
 Three assumptions; re-verify each at its trigger: (1) the cookie rule needs each cookie's trailing NUL to survive the link's wasm-opt run (memory packing could strip it); verified for Debug builds and publishes with the .NET 11 link, which runs wasm-opt for the exnref translation (src/WasmHost.props); a Release publish's heavier wasm-opt passes are unverified -- re-verify before checking one, or if the link's optimization level or passes change. (2) The obj-pair binary is hash-identical to the one that runs (the published, fingerprinted wwwroot copy); if the SDK ever transforms it in between, check the served copy instead. (3) Invariant 2's write-if-changed premise; re-verify on a .NET SDK or wasm-tools workload bump, since a regression would make the chain check a permanent (loud, self-healing, bump-blocking) false alarm."""
 
 import glob
-import hashlib
 import os
 import re
 import shutil
 import subprocess
 
+from lib import lanes
 from lib import notices
 from lib import webvariant
 
@@ -164,26 +164,14 @@ def served_dir(out: str) -> str:
     return os.path.join(out, "wwwroot")
 
 
-def publish_lane(csproj: str, variant: webvariant.WebVariant) -> str:
-    """The build tree's directory name, under obj/ and bin/ of every project a publish of this executable as this variant touches, the engine's libraries and a game's own project included. One per executable project and variant, so publishes of different executables or variants (test-all's concurrent cells) never share a library's build, restore included; the path's hash tells apart two projects' identically named executables (every game's is Web.csproj). Two publishes of the same executable as the same variant (serve beside test-all's page cell) share the lane, as they share the output dir, and must not run at once."""
-    digest = hashlib.sha256(os.path.abspath(csproj).encode()).hexdigest()[:8]
-    return f"lane-{os.path.splitext(os.path.basename(csproj))[0]}-{digest}-{variant.name}"
-
-
 def tool_publish_root(repo_root: str) -> str:
     """Where the tool's own publishes of the engine's wasm executables (the test host's, per web build variant) land."""
     return os.path.join(repo_root, "src", "target", "wasm-publish")
 
 
 def publish_obj_root(csproj: str, variant: webvariant.WebVariant) -> str:
-    """The executable's intermediates in its publish lane, where the publish's m2n pairs live. Known by construction: the lane's paths are global properties (publish_lane_properties), which no project file can override."""
-    return os.path.join(os.path.dirname(csproj), "obj", publish_lane(csproj, variant))
-
-
-def publish_lane_properties(csproj: str, variant: webvariant.WebVariant) -> list[str]:
-    """The publish's -p arguments that put it in its lane: relative paths, so each project resolves them under its own dir, and hard links for copy-to-output files, or every library in every lane would hold its own copies of whatever its references ship."""
-    lane = publish_lane(csproj, variant)
-    return [f"-p:BaseIntermediateOutputPath=obj/{lane}/", f"-p:BaseOutputPath=bin/{lane}/", "-p:CreateHardLinksForAdditionalFilesIfPossible=true"]
+    """The executable's intermediates in its publish lane (one per web variant), where the publish's m2n pairs live."""
+    return lanes.obj_root(csproj, variant.name)
 
 
 # The desktop host's native libraries, which Buckminster.Core ships to everything that references it and src/WasmLink.props keeps out of wasm executables: matched by name, platform prefixes and suffixes aside.
@@ -201,7 +189,7 @@ def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.We
     # A fresh dir: publish adds files without removing a previous publish's, and fingerprinted names don't overwrite, so stale assets (two dotnet.<hash>.js) would accumulate.
     shutil.rmtree(out, ignore_errors=True)
     # No precompressed .br/.gz siblings: every caller serves the publish from a server that ignores them, and Brotli at the SDK's maximum quality takes about a minute over an AOT build's 40 MB module. A deploy publish would want them back (PLAN.md "Release builds").
-    command = [dotnet, "publish", csproj, "-c", variant.configuration, *variant.msbuild_properties(), *publish_lane_properties(csproj, variant), "-p:CompressionEnabled=false", "-o", out]
+    command = [dotnet, "publish", csproj, "-c", variant.configuration, *variant.msbuild_properties(), *lanes.properties(csproj, variant.name), "-p:CompressionEnabled=false", "-o", out]
 
     def run() -> None:
         print("Executing: " + " ".join(command))

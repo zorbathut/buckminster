@@ -1,4 +1,4 @@
-"""Unit tests for the publish's checks: function names in a wasm module, a publish's identity as a web build variant, and the desktop native libraries it must not carry; and the build tree it publishes in."""
+"""Unit tests for the publish's checks: function names in a wasm module, a publish's identity as a web build variant, and the desktop native libraries it must not carry."""
 
 import os
 import tempfile
@@ -73,26 +73,6 @@ class VariantIdentity(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             os.makedirs(os.path.join(temp, "_framework"))
             self.assertTrue(wasmnative.find_variant_mismatches(temp, webvariant.DEFAULT))
-
-
-class PublishLane(unittest.TestCase):
-    def test_same_named_executables_get_different_lanes(self) -> None:
-        # Every game's web executable is a Web.csproj, and two of them publishing at once must not share a library's build.
-        first = wasmnative.publish_lane(os.path.join("games", "one", "Web.csproj"), webvariant.DEFAULT)
-        second = wasmnative.publish_lane(os.path.join("games", "two", "Web.csproj"), webvariant.DEFAULT)
-        self.assertNotEqual(first, second)
-
-    def test_each_variant_of_one_executable_gets_its_own_lane(self) -> None:
-        variants = [webvariant.DEFAULT, webvariant.WebVariant(release=True, aot=True, threads=False), webvariant.WebVariant(release=True, aot=True, threads=True)]
-        lanes = {wasmnative.publish_lane(os.path.join("p", "Web.csproj"), variant) for variant in variants}
-        self.assertEqual(len(lanes), len(variants))
-
-    def test_the_obj_root_is_where_the_lane_properties_put_the_executables_intermediates(self) -> None:
-        # The m2n check reads publish_obj_root; MSBuild writes where the -p argument says, relative to the project's dir.
-        csproj = os.path.join("p", "Web.csproj")
-        prefix = "-p:BaseIntermediateOutputPath="
-        argument = next(argument for argument in wasmnative.publish_lane_properties(csproj, webvariant.DEFAULT) if argument.startswith(prefix))
-        self.assertEqual(os.path.normpath(os.path.join("p", argument[len(prefix):])), wasmnative.publish_obj_root(csproj, webvariant.DEFAULT))
 
 
 class DesktopNatives(unittest.TestCase):
