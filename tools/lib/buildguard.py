@@ -1,0 +1,434 @@
+"""The build guard: a tool run that dies partway (a crash, SIGKILL, a cancelled remote job, Ctrl-C) leaves outputs the producers' own up-to-date checks would trust, so the next run that writes outputs in the tree clears the ones that can't be trusted first. ARCHITECTURE.md "Killed builds" has the model; this module is its one home.
+
+A guarded run holds the tree's lock (.build-state/lock) and an `unfinished` marker for as long as it writes outputs, and removes the marker only after a normal end, a failed build included, once its writes are on disk. A marker found at the start of a run therefore means the last one died. What gets cleared depends on how: a killed process within one boot leaves cargo's outputs sound (fingerprints follow outputs, rustc's incremental sessions rename into place) but not MSBuild's, which trusts a truncated obj/*.dll newer than its inputs; a crash (a different boot) can zero any file whose metadata reached disk, so everything goes."""
+
+import contextlib
+import ctypes
+import dataclasses
+import enum
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Generator
+from typing import cast
+
+from lib import cargodirs
+from lib import ffigen
+from lib import filelock
+from lib import projectgen
+from lib import shadergen
+from lib import util
+from lib import wasmnative
+
+STATE_DIR = ".build-state"
+_LOCK = "lock"
+# Beside the lock rather than in it: msvcrt's lock keeps other processes from reading the locked byte.
+_HOLDER = "holder"
+_MARKER = "unfinished"
+# Left by a nested run that was cut short, so the outer run, whose own end looks normal, keeps the marker.
+_TORN = "torn"
+# Set to the guarded tree while a guard holds it, so the tool runs it starts (test.py's check, test-all's row children) run inside it instead of waiting on it.
+ENV_TOKEN = "BUCKMINSTER_BUILD_GUARD"
+# Windows has no boot id; its boot time, now minus the uptime, wanders with clock adjustments.
+_BOOT_TIME_TOLERANCE_SECONDS = 60.0
+
+
+class Scope(enum.Enum):
+    """What of a tool command runs under the guard; every tools/*.py declares one as BUILD_GUARD (a meta-test checks)."""
+
+    # The whole command writes outputs (or can't tell its writing apart from the rest).
+    WHOLE = "whole"
+    # Some phases write outputs and others don't (running a game, serving a page), and only the writing ones hold the tree.
+    PHASES = "phases"
+    # It writes no build outputs in the tree.
+    NONE = "none"
+
+
+class GuardError(Exception):
+    """A recovery that can't proceed without the user: the message says what to do."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Root:
+    """An output directory recovery may delete, and why it's in the set."""
+
+    path: str
+    why: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Platform:
+    """What the guard asks of the machine, swappable in tests."""
+
+    boot: Callable[[], str | float]
+    # Flushes everything written under these existing absolute paths to disk.
+    sync: Callable[[list[str]], None]
+    # Flushes everything on every filesystem, for a build dir whose path can't be worked out.
+    sync_all: Callable[[], None]
+
+
+@dataclasses.dataclass(frozen=True)
+class BuildDir:
+    """The workspace's configured cargo build dir, expanded (cargodirs.expand_build_dir): path None when none is configured, or when problem says why it can't be expanded."""
+
+    path: str | None
+    problem: str | None
+
+
+def _linux_boot() -> str:
+    with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as handle:
+        return handle.read().strip()
+
+
+def _windows_boot() -> float:
+    if sys.platform != "win32":
+        raise RuntimeError("the Windows boot time is only read on Windows")
+    tick_count = ctypes.windll.kernel32.GetTickCount64
+    tick_count.restype = ctypes.c_uint64
+    # The tick count includes sleep and hibernation, so this holds across them.
+    return time.time() - tick_count() / 1000.0
+
+
+def _mac_boot() -> str:
+    # The per-boot id, where kern.boottime moves when the wall clock steps.
+    return subprocess.run(["sysctl", "-n", "kern.bootsessionuuid"], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _linux_sync(paths: list[str]) -> None:
+    """syncfs on each filesystem holding one of the paths (or, for a path that doesn't exist, its nearest existing ancestor): only those filesystems, where sync() would flush every disk."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    devices: set[int] = set()
+    for path in paths:
+        if not os.path.isabs(path):
+            raise RuntimeError(f"syncing {path!r}: the guard syncs absolute paths only")
+        while not os.path.exists(path):
+            # The nearest existing ancestor is on the same filesystem; a filesystem root always exists, so this ends.
+            path = os.path.dirname(path)
+        device = os.stat(path).st_dev
+        if device in devices:
+            continue
+        devices.add(device)
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            if libc.syncfs(fd) != 0:
+                error = ctypes.get_errno()
+                raise OSError(error, f"syncfs on {path} failed: {os.strerror(error)}")
+        finally:
+            os.close(fd)
+
+
+def _linux_sync_all() -> None:
+    if sys.platform == "win32":
+        raise RuntimeError("sync() isn't available on Windows")
+    os.sync()
+
+
+def _windows_sync(paths: list[str]) -> None:
+    # Accepted limitation (ARCHITECTURE.md "Killed builds"): no unprivileged volume flush, and flushing every output file would walk them all at every finish. A killed process is still caught; a crash shortly after a finished build may not be.
+    pass
+
+
+def _windows_sync_all() -> None:
+    # The same accepted limitation as _windows_sync.
+    pass
+
+
+def _mac_sync(paths: list[str]) -> None:
+    _linux_sync_all()
+
+
+def current_platform() -> Platform:
+    if sys.platform.startswith("linux"):
+        return Platform(boot=_linux_boot, sync=_linux_sync, sync_all=_linux_sync_all)
+    if sys.platform == "win32":
+        return Platform(boot=_windows_boot, sync=_windows_sync, sync_all=_windows_sync_all)
+    if sys.platform == "darwin":
+        return Platform(boot=_mac_boot, sync=_mac_sync, sync_all=_linux_sync_all)
+    raise RuntimeError(f"Unidentified OS: {sys.platform}")
+
+
+def same_boot(recorded: object, current: str | float) -> bool:
+    if isinstance(current, float):
+        # on purpose: a tolerance band, both ends count.
+        return isinstance(recorded, (int, float)) and abs(float(recorded) - current) <= _BOOT_TIME_TOLERANCE_SECONDS
+    return recorded == current
+
+
+def _csproj_roots(directory: str, why: str) -> list[Root]:
+    return [Root(os.path.join(directory, name), why) for name in ("obj", "bin")]
+
+
+def _project_roots(project_dir: str) -> list[Root]:
+    """A Buckminster project's outputs: its generated dir (glue, executable projects and their builds, shaders, publishes), and its own csprojs' obj/ and bin/, found as projectgen.plan finds them."""
+    roots = [Root(os.path.join(project_dir, projectgen.GENERATED_DIR), "a project's generated build glue and its builds")]
+    for csproj in sorted(projectgen.project_csprojs(project_dir)):
+        roots.extend(_csproj_roots(os.path.dirname(csproj), "MSBuild's outputs, which it trusts by timestamp"))
+    return roots
+
+
+def _tree_csprojs(tree: str) -> list[str]:
+    """The tree's csprojs, tracked or not yet added, but not ignored ones (the generated executable projects, under their project's own root)."""
+    listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.csproj"], cwd=tree, capture_output=True, text=True, check=True).stdout
+    return sorted(os.path.join(tree, path) for path in listed.split("\0") if path)
+
+
+def output_roots(tree: str, projects: list[str], crashed: bool, build_dir: str | None) -> list[Root]:
+    """What recovery deletes after a dead run: always every MSBuild output and everything generated around it, and after a crash the cargo outputs too. projects are the external project dirs the dead run built; the engine's own come from projectgen.discover. Sorted and without duplicates."""
+    roots: list[Root] = []
+    for csproj in _tree_csprojs(tree):
+        roots.extend(_csproj_roots(os.path.dirname(csproj), "MSBuild's outputs, which it trusts by timestamp"))
+    roots.append(Root(wasmnative.tool_publish_root(tree), "the tool's own web publishes, MSBuild output under src/target"))
+    for project_dir in [*projectgen.discover(tree), *projects]:
+        roots.extend(_project_roots(project_dir))
+    roots.extend(Root(path, "FFI codegen output") for path in ffigen.output_dirs(tree))
+    roots.extend(Root(shader_tree.out_dir, "shader codegen output, trusted by its stamp") for shader_tree in shadergen.discover_engine(tree))
+    if crashed:
+        roots.append(Root(cargodirs.target_dir(tree), "cargo's outputs, which a crash can zero behind fingerprints that reached disk"))
+        if build_dir is not None:
+            roots.append(Root(build_dir, "cargo's intermediates (build.build-dir)"))
+            roots.extend(Root(cargodirs.threaded_build_dir(build_dir, name), "a threaded build's cargo intermediates") for name in cargodirs.THREADED)
+    unique: dict[str, Root] = {}
+    for root in roots:
+        unique.setdefault(os.path.normcase(os.path.abspath(root.path)), root)
+    return [unique[key] for key in sorted(unique)]
+
+
+# Ignored paths in the tree that aren't build outputs, so recovery never deletes them: the toolchains and the tools' venv and caches (each with its own owner), the remote worker's caches, this module's own state, IDE and user settings, and trybuild's scratch dir, which the ffi-macros tests rewrite whole on every run.
+NOT_OUTPUTS = (".tools", ".ilmarinen-cache", STATE_DIR, ".idea", ".vs", "tools/lib/.venv", "tools/lib/.pytest_cache", "src/ffi-macros/wip")
+NOT_OUTPUT_NAMES = ("__pycache__",)
+NOT_OUTPUT_SUFFIXES = (".csproj.user", ".DotSettings.user", ".pyc", "/.claude/settings.local.json")
+
+
+def _under(path: str, root: str) -> bool:
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+def uncovered_outputs(tree: str) -> list[str]:
+    """The ignored paths in the tree that neither lie under a recovery root nor are declared not to be outputs: what a producer wrote without registering where (output_roots). A path that only holds roots (src/core/cs/Ffi/, holding the generated dir) is covered."""
+    listed = subprocess.run(["git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"], cwd=tree, capture_output=True, text=True, check=True).stdout
+    roots = [os.path.relpath(root.path, tree).replace(os.sep, "/") for root in output_roots(tree, [], crashed=True, build_dir=None)]
+    uncovered: list[str] = []
+    for entry in sorted(path for path in listed.split("\0") if path):
+        path = entry.rstrip("/")
+        if any(_under(path, root) or _under(root, path) for root in roots):
+            continue
+        if any(_under(path, name) for name in NOT_OUTPUTS) or any(part in NOT_OUTPUT_NAMES for part in path.split("/")) or ("/" + path).endswith(NOT_OUTPUT_SUFFIXES):
+            continue
+        # A directory's contents are listed after it; the directory alone says it.
+        if any(_under(path, reported.rstrip("/")) for reported in uncovered):
+            continue
+        uncovered.append(entry)
+    return uncovered
+
+
+def check_build_dir(tree: str, build_dir: str) -> None:
+    """Refuses a cargo build dir that isn't this workspace's own: one other workspaces share would lose their caches too. Own means its path ends in the cargo workspace's path, as cargo's {workspace-root} template makes it."""
+    workspace = cargodirs.workspace_root(tree)
+    workspace_parts = [part for part in os.path.normcase(os.path.realpath(workspace)).replace("\\", "/").split("/") if part and not part.endswith(":")]
+    dir_parts = [part for part in os.path.normcase(os.path.realpath(build_dir)).replace("\\", "/").split("/") if part]
+    tree_real = os.path.normcase(os.path.realpath(tree))
+    dir_real = os.path.normcase(os.path.realpath(build_dir))
+    if dir_real == os.path.normcase(os.path.realpath(workspace)) or tree_real == dir_real or tree_real.startswith(dir_real.rstrip(os.sep) + os.sep):
+        raise GuardError(f"cargo's build.build-dir, {build_dir}, is or holds this workspace's sources, so recovery won't delete it. Point build.build-dir elsewhere, then delete {os.path.join(tree, STATE_DIR, _MARKER)} and rerun.")
+    if dir_parts[-len(workspace_parts):] != workspace_parts:
+        raise GuardError(f"cargo's build.build-dir, {build_dir}, isn't this workspace's own (its path doesn't end in {workspace}), so recovery won't delete it: other workspaces may share it. Delete this workspace's intermediates in it by hand, then delete {os.path.join(tree, STATE_DIR, _MARKER)} and rerun.")
+
+
+def _fsync_dir(directory: str) -> None:
+    if sys.platform == "win32":
+        # Windows can't open a directory to flush it; the accepted limitation above.
+        return
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _write_durably(path: str, content: str) -> None:
+    """Replaces path's content so that a crash leaves either the old or the new file, never a torn one."""
+    partial = path + ".partial"
+    with open(partial, "w", encoding="utf-8") as handle:
+        handle.write(content)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(partial, path)
+    _fsync_dir(os.path.dirname(path))
+
+
+def _read_marker(path: str) -> dict[str, object] | None:
+    """The marker's record, or None when the marker is there but torn (written by no version of this module, or zeroed by a crash), which recovery treats as a crash."""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        text = handle.read()
+    try:
+        record: object = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(record, dict):
+        return None
+    return {str(key): value for key, value in record.items()}  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+
+
+def _projects(record: dict[str, object] | None) -> list[str]:
+    """The external projects a marker records."""
+    listed = record.get("projects") if record is not None else None
+    if not isinstance(listed, list):
+        return []
+    return [str(path) for path in cast(list[object], listed)]
+
+
+def _refuse_tracked(tree: str, roots: list[Root]) -> None:
+    """Refuses to delete a root holding a tracked file (one force-added under a bin/, say): recovery deletes outputs, never sources."""
+    tree_real = os.path.normcase(os.path.realpath(tree)).replace(os.sep, "/")
+    inside = [os.path.relpath(root.path, tree) for root in roots if _under(os.path.normcase(os.path.realpath(root.path)).replace(os.sep, "/"), tree_real)]
+    if not inside:
+        return
+    listed = subprocess.run(["git", "ls-files", "-z", "--", *inside], cwd=tree, capture_output=True, text=True, check=True).stdout
+    tracked = sorted(path for path in listed.split("\0") if path)
+    if tracked:
+        raise GuardError(f"recovery would delete tracked files, {', '.join(tracked[:5])}{' and more' if len(tracked) > 5 else ''}, which an output directory shouldn't hold. Move them out of it (or untrack them), then rerun.")
+
+
+def _recover(tree: str, marker: str, platform: Platform, build_dir: BuildDir) -> None:
+    record = _read_marker(marker)
+    if record is None:
+        crashed = True
+        command = "unknown (its marker is unreadable)"
+        projects: list[str] = []
+    else:
+        crashed = not same_boot(record.get("boot"), platform.boot())
+        command = str(record.get("command"))
+        projects = _projects(record)
+    resolved = None
+    if crashed:
+        if build_dir.problem is not None:
+            raise GuardError(f"{build_dir.problem}, so recovery from a crash can't clear it. Delete this workspace's intermediates in it by hand, then delete {marker} and rerun.")
+        resolved = build_dir.path
+        if resolved is not None:
+            check_build_dir(tree, resolved)
+    roots = output_roots(tree, projects, crashed, resolved)
+    _refuse_tracked(tree, roots)
+    how = "the machine went down during it" if crashed else "it was killed or interrupted"
+    print(f"The last tool run in this tree ({command}) didn't finish: {how}. Deleting the outputs it may have left half-written:")
+    for root in roots:
+        # A root the dead run never created (or an external project since removed) has nothing to clear.
+        if os.path.lexists(root.path):
+            print(f"  {root.path} ({root.why})")
+            try:
+                shutil.rmtree(root.path)
+            except OSError as error:
+                raise GuardError(f"couldn't delete {root.path} ({error}); close whatever has files open in it (a running game, an IDE's build) and rerun") from error
+    # The deletions on disk before the marker that asked for them goes, or a crash now would leave outputs half-deleted with nothing to say so.
+    platform.sync([tree, *[project for project in projects if os.path.exists(project)], *([resolved] if resolved is not None else [])])
+    torn = os.path.join(os.path.dirname(marker), _TORN)
+    if os.path.exists(torn):
+        os.remove(torn)
+
+
+def _same_tree(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+@contextlib.contextmanager
+def guard_tree(tree: str, command: str, platform: Platform, build_dir: BuildDir) -> Generator[None]:
+    """guard()'s body, with the tree, the platform and the cargo build dir passed in."""
+    state = os.path.join(tree, STATE_DIR)
+    marker = os.path.join(state, _MARKER)
+    held = os.environ.get(ENV_TOKEN)
+    if held is not None and _same_tree(held, tree):
+        # Nested in a run that holds this tree already (test.py's check, test-all's rows): its guard covers this one, and only needs telling when this run was cut short, since its own end may look normal.
+        try:
+            yield
+        except (KeyboardInterrupt, util.Terminated):
+            with open(os.path.join(state, _TORN), "w", encoding="utf-8") as handle:
+                handle.write(f"pid {os.getpid()}: {command}\n")
+            raise
+        return
+    os.makedirs(state, exist_ok=True)
+    with open(os.path.join(state, _LOCK), "a+b") as lock:
+        if not filelock.acquire(lock, wait=False):
+            holder_path = os.path.join(state, _HOLDER)
+            holder = "unknown"
+            if os.path.exists(holder_path):
+                with open(holder_path, encoding="utf-8", errors="replace") as handle:
+                    holder = handle.read().strip()
+            print(f"Another tool run holds this tree ({holder}); waiting for it to finish.")
+            filelock.acquire(lock, wait=True)
+        with open(os.path.join(state, _HOLDER), "w", encoding="utf-8") as handle:
+            handle.write(f"pid {os.getpid()}: {command}\n")
+        if os.path.exists(marker):
+            _recover(tree, marker, platform, build_dir)
+        _write_durably(marker, json.dumps({"boot": platform.boot(), "command": command, "projects": []}))
+        os.environ[ENV_TOKEN] = tree
+        try:
+            yield
+        except (KeyboardInterrupt, util.Terminated):
+            # Cut short by a signal, or a child was: Ctrl-C reaches every child and util.run's subprocess.run SIGKILLs its child 0.25s later, and test-all kills its sections on SIGTERM. Whatever was writing may be torn, so the marker stays.
+            raise
+        except BaseException:
+            # An exception of our own, or sys.exit after a failed step: the children ended normally, removing or never stamping what they didn't finish.
+            _finish(tree, marker, platform, build_dir)
+            raise
+        else:
+            _finish(tree, marker, platform, build_dir)
+        finally:
+            if held is None:
+                del os.environ[ENV_TOKEN]
+            else:
+                os.environ[ENV_TOKEN] = held
+
+
+def _finish(tree: str, marker: str, platform: Platform, build_dir: BuildDir) -> None:
+    torn = os.path.join(os.path.dirname(marker), _TORN)
+    if os.path.exists(torn):
+        with open(torn, encoding="utf-8", errors="replace") as handle:
+            print(f"A run inside this one was cut short ({handle.read().strip()}), so the tree stays marked unfinished and the next run clears what it may have torn.")
+        return
+    projects = _projects(_read_marker(marker))
+    # The outputs on disk before the marker goes: unlinked first, a crash could keep the unlink and lose the outputs, the incident this exists for.
+    platform.sync([tree, *[project for project in projects if os.path.exists(project)], *([build_dir.path] if build_dir.path is not None else [])])
+    if build_dir.problem is not None:
+        platform.sync_all()
+    os.remove(marker)
+    _fsync_dir(os.path.dirname(marker))
+
+
+@contextlib.contextmanager
+def guard(cargo: str) -> Generator[None]:
+    """Holds the engine tree for an output-writing phase of a tool command: waits for any other run in it, recovers from a dead one, and marks the tree unfinished until the phase ends normally. Raises GuardError when recovery needs the user."""
+    tree = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    command = " ".join(["./tool.bat", os.path.splitext(os.path.basename(sys.argv[0]))[0], *sys.argv[1:]])
+    configured = cargodirs.configured_build_dir(tree, cargo, dict(os.environ))
+    build_dir = BuildDir(path=None, problem=None)
+    if configured is not None:
+        try:
+            build_dir = BuildDir(path=cargodirs.expand_build_dir(tree, configured, dict(os.environ)), problem=None)
+        except cargodirs.TemplateError as error:
+            build_dir = BuildDir(path=None, problem=str(error))
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(guard_tree(tree, command, current_platform(), build_dir))
+        except GuardError as error:
+            print(f"Error: {error}")
+            sys.exit(1)
+        yield
+
+
+def record_project(project_dir: str) -> None:
+    """Notes in the held tree's marker an external project the run is about to build, so a recovery after this run dies reaches its outputs too. Called before building it, inside a guard."""
+    tree = os.environ.get(ENV_TOKEN)
+    if tree is None:
+        raise RuntimeError("record_project outside a build guard: the project's outputs would be unrecoverable")
+    marker = os.path.join(tree, STATE_DIR, _MARKER)
+    record = _read_marker(marker)
+    if record is None:
+        raise RuntimeError(f"{marker} is unreadable while its guard holds the tree")
+    projects = _projects(record)
+    project_dir = os.path.realpath(project_dir)
+    if project_dir in projects:
+        return
+    record["projects"] = [*projects, project_dir]
+    _write_durably(marker, json.dumps(record))

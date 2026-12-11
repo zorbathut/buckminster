@@ -38,3 +38,6 @@ src/*/tests/cs/Generated.Shaders/
 
 # The remote test worker's caches in its persistent workspace (build/Dockerfile): cargo's registry and NuGet's packages.
 /.ilmarinen-cache/
+
+# Build state: the lock and the unfinished-run marker (tools/lib/buildguard.py)
+/.build-state/

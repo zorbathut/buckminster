@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 
+from lib import buildguard
 from lib import projectgen
 from lib import shadergen
 from lib import toolchains
@@ -11,6 +12,8 @@ from lib import util
 
 # What this command resolves before it starts (toolchains.ensure_toolchains); `./tool.bat provision --resolve run` reads it too.
 NEEDS = toolchains.RUN_DESKTOP
+# How much of this command holds the tree against killed builds (tools/lib/buildguard.py): the build, not the game.
+BUILD_GUARD = buildguard.Scope.PHASES
 
 
 def run(args: list[str]) -> None:
@@ -22,15 +25,18 @@ def run(args: list[str]) -> None:
         raise RuntimeError("BUCKMINSTER_INVOCATION_DIR is not set -- run this via ./tool.bat run, which records the directory it was invoked from")
     project_dir = os.path.abspath(os.path.join(invocation_dir, args[0]))
     tc = toolchains.ensure_toolchains(NEEDS)
-    env = toolchains.tool_env(tc)
     # The engine's native half and generated bindings first, through scons's ordering; the project's own dotnet build then builds the engine assemblies it references, and nothing a desktop run doesn't use (the wasm hosts).
-    util.run(["scons", "build-rust", "build-codegen"], cwd=util.repo_root(), env=env)
-    try:
-        layout = projectgen.build(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
-        dll = projectgen.executable(layout, util.repo_root(), tc.dotnet)
-    except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError) as error:
-        print(f"Error: {error}")
-        sys.exit(1)
+    with buildguard.guard(tc.cargo):
+        # Inside the guard, so the children see its token (buildguard.ENV_TOKEN).
+        env = toolchains.tool_env(tc)
+        util.run(["scons", "build-rust", "build-codegen"], cwd=util.repo_root(), env=env)
+        buildguard.record_project(project_dir)
+        try:
+            layout = projectgen.build(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
+            dll = projectgen.executable(layout, util.repo_root(), tc.dotnet)
+        except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError) as error:
+            print(f"Error: {error}")
+            sys.exit(1)
     command = [tc.dotnet, dll] + args[1:]
     print("Executing: " + " ".join(command))
     # The project's own directory as cwd: that's where a project's relative paths (future assets) are rooted.

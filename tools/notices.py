@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 
+from lib import buildguard
 from lib import notices
 from lib import provision
 from lib import toolchains
@@ -11,6 +12,8 @@ from lib import util
 
 # What this command resolves before it starts (toolchains.ensure_toolchains); `./tool.bat provision --resolve notices` reads it too.
 NEEDS = frozenset({toolchains.Need.RUST})
+# How much of this command holds the tree against killed builds (tools/lib/buildguard.py): none, since it writes only the committed notices and a checkout outside the tree.
+BUILD_GUARD = buildguard.Scope.NONE
 
 
 def run(args: list[str]) -> None:

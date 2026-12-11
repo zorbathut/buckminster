@@ -16,6 +16,8 @@ import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import cast
 
+from lib import util
+
 # The named resources sections hold, and how many running sections may hold each at once.
 HOLDS: Mapping[str, int] = {
     # src/target and cargo's build dir: cargo takes its own lock on them anyway, so a second cargo section would only wait, taking a slot.
@@ -58,6 +60,8 @@ class Report:
     # The machine's memory in use (MemTotal less MemAvailable) when the run started, and at its highest while it ran, in MiB: what the run cost the machine, for sizing SLOTS and the holds. Per-section figures would mislead, since a .NET build does its work in reused MSBuild nodes and compiler servers that aren't the section's own processes.
     memory_start_mib: float
     memory_peak_mib: float
+    # The sections the backstop killed, which may have died mid-write.
+    killed: tuple[str, ...]
 
 
 def _chain_lengths(sections: Sequence[Section]) -> dict[str, int]:
@@ -243,7 +247,7 @@ def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]
         for child in children:
             child.release()
         _restore_termination_handlers(previous)
-    return Report([outcomes[section.name] for section in sections], memory_start, memory_peak[0])
+    return Report([outcomes[section.name] for section in sections], memory_start, memory_peak[0], tuple(sorted(killed)))
 
 
 # How often, in seconds, the parent says which sections are still running, so a long one isn't silence.
@@ -280,7 +284,7 @@ def _install_termination_handlers() -> dict[int, object]:
         return {}
 
     def terminated(signum: int, _frame: object) -> None:
-        raise SystemExit(f"test-all: {signal.Signals(signum).name}")
+        raise util.Terminated(f"test-all: {signal.Signals(signum).name}")
 
     return {signum: signal.signal(signum, terminated) for signum in (signal.SIGTERM, signal.SIGHUP)}
 

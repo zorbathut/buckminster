@@ -7,9 +7,13 @@
 import os
 import sys
 
+from lib import buildguard
 from lib import provision
 from lib import toolchains
 from lib import util
+
+# How much of this command holds the tree against killed builds (tools/lib/buildguard.py): none, since installs take provision's own lock and rename into place.
+BUILD_GUARD = buildguard.Scope.NONE
 
 
 def run(args: list[str]) -> None:

@@ -14,6 +14,7 @@ from types import MappingProxyType
 from typing import cast
 
 from lib import browsers
+from lib import buildguard
 from lib import buildtargets
 from lib import desktopsmoke
 from lib import matrix
@@ -401,6 +402,14 @@ def _cs_native(context: Context) -> bool:
     return ok
 
 
+def _check_outputs_covered() -> bool:
+    """Every ignored path in the tree lies where a killed run's recovery would reach it (tools/lib/buildguard.py output_roots), so a producer can't write outputs recovery doesn't know of."""
+    uncovered = buildguard.uncovered_outputs(util.repo_root())
+    for path in uncovered:
+        print(f"FAIL: {path} is ignored output that no recovery root covers: register its producer's directory in buildguard.output_roots, declare it in buildguard.NOT_OUTPUTS if it isn't build output, or delete it if it's left over from an old layout")
+    return not uncovered
+
+
 # In the order the logs and the summary list them. What each holds: see lib/sections.py HOLDS.
 ROWS: list[matrix.Row[Context]] = [
     matrix.Row("rust-native", matrix.DESKTOP, _rust_native, holds=("cargo",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
@@ -425,6 +434,8 @@ ROWS: list[matrix.Row[Context]] = [
 
 # What `./tool.bat provision --resolve test-all` provisions: every row's needs, whatever a run selects, so a remote worker is ready for any selection. A run itself resolves only its selection's (matrix.toolchain_needs).
 NEEDS = matrix.toolchain_needs(ROWS)
+# How much of this command holds the tree against killed builds (tools/lib/buildguard.py).
+BUILD_GUARD = buildguard.Scope.WHOLE
 
 
 def _parse(args: list[str]) -> argparse.Namespace:
@@ -467,33 +478,41 @@ def run(args: list[str]) -> None:
         sys.exit(1)
     tc = toolchains.ensure_toolchains(matrix.toolchain_needs(runnable))
     src = os.path.join(util.repo_root(), "src")
-    build_start = time.monotonic()
-    util.run(["scons", *matrix.scons_targets(runnable)], cwd=util.repo_root(), env=toolchains.tool_env(tc))
-    build_seconds = time.monotonic() - build_start
+    with buildguard.guard(tc.cargo):
+        build_start = time.monotonic()
+        util.run(["scons", *matrix.scons_targets(runnable)], cwd=util.repo_root(), env=toolchains.tool_env(tc))
+        build_seconds = time.monotonic() - build_start
 
-    matrix_start = time.monotonic()
-    # Kept when the run is cut short, since what was still running is only in there.
-    log_dir = tempfile.mkdtemp(prefix="test-all-logs-", dir=os.path.join(src, "target"))
-    this = os.path.abspath(__file__)
-    schedule = [sections.Section(row.name, (sys.executable, "-u", this, "--child", row.name), needs=row.needs, holds=matrix.holds_on(row, platform)) for row in runnable]
-    report = sections.run(schedule, log_dir, _banner)
-    shutil.rmtree(log_dir)
-    matrix_seconds = time.monotonic() - matrix_start
+        matrix_start = time.monotonic()
+        # Kept when the run is cut short, since what was still running is only in there.
+        log_dir = tempfile.mkdtemp(prefix="test-all-logs-", dir=os.path.join(src, "target"))
+        this = os.path.abspath(__file__)
+        schedule = [sections.Section(row.name, (sys.executable, "-u", this, "--child", row.name), needs=row.needs, holds=matrix.holds_on(row, platform)) for row in runnable]
+        report = sections.run(schedule, log_dir, _banner)
+        shutil.rmtree(log_dir)
+        matrix_seconds = time.monotonic() - matrix_start
+        # After every section, so it sees everything they wrote.
+        _banner("build-outputs-covered")
+        covered = _check_outputs_covered()
 
-    _banner("summary")
-    print(f"{'build':40s}      {build_seconds:7.1f}s")
-    outcomes = {outcome.name: outcome for outcome in report.outcomes}
-    for row in selected:
-        if row.name in not_run:
-            print(f"{row.name:40s} NOT RUN  {not_run[row.name]}")
-        else:
-            outcome = outcomes[row.name]
-            print(f"{row.name:40s} {'PASS' if outcome.passed else 'FAIL'} {outcome.seconds:7.1f}s")
-    print(f"{'total (wall clock)':40s}      {build_seconds + matrix_seconds:7.1f}s")
-    if not_run:
-        print(f"{len(not_run)} of {len(selected)} rows not run on {platform.value} (reasons above)")
-    print(f"memory in use: {report.memory_start_mib:.0f} MiB at the start, {report.memory_peak_mib:.0f} MiB at the peak")
-    sys.exit(0 if all(outcome.passed for outcome in report.outcomes) else 1)
+        _banner("summary")
+        print(f"{'build':40s}      {build_seconds:7.1f}s")
+        outcomes = {outcome.name: outcome for outcome in report.outcomes}
+        for row in selected:
+            if row.name in not_run:
+                print(f"{row.name:40s} NOT RUN  {not_run[row.name]}")
+            else:
+                outcome = outcomes[row.name]
+                print(f"{row.name:40s} {'PASS' if outcome.passed else 'FAIL'} {outcome.seconds:7.1f}s")
+        print(f"{'build-outputs-covered':40s} {'PASS' if covered else 'FAIL'}")
+        print(f"{'total (wall clock)':40s}      {build_seconds + matrix_seconds:7.1f}s")
+        if not_run:
+            print(f"{len(not_run)} of {len(selected)} rows not run on {platform.value} (reasons above)")
+        print(f"memory in use: {report.memory_start_mib:.0f} MiB at the start, {report.memory_peak_mib:.0f} MiB at the peak")
+        if report.killed:
+            # The backstop's kill may have torn what the section was writing, so the tree stays marked unfinished (tools/lib/buildguard.py).
+            raise util.Terminated(1)
+        sys.exit(0 if covered and all(outcome.passed for outcome in report.outcomes) else 1)
 
 
 if __name__ == "__main__":

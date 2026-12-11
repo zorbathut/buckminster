@@ -1,4 +1,4 @@
-"""Where the engine's cargo builds put their outputs: the workspace's target dir, a configured build dir (cargo's build.build-dir, which keeps intermediates out of target/), and the threaded wasm builds' dirs of their own (buildtargets.threads_cargo). The build reads these to place its builds."""
+"""Where the engine's cargo builds put their outputs: the workspace's target dir, a configured build dir (cargo's build.build-dir, which keeps intermediates out of target/), and the threaded wasm builds' dirs of their own (buildtargets.threads_cargo). The build reads these to place its builds, and the build guard (buildguard.py) to clear them after a crash."""
 
 import json
 import os
@@ -18,6 +18,11 @@ def threaded_target_dir(repo_root: str, name: str) -> str:
     return os.path.join(target_dir(repo_root), name)
 
 
+def workspace_root(repo_root: str) -> str:
+    """The cargo workspace's root, which cargo's {workspace-root} template names."""
+    return os.path.join(repo_root, "src")
+
+
 def configured_build_dir(repo_root: str, cargo: str, env: dict[str, str]) -> str | None:
     """The workspace's build.build-dir as its config writes it, templates unexpanded (cargo expands them itself, so a threaded build's sibling can be passed back as written), or None when none is configured (intermediates then stay in the target dir)."""
     env = dict(env)
@@ -33,6 +38,21 @@ def configured_build_dir(repo_root: str, cargo: str, env: dict[str, str]) -> str
     if not isinstance(configured, str):
         raise RuntimeError(f"cargo reported build.build-dir as {configured!r}, not a path")
     return configured.rstrip("/\\")
+
+
+class TemplateError(Exception):
+    """A configured build dir whose path this tooling can't work out."""
+
+
+def expand_build_dir(repo_root: str, configured: str, env: dict[str, str]) -> str:
+    """The path a configured build dir names, its templates expanded as cargo expands them. Raises TemplateError for a relative path (relative to a config file this can't name) or a template this doesn't compute ({workspace-path-hash})."""
+    cargo_home = env.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
+    expanded = configured.replace("{workspace-root}", workspace_root(repo_root)).replace("{cargo-cache-home}", cargo_home)
+    if "{" in expanded:
+        raise TemplateError(f"cargo's build.build-dir, {configured}, uses a template the tooling can't expand")
+    if not os.path.isabs(expanded):
+        raise TemplateError(f"cargo's build.build-dir, {configured}, is relative to the config file that sets it, which the tooling can't tell")
+    return expanded
 
 
 def threaded_build_dir(configured: str, name: str) -> str:

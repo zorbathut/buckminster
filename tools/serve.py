@@ -5,6 +5,7 @@ import http.server
 import os
 import sys
 
+from lib import buildguard
 from lib import projectgen
 from lib import shadergen
 from lib import toolchains
@@ -14,6 +15,8 @@ from lib import webvariant
 
 # What this command resolves before it starts (toolchains.ensure_toolchains); `./tool.bat provision --resolve serve` reads it too.
 NEEDS = toolchains.BUILD
+# How much of this command holds the tree against killed builds (tools/lib/buildguard.py): the build and publish, not the serving.
+BUILD_GUARD = buildguard.Scope.PHASES
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
@@ -50,15 +53,18 @@ def run(args: list[str]) -> None:
     project_dir = os.path.abspath(os.path.join(invocation_dir, args[0]))
     port = int(args[1]) if len(args) == 2 else 8000
     tc = toolchains.ensure_toolchains(NEEDS)
-    env = toolchains.tool_env(tc)
     # The whole engine build: the web executable links the wasm staticlib and the web WebGPU provider, which a desktop run doesn't need, plus whatever the variant links beyond them.
-    util.run(["scons", "build", *variant.scons_targets], cwd=util.repo_root(), env=env)
-    try:
-        layout = projectgen.build(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
-        page = wasmnative.publish(tc.dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), util.repo_root(), variant)
-    except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError, wasmnative.PublishError) as error:
-        print(f"Error: {error}")
-        sys.exit(1)
+    with buildguard.guard(tc.cargo):
+        # Inside the guard, so the children see its token (buildguard.ENV_TOKEN).
+        env = toolchains.tool_env(tc)
+        util.run(["scons", "build", *variant.scons_targets], cwd=util.repo_root(), env=env)
+        buildguard.record_project(project_dir)
+        try:
+            layout = projectgen.build(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
+            page = wasmnative.publish(tc.dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), util.repo_root(), variant)
+        except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError, wasmnative.PublishError) as error:
+            print(f"Error: {error}")
+            sys.exit(1)
     handler = functools.partial(_HandlerIsolated if variant.isolated else _Handler, directory=page)
     try:
         server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
