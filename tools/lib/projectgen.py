@@ -297,6 +297,8 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "    <PropertyGroup>",
         f"        <BuckminsterRoot>{root_ref}</BuckminsterRoot>",
         "        <BuckminsterPathMapRoot>$(MSBuildThisFileDirectory)..</BuckminsterPathMapRoot>",
+        "        <!-- The project's commit, which an export passes (src/Buckminster.Common.props). -->",
+        "        <BuckminsterRevision>$(BuckminsterProjectRevision)</BuckminsterRevision>",
         "    </PropertyGroup>",
         "    <Import Project=\"$(BuckminsterRoot)src/Buckminster.Common.props\" />",
     ])

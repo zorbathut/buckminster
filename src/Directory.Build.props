@@ -2,6 +2,8 @@
     <PropertyGroup>
         <BuckminsterSourceRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..'))</BuckminsterSourceRoot>
         <BuckminsterPathMapRoot>$(BuckminsterSourceRoot)</BuckminsterPathMapRoot>
+        <!-- The engine's commit, which an export passes (src/Buckminster.Common.props). -->
+        <BuckminsterRevision>$(BuckminsterEngineRevision)</BuckminsterRevision>
     </PropertyGroup>
     <Import Project="$(MSBuildThisFileDirectory)Buckminster.Common.props" />
     <PropertyGroup>

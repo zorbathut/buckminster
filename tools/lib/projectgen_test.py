@@ -1,6 +1,7 @@
 """Unit tests for projectgen: project.xml parsing and refusals, package discovery and closure over fixture engines built in temp dirs, the generated glue, and the real tree's packages."""
 
 import os
+import re
 import tempfile
 import unittest
 
@@ -198,6 +199,12 @@ class AssemblyName(unittest.TestCase):
                     projectgen.assembly_name(name, "p.xml")
 
 
+def _common_import(props: str) -> int:
+    match = re.search(r'<Import Project="[^"]*Buckminster\.Common\.props"', props)
+    assert match is not None
+    return match.start()
+
+
 class Plan(unittest.TestCase):
     def _project(self, directory: str, body: str, library: bool, name: str = "Test Game") -> str:
         project = os.path.join(directory, "testproject")
@@ -255,6 +262,25 @@ class Plan(unittest.TestCase):
             order = [web.index(marker) for marker in ("WasmVariant.props", 'Project="Sdk.props"', "../Project.props", "src/WasmLink.props", 'Project="Sdk.targets"')]
             self.assertEqual(order, sorted(order))
             self.assertTrue(web.lstrip().startswith("<Project>"), "an explicit SDK import, not <Project Sdk=...>")
+
+    # An export stamps each assembly with its own repository's commit (src/Buckminster.Common.props sets SourceRevisionId from BuckminsterRevision): a project's generated props pick the project's revision, before the shared props read it, and the engine's own props the engine's. The engine's demos share the engine's repository, so an export of one can't tell the two apart; this pins the wiring instead.
+    def test_each_side_stamps_its_own_repositorys_revision(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            layout = projectgen.plan(self._project(directory, "", library=True), _engine(directory))
+            for name in ("Project.props", "ProjectTests.props"):
+                with self.subTest(props=name):
+                    props = layout.files[name]
+                    self.assertIn("<BuckminsterRevision>$(BuckminsterProjectRevision)</BuckminsterRevision>", props)
+                    self.assertNotIn("BuckminsterEngineRevision", props)
+                    self.assertLess(props.index("<BuckminsterRevision>"), _common_import(props))
+        with open(os.path.join(util.repo_root(), "src", "Directory.Build.props"), encoding="utf-8") as handle:
+            engine = handle.read()
+        self.assertIn("<BuckminsterRevision>$(BuckminsterEngineRevision)</BuckminsterRevision>", engine)
+        self.assertNotIn("BuckminsterProjectRevision", engine)
+        self.assertLess(engine.index("<BuckminsterRevision>"), _common_import(engine))
+        with open(os.path.join(util.repo_root(), "src", "Buckminster.Common.props"), encoding="utf-8") as handle:
+            common = handle.read()
+        self.assertIn("<SourceRevisionId Condition=\"'$(BuckminsterRevision)' != ''\">$(BuckminsterRevision)</SourceRevisionId>", common)
 
     def test_the_name_is_a_safe_cs_literal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
