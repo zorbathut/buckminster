@@ -350,6 +350,29 @@ class Worker(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.repo, "cache/kept")))
         self.assertFalse(os.path.exists(os.path.join(self.repo, "build-out/golden-failures")))
 
+    def test_clean_removes_modules_another_branch_built_but_spares_this_trees_and_ignored_roots(self) -> None:
+        with open(os.path.join(self.repo, ".gitignore"), "w") as f:
+            f.write("**/bin\n**/obj\n/src/target\nsrc/*/cs/**/Generated/\n")
+        os.makedirs(os.path.join(self.repo, "src/kept/cs"))
+        with open(os.path.join(self.repo, "src/kept/cs/Kept.csproj"), "w") as f:
+            f.write("x")
+        os.makedirs(os.path.join(self.repo, "demo/kept"))
+        with open(os.path.join(self.repo, "demo/kept/Kept.csproj"), "w") as f:
+            f.write("x")
+        sh(self.repo, "git", "add", ".gitignore", "src/kept/cs/Kept.csproj", "demo/kept/Kept.csproj")
+        sh(self.repo, "git", "commit", "-q", "-m", "layout")
+        for path in ("src/gone/cs/bin/a.dll", "src/gone/cs/Ffi/Generated/a.cs", "demo/gone/obj/a.json", "src/kept/cs/bin/a.dll", "src/kept/cs/Ffi/Generated/a.cs", "src/target/debug/a.so"):
+            os.makedirs(os.path.dirname(os.path.join(self.repo, path)), exist_ok=True)
+            with open(os.path.join(self.repo, path), "w") as f:
+                f.write("x")
+        # Config that changes `git status`'s listing must not hide a leftover.
+        sh(self.repo, "git", "config", "status.showUntrackedFiles", "all")
+        worker.clean(self.repo)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "src/gone")))
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "demo/gone")))
+        for kept in ("src/kept/cs/bin/a.dll", "src/kept/cs/Ffi/Generated/a.cs", "src/target/debug/a.so"):
+            self.assertTrue(os.path.exists(os.path.join(self.repo, kept)), kept)
+
     def test_dumps_are_packed_with_their_paths(self) -> None:
         for path in ("a/golden-failures/x.png", "b/c/smoke-failures/y.png", "a/elsewhere/z.png"):
             os.makedirs(os.path.dirname(os.path.join(self.repo, path)), exist_ok=True)

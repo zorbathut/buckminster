@@ -86,10 +86,25 @@ def find_dump_dirs(root: str) -> list[str]:
 
 
 def clean(root: str) -> None:
-    """Untracked files a killed job left behind removed (an SDK-style project would compile a stray .cs), and old failure dumps removed so they can't come back as this run's. Ignored files are the persistent caches and stay; `.ilmarinen-*` holds this run's overlay and the caches the image points at."""
+    """Untracked files a killed job left behind removed (an SDK-style project would compile a stray .cs), and old failure dumps removed so they can't come back as this run's. Ignored files are the persistent caches and stay, except module directories (`src/<name>/`, `demo/<name>/`) this commit has nothing in: another branch's run built that module here, the checkout left its ignored output behind, and the build guard would refuse it as output no root covers. A directory an ignore pattern names itself (`/src/target`) is a cache of this tree's and stays. `.ilmarinen-*` holds this run's overlay and the caches the image points at."""
     git(root, ["clean", "-fdq", "-e", ".ilmarinen-*"])
-    for directory in find_dump_dirs(root):
+    for directory in find_dump_dirs(root) + find_orphan_modules(root):
         subprocess.run(["rm", "-rf", directory], check=True)
+
+
+def find_orphan_modules(root: str) -> list[str]:
+    """Module directories holding only ignored files and not named by an ignore pattern themselves. Only meaningful after `git clean`, which removes the untracked files that would otherwise keep a directory off the ignored-only listing."""
+    # Plumbing, unlike `git status`, ignores config (status.showUntrackedFiles) that would change the listing's shape. With --directory, a directory is listed whole only when nothing in it is tracked.
+    listing = git(root, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--", "src", "demo"])
+    candidates = sorted(path for path in listing.split("\0") if path.endswith("/") and path.count("/") == 2)
+    if not candidates:
+        return []
+    # check-ignore exits 1 when it matches none of its paths; its stdout is what matched.
+    matched = subprocess.run(["git", "-C", root, "check-ignore", "--stdin", "-z"], input="\0".join(candidates), capture_output=True, text=True)
+    if matched.returncode not in (0, 1):
+        raise RuntimeError(f"git check-ignore failed: {matched.stderr}")
+    named = {path.rstrip("/") for path in matched.stdout.split("\0") if path}
+    return [os.path.join(root, path) for path in candidates if path.rstrip("/") not in named]
 
 
 def kill_group(pgid: int) -> None:
