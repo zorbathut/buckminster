@@ -1055,10 +1055,7 @@ pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), Ffi
         let completions = Arc::new(Mutex::new(Completions::default()));
         let instance = unsafe { wg::wgpuCreateInstance(ptr::null()) };
         if instance.is_null() {
-            log::error!(
-                "render_init_start: wgpuCreateInstance returned null on demesne {:#x}; render initialization failed",
-                demesne.raw()
-            );
+            init_failed(demesne.raw(), "wgpuCreateInstance returned null");
             d.insert_state(RenderState::new(
                 Stage::Failed,
                 completions,
@@ -1120,6 +1117,11 @@ pub(crate) fn render_pump(demesne: Rid<handle::Demesne>) -> Result<RenderInitSta
     })
 }
 
+// Reports why a demesne's render initialization failed; the caller moves it to Failed.
+fn init_failed(demesne_raw: u64, what: &str) {
+    log::error!("render init failed on demesne {demesne_raw:#x}: {what}");
+}
+
 // One step per pump; the device request's callback can only fire in a later ProcessEvents. Split from render_pump so tests can inject completions.
 fn advance(core: &mut RenderCore, demesne_raw: u64) {
     match core.stage {
@@ -1130,8 +1132,9 @@ fn advance(core: &mut RenderCore, demesne_raw: u64) {
                 return;
             };
             if status != wg::WGPURequestAdapterStatus_WGPURequestAdapterStatus_Success {
-                log::error!(
-                    "render init failed on demesne {demesne_raw:#x}: adapter request ended with status {status}: {message}"
+                init_failed(
+                    demesne_raw,
+                    &format!("adapter request ended with status {status}: {message}"),
                 );
                 core.stage = Stage::Failed;
                 return;
@@ -1182,8 +1185,9 @@ fn advance(core: &mut RenderCore, demesne_raw: u64) {
                 return;
             };
             if status != wg::WGPURequestDeviceStatus_WGPURequestDeviceStatus_Success {
-                log::error!(
-                    "render init failed on demesne {demesne_raw:#x}: device request ended with status {status}: {message}"
+                init_failed(
+                    demesne_raw,
+                    &format!("device request ended with status {status}: {message}"),
                 );
                 unsafe { wg::wgpuAdapterRelease(adapter) };
                 core.stage = Stage::Failed;
@@ -1253,9 +1257,7 @@ fn settle_probe(
             }
         },
     };
-    log::error!(
-        "render init failed on demesne {demesne_raw:#x}: the integer clear probe {failure}"
-    );
+    init_failed(demesne_raw, &format!("the integer clear probe {failure}"));
     core.probe = None;
     // A deliberate release, like teardown's: the loss it causes (delivered later, on web) is not a fault.
     core.lost_watch.tearing_down.store(true, Ordering::Release);
