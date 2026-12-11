@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 - CPU images, PNG decoding, and textures made from images (`Image<TPixel>`, `Rgba8`, `Buckminster.Format.Png.Read`, `Renderer.CreateTexture`).
 - Web window events (`canvas.buckminster-window`).
 - Mouse input (`Window.MouseButton`).
+- Held keys and mouse buttons (`Window.IsKeyHeld`, `Window.IsMouseButtonHeld`, `UiWindowInput.IsKeyHeld`).
 - Display scaling: each window's scale, windows sized in logical or physical pixels, and UI that follows the scale (`Window.Scale`, `WindowSizeUnit`, `UiWindowFit`).
 - UI layout with named child slots, paint, drawing, themed looks, basic widgets and tooltips, size observers, and input with focus and keyboard or gamepad navigation (`Buckminster.Ui`, `NodeSlot`, `Theme`, `Widgets`, `UiInput`, `UiWindowInput`, `UserValue`, `Node.SizeChanged`).
 - A reactive UI layer, building the UI from plain C# over the game's model (`Buckminster.Ui.Reactive`, `UiReactive`, `UiBuilder`, `UiModifiers`), with custom and composite widgets (`UiBuilder.Widget`).

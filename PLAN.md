@@ -248,7 +248,7 @@ Neither host reports the mouse. It comes to both together, through one shared tr
 - **winit:** X11 reported every wheel-button notch twice for a pointer without smooth-scroll axes (XTEST, some VNC servers). Fixed upstream but unreleased for 0.30, so `src/Cargo.toml` pins the 0.30 backport (winit PR #4823) by commit rather than accepting the bug.
 - **Checked by:** the shared `windowsmoke.MOUSE_STEPS`, on desktop and on the web page at a device pixel ratio of 2, positions included.
 
-Relative motion and pointer lock, cursor control, touch, and polling state (an input facade) are next in line, each additive.**)**
+Relative motion and pointer lock, cursor control and touch are next in line, each additive. Polling state landed 2026-12-11 as held keys and buttons on each window and its UI bridge (ARCHITECTURE "Keyboard"), not as a separate input facade; edges (just pressed) and actions are still to come.**)**
 
 ### M13 — Headless UI layout core (owner call, 2026-12-06)
 

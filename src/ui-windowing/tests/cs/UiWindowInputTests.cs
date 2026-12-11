@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Buckminster.Input;
@@ -67,6 +68,139 @@ public class UiWindowInputTests
         harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Left, pressed: true, cancelled: false, new Vector2F(10, 100), KeyModifiers.None));
         harness.PumpEvents();
         Assert.That(game, Is.Empty);
+        window.Destroy();
+    }
+
+    // A panel over the top 50 pixels, and a focusable node for navigation to move to.
+    private static (UiInput Input, UiSurface Surface) HeldRig()
+    {
+        UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
+        Layer layer = root.AddLayer("main");
+        layer.Navigation = true;
+        Node page = layer.Root;
+        page.Layout = new LayoutStack(Axis.Vertical);
+        Node panel = root.CreateNode();
+        panel.Height = SizeSpec.Fixed(50);
+        panel.Width = SizeSpec.Grow(1);
+        panel.Hit = HitMode.Self;
+        panel.Focusable = Focusable.Navigation;
+        page.Add(panel);
+        root.UpdateLayout();
+        UiInput input = new UiInput();
+        UiSurface surface = input.AddSurface();
+        input.Attach(surface, root);
+        return (input, surface);
+    }
+
+    [Test]
+    public void HeldQueries_AgreeWithWhatTheUnusedEventsDelivered()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
+        (UiInput input, UiSurface surface) = HeldRig();
+        using UiWindowInput bridge = new UiWindowInput(input, surface, window);
+        HashSet<KeyCode> gameKeys = new HashSet<KeyCode>();
+        HashSet<MouseButton> gameButtons = new HashSet<MouseButton>();
+        bridge.UnusedKey += (w, key) =>
+        {
+            // Inside the handler, the query already agrees with the event it is handling.
+            Assert.That(bridge.IsKeyHeld(key.Code), Is.EqualTo(key.Pressed), $"inside UnusedKey for {key.Code}");
+            if (key.Pressed)
+            {
+                gameKeys.Add(key.Code);
+            }
+            else
+            {
+                gameKeys.Remove(key.Code);
+            }
+        };
+        bridge.UnusedMouseButton += (w, button) =>
+        {
+            Assert.That(bridge.IsMouseButtonHeld(button.Button), Is.EqualTo(button.Pressed), $"inside UnusedMouseButton for {button.Button}");
+            if (button.Pressed)
+            {
+                gameButtons.Add(button.Button);
+            }
+            else
+            {
+                gameButtons.Remove(button.Button);
+            }
+        };
+        KeyCode[] keys = { KeyCode.KeyW, KeyCode.ArrowDown, KeyCode.Escape };
+        MouseButton[] buttons = { MouseButton.Left, MouseButton.Right };
+        List<string> steps = new List<string>();
+        void Step(string name)
+        {
+            harness.PumpEvents();
+            foreach (KeyCode code in keys)
+            {
+                Assert.That(bridge.IsKeyHeld(code), Is.EqualTo(gameKeys.Contains(code)), $"{name}: {code}");
+            }
+            foreach (MouseButton button in buttons)
+            {
+                Assert.That(bridge.IsMouseButtonHeld(button), Is.EqualTo(gameButtons.Contains(button)), $"{name}: {button}");
+            }
+            steps.Add($"{name}: keys {string.Join(",", gameKeys.Order())} buttons {string.Join(",", gameButtons.Order())} window W={window.IsKeyHeld(KeyCode.KeyW)} Down={window.IsKeyHeld(KeyCode.ArrowDown)} Left={window.IsMouseButtonHeld(MouseButton.Left)}");
+        }
+        KeyEventData Key(KeyCode code, bool pressed, bool cancelled = false)
+        {
+            return new KeyEventData(code, default, pressed, repeat: false, cancelled, KeyModifiers.None);
+        }
+        MouseButtonEventData Button(MouseButton button, bool pressed, float y)
+        {
+            return new MouseButtonEventData(button, pressed, cancelled: false, new Vector2F(10, y), KeyModifiers.None);
+        }
+
+        harness.PushKey(window, Key(KeyCode.KeyW, true));
+        Step("W down, nothing focused");
+        harness.PushKey(window, Key(KeyCode.ArrowDown, true));
+        Step("Down moves focus to the panel");
+        harness.PushKey(window, Key(KeyCode.ArrowDown, false));
+        harness.PushKey(window, Key(KeyCode.Escape, true));
+        Step("Escape, which nothing uses");
+        harness.PushKey(window, Key(KeyCode.Escape, false, cancelled: true));
+        harness.PushMouseMoved(window, new MouseMoveEventData(new Vector2F(10, 10), KeyModifiers.None));
+        harness.PushMouseButton(window, Button(MouseButton.Left, true, 10));
+        harness.PushMouseButton(window, Button(MouseButton.Right, true, 10));
+        Step("buttons over the panel");
+        harness.PushMouseButton(window, Button(MouseButton.Left, false, 10));
+        harness.PushMouseButton(window, Button(MouseButton.Right, false, 10));
+        harness.PushMouseButton(window, Button(MouseButton.Left, true, 100));
+        Step("left below the panel");
+        harness.PushMouseButton(window, Button(MouseButton.Left, false, 100));
+        harness.PushKey(window, Key(KeyCode.KeyW, false));
+        Step("all up");
+        Assert.That(steps, Is.EqualTo(new[]
+        {
+            "W down, nothing focused: keys KeyW buttons  window W=True Down=False Left=False",
+            "Down moves focus to the panel: keys KeyW buttons  window W=True Down=True Left=False",
+            "Escape, which nothing uses: keys KeyW,Escape buttons  window W=True Down=False Left=False",
+            "buttons over the panel: keys KeyW buttons  window W=True Down=False Left=True",
+            "left below the panel: keys KeyW buttons Left window W=True Down=False Left=True",
+            "all up: keys  buttons  window W=False Down=False Left=False",
+        }));
+        window.Destroy();
+    }
+
+    [Test]
+    public void HeldQueries_CountAKeyHeldBeforeTheBridge_AndRefuseOnceDisposed()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
+        harness.PushKey(window, new KeyEventData(KeyCode.KeyW, default, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
+        harness.PumpEvents();
+        (UiInput input, UiSurface surface) = HeldRig();
+        UiWindowInput bridge = new UiWindowInput(input, surface, window);
+        // Its release will be the game's, as UnusedKey, so the press is too.
+        Assert.That(bridge.IsKeyHeld(KeyCode.KeyW), Is.True);
+        harness.PushKey(window, new KeyEventData(KeyCode.KeyW, default, pressed: false, repeat: false, cancelled: false, KeyModifiers.None));
+        harness.PumpEvents();
+        Assert.That(bridge.IsKeyHeld(KeyCode.KeyW), Is.False);
+        bridge.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => bridge.IsKeyHeld(KeyCode.KeyW));
+        Assert.Throws<ObjectDisposedException>(() => bridge.IsMouseButtonHeld(MouseButton.Left));
         window.Destroy();
     }
 

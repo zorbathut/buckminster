@@ -50,5 +50,11 @@ public sealed class UiWindowInput : IDisposable
 
     /// Stops forwarding the window's input.
     public void Dispose();
+
+    /// Whether code is held and the game's: down in the window (IsKeyHeld) and not taken by the primary user's UI (IsKeyTaken), so it agrees with what UnusedKey delivered.
+    public bool IsKeyHeld(KeyCode code);
+
+    /// Whether button is held and the game's: down in the window (IsMouseButtonHeld) and not taken by the UI from its mouse (IsButtonTaken), so it agrees with what UnusedMouseButton delivered.
+    public bool IsMouseButtonHeld(MouseButton button);
 }
 ```

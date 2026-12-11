@@ -233,6 +233,32 @@ public class UiKeyTests : UiInputFixture
     }
 
     [Test]
+    public void IsKeyTaken_FollowsWhoTookThePress_UntilItsRelease()
+    {
+        UiInputRig rig = Menu();
+        rig.Layout();
+        UiUser user = rig.Input.PrimaryUser;
+        // Nothing to move focus to: a direction no one used is the game's, as any other key is.
+        Assert.That(rig.Down(KeyCode.ArrowDown), Is.EqualTo(InputResult.Unused));
+        Assert.That(rig.Input.IsKeyTaken(user, KeyCode.ArrowDown), Is.False);
+        rig.Up(KeyCode.ArrowDown);
+        rig.Button(rig.Page, "a", 0, 0);
+        rig.Layout();
+        Assert.That(rig.Down(KeyCode.ArrowDown), Is.EqualTo(InputResult.Used));
+        Assert.That(rig.Input.IsKeyTaken(user, KeyCode.ArrowDown), Is.True);
+        Assert.That(rig.Input.IsKeyTaken(user, KeyCode.KeyW), Is.False, "a key not held");
+        rig.Up(KeyCode.ArrowDown, cancelled: true);
+        Assert.That(rig.Input.IsKeyTaken(user, KeyCode.ArrowDown), Is.False);
+        Node dialog = rig.Button(rig.Page, "dialog", 50, 50);
+        dialog.Modal = true;
+        rig.Layout();
+        Assert.That(rig.Down(KeyCode.KeyW), Is.EqualTo(InputResult.Blocked));
+        Assert.That(rig.Input.IsKeyTaken(user, KeyCode.KeyW), Is.True, "a modal blocked it");
+        rig.Up(KeyCode.KeyW);
+        Assert.That(rig.Input.IsKeyTaken(user, KeyCode.KeyW), Is.False);
+    }
+
+    [Test]
     public void AKeyTheGameOwns_StaysTheGamesWhenAModalOpens()
     {
         UiInputRig rig = new UiInputRig();

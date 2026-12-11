@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Buckminster.Host;
 using Buckminster.Input;
 using Buckminster.Os.Ffi;
@@ -7,10 +8,13 @@ namespace Buckminster.Os;
 
 // A window as ModuleWindow manages it, backed by a native window from the platform. Id is the per-module creation-order index, stable across runs where native RIDs are not, so a future recorded trace would key on it. Close is cooperative: CloseRequested is advisory, Destroy is the teardown, and calling Destroy from a CloseRequested handler is the expected idiom. The exception is a lost window (CloseRequested's doc).
 //
-// An event whose state the window stores passes only the window, and handlers read the new state from it (Resized: Width and Height, ScaleChanged: Scale, each updated before its event fires); an event carrying state the window does not store passes it as an argument (FocusChanged's bool, Key's KeyEventData, the mouse events' payloads).
+// An event whose state the window stores passes only the window, and handlers read the new state from it (Resized: Width and Height, ScaleChanged: Scale, each updated before its event fires); an event carrying state the window does not store passes it as an argument (FocusChanged's bool, the mouse events' payloads). Key and MouseButton do both: they pass their payload, and the window keeps what is held (IsKeyHeld, IsMouseButtonHeld), updated before they fire.
 public sealed class Window
 {
     private readonly ModuleWindow module;
+    // Unidentified is never recorded: several keys or buttons share it, so whether one is held can't be asked.
+    private readonly HashSet<KeyCode> keysHeld = new HashSet<KeyCode>();
+    private readonly HashSet<MouseButton> mouseButtonsHeld = new HashSet<MouseButton>();
     // Public through WindowFfi.NativeRid.
     internal RidWindow NativeRid { get; }
     // Public through WindowHost.Platform.
@@ -181,6 +185,30 @@ public sealed class Window
         }
     }
 
+    /// <summary>Whether <paramref name="code"/> is down in this window, as of the last key event it dispatched (true inside its press's <see cref="Key"/> handler). Every press gets its release, a focus loss included, so a key stays held only while the user holds it in this window (ARCHITECTURE "Keyboard" lists what platforms get wrong); one already down when the window gained focus isn't held until it is pressed again. A game whose window is bridged to a UI asks the bridge instead (<c>UiWindowInput.IsKeyHeld</c>), since this also counts the keys the UI took.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="code"/> is <see cref="KeyCode.Unidentified"/>, which several keys share, or not a declared key.</exception>
+    public bool IsKeyHeld(KeyCode code)
+    {
+        ThrowIfDestroyed();
+        if (code == KeyCode.Unidentified || !Enum.IsDefined(code))
+        {
+            throw new ArgumentOutOfRangeException(nameof(code), code, code == KeyCode.Unidentified ? "Unidentified stands for several keys, so whether it is held can't be asked." : "Not a declared key.");
+        }
+        return keysHeld.Contains(code);
+    }
+
+    /// <summary>Whether <paramref name="button"/> is down in this window, as of the last button event it dispatched, on the terms <see cref="IsKeyHeld"/> gives for keys. A game whose window is bridged to a UI asks the bridge instead (<c>UiWindowInput.IsMouseButtonHeld</c>).</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="button"/> is <see cref="Input.MouseButton.Unidentified"/>, which several buttons share, or not a declared button.</exception>
+    public bool IsMouseButtonHeld(MouseButton button)
+    {
+        ThrowIfDestroyed();
+        if (button == Input.MouseButton.Unidentified || !Enum.IsDefined(button))
+        {
+            throw new ArgumentOutOfRangeException(nameof(button), button, button == Input.MouseButton.Unidentified ? "Unidentified stands for several buttons, so whether it is held can't be asked." : "Not a declared button.");
+        }
+        return mouseButtonsHeld.Contains(button);
+    }
+
     /// <summary>Tells the window's text agent about the field being edited in it, or that nothing is (null, which turns the IME off, so keys never compose). Latest wins, and an unchanged state costs nothing, so a writer may set it every frame. One writer per window: when a UI bridge is attached, it is the writer.</summary>
     public void SetTextInput(TextInputState? state)
     {
@@ -254,6 +282,17 @@ public sealed class Window
 
     private void RaiseKey(KeyEventData key)
     {
+        if (key.Code != KeyCode.Unidentified)
+        {
+            if (key.Pressed)
+            {
+                keysHeld.Add(key.Code);
+            }
+            else
+            {
+                keysHeld.Remove(key.Code);
+            }
+        }
         Key?.Invoke(this, key);
     }
 
@@ -264,6 +303,17 @@ public sealed class Window
 
     private void RaiseMouseButton(MouseButtonEventData button)
     {
+        if (button.Button != Input.MouseButton.Unidentified)
+        {
+            if (button.Pressed)
+            {
+                mouseButtonsHeld.Add(button.Button);
+            }
+            else
+            {
+                mouseButtonsHeld.Remove(button.Button);
+            }
+        }
         MouseButton?.Invoke(this, button);
     }
 

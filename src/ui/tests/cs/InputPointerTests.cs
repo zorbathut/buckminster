@@ -293,6 +293,30 @@ public class UiInputHitTests : UiInputFixture
     }
 
     [Test]
+    public void IsButtonTaken_FollowsWhoOwnsTheInteraction_UntilItsLastRelease()
+    {
+        UiInputRig rig = new UiInputRig();
+        rig.Box(rig.Page, 0, 0, 200, 50);
+        rig.Layout();
+        Pointer mouse = rig.Input.Mouse;
+        // Below the panel: the game's, and so is a button joining it over the panel.
+        Assert.That(rig.Press(10, 100), Is.EqualTo(InputResult.Unused));
+        rig.Move(10, 10);
+        rig.Press(10, 10, MouseButton.Right);
+        Assert.That((rig.Input.IsButtonTaken(mouse, MouseButton.Left), rig.Input.IsButtonTaken(mouse, MouseButton.Right)), Is.EqualTo((false, false)));
+        rig.Release(10, 10, MouseButton.Right);
+        rig.Release(10, 10);
+        // Over the panel: the UI's, a button joining it too, until each comes up.
+        Assert.That(rig.Press(10, 10), Is.EqualTo(InputResult.Used));
+        rig.Press(10, 10, MouseButton.Right);
+        Assert.That((rig.Input.IsButtonTaken(mouse, MouseButton.Left), rig.Input.IsButtonTaken(mouse, MouseButton.Right), rig.Input.IsButtonTaken(mouse, MouseButton.Middle)), Is.EqualTo((true, true, false)));
+        rig.Release(10, 10);
+        Assert.That((rig.Input.IsButtonTaken(mouse, MouseButton.Left), rig.Input.IsButtonTaken(mouse, MouseButton.Right)), Is.EqualTo((false, true)));
+        rig.Release(10, 10, MouseButton.Right, cancelled: true);
+        Assert.That(rig.Input.IsButtonTaken(mouse, MouseButton.Right), Is.False);
+    }
+
+    [Test]
     public void Modal_BlocksWhatIsBeneathAndOutside()
     {
         UiInputRig rig = new UiInputRig();

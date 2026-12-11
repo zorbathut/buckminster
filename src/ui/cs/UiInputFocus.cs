@@ -49,6 +49,13 @@ public sealed partial class UiInput
         });
     }
 
+    /// <summary>Whether the UI took the press of <paramref name="code"/>, still held, for <paramref name="user"/>: a behaviour or a navigation action used it, or a modal blocked it. False for a key not held and for one whose press was the game's, which stays the game's until its release.</summary>
+    public bool IsKeyTaken(UiUser user, KeyCode code)
+    {
+        CheckUser(user);
+        return user.KeyOwners.TryGetValue(code, out KeyOwner? owner) && owner.Result != InputResult.Unused;
+    }
+
     /// <summary>A navigation action for <paramref name="user"/> from a source other than keys (a gamepad), with its phase: a press is routed like a key's, and its repeats and release follow whoever took the press. <paramref name="cancelled"/> marks a release the user didn't make.</summary>
     public InputResult Navigate(UiUser user, NavAction action, NavPhase phase, bool cancelled)
     {

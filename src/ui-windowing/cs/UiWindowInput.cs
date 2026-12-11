@@ -82,6 +82,30 @@ public sealed class UiWindowInput : IDisposable
     /// <summary>Text the UI didn't use, because nothing was being edited: typed, committed by the IME or pasted, for a game's own text handling (a console opened by a key).</summary>
     public event Action<Window, TextInsertEventData>? UnusedText;
 
+    /// <summary>Whether <paramref name="code"/> is held and the game's: down in the window (<see cref="Window.IsKeyHeld"/>) and not taken by the primary user's UI (<see cref="UiInput.IsKeyTaken"/>), so it agrees with what <see cref="UnusedKey"/> delivered.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="code"/> is <see cref="KeyCode.Unidentified"/> or not a declared key.</exception>
+    public bool IsKeyHeld(KeyCode code)
+    {
+        ThrowIfDisposed();
+        return Window.IsKeyHeld(code) && !Input.IsKeyTaken(Input.PrimaryUser, code);
+    }
+
+    /// <summary>Whether <paramref name="button"/> is held and the game's: down in the window (<see cref="Window.IsMouseButtonHeld"/>) and not taken by the UI from its mouse (<see cref="UiInput.IsButtonTaken"/>), so it agrees with what <see cref="UnusedMouseButton"/> delivered.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="button"/> is <see cref="MouseButton.Unidentified"/> or not a declared button.</exception>
+    public bool IsMouseButtonHeld(MouseButton button)
+    {
+        ThrowIfDisposed();
+        return Window.IsMouseButtonHeld(button) && !Input.IsButtonTaken(Input.Mouse, button);
+    }
+
+    private void ThrowIfDisposed()
+    {
+        if (disposed)
+        {
+            throw new ObjectDisposedException(nameof(UiWindowInput), "This bridge was disposed; it no longer sees the window's input.");
+        }
+    }
+
     /// <summary>Stops forwarding the window's input.</summary>
     public void Dispose()
     {

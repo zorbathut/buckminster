@@ -529,6 +529,12 @@ public sealed class Window
     public event Action<Window, TextPreeditEventData>? TextPreedit;
     public void Destroy();
 
+    /// Whether code is down in this window, as of the last key event it dispatched (true inside its press's Key handler). Every press gets its release, a focus loss included, so a key stays held only while the user holds it in this window (ARCHITECTURE "Keyboard" lists what platforms get wrong); one already down when the window gained focus isn't held until it is pressed again. A game whose window is bridged to a UI asks the bridge instead (UiWindowInput.IsKeyHeld), since this also counts the keys the UI took.
+    public bool IsKeyHeld(KeyCode code);
+
+    /// Whether button is down in this window, as of the last button event it dispatched, on the terms IsKeyHeld gives for keys. A game whose window is bridged to a UI asks the bridge instead (UiWindowInput.IsMouseButtonHeld).
+    public bool IsMouseButtonHeld(MouseButton button);
+
     /// Tells the window's text agent about the field being edited in it, or that nothing is (null, which turns the IME off, so keys never compose). Latest wins, and an unchanged state costs nothing, so a writer may set it every frame. One writer per window: when a UI bridge is attached, it is the writer.
     public void SetTextInput(TextInputState? state);
     public void SetTitle(string title);

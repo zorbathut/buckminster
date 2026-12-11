@@ -2132,6 +2132,12 @@ public sealed class UiInput
     /// What position hits on surface, as a press there would see it.
     public HitPath HitTest(UiSurface surface, Vector2F position);
 
+    /// Whether the UI took button, still held, from pointer: it is part of an interaction the UI owns or a modal blocked. False for a button not held and for one in an interaction that is the game's.
+    public bool IsButtonTaken(Pointer pointer, MouseButton button);
+
+    /// Whether the UI took the press of code, still held, for user: a behaviour or a navigation action used it, or a modal blocked it. False for a key not held and for one whose press was the game's, which stays the game's until its release.
+    public bool IsKeyTaken(UiUser user, KeyCode code);
+
     /// A key went down, repeated or came up for user. A fresh press goes to the focused node's behaviours (preview from the outermost node in, then up from the focused node; with nothing focused, from the topmost navigation scope's root); unused, the user's Bindings may turn it into a NavAction, routed the same way, whose default (directions, Next, Previous) moves focus. Whoever took the press takes its repeats and release, and a press the UI didn't use is the game's until its release, whatever opens meanwhile.
     public InputResult Key(UiUser user, KeyEventData key);
 

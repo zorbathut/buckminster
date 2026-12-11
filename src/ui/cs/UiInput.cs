@@ -382,6 +382,13 @@ public sealed partial class UiInput
         });
     }
 
+    /// <summary>Whether the UI took <paramref name="button"/>, still held, from <paramref name="pointer"/>: it is part of an interaction the UI owns or a modal blocked. False for a button not held and for one in an interaction that is the game's.</summary>
+    public bool IsButtonTaken(Pointer pointer, MouseButton button)
+    {
+        CheckPointerKnown(pointer);
+        return pointers[pointer].Sequence is Sequence sequence && sequence.Held.Contains(button) && sequence.Result != InputResult.Unused;
+    }
+
     /// <summary>The wheel turned <paramref name="delta"/> notches over <paramref name="position"/>: it bubbles up the hit path until a behaviour uses it (a scroll view that can still scroll that way). Over the UI it is the UI's whether or not anything used it, so a list's end never scrolls the world behind it.</summary>
     public InputResult Wheel(UiSurface surface, Pointer pointer, Vector2F delta, Vector2F position, KeyModifiers modifiers)
     {
