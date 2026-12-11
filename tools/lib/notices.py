@@ -1,6 +1,6 @@
 """License notices: what a build output must carry for everything the engine compiles in or ships beside a game, gathered from the real build and refused when a license can't be identified.
 
-An output carries two files under notices/: buckminster.txt, the engine's native half (Buckminster, the Rust crates and std its native library links, Inter, the vendored WebGPU headers, and per platform wgpu-native's or Emscripten's and emdawnwebgpu's notices), built per target; and dotnet.txt, what the game's .NET build resolved (the runtime or apphost packs, and every NuGet package that ships assets), written when the tool builds or publishes the game. ARCHITECTURE.md "License notices" has the rules; the identification rules are here.
+An output carries two files under notices/: buckminster.txt, the engine's own notices (its native half: Buckminster, the Rust crates and std its native library links, Inter, the vendored WebGPU headers and per platform wgpu-native's or Emscripten's and emdawnwebgpu's notices; and Godot, whose code core ports and compat-godot vendors as C#), built per target; and dotnet.txt, what the game's .NET build resolved (the runtime or apphost packs, and every NuGet package that ships assets), written when the tool builds or publishes the game. ARCHITECTURE.md "License notices" has the rules; the identification rules are here.
 
 A component's license is identified by its declared SPDX expression, checked against a closed allow-list, and every license-like file it carries ships verbatim: crates often carry notices beside their license (a LICENSE-UNICODE for embedded data, a LICENSE-THIRD-PARTY for vendored code), which choosing one license's file would drop. A crate with no such file is refused unless an override in tools/lib/licenses/overrides/ supplies its notices, and a NuGet package with none is refused."""
 
@@ -438,6 +438,7 @@ def tree_license_files(directory: str) -> list[str]:
 # The names the native half's fixed components go by, which the smokes look for.
 INTER = "Inter (the default font)"
 WEBGPU_HEADERS = "WebGPU C headers (webgpu.h, wgpu.h)"
+GODOT = "Godot Engine (code ported or vendored from it)"
 RUST_STD = "Rust standard library"
 
 
@@ -471,15 +472,20 @@ class NativeNotices:
     used_overrides: frozenset[tuple[str, str]]
 
 
+def godot_component() -> Component:
+    """Godot's MIT license, for the code taken from it: buckminster-core's RID allocator (src/core/rust/rid.rs, ported from rid_owner.h), linked into every native library, and compat-godot's vendored C# value types, which a game may ship without the engine's .NET notices knowing them. One copy of the license, kept with the vendored sources."""
+    return files_component(GODOT, os.path.join(util.repo_root(), "src", "compat-godot", "vendor"), ["LICENSE.txt"])
+
+
 def native_notices(cargo: str, root: str, triple: str, artifacts: list[Component]) -> NativeNotices:
-    """The engine's native half for one target: Buckminster, the crates `root` links on `triple`, Rust std, Inter, the WebGPU headers, and the target's prebuilt `artifacts`."""
+    """The engine's own notices for one target: its native half (Buckminster, the crates `root` links on `triple`, Rust std, Inter, the WebGPU headers, and the target's prebuilt `artifacts`) and Godot, for the code taken from it."""
     overrides = load_overrides(overrides_dir())
     used: set[tuple[str, str]] = set()
     crates = shipped_crates(cargo, os.path.join(util.repo_root(), "src"), root, triple, cargo_metadata(cargo, os.path.join(util.repo_root(), "src"), triple))
     version = next((crate.version for crate in crates if crate.name == root), None)
     if version is None:
         raise NoticesError(f"cargo tree for {root} on {triple} doesn't list {root} itself")
-    components = [buckminster_component(version), *crate_components(crates, overrides, used), rust_std_component(rust_sysroot(cargo), _rustc(cargo, ["--version"]).split()[1]), inter_component(), webgpu_headers_component(), *artifacts]
+    components = [buckminster_component(version), *crate_components(crates, overrides, used), rust_std_component(rust_sysroot(cargo), _rustc(cargo, ["--version"]).split()[1]), inter_component(), webgpu_headers_component(), godot_component(), *artifacts]
     return NativeNotices(text=render(f"Buckminster {version}: third-party notices ({triple})", components), used_overrides=frozenset(used))
 
 
@@ -720,7 +726,7 @@ def gate(cargo: str, wgpu_native_tag: str) -> list[str]:
 
 
 # What a smoke expects each output's notices to carry, beyond the files existing, as the starts of carrier lines (`<component>: <text>`): the parts every output carries with the texts that are easiest to lose, and per platform the prebuilt ones and the .NET pack it ships.
-_NATIVE_EXPECTED = ["Buckminster ", f"{RUST_STD} ", f"{INTER}: Inter-OFL.txt", f"{WEBGPU_HEADERS}: LICENSE-webgpu-headers"]
+_NATIVE_EXPECTED = ["Buckminster ", f"{RUST_STD} ", f"{INTER}: Inter-OFL.txt", f"{WEBGPU_HEADERS}: LICENSE-webgpu-headers", f"{GODOT}: LICENSE.txt"]
 DESKTOP_EXPECTED = {ENGINE_NOTICES: [*_NATIVE_EXPECTED, "wgpu-native "], DOTNET_NOTICES: ["Microsoft.NETCore.App.Host."]}
 WEB_EXPECTED = {ENGINE_NOTICES: [*_NATIVE_EXPECTED, "Emscripten ", "emdawnwebgpu "], DOTNET_NOTICES: ["Microsoft.NETCore.App.Runtime."]}
 # Texts a carrier must have, by a regex over its whole line: std's license texts (named, not included, by its notices file) and the runtime pack's third-party notices.

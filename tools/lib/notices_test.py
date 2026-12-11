@@ -185,6 +185,7 @@ class DeclaredFiles(unittest.TestCase):
     def test_the_in_tree_components_find_their_files(self) -> None:
         self.assertTrue(notices.inter_component().texts)
         self.assertGreaterEqual(len(notices.webgpu_headers_component().texts), 2)
+        self.assertIn("Godot Engine contributors", notices.godot_component().texts[0].body)
 
     def test_rust_std_carries_the_license_texts_its_in_tree_section_names(self) -> None:
         with tempfile.TemporaryDirectory() as sysroot:

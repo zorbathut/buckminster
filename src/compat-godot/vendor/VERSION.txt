@@ -8,4 +8,6 @@ Local patches, each between // BUCKMINSTER BEGIN - Fix: <desc> and // BUCKMINSTE
 
 Not vendored, so absent: Godot's generated enums the types use, Side and EulerOrder (written by hand in ../cs/GodotEnums.cs, mirroring core/math/math_defs.h), and Variant, StringName, NodePath, Rid, GD, StringExtensions and the interop layer.
 
+LICENSE.txt is also the credit for buckminster-core's RID allocator (src/core/rust/rid.rs, ported from Godot's rid_owner.h): tools/lib/notices.py ships it in every native build's notices.
+
 Re-import from upstream rather than editing: to move to another Godot release, copy the files above from its tag, reapply the marked patches, update this file, and build (warnings are errors, so a cref or API the new release adds that isn't vendored fails the build and gets a marked patch).
