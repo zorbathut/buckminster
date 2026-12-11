@@ -1,0 +1,171 @@
+"""`./tool.bat coverage` -- build the engine instrumented, run its native Rust and C# test suites (the engine's own, not its projects'), and write the coverage report to src/target/coverage/run/coverage-report/: the merged lcov.info, summary.json, summary.md and html/. Rust reached from C# through FFI counts toward Rust. The report is written whether or not the tests pass; the command then fails if any did not. Linux only."""
+
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from lib import buildguard
+from lib import buildtargets
+from lib import coverage
+from lib import lanes
+from lib import rustc
+from lib import suites
+from lib import toolchains
+from lib import util
+
+# What this command resolves before it starts (toolchains.ensure_toolchains); `./tool.bat provision --resolve coverage` reads it too.
+NEEDS = toolchains.COVERAGE
+# How much of this command holds the tree against killed builds (tools/lib/buildguard.py).
+BUILD_GUARD = buildguard.Scope.WHOLE
+
+# The MSBuild lane every engine test project builds in for coverage: one tree, so each engine library builds once, apart from the dev build's bin/, which coverlet's in-place rewrite must never reach.
+_LANE = "lane-coverage"
+_PHASE_RUST = "rust"
+_PHASE_CS = "cs"
+
+
+def _passed(command: list[str], cwd: str, env: dict[str, str] | None) -> bool:
+    return util.run(command, check=False, cwd=cwd, env=env) == 0
+
+
+def _profile_env(env: dict[str, str], layout: coverage.Layout, phase: str) -> dict[str, str]:
+    env = dict(env)
+    # %p and %m: several processes load the same instrumented code (each test binary, each C# test app's copy of the cdylib), and each must write a file of its own.
+    env["LLVM_PROFILE_FILE"] = os.path.join(layout.phase_profiles(phase), "%p-%m.profraw")
+    return env
+
+
+def _rust_suites(cargo: str, wgpu_native: str, layout: coverage.Layout, src: str) -> tuple[bool, list[str]]:
+    """Runs the native Rust suites instrumented; returns whether they all passed and the instrumented test executables, as cargo reports them."""
+    triple = rustc.host_triple(cargo)
+    ok = True
+    executables: list[str] = []
+    for suite in suites.RUST_NATIVE:
+        base = dict(os.environ)
+        if suite.wgpu_native_on_path:
+            base = suites.wgpu_native_env(base, wgpu_native)
+        env, cargo_args, _ = buildtargets.coverage_cargo(base, cargo, triple)
+        env = _profile_env(env, layout, _PHASE_RUST)
+        ok = _passed([cargo, *suite.args(), *cargo_args], src, env) and ok
+        listing = subprocess.run([cargo, *suite.args(), *cargo_args, "--no-run", "--message-format=json"], cwd=src, env=env, capture_output=True, text=True)
+        if listing.returncode != 0:
+            print(listing.stderr)
+            raise coverage.CoverageError(f"`cargo {' '.join(suite.args())} --no-run` failed while listing the test executables")
+        for line in listing.stdout.splitlines():
+            message = json.loads(line)
+            executable = message.get("executable")
+            # Proc-macro crates' tests build for the host without --target's rustflags, so they're outside the triple's dir (in the target dir or a configured build dir, whichever holds executables) and carry no instrumentation.
+            if message.get("reason") == "compiler-artifact" and message.get("profile", {}).get("test") and executable and triple in executable.split(os.sep):
+                executables.append(executable)
+    return ok, sorted(set(executables))
+
+
+def _cs_suites(dotnet: str, layout: coverage.Layout, native_dir: str) -> tuple[bool, list[str]]:
+    """Builds the engine's C# test projects in the coverage lane against the instrumented native library and runs each under coverlet; returns whether they all passed, and the projects that left no coverage (a failed build, a test app that died)."""
+    properties = [*lanes.named_properties(_LANE), "-p:BuckminsterCoverage=true", f"-p:BuckminsterNativeDir={native_dir.replace(os.sep, '/')}/"]
+    test_env = _profile_env(dict(os.environ), layout, _PHASE_CS)
+    # coverlet backs up the assemblies it rewrites into the temp dir and has no option of its own for where. Only the test apps see it: a build server started under it would outlive the run's temp dir.
+    test_env["TMPDIR"] = layout.tmp
+    # The test platform's controller talks to its test host over a Unix socket in the temp dir, whose path may not pass 103 bytes, which a temp dir inside a checkout can: the sockets get a short dir of their own.
+    pipes = tempfile.mkdtemp(prefix="buckminster-coverage-")
+    test_env["TESTINGPLATFORM_PIPE_DIRECTORY"] = pipes
+    ok = True
+    missing: list[str] = []
+    try:
+        for project in suites.cs_test_projects(util.repo_root()):
+            name = os.path.splitext(os.path.basename(project))[0]
+            results = os.path.join(layout.cs_results, name)
+            if _passed([dotnet, "build", project, *properties], util.repo_root(), None):
+                ok = _passed([dotnet, _target_path(dotnet, project, properties), "--coverlet", "--coverlet-output-format", "lcov", "--results-directory", results], util.repo_root(), test_env) and ok
+            else:
+                ok = False
+            if not glob.glob(os.path.join(results, "*.info")):
+                missing.append(name)
+    finally:
+        shutil.rmtree(pipes)
+    return ok, missing
+
+
+def _target_path(dotnet: str, project: str, properties: list[str]) -> str:
+    """The test assembly the lane's build wrote, as MSBuild names it."""
+    result = subprocess.run([dotnet, "msbuild", project, *properties, "-getProperty:TargetPath"], cwd=util.repo_root(), capture_output=True, text=True)
+    if result.returncode != 0:
+        print(result.stdout + result.stderr)
+        raise coverage.CoverageError(f"MSBuild couldn't name {project}'s test assembly")
+    return result.stdout.strip()
+
+
+def _rust_lcov(llvm_tools: str, layout: coverage.Layout, objects: list[str]) -> str:
+    """The Rust lcov over every profile both phases wrote."""
+    profiles = sorted(glob.glob(os.path.join(layout.profiles, "*", "*.profraw")))
+    if not glob.glob(os.path.join(layout.phase_profiles(_PHASE_CS), "*.profraw")):
+        raise coverage.CoverageError("the C# tests wrote no Rust profile, so the Rust they reach through FFI would count as uncovered; a test app that crashes or is killed writes none")
+    merged = os.path.join(layout.profiles, "merged.profdata")
+    profdata = subprocess.run([os.path.join(llvm_tools, "llvm-profdata"), "merge", "-sparse", *profiles, "-o", merged], capture_output=True, text=True)
+    sys.stdout.write(profdata.stdout + profdata.stderr)
+    if profdata.returncode != 0:
+        raise coverage.CoverageError("llvm-profdata merge failed")
+    object_args = [arg for path in objects[1:] for arg in ("-object", path)]
+    export = subprocess.run([os.path.join(llvm_tools, "llvm-cov"), "export", "-format=lcov", f"-instr-profile={merged}", objects[0], *object_args], capture_output=True, text=True)
+    sys.stdout.write(export.stderr)
+    if export.returncode != 0:
+        raise coverage.CoverageError("llvm-cov export failed")
+    return export.stdout
+
+
+def _report(tc: toolchains.Toolchains, layout: coverage.Layout, rust_objects: list[str], cs_complete: bool) -> str:
+    """Merges both languages' lcov into the report and renders it; returns the Markdown summary. The C# undercount guard runs only over a complete C# run: one with a project that left no coverage has failed already, and says so."""
+    inputs = [("rust", _rust_lcov(tc.llvm_tools, layout, rust_objects))]
+    for path in sorted(glob.glob(os.path.join(layout.cs_results, "*", "*.info"))):
+        with open(path, "r", encoding="utf-8") as handle:
+            inputs.append((path, handle.read()))
+    records = coverage.merge(inputs, util.repo_root(), coverage.third_party_roots(dict(os.environ), rustc.sysroot(tc.cargo)))
+    if cs_complete:
+        coverage.check_cs_modules(records, coverage.expected_cs_modules(suites.solution_projects(util.repo_root()), util.repo_root()))
+    totals = coverage.write_report(records, layout.report)
+    html = os.path.join(layout.report, coverage.HTML_DIR_NAME)
+    if not _passed([tc.dotnet, tc.reportgenerator, f"-reports:{os.path.join(layout.report, coverage.LCOV_NAME)}", f"-targetdir:{html}", "-reporttypes:Html", f"-sourcedirs:{util.repo_root()}"], util.repo_root(), None):
+        raise coverage.CoverageError("ReportGenerator failed")
+    return coverage.summary_markdown(totals)
+
+
+def run(args: list[str]) -> None:
+    if args:
+        print(f"coverage takes no arguments (got: {' '.join(args)})")
+        sys.exit(1)
+    if not sys.platform.startswith("linux"):
+        print(f"Error: coverage runs on Linux only, not {sys.platform}: the instrumented native library and its profiles are set up for Linux's (ARCHITECTURE.md \"Build tooling\").")
+        sys.exit(1)
+    tc = toolchains.ensure_toolchains(NEEDS)
+    layout = coverage.layout(util.repo_root())
+    src = os.path.join(util.repo_root(), "src")
+    with buildguard.guard(tc.cargo):
+        for directory in layout.scratch_dirs():
+            if os.path.exists(directory):
+                shutil.rmtree(directory)
+        os.makedirs(layout.tmp)
+        # Inside the guard, so the children see its token (buildguard.ENV_TOKEN). The codegen and shader classes the C# compiles, and the instrumented native library; never the wasm link.
+        util.run(["scons", "build-codegen", "build-shaders", "build-rust-coverage"], cwd=util.repo_root(), env=toolchains.tool_env(tc))
+        try:
+            rust_ok, executables = _rust_suites(tc.cargo, tc.wgpu_native, layout, src)
+            _, _, native_dir = buildtargets.coverage_cargo(dict(os.environ), tc.cargo, rustc.host_triple(tc.cargo))
+            cs_ok, cs_missing = _cs_suites(tc.dotnet, layout, native_dir)
+            if cs_missing:
+                print(f"Error: {', '.join(cs_missing)} left no C# coverage (a failed build, or a test app that died); the report leaves them out.")
+            summary = _report(tc, layout, [os.path.join(native_dir, "libbuckminster.so"), *executables], not cs_missing)
+        except (coverage.CoverageError, rustc.RustcError) as error:
+            print(f"Error: {error}")
+            sys.exit(1)
+    print(summary)
+    print(f"Coverage report: {layout.report}")
+    if not (rust_ok and cs_ok):
+        print("Error: tests failed under coverage; the report covers the run as it went.")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    run(sys.argv[1:])

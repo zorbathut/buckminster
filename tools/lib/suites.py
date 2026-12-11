@@ -1,6 +1,7 @@
-"""The engine's native test suites, as data: what `./tool.bat test` and test-all's native rows run, so they agree by construction."""
+"""The engine's native test suites, as data: what `./tool.bat test`, test-all's native rows and `./tool.bat coverage` run, so the three agree by construction."""
 
 import os
+import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 
 
@@ -36,5 +37,16 @@ def wgpu_native_env(env: dict[str, str], wgpu_native: str) -> dict[str, str]:
     return env
 
 
-# The engine's solution, which `dotnet test --solution` runs whole.
+# The engine's solution, which `dotnet test --solution` runs whole and cs_test_projects reads.
 SOLUTION = "Buckminster.slnx"
+
+
+def solution_projects(repo_root: str) -> list[str]:
+    """Every project in the engine's solution, absolute, in the solution's order."""
+    root = ElementTree.parse(os.path.join(repo_root, SOLUTION)).getroot()
+    return [os.path.join(repo_root, *element.attrib["Path"].split("/")) for element in root.iter("Project")]
+
+
+def cs_test_projects(repo_root: str) -> list[str]:
+    """The engine's C# test projects: the solution's projects under a module's tests/cs/, the set `dotnet test --solution` runs (test-wasm's runner lives in its own cs/ and is a browser app, not a test platform one)."""
+    return [project for project in solution_projects(repo_root) if os.path.relpath(project, repo_root).replace(os.sep, "/").split("/")[2:4] == ["tests", "cs"]]

@@ -17,5 +17,9 @@ def obj_root(csproj: str, kind: str) -> str:
 
 def properties(csproj: str, kind: str) -> list[str]:
     """The -p arguments that put a build in its lane: relative paths, so each project resolves them under its own dir, and hard links for copy-to-output files, or every library in every lane would hold its own copies of whatever its references ship."""
-    lane = name(csproj, kind)
+    return named_properties(name(csproj, kind))
+
+
+def named_properties(lane: str) -> list[str]:
+    """properties for a lane named by its caller rather than for one executable: one build tree that several executables share, which must then never build at once with anything else in it (the coverage build's test projects, tools/lib/coverage.py)."""
     return [f"-p:BaseIntermediateOutputPath=obj/{lane}/", f"-p:BaseOutputPath=bin/{lane}/", "-p:CreateHardLinksForAdditionalFilesIfPossible=true"]

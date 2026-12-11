@@ -8,8 +8,10 @@ import subprocess
 THREADED = ("threads", "threads-tests")
 # Each kind of export build (buildtargets.export_cargo): the release-profile native libraries every export target builds, and the threaded web export's staticlib, whose std is rebuilt with atomics as THREADED's is.
 EXPORT = ("export", "export-threads")
+# The instrumented native build `./tool.bat coverage` measures (buildtargets.coverage_cargo).
+COVERAGE = "coverage"
 # Every build that gets target and build dirs of its own, because its flags (which cargo fingerprints) differ from the default build's, so sharing dirs would rebuild each from scratch whenever the other ran.
-SEPARATE = THREADED + EXPORT
+SEPARATE = THREADED + EXPORT + (COVERAGE,)
 
 
 def target_dir(repo_root: str) -> str:

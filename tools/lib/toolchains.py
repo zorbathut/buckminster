@@ -14,6 +14,7 @@ import tempfile
 
 from lib import notices
 from lib import provision
+from lib import rustc
 from lib import util
 
 
@@ -29,6 +30,9 @@ class Need(enum.Enum):
     WINDOWED_SMOKE = "windowed-smoke"
     # A software Vulkan driver, for native rendering on machines with no GPU: lavapipe on Linux.
     SOFTWARE_VULKAN = "software-vulkan"
+    # The pinned Rust toolchain's llvm-tools component (llvm-profdata, llvm-cov), which only coverage reads; not in rust-toolchain.toml, so no other command downloads it.
+    LLVM_TOOLS = "llvm-tools"
+    REPORTGENERATOR = "reportgenerator"
 
 
 # What each command resolves before it starts, so a command never provisions (or prompts for) what it doesn't use: no Chrome or Xvfb for a build. A command's set covers the commands it runs as subprocesses, or their resolution (and any prompt) would land after its own work.
@@ -39,6 +43,8 @@ RUN_DESKTOP = BUILD - {Need.EMDAWNWEBGPU}
 CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE})
 # test's tail runs check and api.
 TEST = BUILD | CHECK
+# Coverage builds the native half and the codegen, never the wasm link, and runs the native tests (GPU ones on a software driver).
+COVERAGE = RUN_DESKTOP | {Need.SOFTWARE_VULKAN, Need.LLVM_TOOLS, Need.REPORTGENERATOR}
 
 
 def command_needs(command: str) -> frozenset[Need] | None:
@@ -106,6 +112,16 @@ class Toolchains:
     def firefox(self) -> str:
         return self._get(Need.FIREFOX)
 
+    @property
+    def llvm_tools(self) -> str:
+        """The dir holding llvm-profdata and llvm-cov."""
+        return self._get(Need.LLVM_TOOLS)
+
+    @property
+    def reportgenerator(self) -> str:
+        """ReportGenerator.dll, which runs under dotnet."""
+        return self._get(Need.REPORTGENERATOR)
+
 
 def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
     """Resolve `needs`: downloads first (they need no admin rights), then every missing system prerequisite in one prompt pass, before the command does any work. Also adjusts this process's environment (RUSTUP_HOME for a local Rust, PATH and DOTNET_ROOT for a non-system .NET, PATH for a provisioned Node), which every child inherits: the tool process is one run, and its environment is that run's."""
@@ -129,6 +145,10 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.EMDAWNWEBGPU] = _ensure_emdawnwebgpu(session)
         if Need.NODE in needs:
             resolved[Need.NODE] = _ensure_node(session)
+        if Need.LLVM_TOOLS in needs:
+            resolved[Need.LLVM_TOOLS] = _ensure_llvm_tools(session, resolved[Need.RUST])
+        if Need.REPORTGENERATOR in needs:
+            resolved[Need.REPORTGENERATOR] = os.path.join(provision.resolve_artifact(session, REPORTGENERATOR), provision.artifact_asset(REPORTGENERATOR).probe)
         if Need.CHROME in needs:
             chrome = _ensure_chrome(session)
             resolved[Need.CHROME] = chrome
@@ -316,6 +336,44 @@ def _install_rustup(homes: dict[str, str]) -> None:
         os.chmod(installer, os.stat(installer).st_mode | stat.S_IXUSR)
         # No default toolchain: rustup installs the rust-toolchain.toml pin (with its components/targets) on first cargo use, and any other would be a wasted multi-hundred-MB download. Minimal profile: rustc/cargo/std only.
         util.run([installer, "-y", "--no-modify-path", "--profile", "minimal", "--default-toolchain", "none"], env=env)
+
+
+def _ensure_llvm_tools(session: provision.Session, cargo: str) -> str:
+    """The pinned toolchain's llvm-tools bin dir, adding the component on first use. rustup installs a component into the toolchain every checkout's cargo uses; the lock of the install root that holds the toolchain (a local rustup's, or the user-wide one for the user's rustup, which every worktree shares) keeps two tool runs from adding it at once."""
+    try:
+        sysroot = rustc.sysroot(cargo)
+        bin_dir = os.path.join(sysroot, "lib", "rustlib", rustc.host_triple(cargo), "bin")
+    except rustc.RustcError as error:
+        raise provision.Abort(str(error))
+    tools = [os.path.join(bin_dir, _exe(name)) for name in ("llvm-profdata", "llvm-cov")]
+    if all(os.path.exists(tool) for tool in tools):
+        return bin_dir
+    # The rustup beside the cargo proxy _ensure_cargo returned; cwd src/, so the component lands in the rust-toolchain.toml pin.
+    rustup = os.path.join(os.path.dirname(cargo), _exe("rustup"))
+    local = provision.local_root(session.repo)
+    with session.lock(local if os.path.commonpath([os.path.realpath(sysroot), os.path.realpath(local)]) == os.path.realpath(local) else provision.user_cache_root()):
+        if not all(os.path.exists(tool) for tool in tools):
+            util.run([rustup, "component", "add", "llvm-tools"], cwd=os.path.join(session.repo, "src"))
+    missing = [tool for tool in tools if not os.path.exists(tool)]
+    if missing:
+        raise provision.Abort(f"rustup added llvm-tools, but {', '.join(missing)} is missing; the component's layout differs from what tools/lib/toolchains.py expects")
+    return bin_dir
+
+
+# --- ReportGenerator (the coverage report's renderer) ---
+
+
+# Renders the coverage report (tools/lib/coverage.py). One zip for every platform: it holds a framework-dependent build per .NET version, run with the engine's dotnet. Bumping: pick a release at least two weeks old from https://github.com/danielpalme/ReportGenerator/releases, update the version and the digest GitHub lists for the zip, and keep the probe's framework the one global.json's SDK runs.
+_REPORTGENERATOR_VERSION = "5.6.1"
+_REPORTGENERATOR_SHA256 = "cd96a09d03ce9a56b86539e33a86b50e13a2c6d3ff7e1574219aabf382da02e9"
+_REPORTGENERATOR_ASSET = provision.Asset(url=f"https://github.com/danielpalme/ReportGenerator/releases/download/v{_REPORTGENERATOR_VERSION}/ReportGenerator_{_REPORTGENERATOR_VERSION}.zip", probe=os.path.join("net11.0", "ReportGenerator.dll"))
+REPORTGENERATOR = provision.Artifact(
+    name="reportgenerator",
+    version=_REPORTGENERATOR_VERSION,
+    assets={key: _REPORTGENERATOR_ASSET for key in (("linux", "x86_64"), ("linux", "aarch64"), ("windows", "AMD64"), ("darwin", "x86_64"), ("darwin", "arm64"))},
+    unsupported="ReportGenerator is platform-independent; this platform's key is missing from the table.",
+    sha256=lambda asset: _REPORTGENERATOR_SHA256,
+)
 
 
 # --- .NET SDK and its wasm-tools workload (the pin lives in global.json; its sdk.paths lets a bare dotnet find .tools/dotnet) ---

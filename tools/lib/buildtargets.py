@@ -194,6 +194,35 @@ def _build_rust_wasm_export(threads: bool) -> int:
     return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, notices.native_notices_path(out_dir))
 
 
+# The cargo setup of the coverage build (tools/lib/coverage.py) for the host's `triple`: instrumented for LLVM's source-based coverage, in target and build dirs of its own (cargodirs.COVERAGE), since the flag is a rustflag cargo fingerprints. The explicit --target keeps the rustflags off build scripts and proc-macros, which would otherwise be instrumented and drop profiles into crate dirs at build time. Returns the environment, the extra cargo arguments, and the directory cargo writes the outputs to.
+def coverage_cargo(env: dict[str, str], cargo: str, triple: str) -> tuple[dict[str, str], list[str], str]:
+    env = dict(env)
+    target_dir = cargodirs.separate_target_dir(util.repo_root(), cargodirs.COVERAGE)
+    configured = cargodirs.configured_build_dir(util.repo_root(), cargo, env)
+    if configured is not None:
+        env["CARGO_BUILD_BUILD_DIR"] = cargodirs.separate_build_dir(configured, cargodirs.COVERAGE)
+    # Replaces any configured rustflags for these builds; the workspace configures none.
+    env.pop("RUSTFLAGS", None)
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(["-C", "instrument-coverage"])
+    return env, ["--target", triple, "--target-dir", target_dir], os.path.join(target_dir, triple, "debug")
+
+
+# The coverage build's desktop native libraries: build-rust's cdylib, instrumented, with wgpu-native and the license notices staged beside it as build-rust stages the dev build's, where the coverage lane points src/NativeLibraries.props.
+def _build_rust_coverage() -> int:
+    cargo = _tool_env("BUCKMINSTER_CARGO")
+    try:
+        triple = rustc.host_triple(cargo)
+    except rustc.RustcError as error:
+        print(f"Error: {error}")
+        return 1
+    env, args, out_dir = coverage_cargo(dict(os.environ), cargo, triple)
+    code = _run_encoded_cargo([cargo, "build", "-p", "buckminster-host-desktop", *args], env)
+    if code != 0:
+        return code
+    _stage_wgpu_native(out_dir)
+    return _write_native_notices(notices.DESKTOP_ROOT, None, notices.native_notices_path(out_dir))
+
+
 # The web WebGPU provider, staged where src/WasmLink.props links it (module doc in emdawnwebgpu.py), plain for the default build and compiled for shared memory for the threaded variants. Fast when nothing changed: the stamp decides.
 def _stage_emdawnwebgpu(dir_name: str, threads: bool) -> int:
     try:
@@ -302,6 +331,8 @@ def define() -> None:
     rust_export = sconsfacade.phony("build-rust-export", _build_rust_export)
     rust_wasm_export = sconsfacade.phony("build-rust-wasm-export", lambda: _build_rust_wasm_export(threads=False))
     rust_wasm_export_threads = sconsfacade.phony("build-rust-wasm-export-threads", lambda: _build_rust_wasm_export(threads=True))
+    # The coverage build's instrumented native library (tools/lib/coverage.py), outside the default build: only `./tool.bat coverage` asks for it.
+    rust_coverage = sconsfacade.phony("build-rust-coverage", _build_rust_coverage)
     codegen = sconsfacade.phony("build-codegen", _build_codegen)
     shaders = sconsfacade.phony("build-shaders", _build_shaders)
     dotnet = sconsfacade.phony("build-dotnet", _build_dotnet)
@@ -315,6 +346,7 @@ def define() -> None:
     sconsfacade.depends(rust_export, rust)
     sconsfacade.depends(rust_wasm_export, rust_wasm)
     sconsfacade.depends(rust_wasm_export_threads, rust_wasm)
+    sconsfacade.depends(rust_coverage, rust)
     sconsfacade.depends(dotnet, rust)
     sconsfacade.depends(dotnet, rust_wasm)
     sconsfacade.depends(dotnet, web_provider)
