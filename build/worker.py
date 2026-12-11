@@ -1,6 +1,6 @@
 """The worker half of build/test_remote.py, run by test-remote.csx inside the test image (build/Dockerfile) from the snapshot's overlay, .ilmarinen-remote/. See build/README.md.
 
-It provisions what the requested tool.bat command needs, runs the command under a timeout, and writes the verdict to result.json and its outputs (failure dumps, a coverage report) to out.tar.gz, which the pipeline saves as artifacts. A failing command still exits 0, with its outcome in result.json: the job's own status only says whether the infrastructure worked. Exiting nonzero (no verdict written) is reported by the client as an infrastructure failure.
+It provisions what the requested tool.bat command needs, runs the command under a timeout, and writes the verdict (with test-all's timing record, when the command wrote one) to result.json and its outputs (failure dumps, a coverage report) to out.tar.gz, which the pipeline saves as artifacts. A failing command still exits 0, with its outcome in result.json: the job's own status only says whether the infrastructure worked. Exiting nonzero (no verdict written) is reported by the client as an infrastructure failure.
 
 Stdlib only: it runs on the image's python3, before the tool's own venv exists. This module is also the protocol's one home: the client imports its constants."""
 
@@ -20,6 +20,9 @@ ARGV_PREFIX = "test-remote-argv: "
 DEFAULT_ARGV = ["test-all"]
 RESULT_NAME = "result.json"
 OUTPUTS_NAME = "out.tar.gz"
+# Where the command writes test-all's timing record, by the environment variable tools/lib/timing.py's RECORD_ENV names (test_remote_test pins the two together): the overlay, which result.json then carries it out of. A commit from before the variable existed writes none.
+TIMING_RECORD_ENV = "BUCKMINSTER_TIMING_RECORD"
+TIMINGS_NAME = "timings.json"
 # Printed alone on a line as each phase starts; the client shows the test phase's output as it comes.
 PHASE_PREFIX = "##buckminster-remote## phase="
 PHASE_PROVISION = "provision"
@@ -173,22 +176,36 @@ def resolves_separately(root: str) -> bool:
         return "--resolve" in f.read()
 
 
+def collect_timings(path: str) -> dict[str, object]:
+    """result.json's timing fields: the record the command wrote at `path`, carried as is, or why there is none."""
+    if not os.path.exists(path):
+        return {"timings": None, "timings_missing": "the command wrote no timing record: a commit from before test-all kept them, a command other than test-all, or a run killed before it could write one"}
+    with open(path, encoding="utf-8") as f:
+        return {"timings": json.load(f)}
+
+
 def work(root: str, env: dict[str, str]) -> dict[str, object]:
     """The run itself, returning the verdict result.json records."""
     argv = read_argv(git(root, ["log", "-1", "--format=%B", "HEAD"]))
     clean(root)
     tool = os.path.join(root, "tool.bat")
+    timings = os.path.join(root, OVERLAY_DIR, TIMINGS_NAME)
+    if os.path.exists(timings):
+        os.remove(timings)
+    env = dict(env, **{TIMING_RECORD_ENV: timings})
     print(phase_line(PHASE_PROVISION), flush=True)
+    provision_started = time.monotonic()
     if resolves_separately(root):
         code, timed_out = run_limited([tool, "provision", "--resolve", argv[0]], root, env, PROVISION_TIMEOUT_SECONDS)
         if code != 0 or timed_out:
             return {"phase": PHASE_PROVISION, "exit": code, "timed_out": timed_out}
     else:
         print("[worker] this commit's tool.bat has no `provision --resolve`; provisioning happens inside the command, so its failures read as the command's", flush=True)
+    provision_seconds = round(time.monotonic() - provision_started)
     print(phase_line(PHASE_TEST), flush=True)
     started = time.monotonic()
     code, timed_out = run_limited([tool] + argv, root, env, TIMEOUT_SECONDS)
-    return {"phase": PHASE_TEST, "exit": code, "timed_out": timed_out, "timeout_seconds": TIMEOUT_SECONDS, "seconds": round(time.monotonic() - started)}
+    return {"phase": PHASE_TEST, "exit": code, "timed_out": timed_out, "timeout_seconds": TIMEOUT_SECONDS, "seconds": round(time.monotonic() - started), "provision_seconds": provision_seconds, **collect_timings(timings)}
 
 
 def main() -> None:

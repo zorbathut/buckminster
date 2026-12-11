@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 import time
 import unittest
+from unittest import mock
 from email.message import Message
 from typing import Any
 
@@ -246,6 +247,27 @@ class Client(unittest.TestCase):
         with open(os.path.join(out, "src/x/golden-failures/a.png"), "rb") as f:
             self.assertEqual(f.read(), b"png")
 
+    def test_a_timing_record_is_filed_beside_its_sidecar(self) -> None:
+        record = {"format": 1, "outcome": "passed"}
+        server = FakeServer({worker.RESULT_NAME: self.result(phase="test", exit=0, timed_out=False, seconds=60, provision_seconds=5, timings=record)}, ["Running", "Success"], self.bare)
+        code, _ = self.run_with(server)
+        self.assertEqual(code, test_remote.EXIT_PASS)
+        history = os.path.join(self.repo, test_remote.HISTORY_DIR)
+        names = sorted(os.listdir(history))
+        self.assertEqual(len(names), 2)
+        self.assertTrue(names[0].endswith("-remote-abcd.json") and names[1] == names[0] + test_remote.SIDECAR_SUFFIX)
+        with open(os.path.join(history, names[0]), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), record)
+        with open(os.path.join(history, names[1]), encoding="utf-8") as f:
+            sidecar = json.load(f)
+        self.assertEqual((sidecar["tested_commit"], sidecar["working_tree"], sidecar["worker"], sidecar["provision_seconds"], sidecar["test_seconds"]), (sh(self.repo, "git", "rev-parse", "HEAD").strip(), True, "elsewhere", 5, 60))
+
+    def test_a_commit_without_timing_records_files_nothing_and_says_why(self) -> None:
+        server = FakeServer({worker.RESULT_NAME: self.result(phase="test", exit=0, timed_out=False, timings=None, timings_missing="no record here")}, ["Running", "Success"], self.bare)
+        code, _ = self.run_with(server)
+        self.assertEqual(code, test_remote.EXIT_PASS)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, test_remote.HISTORY_DIR)))
+
     def test_a_provisioning_failure_is_infrastructure(self) -> None:
         server = FakeServer({worker.RESULT_NAME: self.result(phase="provision", exit=1, timed_out=False)}, ["Running", "Success"], self.bare)
         self.assertEqual(self.run_with(server)[0], test_remote.EXIT_INFRA)
@@ -396,6 +418,15 @@ class Worker(unittest.TestCase):
         self.assertEqual(worker.build_jobs(15 * gib, 32, 8), 5)
         self.assertEqual(worker.build_jobs(1 * gib, 32, 8), 1)
 
+    def test_the_timing_record_is_carried_whole_or_its_absence_explained(self) -> None:
+        path = os.path.join(self.temp.name, worker.TIMINGS_NAME)
+        missing = worker.collect_timings(path)
+        self.assertIsNone(missing["timings"])
+        self.assertTrue(missing["timings_missing"])
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"format": 1}, f)
+        self.assertEqual(worker.collect_timings(path), {"timings": {"format": 1}})
+
     def test_a_tree_without_provision_resolve_is_still_testable(self) -> None:
         os.makedirs(os.path.join(self.repo, "tools"))
         with open(os.path.join(self.repo, "tools", "provision.py"), "w") as f:
@@ -404,6 +435,17 @@ class Worker(unittest.TestCase):
         with open(os.path.join(HERE, "..", "tools", "provision.py"), encoding="utf-8") as f:
             self.assertIn("--resolve", f.read())
 
+
+
+class Timing(unittest.TestCase):
+    def test_the_harness_agrees_with_test_all_on_the_record(self) -> None:
+        # This directory can't import tools/lib (it runs before the tool's venv exists), so the names it shares with lib/timing.py are spelled twice.
+        with mock.patch.object(sys, "path", [*sys.path, os.path.normpath(os.path.join(HERE, "..", "tools"))]):
+            from lib import timing
+            from lib import timingrecord
+
+        self.assertEqual(worker.TIMING_RECORD_ENV, timing.RECORD_ENV)
+        self.assertEqual(test_remote.HISTORY_DIR, timingrecord.HISTORY_DIR)
 
 
 class GitLocation(unittest.TestCase):

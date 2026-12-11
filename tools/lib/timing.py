@@ -23,6 +23,8 @@ R = TypeVar("R")
 SINK_ENV = "BUCKMINSTER_TIMING_SINK"
 # The innermost open span's id, set while it's open so that spans of the processes it starts name it as their parent.
 PARENT_ENV = "BUCKMINSTER_TIMING_PARENT"
+# Where test-all writes its record instead of the checkout's history (build/worker.py sets it). A contract between harness versions: the worker that sets it is the client's, the test-all that reads it the tested commit's.
+RECORD_ENV = "BUCKMINSTER_TIMING_RECORD"
 
 # Span ids: unique within a sink, whatever processes share it and however pids are reused.
 _process_token = secrets.token_hex(4)

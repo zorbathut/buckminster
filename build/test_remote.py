@@ -428,9 +428,18 @@ def patiently(call: Callable[[], T], display: Display, sleep: Sleep, clock: Cloc
             sleep(OUTAGE_PAUSE_SECONDS)
 
 
-def follow(server: Server, job_id: str, display: Display, sleep: Sleep, clock: Clock, run_limit: float, host: str) -> str | None:
+@dataclasses.dataclass
+class Followed:
+    """How a followed job ended, and the worker that ran it, when it was seen running."""
+
+    status: str | None
+    worker_name: object
+
+
+def follow(server: Server, job_id: str, display: Display, sleep: Sleep, clock: Clock, run_limit: float, host: str) -> Followed:
     """Follows the job's log to its end, for display only: the verdict comes from the result artifact, so a chunk this misses costs a line on screen, not a wrong answer. A job still unfinished `run_limit` seconds after it started running raises DeadlineExceeded; a queued one is waited for indefinitely."""
     cursor: int = 0
+    worker_name: object = None
     announced: str | None = None
     started: float | None = None
     status: str | None = None
@@ -458,7 +467,7 @@ def follow(server: Server, job_id: str, display: Display, sleep: Sleep, clock: C
     while True:
         _, count, cursor = patiently(lambda: poll(server, job_id, cursor, display), display, sleep, clock)
         if not count:
-            return status
+            return Followed(status, worker_name)
 
 
 def fetch_artifacts(server: Server, job_id: str, names: set[str]) -> dict[str, bytes]:
@@ -514,6 +523,40 @@ class Request:
     argv: list[str]
 
 
+# The main checkout's history of test-all's timing records, as tools/lib/timing.py's HISTORY_DIR (test_remote_test pins the two together), where a remote run's record is filed beside a sidecar of what only the client knows.
+HISTORY_DIR = ".timings"
+# The sidecar's suffix, after the record's name, so a listing of the records (*.json) holds only records.
+SIDECAR_SUFFIX = ".remote"
+SIDECAR_FORMAT = 1
+
+
+def file_timings(request: Request, base: str, result: dict[str, Any], job: str, worker_name: object, requested: float, nonce: str, display: Display) -> None:
+    """Files the run's timing record, as the worker carried it in result.json, into the main checkout's history as `<UTC>-remote-<nonce>.json`, named by when the run was asked for, beside its sidecar (SIDECAR_SUFFIX), which names the tested commit (the record's own is the snapshot's), the job, the worker, and the worker's provisioning and test times. Says why when the tested commit's command wrote none. A failure is reported and leaves the run's verdict alone."""
+    if result.get("timings") is None:
+        display.progress(f"no timing record: {result.get('timings_missing', 'the worker reported none')}")
+        return
+    try:
+        common = git(request.repo_root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).decode("utf-8").strip()
+    except Unavailable as e:
+        display.progress(f"warning: couldn't find the main checkout to file the timing record in: {e}")
+        return
+    history = os.path.join(os.path.dirname(os.path.normpath(common)), HISTORY_DIR)
+    record = os.path.join(history, f"{branch_timestamp(requested)}-remote-{nonce}.json")
+    sidecar = {"format": SIDECAR_FORMAT, "tested_commit": base, "working_tree": request.commit is None, "argv": request.argv, "job": job, "worker": worker_name, "provision_seconds": result.get("provision_seconds"), "test_seconds": result.get("seconds")}
+    try:
+        os.makedirs(history, exist_ok=True)
+        # The sidecar first, so a record is never without it.
+        for path, content in ((record + SIDECAR_SUFFIX, sidecar), (record, result["timings"])):
+            with open(path + ".partial", "w", encoding="utf-8", newline="\n") as f:
+                json.dump(content, f, indent=1, sort_keys=True)
+                f.write("\n")
+            os.replace(path + ".partial", path)
+    except OSError as e:
+        display.progress(f"warning: couldn't file the timing record into {history}: {e!r}")
+        return
+    display.progress(f"timing record: {record}")
+
+
 def check_request(request: Request) -> str:
     """The commit the snapshot is based on, after checking the request can run: the commit exists, and the tested tree has the command. UsageError otherwise, before anything is pushed."""
     try:
@@ -531,6 +574,7 @@ def check_request(request: Request) -> str:
 
 
 def run(request: Request, pipeline: str, out_dir: str, server: Server, remote: Remote, display: Display, sleep: Sleep, clock: Clock, ignore_signals: Callable[[], None], nonce: str, host: str, worktree: str) -> int:
+    requested = clock()
     pushed: str | None = None
     job_id: str | None = None
     status: str | None = None
@@ -562,11 +606,16 @@ def run(request: Request, pipeline: str, out_dir: str, server: Server, remote: R
         remote.push(sha, branch)
         job_id = trigger(server, pipeline_id, sha)
         display.progress(f"job {server.base_url}/jobs/{job_id}")
-        status = follow(server, job_id, display, sleep, clock, worker.PROVISION_TIMEOUT_SECONDS + worker.TIMEOUT_SECONDS + JOB_ALLOWANCE_SECONDS, host)
+        followed = follow(server, job_id, display, sleep, clock, worker.PROVISION_TIMEOUT_SECONDS + worker.TIMEOUT_SECONDS + JOB_ALLOWANCE_SECONDS, host)
+        status = followed.status
         display.finish()
         found_job = job_id
         artifacts = patiently(lambda: fetch_artifacts(server, found_job, {worker.RESULT_NAME, worker.OUTPUTS_NAME}), display, sleep, clock)
-        code = verdict(json_of(artifacts[worker.RESULT_NAME]) if worker.RESULT_NAME in artifacts else None, display, f"job {status}")
+        result = json_of(artifacts[worker.RESULT_NAME]) if worker.RESULT_NAME in artifacts else None
+        code = verdict(result, display, f"job {status}")
+        # After the verdict, which a history that can't be written mustn't overturn; only a run that reached its test phase has times to file.
+        if result is not None and result["phase"] == worker.PHASE_TEST:
+            file_timings(request, base, result, found_job, followed.worker_name, requested, nonce, display)
         # After the verdict, which a bad archive or an unwritable --out mustn't overturn.
         if worker.OUTPUTS_NAME in artifacts:
             try:

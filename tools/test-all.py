@@ -742,13 +742,14 @@ def _git_facts(root: str) -> tuple[str | None, bool | None]:
 
 
 def _run_recorded(args: list[str], selected: list[matrix.Row[Context]], runnable: list[matrix.Row[Context]], not_run: Mapping[str, str], platform: matrix.Platform) -> None:
-    """Provisions, builds and runs the rows, and records where the time went (lib/timing.py, lib/timingrecord.py): every exit that test-all's own process survives writes the run's record, to the main checkout's history. The record is telemetry: failing to write it is reported, never a failed run."""
+    """Provisions, builds and runs the rows, and records where the time went (lib/timing.py, lib/timingrecord.py): every exit that test-all's own process survives writes the run's record, to the main checkout's history or where timing.RECORD_ENV says. The record is telemetry: failing to write it is reported, never a failed run."""
     anchor = time.monotonic()
     started = time.time()
     root = util.repo_root()
     commit, dirty = _git_facts(root)
     worktree = os.path.basename(root)
-    record_path = timingrecord.history_path(provision.main_checkout(root), worktree, started, secrets.token_hex(4))
+    # Read once and dropped, so nothing this run starts writes a record over this one.
+    record_path = os.environ.pop(timing.RECORD_ENV, None) or timingrecord.history_path(provision.main_checkout(root), worktree, started, secrets.token_hex(4))
     # The run's own spans, fresh. Set in this process's environment, so the build's scons inherits it; each row's child gets a sink of its own instead, and whatever sink or open span this process was started under is replaced.
     run_sink = record_path + ".spans"
     try:

@@ -38,11 +38,11 @@ Run it with plain `python3`, not through `tool.bat`, and in the background: a ru
      1. removes stray untracked files, old outputs, and module directories (`src/<name>/`, `demo/<name>/`) this commit has no tracked file in, which another branch's run built there;
      2. runs `./tool.bat provision --resolve <command>`, which installs every toolchain the command needs, the pinned Rust included, so that a download failing is reported as infrastructure. NuGet's package restore still happens inside the command, so a NuGet outage reads as a failure. A commit from before `--resolve` existed skips this step, so its provisioning failures read as the command's;
      3. runs the command under a 90-minute timeout, killing its whole process group when it runs out;
-     4. writes `result.json`;
+     4. writes `result.json`, carrying test-all's timing record when the command wrote one (`BUCKMINSTER_TIMING_RECORD`), and the provisioning seconds;
      5. packs the outputs into `out.tar.gz`.
    - The job saves both as artifacts, the verdict first.
    - A failing command is still a successful job; the job's status says only whether the infrastructure worked.
-5. **Verdict.** The client follows the log for display only and takes the verdict from `result.json`.
+5. **Verdict.** The client follows the log for display only and takes the verdict from `result.json`. It files the timing record into the main checkout's `.timings/` with a sidecar naming the tested commit and the worker (ARCHITECTURE.md "Where test-all's time goes"), or says why there is none.
 6. **Cleanup** runs in `finally`, with signals ignored: cancel the job if it's still running, then delete the snapshot branch.
 
 The image (`Dockerfile`) bakes in every system package, and jobs never install any, since they run as the worker's own user, which isn't always root. A package missing from the image fails the provisioning phase, naming it.
