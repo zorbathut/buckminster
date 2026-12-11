@@ -160,12 +160,12 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             if sys.platform.startswith("linux"):
                 prerequisites.append(_firefox_libraries(firefox))
         if Need.WINDOWED_SMOKE in needs and sys.platform.startswith("linux"):
-            # Imported here: windowsmoke owns the smoke's prerequisites, and nothing else needs its module loaded.
-            from lib import windowsmoke
-            prerequisites.extend(windowsmoke.PREREQUISITES)
+            # Imported here: xsession owns the smokes' prerequisites, and nothing else needs its module loaded.
+            from lib import xsession
+            prerequisites.extend(xsession.PREREQUISITES)
         if Need.SOFTWARE_VULKAN in needs and sys.platform.startswith("linux"):
-            from lib import windowsmoke
-            prerequisites.append(windowsmoke.LAVAPIPE)
+            from lib import xsession
+            prerequisites.append(xsession.LAVAPIPE)
         if prerequisites:
             provision.require(session, prerequisites, provision.package_manager())
     except provision.Abort as error:

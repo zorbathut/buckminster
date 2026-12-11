@@ -13,7 +13,7 @@ from unittest import mock
 
 from lib import provision
 from lib import toolchains
-from lib import windowsmoke
+from lib import xsession
 
 _PLATFORMS = {("linux", "x86_64"), ("linux", "aarch64"), ("windows", "AMD64"), ("darwin", "x86_64"), ("darwin", "arm64")}
 
@@ -219,7 +219,7 @@ class RemoteTestImage(unittest.TestCase):
         dockerfile = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build", "Dockerfile")
         with open(dockerfile, encoding="utf-8") as f:
             listed = {word for line in f if not line.lstrip().startswith("#") for word in line.split()}
-        for prerequisite in [toolchains._COMPILER, windowsmoke.LAVAPIPE, toolchains._firefox_libraries("firefox")] + windowsmoke.PREREQUISITES:
+        for prerequisite in [toolchains._COMPILER, xsession.LAVAPIPE, toolchains._firefox_libraries("firefox")] + xsession.PREREQUISITES:
             for package in prerequisite.packages.get("apt-get", ()):
                 self.assertIn(package, listed, f"{prerequisite.name}'s apt package {package} isn't in build/Dockerfile")
 

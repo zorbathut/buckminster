@@ -4,7 +4,9 @@ import os
 import subprocess
 import tempfile
 
+from lib import desktopsmoke
 from lib import windowsmoke
+from lib import xsession
 
 # The demo's close handler logs this before it destroys its window and quits; seeing it proves the run ended through the close path rather than some other exit.
 CLOSE_LINE = "ModuleDemoWindowed: close requested"
@@ -14,31 +16,22 @@ _EXIT_TIMEOUT = 30.0
 
 def judge(returncode: int, stdout: str, stderr: str) -> list[str]:
     """Why a run that ended by itself failed, or an empty list."""
-    reasons: list[str] = []
-    if returncode != 0:
-        reasons.append(f"the desktop host exited with code {returncode}")
-    lines = stdout.splitlines()
-    if not any(CLOSE_LINE in line for line in lines):
+    reasons = desktopsmoke.returncode_reasons(returncode)
+    if not any(CLOSE_LINE in line for line in stdout.splitlines()):
         reasons.append(f"the demo never logged '{CLOSE_LINE}': the lost window didn't reach its close handler")
-    if not any(windowsmoke.SENTINEL.fullmatch(line) for line in lines):
-        reasons.append("the desktop host never printed a 'BUCKMINSTER-EXIT ticks=N' sentinel line")
-    if stderr:
-        reasons.append("the desktop host wrote to stderr (host stderr above): a Warn or Error record, or a dependency's own complaint; a clean run writes nothing there")
-    return reasons
+    return reasons + desktopsmoke.sentinel_reasons(stdout, 0) + desktopsmoke.stderr_reasons(stderr)
 
 
 def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> windowsmoke.Outcome:
     """Runs the windowed demo, destroys its window from outside once it shows a frame (a failed wait dumps its last screenshot into `dump_dir`), and judges the exit. Raises RuntimeError when Xvfb fails to start."""
-    missing = windowsmoke.missing_prerequisites()
+    missing = xsession.missing([*xsession.PREREQUISITES, xsession.LAVAPIPE])
     if missing:
         return windowsmoke.Outcome("", "", missing)
-    icd = windowsmoke.lavapipe_icd()
-    assert icd is not None
-    with tempfile.TemporaryDirectory() as scratch, windowsmoke.xvfb(os.path.join(scratch, "xvfb.log")) as display:
-        env = windowsmoke.demo_env(display, icd)
+    with tempfile.TemporaryDirectory() as scratch, xsession.xvfb(os.path.join(scratch, "xvfb.log")) as display:
+        env = xsession.host_env(display, windowsmoke.DESKTOP_SCALE)
         stdout_path = os.path.join(scratch, "stdout")
         stderr_path = os.path.join(scratch, "stderr")
-        print(f"Executing on {display} with {icd}: {dotnet} {host_dll}")
+        print(f"Executing on {display} with {env['VK_DRIVER_FILES']}: {dotnet} {host_dll}")
         with open(stdout_path, "w") as stdout_file, open(stderr_path, "w") as stderr_file:
             host = subprocess.Popen([dotnet, host_dll], cwd=cwd, env=env, stdout=stdout_file, stderr=stderr_file)
         try:

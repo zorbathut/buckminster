@@ -1,24 +1,17 @@
-"""The windowed desktop smoke: the real desktop host on an owned Xvfb display with lavapipe, driven by xdotool through the step table below, judged from the demo's log lines and from screenshots. Linux/X11 only; the pure parts (line matcher, PPM parser, color check, ICD glob, judge) are pinned by windowsmoke_test.py."""
+"""The windowed desktop smoke: the real desktop host on an owned Xvfb display with lavapipe, driven by xdotool through the step table below, judged from the demo's log lines and from screenshots. Linux/X11 only, in an X session of its own (xsession); the pure parts (line matcher, PPM parser, color check, judge) are pinned by windowsmoke_test.py."""
 
-import contextlib
-import ctypes.util
 import fnmatch
 import glob
 import math
 import os
-import platform
-import re
-import select
-import shutil
 import subprocess
 import tempfile
-import threading
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import IO
 
-from lib import provision
+from lib import desktopsmoke
+from lib import xsession
 
 # The demo's clear color, linear: ModuleDemoSurface.cs's ClearRed/ClearGreen/ClearBlue. The first-frame shot pins the two together, since a mismatch fails the smoke.
 CLEAR_COLOR_LINEAR = (0.25, 0.55, 0.35)
@@ -49,16 +42,11 @@ def ring_points(width: int, height: int) -> list[tuple[int, int]]:
 # Per channel, in 8-bit sRGB: room for a rasterizer's rounding, far short of host-desktop's slate fallback or black.
 COLOR_TOLERANCE = 3
 
-SENTINEL = re.compile(r"BUCKMINSTER-EXIT ticks=\d+")
-
 _DEMO_MARKER = "ModuleDemoWindowed: "
 _DUMP_PREFIX = "windowed-smoke-"
 
 _STEP_TIMEOUT = 30.0
-_XVFB_TIMEOUT = 10.0
 _EXIT_TIMEOUT = 30.0
-
-_ICD_DIRS = ["/usr/share/vulkan/icd.d", "/usr/local/share/vulkan/icd.d", "/etc/vulkan/icd.d"]
 
 
 @dataclass(frozen=True)
@@ -172,19 +160,12 @@ def match_events(events: list[str], expected: list[str]) -> tuple[int, str | Non
 
 def judge(returncode: int, stdout: str, stderr: str, steps: list[Step]) -> list[str]:
     """Why a run that went to completion failed, from its exit, output and log lines, or an empty list. The screenshot verdicts come from shot_reasons during the run."""
-    reasons: list[str] = []
-    if returncode != 0:
-        reasons.append(f"the desktop host exited with code {returncode}")
-    if not any(SENTINEL.fullmatch(line) for line in stdout.splitlines()):
-        reasons.append("the desktop host never printed a 'BUCKMINSTER-EXIT ticks=N' sentinel line")
-    return reasons + judge_output(stdout, stderr, steps)
+    return desktopsmoke.returncode_reasons(returncode) + desktopsmoke.sentinel_reasons(stdout, 0) + judge_output(stdout, stderr, steps)
 
 
 def judge_output(stdout: str, stderr: str, steps: list[Step]) -> list[str]:
     """Why the host's output fails the smoke, or an empty list: the part of the verdict that still means something when the smoke had to kill the host."""
-    reasons: list[str] = []
-    if stderr:
-        reasons.append("the desktop host wrote to stderr (host stderr above): a Warn or Error record, or a dependency's own complaint; a clean run writes nothing there")
+    reasons = desktopsmoke.stderr_reasons(stderr)
     expected = expected_events(steps)
     matched, broke = match_events(demo_events(stdout), expected)
     if broke is not None:
@@ -295,126 +276,6 @@ def shot_reasons(image: Image, size: tuple[int, int]) -> list[str]:
     return reasons
 
 
-def find_lavapipe_icd(directories: list[str]) -> str | None:
-    """This machine's lavapipe ICD manifest from `directories`: the one named for its architecture (Debian's `lvp_icd.x86_64.json`), else an unsuffixed one (Arch's `lvp_icd.json`). Another architecture's manifest alone is None, never a guess."""
-    found = sorted(path for directory in directories for path in glob.glob(os.path.join(directory, "lvp_icd*.json")))
-    for name in (f"lvp_icd.{platform.machine()}.json", "lvp_icd.json"):
-        for path in found:
-            if os.path.basename(path) == name:
-                return path
-    return None
-
-
-def _on_path(tool: str) -> Callable[[], bool]:
-    return lambda: shutil.which(tool) is not None
-
-
-# What the smoke needs from the system beyond LAVAPIPE (below), which test-all offers to install before it starts (tools/lib/provision.py) and run() re-checks.
-PREREQUISITES = [
-    provision.Prerequisite(name="Xvfb", purpose="the windowed smoke's display", present=_on_path("Xvfb"), packages={"pacman": ("xorg-server-xvfb",), "apt-get": ("xvfb",), "dnf": ("xorg-x11-server-Xvfb",)}),
-    provision.Prerequisite(name="xdotool", purpose="the windowed smoke's input driver", present=_on_path("xdotool"), packages={"pacman": ("xdotool",), "apt-get": ("xdotool",), "dnf": ("xdotool",)}),
-    provision.Prerequisite(name="ImageMagick's import", purpose="the windowed smoke's screenshots", present=_on_path("import"), packages={"pacman": ("imagemagick",), "apt-get": ("imagemagick",), "dnf": ("ImageMagick",)}),
-    # winit loads it at run time to read the keyboard on X11 (and panics without it), so no link step catches its absence; desktops have it, minimal systems and containers don't.
-    provision.Prerequisite(name="libxkbcommon-x11", purpose="the windowed smoke's keyboard input under X11", present=lambda: ctypes.util.find_library("xkbcommon-x11") is not None, packages={"pacman": ("libxkbcommon-x11",), "apt-get": ("libxkbcommon-x11-0",), "dnf": ("libxkbcommon-x11",)}),
-]
-
-
-def lavapipe_icd() -> str | None:
-    """This machine's lavapipe ICD manifest, for a driver that points VK_DRIVER_FILES at it; None when lavapipe isn't installed."""
-    return find_lavapipe_icd(_ICD_DIRS)
-
-
-# The GPU-less renderer the smoke and the native GPU tests share (toolchains.Need.SOFTWARE_VULKAN). Here because the smoke points VK_DRIVER_FILES at it (find_lavapipe_icd).
-LAVAPIPE = provision.Prerequisite(name="lavapipe (mesa's software Vulkan driver)", purpose="GPU-less native rendering (the windowed smoke and the native GPU tests)", present=lambda: lavapipe_icd() is not None, packages={"pacman": ("vulkan-swrast",), "apt-get": ("mesa-vulkan-drivers",), "dnf": ("mesa-vulkan-drivers",)})
-
-
-class _OutputCollector:
-    """Reads a child's stream on a thread, so the driver can wait on lines as they arrive."""
-
-    def __init__(self, stream: IO[str]) -> None:
-        self._lock = threading.Condition()
-        self._chunks: list[str] = []
-        self._closed = False
-        self._thread = threading.Thread(target=self._pump, args=(stream,), daemon=True)
-        self._thread.start()
-
-    def _pump(self, stream: IO[str]) -> None:
-        for line in iter(stream.readline, ""):
-            with self._lock:
-                self._chunks.append(line)
-                self._lock.notify_all()
-        with self._lock:
-            self._closed = True
-            self._lock.notify_all()
-
-    def text(self) -> str:
-        with self._lock:
-            return "".join(self._chunks)
-
-    def wait(self, timeout: float) -> None:
-        """Until more output arrives, the stream closes, or `timeout` passes."""
-        with self._lock:
-            if not self._closed:
-                self._lock.wait(timeout)
-
-    def join(self, timeout: float) -> None:
-        self._thread.join(timeout)
-
-
-def _start_xvfb(log: IO[bytes]) -> tuple[subprocess.Popen[bytes], str]:
-    """An Xvfb on a display it picks itself (-displayfd), so concurrent runs never collide. Its own output goes to `log`, a file, so a chatty server can never block on a full pipe."""
-    read_end, write_end = os.pipe()
-    try:
-        # A repeat delay far past any step: a stalled machine must not turn a held key into auto-repeat lines the step table doesn't expect.
-        process = subprocess.Popen(["Xvfb", "-displayfd", str(write_end), "-screen", "0", "1024x768x24", "-nolisten", "tcp", "-ardelay", "3600000"], pass_fds=(write_end,), stdout=log, stderr=log)
-    finally:
-        os.close(write_end)
-    try:
-        received = b""
-        deadline = time.monotonic() + _XVFB_TIMEOUT
-        while not received.endswith(b"\n"):
-            remaining = deadline - time.monotonic()
-            if remaining <= 0 or not select.select([read_end], [], [], remaining)[0]:
-                raise RuntimeError(f"Xvfb never reported its display number within {_XVFB_TIMEOUT}s: {_read_log(log)}")
-            chunk = os.read(read_end, 64)
-            if not chunk:
-                raise RuntimeError(f"Xvfb closed its display pipe without reporting a display number: {_read_log(log)}")
-            received += chunk
-    except BaseException:
-        _stop(process)
-        raise
-    finally:
-        os.close(read_end)
-    return (process, ":" + received.decode().strip())
-
-
-def _read_log(log: IO[bytes]) -> str:
-    log.seek(0)
-    return log.read().decode(errors="replace").strip()
-
-
-@contextlib.contextmanager
-def xvfb(log_path: str) -> Generator[str, None, None]:
-    """An Xvfb of its own for the block, yielding its DISPLAY; its output goes to log_path. For other drivers that need a display (the headed browser cells)."""
-    with open(log_path, "wb") as log:
-        process, display = _start_xvfb(log)
-        try:
-            yield display
-        finally:
-            _stop(process)
-
-
-def _stop(process: subprocess.Popen[bytes] | subprocess.Popen[str]) -> None:
-    if process.poll() is not None:
-        return
-    process.terminate()
-    try:
-        process.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
-
-
 class StepFailed(Exception):
     """The drive cannot go on; the message says why."""
 
@@ -477,22 +338,6 @@ def await_shot(wid: str, size: tuple[int, int], env: dict[str, str], dump_dir: s
     raise StepFailed(f"after {_STEP_TIMEOUT}s of screenshots: " + "; ".join(reasons))
 
 
-def missing_prerequisites() -> list[str]:
-    """Why a demo smoke can't run on this machine, or an empty list."""
-    return [f"{prerequisite.name} is missing ({prerequisite.purpose}); ./tool.bat test-all offers to install it" for prerequisite in [*PREREQUISITES, LAVAPIPE] if not prerequisite.present()]
-
-
-def demo_env(display: str, icd: str) -> dict[str, str]:
-    """The desktop host's environment for a demo smoke: on the Xvfb `display`, rendering through the lavapipe ICD `icd`, at DESKTOP_SCALE."""
-    env = dict(os.environ)
-    env["DISPLAY"] = display
-    # winit picks Wayland whenever WAYLAND_DISPLAY is set, which would put the window on the developer's desktop instead of Xvfb.
-    env.pop("WAYLAND_DISPLAY", None)
-    env["VK_DRIVER_FILES"] = icd
-    env["WINIT_X11_SCALE_FACTOR"] = str(DESKTOP_SCALE)
-    return env
-
-
 def find_demo_window(env: dict[str, str]) -> str:
     """The demo window's X id, waiting for it to exist; its title is the demo's, a prefix match."""
     found = xdotool(["search", "--sync", "--name", "^Buckminster demo"], env).split()
@@ -510,23 +355,21 @@ class Outcome:
 
 def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
     """Runs the windowed demo through STEPS and judges it. Each step's action waits for the previous step's lines, so the table drives the host in lockstep with no fixed delays. Raises RuntimeError when Xvfb fails to start."""
-    missing = missing_prerequisites()
+    missing = xsession.missing([*xsession.PREREQUISITES, xsession.LAVAPIPE])
     if missing:
         return Outcome("", "", missing)
-    icd = find_lavapipe_icd(_ICD_DIRS)
-    assert icd is not None
     for stale in glob.glob(os.path.join(dump_dir, f"{_DUMP_PREFIX}*.ppm")):
         os.remove(stale)
     with tempfile.TemporaryFile() as xvfb_log:
-        xvfb, display = _start_xvfb(xvfb_log)
+        xvfb, display = xsession.start_xvfb(xvfb_log)
         host: subprocess.Popen[str] | None = None
         try:
-            env = demo_env(display, icd)
-            print(f"Executing on {display} with {icd}: {dotnet} {host_dll}")
+            env = xsession.host_env(display, DESKTOP_SCALE)
+            print(f"Executing on {display} with {env['VK_DRIVER_FILES']}: {dotnet} {host_dll}")
             host = subprocess.Popen([dotnet, host_dll], cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
             assert host.stdout is not None and host.stderr is not None
-            stdout = _OutputCollector(host.stdout)
-            stderr = _OutputCollector(host.stderr)
+            stdout = xsession.OutputCollector(host.stdout)
+            stderr = xsession.OutputCollector(host.stderr)
             try:
                 _drive(host, stdout, env, dump_dir)
                 broke_off = None
@@ -539,7 +382,7 @@ def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
                     broke_off = f"the desktop host was still running {_EXIT_TIMEOUT}s after the last step"
             if broke_off is not None or host.poll() is None:
                 # The smoke ended the run, so the exit code and the missing sentinel are its doing, not the host's.
-                _stop(host)
+                xsession.stop(host)
                 stdout.join(_STEP_TIMEOUT)
                 stderr.join(_STEP_TIMEOUT)
                 reasons = ([broke_off] if broke_off is not None else []) + judge_output(stdout.text(), stderr.text(), STEPS)
@@ -550,11 +393,11 @@ def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
             return Outcome(stdout.text(), stderr.text(), reasons)
         finally:
             if host is not None:
-                _stop(host)
-            _stop(xvfb)
+                xsession.stop(host)
+            xsession.stop(xvfb)
 
 
-def _drive(host: subprocess.Popen[str], stdout: _OutputCollector, env: dict[str, str], dump_dir: str) -> None:
+def _drive(host: subprocess.Popen[str], stdout: xsession.OutputCollector, env: dict[str, str], dump_dir: str) -> None:
     """Runs STEPS against the live host. Returns early, leaving the judge to name the line, when a step's lines are missing or contradicted; raises StepFailed when the drive itself cannot go on."""
     # The window exists once the demo logs its creation; its title is the demo's, a prefix match.
     if not _await_lines(host, stdout, lambda text: f"{_DEMO_MARKER}window " in text):
@@ -584,7 +427,7 @@ def _settled(text: str, expected: list[str]) -> bool:
     return broke is not None or matched == len(expected)
 
 
-def _await_lines(host: subprocess.Popen[str], stdout: _OutputCollector, done: Callable[[str], bool]) -> bool:
+def _await_lines(host: subprocess.Popen[str], stdout: xsession.OutputCollector, done: Callable[[str], bool]) -> bool:
     """Waits until `done(stdout so far)` holds; False if the host exits or the step times out first."""
     deadline = time.monotonic() + _STEP_TIMEOUT
     while not done(stdout.text()):

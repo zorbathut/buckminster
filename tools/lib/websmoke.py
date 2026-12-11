@@ -16,6 +16,7 @@ from lib import browsers
 from lib import wasmbrowser
 from lib import wasmbrowserfirefox
 from lib import windowsmoke
+from lib import xsession
 
 # The demo logs this when its window is up (demo/usergame's ModuleDemoWindowed), the sign the project's code ran in the page.
 WINDOW_LINE = "ModuleDemoWindowed: window "
@@ -86,9 +87,14 @@ def decode_png(data: bytes) -> windowsmoke.Image:
 _FAILING_LEVELS = ("error:", "warning:", "exception:", "assert:")
 
 
+def console_errors(console: list[str]) -> list[str]:
+    """Why a page's console fails any page smoke: each line at a failing level."""
+    return [f"the page logged: {line}" for line in console if line.startswith(_FAILING_LEVELS)]
+
+
 def console_reasons(console: list[str]) -> list[str]:
-    """Why the page's console fails the smoke: any error, warning or uncaught exception, and a missing window line."""
-    reasons = [f"the page logged: {line}" for line in console if line.startswith(_FAILING_LEVELS)]
+    """Why the page's console fails the demo usergame's smoke: console_errors, and a missing window line."""
+    reasons = console_errors(console)
     if not any(WINDOW_LINE in line for line in console):
         reasons.append(f"the page never logged its window ({WINDOW_LINE!r}): the project's code didn't run, or didn't get as far")
     return reasons
@@ -102,11 +108,11 @@ class Outcome:
 
 def run(browser: browsers.Browser, executable: str, page_dir: str, dump_dir: str, isolated: bool) -> Outcome:
     """Loads the page and drives it: the first passing frame, the key steps, a resize and its passing frame. A step that never completes ends the drive with its reason (the last frame checked is dumped into dump_dir). isolated as wasmbrowser.open_page: a threaded web variant's page needs it."""
-    missing = [f"{prerequisite.name} is missing ({prerequisite.purpose}); ./tool.bat test-all offers to install it" for prerequisite in windowsmoke.PREREQUISITES if prerequisite.name == "xdotool" and not prerequisite.present()]
+    missing = xsession.missing([xsession.XVFB, xsession.XDOTOOL])
     if missing:
         return Outcome(console=[], reasons=missing)
     os.makedirs(dump_dir, exist_ok=True)
-    with windowsmoke.xvfb(os.path.join(dump_dir, "xvfb.log")) as display:
+    with xsession.xvfb(os.path.join(dump_dir, "xvfb.log")) as display:
         with browser.open_page(executable, page_dir, "index.html", wasmbrowser.x_display(display), DEVICE_SCALE, isolated) as page:
             env = dict(os.environ)
             env["DISPLAY"] = display

@@ -36,6 +36,7 @@ from lib import websmoke
 from lib import webvariant
 from lib import windowlost
 from lib import windowsmoke
+from lib import xsession
 
 def _banner(name: str) -> None:
     print()
@@ -97,7 +98,7 @@ def _headed_screen(log_path: str) -> Generator[wasmbrowser.Screen, None, None]:
         yield wasmbrowser.DESKTOP
         return
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
-    with windowsmoke.xvfb(log_path) as display:
+    with xsession.xvfb(log_path) as display:
         yield wasmbrowser.x_display(display)
 
 

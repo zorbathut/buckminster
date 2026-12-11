@@ -1,8 +1,5 @@
-"""Unit tests for the windowed smoke's pure parts: the line matcher, the PPM parser, the color check, the ICD glob and the judge."""
+"""Unit tests for the windowed smoke's pure parts: the line matcher, the PPM parser, the color check and the judge."""
 
-import os
-import platform
-import tempfile
 import unittest
 from collections.abc import Callable
 
@@ -192,25 +189,6 @@ class Shot(unittest.TestCase):
 
     def test_a_wrong_size_fails(self) -> None:
         self.assertEqual(len(windowsmoke.shot_reasons(_framed(640, 360, windowsmoke.clear_color_srgb()), (800, 450))), 1)
-
-
-class LavapipeIcd(unittest.TestCase):
-    def test_the_glob_prefers_this_machines_architecture(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            for name in ["lvp_icd.aaa_other.json", "lvp_icd.json", f"lvp_icd.{platform.machine()}.json", "radeon_icd.json"]:
-                open(os.path.join(directory, name), "w").close()
-            self.assertEqual(windowsmoke.find_lavapipe_icd([directory]), os.path.join(directory, f"lvp_icd.{platform.machine()}.json"))
-
-    def test_an_unsuffixed_manifest_is_found(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            open(os.path.join(directory, "lvp_icd.json"), "w").close()
-            self.assertEqual(windowsmoke.find_lavapipe_icd([directory, os.path.join(directory, "absent")]), os.path.join(directory, "lvp_icd.json"))
-
-    def test_no_manifest_for_this_machine_is_none(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            for name in ["radeon_icd.json", "lvp_icd.aaa_other.json"]:
-                open(os.path.join(directory, name), "w").close()
-            self.assertIsNone(windowsmoke.find_lavapipe_icd([directory]))
 
 
 if __name__ == "__main__":
