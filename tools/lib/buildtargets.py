@@ -11,6 +11,7 @@ from lib import ffigen
 from lib import notices
 from lib import pathleaks
 from lib import projectgen
+from lib import provision
 from lib import rustc
 from lib import sconsfacade
 from lib import shadergen
@@ -147,7 +148,7 @@ def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool, li
         env["CARGO_BUILD_BUILD_DIR"] = export_build_dir.written
         build_dir = export_build_dir.expanded
     sysroot = rustc.sysroot(cargo)
-    roots = pathleaks.machine_roots(util.repo_root(), sysroot, build_dir, env)
+    roots = pathleaks.machine_roots(util.repo_root(), provision.main_checkout(util.repo_root()), sysroot, build_dir, env)
     flags = pathleaks.remap_flags(roots, target_dir)
     args = ["--profile", cargodirs.EXPORT_PROFILE, "--target", triple, "--target-dir", target_dir]
     if threads:

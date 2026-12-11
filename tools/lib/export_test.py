@@ -7,6 +7,7 @@ import unittest
 
 from lib import export
 from lib import matrix
+from lib import pathleaks
 from lib import platforms
 from lib import util
 from lib import webvariant
@@ -136,8 +137,42 @@ class DebugFiles(unittest.TestCase):
             self.assertEqual(pdbs, ["TestGame.pdb"])
 
 
+_NEEDLES = pathleaks.Needles(roots=("/home/someone",), username=None, case_insensitive=False)
+
+
+class Leaks(unittest.TestCase):
+    @staticmethod
+    def _fill(partial: str, leaking: str) -> None:
+        for path in ("game/libbuckminster.so", "game/libbuckminster.so.debug", "game/TestGame.dll", "symbols/export.json"):
+            _touch(os.path.join(partial, path))
+        with open(os.path.join(partial, leaking), "wb") as handle:
+            handle.write(b"built in /home/someone/engine")
+
+    def test_a_leak_in_the_engines_native_files_is_an_engine_bug_and_elsewhere_a_user_error(self) -> None:
+        native = export.Binary(path="libbuckminster.so", identity={"elf_build_id": "ab"}, debug_files=("libbuckminster.so.debug",), engine=True)
+        managed = export.Binary(path="TestGame.dll", identity={"mvid": "x"}, debug_files=("TestGame.pdb",), engine=False)
+        engine_files = export.engine_built([native, managed])
+        self.assertEqual(engine_files, {"game/libbuckminster.so", "game/libbuckminster.so.debug", "symbols/libbuckminster.so.debug"})
+        for leaking, error in (("game/libbuckminster.so.debug", RuntimeError), ("game/TestGame.dll", export.ExportError)):
+            with self.subTest(leaking=leaking), tempfile.TemporaryDirectory() as temp:
+                out = os.path.join(temp, "out")
+                with self.assertRaises(error) as raised:
+                    with export.working_folder(out, []) as partial:
+                        self._fill(partial, leaking)
+                        export.check_leaks(partial, _NEEDLES, frozenset(), engine_files)
+                self.assertIs(type(raised.exception), error)
+                self.assertIn(leaking, str(raised.exception))
+                self.assertFalse(os.path.exists(out + ".partial"))
+
+    def test_a_clean_export_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            partial = export.begin(os.path.join(temp, "out"), [])
+            _touch(os.path.join(partial, "game", "TestGame.dll"))
+            export.check_leaks(partial, _NEEDLES, frozenset(), set())
+
+
 def _binary(path: str) -> export.Binary:
-    return export.Binary(path=path, identity={"sha256": "ab" * 32}, debug_files=(path + ".names",))
+    return export.Binary(path=path, identity={"sha256": "ab" * 32}, debug_files=(path + ".names",), engine=True)
 
 
 class Record(unittest.TestCase):

@@ -17,11 +17,14 @@ from lib import cargodirs
 from lib import lanes
 from lib import matrix
 from lib import notices
+from lib import pathleaks
 from lib import platforms
 from lib import projectgen
+from lib import provision
 from lib import rustc
 from lib import shadergen
 from lib import timing
+from lib import toolchains
 from lib import util
 from lib import wasmnames
 from lib import wasmnative
@@ -212,6 +215,8 @@ class Binary:
     path: str
     identity: dict[str, object]
     debug_files: tuple[str, ...]
+    # Linked by the engine's own build (the Rust library, the web runtime's module), so a machine path in it or its debug files is the engine's bug (check_leaks). Not recorded.
+    engine: bool
 
 
 def native_binary(game: str, platform: platforms.Platform, debug_file: str) -> Binary:
@@ -229,7 +234,7 @@ def native_binary(game: str, platform: platforms.Platform, debug_file: str) -> B
         if pdb is None:
             raise ExportError(f"{platform.library} carries no CodeView record, so its PDB can't be matched to it")
         identity = {"pdb_guid": pdb.guid, "pdb_age": pdb.age}
-    return Binary(path=platform.library, identity=identity, debug_files=(debug_file,))
+    return Binary(path=platform.library, identity=identity, debug_files=(debug_file,), engine=True)
 
 
 def managed_binaries(game: str, pdbs: list[str]) -> list[Binary]:
@@ -243,7 +248,7 @@ def managed_binaries(game: str, pdbs: list[str]) -> list[Binary]:
         pdb_id = binaryid.pe_pdb_id(data)
         if mvid is None or pdb_id is None:
             raise RuntimeError(f"{assembly} has a PDB beside it but no {'MVID' if mvid is None else 'CodeView record'}")
-        binaries.append(Binary(path=assembly, identity={"mvid": mvid, "pdb_guid": pdb_id.guid, "pdb_age": pdb_id.age}, debug_files=(pdb,)))
+        binaries.append(Binary(path=assembly, identity={"mvid": mvid, "pdb_guid": pdb_id.guid, "pdb_age": pdb_id.age}, debug_files=(pdb,), engine=False))
     return binaries
 
 
@@ -251,7 +256,7 @@ def wasm_binary(game: str, module: str, names_file: str | None) -> Binary:
     """The web runtime's native module and its SHA-256, which its names map records too when the export moved its names out."""
     with open(os.path.join(game, module), "rb") as handle:
         digest = hashlib.sha256(handle.read()).hexdigest()
-    return Binary(path=module, identity={"sha256": digest}, debug_files=(names_file,) if names_file is not None else ())
+    return Binary(path=module, identity={"sha256": digest}, debug_files=(names_file,) if names_file is not None else (), engine=True)
 
 
 def names_map_path(module: str) -> str:
@@ -369,17 +374,49 @@ def _build(dotnet: str, cargo: str, layout: projectgen.Layout, target: Target, s
     return _desktop(dotnet, cargo, layout, target, symbols, stamp, partial)
 
 
-def _complete(partial: str, target: Target, symbols: str, engine: str | None, project: str | None, binaries: list[Binary]) -> str:
+def engine_built(binaries: list[Binary]) -> set[str]:
+    """The files the engine's own build links (Binary.engine), relative to the export folder, with their debug files wherever `symbols` put them. A machine path in one of them is the engine's bug, not the game's."""
+    found: set[str] = set()
+    for binary in binaries:
+        if not binary.engine:
+            continue
+        found.add(f"{GAME_DIR}/{binary.path}")
+        found.update(f"{directory}/{debug}" for debug in binary.debug_files for directory in (GAME_DIR, SYMBOLS_DIR))
+    return found
+
+
+def check_leaks(partial: str, needles: pathleaks.Needles, exempt: frozenset[tuple[int, str]], engine_files: set[str]) -> None:
+    """Refuses an export any file of which names a path of this machine (pathleaks.scan), naming every hit, since the failed export's folder is then deleted. Raises RuntimeError when an engine-built file leaks (engine_built), a bug in the engine's own path remapping, and ExportError otherwise, which the game's own files or a wgpu-native of the user's own (BUCKMINSTER_WGPU_NATIVE) can cause."""
+    problems = pathleaks.scan(partial, needles, exempt)
+    if not problems:
+        return
+    message = "the export names paths of this machine, which would reach players:\n  " + "\n  ".join(pathleaks.describe(problems))
+    if any(problem.path in engine_files for problem in problems):
+        raise RuntimeError(message)
+    raise ExportError(message)
+
+
+def prebuilt_exemptions() -> frozenset[tuple[int, str]]:
+    """The provisioned wgpu-native's files, whose byte-identical copies in an export are upstream's (its CI's paths can coincide with this machine's). The pinned artifact only: a BUCKMINSTER_WGPU_NATIVE build is the user's own and is scanned."""
+    found = provision.find_artifact(toolchains.wgpu_native_artifact(), [provision.local_root(util.repo_root()), provision.user_cache_root()])
+    if found is None:
+        # Not provisioned, so no export carries it.
+        return frozenset()
+    return pathleaks.exemptions([os.path.join(directory, name) for directory, _, names in os.walk(found) for name in names])
+
+
+def _complete(partial: str, target: Target, symbols: str, engine: str | None, project: str | None, binaries: list[Binary], needles: pathleaks.Needles) -> str:
     symbols_dir = os.path.join(partial, SYMBOLS_DIR)
     os.makedirs(symbols_dir, exist_ok=True)
     with open(os.path.join(symbols_dir, RECORD_FILE), "w", encoding="utf-8", newline="\n") as handle:
         handle.write(record(target, symbols, engine, project, binaries))
+    check_leaks(partial, needles, prebuilt_exemptions(), engine_built(binaries))
     return finish(partial)
 
 
 @timing.timed("export")
 def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], project_dir: str, target: Target, symbols: str, out_dir: str) -> str:
-    """The export: checks the project and the output folder, builds what the target needs (scons_targets), publishes the project into out_dir/game/, puts its debug files where `symbols` says, writes the record and renames the export into place, returning its folder. Runs inside a build guard (buildguard.guard), whose token `env` carries to scons.
+    """The export: checks the project and the output folder, builds what the target needs (scons_targets), publishes the project into out_dir/game/, puts its debug files where `symbols` says, writes the record, refuses the export if any file names a path of this machine (check_leaks) and renames the export into place, returning its folder. Runs inside a build guard (buildguard.guard), whose token `env` carries to scons.
 
     Raises ExportError for a user's mistake, BuildError when a build step failed (it printed why), and projectgen.ProjectError, shadergen.ShaderError and wasmnative.PublishError as those modules do. Any failure inside this process deletes the .partial folder it created; only a killed run leaves one."""
     if not os.path.isfile(os.path.join(project_dir, projectgen.PROJECT_FILE)):
@@ -387,6 +424,11 @@ def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], proje
     configured = cargodirs.configured_build_dir(util.repo_root(), cargo, env)
     build_dir = cargodirs.expand_build_dir(util.repo_root(), configured, env) if configured is not None else None
     guarded = [root.path for root in buildguard.output_roots(util.repo_root(), [project_dir], crashed=True, build_dir=build_dir)]
+    export_build_dir = cargodirs.export_build_dir(util.repo_root(), configured, env, isinstance(target, WebTarget) and target.variant.threads) if configured is not None else None
+    roots = pathleaks.machine_roots(util.repo_root(), provision.main_checkout(util.repo_root()), rustc.sysroot(cargo), export_build_dir.expanded if export_build_dir is not None else None, env)
+    needles, notes = pathleaks.needles(roots, case_insensitive=matrix.Platform.current() == matrix.Platform.WINDOWS)
+    for note in notes:
+        print(f"Leak scan: {note}")
     # Before any build, so a mistyped folder costs nothing; begin checks again when it creates the folder.
     check_out_dir(out_dir, guarded)
     engine = revision(util.repo_root())
@@ -397,4 +439,4 @@ def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], proje
     layout = projectgen.prepare(project_dir, util.repo_root(), shadergen.ShaderTools(cargo=cargo, dxc=dxc, engine_root=util.repo_root()))
     with working_folder(out_dir, guarded) as partial:
         binaries = _build(dotnet, cargo, layout, target, symbols, stamp, partial)
-        return _complete(partial, target, symbols, engine, project, binaries)
+        return _complete(partial, target, symbols, engine, project, binaries, needles)

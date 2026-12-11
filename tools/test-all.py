@@ -261,31 +261,6 @@ def _export_demo(context: "Context", target_name: str, row_name: str, symbols: s
         return None
 
 
-def _machine_paths() -> list[bytes]:
-    """This machine's paths no exported file may name: the checkout (its .tools/ included), the user's home, cargo's home."""
-    cargo_home = os.environ.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
-    paths = [util.repo_root(), cargo_home]
-    # A home that is a shared system directory (the remote worker's container runs with HOME=/tmp) names no user, and prebuilt runtime files legitimately mention /tmp.
-    home = os.path.normpath(os.path.expanduser("~"))
-    if home not in (os.path.normpath(tempfile.gettempdir()), os.sep):
-        paths.append(home)
-    return sorted({os.path.normpath(path).encode() for path in paths})
-
-
-def _path_leaks(out: str, prebuilt: list[bytes]) -> list[str]:
-    """Every file under an export's game/ and symbols/ (which `ship` puts in the game) that names a path of this machine. A file byte-identical to a prebuilt artifact is upstream's, whose own build paths can coincide with ours (a container's /root/.cargo)."""
-    problems: list[str] = []
-    for directory, _, names in os.walk(out):
-        for name in names:
-            path = os.path.join(directory, name)
-            with open(path, "rb") as handle:
-                data = handle.read()
-            if data in prebuilt:
-                continue
-            problems += [f"{os.path.relpath(path, out)} names this machine's {machine.decode()}" for machine in _machine_paths() if machine in data]
-    return problems
-
-
 def _stamp_problems(game: str, record: dict[str, object], assemblies: list[str]) -> list[str]:
     """Whether each assembly with a PDB carries its own repository's revision: the engine's packages and host the engine's, the rest (the game's library and executable) the project's. In the engine's own checkout the two are equal, so the mapping itself is pinned by projectgen_test."""
     engine_assemblies = {os.path.splitext(os.path.basename(package.project))[0] for package in projectgen.load_packages(util.repo_root()).values()} | {"Buckminster.Host.Desktop", "Buckminster.Host.Web"}
@@ -319,16 +294,14 @@ def _content_problems(source: str, shipped: str) -> list[str]:
 
 
 def _export_linux(context: "Context") -> bool:
-    """The desktop export row, with the symbols shipped (the web row keeps them, so both modes run): the demo exported for linux-x64 runs headless from its folder alone; no file of the export names a path of this machine; each assembly carries its repository's revision; each debug file the record names sits beside its binary, the Rust library's matching it by build-id; and the demo's content ships beside the executable unchanged."""
+    """The desktop export row, with the symbols shipped (the web row keeps them, so both modes run): the demo exported for linux-x64 (whose own leak scan, pathleaks.py, refuses any path of this machine) runs headless from its folder alone; each assembly carries its repository's revision; each debug file the record names sits beside its binary, the Rust library's matching it by build-id; and the demo's content ships beside the executable unchanged."""
     out = _export_demo(context, "linux-x64", "export-linux-x64", export.SYMBOLS_SHIP)
     if out is None:
         return False
     game = os.path.join(out, export.GAME_DIR)
     with open(os.path.join(out, export.SYMBOLS_DIR, export.RECORD_FILE), encoding="utf-8") as handle:
         record = json.load(handle)
-    with open(os.path.join(context.tc.wgpu_native, "lib", "libwgpu_native.so"), "rb") as handle:
-        problems = _path_leaks(out, [handle.read()])
-    problems += _stamp_problems(game, record, [binary["path"] for binary in record["binaries"] if binary["path"].endswith(".dll")])
+    problems = _stamp_problems(game, record, [binary["path"] for binary in record["binaries"] if binary["path"].endswith(".dll")])
     problems += _content_problems(os.path.join(util.repo_root(), "demo", "usergame", projectgen.CONTENT_DIR), os.path.join(game, projectgen.CONTENT_DIR))
     # The headless run never reads content, so the option that finds it beside the executable is checked where it lands.
     with open(os.path.join(game, "BuckminsterDemo.runtimeconfig.json"), encoding="utf-8") as handle:
@@ -366,7 +339,7 @@ def _export_linux(context: "Context") -> bool:
 
 
 def _export_web(context: "Context") -> bool:
-    """The web export row, with the symbols kept: the demo exported for web-release serves no names section and keeps a names map in symbols/ that belongs to its module, names no path of this machine in any file, carries its notices, and passes the page smoke."""
+    """The web export row, with the symbols kept: the demo exported for web-release serves no names section and keeps a names map in symbols/ that belongs to its module (the export's own leak scan refuses any path of this machine), carries its notices, and passes the page smoke."""
     out = _export_demo(context, "web-release", "export-web-release", export.SYMBOLS_KEEP)
     if out is None:
         return False
@@ -375,7 +348,6 @@ def _export_web(context: "Context") -> bool:
         (module,) = json.load(handle)["binaries"]
     problems = [problem for problem in [wasmnative.find_names_problem(os.path.join(game, module["path"]), os.path.join(out, export.SYMBOLS_DIR, *module["debug_files"]))] if problem is not None]
     problems += notices.output_problems(game, notices.WEB_EXPECTED)
-    problems += _path_leaks(out, [])
     for problem in problems:
         print(f"FAIL: {problem}")
     if problems:
