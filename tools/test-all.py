@@ -153,6 +153,20 @@ def _report_window_smoke(run: Callable[[], windowsmoke.Outcome]) -> bool:
     return not outcome.reasons
 
 
+def _report_page(drive: Callable[[], websmoke.Outcome]) -> bool:
+    """Runs a page driver and prints the page's console and each reason it failed; True for a pass."""
+    try:
+        outcome = drive()
+    except (RuntimeError, OSError) as error:
+        print(f"FAIL: {error}")
+        return False
+    print("--- page console ---")
+    print("\n".join(outcome.console))
+    for reason in outcome.reasons:
+        print(f"FAIL: {reason}")
+    return not outcome.reasons
+
+
 def _publish_wasm(dotnet: str, csproj: str, out: str, variant: webvariant.WebVariant) -> str | None:
     try:
         wwwroot = wasmnative.publish(dotnet, csproj, out, util.repo_root(), variant, wasmnative.dev_flavour(variant))
@@ -166,17 +180,22 @@ def _publish_wasm(dotnet: str, csproj: str, out: str, variant: webvariant.WebVar
     return wwwroot
 
 
-def _demo_layout() -> projectgen.Layout | None:
+# The demo project, which the scripted smokes and the release exports run.
+_DEMO_DIR = os.path.join(util.repo_root(), "demo", "usergame")
+
+
+def _project_layout(project_dir: str) -> projectgen.Layout | None:
+    """A project's layout, or None after reporting why it can't be planned."""
     try:
-        return projectgen.plan(os.path.join(util.repo_root(), "demo", "usergame"), util.repo_root())
+        return projectgen.plan(project_dir, util.repo_root())
     except projectgen.ProjectError as error:
         print(f"FAIL: {error}")
         return None
 
 
-# The demo project's web executable, published for the variant's page rows; the build's build-projects step already generated its glue.
-def _publish_web_page(dotnet: str, variant: webvariant.WebVariant) -> bool:
-    layout = _demo_layout()
+# A project's web executable, published for the variant's page rows; the build's build-projects step already generated its glue.
+def _publish_web_page(dotnet: str, project_dir: str, variant: webvariant.WebVariant) -> bool:
+    layout = _project_layout(project_dir)
     if layout is None:
         return False
     page = _publish_wasm(dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), variant)
@@ -191,38 +210,19 @@ def _publish_web_page(dotnet: str, variant: webvariant.WebVariant) -> bool:
 
 # The web page smoke: the demo project's web executable, as its publish row left it, loaded in a headed browser (driver and verdict: websmoke).
 def _run_web_page_smoke(browser: browsers.Browser, executable: str, variant: webvariant.WebVariant) -> bool:
-    layout = _demo_layout()
+    layout = _project_layout(_DEMO_DIR)
     if layout is None:
         return False
     out = projectgen.web_publish_dir(layout, variant)
-    try:
-        outcome = websmoke.run(browser, executable, wasmnative.served_dir(out), os.path.join(out, browser.name, "smoke-failures"), variant.isolated)
-    except (RuntimeError, OSError) as error:
-        print(f"FAIL: {error}")
-        return False
-    return _report_page(outcome)
-
-
-# A page row's console and verdict, printed; whether it passed.
-def _report_page(outcome: websmoke.Outcome) -> bool:
-    print("--- page console ---")
-    print("\n".join(outcome.console))
-    for reason in outcome.reasons:
-        print(f"FAIL: {reason}")
-    return not outcome.reasons
+    return _report_page(lambda: websmoke.run(browser, executable, wasmnative.served_dir(out), os.path.join(out, browser.name, "smoke-failures"), variant.isolated))
 
 
 # The web page's render-failure notice: the demo project's web executable, as its publish row left it, loaded in a Firefox with WebGPU turned off (driver and verdict: websmoke.run_notice).
 def _run_web_page_notice(firefox: str, variant: webvariant.WebVariant) -> bool:
-    layout = _demo_layout()
+    layout = _project_layout(_DEMO_DIR)
     if layout is None:
         return False
-    try:
-        outcome = websmoke.run_notice(firefox, wasmnative.served_dir(projectgen.web_publish_dir(layout, variant)), variant.isolated)
-    except (RuntimeError, OSError) as error:
-        print(f"FAIL: {error}")
-        return False
-    return _report_page(outcome)
+    return _report_page(lambda: websmoke.run_notice(firefox, wasmnative.served_dir(projectgen.web_publish_dir(layout, variant)), variant.isolated))
 
 
 # The export rows' output folders: outside the tree, since an export refuses a folder crash recovery would delete, and one per checkout, so worktrees don't collide. A passing row removes its own; a failing one leaves it to inspect, and the next run clears it.
@@ -239,7 +239,7 @@ def _export_demo(context: "Context", target_name: str, row_name: str, symbols: s
     os.makedirs(os.path.dirname(out), exist_ok=True)
     try:
         target = export.parse_target(target_name, matrix.Platform.current())
-        return export.export_project(context.tc.dotnet, context.tc.cargo, context.tc.dxc, toolchains.tool_env(context.tc), os.path.join(util.repo_root(), "demo", "usergame"), target, symbols, out)
+        return export.export_project(context.tc.dotnet, context.tc.cargo, context.tc.dxc, toolchains.tool_env(context.tc), _DEMO_DIR, target, symbols, out)
     except (export.ExportError, export.BuildError, projectgen.ProjectError, shadergen.ShaderError, wasmnative.PublishError) as error:
         print(f"FAIL: {error}")
         return None
@@ -364,12 +364,7 @@ def _export_web(context: "Context") -> bool:
         print(f"FAIL: {problem}")
     if problems:
         return False
-    try:
-        outcome = websmoke.run(browsers.CHROME, browsers.CHROME.executable(context.tc), game, out + "-smoke-failures", False)
-    except (RuntimeError, OSError) as error:
-        print(f"FAIL: {error}")
-        return False
-    if not _report_page(outcome):
+    if not _report_page(lambda: websmoke.run(browsers.CHROME, browsers.CHROME.executable(context.tc), game, out + "-smoke-failures", False)):
         return False
     _remove_tree(out)
     _remove_tree(out + "-smoke-failures")
@@ -382,10 +377,10 @@ def _project_test_solutions() -> list[str]:
     return [layout.solution for layout in layouts if layout.tests]
 
 
-# The smokes' subject: the demo project's desktop executable, as MSBuild names it.
-def _demo_executable(dotnet: str) -> str | None:
+# A smoke's subject: a project's desktop executable, as MSBuild names it, or None after reporting why there's none to run.
+def _project_executable(dotnet: str, project_dir: str) -> str | None:
     try:
-        dll = projectgen.executable(projectgen.plan(os.path.join(util.repo_root(), "demo", "usergame"), util.repo_root()), util.repo_root(), dotnet)
+        dll = projectgen.executable(projectgen.plan(project_dir, util.repo_root()), util.repo_root(), dotnet)
     except (projectgen.ProjectError, RuntimeError) as error:
         print(f"FAIL: {error}")
         return None
@@ -426,7 +421,7 @@ class Context:
 
     @functools.cached_property
     def demo_dll(self) -> str | None:
-        return _demo_executable(self.tc.dotnet)
+        return _project_executable(self.tc.dotnet, _DEMO_DIR)
 
 
 # Why rows can't run on a platform yet, beyond their browser's own reasons (browsers.Browser.unsupported): the reasons the summary prints.
@@ -481,7 +476,7 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
     rows: list[matrix.Row[Context]] = [matrix.Row(publish_name, web, publish, holds=publish_holds, scons_targets=build)]
     if variant.runs_on_node:
         rows.append(matrix.Row(_cell_name("cs-wasm-node", variant), web, node, needs=(publish_name,), toolchains=frozenset({toolchains.Need.NODE})))
-    rows.append(matrix.Row(page_publish_name, web, lambda context: _publish_web_page(context.tc.dotnet, variant), holds=publish_holds, scons_targets=build))
+    rows.append(matrix.Row(page_publish_name, web, lambda context: _publish_web_page(context.tc.dotnet, _DEMO_DIR, variant), holds=publish_holds, scons_targets=build))
     for browser in browsers.ALL:
         rows.append(matrix.Row(_cell_name(browser.row_name("cs-wasm-browser"), variant), web, browser_cell(browser), needs=(publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=browser.unsupported, desktop=True))
     for browser in browsers.ALL:
