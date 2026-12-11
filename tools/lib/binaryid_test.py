@@ -3,6 +3,7 @@
 import struct
 import unittest
 import uuid
+import zlib
 
 from lib import binaryid
 
@@ -32,14 +33,18 @@ _SECTION_RVA = 0x1000
 _SECTION_OFFSET = 0x200
 
 
-def _pe(debug: bytes | None, clr: bytes | None) -> bytes:
-    """A PE32+ file with one section at _SECTION_RVA, holding a debug directory over the CodeView record `debug` and the CLR header and metadata `clr` (laid out by the caller from the section's start, after the debug directory), either of which may be absent."""
+_CODEVIEW = 2
+EMBEDDED_PORTABLE_PDB = 17
+
+
+def pe_fixture(debug: bytes | None, debug_type: int, clr: bytes | None) -> bytes:
+    """A PE32+ file with one section at _SECTION_RVA, holding a debug directory over one record `debug` of type `debug_type` and the CLR header and metadata `clr` (laid out by the caller from the section's start, after the debug directory), either of which may be absent."""
     body = bytearray(0x800)
     directories = [(0, 0)] * 16
     cursor = 0
     if debug is not None:
         record_at = 28
-        entry = struct.pack("<IIHHIIII", 0, 0, 0, 0, 2, len(debug), _SECTION_RVA + record_at, _SECTION_OFFSET + record_at)
+        entry = struct.pack("<IIHHIIII", 0, 0, 0, 0, debug_type, len(debug), _SECTION_RVA + record_at, _SECTION_OFFSET + record_at)
         body[0:28] = entry
         body[record_at:record_at + len(debug)] = debug
         directories[6] = (_SECTION_RVA, 28)
@@ -95,7 +100,43 @@ def _clr_for(clr_rva: int, wide_heaps: bool) -> bytes:
 def _assembly(wide_heaps: bool) -> bytes:
     debug = _codeview(1)
     clr_at = (28 + len(debug) + 3) // 4 * 4
-    return _pe(debug, _clr_for(_SECTION_RVA + clr_at, wide_heaps))
+    return pe_fixture(debug, _CODEVIEW, _clr_for(_SECTION_RVA + clr_at, wide_heaps))
+
+
+def _compressed(value: int) -> bytes:
+    if value < 0x80:
+        return bytes([value])
+    if value < 0x4000:
+        return struct.pack(">H", 0x8000 | value)
+    return struct.pack(">I", 0xC0000000 | value)
+
+
+def portable_pdb_fixture(names: list[tuple[bytes, list[bytes]]], wide_heaps: bool) -> bytes:
+    """A portable PDB whose Document table holds one row per (separator, parts) name, each part a #Blob entry, with narrow or wide heap indices."""
+    blobs = bytearray(b"\0")
+    def add(blob: bytes) -> int:
+        index = len(blobs)
+        blobs.extend(_compressed(len(blob)) + blob)
+        return index
+    index_format = "<I" if wide_heaps else "<H"
+    rows = b""
+    for separator, parts in names:
+        name = separator + b"".join(_compressed(add(part)) if part else b"\0" for part in parts)
+        rows += struct.pack(index_format, add(name)) + struct.pack(index_format, 0) * 3
+    heap_sizes = 0x7 if wide_heaps else 0
+    tables = struct.pack("<IBBBBQQ", 0, 2, 0, heap_sizes, 1, 1 << 0x30, 0) + struct.pack("<I", len(names)) + rows
+    tables += bytes(-len(tables) % 4)
+    blobs.extend(bytes(-len(blobs) % 4))
+    version = b"PDB v1.0\0\0\0\0"
+    pdb_stream = bytes(20) + struct.pack("<IQ", 0, 0)
+    headers = [(b"#Pdb\0\0\0\0", pdb_stream), (b"#~\0\0", tables), (b"#Blob\0\0\0", bytes(blobs))]
+    root_size = 16 + len(version) + 4 + sum(8 + len(name) for name, _ in headers)
+    root = struct.pack("<IHHII", 0x424A5342, 1, 1, 0, len(version)) + version + struct.pack("<HH", 0, len(headers))
+    body = b""
+    for name, stream in headers:
+        root += struct.pack("<II", root_size + len(body), len(stream)) + name
+        body += stream
+    return root + body
 
 
 class ElfBuildId(unittest.TestCase):
@@ -110,19 +151,19 @@ class ElfBuildId(unittest.TestCase):
 
     def test_a_non_elf_file_is_refused(self) -> None:
         with self.assertRaises(binaryid.BinaryError):
-            binaryid.elf_build_id(_pe(None, None))
+            binaryid.elf_build_id(pe_fixture(None, _CODEVIEW, None))
 
 
 class PeIdentity(unittest.TestCase):
     def test_the_codeview_record_names_the_pdb(self) -> None:
-        identity = binaryid.pe_pdb_id(_pe(_codeview(7), None))
+        identity = binaryid.pe_pdb_id(pe_fixture(_codeview(7), _CODEVIEW, None))
         self.assertEqual(identity, binaryid.PdbId(guid=str(_PDB_GUID), age=7))
 
     def test_a_pe_without_a_debug_directory_has_none(self) -> None:
-        self.assertIsNone(binaryid.pe_pdb_id(_pe(None, None)))
+        self.assertIsNone(binaryid.pe_pdb_id(pe_fixture(None, _CODEVIEW, None)))
 
     def test_a_native_pe_has_no_mvid(self) -> None:
-        self.assertIsNone(binaryid.assembly_mvid(_pe(_codeview(1), None)))
+        self.assertIsNone(binaryid.assembly_mvid(pe_fixture(_codeview(1), _CODEVIEW, None)))
 
     def test_an_assemblys_mvid_is_read_with_narrow_and_wide_heap_indices(self) -> None:
         for wide in (False, True):
@@ -135,6 +176,36 @@ class PeIdentity(unittest.TestCase):
         for reader in (binaryid.pe_pdb_id, binaryid.assembly_mvid):
             with self.subTest(reader=reader.__name__), self.assertRaises(binaryid.BinaryError):
                 reader(_elf([]))
+
+
+
+class PortablePdbDocuments(unittest.TestCase):
+    def test_each_documents_name_is_joined_from_its_parts(self) -> None:
+        names = [(b"/", [b"", b"home", b"someone", b"Game.cs"]), (b"\\", [b"C:", b"Users", b"Someone", b"x.cs"]), (b"\0", [b"whole/path.cs"])]
+        for wide in (False, True):
+            with self.subTest(wide_heaps=wide):
+                self.assertEqual(binaryid.portable_pdb_documents(portable_pdb_fixture(names, wide)), ["/home/someone/Game.cs", "C:\\Users\\Someone\\x.cs", "whole/path.cs"])
+
+    def test_a_long_part_list_reads_past_one_byte_indices(self) -> None:
+        parts = [b"d%03d" % number for number in range(200)]
+        self.assertEqual(binaryid.portable_pdb_documents(portable_pdb_fixture([(b"/", parts)], False)), ["/".join(part.decode() for part in parts)])
+
+    def test_a_file_that_isnt_a_portable_pdb_has_none(self) -> None:
+        self.assertIsNone(binaryid.portable_pdb_documents(b"Microsoft C/C++ MSF 7.00\r\n"))
+        self.assertIsNone(binaryid.portable_pdb_documents(_assembly(False)))
+
+
+class EmbeddedPortablePdb(unittest.TestCase):
+    def test_an_embedded_pdb_is_inflated(self) -> None:
+        pdb = portable_pdb_fixture([(b"/", [b"a", b"b.cs"])], False)
+        deflate = zlib.compressobj(wbits=-15)
+        record = b"MPDB" + struct.pack("<I", len(pdb)) + deflate.compress(pdb) + deflate.flush()
+        self.assertEqual(binaryid.embedded_portable_pdb(pe_fixture(record, EMBEDDED_PORTABLE_PDB, None)), pdb)
+
+    def test_a_pe_without_one_has_none_and_a_broken_one_is_refused(self) -> None:
+        self.assertIsNone(binaryid.embedded_portable_pdb(pe_fixture(_codeview(1), _CODEVIEW, None)))
+        with self.assertRaises(binaryid.BinaryError):
+            binaryid.embedded_portable_pdb(pe_fixture(b"MPDB" + struct.pack("<I", 9) + b"not deflate", EMBEDDED_PORTABLE_PDB, None))
 
 
 if __name__ == "__main__":

@@ -1,8 +1,9 @@
-"""The identities that tie a shipped binary to its debug files, read from the binary itself, so an export's record (tools/lib/export.py) names what a reported trace has to be matched against: an ELF file's GNU build-id, a PE file's CodeView record (the GUID and age its PDB carries), and a .NET assembly's module version id (MVID)."""
+"""The identities that tie a shipped binary to its debug files, read from the binary itself, so an export's record (tools/lib/export.py) names what a reported trace has to be matched against: an ELF file's GNU build-id, a PE file's CodeView record (the GUID and age its PDB carries), and a .NET assembly's module version id (MVID). It also reads a portable PDB's document names, which the export's leak scan checks (tools/lib/pathleaks.py)."""
 
 import dataclasses
 import struct
 import uuid
+import zlib
 
 _ELF_MAGIC = b"\x7fELF"
 _SHT_NOTE = 7
@@ -10,7 +11,9 @@ _NT_GNU_BUILD_ID = 3
 _PE_DEBUG_DIRECTORY = 6
 _PE_CLR_DIRECTORY = 14
 _IMAGE_DEBUG_TYPE_CODEVIEW = 2
+_IMAGE_DEBUG_TYPE_EMBEDDED_PORTABLE_PDB = 17
 _METADATA_SIGNATURE = 0x424A5342
+_PDB_DOCUMENT_TABLE = 0x30
 
 
 class BinaryError(Exception):
@@ -117,6 +120,24 @@ def _debug_entries(data: bytes) -> list[tuple[int, bytes]]:
     return entries
 
 
+def embedded_portable_pdb(data: bytes) -> bytes | None:
+    """The portable PDB a PE file carries inside it (DebugType embedded: an MPDB record holding the PDB deflated), decompressed; None when it carries none. Raises BinaryError for anything but a PE file, or a record this can't inflate."""
+    for entry_type, record in _debug_entries(data):
+        if entry_type != _IMAGE_DEBUG_TYPE_EMBEDDED_PORTABLE_PDB:
+            continue
+        if record[:4] != b"MPDB" or len(record) < 8:
+            raise BinaryError("an embedded portable PDB record without its MPDB header")
+        (size,) = _unpack("<I", record, 4)
+        try:
+            pdb = zlib.decompress(record[8:], -15)
+        except zlib.error as error:
+            raise BinaryError(f"an embedded portable PDB that doesn't inflate: {error}") from error
+        if len(pdb) != size:
+            raise BinaryError(f"an embedded portable PDB of {len(pdb)} bytes where its header says {size}")
+        return pdb
+    return None
+
+
 def pe_pdb_id(data: bytes) -> PdbId | None:
     """A PE file's CodeView (RSDS) record; None when its debug directory has none. Raises BinaryError for anything but a PE file."""
     for entry_type, record in _debug_entries(data):
@@ -174,3 +195,70 @@ def assembly_mvid(data: bytes) -> str | None:
         return None
     guid_start = streams[b"#GUID"][0] + 16 * (mvid_index - 1)
     return str(uuid.UUID(bytes_le=data[guid_start:guid_start + 16]))
+
+
+def _compressed_uint(data: bytes, offset: int) -> tuple[int, int]:
+    """An ECMA-335 compressed unsigned integer at `offset` (II.23.2): its value and the offset just past it."""
+    (first,) = _unpack("<B", data, offset)
+    if first & 0x80 == 0:
+        return first, offset + 1
+    if first & 0xC0 == 0x80:
+        (second,) = _unpack("<B", data, offset + 1)
+        return (first & 0x3F) << 8 | second, offset + 2
+    if first & 0xE0 == 0xC0:
+        rest = _unpack(">I", data, offset)[0] & 0x1FFFFFFF
+        return rest, offset + 4
+    raise BinaryError(f"malformed compressed integer at {offset}")
+
+
+def _blob(data: bytes, heap: int, index: int) -> bytes:
+    length, start = _compressed_uint(data, heap + index)
+    if start + length > len(data):
+        raise BinaryError("a blob runs past the end of the file")
+    return data[start:start + length]
+
+
+def portable_pdb_documents(data: bytes) -> list[str] | None:
+    """A portable PDB's document names, from its Document table (the Portable PDB format's table 0x30), each joined from the separator and parts its blob stores; None for a file that isn't a portable PDB. Raises BinaryError for a portable PDB this can't read."""
+    if data[:4] != struct.pack("<I", _METADATA_SIGNATURE):
+        return None
+    streams = _metadata_streams(data, 0)
+    if b"#Pdb" not in streams:
+        return None
+    if b"#~" not in streams:
+        raise BinaryError("a portable PDB without a compressed tables stream (#~)")
+    tables = streams[b"#~"][0]
+    (heap_sizes,) = _unpack("<B", data, tables + 6)
+    (valid,) = _unpack("<Q", data, tables + 8)
+    if not valid & (1 << _PDB_DOCUMENT_TABLE):
+        return []
+    if valid & ((1 << _PDB_DOCUMENT_TABLE) - 1):
+        raise BinaryError("a portable PDB whose tables stream holds type-system tables before its Document table")
+    (document_count,) = _unpack("<I", data, tables + 24)
+    rows = tables + 24 + 4 * bin(valid).count("1")
+    # The Document row: Name (a #Blob index), HashAlgorithm (a #GUID index), Hash (a #Blob index), Language (a #GUID index).
+    blob_format = "<I" if heap_sizes & 4 else "<H"
+    guid_size = 4 if heap_sizes & 2 else 2
+    blob_size = struct.calcsize(blob_format)
+    row_size = 2 * blob_size + 2 * guid_size
+    if document_count and b"#Blob" not in streams:
+        raise BinaryError("a portable PDB with documents but no #Blob heap")
+    blobs = streams[b"#Blob"][0] if b"#Blob" in streams else 0
+    names: list[str] = []
+    for row in range(document_count):
+        (name_index,) = _unpack(blob_format, data, rows + row * row_size)
+        name = _blob(data, blobs, name_index)
+        if not name:
+            names.append("")
+            continue
+        separator = name[:1] if name[0] != 0 else b""
+        parts: list[bytes] = []
+        cursor = 1
+        while cursor < len(name):
+            part_index, cursor = _compressed_uint(name, cursor)
+            parts.append(_blob(data, blobs, part_index) if part_index else b"")
+        try:
+            names.append(separator.join(parts).decode("utf-8"))
+        except UnicodeDecodeError as error:
+            raise BinaryError(f"a document name that isn't UTF-8: {error}") from error
+    return names
