@@ -8,6 +8,7 @@ The .NET wasm build precompiles one interp-to-native trampoline per pinvoke sign
 
 Three assumptions; re-verify each at its trigger: (1) the cookie rule needs each cookie's trailing NUL to survive the link's wasm-opt run (memory packing could strip it); verified for Debug builds and publishes with the .NET 11 link, which runs wasm-opt for the exnref translation (src/WasmHost.props); a Release publish's heavier wasm-opt passes are unverified -- re-verify before checking one, or if the link's optimization level or passes change. (2) The obj-pair binary is hash-identical to the one that runs (the published, fingerprinted wwwroot copy); if the SDK ever transforms it in between, check the served copy instead. (3) Invariant 2's write-if-changed premise; re-verify on a .NET SDK or wasm-tools workload bump, since a regression would make the chain check a permanent (loud, self-healing, bump-blocking) false alarm."""
 
+import dataclasses
 import glob
 import os
 import re
@@ -171,9 +172,28 @@ def tool_publish_root(repo_root: str) -> str:
     return os.path.join(repo_root, "src", "target", "wasm-publish")
 
 
-def publish_obj_root(csproj: str, variant: webvariant.WebVariant) -> str:
-    """The executable's intermediates in its publish lane (one per web variant), where the publish's m2n pairs live."""
-    return lanes.obj_root(csproj, variant.name)
+@dataclasses.dataclass(frozen=True)
+class Flavour:
+    """How a publish builds beyond its web variant: its lane, what it passes MSBuild, the notices it serves, and whether it compresses. Serve and test-all publish dev_flavour's."""
+
+    # Its MSBuild lane's kind (lanes.py).
+    lane: str
+    # The -p arguments beyond the variant's and the lane's.
+    properties: tuple[str, ...]
+    # The engine's native license notices it serves, which the Rust archive's build wrote beside it.
+    engine_notices: str
+    # Whether the SDK writes precompressed .br and .gz siblings.
+    compress: bool
+
+
+def dev_flavour(variant: webvariant.WebVariant) -> Flavour:
+    """A dev publish: in its variant's own lane, linking the dev build's archive (src/WasmLink.props' default) and serving the default web build's notices, since the threaded build links the same crates and std sources; and uncompressed, because every dev caller serves the publish from a server that ignores the precompressed siblings, and Brotli at the SDK's maximum quality takes about a minute over an AOT build's 40 MB module."""
+    return Flavour(lane=variant.name, properties=(), engine_notices=notices.native_notices_path(cargodirs.dev_wasm_dir(util.repo_root())), compress=False)
+
+
+def publish_obj_root(csproj: str, flavour: Flavour) -> str:
+    """The executable's intermediates in a publish's lane, where the publish's m2n pairs live."""
+    return lanes.obj_root(csproj, flavour.lane)
 
 
 # The desktop host's native libraries, which Buckminster.Core ships to everything that references it and src/WasmLink.props keeps out of wasm executables: matched by name, platform prefixes and suffixes aside.
@@ -185,13 +205,12 @@ def find_desktop_natives(out: str) -> list[str]:
     return sorted(os.path.join(root, name) for root, _, names in os.walk(out) for name in names if _DESKTOP_NATIVE.match(name) or (name == notices.ENGINE_NOTICES and os.path.basename(root) == notices.NOTICES_DIR))
 
 
-def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.WebVariant) -> str:
+def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.WebVariant, flavour: Flavour) -> str:
     """Publishes a wasm executable as one web build variant into `out` and returns its servable wwwroot. Wasm cells and pages run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server). Publishing relinks the native runtime, so the variant's for-publish m2n pairs are checked and healed here, as the build heals its for-build ones. Raises PublishError, after dotnet has printed its errors, when the publish fails or staleness survives a forced relink, when the served module lacks function names, when it carries the desktop native libraries, when what was published isn't the variant asked for, or when its license notices can't be written."""
-    obj_root = publish_obj_root(csproj, variant)
+    obj_root = publish_obj_root(csproj, flavour)
     # A fresh dir: publish adds files without removing a previous publish's, and fingerprinted names don't overwrite, so stale assets (two dotnet.<hash>.js) would accumulate.
     shutil.rmtree(out, ignore_errors=True)
-    # No precompressed .br/.gz siblings: every caller serves the publish from a server that ignores them, and Brotli at the SDK's maximum quality takes about a minute over an AOT build's 40 MB module. A deploy publish would want them back (PLAN.md "Release builds").
-    command = [dotnet, "publish", csproj, "-c", variant.configuration, *variant.msbuild_properties(), *lanes.properties(csproj, variant.name), "-p:CompressionEnabled=false", "-o", out]
+    command = [dotnet, "publish", csproj, "-c", variant.configuration, *variant.msbuild_properties(), *lanes.properties(csproj, flavour.lane), *flavour.properties, f"-p:CompressionEnabled={str(flavour.compress).lower()}", "-o", out]
 
     def run() -> None:
         print("Executing: " + " ".join(command))
@@ -226,13 +245,12 @@ def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.We
     mismatches = find_variant_mismatches(wwwroot, variant)
     if mismatches:
         raise PublishError(f"the publish of {csproj} isn't the {variant.name} web variant it was asked for: {'; '.join(mismatches)} (src/WasmLink.props, tools/lib/webvariant.py)")
-    write_notices(wwwroot, obj_root, f"{os.path.splitext(os.path.basename(csproj))[0]} ({variant.name} web build)")
+    write_notices(wwwroot, obj_root, flavour.engine_notices, f"{os.path.splitext(os.path.basename(csproj))[0]} ({variant.name} web build)")
     return wwwroot
 
 
-def write_notices(wwwroot: str, obj_root: str, title: str) -> None:
-    """The page's license notices (tools/lib/notices.py), served beside it: the engine's native half the build wrote, and what this publish's .NET build resolved, from its restore in `obj_root`."""
-    native = notices.native_notices_path(cargodirs.dev_wasm_dir(util.repo_root()))
+def write_notices(wwwroot: str, obj_root: str, native: str, title: str) -> None:
+    """The page's license notices (tools/lib/notices.py), served beside it: the engine's native half the build wrote at `native`, and what this publish's .NET build resolved, from its restore in `obj_root`."""
     if not os.path.isfile(native):
         raise PublishError(f"the engine's web license notices are not at {native}; run ./tool.bat build (its build-rust-wasm step writes them)")
     try:

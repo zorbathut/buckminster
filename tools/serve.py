@@ -61,7 +61,7 @@ def run(args: list[str]) -> None:
         buildguard.record_project(project_dir)
         try:
             layout = projectgen.build(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
-            page = wasmnative.publish(tc.dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), util.repo_root(), variant)
+            page = wasmnative.publish(tc.dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), util.repo_root(), variant, wasmnative.dev_flavour(variant))
         except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError, wasmnative.PublishError) as error:
             print(f"Error: {error}")
             sys.exit(1)

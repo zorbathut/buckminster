@@ -138,7 +138,7 @@ def _run_windowed_smoke(dotnet: str, dll: str) -> bool:
 
 def _publish_wasm(dotnet: str, csproj: str, out: str, variant: webvariant.WebVariant) -> str | None:
     try:
-        return wasmnative.publish(dotnet, csproj, out, util.repo_root(), variant)
+        return wasmnative.publish(dotnet, csproj, out, util.repo_root(), variant, wasmnative.dev_flavour(variant))
     except wasmnative.PublishError as error:
         print(f"FAIL: {error}")
         return None
