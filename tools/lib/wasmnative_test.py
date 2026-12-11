@@ -1,9 +1,11 @@
-"""Unit tests for the publish's checks: function names in a wasm module, a publish's identity as a web build variant, where a publish's flavour keeps the names, and the desktop native libraries it must not carry."""
+"""Unit tests for the publish's checks: function names in a wasm module, its memory's maximum, a publish's identity as a web build variant, where a publish's flavour keeps the names, and the desktop native libraries it must not carry."""
 
 import os
+import re
 import tempfile
 import unittest
 
+from lib import util
 from lib import wasmnames
 from lib import wasmnative
 from lib import webvariant
@@ -44,6 +46,86 @@ class FunctionNames(unittest.TestCase):
     def test_a_truncated_module_fails_rather_than_raising(self) -> None:
         module = _HEADER + _custom_section("name", _FUNCTION_NAMES)
         self.assertIsNotNone(wasmnative.find_missing_function_names(module[:-3]))
+
+
+def _section(section_id: int, body: bytes) -> bytes:
+    return bytes([section_id]) + _leb128(len(body)) + body
+
+
+def _leb128(value: int) -> bytes:
+    encoded = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        if value:
+            encoded.append(byte | 0x80)
+        else:
+            encoded.append(byte)
+            return bytes(encoded)
+
+
+def _import(module: str, field: str, description: bytes) -> bytes:
+    return bytes([len(module)]) + module.encode() + bytes([len(field)]) + field.encode() + description
+
+
+# Limits of a 4 GB memory: 65536 pages, whose LEB128 takes three bytes.
+_PAGES_4GB = _leb128(65536)
+# One import of every other kind, ahead of the memory, as a threaded link's import section has: a function, a table (funcref, min 1, max 2), an immutable i32 global, and a tag.
+_OTHER_IMPORTS = [_import("env", "f", bytes([0, 0])), _import("env", "t", bytes([1, 0x70, 1, 1, 2])), _import("env", "g", bytes([3, 0x7F, 0])), _import("env", "e", bytes([4, 0, 0]))]
+
+
+def _imports(*entries: bytes) -> bytes:
+    return _section(2, bytes([len(entries)]) + b"".join(entries))
+
+
+class MemoryMaximum(unittest.TestCase):
+    def test_a_defined_memorys_maximum_is_read(self) -> None:
+        module = _HEADER + _TYPE_SECTION + _section(5, bytes([1, 1, 0x80, 0x04]) + _PAGES_4GB)
+        self.assertEqual(wasmnative.read_memory_maximum(module), 4 * 1024**3)
+
+    def test_an_imported_shared_memorys_maximum_is_read_past_imports_of_every_other_kind(self) -> None:
+        module = _HEADER + _TYPE_SECTION + _imports(*_OTHER_IMPORTS, _import("env", "memory", bytes([2, 3, 0x80, 0x04]) + _PAGES_4GB))
+        self.assertEqual(wasmnative.read_memory_maximum(module), 4 * 1024**3)
+
+    def test_a_memory_without_a_maximum_reads_none(self) -> None:
+        self.assertIsNone(wasmnative.read_memory_maximum(_HEADER + _section(5, bytes([1, 0, 1]))))
+
+    def test_a_module_without_memory_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            wasmnative.read_memory_maximum(_HEADER + _TYPE_SECTION + _imports(*_OTHER_IMPORTS))
+
+    def test_an_unknown_import_kind_raises_rather_than_guessing(self) -> None:
+        with self.assertRaises(ValueError):
+            wasmnative.read_memory_maximum(_HEADER + _imports(_import("env", "x", bytes([9, 0])), _import("env", "memory", bytes([2, 1, 1]) + _PAGES_4GB)))
+
+    def test_a_truncated_module_raises_value_error(self) -> None:
+        module = _HEADER + _imports(*_OTHER_IMPORTS, _import("env", "memory", bytes([2, 3, 0x80, 0x04]) + _PAGES_4GB))
+        with self.assertRaises(ValueError):
+            wasmnative.read_memory_maximum(module[:-6])
+
+    def test_a_section_whose_entries_overrun_its_declared_size_raises_value_error(self) -> None:
+        # The section's size fits the file, but its one import claims a name longer than what's left.
+        with self.assertRaises(ValueError):
+            wasmnative.read_memory_maximum(_HEADER + _section(2, bytes([1, 3]) + b"env"))
+
+    def test_the_caps_pinned_here_are_the_ones_wasm_link_props_sets(self) -> None:
+        with open(os.path.join(util.repo_root(), "src", "WasmLink.props"), encoding="utf-8") as handle:
+            defaults = re.findall(r"<EmccMaximumHeapSize Condition=\"([^\"]*)\">(\d+)</EmccMaximumHeapSize>", handle.read())
+        threaded = [int(value) for condition, value in defaults if "BuckminsterWebThreads" in condition]
+        others = [int(value) for condition, value in defaults if "BuckminsterWebThreads" not in condition]
+        self.assertEqual((threaded, others), ([wasmnative.ENGINE_HEAP_MAXIMUM_THREADED], [wasmnative.ENGINE_HEAP_MAXIMUM]), defaults)
+
+    def test_a_published_module_off_its_variants_cap_is_a_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            framework = os.path.join(temp, "_framework")
+            os.makedirs(framework)
+            path = os.path.join(framework, "dotnet.native.abc123.wasm")
+            threaded = webvariant.from_flags(["--release", "--aot", "--threads"])
+            for variant, pages, mismatched in ((webvariant.DEFAULT, _PAGES_4GB, False), (webvariant.DEFAULT, _leb128(32768), True), (threaded, _leb128(32768), False), (threaded, _PAGES_4GB, True)):
+                with self.subTest(variant=variant.name, mismatched=mismatched):
+                    with open(path, "wb") as handle:
+                        handle.write(_HEADER + _section(5, bytes([1, 1, 0x80, 0x04]) + pages))
+                    self.assertEqual(wasmnative.find_heap_maximum_mismatch(temp, variant) is not None, mismatched)
 
 
 def _publish_tree(root: str, threaded: bool, aot: bool) -> str:

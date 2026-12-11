@@ -4,6 +4,16 @@ Workarounds and fixes that wait on something outside this repo: an upstream merg
 
 This is not PLAN.md's "Consciously deferred" list, which holds work we chose to postpone. An entry belongs here only when something someone else does would let us remove code or a pin, or give us a capability we can't build ourselves. Add one whenever a workaround goes in for an upstream bug, and remove it in the commit that removes the workaround.
 
+## .NET's threaded wasm runtime: a thread whose pthread lies past 2 GB can't register
+
+- **Since:** 2026-12-11.
+- **Waiting on:** a .NET 11 release whose threaded browser runtime reads the pthread address its `mono_wasm_pthread_on_pthread_registered`, `_attached` and `_unregistered` imports receive as unsigned (`src/mono/browser/runtime/pthreads/worker-thread.ts` in dotnet/runtime, unfixed on main as of 2026-12-11). Under a heap cap past 2 GB, emscripten reads `pthread_self()`'s result unsigned while the import gets it signed, so a thread started once the heap has grown past 2 GB dies asserting `expected monoThreadInfo to be set already when registering`. dotnet/runtime#121221 fixed the same class elsewhere but not in pthreads. Not yet reported upstream: an issue is drafted, awaiting review.
+- **Check:** raise the threaded cap to 4 GB (drop the threads default in `src/WasmLink.props`), add the ballast probe (nine 256 MB `NativeMemory.Alloc` chunks held in a static at the start of `RunTests` in `src/test-wasm/cs/Program.cs`, so the threads tests start later land past 2 GB), and run `./tool.bat test-all --row cs-wasm-browser-release-aot-threads` on a newer .NET 11 SDK. It passes once fixed; today every thread started after the ballast dies with the assert.
+- **Then:**
+  1. Drop the threads default from `src/WasmLink.props`, so every variant gets 4 GB.
+  2. Drop `ENGINE_HEAP_MAXIMUM_THREADED` and `engine_heap_maximum` from `tools/lib/wasmnative.py`, checking every publish against `ENGINE_HEAP_MAXIMUM`, and their tests.
+  3. Drop the threads sentences from docs/wasm-toolchain.md "The heap's cap", and widen the CHANGELOG entry from single-threaded to all web builds.
+
 ## wgpu D3D12: integer clears go through f32
 
 - **Since:** 2026-12-10 (Windows CI).

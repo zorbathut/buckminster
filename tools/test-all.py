@@ -144,10 +144,15 @@ def _run_windowed_smoke(dotnet: str, dll: str) -> bool:
 
 def _publish_wasm(dotnet: str, csproj: str, out: str, variant: webvariant.WebVariant) -> str | None:
     try:
-        return wasmnative.publish(dotnet, csproj, out, util.repo_root(), variant, wasmnative.dev_flavour(variant))
+        wwwroot = wasmnative.publish(dotnet, csproj, out, util.repo_root(), variant, wasmnative.dev_flavour(variant))
     except wasmnative.PublishError as error:
         print(f"FAIL: {error}")
         return None
+    # Checked here rather than in every publish because a game may lower the cap; the engine's own executables keep src/WasmLink.props's for their variant.
+    if mismatch := wasmnative.find_heap_maximum_mismatch(wwwroot, variant):
+        print(f"FAIL: {mismatch}")
+        return None
+    return wwwroot
 
 
 def _demo_layout() -> projectgen.Layout | None:

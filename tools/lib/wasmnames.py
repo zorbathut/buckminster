@@ -33,7 +33,7 @@ def read_leb128(data: bytes, offset: int) -> tuple[int, int]:
             return value, offset
 
 
-def _sections(module: bytes) -> list[tuple[int, int, int, int]]:
+def sections(module: bytes) -> list[tuple[int, int, int, int]]:
     """Each section as (id, start, body, end): where its header starts, where its body starts and where it ends. Raises NamesError on a module this can't walk."""
     if module[:4] != _MAGIC:
         raise NamesError("not a wasm module")
@@ -63,7 +63,7 @@ def function_names(module: bytes) -> dict[int, str]:
     """The module's function names by function index, from its names section's function-names subsection; empty when it has none."""
     names: dict[int, str] = {}
     try:
-        for section_id, _, body, end in _sections(module):
+        for section_id, _, body, end in sections(module):
             if not _is_name_section(module, section_id, body):
                 continue
             title_length, title_start = read_leb128(module, body)
@@ -86,7 +86,7 @@ def function_names(module: bytes) -> dict[int, str]:
 
 def without_names(module: bytes) -> bytes:
     """The module with its names section deleted and every other byte as it was. A custom section, so no index or offset elsewhere in the module moves."""
-    return b"".join([module[:8], *(module[start:end] for section_id, start, body, end in _sections(module) if not _is_name_section(module, section_id, body))])
+    return b"".join([module[:8], *(module[start:end] for section_id, start, body, end in sections(module) if not _is_name_section(module, section_id, body))])
 
 
 def render(names: dict[int, str], stripped: bytes) -> str:

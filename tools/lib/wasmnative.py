@@ -48,6 +48,97 @@ def find_missing_function_names(module: bytes) -> str | None:
     return None if names else "it has no function names"
 
 
+_SECTION_IMPORT = 2
+_SECTION_MEMORY = 5
+_IMPORT_FUNCTION, _IMPORT_TABLE, _IMPORT_MEMORY, _IMPORT_GLOBAL, _IMPORT_TAG = range(5)
+# The prefixes of a typed reference type (ref null ht, ref ht), whose heap type follows as a further LEB128.
+_TYPED_REFERENCE = (0x63, 0x64)
+_LIMITS_HAS_MAXIMUM = 0x01
+_LIMITS_KNOWN_FLAGS = 0x07  # has-maximum, shared, memory64
+_WASM_PAGE_BYTES = 65536
+
+
+def _read_limits(data: bytes, offset: int) -> tuple[int | None, int]:
+    """A limits entry's maximum in pages (None when it declares none), and the offset past it."""
+    flags = data[offset]
+    if flags & ~_LIMITS_KNOWN_FLAGS:
+        raise ValueError(f"limits flags {flags:#x} carry bits this reader doesn't know")
+    _, offset = wasmnames.read_leb128(data, offset + 1)
+    if not flags & _LIMITS_HAS_MAXIMUM:
+        return None, offset
+    return wasmnames.read_leb128(data, offset)
+
+
+def read_memory_maximum(module: bytes) -> int | None:
+    """The maximum size in bytes a wasm module declares for its memory, whether it defines the memory (a single-threaded link) or imports it (a threaded one, whose shared memory the JS glue creates), or None when it declares no maximum. Raises ValueError when the module is unreadable or has no memory. Reads only the import and memory sections, so a module whose names were moved out reads the same."""
+    try:
+        return _read_memory_maximum(module)
+    except IndexError as error:
+        raise ValueError("truncated") from error
+    except wasmnames.NamesError as error:
+        raise ValueError(str(error)) from error
+
+
+def _read_memory_maximum(module: bytes) -> int | None:
+    for section_id, _, body, _ in wasmnames.sections(module):
+        if section_id == _SECTION_IMPORT:
+            count, cursor = wasmnames.read_leb128(module, body)
+            for _ in range(count):
+                for _name in range(2):  # module name, then field name
+                    length, cursor = wasmnames.read_leb128(module, cursor)
+                    cursor += length
+                kind = module[cursor]
+                cursor += 1
+                if kind == _IMPORT_MEMORY:
+                    pages, _ = _read_limits(module, cursor)
+                    return None if pages is None else pages * _WASM_PAGE_BYTES
+                if kind in (_IMPORT_TABLE, _IMPORT_GLOBAL) and module[cursor] in _TYPED_REFERENCE:
+                    raise ValueError("an imported table or global has a typed reference type this reader doesn't parse")
+                if kind == _IMPORT_FUNCTION:
+                    _, cursor = wasmnames.read_leb128(module, cursor)
+                elif kind == _IMPORT_TABLE:
+                    _, cursor = _read_limits(module, cursor + 1)  # past the element reftype
+                elif kind == _IMPORT_GLOBAL:
+                    cursor += 2  # valtype, mutability
+                elif kind == _IMPORT_TAG:
+                    _, cursor = wasmnames.read_leb128(module, cursor + 1)  # past the attribute
+                else:
+                    raise ValueError(f"an import of unknown kind {kind}")
+        elif section_id == _SECTION_MEMORY:
+            count, cursor = wasmnames.read_leb128(module, body)
+            if count != 1:
+                raise ValueError(f"it defines {count} memories, not one")
+            pages, _ = _read_limits(module, cursor)
+            return None if pages is None else pages * _WASM_PAGE_BYTES
+    raise ValueError("it has no memory")
+
+
+# The wasm heap caps src/WasmLink.props gives web builds by default: all a wasm32 memory can address, and emcc's own 2 GB for a threaded build (docs/wasm-toolchain.md "The heap's cap"). Kept here too because the check below pins the two together.
+ENGINE_HEAP_MAXIMUM = 4 * 1024**3
+ENGINE_HEAP_MAXIMUM_THREADED = 2 * 1024**3
+
+
+def engine_heap_maximum(variant: webvariant.WebVariant) -> int:
+    return ENGINE_HEAP_MAXIMUM_THREADED if variant.threads else ENGINE_HEAP_MAXIMUM
+
+
+def find_heap_maximum_mismatch(wwwroot: str, variant: webvariant.WebVariant) -> str | None:
+    """Why a publish's served module doesn't cap its memory at the variant's engine_heap_maximum, or None when it does. For the engine's own publishes, not a game's, which may lower the cap."""
+    try:
+        module = served_module(wwwroot)
+    except PublishError as error:
+        return str(error)
+    with open(module, "rb") as module_file:
+        try:
+            maximum = read_memory_maximum(module_file.read())
+        except ValueError as error:
+            return f"{module}'s memory limits are unreadable: {error}"
+    expected = engine_heap_maximum(variant)
+    if maximum != expected:
+        return f"{module} caps its memory at {'nothing' if maximum is None else f'{maximum} bytes'}, not the {expected} src/WasmLink.props sets for the {variant.name} variant (EmccMaximumHeapSize); the WebAssembly SDK may no longer pass it to emcc as MAXIMUM_MEMORY (docs/wasm-toolchain.md)"
+    return None
+
+
 def find_stale_cookies(pair_dir: str) -> list[str]:
     """Cookies in the pair's table but missing from its binary (invariant 1). Empty means the check passes."""
     with open(os.path.join(pair_dir, _TABLE_FILE), encoding="utf-8") as table_file:
