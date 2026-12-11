@@ -309,6 +309,31 @@ public readonly struct Color : IEquatable<Color>
     public Color WithAlpha(float a);
 }
 
+/// A CPU image: Width by Height pixels of type TPixel (such as Rgba8), stored as given and never converted. Plain managed data: it needs no engine and may be used from any thread, but writing it from two threads at once is the caller's to prevent.
+public sealed class Image<TPixel>
+{
+    /// An image whose pixels are all zero (for Rgba8, transparent black).
+    public Image(uint width, uint height);
+
+    /// An image holding a copy of pixels, laid out as Pixels is; it must hold exactly width times height pixels.
+    public Image(uint width, uint height, ReadOnlySpan<TPixel> pixels);
+
+    /// The height in pixels.
+    public uint Height { get; }
+
+    /// Every pixel, rows top to bottom, each row left to right, tightly packed: the pixel at (x, y) is at y * Width + x.
+    public Span<TPixel> Pixels { get; }
+
+    /// The width in pixels.
+    public uint Width { get; }
+
+    /// The pixel at column x and row y, counted from the top left.
+    public TPixel PixelGet(uint x, uint y);
+
+    /// Sets the pixel at column x and row y, counted from the top left.
+    public void PixelSet(uint x, uint y, TPixel value);
+}
+
 /// A rectangle of doubles, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
 public readonly struct Rect2D : IEquatable<Rect2D>
 {
@@ -443,6 +468,17 @@ public readonly struct Rect3U : IEquatable<Rect3U>
 
     /// The rect with corner min and extent size: [min, min + size).
     public static Rect3U FromMinSize(Vector3U min, Vector3U size);
+}
+
+/// A pixel of four 8-bit channels, red, green, blue and alpha, as stored: it implies no colour space and no alpha convention, so two pixels are equal exactly when their bytes are. What the bytes mean is up to whoever reads them (an image decoded from a file holds what the file encodes).
+public readonly struct Rgba8 : IEquatable<Rgba8>
+{
+    /// A pixel of four 8-bit channels, red, green, blue and alpha, as stored: it implies no colour space and no alpha convention, so two pixels are equal exactly when their bytes are. What the bytes mean is up to whoever reads them (an image decoded from a file holds what the file encodes).
+    public Rgba8(byte R, byte G, byte B, byte A);
+    public byte A { get; set; }
+    public byte B { get; set; }
+    public byte G { get; set; }
+    public byte R { get; set; }
 }
 
 public sealed class RngStream
