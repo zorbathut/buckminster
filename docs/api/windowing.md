@@ -296,7 +296,7 @@ pub struct KeyTracker<K> {
 impl<K> Default for KeyTracker<K>;
 
 impl<K: PartialEq> KeyTracker<K> {
-    /// The platform reported `key` going down (`pressed`), repeating or coming up in `window`, with `modifiers` held once it applied.
+    /// The platform reported `key` going down (`pressed`), repeating or coming up in `window`, with `modifiers` held once it applied. A repeat or release of a key not held (it went down before focus came, or a focus loss already released it) is dropped. A fresh press of a key already held means its release was lost (macOS browsers send none for a key pressed under Command): that release goes out first, cancelled, since when the user let go is unknown.
     pub fn key(
         &mut self,
         events: &mut EventQueue,

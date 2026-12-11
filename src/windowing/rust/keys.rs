@@ -24,7 +24,7 @@ impl<K> Default for KeyTracker<K> {
 }
 
 impl<K: PartialEq> KeyTracker<K> {
-    /// The platform reported `key` going down (`pressed`), repeating or coming up in `window`, with `modifiers` held once it applied.
+    /// The platform reported `key` going down (`pressed`), repeating or coming up in `window`, with `modifiers` held once it applied. A repeat or release of a key not held (it went down before focus came, or a focus loss already released it) is dropped. A fresh press of a key already held means its release was lost (macOS browsers send none for a key pressed under Command): that release goes out first, cancelled, since when the user let go is unknown.
     #[allow(clippy::too_many_arguments)]
     pub fn key(
         &mut self,
@@ -37,35 +37,55 @@ impl<K: PartialEq> KeyTracker<K> {
         repeat: bool,
         modifiers: Flags<KeyModifiers>,
     ) {
-        // A repeat, or the release of a key that went down before focus came, records nothing and is still reported.
-        if pressed {
-            self.held.press(window, key, (keycode, character));
+        if !pressed {
+            if self.held.release(window, &key).is_none() {
+                // Expected: the key went down before focus came, or a focus loss already released it.
+                return;
+            }
+            push(
+                events, window, keycode, character, false, false, false, modifiers,
+            );
+        } else if repeat {
+            if !self.held.is_held(window, &key) {
+                // Expected: the key went down before focus came, and the platform repeats it anyway (a browser does).
+                return;
+            }
+            push(
+                events, window, keycode, character, true, true, false, modifiers,
+            );
         } else {
-            self.held.release(window, &key);
+            if let Some((lost_keycode, lost_character)) = self.held.release(window, &key) {
+                push(
+                    events,
+                    window,
+                    lost_keycode,
+                    lost_character,
+                    false,
+                    false,
+                    true,
+                    Flags::empty(),
+                );
+            }
+            self.held.press(window, key, (keycode, character));
+            push(
+                events, window, keycode, character, true, false, false, modifiers,
+            );
         }
-        events.push(&EventKey {
-            window,
-            keycode,
-            character,
-            pressed,
-            repeat,
-            cancelled: false,
-            modifiers,
-        });
     }
 
     /// Releases every key still held in `window`, cancelled, in press order and with no modifiers: the window lost focus, and the platform may never report their releases.
     pub fn release_all(&mut self, events: &mut EventQueue, window: Rid<Window>) {
         for (_, (keycode, character)) in self.held.release_window(window) {
-            events.push(&EventKey {
+            push(
+                events,
                 window,
                 keycode,
                 character,
-                pressed: false,
-                repeat: false,
-                cancelled: true,
-                modifiers: Flags::empty(),
-            });
+                false,
+                false,
+                true,
+                Flags::empty(),
+            );
         }
     }
 
@@ -73,6 +93,28 @@ impl<K: PartialEq> KeyTracker<K> {
     pub fn forget(&mut self, window: Rid<Window>) {
         self.held.release_window(window);
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push(
+    events: &mut EventQueue,
+    window: Rid<Window>,
+    keycode: KeyCode,
+    character: u32,
+    pressed: bool,
+    repeat: bool,
+    cancelled: bool,
+    modifiers: Flags<KeyModifiers>,
+) {
+    events.push(&EventKey {
+        window,
+        keycode,
+        character,
+        pressed,
+        repeat,
+        cancelled,
+        modifiers,
+    });
 }
 
 #[cfg(test)]
@@ -197,6 +239,144 @@ mod tests {
             lines(&mut events),
             vec!["2 KeyQ up 0 cancelled"],
             "another window's keys stay held until its own focus loss"
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn each_press_gets_one_release_and_strays_are_dropped() {
+        let mut events = EventQueue::new();
+        let mut keys = KeyTracker::<u16>::default();
+        // S went down before focus came: its repeats and release are strays.
+        report(
+            &mut keys,
+            &mut events,
+            window(1),
+            83,
+            KeyCode::KeyS,
+            true,
+            true,
+        );
+        report(
+            &mut keys,
+            &mut events,
+            window(1),
+            87,
+            KeyCode::KeyW,
+            true,
+            false,
+        );
+        report(
+            &mut keys,
+            &mut events,
+            window(1),
+            87,
+            KeyCode::KeyW,
+            true,
+            true,
+        );
+        report(
+            &mut keys,
+            &mut events,
+            window(1),
+            83,
+            KeyCode::KeyS,
+            false,
+            false,
+        );
+        report(
+            &mut keys,
+            &mut events,
+            window(1),
+            87,
+            KeyCode::KeyW,
+            false,
+            false,
+        );
+        report(
+            &mut keys,
+            &mut events,
+            window(1),
+            87,
+            KeyCode::KeyW,
+            false,
+            false,
+        );
+        assert_eq!(
+            lines(&mut events),
+            vec!["1 KeyW down 1", "1 KeyW repeat 1", "1 KeyW up 0"]
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_fresh_press_of_a_held_key_first_releases_it_cancelled() {
+        let mut events = EventQueue::new();
+        let mut keys = KeyTracker::<u16>::default();
+        // Command+S in a macOS browser: S's release never comes.
+        report(
+            &mut keys,
+            &mut events,
+            window(1),
+            83,
+            KeyCode::KeyS,
+            true,
+            false,
+        );
+        report(
+            &mut keys,
+            &mut events,
+            window(1),
+            83,
+            KeyCode::KeyS,
+            true,
+            false,
+        );
+        report(
+            &mut keys,
+            &mut events,
+            window(1),
+            83,
+            KeyCode::KeyS,
+            false,
+            false,
+        );
+        assert_eq!(
+            lines(&mut events),
+            vec![
+                "1 KeyS down 1",
+                "1 KeyS up 0 cancelled",
+                "1 KeyS down 1",
+                "1 KeyS up 0"
+            ]
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_release_after_a_focus_loss_pairs_with_nothing() {
+        let mut events = EventQueue::new();
+        let mut keys = KeyTracker::<u16>::default();
+        report(
+            &mut keys,
+            &mut events,
+            window(1),
+            87,
+            KeyCode::KeyW,
+            true,
+            false,
+        );
+        keys.release_all(&mut events, window(1));
+        // X11 and Windows synthesize a release too, and Wayland may report the real one late.
+        report(
+            &mut keys,
+            &mut events,
+            window(1),
+            87,
+            KeyCode::KeyW,
+            false,
+            false,
+        );
+        assert_eq!(
+            lines(&mut events),
+            vec!["1 KeyW down 1", "1 KeyW up 0 cancelled"]
         );
     }
 

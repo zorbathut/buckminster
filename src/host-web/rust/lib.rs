@@ -876,8 +876,8 @@ mod tests {
             window,
             "NotAKey",
             "x",
-            false,
             true,
+            false,
             false,
             Flags::empty(),
         )
@@ -906,7 +906,7 @@ mod tests {
         assert_eq!(shift.modifiers, Flags::from(KeyModifiers::Shift));
         let unknown: EventKey = payload(records[3]);
         assert_eq!(unknown.keycode, KeyCode::Unidentified);
-        assert!(!unknown.pressed && unknown.repeat);
+        assert!(unknown.pressed && !unknown.repeat);
         web_events_destroy(queue).expect("destroy");
     }
 
@@ -998,7 +998,7 @@ mod tests {
         web_events_window_created(queue, Rid::from_raw(7), 1, 1, 1.0).expect("seed");
         web_events_push(
             queue,
-            "resized\t7\t640\t360\nfocus\t7\t1\nkey\t7\tShiftLeft\tShift\t1\t0\t0\t1\t0\t0\t0\nkey\t7\tBackslash\t%C3%A9%09\t1\t1\t0\t0\t1\t1\t1\n",
+            "resized\t7\t640\t360\nfocus\t7\t1\nkey\t7\tShiftLeft\tShift\t1\t0\t0\t1\t0\t0\t0\nkey\t7\tBackslash\t%C3%A9%09\t1\t0\t0\t0\t0\t0\t0\nkey\t7\tBackslash\t%C3%A9%09\t1\t1\t0\t0\t1\t1\t1\n",
         )
         .expect("push");
         let mut buf = [0u8; 1024];
@@ -1011,7 +1011,7 @@ mod tests {
             records.push(&buf[at..at + 12 + size]);
             at += 12 + size;
         }
-        assert_eq!(records.len(), 4);
+        assert_eq!(records.len(), 5);
         let resized: EventWindowResized = payload(records[0]);
         assert_eq!(
             (resized.window.raw(), resized.width, resized.height),
@@ -1025,7 +1025,7 @@ mod tests {
             (KeyCode::ShiftLeft, true, false)
         );
         assert_eq!(shift.modifiers, Flags::from(KeyModifiers::Shift));
-        let other: EventKey = payload(records[3]);
+        let other: EventKey = payload(records[4]);
         assert_eq!((other.keycode, other.repeat), (KeyCode::Backslash, true));
         assert_eq!(
             other.modifiers,
@@ -1206,7 +1206,7 @@ mod tests {
     }
 
     #[buckminster_test_support::test]
-    fn focus_loss_releases_the_windows_held_keys_first() {
+    fn focus_loss_releases_the_windows_held_keys_first_and_their_late_reports_go_nowhere() {
         let queue = web_events_create().expect("create");
         let (first, second) = (Rid::<Window>::from_raw(1), Rid::<Window>::from_raw(2));
         let shift = Flags::from(KeyModifiers::Shift);
@@ -1260,6 +1260,31 @@ mod tests {
                 "2 focus false",
             ]
         );
+        // Q, still down when focus comes back, repeats and comes up: the window never saw it go down, so neither reaches it.
+        web_event_focus_changed(queue, second, true).expect("focus");
+        web_event_key(
+            queue,
+            second,
+            "KeyQ",
+            "q",
+            true,
+            true,
+            false,
+            Flags::empty(),
+        )
+        .expect("repeat");
+        web_event_key(
+            queue,
+            second,
+            "KeyQ",
+            "q",
+            false,
+            false,
+            false,
+            Flags::empty(),
+        )
+        .expect("key");
+        assert_eq!(keys(queue), vec!["2 focus true"]);
         web_events_destroy(queue).expect("destroy");
     }
 
