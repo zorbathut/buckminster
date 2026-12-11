@@ -469,12 +469,18 @@ def discover(engine_root: str) -> list[str]:
     return sorted(os.path.dirname(path) for path in glob.glob(os.path.join(engine_root, "demo", "*", PROJECT_FILE)))
 
 
-def build(project_dir: str, engine_root: str, dotnet: str, shader_tools: shadergen.ShaderTools) -> Layout:
-    """Generates a project's glue, compiles its shaders, and builds its solution (library, tests, executable). A failing build raises ProjectBuildError after dotnet has printed its errors; a failing shader raises shadergen.ShaderError."""
+def prepare(project_dir: str, engine_root: str, shader_tools: shadergen.ShaderTools) -> Layout:
+    """Generates a project's glue and compiles its shaders: everything a build or publish of its executables needs before dotnet runs. A failing shader raises shadergen.ShaderError."""
     layout = plan(project_dir, engine_root)
     write(layout)
     if layout.shaders is not None:
         shadergen.build_tree(layout.shaders, shader_tools)
+    return layout
+
+
+def build(project_dir: str, engine_root: str, dotnet: str, shader_tools: shadergen.ShaderTools) -> Layout:
+    """Generates a project's glue, compiles its shaders, and builds its solution (library, tests, executable). A failing build raises ProjectBuildError after dotnet has printed its errors; a failing shader raises shadergen.ShaderError."""
+    layout = prepare(project_dir, engine_root, shader_tools)
     command = [dotnet, "build", layout.solution]
     print("Executing: " + " ".join(command))
     # cwd in the engine, whose global.json pins the SDK and opts into the test runner; a project outside the checkout has none of its own.
