@@ -471,8 +471,10 @@ def _await_frame(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, re
     while time.monotonic() < deadline:
         if zoomed:
             window = windowsmoke.capture_window(wid, env)
-            if window.width != size[0] or window.height < size[1]:
-                reasons = [f"the browser window shows {window.width}x{window.height}, too small for a {size[0]}x{size[1]} canvas filling its width"]
+            if window.width != size[0]:
+                reasons = [f"the browser window shows {window.width}x{window.height}, not the width of a {size[0]}x{size[1]} canvas filling its width"]
+            elif window.height < size[1]:
+                reasons = [f"the browser window shows {window.width}x{window.height}, too short for a {size[0]}x{size[1]} canvas filling its width"]
             else:
                 top = window.height - size[1]
                 stride = window.width * 3
