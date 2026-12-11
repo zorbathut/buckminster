@@ -170,6 +170,11 @@ def publish_lane(csproj: str, variant: webvariant.WebVariant) -> str:
     return f"lane-{os.path.splitext(os.path.basename(csproj))[0]}-{digest}-{variant.name}"
 
 
+def tool_publish_root(repo_root: str) -> str:
+    """Where the tool's own publishes of the engine's wasm executables (the test host's, per web build variant) land."""
+    return os.path.join(repo_root, "src", "target", "wasm-publish")
+
+
 def publish_obj_root(csproj: str, variant: webvariant.WebVariant) -> str:
     """The executable's intermediates in its publish lane, where the publish's m2n pairs live. Known by construction: the lane's paths are global properties (publish_lane_properties), which no project file can override."""
     return os.path.join(os.path.dirname(csproj), "obj", publish_lane(csproj, variant))

@@ -71,6 +71,11 @@ _ASSEMBLY_REFS: dict[str, set[str]] = {
 _CORE_FFI_NAMESPACE = _CRATES[_CORE_CRATE].ffi_namespace
 
 
+def output_dirs(repo_root: str) -> list[str]:
+    """Every directory the generator owns, sorted."""
+    return sorted({os.path.join(repo_root, *path) for info in _CRATES.values() for path in (info.out_dir, info.tests_dir) if path is not None})
+
+
 def _namespace_of(crate: str, public: bool) -> str:
     """Where a crate's generated type lands: public ones in the crate's game-facing namespace, the rest in its binding-facing one."""
     info = _CRATES[crate]

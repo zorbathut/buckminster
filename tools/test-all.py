@@ -236,7 +236,7 @@ def _cell_name(base: str, variant: webvariant.WebVariant) -> str:
 
 
 def _test_host_out(variant: webvariant.WebVariant) -> str:
-    return os.path.join(util.repo_root(), "src", "target", "wasm-publish", "test-wasm", variant.name)
+    return os.path.join(wasmnative.tool_publish_root(util.repo_root()), "test-wasm", variant.name)
 
 
 class Context:
