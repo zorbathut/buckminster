@@ -102,24 +102,51 @@ class PdbId:
     age: int
 
 
-def pe_pdb_id(data: bytes) -> PdbId | None:
-    """A PE file's CodeView (RSDS) record; None when its debug directory has none. Raises BinaryError for anything but a PE file."""
+def _debug_entries(data: bytes) -> list[tuple[int, bytes]]:
+    """A PE file's debug directory entries, each its type and its data. Raises BinaryError for anything but a PE file."""
     pe = _read_pe(data)
     directory = pe.directory(_PE_DEBUG_DIRECTORY)
     if directory is None:
-        return None
+        return []
     rva, size = directory
     start = pe.offset(rva)
+    entries: list[tuple[int, bytes]] = []
     for entry in range(size // 28):
         entry_type, data_size, _, raw_offset = _unpack("<IIII", data, start + 28 * entry + 12)
-        if entry_type != _IMAGE_DEBUG_TYPE_CODEVIEW or data[raw_offset:raw_offset + 4] != b"RSDS":
+        entries.append((entry_type, data[raw_offset:raw_offset + data_size]))
+    return entries
+
+
+def pe_pdb_id(data: bytes) -> PdbId | None:
+    """A PE file's CodeView (RSDS) record; None when its debug directory has none. Raises BinaryError for anything but a PE file."""
+    for entry_type, record in _debug_entries(data):
+        if entry_type != _IMAGE_DEBUG_TYPE_CODEVIEW or record[:4] != b"RSDS":
             continue
-        record = data[raw_offset:raw_offset + data_size]
         if len(record) < 24:
             raise BinaryError("truncated CodeView record")
         (age,) = _unpack("<I", record, 20)
         return PdbId(guid=str(uuid.UUID(bytes_le=record[4:20])), age=age)
     return None
+
+
+def _metadata_streams(data: bytes, root: int) -> dict[bytes, tuple[int, int]]:
+    """The streams of the ECMA-335 metadata whose root (its BSJB signature) is at `root`: each name with its absolute offset and size."""
+    signature, version_length = _unpack("<I8xI", data, root)
+    if signature != _METADATA_SIGNATURE:
+        raise BinaryError("no metadata signature where the metadata should start")
+    cursor = root + 16 + version_length
+    (stream_count,) = _unpack("<2xH", data, cursor)
+    cursor += 4
+    streams: dict[bytes, tuple[int, int]] = {}
+    for _ in range(stream_count):
+        offset, size = _unpack("<II", data, cursor)
+        try:
+            name_end = data.index(b"\0", cursor + 8)
+        except ValueError as error:
+            raise BinaryError("truncated metadata stream header") from error
+        streams[data[cursor + 8:name_end]] = (root + offset, size)
+        cursor = cursor + 8 + (name_end - cursor - 8 + 4) // 4 * 4
+    return streams
 
 
 def assembly_mvid(data: bytes) -> str | None:
@@ -129,22 +156,10 @@ def assembly_mvid(data: bytes) -> str | None:
     if clr is None:
         return None
     metadata_rva, _ = _unpack("<II", data, pe.offset(clr[0]) + 8)
-    root = pe.offset(metadata_rva)
-    signature, version_length = _unpack("<I8xI", data, root)
-    if signature != _METADATA_SIGNATURE:
-        raise BinaryError("no metadata signature where the CLR header points")
-    cursor = root + 16 + version_length
-    (stream_count,) = _unpack("<2xH", data, cursor)
-    cursor += 4
-    streams: dict[bytes, int] = {}
-    for _ in range(stream_count):
-        offset, _size = _unpack("<II", data, cursor)
-        name_end = data.index(b"\0", cursor + 8)
-        streams[data[cursor + 8:name_end]] = root + offset
-        cursor = cursor + 8 + (name_end - cursor - 8 + 4) // 4 * 4
+    streams = _metadata_streams(data, pe.offset(metadata_rva))
     if b"#~" not in streams or b"#GUID" not in streams:
         raise BinaryError("metadata without a compressed tables stream (#~) and a #GUID heap")
-    tables = streams[b"#~"]
+    tables = streams[b"#~"][0]
     (heap_sizes,) = _unpack("<B", data, tables + 6)
     (valid,) = _unpack("<Q", data, tables + 8)
     if not valid & 1:
@@ -157,5 +172,5 @@ def assembly_mvid(data: bytes) -> str | None:
     (mvid_index,) = _unpack(guid_format, data, module_row + 2 + string_size)
     if mvid_index == 0:
         return None
-    guid_start = streams[b"#GUID"] + 16 * (mvid_index - 1)
+    guid_start = streams[b"#GUID"][0] + 16 * (mvid_index - 1)
     return str(uuid.UUID(bytes_le=data[guid_start:guid_start + 16]))
