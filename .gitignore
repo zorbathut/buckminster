@@ -44,3 +44,6 @@ src/*/tests/cs/Generated.Shaders/
 
 # Build state: the lock and the unfinished-run marker (tools/lib/buildguard.py)
 /.build-state/
+
+# test-all's per-run timing records, kept in the main checkout
+/.timings

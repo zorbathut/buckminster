@@ -197,7 +197,7 @@ def output_roots(tree: str, projects: list[str], crashed: bool, build_dir: str |
 
 
 # Ignored paths in the tree that aren't build outputs, so recovery never deletes them: the toolchains and the tools' venv and caches (each with its own owner), the remote worker's caches, this module's own state, IDE and user settings, and trybuild's scratch dir, which the ffi-macros tests rewrite whole on every run.
-NOT_OUTPUTS = (".tools", ".ilmarinen-cache", ".claude/worktrees", STATE_DIR, ".idea", ".vs", "tools/lib/.venv", "tools/lib/.pytest_cache", "src/ffi-macros/wip")
+NOT_OUTPUTS = (".tools", ".ilmarinen-cache", ".claude/worktrees", STATE_DIR, ".timings", ".idea", ".vs", "tools/lib/.venv", "tools/lib/.pytest_cache", "src/ffi-macros/wip")
 NOT_OUTPUT_NAMES = ("__pycache__",)
 NOT_OUTPUT_SUFFIXES = (".csproj.user", ".DotSettings.user", ".pyc", "/.claude/settings.local.json")
 
