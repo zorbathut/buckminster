@@ -563,10 +563,10 @@ fn web_event_focus_changed(
             // Buttons too: under pointer capture their releases still arrive, but desktop's don't, so they are released here as there, and the late ones pair with nothing.
             queue.mouse.release_all(&mut queue.events, window);
             queue.keys.release_all(&mut queue.events, window);
+            queue.ime_keys.forget_window(window);
         }
         // Releases made while unfocused never arrive.
         queue.modifier_keys_held.clear();
-        queue.ime_keys.forget_window(window);
         queue
             .events
             .push(&EventWindowFocusChanged { window, focused });

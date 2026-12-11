@@ -415,9 +415,9 @@ impl ApplicationHandler for App {
                 if !focused {
                     // Their releases go wherever focus went, so they are released here first.
                     self.mouse.release_all(&mut self.events, rid);
+                    self.ime_keys.forget_window(rid);
                 }
                 self.modifier_keys_held.clear();
-                self.ime_keys.forget_window(rid);
                 self.events.push(&EventWindowFocusChanged {
                     window: rid,
                     focused,

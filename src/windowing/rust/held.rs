@@ -62,7 +62,7 @@ impl<K: PartialEq, V> HeldInWindows<K, V> {
     }
 }
 
-/// Key presses a host drops because the IME took them (a key typed into a composition is the composition's, never the game's), and the releases that pair with them: a dropped press drops exactly its own release, whatever the key reads as by then, and a release whose press was delivered is always delivered, so a game key held into a composition still comes up. Keyed by the platform's own key identity, as `HeldInWindows` is.
+/// Key presses a host drops, and the releases that pair with them: one the IME took (a key typed into a composition is the composition's, never the game's), or one the platform synthesized for a key already down when focus came (the window never saw it go down). A dropped press drops the key until its own release, its repeats and further presses included, whatever the key reads as by then; a release whose press was delivered is always delivered, so a game key held into a composition still comes up. Keyed by the platform's own key identity, as `HeldInWindows` is.
 pub struct DroppedKeys<K>(HeldInWindows<K, ()>);
 
 impl<K> Default for DroppedKeys<K> {
@@ -72,10 +72,10 @@ impl<K> Default for DroppedKeys<K> {
 }
 
 impl<K: PartialEq> DroppedKeys<K> {
-    /// Whether a key event in `window` reaches the engine: false for a press the IME took (`taken`), and for the release of a press dropped that way.
+    /// Whether a key event in `window` reaches the engine: false for a press that is `taken`, for any press of a key whose press was dropped until its release, and for that release.
     pub fn deliver(&mut self, window: Rid<Window>, key: K, pressed: bool, taken: bool) -> bool {
         if pressed {
-            if taken {
+            if taken || self.0.is_held(window, &key) {
                 self.0.press(window, key, ());
                 return false;
             }
@@ -84,7 +84,7 @@ impl<K: PartialEq> DroppedKeys<K> {
         self.0.release(window, &key).is_none()
     }
 
-    /// Forgets `window`'s dropped presses, at a focus change: their releases may never come, and must not swallow a later real one.
+    /// Forgets `window`'s dropped presses, at a focus loss: their releases may never come, and must not swallow a later real one. Not at a focus gain, which a platform's synthesized presses may come before or after.
     pub fn forget_window(&mut self, window: Rid<Window>) {
         self.0.release_window(window);
     }
@@ -145,6 +145,20 @@ mod tests {
         assert!(
             dropped.deliver(window, "a", false, false),
             "an unpaired release passes through"
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_dropped_key_stays_dropped_until_its_release() {
+        let window = Rid::<Window>::from_raw(1);
+        let mut dropped = DroppedKeys::default();
+        // X11 synthesizes a press for W, down since before focus came; its auto-repeat then arrives as a fresh press.
+        assert!(!dropped.deliver(window, "w", true, true));
+        assert!(!dropped.deliver(window, "w", true, false));
+        assert!(!dropped.deliver(window, "w", false, false));
+        assert!(
+            dropped.deliver(window, "w", true, false),
+            "the next press is a real one"
         );
     }
 

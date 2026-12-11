@@ -263,13 +263,13 @@ impl<K: PartialEq, V> HeldInWindows<K, V> {
     pub fn release_window(&mut self, window: Rid<Window>) -> Vec<(K, V)>;
 }
 
-/// Key presses a host drops because the IME took them (a key typed into a composition is the composition's, never the game's), and the releases that pair with them: a dropped press drops exactly its own release, whatever the key reads as by then, and a release whose press was delivered is always delivered, so a game key held into a composition still comes up. Keyed by the platform's own key identity, as `HeldInWindows` is.
+/// Key presses a host drops, and the releases that pair with them: one the IME took (a key typed into a composition is the composition's, never the game's), or one the platform synthesized for a key already down when focus came (the window never saw it go down). A dropped press drops the key until its own release, its repeats and further presses included, whatever the key reads as by then; a release whose press was delivered is always delivered, so a game key held into a composition still comes up. Keyed by the platform's own key identity, as `HeldInWindows` is.
 pub struct DroppedKeys<K>(/* private fields */);
 
 impl<K> Default for DroppedKeys<K>;
 
 impl<K: PartialEq> DroppedKeys<K> {
-    /// Whether a key event in `window` reaches the engine: false for a press the IME took (`taken`), and for the release of a press dropped that way.
+    /// Whether a key event in `window` reaches the engine: false for a press that is `taken`, for any press of a key whose press was dropped until its release, and for that release.
     pub fn deliver(
         &mut self,
         window: Rid<Window>,
@@ -278,7 +278,7 @@ impl<K: PartialEq> DroppedKeys<K> {
         taken: bool,
     ) -> bool;
 
-    /// Forgets `window`'s dropped presses, at a focus change: their releases may never come, and must not swallow a later real one.
+    /// Forgets `window`'s dropped presses, at a focus loss: their releases may never come, and must not swallow a later real one. Not at a focus gain, which a platform's synthesized presses may come before or after.
     pub fn forget_window(&mut self, window: Rid<Window>);
 }
 ```
