@@ -4,7 +4,7 @@
 # - Do NOT add raw cargo steps here: rustup resolves rust-toolchain.toml from the invocation cwd, so a root-cwd cargo call silently ignores the pin. Cargo runs only inside the tools (cwd=src/).
 # - No hand-written install steps: the tool provisions everything itself (tools/lib/provision.py), and BUCKMINSTER_PROVISION_YES makes its system-package prompts answer "install all", so CI runs exactly the provisioning users get. On Linux the runner's root-owned system .NET lacks the wasm workload, so the tool installs a local SDK into .tools/dotnet; on Windows the runner is admin, so the workload installs into the system SDK, which no cache holds.
 # - `./tool.bat check` runs before anything builds: the build heals stale webgpu-sys bindings in place, and only check refuses them, so a check after a build would pass a commit whose bindings are stale.
-# - Caches hold downloads, never build trees (PLAN.md "Builds that survive a killed build" is why). `./tool.bat provision --github-cache-outputs` defines them, keys and paths both (tools/lib/provision.py); each job adds its own name to the keys, since what a job provisions decides what lands in them. The weekly scheduled run restores none, so provisioning from nothing keeps being proven.
+# - Caches hold downloads, never build trees: CI proves the from-scratch build a fresh clone gets, and a restored tree could let stale incremental state hide a regression. `./tool.bat provision --github-cache-outputs` defines them, keys and paths both (tools/lib/provision.py); each job adds its own name to the keys, since what a job provisions decides what lands in them. The weekly scheduled run restores none, so provisioning from nothing keeps being proven.
 name: ci
 on:
   push:
