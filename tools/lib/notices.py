@@ -14,6 +14,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import cast
 
+from lib import rustc
 from lib import util
 
 
@@ -451,19 +452,6 @@ def webgpu_headers_component() -> Component:
     return files_component(WEBGPU_HEADERS, vendor, license_files(vendor))
 
 
-def _rustc(cargo: str, args: list[str]) -> str:
-    """The output of the rustc that `cargo` builds the engine with: its sibling, run where the workspace's rust-toolchain.toml pins it."""
-    rustc = os.path.join(os.path.dirname(cargo), "rustc" + (".exe" if cargo.lower().endswith(".exe") else ""))
-    result = subprocess.run([rustc, *args], cwd=os.path.join(util.repo_root(), "src"), capture_output=True, text=True)
-    if result.returncode != 0:
-        raise NoticesError(f"`{rustc} {' '.join(args)}` failed:\n{result.stderr}")
-    return result.stdout
-
-
-def rust_sysroot(cargo: str) -> str:
-    return _rustc(cargo, ["--print", "sysroot"]).strip()
-
-
 @dataclass(frozen=True)
 class NativeNotices:
     """The engine's native half for one target, and the overrides it used (which check.py needs, to refuse one nothing uses)."""
@@ -485,7 +473,11 @@ def native_notices(cargo: str, root: str, triple: str, artifacts: list[Component
     version = next((crate.version for crate in crates if crate.name == root), None)
     if version is None:
         raise NoticesError(f"cargo tree for {root} on {triple} doesn't list {root} itself")
-    components = [buckminster_component(version), *crate_components(crates, overrides, used), rust_std_component(rust_sysroot(cargo), _rustc(cargo, ["--version"]).split()[1]), inter_component(), webgpu_headers_component(), godot_component(), *artifacts]
+    try:
+        std = rust_std_component(rustc.sysroot(cargo), rustc.run(cargo, ["--version"]).split()[1])
+    except rustc.RustcError as error:
+        raise NoticesError(str(error)) from error
+    components = [buckminster_component(version), *crate_components(crates, overrides, used), std, inter_component(), webgpu_headers_component(), godot_component(), *artifacts]
     return NativeNotices(text=render(f"Buckminster {version}: third-party notices ({triple})", components), used_overrides=frozenset(used))
 
 
@@ -680,15 +672,6 @@ DOTNET_NOTICES = "dotnet.txt"
 def native_notices_path(native_dir: str) -> str:
     """Beside a native library in `native_dir`: the desktop one, where src/NativeLibraries.props names it for Buckminster.Core.csproj to copy into every desktop output, or the web archive, whose publishes copy it. The dev web build writes it beside the default variant's archive; the threaded build links the same crates and std sources, so every dev web variant's publish copies that one."""
     return os.path.join(native_dir, NOTICES_DIR, ENGINE_NOTICES)
-
-
-def host_triple(cargo: str) -> str:
-    """The triple a desktop build targets: the pinned toolchain's host."""
-    output = _rustc(cargo, ["-vV"])
-    for line in output.splitlines():
-        if line.startswith("host: "):
-            return line.removeprefix("host: ").strip()
-    raise NoticesError(f"rustc -vV named no host triple:\n{output}")
 
 
 DESKTOP_ROOT = "buckminster-host-desktop"

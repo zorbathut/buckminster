@@ -9,6 +9,7 @@ from lib import emdawnwebgpu
 from lib import ffigen
 from lib import notices
 from lib import projectgen
+from lib import rustc
 from lib import sconsfacade
 from lib import shadergen
 from lib import toolchains
@@ -93,12 +94,12 @@ def _write_native_notices(root: str, triple: str | None, path: str) -> int:
     cargo = _tool_env("BUCKMINSTER_CARGO")
     try:
         if triple is None:
-            triple = notices.host_triple(cargo)
+            triple = rustc.host_triple(cargo)
             artifacts = [toolchains.wgpu_native_notices(triple)]
         else:
             artifacts = [toolchains.emscripten_notices(_tool_env("BUCKMINSTER_DOTNET")), toolchains.emdawnwebgpu_notices(_tool_env("BUCKMINSTER_EMDAWNWEBGPU"))]
         notices.write_if_changed(path, notices.native_notices(cargo, root, triple, artifacts).text)
-    except notices.NoticesError as error:
+    except (notices.NoticesError, rustc.RustcError) as error:
         print(f"Error: {error}")
         return 1
     return 0

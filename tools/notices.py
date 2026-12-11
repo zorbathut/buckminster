@@ -7,6 +7,7 @@ import sys
 from lib import buildguard
 from lib import notices
 from lib import provision
+from lib import rustc
 from lib import toolchains
 from lib import util
 
@@ -26,7 +27,7 @@ def run(args: list[str]) -> None:
     if not os.path.isdir(source):
         util.run(["git", "clone", "--depth", "1", "--branch", tag, "https://github.com/gfx-rs/wgpu-native.git", source])
     # The engine's toolchain's own cargo, not the rustup proxy: wgpu-native's rust-toolchain.toml would otherwise have rustup install the toolchain it names, and resolving its lockfile needs no particular one.
-    pinned_cargo = os.path.join(notices.rust_sysroot(cargo), "bin", os.path.basename(cargo))
+    pinned_cargo = os.path.join(rustc.sysroot(cargo), "bin", os.path.basename(cargo))
     util.run([pinned_cargo, "fetch", "--locked"], cwd=source)
     try:
         for triple in notices.WGPU_NATIVE_TRIPLES:
