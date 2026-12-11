@@ -1,7 +1,9 @@
 """Unit tests for test-all's row model: selection by target and name, the rows a platform can't run, the unions a selection provisions and builds, and meta-tests over the real rows."""
 
+import functools
 import importlib.util
 import os
+import types
 import unittest
 from collections.abc import Sequence
 from types import MappingProxyType
@@ -10,8 +12,11 @@ from lib import matrix
 from lib import sections
 from lib import toolchains
 from lib import util
+from lib import webvariant
 
 W = matrix.Platform.WINDOWS
+WEB_A = matrix.web_target(webvariant.DEFAULT)
+WEB_B = matrix.web_target(webvariant.WebVariant(release=True, aot=False, threads=False))
 
 
 def _row(name: str, target: matrix.Target, needs: tuple[str, ...] = (), extra: frozenset[toolchains.Need] = frozenset(), scons: tuple[str, ...] = (), unsupported: str | None = None) -> matrix.Row[None]:
@@ -19,12 +24,13 @@ def _row(name: str, target: matrix.Target, needs: tuple[str, ...] = (), extra: f
 
 
 _ROWS = [
-    _row("native", matrix.Target.DESKTOP, extra=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
-    _row("publish", matrix.Target.WEB, scons=("build-threads",)),
-    _row("node", matrix.Target.WEB, needs=("publish",), extra=frozenset({toolchains.Need.NODE})),
-    _row("browser", matrix.Target.WEB, needs=("publish",), extra=frozenset({toolchains.Need.CHROME}), unsupported="no channel"),
-    _row("after-browser", matrix.Target.WEB, needs=("browser",)),
-    _row("gate", matrix.Target.GATE, extra=toolchains.CHECK),
+    _row("native", matrix.DESKTOP, extra=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
+    _row("publish", WEB_A, scons=("build-threads",)),
+    _row("node", WEB_A, needs=("publish",), extra=frozenset({toolchains.Need.NODE})),
+    _row("browser", WEB_A, needs=("publish",), extra=frozenset({toolchains.Need.CHROME}), unsupported="no channel"),
+    _row("after-browser", WEB_A, needs=("browser",)),
+    _row("other-web", WEB_B),
+    _row("gate", matrix.GATE, extra=toolchains.CHECK),
 ]
 
 
@@ -37,16 +43,21 @@ class Select(unittest.TestCase):
         self.assertEqual(_names(matrix.select(_ROWS, [], [])), _names(_ROWS))
 
     def test_a_target_selects_its_rows_in_declared_order(self) -> None:
-        self.assertEqual(_names(matrix.select(_ROWS, ["web"], [])), ["publish", "node", "browser", "after-browser"])
+        self.assertEqual(_names(matrix.select(_ROWS, ["web-debug"], [])), ["publish", "node", "browser", "after-browser"])
         self.assertEqual(_names(matrix.select(_ROWS, ["desktop", "gate"], [])), ["native", "gate"])
+
+    def test_a_family_selects_every_target_of_it(self) -> None:
+        self.assertEqual(_names(matrix.select(_ROWS, ["web"], [])), _names(matrix.select(_ROWS, ["web-debug", "web-release"], [])))
+        self.assertEqual(_names(matrix.select(_ROWS, ["web"], [])), ["publish", "node", "browser", "after-browser", "other-web"])
 
     def test_a_row_brings_what_it_needs_transitively(self) -> None:
         self.assertEqual(_names(matrix.select(_ROWS, [], ["after-browser"])), ["publish", "browser", "after-browser"])
         self.assertEqual(_names(matrix.select(_ROWS, ["gate"], ["node"])), ["publish", "node", "gate"])
 
     def test_unknown_names_are_refused(self) -> None:
-        with self.assertRaises(matrix.SelectionError):
+        with self.assertRaises(matrix.SelectionError) as refused:
             matrix.select(_ROWS, ["mobile"], [])
+        self.assertIn("(targets: desktop, web, web-debug, web-release, gate)", str(refused.exception))
         with self.assertRaises(matrix.SelectionError):
             matrix.select(_ROWS, [], ["nope"])
 
@@ -64,7 +75,7 @@ class Unrunnable(unittest.TestCase):
 
 class Unions(unittest.TestCase):
     def test_needs_and_build_follow_the_selection(self) -> None:
-        web = matrix.select(_ROWS, ["web"], [])
+        web = matrix.select(_ROWS, ["web-debug"], [])
         self.assertEqual(matrix.toolchain_needs(web), toolchains.BUILD | {toolchains.Need.NODE, toolchains.Need.CHROME})
         self.assertEqual(matrix.scons_targets(web), ["build", "build-threads"])
         desktop = matrix.select(_ROWS, ["desktop"], [])
@@ -72,13 +83,18 @@ class Unions(unittest.TestCase):
         self.assertEqual(matrix.scons_targets(desktop), ["build"])
 
 
-def _real_rows() -> Sequence[matrix.Row[object]]:
+@functools.cache
+def _test_all() -> types.ModuleType:
     path = os.path.join(util.repo_root(), "tools", "test-all.py")
     spec = importlib.util.spec_from_file_location("buckminster_test_all_rows", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    rows: Sequence[matrix.Row[object]] = getattr(module, "ROWS")
+    return module
+
+
+def _real_rows() -> Sequence[matrix.Row[object]]:
+    rows: Sequence[matrix.Row[object]] = getattr(_test_all(), "ROWS")
     return rows
 
 
@@ -95,9 +111,18 @@ class RealRows(unittest.TestCase):
         # Linux is the platform the whole matrix runs on; a row it couldn't run would be one nobody runs.
         self.assertEqual(matrix.unrunnable(_real_rows(), matrix.Platform.LINUX), {})
 
-    def test_every_target_has_rows(self) -> None:
+    def test_every_web_variant_has_a_target(self) -> None:
+        variants = getattr(_test_all(), "WEB_VARIANTS")
         targets = {row.target for row in _real_rows()}
-        self.assertEqual(targets, set(matrix.Target))
+        self.assertEqual(targets, {matrix.DESKTOP, matrix.GATE} | {matrix.web_target(variant) for variant in variants})
+
+    def test_needs_stay_in_their_target(self) -> None:
+        # A need in another target would run in that target's CI job and again in this one's.
+        rows = _real_rows()
+        by_name = {row.name: row for row in rows}
+        for row in rows:
+            for need in row.needs:
+                self.assertEqual(by_name[need].target, row.target, f"{row.name} needs {need}, which is in another target")
 
 
 class DesktopOptIn(unittest.TestCase):
@@ -112,10 +137,10 @@ class DesktopOptIn(unittest.TestCase):
             os.environ[matrix.DESKTOP_OPT_IN] = self._saved
 
     def _desktop_row(self) -> matrix.Row[None]:
-        return matrix.Row("shows", matrix.Target.WEB, lambda _: True, holds=("cargo",), desktop=True)
+        return matrix.Row("shows", WEB_A, lambda _: True, holds=("cargo",), desktop=True)
 
     def test_a_desktop_row_needs_the_opt_in_on_windows_only(self) -> None:
-        rows = [self._desktop_row(), _row("needs-it", matrix.Target.WEB, needs=("shows",))]
+        rows = [self._desktop_row(), _row("needs-it", WEB_A, needs=("shows",))]
         reasons = matrix.unrunnable(rows, W)
         self.assertEqual(set(reasons), {"shows", "needs-it"})
         self.assertIn(matrix.DESKTOP_OPT_IN, reasons["shows"])

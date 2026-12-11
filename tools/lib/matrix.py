@@ -11,15 +11,32 @@ from typing import Generic, TypeVar
 from lib import util
 # Need and BUILD by name: Row has a field called toolchains, which would shadow the module inside the class.
 from lib.toolchains import BUILD, Need
+from lib.webvariant import WebVariant
 
 ContextT = TypeVar("ContextT")
 
 
-class Target(enum.Enum):
-    """Which build a row exercises, the axis CI's jobs split on (.github/workflows/ci.yml): the native desktop build, the web build (its Node and browser cells alike), or neither, for the static gates. Not PLAN.md's run targets (linux, wasm-desktop, web), which say where code runs: the Node cells are a run target of their own there, but test the web build."""
+class TargetFamily(enum.Enum):
+    """A kind of target: the native desktop build, a web build, or neither, for the static gates. `--target <family>` selects every target of it."""
     DESKTOP = "desktop"
     WEB = "web"
     GATE = "gate"
+
+
+@dataclasses.dataclass(frozen=True)
+class Target:
+    """The axis CI's jobs split on, one job per host and target (.github/workflows/ci.yml): the native desktop build, each web build variant (its Node and browser cells alike), or none, for the static gates. A row's target is the build it exercises, except the web rows that belong to no variant, which test-all places in whichever web target keeps the jobs even. The targets are those the rows declare, not a list of their own. Not PLAN.md's run targets (linux, wasm-desktop, web), which say where code runs: the Node cells are a run target of their own there, but test a web build."""
+    family: TargetFamily
+    name: str
+
+
+DESKTOP = Target(TargetFamily.DESKTOP, "desktop")
+GATE = Target(TargetFamily.GATE, "gate")
+
+
+def web_target(variant: WebVariant) -> Target:
+    """The target of a web build variant's rows."""
+    return Target(TargetFamily.WEB, f"web-{variant.name}")
 
 
 class Platform(enum.Enum):
@@ -64,13 +81,13 @@ class Row(Generic[ContextT]):
 
 
 class SelectionError(Exception):
-    """A selection naming a target or row that doesn't exist: the user's mistake, printed as a message."""
+    """A selection naming a target, family or row that doesn't exist: the user's mistake, printed as a message."""
 
 
 def select(rows: Sequence[Row[ContextT]], targets: Sequence[str], names: Sequence[str]) -> list[Row[ContextT]]:
-    """The rows a run covers, in declared order: those of the named targets and the named rows, each with the rows it needs (transitively); every row when neither is given."""
+    """The rows a run covers, in declared order: those of the named targets or families and the named rows, each with the rows it needs (transitively); every row when neither is given."""
     by_name = {row.name: row for row in rows}
-    known_targets = {target.value: target for target in Target}
+    known_targets = target_names(rows)
     for target in targets:
         if target not in known_targets:
             raise SelectionError(f"unknown target '{target}' (targets: {', '.join(known_targets)})")
@@ -79,7 +96,7 @@ def select(rows: Sequence[Row[ContextT]], targets: Sequence[str], names: Sequenc
             raise SelectionError(f"unknown row '{name}' (rows: {', '.join(by_name)})")
     if not targets and not names:
         return list(rows)
-    chosen = {row.name for row in rows if row.target in {known_targets[target] for target in targets}} | set(names)
+    chosen = {row.name for row in rows if row.target.name in targets or row.target.family.value in targets} | set(names)
     pending = list(chosen)
     while pending:
         for need in by_name[pending.pop()].needs:
@@ -87,6 +104,16 @@ def select(rows: Sequence[Row[ContextT]], targets: Sequence[str], names: Sequenc
                 chosen.add(need)
                 pending.append(need)
     return [row for row in rows if row.name in chosen]
+
+
+def target_names(rows: Sequence[Row[ContextT]]) -> list[str]:
+    """What `--target` takes: each family the rows declare, followed by its targets by name."""
+    names: list[str] = []
+    for family in TargetFamily:
+        targets = sorted({row.target.name for row in rows if row.target.family == family})
+        if targets:
+            names += [family.value] + [name for name in targets if name != family.value]
+    return names
 
 
 def holds_on(row: Row[ContextT], platform: Platform) -> tuple[str, ...]:

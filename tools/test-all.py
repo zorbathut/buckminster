@@ -1,4 +1,4 @@
-"""`./tool.bat test-all` -- the full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser; lib/matrix.py's Target is the coarser build axis CI splits on), the demo project's desktop and web smokes, plus the static gates as their own rows, with a per-row summary. `--target` and `--row` run part of it (lib/matrix.py), provisioning and building only what that part needs. Sections run concurrently (lib/sections.py), each printed whole in the order below once it and those before it finish. Every section runs even after a failure, except one whose input a failed section was meant to produce; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
+"""`./tool.bat test-all` -- the full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser; lib/matrix.py's Target is the build axis CI splits on, one per web variant), the demo project's desktop and web smokes, plus the static gates as their own rows, with a per-row summary. `--target` and `--row` run part of it (lib/matrix.py), provisioning and building only what that part needs. Sections run concurrently (lib/sections.py), each printed whole in the order below once it and those before it finish. Every section runs even after a failure, except one whose input a failed section was meant to produce; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
 
 import argparse
 import contextlib
@@ -189,8 +189,12 @@ def _demo_executable(dotnet: str) -> str | None:
         return None
 
 
-# The web build variants the matrix runs the wasm C# cells in: today's default, and the two AOT variants (tools/lib/webvariant.py).
-_WEB_VARIANTS = (webvariant.DEFAULT, webvariant.WebVariant(release=True, aot=True, threads=False), webvariant.WebVariant(release=True, aot=True, threads=True))
+# The web build variants the matrix runs the wasm C# cells in, each a target of its own (matrix.web_target): today's default, and the two AOT variants (tools/lib/webvariant.py).
+_WEB_THREADS = webvariant.WebVariant(release=True, aot=True, threads=True)
+WEB_VARIANTS = (webvariant.DEFAULT, webvariant.WebVariant(release=True, aot=True, threads=False), _WEB_THREADS)
+# The targets the web rows that belong to no C# variant run in, placed to keep the variants' CI jobs even (ARCHITECTURE.md "The test matrix"): the plain Rust wasm rows beside the default variant, and the threaded Rust and the threads backstop beside the threaded variant.
+_WEB_RUST = matrix.web_target(webvariant.DEFAULT)
+_WEB_RUST_THREADS = matrix.web_target(_WEB_THREADS)
 
 
 def _cell_name(base: str, variant: webvariant.WebVariant) -> str:
@@ -262,7 +266,7 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
             return _run_web_page_smoke(browser, browser.executable(context.tc), variant)
         return run
 
-    web = matrix.Target.WEB
+    web = matrix.web_target(variant)
     build = tuple(variant.scons_targets)
     rows: list[matrix.Row[Context]] = [matrix.Row(publish_name, web, publish, holds=publish_holds, scons_targets=build)]
     if variant.runs_on_node:
@@ -363,23 +367,23 @@ def _cs_native(context: Context) -> bool:
 
 # In the order the logs and the summary list them. What each holds: see lib/sections.py HOLDS.
 ROWS: list[matrix.Row[Context]] = [
-    matrix.Row("rust-native", matrix.Target.DESKTOP, _rust_native, holds=("cargo",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
+    matrix.Row("rust-native", matrix.DESKTOP, _rust_native, holds=("cargo",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
     # Node cells get timeouts because a hung wasm runtime would stall the matrix (and CI) forever; the browser cells are bounded by their drivers' own timeouts. Default-members only: the dump bin never builds for wasm.
-    matrix.Row("rust-wasm-node", matrix.Target.WEB, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=context.src, env=context.emsdk, timeout=600), holds=("cargo",), toolchains=frozenset({toolchains.Need.NODE})),
+    matrix.Row("rust-wasm-node", _WEB_RUST, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=context.src, env=context.emsdk, timeout=600), holds=("cargo",), toolchains=frozenset({toolchains.Need.NODE})),
     # Its own target and build dirs (buildtargets.threads_cargo), so no cargo hold.
-    matrix.Row("rust-wasm-node-threads", matrix.Target.WEB, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *context.threads_args], cwd=context.src, env=context.threads_env, timeout=900), toolchains=frozenset({toolchains.Need.NODE})),
+    matrix.Row("rust-wasm-node-threads", _WEB_RUST_THREADS, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *context.threads_args], cwd=context.src, env=context.threads_env, timeout=900), toolchains=frozenset({toolchains.Need.NODE})),
     # Staged once for every browser's row, which then holds nothing while its browser runs.
-    matrix.Row("rust-wasm-browser-stage", matrix.Target.WEB, _rust_wasm_browser_stage, holds=("cargo",)),
-    *[matrix.Row(browser.row_name("rust-wasm-browser"), matrix.Target.WEB, _rust_wasm_browser(browser), needs=("rust-wasm-browser-stage",), toolchains=browser.needs, unsupported=browser.unsupported) for browser in browsers.ALL],
-    matrix.Row("cs-native", matrix.Target.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
-    matrix.Row("cs-desktop-host", matrix.Target.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
-    matrix.Row("cs-desktop-windowed", matrix.Target.DESKTOP, lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOWED_SMOKE),
+    matrix.Row("rust-wasm-browser-stage", _WEB_RUST, _rust_wasm_browser_stage, holds=("cargo",)),
+    *[matrix.Row(browser.row_name("rust-wasm-browser"), _WEB_RUST, _rust_wasm_browser(browser), needs=("rust-wasm-browser-stage",), toolchains=browser.needs, unsupported=browser.unsupported) for browser in browsers.ALL],
+    matrix.Row("cs-native", matrix.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
+    matrix.Row("cs-desktop-host", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
+    matrix.Row("cs-desktop-windowed", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOWED_SMOKE),
     # A raw Release build, outside any publish lane: it restores into the libraries' shared obj/.
-    matrix.Row("web-variant-backstop", matrix.Target.WEB, lambda context: _check_variant_backstop(context.tc.dotnet), holds=("shared-tree",)),
-    *[row for variant in _WEB_VARIANTS for row in _wasm_rows(variant)],
+    matrix.Row("web-variant-backstop", _WEB_RUST_THREADS, lambda context: _check_variant_backstop(context.tc.dotnet), holds=("shared-tree",)),
+    *[row for variant in WEB_VARIANTS for row in _wasm_rows(variant)],
     # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
-    matrix.Row("static-check", matrix.Target.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
-    matrix.Row("api-check", matrix.Target.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),
+    matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
+    matrix.Row("api-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),
 ]
 
 
@@ -389,7 +393,7 @@ NEEDS = matrix.toolchain_needs(ROWS)
 
 def _parse(args: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="./tool.bat test-all", description="Run the test matrix, or the rows of some targets, or some rows by name, with what they need.")
-    parser.add_argument("--target", action="append", default=[], help=f"run every row of this target ({', '.join(target.value for target in matrix.Target)}); repeatable")
+    parser.add_argument("--target", action="append", default=[], help=f"run every row of this target, or of every target of this family ({', '.join(matrix.target_names(ROWS))}); repeatable")
     parser.add_argument("--row", action="append", default=[], help="run this row, and the rows it needs; repeatable")
     # Internal: the scheduler's child for one row, after the parent has provisioned and built (lib/sections.py).
     parser.add_argument("--child", help=argparse.SUPPRESS)
