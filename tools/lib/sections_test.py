@@ -60,6 +60,20 @@ class NextStep(unittest.TestCase):
         self.assertEqual(sections.next_step(listed, {}, [], 2, _HOLDS).start, ["publish", "lone"])
 
 
+    def test_what_holds_a_section_back_is_named(self) -> None:
+        listed = [_section("a", holds=("tree",)), _section("b", holds=("tree",)), _section("c"), _section("d", holds=("tree",))]
+        step = sections.next_step(listed, {}, ["a"], 2, _HOLDS)
+        self.assertEqual(step.start, ["c"])
+        # b's hold is at capacity even though a slot was free when its turn came; d is held back by the same hold, though the slots ran out before its turn too.
+        self.assertEqual(step.blocked, {"b": "tree", "d": "tree"})
+
+    def test_a_section_whose_holds_are_free_waits_on_a_slot(self) -> None:
+        listed = [_section("a"), _section("b", holds=("budget",)), _section("c")]
+        step = sections.next_step(listed, {}, ["a"], 2, _HOLDS)
+        self.assertEqual(step.start, ["b"])
+        self.assertEqual(step.blocked, {"c": None})
+
+
 class Validate(unittest.TestCase):
     def test_a_need_declared_later_is_refused(self) -> None:
         with self.assertRaises(ValueError):
@@ -95,9 +109,10 @@ class Run(unittest.TestCase):
             captured = io.StringIO()
             # The children write to their own logs; only the parent's prints come here, and the parent copies the logs in.
             with redirect_stdout(captured):
-                report = sections.run(listed, logs, lambda name: print(f"== {name}"))
+                report = sections.Report()
+                sections.run(listed, logs, lambda name: print(f"== {name}"), report)
             self.assertEqual(sorted(os.listdir(logs)), ["broken.log", "first.log", "raises.log"])
-        self.assertEqual([(outcome.name, outcome.passed) for outcome in report.outcomes], [("first", True), ("broken", False), ("after-broken", False), ("raises", False)])
+        self.assertEqual([(outcome.name, outcome.passed) for outcome in [report.outcomes[section.name] for section in listed]], [("first", True), ("broken", False), ("after-broken", False), ("raises", False)])
         text = captured.getvalue()
         banners = [line for line in text.splitlines() if line.startswith("== ")]
         self.assertEqual(banners, ["== first", "== broken", "== after-broken", "== raises"])
@@ -115,8 +130,10 @@ class Run(unittest.TestCase):
             logs = os.path.join(work, "logs")
             os.makedirs(logs)
             with mock.patch.object(sections, "SECTION_TIMEOUT", 3.0), redirect_stdout(io.StringIO()):
-                report = sections.run([sections.Section("hung", hung)], logs, lambda _: None)
-            self.assertEqual([(outcome.name, outcome.passed) for outcome in report.outcomes], [("hung", False)])
+                report = sections.Report()
+                sections.run([sections.Section("hung", hung)], logs, lambda _: None, report)
+            self.assertEqual([(outcome.name, outcome.passed) for outcome in report.outcomes.values()], [("hung", False)])
+            self.assertEqual(report.killed, {"hung"})
             self.assertFalse(_beating(heartbeat), "the hung section's grandchild outlived the kill")
 
     def test_a_finished_sections_processes_live_until_the_run_ends(self) -> None:
@@ -131,9 +148,40 @@ class Run(unittest.TestCase):
             logs = os.path.join(work, "logs")
             os.makedirs(logs)
             with redirect_stdout(io.StringIO()):
-                report = sections.run([sections.Section("starts", starts), sections.Section("checks", checks, needs=("starts",))], logs, lambda _: None)
-            self.assertEqual([(outcome.name, outcome.passed) for outcome in report.outcomes], [("starts", True), ("checks", True)])
+                listed = [sections.Section("starts", starts), sections.Section("checks", checks, needs=("starts",))]
+                report = sections.Report()
+                sections.run(listed, logs, lambda _: None, report)
+            self.assertEqual([(outcome.name, outcome.passed) for outcome in [report.outcomes[section.name] for section in listed]], [("starts", True), ("checks", True)])
             self.assertFalse(_beating(heartbeat), "a section's processes outlived the run")
+
+
+class Waits(unittest.TestCase):
+    def test_a_section_is_ready_once_its_need_passes_and_waits_on_a_held_tree(self) -> None:
+        # first holds the tree for a moment, so second, which needs nothing, waits on the tree; after waits on first and then not at all.
+        listed = [
+            sections.Section("first", _python("import time; time.sleep(1.0)"), holds=("tree",)),
+            sections.Section("second", _python("pass"), holds=("tree",)),
+            sections.Section("after", _python("pass"), needs=("first",)),
+        ]
+        # Slots enough for all three, so nothing waits on one.
+        with tempfile.TemporaryDirectory() as logs, redirect_stdout(io.StringIO()), mock.patch.object(sections, "HOLDS", _HOLDS), mock.patch.object(sections, "SLOTS", 4):
+            report = sections.Report()
+            sections.run(listed, logs, lambda _: None, report)
+        first, second, after = [report.outcomes[section.name].schedule for section in listed]
+        assert first is not None and second is not None and after is not None and first.started_at is not None and second.started_at is not None
+        first_ended = first.started_at + report.outcomes["first"].seconds
+        self.assertGreaterEqual(second.started_at, first_ended)
+        self.assertGreater(second.wait.holds["tree"], 0.8)
+        self.assertEqual(second.wait.slot, 0.0)
+        self.assertGreaterEqual(after.ready_at, first_ended)
+        self.assertEqual((after.wait.slot, after.wait.holds), (0.0, {}))
+
+    def test_a_section_never_run_has_no_times(self) -> None:
+        listed = [sections.Section("broken", _python("import sys; sys.exit(1)")), sections.Section("after", _python("pass"), needs=("broken",))]
+        with tempfile.TemporaryDirectory() as logs, redirect_stdout(io.StringIO()):
+            report = sections.Report()
+            sections.run(listed, logs, lambda _: None, report)
+        self.assertIsNone(report.outcomes["after"].schedule)
 
 
 if __name__ == "__main__":

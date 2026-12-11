@@ -723,7 +723,8 @@ def run(args: list[str]) -> None:
         log_dir = tempfile.mkdtemp(prefix="test-all-logs-", dir=os.path.join(src, "target"))
         this = os.path.abspath(__file__)
         schedule = [sections.Section(row.name, (sys.executable, "-u", this, "--child", row.name), needs=row.needs, holds=matrix.holds_on(row, platform)) for row in runnable]
-        report = sections.run(schedule, log_dir, _banner)
+        report = sections.Report()
+        sections.run(schedule, log_dir, _banner, report)
         shutil.rmtree(log_dir)
         matrix_seconds = time.monotonic() - matrix_start
         # After every section, so it sees everything they wrote.
@@ -732,7 +733,7 @@ def run(args: list[str]) -> None:
 
         _banner("summary")
         print(f"{'build':40s}      {build_seconds:7.1f}s")
-        outcomes = {outcome.name: outcome for outcome in report.outcomes}
+        outcomes = report.outcomes
         for row in selected:
             if row.name in not_run:
                 print(f"{row.name:40s} NOT RUN  {not_run[row.name]}")
@@ -747,7 +748,7 @@ def run(args: list[str]) -> None:
         if report.killed:
             # The backstop's kill may have torn what the section was writing, so the tree stays marked unfinished (tools/lib/buildguard.py).
             raise util.Terminated(1)
-        sys.exit(0 if covered and all(outcome.passed for outcome in report.outcomes) else 1)
+        sys.exit(0 if covered and all(outcome.passed for outcome in report.outcomes.values()) else 1)
 
 
 if __name__ == "__main__":

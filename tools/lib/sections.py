@@ -46,22 +46,43 @@ class Section:
     holds: tuple[str, ...] = ()
 
 
+@dataclasses.dataclass
+class Wait:
+    """How long a section waited between its needs passing and its start, by what held it back: a free slot, or (when one of its holds was at capacity) that hold. A hold wins over a slot, since more slots wouldn't have started it."""
+    slot: float = 0.0
+    holds: dict[str, float] = dataclasses.field(default_factory=lambda: {})
+
+
+@dataclasses.dataclass
+class Schedule:
+    """When a section's needs had all passed and when it started (time.monotonic()), and what it waited on in between."""
+    ready_at: float
+    # None while it waits.
+    started_at: float | None = None
+    wait: Wait = dataclasses.field(default_factory=Wait)
+
+
 @dataclasses.dataclass(frozen=True)
 class Outcome:
     name: str
     passed: bool
     seconds: float
+    # None for a section that never ran, because a need failed.
+    schedule: Schedule | None
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass
 class Report:
-    # In declared order.
-    outcomes: list[Outcome]
+    """What a run found, filled in as it goes, so a run cut short still has what finished and what was ready to run or running then (scheduled)."""
+    # As each section finishes.
+    outcomes: dict[str, Outcome] = dataclasses.field(default_factory=lambda: {})
+    # The sections ready to run, waiting or running, that haven't finished.
+    scheduled: dict[str, Schedule] = dataclasses.field(default_factory=lambda: {})
     # The machine's memory in use (MemTotal less MemAvailable) when the run started, and at its highest while it ran, in MiB: what the run cost the machine, for sizing SLOTS and the holds. Per-section figures would mislead, since a .NET build does its work in reused MSBuild nodes and compiler servers that aren't the section's own processes.
-    memory_start_mib: float
-    memory_peak_mib: float
+    memory_start_mib: float = 0.0
+    memory_peak_mib: float = 0.0
     # The sections the backstop killed, which may have died mid-write.
-    killed: tuple[str, ...]
+    killed: set[str] = dataclasses.field(default_factory=lambda: set())
 
 
 def _chain_lengths(sections: Sequence[Section]) -> dict[str, int]:
@@ -103,10 +124,12 @@ class Step:
     start: list[str]
     # Sections that can never run, because a need failed: each with the need that failed.
     unrunnable: list[tuple[str, str]]
+    # Sections whose needs have passed but that can't start yet: each with the first of its holds at capacity, or None when only a free slot is missing.
+    blocked: dict[str, str | None]
 
 
 def next_step(sections: Sequence[Section], finished: Mapping[str, bool], running: Collection[str], slots: int, holds: Mapping[str, int]) -> Step:
-    """What the scheduler does next, given which sections have finished (and whether they passed) and which are running. Starts the sections with the longest chains of dependents first, in declared order among equals, as far as the free slots and the holds' capacities allow."""
+    """What the scheduler does next, given which sections have finished (and whether they passed) and which are running. Starts the sections with the longest chains of dependents first, in declared order among equals, as far as the free slots and the holds' capacities allow, and says what holds back the rest."""
     by_name = {section.name: section for section in sections}
     chains = _chain_lengths(sections)
     held = {hold: sum(1 for name in running for each in by_name[name].holds if each == hold) for hold in holds}
@@ -123,15 +146,17 @@ def next_step(sections: Sequence[Section], finished: Mapping[str, bool], running
     order = {section.name: index for index, section in enumerate(sections)}
     candidates.sort(key=lambda section: (-chains[section.name], order[section.name]))
     start: list[str] = []
+    blocked: dict[str, str | None] = {}
     free = slots - len(running)
     for section in candidates:
-        if len(start) == free:
-            break
-        if all(held[hold] < holds[hold] for hold in section.holds):
-            start.append(section.name)
-            for hold in section.holds:
-                held[hold] += 1
-    return Step(start, unrunnable)
+        full = next((hold for hold in section.holds if held[hold] >= holds[hold]), None)
+        if full is not None or len(start) == free:
+            blocked[section.name] = full
+            continue
+        start.append(section.name)
+        for hold in section.holds:
+            held[hold] += 1
+    return Step(start, unrunnable, blocked)
 
 
 def printable(sections: Sequence[Section], finished: Collection[str], printed: int) -> int:
@@ -178,29 +203,29 @@ class _Child:
             _win_close(self._job)
 
 
-def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]) -> Report:
-    """Runs the sections concurrently (SLOTS at once, within HOLDS) and reports their outcomes in declared order. Prints a line as each starts and finishes, and each section's log whole, under its banner, once it and every section before it have finished."""
+def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None], report: Report) -> None:
+    """Runs the sections concurrently (SLOTS at once, within HOLDS), filling in `report` as they finish. Prints a line as each starts and finishes, and each section's log whole, under its banner, once it and every section before it have finished."""
     validate(sections, HOLDS)
     by_name = {section.name: section for section in sections}
     finished: dict[str, bool] = {}
-    outcomes: dict[str, Outcome] = {}
     # Each running section's child, and when it started.
     running: dict[str, tuple[_Child, float]] = {}
     unrun_reasons: dict[str, str] = {}
     # Every child a section ran as, released when the run ends.
     children: list[_Child] = []
-    # Sections killed by the backstop, which are killed once.
-    killed: set[str] = set()
+    # What held each waiting section back at the last step, charged to it when the next one comes.
+    blocked: dict[str, str | None] = {}
+    last_step = time.monotonic()
     printed = 0
-    memory_start = _memory_in_use_mib()
-    memory_peak = [memory_start]
+    report.memory_start_mib = _memory_in_use_mib()
+    report.memory_peak_mib = report.memory_start_mib
 
     def log_path(name: str) -> str:
         return os.path.join(log_dir, f"{name}.log")
 
     def finish(name: str, passed: bool, seconds: float) -> None:
         finished[name] = passed
-        outcomes[name] = Outcome(name, passed, seconds)
+        report.outcomes[name] = Outcome(name, passed, seconds, report.scheduled.pop(name, None))
         print(f"-- finished {name}: {'PASS' if passed else 'FAIL'} in {seconds:.1f}s", flush=True)
 
     def print_ready() -> None:
@@ -220,6 +245,18 @@ def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]
     try:
         while len(finished) < len(sections):
             step = next_step(sections, finished, running, SLOTS, HOLDS)
+            # Nothing changes what holds a section back between steps, so the time since the last one goes to what held each back then.
+            now = time.monotonic()
+            for name, hold in blocked.items():
+                wait = report.scheduled[name].wait
+                if hold is None:
+                    wait.slot += now - last_step
+                else:
+                    wait.holds[hold] = wait.holds.get(hold, 0.0) + now - last_step
+            last_step = now
+            blocked = step.blocked
+            for name in [*step.start, *step.blocked]:
+                report.scheduled.setdefault(name, Schedule(ready_at=now))
             for name, need in step.unrunnable:
                 unrun_reasons[name] = f"{need}, which it needs, failed"
                 finish(name, False, 0.0)
@@ -227,14 +264,15 @@ def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]
                 print(f"-- started {name}", flush=True)
                 child = _Child(by_name[name].argv, log_path(name))
                 children.append(child)
-                running[name] = (child, time.monotonic())
+                running[name] = (child, now)
+                report.scheduled[name].started_at = now
             print_ready()
             if step.unrunnable:
                 # Failing these may have made more unrunnable.
                 continue
             if not running:
                 raise RuntimeError(f"the section scheduler stalled with {sorted(set(by_name) - set(finished))} unfinished; a hold's capacity is too small for a section that holds it")
-            _reap_one(running, finish, log_path, memory_peak, killed)
+            _reap_one(running, finish, log_path, report)
         print_ready()
     except BaseException:
         # Ctrl-C, SIGTERM or a bug in the scheduler: what has finished still prints, and the rest says where its log is.
@@ -247,14 +285,13 @@ def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]
         for child in children:
             child.release()
         _restore_termination_handlers(previous)
-    return Report([outcomes[section.name] for section in sections], memory_start, memory_peak[0], tuple(sorted(killed)))
 
 
 # How often, in seconds, the parent says which sections are still running, so a long one isn't silence.
 _PROGRESS_INTERVAL = 60.0
 
 
-def _reap_one(running: dict[str, tuple[_Child, float]], finish: Callable[[str, bool, float], None], log_path: Callable[[str], str], memory_peak: list[float], killed: set[str]) -> None:
+def _reap_one(running: dict[str, tuple[_Child, float]], finish: Callable[[str, bool, float], None], log_path: Callable[[str], str], report: Report) -> None:
     """Waits for the next section's child to exit, or kills one that ran past SECTION_TIMEOUT, and records it; samples the machine's memory meanwhile. A child that exits on its own keeps its group or job until the run ends: an MSBuild node or compiler server it started may be serving another section's build by then."""
     last_progress = time.monotonic()
     while True:
@@ -264,11 +301,11 @@ def _reap_one(running: dict[str, tuple[_Child, float]], finish: Callable[[str, b
                 del running[name]
                 finish(name, code == 0, time.monotonic() - started)
                 return
-        memory_peak[0] = max(memory_peak[0], _memory_in_use_mib())
+        report.memory_peak_mib = max(report.memory_peak_mib, _memory_in_use_mib())
         now = time.monotonic()
         for name, (child, started) in running.items():
-            if now - started > SECTION_TIMEOUT and name not in killed:
-                killed.add(name)
+            if now - started > SECTION_TIMEOUT and name not in report.killed:
+                report.killed.add(name)
                 with open(log_path(name), "a", encoding="utf-8") as log:
                     log.write(f"\nFAIL: killed after {SECTION_TIMEOUT:.0f}s, the section backstop (lib/sections.py)\n")
                 child.kill()
