@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - Standalone game projects (`project.xml`, `IUsergame`).
-- Rendering: a WebGPU-style render API (`Buckminster.Rll`) and a renderer over it (`Buckminster.Rhl`).
+- Rendering: a WebGPU-style render API (`Buckminster.Rll`) and a renderer over it (`Buckminster.Rhl`), with a notice on the web page saying why when rendering can't start (`.buckminster-notice`).
 - Shaders and shader sets (`.shaderset`).
 - Web window events (`canvas.buckminster-window`).
 - Mouse input (`Window.MouseButton`).

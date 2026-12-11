@@ -3,7 +3,7 @@
 // Element ids are minted here, once per page, because the DOM's id namespace is the page's: platforms created one after another (the wasm test host makes one per test) must never mint the same id. Ids are the host's bookkeeping, not a styling hook: a page styles windows through the buckminster-window class.
 let nextCanvas = 1;
 
-// A window's default CSS: no focus ring (a focused game would otherwise wear one over its frame), and the size it was created at in CSS pixels, applied at zero specificity, so any page rule on .buckminster-window replaces it: the page decides how big a window is shown, and the window's size follows. The custom properties carry the default and are not a hook either.
+// The host's default CSS, at zero specificity, so any page rule on the same class replaces it. A window: no focus ring (a focused game would otherwise wear one over its frame), and the size it was created at in CSS pixels, so the page decides how big a window is shown, and the window's size follows; the custom properties carry the default and are not a hook either. The render-failure notice: over the whole viewport, the canvases included.
 let defaultStyleInstalled = false;
 
 function installDefaultStyle() {
@@ -11,7 +11,11 @@ function installDefaultStyle() {
         return;
     }
     const style = document.createElement('style');
-    style.textContent = ':where(canvas.buckminster-window) { display: block; outline: none; width: var(--buckminster-created-width); height: var(--buckminster-created-height); }';
+    style.textContent = [
+        ':where(canvas.buckminster-window) { display: block; outline: none; width: var(--buckminster-created-width); height: var(--buckminster-created-height); }',
+        ':where(.buckminster-notice) { position: fixed; inset: 0; z-index: 1; overflow: auto; box-sizing: border-box; padding: 2em; background: #fff; color: #000; font: 16px/1.5 system-ui, sans-serif; }',
+        ':where(.buckminster-notice pre) { white-space: pre-wrap; }',
+    ].join('\n');
     document.head.prepend(style);
     defaultStyleInstalled = true;
 }
@@ -668,4 +672,183 @@ export function writeClipboard(text) {
 
 export function setTitle(title) {
     document.title = title;
+}
+
+// The player's notice when the engine can't draw, in plain DOM since there's no WebGPU to draw it with. The RLL announces each render-init failure as a buckminster-render-failed event on the window, with the facts gathered where the request failed (the detail's fields: src/rll/js/library_buckminster_rll.js). Listened for from this module's first import, so failures of every platform instance, and of demesnes with no window, reach it.
+window.addEventListener('buckminster-render-failed', (event) => {
+    showRenderFailure(event.detail);
+});
+
+// Why the engine can't draw, as far as the facts tell: a key of renderFailureCopy. Pure. pageGpu is the page's own navigator.gpu, which differs from gpu when a worker's WebGPU is off on its own.
+export function diagnoseRenderFailure(stage, adapterUnavailable, gpu, secureContext, pageGpu, userAgent) {
+    // Every browser keeps WebGPU from a page that isn't a secure context, so nothing else can be told there.
+    if (!secureContext) {
+        return 'insecure-context';
+    }
+    if (stage !== 'adapter') {
+        return 'unknown';
+    }
+    if (!gpu) {
+        // The page has WebGPU and the engine's worker doesn't: no advice here covers that.
+        if (pageGpu) {
+            return 'unknown';
+        }
+        // Desktop Firefox turns WebGPU off with about:config's dom.webgpu.enabled, which is off by default where it hasn't shipped WebGPU (Linux, as of 161). Android's Firefox has no about:config to set it in.
+        if (/Firefox\//.test(userAgent) && !/Android|Mobile|Tablet/.test(userAgent)) {
+            return 'firefox-pref';
+        }
+        // Chrome on Linux, and the browsers built on it, keep WebGPU behind chrome://flags where they haven't shipped it; elsewhere Chrome ships it, so its absence there is a policy or a build no flag of ours fixes. ChromeOS and Android say Linux too, and ship it.
+        if (/Chrome\//.test(userAgent) && /Linux/.test(userAgent) && !/Android|CrOS|Mobile/.test(userAgent)) {
+            return 'chrome-flag';
+        }
+        return 'api-missing';
+    }
+    // WebGPU is there and the browser gave no adapter: Firefox, for one, refuses adapters on its blocklist.
+    return adapterUnavailable ? 'adapter-refused' : 'unknown';
+}
+
+// The notice's words per diagnosis: a title, paragraphs, and steps to follow, if any.
+const renderFailureCopy = {
+    'insecure-context': {
+        title: '[PLACEHOLDER-COPY: This game can\'t draw on this page]',
+        paragraphs: ['[PLACEHOLDER-COPY: Browsers offer WebGPU, which this game draws with, only to secure pages (https, or a page on this computer), and this page isn\'t one. Whoever hosts the game needs to serve it over https.]'],
+        steps: [],
+    },
+    'firefox-pref': {
+        title: '[PLACEHOLDER-COPY: WebGPU is turned off in this Firefox]',
+        paragraphs: ['[PLACEHOLDER-COPY: This game draws with WebGPU, which this Firefox has switched off. To turn it on:]'],
+        steps: [
+            '[PLACEHOLDER-COPY: Open about:config in a new tab, and accept its warning.]',
+            '[PLACEHOLDER-COPY: Search for dom.webgpu.enabled, and set it to true.]',
+            '[PLACEHOLDER-COPY: Reload this page.]',
+        ],
+    },
+    'chrome-flag': {
+        title: '[PLACEHOLDER-COPY: WebGPU is turned off in this browser]',
+        paragraphs: ['[PLACEHOLDER-COPY: This game draws with WebGPU, which this browser keeps behind a flag on Linux. To turn it on:]'],
+        steps: [
+            '[PLACEHOLDER-COPY: Open chrome://flags in a new tab.]',
+            '[PLACEHOLDER-COPY: Search for "Unsafe WebGPU Support" and "Vulkan", and set both to Enabled.]',
+            '[PLACEHOLDER-COPY: Relaunch the browser, and reload this page.]',
+        ],
+    },
+    'api-missing': {
+        title: '[PLACEHOLDER-COPY: This browser doesn\'t offer WebGPU]',
+        paragraphs: ['[PLACEHOLDER-COPY: This game draws with WebGPU, which this browser doesn\'t offer, or has turned off. A current version of Chrome, Edge, Safari or Firefox can run it.]'],
+        steps: [],
+    },
+    'adapter-refused': {
+        title: '[PLACEHOLDER-COPY: The browser wouldn\'t give this game a graphics device]',
+        paragraphs: ['[PLACEHOLDER-COPY: This browser has WebGPU, but refused the game a graphics adapter. Browsers do that for graphics cards or drivers they don\'t trust. Updating the graphics driver or the browser may help.]'],
+        steps: [],
+    },
+    'unknown': {
+        title: '[PLACEHOLDER-COPY: This game couldn\'t start its graphics]',
+        paragraphs: ['[PLACEHOLDER-COPY: Something kept WebGPU, which this game draws with, from starting. The details below are what the game saw; include them if you report this.]'],
+        steps: [],
+    },
+};
+
+function renderFailureCopyOf(diagnosis) {
+    if (!Object.hasOwn(renderFailureCopy, diagnosis)) {
+        throw new Error(`buckminster: no notice words for the render-failure diagnosis '${diagnosis}'`);
+    }
+    return renderFailureCopy[diagnosis];
+}
+
+// Every diagnosis there are words for.
+export function renderFailureDiagnoses() {
+    return Object.keys(renderFailureCopy);
+}
+
+// A diagnosis's words, title first, as one text.
+export function renderFailureWords(diagnosis) {
+    const copy = renderFailureCopyOf(diagnosis);
+    return [copy.title, ...copy.paragraphs, ...copy.steps].join('\n');
+}
+
+// While a notice shows, the page's other elements are inert, the windows' canvases, mirrors and text agents among them, and so are those added after it: nothing behind it takes focus, so the browser's own keys (reloading, as its advice may say) work, and assistive tech meets only the notice. A page (or a test) that removes the notice gets back what this made inert, and only that.
+const madeInert = new Set();
+
+function quietBehindNotice(element) {
+    if (element instanceof HTMLElement && !element.classList.contains('buckminster-notice') && !element.inert) {
+        element.inert = true;
+        madeInert.add(element);
+    }
+}
+
+const inertBehindNotice = new MutationObserver((records) => {
+    if (!document.querySelector('.buckminster-notice')) {
+        for (const element of madeInert) {
+            element.inert = false;
+        }
+        madeInert.clear();
+        inertBehindNotice.disconnect();
+        return;
+    }
+    for (const record of records) {
+        for (const node of record.addedNodes) {
+            quietBehindNotice(node);
+        }
+    }
+});
+
+// The page's one notice, made by the first failure and kept for the page's life, even past the engine's shutdown; a later failure adds its facts beneath, unless the same facts are there already (a game retrying in a loop). Found in the page rather than remembered here, so a page (or a test) that removes it gets a fresh one from the next failure.
+function showRenderFailure(detail) {
+    installDefaultStyle();
+    const pageGpu = 'gpu' in navigator;
+    let notice = document.querySelector('.buckminster-notice');
+    if (!notice) {
+        const diagnosis = diagnoseRenderFailure(detail.stage, detail.adapterUnavailable, detail.gpu, detail.secureContext, pageGpu, navigator.userAgent);
+        const copy = renderFailureCopyOf(diagnosis);
+        notice = document.createElement('div');
+        notice.className = 'buckminster-notice';
+        notice.setAttribute('role', 'alert');
+        notice.tabIndex = -1;
+        notice.dataset.diagnosis = diagnosis;
+        const title = document.createElement('h1');
+        title.textContent = copy.title;
+        notice.append(title);
+        for (const text of copy.paragraphs) {
+            const paragraph = document.createElement('p');
+            paragraph.textContent = text;
+            notice.append(paragraph);
+        }
+        if (copy.steps.length > 0) {
+            const steps = document.createElement('ol');
+            for (const text of copy.steps) {
+                const step = document.createElement('li');
+                step.textContent = text;
+                steps.append(step);
+            }
+            notice.append(steps);
+        }
+        const heading = document.createElement('h2');
+        heading.textContent = '[PLACEHOLDER-COPY: Details]';
+        notice.append(heading);
+        document.body.append(notice);
+        for (const element of document.body.children) {
+            quietBehindNotice(element);
+        }
+        inertBehindNotice.observe(document.body, { childList: true });
+        notice.focus({ preventScroll: true });
+    }
+    // The facts as they were, under their own names: not copy.
+    const text = [
+        `stage: ${detail.stage}`,
+        `message: ${detail.message}`,
+        `adapterUnavailable: ${detail.adapterUnavailable}`,
+        `gpu: ${detail.gpu}`,
+        `secureContext: ${detail.secureContext}`,
+        `worker: ${detail.worker}`,
+        `pageGpu: ${pageGpu}`,
+        `userAgent: ${navigator.userAgent}`,
+    ].join('\n');
+    if ([...notice.querySelectorAll('pre[data-facts]')].some((shown) => shown.textContent === text)) {
+        return;
+    }
+    const facts = document.createElement('pre');
+    facts.dataset.facts = '';
+    facts.textContent = text;
+    notice.append(facts);
 }

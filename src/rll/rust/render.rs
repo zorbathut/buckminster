@@ -1055,7 +1055,11 @@ pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), Ffi
         let completions = Arc::new(Mutex::new(Completions::default()));
         let instance = unsafe { wg::wgpuCreateInstance(ptr::null()) };
         if instance.is_null() {
-            init_failed(demesne.raw(), "wgpuCreateInstance returned null");
+            init_failed(
+                demesne.raw(),
+                InitFailure::Instance,
+                "wgpuCreateInstance returned null",
+            );
             d.insert_state(RenderState::new(
                 Stage::Failed,
                 completions,
@@ -1117,10 +1121,58 @@ pub(crate) fn render_pump(demesne: Rid<handle::Demesne>) -> Result<RenderInitSta
     })
 }
 
-// Reports why a demesne's render initialization failed; the caller moves it to Failed.
-fn init_failed(demesne_raw: u64, what: &str) {
-    log::error!("render init failed on demesne {demesne_raw:#x}: {what}");
+// The init step that failed, which the web page's diagnosis starts from.
+#[derive(Clone, Copy)]
+#[cfg_attr(
+    not(target_os = "emscripten"),
+    expect(dead_code, reason = "only the web announces a failure")
+)]
+enum InitFailure {
+    Instance,
+    Adapter { unavailable: bool },
+    Device,
+    Probe,
 }
+
+// Reports why a demesne's render initialization failed; the caller moves it to Failed.
+fn init_failed(demesne_raw: u64, failure: InitFailure, what: &str) {
+    log::error!("render init failed on demesne {demesne_raw:#x}: {what}");
+    announce_init_failure(failure, what);
+}
+
+#[cfg(target_os = "emscripten")]
+unsafe extern "C" {
+    // src/rll/js/library_buckminster_rll.js.
+    fn buckminster_rll_render_failed(
+        stage: *const std::ffi::c_char,
+        message: *const u8,
+        message_len: usize,
+        adapter_unavailable: bool,
+    );
+}
+
+// Tells the page, which shows the player why the game can't draw (src/host-web/cs/host.js). The page's facts are gathered on this thread, the one whose request failed, since a worker's WebGPU can differ from the page's.
+#[cfg(target_os = "emscripten")]
+fn announce_init_failure(failure: InitFailure, what: &str) {
+    let (stage, adapter_unavailable) = match failure {
+        InitFailure::Instance => (c"instance", false),
+        InitFailure::Adapter { unavailable } => (c"adapter", unavailable),
+        InitFailure::Device => (c"device", false),
+        InitFailure::Probe => (c"probe", false),
+    };
+    unsafe {
+        buckminster_rll_render_failed(
+            stage.as_ptr(),
+            what.as_ptr(),
+            what.len(),
+            adapter_unavailable,
+        )
+    };
+}
+
+// Desktop has no page: the log is its whole report.
+#[cfg(not(target_os = "emscripten"))]
+fn announce_init_failure(_failure: InitFailure, _what: &str) {}
 
 // One step per pump; the device request's callback can only fire in a later ProcessEvents. Split from render_pump so tests can inject completions.
 fn advance(core: &mut RenderCore, demesne_raw: u64) {
@@ -1132,8 +1184,12 @@ fn advance(core: &mut RenderCore, demesne_raw: u64) {
                 return;
             };
             if status != wg::WGPURequestAdapterStatus_WGPURequestAdapterStatus_Success {
+                // Unavailable is the provider's "no WebGPU here" (on the web: no navigator.gpu, or a null adapter), as against an error.
+                let unavailable =
+                    status == wg::WGPURequestAdapterStatus_WGPURequestAdapterStatus_Unavailable;
                 init_failed(
                     demesne_raw,
+                    InitFailure::Adapter { unavailable },
                     &format!("adapter request ended with status {status}: {message}"),
                 );
                 core.stage = Stage::Failed;
@@ -1187,6 +1243,7 @@ fn advance(core: &mut RenderCore, demesne_raw: u64) {
             if status != wg::WGPURequestDeviceStatus_WGPURequestDeviceStatus_Success {
                 init_failed(
                     demesne_raw,
+                    InitFailure::Device,
                     &format!("device request ended with status {status}: {message}"),
                 );
                 unsafe { wg::wgpuAdapterRelease(adapter) };
@@ -1257,7 +1314,11 @@ fn settle_probe(
             }
         },
     };
-    init_failed(demesne_raw, &format!("the integer clear probe {failure}"));
+    init_failed(
+        demesne_raw,
+        InitFailure::Probe,
+        &format!("the integer clear probe {failure}"),
+    );
     core.probe = None;
     // A deliberate release, like teardown's: the loss it causes (delivered later, on web) is not a fault.
     core.lost_watch.tearing_down.store(true, Ordering::Release);
