@@ -284,8 +284,25 @@ def _stamp_problems(game: str, record: dict[str, object], assemblies: list[str])
     return problems
 
 
+def _content_problems(source: str, shipped: str) -> list[str]:
+    """Each file of a project's content that an export doesn't carry byte for byte."""
+    problems: list[str] = []
+    for directory, subdirs, names in os.walk(source):
+        subdirs.sort()
+        for name in sorted(names):
+            relative = os.path.relpath(os.path.join(directory, name), source)
+            copy = os.path.join(shipped, relative)
+            if not os.path.isfile(copy):
+                problems.append(f"the export doesn't ship content/{relative}")
+                continue
+            with open(os.path.join(source, relative), "rb") as origin, open(copy, "rb") as handle:
+                if origin.read() != handle.read():
+                    problems.append(f"the export's content/{relative} differs from the project's")
+    return problems
+
+
 def _export_linux(context: "Context") -> bool:
-    """The desktop export row, with the symbols shipped (the web row keeps them, so both modes run): the demo exported for linux-x64 runs headless from its folder alone; no file of the export names a path of this machine; each assembly carries its repository's revision; and each debug file the record names sits beside its binary, the Rust library's matching it by build-id."""
+    """The desktop export row, with the symbols shipped (the web row keeps them, so both modes run): the demo exported for linux-x64 runs headless from its folder alone; no file of the export names a path of this machine; each assembly carries its repository's revision; each debug file the record names sits beside its binary, the Rust library's matching it by build-id; and the demo's content ships beside the executable unchanged."""
     out = _export_demo(context, "linux-x64", "export-linux-x64", export.SYMBOLS_SHIP)
     if out is None:
         return False
@@ -295,6 +312,12 @@ def _export_linux(context: "Context") -> bool:
     with open(os.path.join(context.tc.wgpu_native, "lib", "libwgpu_native.so"), "rb") as handle:
         problems = _path_leaks(out, [handle.read()])
     problems += _stamp_problems(game, record, [binary["path"] for binary in record["binaries"] if binary["path"].endswith(".dll")])
+    problems += _content_problems(os.path.join(util.repo_root(), "demo", "usergame", projectgen.CONTENT_DIR), os.path.join(game, projectgen.CONTENT_DIR))
+    # The headless run never reads content, so the option that finds it beside the executable is checked where it lands.
+    with open(os.path.join(game, "BuckminsterDemo.runtimeconfig.json"), encoding="utf-8") as handle:
+        content_option = json.load(handle).get("runtimeOptions", {}).get("configProperties", {}).get("Buckminster.ContentDirectory")
+    if content_option != projectgen.CONTENT_DIR:
+        problems.append(f"the export's content directory option is {content_option!r}, not {projectgen.CONTENT_DIR!r}, beside the executable")
     for binary in record["binaries"]:
         problems += [f"{binary['path']}'s debug file {debug} isn't beside it in game/" for debug in binary["debug_files"] if not os.path.isfile(os.path.join(game, debug))]
         if "elf_build_id" in binary:

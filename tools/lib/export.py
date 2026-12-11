@@ -329,8 +329,8 @@ def _desktop(dotnet: str, cargo: str, layout: projectgen.Layout, target: Desktop
     game = os.path.join(partial, GAME_DIR)
     lane = lane_kind(target, symbols)
     native_dir = cargodirs.export_dir(util.repo_root(), platform.triple, threads=False)
-    # Self-contained, so a player needs no .NET install; an apphost beside the assemblies rather than one file, so the native libraries and debug files sit beside it as they do in a dev build.
-    command = [dotnet, "publish", layout.desktop_project, "-c", "Release", "-r", platform.rid, "--self-contained", "true", *lanes.properties(layout.desktop_project, lane), f"-p:BuckminsterNativeDir={native_dir.replace(os.sep, '/')}/", *stamp, "-p:PublishDocumentationFiles=false", "-o", game]
+    # Self-contained, so a player needs no .NET install; an apphost beside the assemblies rather than one file, so the native libraries and debug files sit beside it as they do in a dev build. The project's content ships beside them too (projectgen's BuckminsterContentShipped).
+    command = [dotnet, "publish", layout.desktop_project, "-c", "Release", "-r", platform.rid, "--self-contained", "true", *lanes.properties(layout.desktop_project, lane), f"-p:BuckminsterNativeDir={native_dir.replace(os.sep, '/')}/", *stamp, "-p:PublishDocumentationFiles=false", "-p:BuckminsterContentShipped=true", "-o", game]
     _run(command, util.repo_root())
     try:
         text = notices.dotnet_notices(lanes.obj_root(layout.desktop_project, lane), f"{os.path.basename(layout.project_dir)} ({target.name} export): .NET notices")

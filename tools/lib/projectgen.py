@@ -7,6 +7,7 @@ import html
 import json
 import os
 import re
+import shutil
 import subprocess
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
@@ -18,6 +19,12 @@ from lib import webvariant
 
 PROJECT_FILE = "project.xml"
 GENERATED_DIR = ".buckminster"
+# The game's own files, read at runtime through Content.Directory (src/core/cs/Content.cs) and shipped as loose files: read in place on desktop and by the game's tests, staged into the runtime's in-memory filesystem on web, copied beside the executable by an export.
+CONTENT_DIR = "content"
+# The runtime option Content.Directory reads.
+_CONTENT_OPTION = "Buckminster.ContentDirectory"
+# Where a web build stages the content, in the runtime's in-memory filesystem.
+_WEB_CONTENT_ROOT = "/content"
 # project.xml's format version.
 PROJECT_FORMAT = "1"
 
@@ -220,6 +227,8 @@ class Layout:
     files: dict[str, str]
     # The project's shaders, compiled into the library; None for a project without a library (which plan has checked holds no shaders).
     shaders: shadergen.ShaderTree | None
+    # The project's content directory, or None when it has none.
+    content: str | None
 
     @property
     def solution(self) -> str:
@@ -280,17 +289,45 @@ def plan(project_dir: str, engine_root: str) -> Layout:
     if tests and library is None:
         raise ProjectError(f"{project_dir}: tests/ holds test projects, but the project has no library csproj for them to test")
     # The library's assembly name is its csproj's stem (projects don't override AssemblyName), and so is its default root namespace, where the shader classes go.
-    shaders = shadergen.project_tree(project_dir, GENERATED_DIR, os.path.splitext(os.path.basename(library))[0]) if library is not None else None
+    shaders = shadergen.project_tree(project_dir, GENERATED_DIR, CONTENT_DIR, os.path.splitext(os.path.basename(library))[0]) if library is not None else None
     # A set's generated class is written against the RHL's types.
     if shaders is not None and shaders.shadersets and _RHL_PACKAGE not in closure:
         raise ProjectError(f"{source}: {os.path.relpath(shaders.shadersets[0], project_dir)} is a shader set, which needs the '{_RHL_PACKAGE}' package; add <package name=\"{_RHL_PACKAGE}\"/>")
     if library is None:
-        stray = shadergen.project_tree(project_dir, GENERATED_DIR, "")
+        stray = shadergen.project_tree(project_dir, GENERATED_DIR, CONTENT_DIR, "")
         stray_files = [*stray.sources, *stray.shadersets]
         if stray_files:
             raise ProjectError(f"{project_dir}: {os.path.relpath(stray_files[0], project_dir)} is a shader, but the project has no library csproj to compile shaders into")
 
     generated = os.path.join(project_dir, GENERATED_DIR)
+    content = os.path.join(project_dir, CONTENT_DIR)
+    content_ref = _msbuild_path(content)
+    has_content = os.path.isdir(content)
+    # Content.Directory for the desktop executable: the content in place, or, in an export (which sets BuckminsterContentShipped), a copy beside the executable.
+    desktop_content = [
+        "    <PropertyGroup>",
+        f"        <BuckminsterContentDirectory>{content_ref}</BuckminsterContentDirectory>",
+        f"        <BuckminsterContentDirectory Condition=\"'$(BuckminsterContentShipped)' == 'true'\">{CONTENT_DIR}</BuckminsterContentDirectory>",
+        "    </PropertyGroup>",
+        "    <ItemGroup>",
+        f"        <RuntimeHostConfigurationOption Include=\"{_CONTENT_OPTION}\" Value=\"$(BuckminsterContentDirectory)\" />",
+        f"        <None Include=\"{content_ref}/**\" Link=\"{CONTENT_DIR}/%(RecursiveDir)%(Filename)%(Extension)\" CopyToPublishDirectory=\"PreserveNewest\" Condition=\"'$(BuckminsterContentShipped)' == 'true'\" />",
+        "    </ItemGroup>",
+    ] if has_content else []
+    # The game's tests read the content in place.
+    tests_content = [
+        "    <ItemGroup>",
+        f"        <RuntimeHostConfigurationOption Include=\"{_CONTENT_OPTION}\" Value=\"{content_ref}\" />",
+        "    </ItemGroup>",
+    ] if has_content else []
+    # On web the content is static web assets, tagged for the in-memory filesystem, which the runtime fills before Main runs, so System.IO reads it synchronously as on desktop. The SDK takes only assets under the project's own wwwroot (linked items break its publish), so write mirrors the content there (WEB_CONTENT_MIRROR).
+    web_content = [
+        "    <ItemGroup>",
+        f"        <RuntimeHostConfigurationOption Include=\"{_CONTENT_OPTION}\" Value=\"{_WEB_CONTENT_ROOT}\" />",
+        f"        <_BuckminsterContent Include=\"wwwroot/{CONTENT_DIR}/**\" />",
+        f"        <WasmFilesToIncludeInFileSystem Include=\"@(_BuckminsterContent->'{CONTENT_DIR}/%(RecursiveDir)%(Filename)%(Extension)')\" />",
+        "    </ItemGroup>",
+    ] if has_content else []
     root_ref = _msbuild_path(engine_root.rstrip(os.sep) + "/")
     # Source paths relative to the project root, through the PathMap src/Buckminster.Common.props builds from BuckminsterPathMapRoot, as the engine's own projects have.
     common = "\n".join([
@@ -315,8 +352,8 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "    " + _HEADER,
         common,
         "    <PropertyGroup>",
-        "        <!-- A library's sources are everything under the project root except its tests and this directory. -->",
-        "        <DefaultItemExcludes>$(DefaultItemExcludes);tests/**;.buckminster/**</DefaultItemExcludes>",
+        f"        <!-- A library's sources are everything under the project root except its tests, its content and this directory. -->",
+        f"        <DefaultItemExcludes>$(DefaultItemExcludes);tests/**;{CONTENT_DIR}/**;.buckminster/**</DefaultItemExcludes>",
         "    </PropertyGroup>",
         "    <!-- The package closure of project.xml's <package> list, dependencies first. -->",
         "    <ItemGroup>",
@@ -336,6 +373,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "    <ItemGroup>",
         *tests_props_refs,
         "    </ItemGroup>",
+        *tests_content,
         "</Project>",
         "",
     ])
@@ -352,6 +390,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         f"        <ProjectReference Include=\"$(BuckminsterRoot){_msbuild_path(_HOST_DESKTOP_PROJECT)}\" />",
         *library_refs,
         "    </ItemGroup>",
+        *desktop_content,
         "</Project>",
         "",
     ])
@@ -375,6 +414,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         f"        <ProjectReference Include=\"$(BuckminsterRoot){_msbuild_path(_HOST_WEB_PROJECT)}\" />",
         *library_refs,
         "    </ItemGroup>",
+        *web_content,
         "    <Import Project=\"Sdk.targets\" Sdk=\"Microsoft.NET.Sdk.WebAssembly\" />",
         "</Project>",
         "",
@@ -449,12 +489,54 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         os.path.join("web", "wwwroot", "index.html"): web_page,
         os.path.join("web", "wwwroot", "main.js"): web_main,
     }
-    return Layout(project_dir=project_dir, library=library, tests=tests, files=files, shaders=shaders)
+    return Layout(project_dir=project_dir, library=library, tests=tests, files=files, shaders=shaders, content=content if has_content else None)
+
+
+# Where write mirrors the project's content for the web executable, relative to the generated dir.
+WEB_CONTENT_MIRROR = os.path.join("web", "wwwroot", CONTENT_DIR)
+
+
+def mirror(source: str | None, target: str) -> None:
+    """Makes `target` an exact copy of the directory `source` (or removes it when `source` is None), following symlinked directories as desktop reads do, and refreshing only files whose size or modification time differ, so an unchanged tree costs a walk and MSBuild's incremental checks hold. Each file is a hard link where the filesystem allows, so the mirror costs no space; a copy otherwise."""
+    if source is None:
+        if os.path.islink(target):
+            os.remove(target)
+        elif os.path.lexists(target):
+            shutil.rmtree(target)
+        return
+    os.makedirs(target, exist_ok=True)
+    for directory, subdirs, names in os.walk(target, topdown=False):
+        relative = os.path.relpath(directory, target)
+        for name in names:
+            if not os.path.isfile(os.path.join(source, relative, name)):
+                os.remove(os.path.join(directory, name))
+        for name in subdirs:
+            if not os.path.isdir(os.path.join(source, relative, name)):
+                shutil.rmtree(os.path.join(directory, name))
+    for directory, subdirs, names in os.walk(source, followlinks=True):
+        subdirs.sort()
+        relative = os.path.relpath(directory, source)
+        os.makedirs(os.path.join(target, relative), exist_ok=True)
+        for name in sorted(names):
+            origin = os.path.join(directory, name)
+            copy = os.path.join(target, relative, name)
+            if os.path.isfile(copy):
+                have = os.stat(copy)
+                want = os.stat(origin)
+                if have.st_size == want.st_size and have.st_mtime_ns == want.st_mtime_ns:
+                    continue
+                os.remove(copy)
+            try:
+                os.link(origin, copy)
+            except OSError:
+                # Across filesystems, or where links aren't supported.
+                shutil.copy2(origin, copy)
 
 
 def write(layout: Layout) -> None:
-    """Writes the generated files, rewriting only those whose content changed so MSBuild's incremental checks hold."""
+    """Writes the generated files, rewriting only those whose content changed so MSBuild's incremental checks hold, and mirrors the project's content for the web executable."""
     generated = os.path.join(layout.project_dir, GENERATED_DIR)
+    mirror(layout.content, os.path.join(generated, WEB_CONTENT_MIRROR))
     for name, content in layout.files.items():
         path = os.path.join(generated, name)
         os.makedirs(os.path.dirname(path), exist_ok=True)

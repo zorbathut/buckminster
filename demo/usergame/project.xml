@@ -2,5 +2,6 @@
     <package name="windowing"/>
     <package name="rll"/>
     <package name="rhl"/>
+    <package name="format-png-read"/>
     <entry usergame="Buckminster.Usergame.Demo.UsergameDemo"/>
 </project>

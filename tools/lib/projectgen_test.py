@@ -254,6 +254,33 @@ class Plan(unittest.TestCase):
             self.assertNotIn("web/", layout.files["Project.slnx"])
             self.assertEqual(layout.web_project, os.path.join(project, projectgen.GENERATED_DIR, "web", "Web.csproj"))
 
+    # A project's content/ reaches every executable that runs it: the desktop one reads it in place unless an export ships it, the game's tests read it in place, and the web one stages its mirror into the in-memory filesystem. The library compiles nothing from it.
+    def test_content_reaches_each_executable(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = self._project(directory, '<entry usergame="Test.Game.Entry"/>', library=True)
+            _write(os.path.join(project, "content", "a.png"), "")
+            layout = projectgen.plan(project, _engine(directory))
+            self.assertEqual(layout.content, os.path.join(project, "content"))
+            # As the generated MSBuild writes paths, with forward slashes.
+            content = os.path.join(project, "content").replace("\\", "/")
+            desktop = layout.files[os.path.join("desktop", "Desktop.csproj")]
+            self.assertIn(f"<BuckminsterContentDirectory>{content}</BuckminsterContentDirectory>", desktop)
+            self.assertIn("'$(BuckminsterContentShipped)' == 'true'\">content</BuckminsterContentDirectory>", desktop)
+            self.assertIn('RuntimeHostConfigurationOption Include="Buckminster.ContentDirectory" Value="$(BuckminsterContentDirectory)"', desktop)
+            self.assertIn(f'RuntimeHostConfigurationOption Include="Buckminster.ContentDirectory" Value="{content}"', layout.files["ProjectTests.props"])
+            web = layout.files[os.path.join("web", "Web.csproj")]
+            self.assertIn('RuntimeHostConfigurationOption Include="Buckminster.ContentDirectory" Value="/content"', web)
+            self.assertIn("WasmFilesToIncludeInFileSystem", web)
+            self.assertIn("content/**", layout.files["Project.props"])
+
+    def test_no_content_means_no_content_glue(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            layout = projectgen.plan(self._project(directory, '<entry usergame="Test.Game.Entry"/>', library=True), _engine(directory))
+            self.assertIsNone(layout.content)
+            for name in [os.path.join("desktop", "Desktop.csproj"), os.path.join("web", "Web.csproj"), "ProjectTests.props"]:
+                self.assertNotIn("ContentDirectory", layout.files[name], name)
+            self.assertNotIn("WasmFilesToIncludeInFileSystem", layout.files[os.path.join("web", "Web.csproj")])
+
     # A web build variant's directories (src/WasmVariant.props) can only be set ahead of the SDK's props, and Project.props defines what the rest of the file names, so the generated project imports them in exactly this order.
     def test_the_web_executable_imports_the_variant_dirs_before_the_sdk(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -374,3 +401,24 @@ class Plan(unittest.TestCase):
             os.utime(program, ns=(before - 10_000_000_000, before - 10_000_000_000))
             projectgen.write(layout)
             self.assertEqual(os.stat(program).st_mtime_ns, before - 10_000_000_000, "an unchanged file must not be rewritten")
+
+
+class Mirror(unittest.TestCase):
+    def test_mirror_copies_updates_and_prunes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source = os.path.join(directory, "source")
+            target = os.path.join(directory, "target")
+            _write(os.path.join(source, "a.png"), "a")
+            _write(os.path.join(source, "sub", "b.txt"), "b")
+            _write(os.path.join(target, "stale.txt"), "x")
+            _write(os.path.join(target, "gone", "c.txt"), "x")
+            projectgen.mirror(source, target)
+            self.assertEqual(sorted(os.path.relpath(os.path.join(root, name), target) for root, _, names in os.walk(target) for name in names), ["a.png", os.path.join("sub", "b.txt")])
+            unchanged = os.stat(os.path.join(target, "a.png")).st_mtime_ns
+            _write(os.path.join(source, "sub", "b.txt"), "bb")
+            projectgen.mirror(source, target)
+            with open(os.path.join(target, "sub", "b.txt"), encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "bb")
+            self.assertEqual(os.stat(os.path.join(target, "a.png")).st_mtime_ns, unchanged, "an unchanged file must not be copied again")
+            projectgen.mirror(None, target)
+            self.assertFalse(os.path.exists(target))

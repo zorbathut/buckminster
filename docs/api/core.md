@@ -979,6 +979,13 @@ impl Default for ThreadOwner;
 ### namespace `Buckminster`
 
 ```csharp
+/// Where the running game's own files are: its project's content/ directory, read with plain IO on every host. The engine names no files and resolves no paths: a game finds its files by its own paths under Directory.
+public static class Content
+{
+    /// The absolute path of the content directory. During development, the desktop executable and the game's tests read the project's content/ in place; an export copies it beside the executable; on web it is staged into the runtime's in-memory filesystem before the game starts, where writes don't persist. Needs no engine. Throws InvalidOperationException in a process the tooling didn't set one for, such as a project with no content/ directory.
+    public static string Directory { get; }
+}
+
 public sealed class Demesne : IDisposable
 {
     public Demesne();

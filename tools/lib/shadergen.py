@@ -125,9 +125,9 @@ def discover_engine(repo_root: str) -> list[ShaderTree]:
     return trees
 
 
-def project_tree(project_dir: str, generated_dir: str, namespace: str) -> ShaderTree:
-    """A project's shader tree: every .hlsl under the project outside tests/ and the generated dir, compiled into the project's library."""
-    inputs = _inputs_under(project_dir, {"tests", generated_dir})
+def project_tree(project_dir: str, generated_dir: str, content_dir: str, namespace: str) -> ShaderTree:
+    """A project's shader tree: every .hlsl under the project outside tests/, the generated dir and the content dir (whose files are the game's data, read at runtime), compiled into the project's library."""
+    inputs = _inputs_under(project_dir, {"tests", generated_dir, content_dir})
     return ShaderTree(
         sources=inputs.sources,
         includes=inputs.includes,

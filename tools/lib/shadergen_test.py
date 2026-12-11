@@ -59,7 +59,7 @@ class _Fixture:
         self.project = os.path.join(directory, "game")
 
     def tree(self) -> shadergen.ShaderTree:
-        return shadergen.project_tree(self.project, ".buckminster", "Test.Game")
+        return shadergen.project_tree(self.project, ".buckminster", "content", "Test.Game")
 
     def build(self, fakes: _Fakes) -> bool:
         return shadergen.build_tree(self.tree(), self.tools, fakes.dxc, fakes.naga)
@@ -95,11 +95,11 @@ class DiscoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(shadergen.ShaderError, "exactly one .csproj"):
                 shadergen.discover_engine(directory)
 
-    def test_project_tree_skips_tests_generated_and_build_dirs(self) -> None:
+    def test_project_tree_skips_tests_generated_content_and_build_dirs(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            for relative in ["a.hlsl", "shaders/b.hlsl", "tests/Unit/c.hlsl", ".buckminster/d.hlsl", "bin/e.hlsl", "shaders/obj/f.hlsl", "shaders/g.hlsli"]:
+            for relative in ["a.hlsl", "shaders/b.hlsl", "tests/Unit/c.hlsl", ".buckminster/d.hlsl", "bin/e.hlsl", "shaders/obj/f.hlsl", "shaders/g.hlsli", "content/h.hlsl", "content/i.shaderset"]:
                 _write(os.path.join(directory, relative), "")
-            tree = shadergen.project_tree(directory, ".buckminster", "Test.Game")
+            tree = shadergen.project_tree(directory, ".buckminster", "content", "Test.Game")
             self.assertEqual([os.path.relpath(path, directory) for path in tree.sources], ["a.hlsl", os.path.join("shaders", "b.hlsl")])
             self.assertEqual([os.path.relpath(path, directory) for path in tree.includes], [os.path.join("shaders", "g.hlsli")])
             self.assertEqual(tree.out_dir, os.path.join(directory, ".buckminster", "shaders"))
@@ -118,7 +118,7 @@ class NamingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             _write(os.path.join(directory, "a-b.hlsl"), "")
             _write(os.path.join(directory, "sub", "a_b.hlsl"), "")
-            tree = shadergen.project_tree(directory, ".buckminster", "Test.Game")
+            tree = shadergen.project_tree(directory, ".buckminster", "content", "Test.Game")
             with self.assertRaises(shadergen.ShaderError) as raised:
                 shadergen.class_names(tree, tree.sources)
             for part in ["sub/a_b.hlsl", "a-b.hlsl", "ShaderAB"]:
@@ -349,7 +349,7 @@ class SetEmitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             _write(os.path.join(directory, "modes.hlsl"), "")
             _write(os.path.join(directory, "shadermodes.xml"), _MODES)
-            tree = shadergen.project_tree(directory, ".buckminster", "Test.Game")
+            tree = shadergen.project_tree(directory, ".buckminster", "content", "Test.Game")
             with self.assertRaisesRegex(shadergen.ShaderError, "ShaderModes"):
                 shadergen.class_names(tree, tree.sources)
 

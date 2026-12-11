@@ -1,6 +1,8 @@
 using System;
+using System.IO;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Buckminster.Format.Png.Read;
 using Buckminster.Os;
 using Buckminster.Rhl;
 using Buckminster.Rll;
@@ -206,8 +208,10 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         }
         renderer = new Renderer(context);
         Configure(window);
-        // A 2x2 checker, white and a light gray, sRGB-encoded as color textures are.
-        checker = renderer.CreateTexture<byte>(2, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255, 200, 200, 200, 255, 200, 200, 200, 255, 255, 255, 255, 255 }, TextureContents.ColorPremultiplied);
+        // A 2x2 checker, white and a light gray, from the project's content: every host reads it there with plain file IO. A file holds straight colour, premultiplied before upload.
+        Image<Rgba8> checkerImage = PngRead.Decode(File.ReadAllBytes(Path.Combine(Content.Directory, "checker.png")));
+        Texels.PremultiplyRgba8Srgb(checkerImage.Pixels);
+        checker = renderer.CreateTexture(checkerImage, TextureContents.ColorPremultiplied);
         sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
         quadMaterial = new ShaderSetQuad.Material(renderer);
         quadMaterial.SetImage(checker);
