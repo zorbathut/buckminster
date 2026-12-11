@@ -16,13 +16,12 @@ use buckminster_input::keycode::KeyCode;
 use buckminster_input::modifiers::ModifierKeysHeld;
 use buckminster_input::{KeyModifiers, MouseButton, TextDeleteDirection};
 use buckminster_windowing::handle::Window;
-use buckminster_windowing::held::{DroppedKeys, HeldInWindows};
+use buckminster_windowing::held::DroppedKeys;
+use buckminster_windowing::keys::KeyTracker;
 use buckminster_windowing::metrics::WindowMetrics;
 use buckminster_windowing::mouse::MouseTracker;
 use buckminster_windowing::text::TextNormalizer;
-use buckminster_windowing::{
-    EventKey, EventSemanticAction, EventSemanticsActive, EventWindowFocusChanged,
-};
+use buckminster_windowing::{EventSemanticAction, EventSemanticsActive, EventWindowFocusChanged};
 
 struct WebWindow {
     // The canvas's element id, and the selector naming it.
@@ -152,8 +151,8 @@ struct WebEvents {
     events: EventQueue,
     // By DOM `code`, which names even a key KeyCode doesn't. Cleared on every focus change, as desktop's is.
     modifier_keys_held: ModifierKeysHeld<String>,
-    // Every key down, by DOM `code`: a canvas losing focus gets no key-up for them, so focus loss releases them, as winit's synthesized releases do on desktop. A window destroyed with keys down leaves its entries until the queue goes, bounded by the keys on a keyboard.
-    keys_held: HeldInWindows<String, (KeyCode, u32)>,
+    // By DOM `code`: a canvas losing focus gets no key-up for what is held, so focus loss releases it.
+    keys: KeyTracker<String>,
     // Buttons by their DOM `button` number. A window destroyed with buttons down leaves its state until the queue goes, as its keys do.
     mouse: MouseTracker<i32>,
     // Seeded per window at creation (web_events_window_created), forgotten at its destruction (web_events_window_destroyed).
@@ -197,7 +196,7 @@ fn web_events_create() -> Result<Rid<handle::WebEvents>, FfiError> {
         Ok(queues.insert(WebEvents {
             events: EventQueue::new(),
             modifier_keys_held: ModifierKeysHeld::default(),
-            keys_held: HeldInWindows::default(),
+            keys: KeyTracker::default(),
             mouse: MouseTracker::default(),
             metrics: WindowMetrics::default(),
             ime_keys: DroppedKeys::default(),
@@ -563,17 +562,7 @@ fn web_event_focus_changed(
         if !focused {
             // Buttons too: under pointer capture their releases still arrive, but desktop's don't, so they are released here as there, and the late ones pair with nothing.
             queue.mouse.release_all(&mut queue.events, window);
-            for (_, (keycode, character)) in queue.keys_held.release_window(window) {
-                queue.events.push(&EventKey {
-                    window,
-                    keycode,
-                    character,
-                    pressed: false,
-                    repeat: false,
-                    cancelled: true,
-                    modifiers: Flags::empty(),
-                });
-            }
+            queue.keys.release_all(&mut queue.events, window);
         }
         // Releases made while unfocused never arrive.
         queue.modifier_keys_held.clear();
@@ -606,29 +595,22 @@ fn web_event_key(
         }
         let keycode = KeyCode::from_name(code).unwrap_or(KeyCode::Unidentified);
         let character = key_character(key, modifiers);
-        // A repeat, or the release of a key that went down before focus came, records nothing and is still reported.
-        if pressed {
-            queue
-                .keys_held
-                .press(window, code.to_string(), (keycode, character));
-        } else {
-            queue.keys_held.release(window, &code.to_string());
-        }
-        let modifiers = queue.modifier_keys_held.modifiers_for_event(
+        let held = queue.modifier_keys_held.modifiers_for_event(
             modifiers,
             code.to_string(),
             modifier_bit(code, key),
             pressed,
         );
-        queue.events.push(&EventKey {
+        queue.keys.key(
+            &mut queue.events,
             window,
+            code.to_string(),
             keycode,
             character,
             pressed,
             repeat,
-            cancelled: false,
-            modifiers,
-        });
+            held,
+        );
     })
 }
 
@@ -815,7 +797,7 @@ mod tests {
     use super::*;
     use buckminster_core::event::EventPayload;
     use buckminster_windowing::{
-        EventTextDelete, EventTextInsert, EventTextPreedit, EventWindowResized,
+        EventKey, EventTextDelete, EventTextInsert, EventTextPreedit, EventWindowResized,
         EventWindowScaleChanged,
     };
 

@@ -8,12 +8,14 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ### `crate`
 
-> The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `metrics`, `mouse`), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
+> The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `keys`, `metrics`, `mouse`), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
 
 ```rust
 pub mod handle;
 
 pub mod held;
+
+pub mod keys;
 
 pub mod metrics;
 
@@ -278,6 +280,40 @@ impl<K: PartialEq> DroppedKeys<K> {
 
     /// Forgets `window`'s dropped presses, at a focus change: their releases may never come, and must not swallow a later real one.
     pub fn forget_window(&mut self, window: Rid<Window>);
+}
+```
+
+### `crate::keys`
+
+> The keyboard's one path onto the wire: every host feeds its platform's key reports, once its IME has had its say (`held::DroppedKeys`), to a [`KeyTracker`], which keeps the keys held in each window and pushes `EventKey` records, so the hosts agree by construction (ARCHITECTURE "Hosts behave alike").
+
+```rust
+/// One host's held keys across its windows. `K` is the platform's own key identity, so two keys the vocabulary can't name (both `Unidentified`) still pair their presses and releases apart; each carries the `KeyCode` and character its press reported, for the release a focus loss makes.
+pub struct KeyTracker<K> {
+    /* private fields */
+}
+
+impl<K> Default for KeyTracker<K>;
+
+impl<K: PartialEq> KeyTracker<K> {
+    /// The platform reported `key` going down (`pressed`), repeating or coming up in `window`, with `modifiers` held once it applied.
+    pub fn key(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        key: K,
+        keycode: KeyCode,
+        character: u32,
+        pressed: bool,
+        repeat: bool,
+        modifiers: Flags<KeyModifiers>,
+    );
+
+    /// Releases every key still held in `window`, cancelled, in press order and with no modifiers: the window lost focus, and the platform may never report their releases.
+    pub fn release_all(&mut self, events: &mut EventQueue, window: Rid<Window>);
+
+    /// Forgets a destroyed window, reporting nothing for it.
+    pub fn forget(&mut self, window: Rid<Window>);
 }
 ```
 
