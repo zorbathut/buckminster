@@ -2,7 +2,6 @@
 
 import contextlib
 import dataclasses
-import errno
 import functools
 import hashlib
 import http.client
@@ -19,6 +18,7 @@ import urllib.request
 import zipfile
 from collections.abc import Callable, Generator
 
+from lib import filelock
 from lib import util
 
 # The local install root's directory name, at the main checkout. src/webgpu-sys/build.rs repeats it (provision_test pins the two together).
@@ -258,20 +258,7 @@ class Session:
             return
         os.makedirs(root, exist_ok=True)
         with open(os.path.join(root, ".provision.lock"), "a+b") as handle:
-            # sys.platform rather than util.platformswitch: pyright narrows on it, so each branch type-checks against its own platform's stdlib.
-            if sys.platform == "win32":
-                import msvcrt
-                # LK_LOCK gives up after ~10s of contention with EDEADLOCK; retry only that, so a long install elsewhere is waited out and any other failure still raises.
-                while True:
-                    try:
-                        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-                        break
-                    except OSError as error:
-                        if error.errno != errno.EDEADLOCK:
-                            raise
-            else:
-                import fcntl
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            filelock.acquire(handle, wait=True)
             self._held[key] = 1
             try:
                 yield
