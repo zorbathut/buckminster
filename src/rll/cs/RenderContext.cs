@@ -38,7 +38,7 @@ public sealed class RenderContext
         }
     }
 
-    /// <summary>Makes a surface presenting to the window; Configure it before its first frame. Null, with the reason logged, when the window's platform can't present. Throws before Status is Ready. The caller owns the result: Destroy it before the window goes, which the window's Destroyed event is the place for.</summary>
+    /// <summary>Makes a surface presenting to the window; Configure it before its first frame. Null, with the reason logged, when the window's platform can't present. Throws before Status is Ready. The caller owns the result: Destroy it before the window goes, which the window's Destroyed event is the place for (for a window lost outside the engine, the native window is already gone by then, and the surface goes after it).</summary>
     public RenderSurface? CreateSurface(Window window)
     {
         if (Status != RenderInitStatus.Ready)

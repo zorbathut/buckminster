@@ -35,6 +35,7 @@ public sealed class ModuleWindow : IModule
         events.Register<EventWindowResized>(OnResized);
         events.Register<EventWindowScaleChanged>(OnScaleChanged);
         events.Register<EventWindowCloseRequested>(OnCloseRequested);
+        events.Register<EventWindowLost>(OnLost);
         events.Register<EventWindowFocusChanged>(OnFocusChanged);
         events.Register<EventKey>(OnKey);
         events.Register<EventTextInsert>(OnTextInsert);
@@ -119,6 +120,14 @@ public sealed class ModuleWindow : IModule
         if (Resolve(e.Window, out IWindowController? controller))
         {
             controller.RaiseCloseRequested();
+        }
+    }
+
+    private void OnLost(in EventWindowLost e)
+    {
+        if (Resolve(e.Window, out IWindowController? controller))
+        {
+            controller.Lose();
         }
     }
 

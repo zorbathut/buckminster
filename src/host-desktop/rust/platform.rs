@@ -31,7 +31,7 @@ use buckminster_windowing::held::DroppedKeys;
 use buckminster_windowing::text::TextNormalizer;
 use buckminster_windowing::{
     EventKey, EventSemanticAction, EventSemanticsActive, EventWindowCloseRequested,
-    EventWindowFocusChanged, WindowSizeUnit,
+    EventWindowFocusChanged, EventWindowLost, WindowSizeUnit,
 };
 
 use crate::semantics;
@@ -406,6 +406,10 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => {
                 // Advisory: the platform layer never tears down a window on its own.
                 self.events.push(&EventWindowCloseRequested { window: rid });
+            }
+            // Only a death outside the engine reaches here: window_destroy untracks a window before dropping it, and a backend that reports that drop at all does so in a later dispatch, where the lookup above drops it (Windows replays it early in the next pump, before about_to_wait creates new windows, and X11 hands out XIDs incrementally, so no new window has taken the id). The entry stays, over a dead native window, until C# destroys the Window in reply.
+            WindowEvent::Destroyed => {
+                self.events.push(&EventWindowLost { window: rid });
             }
             WindowEvent::Focused(focused) => {
                 if !focused {

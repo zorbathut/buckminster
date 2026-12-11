@@ -40,6 +40,7 @@ public sealed class ModuleDemoWindowed : IModule
         window.FocusChanged += (w, focused) => Log.Info($"ModuleDemoWindowed: focus {(focused ? "gained" : "lost")}");
         window.CloseRequested += w =>
         {
+            // The window-lost smoke (tools/lib/windowlost.py) matches this line.
             Log.Info("ModuleDemoWindowed: close requested");
             Finish(w);
         };

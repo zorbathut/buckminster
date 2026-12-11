@@ -202,6 +202,8 @@ pub(crate) struct SurfaceEntry {
     frame: Frame,
     // A presented frame's texture still alive at the next acquire is reported once per surface: it leaks every frame, so once is the signal and more is noise.
     frame_leak_reported: bool,
+    // Consecutive acquires that found the surface lost, since the last good one (saturating).
+    lost_streak: u32,
     // Owned so the handles stay valid for the surface's lifetime; never read again after construction. None for a canvas.
     _window: Option<Box<dyn SurfaceWindow>>,
 }
@@ -497,6 +499,7 @@ impl SurfaceEntry {
             match status {
                 wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
                 | wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal => {
+                    self.lost_streak = 0;
                     let token = Arc::new(());
                     self.frame = Frame::Out(Arc::downgrade(&token));
                     return Ok(Some(TextureEntry::new_frame(
@@ -514,6 +517,16 @@ impl SurfaceEntry {
                         continue;
                     }
                     log::debug!("{CALL}: surface {:#x} still outdated after reconfigure; skipping the frame", surface.raw());
+                    return Ok(None);
+                }
+                // webgpu.h's Lost wants the surface fully reinitialized, so reconfiguring is no remedy, and against a window that died it would only add a configure error. The usual cause is just that: a window destroyed outside the engine between the pump that would have reported it and this acquire, after which the window goes at the next pump, so the first is expected and quiet. A surface still lost at its next acquire is something else, reported once.
+                wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_Lost => {
+                    release_texture();
+                    if lost_acquire_level(&mut self.lost_streak) == log::Level::Warn {
+                        log::warn!("{CALL}: surface {:#x} is still lost; skipping its frames until an acquire succeeds", surface.raw());
+                    } else {
+                        log::debug!("{CALL}: surface {:#x} is lost; skipping the frame", surface.raw());
+                    }
                     return Ok(None);
                 }
                 wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_Timeout => {
@@ -538,6 +551,16 @@ impl SurfaceEntry {
             }
         }
         unreachable!("the acquire loop returns on every path within two attempts");
+    }
+}
+
+// Counts a lost acquire into `streak` (zeroed by a good one) and says how loudly to report it: only the second in a row warns, since the first is the expected destroy race and every one after is the same failure again.
+fn lost_acquire_level(streak: &mut u32) -> log::Level {
+    *streak = streak.saturating_add(1);
+    if *streak == 2 {
+        log::Level::Warn
+    } else {
+        log::Level::Debug
     }
 }
 
@@ -614,6 +637,7 @@ impl SurfaceEntry {
                             config: SurfaceConfig::NeverConfigured,
                             frame: Frame::None,
                             frame_leak_reported: false,
+                            lost_streak: 0,
                             _window: window,
                         });
                     }
@@ -635,6 +659,7 @@ impl SurfaceEntry {
             config: SurfaceConfig::NeverConfigured,
             frame: Frame::None,
             frame_leak_reported: false,
+            lost_streak: 0,
             _window: window,
         })
     }
@@ -1162,8 +1187,28 @@ mod tests {
             config: SurfaceConfig::NeverConfigured,
             frame,
             frame_leak_reported: false,
+            lost_streak: 0,
             _window: None,
         }
+    }
+
+    #[buckminster_test_support::test]
+    fn a_lost_surface_warns_once_on_its_second_acquire_in_a_row() {
+        let mut streak = 0;
+        let levels: Vec<log::Level> = (0..4).map(|_| lost_acquire_level(&mut streak)).collect();
+        assert_eq!(
+            levels,
+            [
+                log::Level::Debug,
+                log::Level::Warn,
+                log::Level::Debug,
+                log::Level::Debug
+            ]
+        );
+        // A good acquire zeroes the streak, so a later loss starts over.
+        streak = 0;
+        assert_eq!(lost_acquire_level(&mut streak), log::Level::Debug);
+        assert_eq!(lost_acquire_level(&mut streak), log::Level::Warn);
     }
 
     #[buckminster_test_support::test]
@@ -1263,6 +1308,7 @@ mod tests {
                     config: SurfaceConfig::NeverConfigured,
                     frame: Frame::None,
                     frame_leak_reported: false,
+                    lost_streak: 0,
                     _window: Some(Box::new(window)),
                 }))
             }),

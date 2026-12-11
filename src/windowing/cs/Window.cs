@@ -5,7 +5,7 @@ using Buckminster.Os.Ffi;
 
 namespace Buckminster.Os;
 
-// A window as ModuleWindow manages it, backed by a native window from the platform. Id is the per-module creation-order index, stable across runs where native RIDs are not, so a future recorded trace would key on it. Close is cooperative: CloseRequested is advisory, Destroy is the teardown, and calling Destroy from a CloseRequested handler is the expected idiom.
+// A window as ModuleWindow manages it, backed by a native window from the platform. Id is the per-module creation-order index, stable across runs where native RIDs are not, so a future recorded trace would key on it. Close is cooperative: CloseRequested is advisory, Destroy is the teardown, and calling Destroy from a CloseRequested handler is the expected idiom. The exception is a lost window (CloseRequested's doc).
 //
 // An event whose state the window stores passes only the window, and handlers read the new state from it (Resized: Width and Height, ScaleChanged: Scale, each updated before its event fires); an event carrying state the window does not store passes it as an argument (FocusChanged's bool, Key's KeyEventData, the mouse events' payloads).
 public sealed class Window
@@ -34,6 +34,7 @@ public sealed class Window
     public event Action<Window>? Resized;
     /// <summary>The window's <see cref="Scale"/> changed: it moved to a monitor of another scale, the OS's scaling changed, or the page was zoomed. A size change it causes comes as its own <see cref="Resized"/>: on desktop at once after this, in the same pump, and on the web possibly a frame later.</summary>
     public event Action<Window>? ScaleChanged;
+    /// <summary>The user asked to close the window. Advisory: the window stays until <see cref="Destroy"/>, so a handler may decline, or destroy it, the usual reply. The exception is a window lost outside the engine (on X11, another client destroying it): its native window is already gone, so after the handlers return the window is destroyed whatever they did.</summary>
     public event Action<Window>? CloseRequested;
     public event Action<Window, KeyEventData>? Key;
     public event Action<Window, TextInsertEventData>? TextInserted;
@@ -50,6 +51,7 @@ public sealed class Window
     /// <summary>Assistive tech asked a node of the window's semantics tree to do something; its writer, a UI bridge, carries it out.</summary>
     public event Action<Window, SemanticActionEventData>? SemanticAction;
     // Fires once from inside Destroy, after the latch and untracking but before native teardown, so attachment owners (a render surface holder) release first: surface-then-window, the order the platform layer documents.
+    /// <summary>The window is going: release what hangs on it, such as its render surface. Fires once, whoever destroyed it, before the native window goes, except for a lost window (<see cref="CloseRequested"/>), whose native window is already gone.</summary>
     public event Action<Window>? Destroyed;
 
     // Private and nested, and not an interface Window implements itself (anyone who could see that interface could cast to the write side), so nobody obtains a controller for a window someone else created. It guards against accident, not a determined caller: Create is internal, so only this assembly and the test assemblies it grants internals to can forge a Window.
@@ -75,6 +77,11 @@ public sealed class Window
         public void RaiseCloseRequested()
         {
             window.RaiseCloseRequested();
+        }
+
+        public void Lose()
+        {
+            window.Lose();
         }
 
         public void RaiseFocusChanged(bool focused)
@@ -225,6 +232,19 @@ public sealed class Window
     private void RaiseCloseRequested()
     {
         CloseRequested?.Invoke(this);
+    }
+
+    // A throwing handler can't keep a lost window either.
+    private void Lose()
+    {
+        try
+        {
+            RaiseCloseRequested();
+        }
+        finally
+        {
+            Destroy();
+        }
     }
 
     private void RaiseFocusChanged(bool focused)

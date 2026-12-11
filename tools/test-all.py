@@ -33,6 +33,7 @@ from lib import wasmbrowser
 from lib import wasmnative
 from lib import websmoke
 from lib import webvariant
+from lib import windowlost
 from lib import windowsmoke
 
 def _banner(name: str) -> None:
@@ -126,9 +127,13 @@ def _run_desktop_smoke(dotnet: str, dll: str) -> bool:
     return ok
 
 
-# The windowed demo smoke: the same executable on an owned Xvfb with lavapipe, driven by xdotool (driver and verdict: windowsmoke). Screenshot failures dump next to the dll, where CI's failure upload collects them.
+# The windowed demo smokes: the same executable on an owned Xvfb with lavapipe, driven by xdotool, each dumping its failed screenshots next to the dll, where CI's failure upload collects them. windowsmoke steps it through input, resizes and screenshots; windowlost destroys its window from outside (another X client's XDestroyWindow), and the run must end through the game's close path.
 def _run_windowed_smoke(dotnet: str, dll: str) -> bool:
     return _report_window_smoke(lambda: windowsmoke.run(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "golden-failures")))
+
+
+def _run_window_lost_smoke(dotnet: str, dll: str) -> bool:
+    return _report_window_smoke(lambda: windowlost.run(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "golden-failures")))
 
 
 def _report_window_smoke(run: Callable[[], windowsmoke.Outcome]) -> bool:
@@ -403,6 +408,7 @@ class Context:
 _PAGE_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "it drives the page with xdotool on Xvfb, X11-only until the Win32 input driver lands"})
 _EXPORT_LINUX = MappingProxyType({matrix.Platform.WINDOWS: "exports linux-x64, which builds only on Linux; windows-x64 is checked by hand"})
 _WINDOWED_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until the Win32 input driver lands"})
+_WINDOW_LOST_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "X11-only by nature: no other platform lets another process destroy a window"})
 
 
 def _blockers(*reasons: Mapping[matrix.Platform, str]) -> Mapping[matrix.Platform, str]:
@@ -567,6 +573,7 @@ ROWS: list[matrix.Row[Context]] = [
     matrix.Row("cs-native", matrix.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
     matrix.Row("cs-desktop-host", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
     matrix.Row("cs-desktop-windowed", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOWED_SMOKE),
+    matrix.Row("cs-desktop-window-lost", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_window_lost_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOW_LOST_SMOKE),
     # A raw Release build, outside any publish lane: it restores into the libraries' shared obj/.
     matrix.Row("web-variant-backstop", _WEB_RUST_THREADS, lambda context: _check_variant_backstop(context.tc.dotnet), holds=("shared-tree",)),
     *[row for variant in WEB_VARIANTS for row in _wasm_rows(variant)],

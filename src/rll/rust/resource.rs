@@ -186,7 +186,7 @@ impl TextureEntry {
         ))
     }
 
-    /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, or mid-resize): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after (RenderFrame does both). Fails when the surface was never configured or already has a frame out. Destroying the texture before Present abandons the frame, an error the next call reports and recovers from.
+    /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, mid-resize, or lost with its window): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after (RenderFrame does both). Fails when the surface was never configured or already has a frame out. Destroying the texture before Present abandons the frame, an error the next call reports and recovers from.
     #[object(create(on = surface, name = get_current_texture, optional))]
     fn current(
         ctx: TextureCtx<'_>,

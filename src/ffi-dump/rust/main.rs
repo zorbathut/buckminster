@@ -493,6 +493,7 @@ mod tests {
             ("EventKey", true),
             ("EventWindowResized", true),
             ("EventWindowCloseRequested", true),
+            ("EventWindowLost", true),
             ("EventWindowFocusChanged", true),
             ("EngineConfig", false),
         ] {

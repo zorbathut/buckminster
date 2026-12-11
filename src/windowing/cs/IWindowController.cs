@@ -11,6 +11,8 @@ internal interface IWindowController
 
     void RaiseCloseRequested();
 
+    void Lose();
+
     void RaiseFocusChanged(bool focused);
 
     void RaiseKey(KeyEventData key);

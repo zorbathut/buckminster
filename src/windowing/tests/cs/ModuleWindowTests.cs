@@ -42,6 +42,43 @@ public class ModuleWindowTests
     }
 
     [Test]
+    public void Lost_RaisesCloseRequestedThenDestroys_WhateverTheHandlerDid([Values] bool handlerDestroys)
+    {
+        // The native window is already gone, so declining the close can't keep it: the close path runs, then the window goes.
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
+        List<string> journal = new List<string>();
+        window.CloseRequested += w =>
+        {
+            journal.Add($"close-requested:{w.IsDestroyed}");
+            if (handlerDestroys)
+            {
+                w.Destroy();
+            }
+        };
+        window.Destroyed += w => journal.Add("destroyed");
+        harness.PushLost(window);
+        harness.PumpEvents();
+        Assert.That(journal, Is.EqualTo(new[] { "close-requested:False", "destroyed" }));
+        Assert.That(window.IsDestroyed, Is.True);
+        Assert.That(harness.Platform.LiveWindowCount, Is.Zero);
+    }
+
+    [Test]
+    public void Lost_AThrowingCloseHandlerStillDestroysTheWindow()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
+        window.CloseRequested += w => throw new InvalidOperationException("test: a close handler that throws");
+        harness.PushLost(window);
+        Assert.Throws<InvalidOperationException>(harness.PumpEvents);
+        Assert.That(window.IsDestroyed, Is.True);
+        Assert.That(harness.Platform.LiveWindowCount, Is.Zero);
+    }
+
+    [Test]
     public void DestroyIsIdempotentAndTheDestroyedWindowRejectsUse()
     {
         WindowingHarness harness = new WindowingHarness();

@@ -47,6 +47,7 @@ public sealed class WindowingHarness
     public void PushCloseRequested(Window window);
     public void PushFocusChanged(Window window, bool focused);
     public void PushKey(Window window, KeyEventData key);
+    public void PushLost(Window window);
     public void PushMouseButton(Window window, MouseButtonEventData button);
     public void PushMouseInsideChanged(Window window, bool inside);
     public void PushMouseMoved(Window window, MouseMoveEventData move);

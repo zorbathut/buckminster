@@ -1018,7 +1018,7 @@ public sealed class RenderContext
     /// Where initialization stands as of the last Pump; Pending before the first.
     public RenderInitStatus Status { get; }
 
-    /// Makes a surface presenting to the window; Configure it before its first frame. Null, with the reason logged, when the window's platform can't present. Throws before Status is Ready. The caller owns the result: Destroy it before the window goes, which the window's Destroyed event is the place for.
+    /// Makes a surface presenting to the window; Configure it before its first frame. Null, with the reason logged, when the window's platform can't present. Throws before Status is Ready. The caller owns the result: Destroy it before the window goes, which the window's Destroyed event is the place for (for a window lost outside the engine, the native window is already gone by then, and the surface goes after it).
     public RenderSurface? CreateSurface(Window window);
 
     /// Advances initialization and updates Status. Call it every frame: it is cheap once Ready or Failed, and future async completions ride the same pump.
@@ -1379,7 +1379,7 @@ public sealed class RenderSurface : IDisposable
     /// Destroys the object, as Destroy does: a no-op once it was destroyed or consumed, so a using block or finally can end it on every path.
     public void Dispose();
 
-    /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, or mid-resize): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after (RenderFrame does both). Fails when the surface was never configured or already has a frame out. Destroying the texture before Present abandons the frame, an error the next call reports and recovers from.
+    /// The surface's texture to render this frame into, or null when there is no frame to render (the surface is parked at zero size, occluded, mid-resize, or lost with its window): skip the frame. Call Present once the frame's work is submitted, and Destroy the texture after (RenderFrame does both). Fails when the surface was never configured or already has a frame out. Destroying the texture before Present abandons the frame, an error the next call reports and recovers from.
     public RenderTexture? GetCurrentTexture();
 
     /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again, and one left alive is reported at the next acquire. Fails when no frame is out, or when its texture was destroyed first. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop.

@@ -55,6 +55,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Desktop games left running with no window, logging an error every frame, when another X11 client destroyed their window.
 - `./tool.bat test-all`'s windowed smoke crashing on systems without libxkbcommon-x11.
 - wgpu-native missing from the build output when cargo's `build.build-dir` is set.
 - Generated bindings broken by raw identifiers (`r#type`).

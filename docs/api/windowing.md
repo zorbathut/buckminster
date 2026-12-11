@@ -52,11 +52,19 @@ pub enum WindowSizeUnit {
     Physical = 1,
 }
 
-/// The user asked the window to close. Advisory only: the consumer decides whether to destroy.
+/// The user asked the window to close. Advisory: the consumer decides whether to destroy.
 #[buckminster_struct(event)]
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EventWindowCloseRequested {
+    pub window: Rid<handle::Window>,
+}
+
+/// The native window died outside the engine (on X11, another client's XDestroyWindow). The engine's own destroys never report one: a host untracks a window before it drops the native one. The engine closes the window in reply, a close its handlers can't decline (`Window.CloseRequested`).
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventWindowLost {
     pub window: Rid<handle::Window>,
 }
 
@@ -458,7 +466,11 @@ public sealed class Window
     public TextInputState? TextInput { get; }
     public string Title { get; }
     public uint Width { get; }
+
+    /// The user asked to close the window. Advisory: the window stays until Destroy, so a handler may decline, or destroy it, the usual reply. The exception is a window lost outside the engine (on X11, another client destroying it): its native window is already gone, so after the handlers return the window is destroyed whatever they did.
     public event Action<Window>? CloseRequested;
+
+    /// The window is going: release what hangs on it, such as its render surface. Fires once, whoever destroyed it, before the native window goes, except for a lost window (CloseRequested), whose native window is already gone.
     public event Action<Window>? Destroyed;
     public event Action<Window, bool>? FocusChanged;
     public event Action<Window, KeyEventData>? Key;
@@ -691,7 +703,7 @@ public struct EventTextPreedit : IEventPayload
     public void BuckminsterValidate();
 }
 
-/// The user asked the window to close. Advisory only: the consumer decides whether to destroy.
+/// The user asked the window to close. Advisory: the consumer decides whether to destroy.
 public struct EventWindowCloseRequested : IEventPayload
 {
     public RidWindow Window;
@@ -713,6 +725,17 @@ public struct EventWindowFocusChanged : IEventPayload
     public bool Focused { get; set; }
 
     /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// The native window died outside the engine (on X11, another client's XDestroyWindow). The engine's own destroys never report one: a host untracks a window before it drops the native one. The engine closes the window in reply, a close its handlers can't decline (`Window.CloseRequested`).
+public struct EventWindowLost : IEventPayload
+{
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Nothing to check: this payload has no enum or bool fields at any depth. Present so ModuleEvents validates every payload through one contract.
     public void BuckminsterValidate();
 }
 

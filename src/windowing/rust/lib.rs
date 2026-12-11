@@ -42,11 +42,19 @@ pub enum WindowSizeUnit {
     Physical = 1,
 }
 
-/// The user asked the window to close. Advisory only: the consumer decides whether to destroy.
+/// The user asked the window to close. Advisory: the consumer decides whether to destroy.
 #[buckminster_struct(event)]
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EventWindowCloseRequested {
+    pub window: Rid<handle::Window>,
+}
+
+/// The native window died outside the engine (on X11, another client's XDestroyWindow). The engine's own destroys never report one: a host untracks a window before it drops the native one. The engine closes the window in reply, a close its handlers can't decline (`Window.CloseRequested`).
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventWindowLost {
     pub window: Rid<handle::Window>,
 }
 
