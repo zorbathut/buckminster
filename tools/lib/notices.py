@@ -23,7 +23,7 @@ class NoticesError(Exception):
 
 
 # The licenses a shipped component may carry. Closed: a new id is a decision about what games may ship, made here.
-ALLOWED = frozenset({"MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "BSL-1.0", "Unicode-3.0", "OFL-1.1", "CC0-1.0", "Unlicense"})
+ALLOWED = frozenset({"0BSD", "MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "BSL-1.0", "Unicode-3.0", "OFL-1.1", "CC0-1.0", "Unlicense"})
 
 # A crate's license-like files, at its root: its licenses and the notices it carries beside them.
 _LICENSE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|UNLICENSE|THIRD[-_]?PARTY)", re.IGNORECASE)

@@ -21,6 +21,7 @@
         <ProjectReference Include="$(MSBuildThisFileDirectory)rll/cs/Buckminster.Rll.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)rhl/cs/Buckminster.Rhl.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)text/cs/Buckminster.Text.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)format-png-read/cs/Buckminster.Format.Png.Read.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)ui/cs/Buckminster.Ui.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)ui-reactive/cs/Buckminster.Ui.Reactive.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)ui-windowing/cs/Buckminster.Ui.Windowing.csproj" />

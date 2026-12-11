@@ -38,6 +38,12 @@ const CRATES: &[(&str, Disposition)] = &[
         },
     ),
     (
+        "format-png-read",
+        Disposition::Dump {
+            package: "buckminster-format-png-read",
+        },
+    ),
+    (
         "general",
         Disposition::Dump {
             package: "buckminster-general",

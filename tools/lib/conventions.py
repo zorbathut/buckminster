@@ -185,6 +185,24 @@ def js_library_signature_violations(files: dict[str, str]) -> list[str]:
     return violations
 
 
+_FORMAT_MODULE_RUST = re.compile(r"^src/format-[^/]+/rust/.+\.rs$")
+# What an engine-free export would have to name to keep state, log, or reach the engine: handles, demesnes, registries, native objects and traits, logging, and statics.
+_FORMAT_MODULE_FORBIDDEN = re.compile(r"\b(?:Rid|Demesne|RootRegistry|buckminster_object|buckminster_trait|static)\b|\blog::|\blogging::")
+
+
+def format_module_violations(files: dict[str, str]) -> list[str]:
+    """A format module's Rust (src/format-*/rust, ARCHITECTURE "Repo layout") is engine-free, so data loading may call it with no engine running, on any thread: it names no handle, demesne, registry, native object or trait, logs nothing and keeps no static. Its tests (a tests.rs) are exempt, since they run under the test logger."""
+    violations: list[str] = []
+    for path, text in sorted(files.items()):
+        if not _FORMAT_MODULE_RUST.match(path) or path.endswith("/tests.rs"):
+            continue
+        code = _CS_COMMENTS.sub(lambda comment: "\n" * comment.group(0).count("\n"), text)
+        for match in _FORMAT_MODULE_FORBIDDEN.finditer(code):
+            number = code.count("\n", 0, match.start()) + 1
+            violations.append(f"{path}:{number}: `{match.group(0)}` in a format module, whose exports must stay engine-free (no state, no logging, no engine); return a failure as data instead (ARCHITECTURE \"Repo layout\", src/format-png-read)")
+    return violations
+
+
 # The engine, and the engine's own projects, whose tests ride the same harness rules.
 _SOURCE_ROOTS = ("src", "demo")
 
@@ -204,4 +222,4 @@ def _read_sources(root: str) -> dict[str, str]:
 
 def violations(root: str) -> list[str]:
     files = _read_sources(root)
-    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files)
+    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files)

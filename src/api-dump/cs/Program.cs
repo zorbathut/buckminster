@@ -81,6 +81,7 @@ internal static class Program
     {
         ("Buckminster.Core", typeof(Buckminster.Engine)),
         ("Buckminster.General", typeof(Buckminster.RngStream)),
+        ("Buckminster.Format.Png.Read", typeof(Buckminster.Format.Png.Read.PngRead)),
         ("Buckminster.Input", typeof(Buckminster.Input.KeyEventData)),
         ("Buckminster.Rll", typeof(Buckminster.Rll.RenderContext)),
         ("Buckminster.Rhl", typeof(Buckminster.Rhl.Renderer)),

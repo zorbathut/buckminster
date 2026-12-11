@@ -6,6 +6,7 @@ use buckminster_core::ffi::meta::{
     MetaDescriptor, MetaEnum, MetaExport, MetaObject, MetaRoot, MetaStruct, MetaTrait,
 };
 // An unreferenced dependency is not linked, and its exports would silently vanish from the dump.
+use buckminster_format_png_read as _;
 use buckminster_general as _;
 use buckminster_host_desktop as _;
 use buckminster_host_web as _;

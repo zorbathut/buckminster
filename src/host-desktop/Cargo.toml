@@ -17,6 +17,7 @@ ffi-dump = ["buckminster-core/ffi-dump", "buckminster-rll/ffi-dump", "buckminste
 
 [dependencies]
 buckminster-core = { path = "../core" }
+buckminster-format-png-read = { path = "../format-png-read" }
 buckminster-general = { path = "../general" }
 buckminster-input = { path = "../input" }
 buckminster-text = { path = "../text" }

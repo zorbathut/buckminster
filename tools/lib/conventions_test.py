@@ -124,6 +124,22 @@ class InternalsVisibleTo(unittest.TestCase):
         self.assertEqual(conventions.internals_visible_to_violations({"demo/usergame/Usergame.csproj": '<InternalsVisibleTo Include="Usergame.Tests" />'}), [])
 
 
+class FormatModule(unittest.TestCase):
+    def test_state_logging_and_engine_handles_are_flagged(self) -> None:
+        for text in ["static CACHE: Mutex<u32> = Mutex::new(0);\n", "fn f() { log::warn!(\"x\"); }\n", "fn f(x: Rid<Marker>) {}\n", "use buckminster_core::demesne::Demesne;\n", "#[buckminster_object(prefix = x)]\nimpl X {}\n"]:
+            found = conventions.format_module_violations({"src/format-probe/rust/lib.rs": text})
+            self.assertEqual(len(found), 1, text)
+            self.assertIn("src/format-probe/rust/lib.rs:", found[0])
+
+    def test_comments_tests_and_other_modules_pass(self) -> None:
+        files = {
+            "src/format-probe/rust/lib.rs": "// never logs, keeps no static state\nfn decode(file: &[u8]) -> Result<(), String> { Ok(()) }\n",
+            "src/format-probe/rust/tests.rs": "static FIXTURE: &[u8] = &[];\n",
+            "src/text/rust/lib.rs": "static LIBRARIES: u32 = 0;\n",
+        }
+        self.assertEqual(conventions.format_module_violations(files), [])
+
+
 class GodotUsing(unittest.TestCase):
     _PATH = "src/probe/cs/Probe.cs"
 

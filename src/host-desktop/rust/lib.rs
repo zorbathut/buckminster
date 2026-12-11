@@ -2,6 +2,7 @@
 
 // Hard references: an unreferenced dependency is not linked into the cdylib at all, silently dropping every buckminster_* export it defines. The macro paths below also reference core; these lines are the guarantee that survives refactors.
 use buckminster_core as _;
+use buckminster_format_png_read as _;
 use buckminster_general as _;
 use buckminster_input as _;
 use buckminster_rll as _;

@@ -45,6 +45,7 @@ class _CrateInfo:
 _CRATES = {
     _CORE_CRATE: _CrateInfo(out_dir=("src", "core", "cs", "Ffi", "Generated"), namespace="Buckminster", tests_dir=("src", "core", "tests", "cs", "Generated")),
     # General's public namespace is core's, Buckminster: both hold the engine's basic types. Its binding-facing namespace is its own.
+    "buckminster-format-png-read": _CrateInfo(out_dir=("src", "format-png-read", "cs", "Ffi", "Generated"), namespace="Buckminster.Format.Png.Read", tests_dir=("src", "format-png-read", "tests", "cs", "Generated")),
     "buckminster-general": _CrateInfo(out_dir=("src", "general", "cs", "Ffi", "Generated"), namespace="Buckminster", tests_dir=("src", "general", "tests", "cs", "Generated"), ffi_namespace_override="Buckminster.General.Ffi"),
     "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Desktop", tests_dir=None),
     # No test project: host-web's C# runs only in the browser, so its layout tests compile into the wasm test host alone, which takes every src/*/tests/cs (src/WasmHost.props).
@@ -58,6 +59,7 @@ _CRATES = {
 # Mirrors the csproj ProjectReferences, because an export may only name a RID handle whose owner's assembly its own assembly can see. Growing an edge means also adding the ProjectReference, or the generated code fails the C# build with nothing explaining it.
 _ASSEMBLY_REFS: dict[str, set[str]] = {
     _CORE_CRATE: set(),
+    "buckminster-format-png-read": {_CORE_CRATE},
     "buckminster-general": {_CORE_CRATE},
     "buckminster-host-desktop": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
     "buckminster-host-web": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},

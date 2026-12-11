@@ -1,11 +1,13 @@
 <Solution>
     <Project Path="src/core/cs/Buckminster.Core.csproj" />
+    <Project Path="src/format-png-read/cs/Buckminster.Format.Png.Read.csproj" />
     <Project Path="src/general/cs/Buckminster.General.csproj" />
     <Project Path="src/test-support/cs/Buckminster.Tests.Support.csproj" />
     <Project Path="src/test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
     <Project Path="src/test-support-rll/cs/Buckminster.Tests.Support.Rll.csproj" />
     <Project Path="src/test-support-text/cs/Buckminster.Tests.Support.Text.csproj" />
     <Project Path="src/core/tests/cs/Buckminster.Tests.Core.csproj" />
+    <Project Path="src/format-png-read/tests/cs/Buckminster.Tests.Format.Png.Read.csproj" />
     <Project Path="src/general/tests/cs/Buckminster.Tests.General.csproj" />
     <Project Path="src/input/cs/Buckminster.Input.csproj" />
     <Project Path="src/input/tests/cs/Buckminster.Tests.Input.csproj" />
