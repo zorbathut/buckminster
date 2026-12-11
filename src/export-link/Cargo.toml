@@ -1,0 +1,17 @@
+[package]
+name = "buckminster-export-link"
+version.workspace = true
+edition = "2024"
+license = "MIT"
+
+# Module layout convention: language subdirs inside src/<module>/, so the crate root lives in rust/ rather than cargo's default src/.
+[[bin]]
+name = "buckminster-export-link"
+path = "rust/main.rs"
+
+# No dependencies: a host-side build tool, built before the export links with it.
+[dependencies]
+
+[dev-dependencies]
+# Every test runs under the strict test logger (#[buckminster_test_support::test]).
+buckminster-test-support = { path = "../test-support" }

@@ -461,6 +461,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "buckminster-export-link"
+version = "0.0.0-dev"
+dependencies = [
+ "buckminster-test-support",
+]
+
+[[package]]
 name = "buckminster-ffi-dump"
 version = "0.0.0-dev"
 dependencies = [

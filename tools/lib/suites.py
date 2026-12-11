@@ -23,6 +23,7 @@ RUST_NATIVE = (
     CargoTest("buckminster-ffi-dump", False),
     CargoTest("buckminster-api-dump", False),
     CargoTest("buckminster-shader-compile", False),
+    CargoTest("buckminster-export-link", False),
     CargoTest("buckminster-host-desktop", False),
     CargoTest("buckminster-webgpu-sys", True),
     CargoTest("buckminster-rll", True),

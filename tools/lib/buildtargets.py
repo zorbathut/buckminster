@@ -1,5 +1,6 @@
 """SCons target definitions, invoked from the SConstruct shim; all build logic lives here, typed. cargo and MSBuild remain the fine-grained inner build systems; SCons owns the coarse meta-DAG."""
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -134,8 +135,8 @@ def threads_cargo(env: dict[str, str], cargo: str, dir_name: str, link_args: lis
 
 _THREADS_RUSTFLAGS = ("-C", "target-feature=+atomics,+bulk-memory,+mutable-globals")
 _THREADS_BUILD_STD = "-Zbuild-std=std,panic_unwind"
-# The cargo setup of an export build (tools/lib/export.py) for `triple`: the export profile, in target and build dirs of its own (cargodirs.EXPORT), since the path remap is a rustflag and cargo refingerprints every crate on it; the remap itself (pathleaks.remap_flags); on Linux the GNU build-id the export's record and debug file pair the library by; on wasm no debug info, which the link drops anyway; no build-machine rpath (BUCKMINSTER_EXPORT); and for the threaded web export a std rebuilt with atomics, as threads_cargo's. The flags go in CARGO_ENCODED_RUSTFLAGS, which splits on a separator no path holds, so a home with a space in it remaps whole. Returns the environment, the extra cargo arguments, and the directory cargo writes the outputs to.
-def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool) -> tuple[dict[str, str], list[str], str]:
+# The cargo setup of an export build (tools/lib/export.py) for `triple`: the export profile, in target and build dirs of its own (cargodirs.EXPORT), since the path remap is a rustflag and cargo refingerprints every crate on it; the remap itself (pathleaks.remap_flags); on Linux the GNU build-id the export's record and debug file pair the library by; on Windows `linker`, buckminster-export-link (src/export-link), which links with lld-link so the PDB names no machine path, and its environment; on wasm no debug info, which the link drops anyway; no build-machine rpath (BUCKMINSTER_EXPORT); and for the threaded web export a std rebuilt with atomics, as threads_cargo's. The flags go in CARGO_ENCODED_RUSTFLAGS, which splits on a separator no path holds, so a home with a space in it remaps whole. Returns the environment, the extra cargo arguments, and the directory cargo writes the outputs to.
+def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool, linker: str | None) -> tuple[dict[str, str], list[str], str]:
     env = dict(env)
     dir_name = "export-threads" if threads else "export"
     target_dir = cargodirs.separate_target_dir(util.repo_root(), dir_name)
@@ -145,7 +146,8 @@ def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool) ->
         export_build_dir = cargodirs.export_build_dir(util.repo_root(), configured, env, threads)
         env["CARGO_BUILD_BUILD_DIR"] = export_build_dir.written
         build_dir = export_build_dir.expanded
-    roots = pathleaks.machine_roots(util.repo_root(), rustc.sysroot(cargo), build_dir, env)
+    sysroot = rustc.sysroot(cargo)
+    roots = pathleaks.machine_roots(util.repo_root(), sysroot, build_dir, env)
     flags = pathleaks.remap_flags(roots, target_dir)
     args = ["--profile", cargodirs.EXPORT_PROFILE, "--target", triple, "--target-dir", target_dir]
     if threads:
@@ -154,6 +156,9 @@ def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool) ->
         args.append(_THREADS_BUILD_STD)
     if "-linux-" in triple:
         flags += ["-C", "link-arg=-Wl,--build-id"]
+    if linker is not None:
+        flags += ["-C", f"linker={linker}", "-C", "linker-flavor=lld-link"]
+        env.update(pathleaks.link_env(roots, rustc.host_triple(cargo)))
     if triple == notices.WEB_TRIPLE:
         env["CARGO_PROFILE_EXPORT_DEBUG"] = "false"
     # The build scripts' switch for what only a shipped library must leave out (src/host-desktop/build.rs).
@@ -162,6 +167,21 @@ def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool) ->
     env.pop("RUSTFLAGS", None)
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
     return env, args, cargodirs.export_dir(util.repo_root(), triple, threads)
+
+
+# The Windows export's linker (src/export-link), once built for the host (`cargo build --release -p buckminster-export-link`), copied into the export's target dir under its content's hash, so a changed linker changes the rustflags naming it and relinks: cargo doesn't fingerprint a linker's bytes. Returns the copy.
+def _stage_export_linker() -> str:
+    name = "buckminster-export-link" + util.platformswitch(linux="", windows=".exe", mac="")
+    built = os.path.join(cargodirs.target_dir(util.repo_root()), "release", name)
+    with open(built, "rb") as handle:
+        digest = hashlib.sha256(handle.read()).hexdigest()[:16]
+    stem, extension = os.path.splitext(name)
+    copy = os.path.join(cargodirs.separate_target_dir(util.repo_root(), "export"), "export-link", f"{stem}-{digest}{extension}")
+    if not os.path.isfile(copy):
+        os.makedirs(os.path.dirname(copy), exist_ok=True)
+        shutil.copy2(built, copy + ".partial")
+        os.replace(copy + ".partial", copy)
+    return copy
 
 
 def _run_encoded_cargo(command: list[str], env: dict[str, str]) -> int:
@@ -177,7 +197,13 @@ def _build_rust_export() -> int:
     except rustc.RustcError as error:
         print(f"Error: {error}")
         return 1
-    env, args, out_dir = export_cargo(dict(os.environ), cargo, triple, threads=False)
+    linker = None
+    if triple.endswith("-windows-msvc"):
+        code = _run_in(os.path.join(util.repo_root(), "src"), [cargo, "build", "--release", "-p", "buckminster-export-link"])
+        if code != 0:
+            return code
+        linker = _stage_export_linker()
+    env, args, out_dir = export_cargo(dict(os.environ), cargo, triple, threads=False, linker=linker)
     code = _run_encoded_cargo([cargo, "build", "-p", "buckminster-host-desktop", *args], env)
     if code != 0:
         return code
@@ -188,7 +214,7 @@ def _build_rust_export() -> int:
 # An export's web archive, plain or threaded: build-rust-wasm's and build-rust-wasm-threads' in the export profile, with the license notices beside it.
 def _build_rust_wasm_export(threads: bool) -> int:
     cargo = _tool_env("BUCKMINSTER_CARGO")
-    env, args, out_dir = export_cargo(dict(os.environ), cargo, notices.WEB_TRIPLE, threads)
+    env, args, out_dir = export_cargo(dict(os.environ), cargo, notices.WEB_TRIPLE, threads, linker=None)
     code = _run_encoded_cargo([cargo, "rustc", "-p", "buckminster-wasm-root", "--crate-type", "staticlib", *args], env)
     if code != 0:
         return code

@@ -86,6 +86,12 @@ const CRATES: &[(&str, Disposition)] = &[
         },
     ),
     (
+        "export-link",
+        Disposition::Skip {
+            reason: "tool bin, no library API",
+        },
+    ),
+    (
         "test-macros",
         Disposition::Skip {
             reason: "test harness, a dev-dependency only; nothing shipped links it",
