@@ -1,12 +1,14 @@
 """Unit tests for test-all's row model: selection by target and name, the rows a platform can't run, the unions a selection provisions and builds, and meta-tests over the real rows."""
 
+import contextlib
 import functools
 import importlib.util
+import io
 import os
 import types
 import unittest
 import unittest.mock
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from types import MappingProxyType
 
 from lib import matrix
@@ -99,6 +101,17 @@ def _real_rows() -> Sequence[matrix.Row[object]]:
     return rows
 
 
+def _rows_for(project_dirs: list[str]) -> Sequence[matrix.Row[object]]:
+    """test-all's whole matrix as it would be with these projects."""
+    derive: Callable[[list[str]], Sequence[matrix.Row[object]]] = getattr(_test_all(), "_rows")
+    return derive(project_dirs)
+
+
+def _validate(rows: Sequence[matrix.Row[object]]) -> None:
+    """The scheduler's own check on the rows: unique names, needs on rows declared earlier, known holds."""
+    sections.validate([sections.Section(row.name, (), needs=row.needs, holds=row.holds) for row in rows], sections.HOLDS)
+
+
 def _ci_lines() -> list[str]:
     with open(os.path.join(util.repo_root(), ".github", "workflows", "ci.yml"), encoding="utf-8") as handle:
         return handle.read().splitlines()
@@ -122,6 +135,9 @@ class RealRows(unittest.TestCase):
         for row in rows:
             for need in row.needs:
                 self.assertIn(need, names, f"{row.name} needs unknown row {need}")
+
+    def test_the_scheduler_takes_the_rows(self) -> None:
+        _validate(_real_rows())
 
     def test_linux_runs_every_row(self) -> None:
         # Linux is the platform the whole matrix runs on; a row it couldn't run would be one nobody runs.
@@ -168,6 +184,23 @@ class RealRows(unittest.TestCase):
                     self.assertTrue([row for row in selected if row.name not in unrunnable], f"{platform.value} can run none of {target}'s rows")
 
 
+class ProjectRows(unittest.TestCase):
+    def test_each_project_gets_a_desktop_run_and_a_published_web_run_per_browser(self) -> None:
+        rows = _rows_for([os.path.join("engine", "demo", "zeta")])
+        _validate(rows)
+        self.assertEqual([name for name in _names(rows) if name.startswith("project-")], ["project-desktop-zeta", "project-web-publish-zeta", "project-web-zeta", "project-web-zeta-firefox"])  # pyright: ignore[reportArgumentType]
+        by_name = {row.name: row for row in rows}
+        self.assertEqual(by_name["project-web-zeta-firefox"].needs, ("project-web-publish-zeta",))
+
+    def test_no_projects_is_a_failing_row_in_a_matrix_that_still_runs(self) -> None:
+        rows = _rows_for([])
+        _validate(rows)
+        found = [row for row in rows if row.name.startswith("project-")]
+        self.assertEqual(len(found), 1)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(found[0].run(None))
+
+
 class DesktopOptIn(unittest.TestCase):
     # The opt-in is process environment, so each test sets it both ways around itself.
     def setUp(self) -> None:
@@ -199,6 +232,7 @@ class DesktopOptIn(unittest.TestCase):
 
     def test_the_desktop_hold_exists(self) -> None:
         self.assertIn("desktop", sections.HOLDS)
+
 
 if __name__ == "__main__":
     unittest.main()

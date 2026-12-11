@@ -68,7 +68,7 @@ public class WebCanvasTests
     // The record of a surface's first present (src/rll/rust/surface.rs FIRST_PRESENT).
     private const string FirstPresent = "presented its first frame";
 
-    // A surface's first present is logged once, the evidence a project drew; later ones aren't. Counted after the scope closes, since Shutdown drains the last records.
+    // A surface's first present is logged once, a sentinel tooling waits for; later ones aren't. Counted after the scope closes, since Shutdown drains the last records.
     [Test]
     public async Task Present_LogsTheSurfacesFirstFrameOnce()
     {

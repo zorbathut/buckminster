@@ -1,6 +1,7 @@
-"""An X11 session to run a desktop host or a headed browser in, for the drivers that need a display (windowsmoke, websmoke, projectsmoke, the headed browser cells): an Xvfb of its own, the environment a desktop host renders on lavapipe in, the system prerequisites, reading a child's output as it arrives, and stopping children. Linux/X11 only; find_lavapipe_icd is pinned by xsession_test.py."""
+"""An X11 session to run a desktop host or a headed browser in, for the drivers that need a display (windowsmoke, websmoke, projectsmoke, the headed browser cells): an Xvfb of its own, the environment a desktop host renders on lavapipe in, the system prerequisites, reading a child's output as it arrives, stopping children, and asking a window to close. Linux/X11 only; find_lavapipe_icd is pinned by xsession_test.py."""
 
 import contextlib
+import ctypes
 import ctypes.util
 import glob
 import os
@@ -40,7 +41,9 @@ XDOTOOL = provision.Prerequisite(name="xdotool", purpose="the smokes' input driv
 IMAGEMAGICK = provision.Prerequisite(name="ImageMagick's import", purpose="the windowed smoke's screenshots", present=_on_path("import"), packages={"pacman": ("imagemagick",), "apt-get": ("imagemagick",), "dnf": ("ImageMagick",)})
 # winit loads it at run time to read the keyboard on X11 (and panics without it), so no link step catches its absence; desktops have it, minimal systems and containers don't.
 XKBCOMMON = provision.Prerequisite(name="libxkbcommon-x11", purpose="a desktop host's keyboard input under X11", present=lambda: ctypes.util.find_library("xkbcommon-x11") is not None, packages={"pacman": ("libxkbcommon-x11",), "apt-get": ("libxkbcommon-x11-0",), "dnf": ("libxkbcommon-x11",)})
-PREREQUISITES = [XVFB, XDOTOOL, IMAGEMAGICK, XKBCOMMON]
+# request_close talks to the server through it, since xdotool has no close request.
+LIBX11 = provision.Prerequisite(name="libX11", purpose="the project smoke's window close requests", present=lambda: ctypes.util.find_library("X11") is not None, packages={"pacman": ("libx11",), "apt-get": ("libx11-6",), "dnf": ("libX11",)})
+PREREQUISITES = [XVFB, XDOTOOL, IMAGEMAGICK, XKBCOMMON, LIBX11]
 
 def lavapipe_icd() -> str | None:
     """This machine's lavapipe ICD manifest, for a driver that points VK_DRIVER_FILES at it; None when lavapipe isn't installed."""
@@ -157,3 +160,75 @@ def stop(process: subprocess.Popen[bytes] | subprocess.Popen[str]) -> None:
         process.kill()
         process.wait()
 
+
+class _XClientMessageEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", ctypes.c_int), ("display", ctypes.c_void_p), ("window", ctypes.c_ulong), ("message_type", ctypes.c_ulong), ("format", ctypes.c_int), ("data", ctypes.c_long * 5)]
+
+
+class _XEvent(ctypes.Union):
+    # Xlib's XEvent is a union padded to 24 longs.
+    _fields_ = [("xclient", _XClientMessageEvent), ("pad", ctypes.c_long * 24)]
+
+
+class _XErrorEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("display", ctypes.c_void_p), ("resourceid", ctypes.c_ulong), ("serial", ctypes.c_ulong), ("error_code", ctypes.c_ubyte), ("request_code", ctypes.c_ubyte), ("minor_code", ctypes.c_ubyte)]
+
+
+_X_ERROR_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+
+# Xlib's event type for a ClientMessage (X.h), and its error code for a window that doesn't exist.
+_CLIENT_MESSAGE = 33
+_BAD_WINDOW = 3
+
+
+def request_close(display: str, windows: list[int]) -> None:
+    """Asks each of `windows` on `display` to close, as a window manager's close button does: a WM_PROTOCOLS ClientMessage carrying WM_DELETE_WINDOW. xdotool has no such command: windowquit asks a window manager, which a bare Xvfb lacks, and windowclose destroys the window outright. Raises RuntimeError when libX11 can't be loaded, the display can't be opened, or the server reports an error other than a window that's already gone."""
+    name = ctypes.util.find_library("X11")
+    if name is None:
+        raise RuntimeError(missing([LIBX11])[0])
+    xlib = ctypes.CDLL(name)
+    xlib.XOpenDisplay.restype = ctypes.c_void_p
+    xlib.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    xlib.XInternAtom.restype = ctypes.c_ulong
+    xlib.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+    xlib.XSendEvent.restype = ctypes.c_int
+    xlib.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.POINTER(_XEvent)]
+    xlib.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    xlib.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    xlib.XSetErrorHandler.restype = ctypes.c_void_p
+    xlib.XSetErrorHandler.argtypes = [ctypes.c_void_p]
+    # Xlib reports a request's errors asynchronously, through a handler whose default exits the process; this one records them for the XSync below to collect.
+    errors: list[tuple[int, int]] = []
+
+    def record(connection: int | None, address: int | None) -> int:
+        assert address is not None
+        event = _XErrorEvent.from_address(address)
+        errors.append((event.error_code, event.resourceid))
+        return 0
+
+    handler = _X_ERROR_HANDLER(record)
+    previous = xlib.XSetErrorHandler(ctypes.cast(handler, ctypes.c_void_p))
+    try:
+        connection = xlib.XOpenDisplay(display.encode())
+        if not connection:
+            raise RuntimeError(f"XOpenDisplay({display}) failed")
+        try:
+            protocols = xlib.XInternAtom(connection, b"WM_PROTOCOLS", 0)
+            delete = xlib.XInternAtom(connection, b"WM_DELETE_WINDOW", 0)
+            for window in windows:
+                event = _XEvent()
+                event.xclient.type = _CLIENT_MESSAGE
+                event.xclient.window = window
+                event.xclient.message_type = protocols
+                event.xclient.format = 32
+                event.xclient.data[0] = delete
+                xlib.XSendEvent(connection, window, 0, 0, ctypes.byref(event))
+            xlib.XSync(connection, 0)
+        finally:
+            xlib.XCloseDisplay(connection)
+    finally:
+        xlib.XSetErrorHandler(previous)
+    # A window gone by the time the server handled the request is an expected race: its host closed it (exiting, or closing one window as another is asked) after the caller listed it; the caller judges the host by how it exits.
+    unexpected = [(code, resource) for code, resource in errors if code != _BAD_WINDOW]
+    if unexpected:
+        raise RuntimeError(f"the X server refused the close requests: {', '.join(f'error {code} on resource {resource:#x}' for code, resource in unexpected)}")

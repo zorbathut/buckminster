@@ -1,4 +1,4 @@
-"""`./tool.bat test-all` -- the full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser; lib/matrix.py's Target is the build axis CI splits on, one per web variant), the demo project's desktop and web smokes, plus the static gates as their own rows, with a per-row summary. `--target` and `--row` run part of it (lib/matrix.py), provisioning and building only what that part needs. Sections run concurrently (lib/sections.py), each printed whole in the order below once it and those before it finish. Every section runs even after a failure, except one whose input a failed section was meant to produce; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
+"""`./tool.bat test-all` -- the full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser; lib/matrix.py's Target is the build axis CI splits on, one per web variant), every project's generic desktop and web runs and the demo project's scripted smokes, plus the static gates as their own rows, with a per-row summary. `--target` and `--row` run part of it (lib/matrix.py), provisioning and building only what that part needs. Sections run concurrently (lib/sections.py), each printed whole in the order below once it and those before it finish. Every section runs even after a failure, except one whose input a failed section was meant to produce; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
 
 import argparse
 import contextlib
@@ -25,6 +25,7 @@ from lib import matrix
 from lib import notices
 from lib import provision
 from lib import projectgen
+from lib import projectsmoke
 from lib import sections
 from lib import shadergen
 from lib import suites
@@ -429,6 +430,7 @@ _PAGE_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "it drives the page wit
 _EXPORT_LINUX = MappingProxyType({matrix.Platform.WINDOWS: "exports linux-x64, which builds only on Linux; windows-x64 is checked by hand"})
 _WINDOWED_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until the Win32 input driver lands"})
 _WINDOW_LOST_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "X11-only by nature: no other platform lets another process destroy a window"})
+_PROJECT_DESKTOP = MappingProxyType({matrix.Platform.WINDOWS: "finds the window with xdotool on Xvfb and asks it to close through libX11, X11-only until a Win32 close request lands"})
 
 
 def _blockers(*reasons: Mapping[matrix.Platform, str]) -> Mapping[matrix.Platform, str]:
@@ -484,6 +486,67 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
     firefox = browsers.FIREFOX
     rows.append(matrix.Row(_cell_name(firefox.row_name("cs-web-notice"), variant), web, lambda context: _run_web_page_notice(firefox.executable(context.tc), variant), needs=(page_publish_name,), toolchains=firefox.needs, unsupported=firefox.unsupported))
     return rows
+
+
+# The web build variant every project's page is published and smoked in: the default only, since every publish costs.
+_PROJECT_WEB_VARIANT = webvariant.DEFAULT
+
+
+def _project_row(kind: str, project_dir: str) -> str:
+    """The name of a per-project row: its kind, then the project's directory."""
+    return f"project-{kind}-{os.path.basename(project_dir)}"
+
+
+def _project_page_publish_row(project_dir: str) -> str:
+    """The row that publishes a project's page in _PROJECT_WEB_VARIANT: for the demo project, its page rows' own (_wasm_rows), so it's published once."""
+    return _cell_name("cs-web-page-publish", _PROJECT_WEB_VARIANT) if project_dir == _DEMO_DIR else _project_row("web-publish", project_dir)
+
+
+# The generic desktop run of one project's executable (driver and verdict: projectsmoke). The Xvfb's log goes beside the executable.
+def _run_project_desktop(dotnet: str, project_dir: str) -> bool:
+    dll = _project_executable(dotnet, project_dir)
+    return dll is not None and _report_window_smoke(lambda: projectsmoke.run_desktop(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "project-smoke")))
+
+
+# The generic web run of one project's page, as its publish row left it, in one browser (driver and verdict: projectsmoke).
+def _run_project_web(browser: browsers.Browser, executable: str, project_dir: str) -> bool:
+    layout = _project_layout(project_dir)
+    if layout is None:
+        return False
+    out = projectgen.web_publish_dir(layout, _PROJECT_WEB_VARIANT)
+
+    def drive() -> websmoke.Outcome:
+        with _headed_screen(os.path.join(out, browser.name, "project-smoke", "xvfb.log")) as screen:
+            return projectsmoke.run_web(browser, executable, wasmnative.served_dir(out), screen, _PROJECT_WEB_VARIANT.isolated)
+    return _report_page(drive)
+
+
+def _project_rows(project_dir: str) -> list[matrix.Row[Context]]:
+    """The rows every project of the engine's gets, whatever its code does: the generic desktop run of its executable, and the generic web run of its page in each browser, published in a row of its own. The desktop run reads the shared Debug tree's executable."""
+    web = matrix.web_target(_PROJECT_WEB_VARIANT)
+    publish = _project_page_publish_row(project_dir)
+
+    def web_cell(browser: browsers.Browser) -> Callable[[Context], bool]:
+        def run(context: Context) -> bool:
+            return _run_project_web(browser, browser.executable(context.tc), project_dir)
+        return run
+
+    rows: list[matrix.Row[Context]] = [matrix.Row(_project_row("desktop", project_dir), matrix.DESKTOP, lambda context: _run_project_desktop(context.tc.dotnet, project_dir), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_PROJECT_DESKTOP)]
+    if project_dir != _DEMO_DIR:
+        rows.append(matrix.Row(publish, web, lambda context: _publish_web_page(context.tc.dotnet, project_dir, _PROJECT_WEB_VARIANT), scons_targets=tuple(_PROJECT_WEB_VARIANT.scons_targets)))
+    for browser in browsers.ALL:
+        rows.append(matrix.Row(browser.row_name(_project_row("web", project_dir)), web, web_cell(browser), needs=(publish,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=browser.unsupported, desktop=True))
+    return rows
+
+
+def _projects_rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
+    """Every project's rows (_project_rows). Finding no projects is a failing row rather than none: the glob broke, and a run without them would pass with nothing smoked. Not an exception, since test-all must still load for its other rows and for provisioning. A desktop row, so the CI job that runs the desktop rows reports it."""
+    if not project_dirs:
+        def none_found(context: Context) -> bool:
+            print(f"FAIL: projectgen.discover found no projects under {util.repo_root()}; the engine's own demos should be there")
+            return False
+        return [matrix.Row("project-discovery", matrix.DESKTOP, none_found)]
+    return [row for project_dir in project_dirs for row in _project_rows(project_dir)]
 
 
 # Clears a directory the run regenerates. A missing one is the clean state; any other failure (on Windows, a file another process still holds) raises, failing the section, because a half-cleared tree would let stale output pass.
@@ -571,31 +634,37 @@ def _check_outputs_covered() -> bool:
     return not uncovered
 
 
-# In the order the logs and the summary list them. What each holds: see lib/sections.py HOLDS.
-ROWS: list[matrix.Row[Context]] = [
-    matrix.Row("rust-native", matrix.DESKTOP, _rust_native, holds=("cargo",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
-    # Node cells get timeouts because a hung wasm runtime would stall the matrix (and CI) forever; the browser cells are bounded by their drivers' own timeouts. Default-members only: the dump bin never builds for wasm.
-    matrix.Row("rust-wasm-node", _WEB_RUST, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=context.src, env=context.emsdk, timeout=600), holds=("cargo",), toolchains=frozenset({toolchains.Need.NODE})),
-    # Its own target and build dirs (buildtargets.threads_cargo), so no cargo hold.
-    matrix.Row("rust-wasm-node-threads", _WEB_RUST_THREADS, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *context.threads_args], cwd=context.src, env=context.threads_env, timeout=900), toolchains=frozenset({toolchains.Need.NODE})),
-    # Staged once for every browser's row, which then holds nothing while its browser runs.
-    matrix.Row("rust-wasm-browser-stage", _WEB_RUST, _rust_wasm_browser_stage, holds=("cargo",)),
-    *[matrix.Row(browser.row_name("rust-wasm-browser"), _WEB_RUST, _rust_wasm_browser(browser), needs=("rust-wasm-browser-stage",), toolchains=browser.needs, unsupported=browser.unsupported) for browser in browsers.ALL],
-    matrix.Row("cs-native", matrix.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
-    matrix.Row("cs-desktop-host", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
-    matrix.Row("cs-desktop-windowed", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOWED_SMOKE),
-    matrix.Row("cs-desktop-window-lost", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_window_lost_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOW_LOST_SMOKE),
-    # A raw Release build, outside any publish lane: it restores into the libraries' shared obj/.
-    matrix.Row("web-variant-backstop", _WEB_RUST_THREADS, lambda context: _check_variant_backstop(context.tc.dotnet), holds=("shared-tree",)),
-    *[row for variant in WEB_VARIANTS for row in _wasm_rows(variant)],
-    # The release exports (tools/lib/export.py), each run through the command's own entry point. They hold cargo, since the export's scons run builds with it (the parent has built their targets already, so it finds them current); their MSBuild lanes are their own. The AOT web exports and windows-x64 are checked by hand.
-    matrix.Row("export-linux-x64", matrix.DESKTOP, _export_linux, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target("linux-x64", matrix.Platform.LINUX))), unsupported=_EXPORT_LINUX),
-    # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page smoke runs in Chrome only, since a Firefox twin would need the export kept past this row.
-    matrix.Row("export-web-release", matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), toolchains=browsers.CHROME.needs | {toolchains.Need.WINDOWED_SMOKE}, scons_targets=tuple(export.scons_targets(export.parse_target("web-release", matrix.Platform.LINUX))), unsupported=_blockers(browsers.CHROME.unsupported, _PAGE_SMOKE)),
-    # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
-    matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
-    matrix.Row("api-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),
-]
+def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
+    """The matrix, given the engine's projects (projectgen.discover), in the order the logs and the summary list them. What each holds: see lib/sections.py HOLDS."""
+    return [
+        matrix.Row("rust-native", matrix.DESKTOP, _rust_native, holds=("cargo",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
+        # Node cells get timeouts because a hung wasm runtime would stall the matrix (and CI) forever; the browser cells are bounded by their drivers' own timeouts. Default-members only: the dump bin never builds for wasm.
+        matrix.Row("rust-wasm-node", _WEB_RUST, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=context.src, env=context.emsdk, timeout=600), holds=("cargo",), toolchains=frozenset({toolchains.Need.NODE})),
+        # Its own target and build dirs (buildtargets.threads_cargo), so no cargo hold.
+        matrix.Row("rust-wasm-node-threads", _WEB_RUST_THREADS, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *context.threads_args], cwd=context.src, env=context.threads_env, timeout=900), toolchains=frozenset({toolchains.Need.NODE})),
+        # Staged once for every browser's row, which then holds nothing while its browser runs.
+        matrix.Row("rust-wasm-browser-stage", _WEB_RUST, _rust_wasm_browser_stage, holds=("cargo",)),
+        *[matrix.Row(browser.row_name("rust-wasm-browser"), _WEB_RUST, _rust_wasm_browser(browser), needs=("rust-wasm-browser-stage",), toolchains=browser.needs, unsupported=browser.unsupported) for browser in browsers.ALL],
+        matrix.Row("cs-native", matrix.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
+        matrix.Row("cs-desktop-host", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
+        matrix.Row("cs-desktop-windowed", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOWED_SMOKE),
+        matrix.Row("cs-desktop-window-lost", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_window_lost_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOW_LOST_SMOKE),
+        # A raw Release build, outside any publish lane: it restores into the libraries' shared obj/.
+        matrix.Row("web-variant-backstop", _WEB_RUST_THREADS, lambda context: _check_variant_backstop(context.tc.dotnet), holds=("shared-tree",)),
+        *[row for variant in WEB_VARIANTS for row in _wasm_rows(variant)],
+        # After the wasm rows, since the demo project's web runs take its page from the default variant's page publish.
+        *_projects_rows(project_dirs),
+        # The release exports (tools/lib/export.py), each run through the command's own entry point. They hold cargo, since the export's scons run builds with it (the parent has built their targets already, so it finds them current); their MSBuild lanes are their own. The AOT web exports and windows-x64 are checked by hand.
+        matrix.Row("export-linux-x64", matrix.DESKTOP, _export_linux, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target("linux-x64", matrix.Platform.LINUX))), unsupported=_EXPORT_LINUX),
+        # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page smoke runs in Chrome only, since a Firefox twin would need the export kept past this row.
+        matrix.Row("export-web-release", matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), toolchains=browsers.CHROME.needs | {toolchains.Need.WINDOWED_SMOKE}, scons_targets=tuple(export.scons_targets(export.parse_target("web-release", matrix.Platform.LINUX))), unsupported=_blockers(browsers.CHROME.unsupported, _PAGE_SMOKE)),
+        # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
+        matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
+        matrix.Row("api-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),
+    ]
+
+
+ROWS = _rows(projectgen.discover(util.repo_root()))
 
 
 # What `./tool.bat provision --resolve test-all` provisions: every row's needs, whatever a run selects, so a remote worker is ready for any selection. A run itself resolves only its selection's (matrix.toolchain_needs).
