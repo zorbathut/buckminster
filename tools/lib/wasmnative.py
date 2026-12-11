@@ -39,38 +39,13 @@ def find_checkable_pairs(obj_root: str, kind: str) -> list[str]:
     return pairs
 
 
-_WASM_MAGIC = b"\0asm"
-_NAME_SUBSECTION_FUNCTIONS = 1
-
-
 def find_missing_function_names(module: bytes) -> str | None:
     """Why a wasm module carries no function names (a names section with a non-empty function-names subsection), or None when it does. Without them a browser's wasm stack frames read `$func<N>`."""
-    if module[:4] != _WASM_MAGIC:
-        return "not a wasm module"
     try:
-        offset = 8  # past the magic and version
-        while offset < len(module):
-            section_id = module[offset]
-            size, body = wasmnames.read_leb128(module, offset + 1)
-            end = body + size
-            if end > len(module):
-                return "a section runs past the end of the file"
-            if section_id == 0:
-                title_length, title_start = wasmnames.read_leb128(module, body)
-                cursor = title_start + title_length
-                if module[title_start:cursor] == b"name":
-                    while cursor < end:
-                        subsection_id = module[cursor]
-                        subsection_size, subsection_body = wasmnames.read_leb128(module, cursor + 1)
-                        if subsection_id == _NAME_SUBSECTION_FUNCTIONS:
-                            count, _ = wasmnames.read_leb128(module, subsection_body)
-                            return None if count > 0 else "its function-names list is empty"
-                        cursor = subsection_body + subsection_size
-                    return "its names section has no function names"
-            offset = end
-    except ValueError as error:
-        return f"unreadable: {error}"
-    return "it has no names section"
+        names = wasmnames.function_names(module)
+    except wasmnames.NamesError as error:
+        return str(error)
+    return None if names else "it has no function names"
 
 
 def find_stale_cookies(pair_dir: str) -> list[str]:
@@ -154,6 +129,14 @@ def find_variant_mismatches(wwwroot: str, variant: webvariant.WebVariant, names_
 def served_dir(out: str) -> str:
     """The servable root of a publish into `out`, which publish returns: readers that run in another process than the publish find it here."""
     return os.path.join(out, "wwwroot")
+
+
+def served_module(wwwroot: str) -> str:
+    """The native module a publish serves from `wwwroot`. Raises PublishError when there isn't exactly one."""
+    served = sorted(glob.glob(os.path.join(wwwroot, "_framework", "dotnet.native*.wasm")))
+    if len(served) != 1:
+        raise PublishError(f"expected one dotnet.native*.wasm in {wwwroot}, found {len(served)}; the publish layout has drifted (tools/lib/wasmnative.py)")
+    return served[0]
 
 
 def tool_publish_root(repo_root: str) -> str:
@@ -261,11 +244,9 @@ def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.We
             raise PublishError("m2n staleness survived a forced full re-publish; this is a real bug, not incremental staleness")
     wwwroot = served_dir(out)
     # The served copy, which is what a browser's stack frames come from; src/WasmLink.props keeps its names in every variant, unless the flavour moves them out.
-    served = sorted(glob.glob(os.path.join(wwwroot, "_framework", "dotnet.native*.wasm")))
-    if len(served) != 1:
-        raise PublishError(f"expected one dotnet.native*.wasm in the publish of {csproj}, found {len(served)}; the publish layout has drifted (tools/lib/wasmnative.py)")
+    served = served_module(wwwroot)
     names = names_map(obj_root) if flavour.strip_names else None
-    if problem := find_names_problem(served[0], names):
+    if problem := find_names_problem(served, names):
         raise PublishError(problem)
     if natives := find_desktop_natives(out):
         raise PublishError(f"the publish of {csproj} carries the desktop native libraries ({', '.join(natives)}); src/WasmLink.props's BuckminsterDropDesktopNative targets no longer reach the SDK's copy lists, which an SDK bump may have renamed")
