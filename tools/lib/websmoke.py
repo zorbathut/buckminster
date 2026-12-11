@@ -10,9 +10,11 @@ import struct
 import time
 import zlib
 from collections.abc import Callable
+from types import MappingProxyType
 
 from lib import browsers
 from lib import wasmbrowser
+from lib import wasmbrowserfirefox
 from lib import windowsmoke
 
 # The demo logs this when its window is up (demo/usergame's ModuleDemoWindowed), the sign the project's code ran in the page.
@@ -118,6 +120,38 @@ def run(browser: browsers.Browser, executable: str, page_dir: str, dump_dir: str
     matched, broke_off = windowsmoke.match_events(_demo_events(_console_text(console)), expected)
     event_reasons = [broke_off] if broke_off is not None else [f"the demo logged only {matched} of the {len(expected)} expected lines; the next was '{expected[matched]}'"] if matched < len(expected) else []
     return Outcome(console=console, reasons=console_reasons(console) + drive_reasons + event_reasons)
+
+
+# The notice row: the page in a desktop Firefox with WebGPU turned off, which must show the player the notice for it (src/host-web/cs/host.js) rather than a blank canvas. The one diagnosis a browser can be configured into; the others need hardware or hosting the matrix doesn't have.
+NOTICE_PREFS = MappingProxyType({"dom.webgpu.enabled": False})
+NOTICE_DIAGNOSIS = "firefox-pref"
+# The engine's log line for the failure (src/rll/rust/render.rs), the one error the notice row expects.
+_RENDER_INIT_FAILED = "render init failed on demesne "
+
+
+def notice_reasons(console: list[str], diagnosis: str | None) -> list[str]:
+    """Why the notice row fails: the notice missing or diagnosing something else, no render-init failure logged, or any other error, warning or uncaught exception."""
+    reasons = [f"the page logged: {line}" for line in console if line.startswith(_FAILING_LEVELS) and not (line.startswith("error:") and _RENDER_INIT_FAILED in line)]
+    if not any(_RENDER_INIT_FAILED in line for line in console):
+        reasons.append(f"the page never logged its render-init failure ({_RENDER_INIT_FAILED!r}): the engine didn't get as far, or WebGPU came up after all")
+    if diagnosis is None:
+        reasons.append("the page showed no .buckminster-notice")
+    elif diagnosis != NOTICE_DIAGNOSIS:
+        reasons.append(f"the notice diagnosed {diagnosis!r}, not {NOTICE_DIAGNOSIS!r}")
+    return reasons
+
+
+def run_notice(firefox: str, page_dir: str, isolated: bool) -> Outcome:
+    """Loads the page in Firefox with NOTICE_PREFS and waits for the render-failure notice. Headless, since nothing is drawn or driven."""
+    with wasmbrowserfirefox.open_page(firefox, page_dir, "index.html", wasmbrowser.HEADLESS, None, isolated, prefs=NOTICE_PREFS) as page:
+        def diagnosis() -> str | None:
+            value = page.evaluate("document.querySelector('.buckminster-notice')?.dataset.diagnosis ?? null")
+            return value if isinstance(value, str) else None
+
+        _await(page, lambda: diagnosis() is not None and any(_RENDER_INIT_FAILED in line for line in page.console))
+        shown = diagnosis()
+        console = list(page.console)
+    return Outcome(console=console, reasons=notice_reasons(console, shown))
 
 
 def _console_text(console: list[str]) -> str:

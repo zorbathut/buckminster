@@ -179,6 +179,19 @@ def _report_page(outcome: websmoke.Outcome) -> bool:
     return not outcome.reasons
 
 
+# The web page's render-failure notice: the demo project's web executable, as its publish row left it, loaded in a Firefox with WebGPU turned off (driver and verdict: websmoke.run_notice).
+def _run_web_page_notice(firefox: str, variant: webvariant.WebVariant) -> bool:
+    layout = _demo_layout()
+    if layout is None:
+        return False
+    try:
+        outcome = websmoke.run_notice(firefox, wasmnative.served_dir(projectgen.web_publish_dir(layout, variant)), variant.isolated)
+    except (RuntimeError, OSError) as error:
+        print(f"FAIL: {error}")
+        return False
+    return _report_page(outcome)
+
+
 # The engine's projects that have tests, as the solutions dotnet test takes; the build already generated their glue.
 def _project_test_solutions() -> list[str]:
     layouts = [projectgen.plan(project_dir, util.repo_root()) for project_dir in projectgen.discover(util.repo_root())]
@@ -241,7 +254,7 @@ def _blockers(*reasons: Mapping[matrix.Platform, str]) -> Mapping[matrix.Platfor
 
 
 def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
-    """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in each browser, and the demo project's page, published once in a row of its own and smoked in each browser. The AOT publishes hold the "aot" budget."""
+    """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in each browser, and the demo project's page, published once in a row of its own, smoked in each browser and loaded in a Firefox without WebGPU for its notice. The AOT publishes hold the "aot" budget."""
     publish_holds = ("aot",) if variant.aot else ()
     publish_name = _cell_name("cs-wasm-publish", variant)
     page_publish_name = _cell_name("cs-web-page-publish", variant)
@@ -281,6 +294,8 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
         rows.append(matrix.Row(_cell_name(browser.row_name("cs-wasm-browser"), variant), web, browser_cell(browser), needs=(publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=browser.unsupported, desktop=True))
     for browser in browsers.ALL:
         rows.append(matrix.Row(_cell_name(browser.row_name("cs-web-page"), variant), web, page_cell(browser), needs=(page_publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=_blockers(browser.unsupported, _PAGE_SMOKE)))
+    firefox = browsers.FIREFOX
+    rows.append(matrix.Row(_cell_name(firefox.row_name("cs-web-notice"), variant), web, lambda context: _run_web_page_notice(firefox.executable(context.tc), variant), needs=(page_publish_name,), toolchains=firefox.needs, unsupported=firefox.unsupported))
     return rows
 
 

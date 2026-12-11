@@ -51,5 +51,20 @@ class Console(unittest.TestCase):
         self.assertEqual(len(reasons), 4)
 
 
+class Notice(unittest.TestCase):
+    _FAILED = "error: [Error] rust ./src/rll/rust/render.rs:1 render init failed on demesne 0x1: adapter request ended with status 3: no WebGPU"
+
+    def test_the_notice_with_only_the_render_init_failure_passes(self) -> None:
+        self.assertEqual(websmoke.notice_reasons(["log: [Info] starting", self._FAILED], websmoke.NOTICE_DIAGNOSIS), [])
+
+    def test_a_missing_or_other_notice_fails(self) -> None:
+        self.assertEqual(len(websmoke.notice_reasons([self._FAILED], None)), 1)
+        self.assertEqual(len(websmoke.notice_reasons([self._FAILED], "unknown")), 1)
+
+    def test_other_errors_and_a_missing_failure_line_fail(self) -> None:
+        reasons = websmoke.notice_reasons(["error: [Error] boom", "warning: careful"], websmoke.NOTICE_DIAGNOSIS)
+        self.assertEqual(len(reasons), 3)
+
+
 if __name__ == "__main__":
     unittest.main()
