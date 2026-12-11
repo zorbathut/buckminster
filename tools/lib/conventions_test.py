@@ -124,6 +124,47 @@ class InternalsVisibleTo(unittest.TestCase):
         self.assertEqual(conventions.internals_visible_to_violations({"demo/usergame/Usergame.csproj": '<InternalsVisibleTo Include="Usergame.Tests" />'}), [])
 
 
+class GodotUsing(unittest.TestCase):
+    _PATH = "src/probe/cs/Probe.cs"
+
+    def test_a_file_level_using_in_a_buckminster_namespace_is_flagged(self) -> None:
+        for text in ["using System;\nusing Godot;\n\nnamespace Buckminster.Usergame.Probe;\n", "using Godot;\nnamespace Buckminster\n{\n}\n", "using global::Godot;\nnamespace Buckminster.Tests;\n"]:
+            found = conventions.godot_using_violations({self._PATH: text})
+            self.assertEqual(len(found), 1, text)
+            self.assertIn(f"{self._PATH}:", found[0])
+
+    def test_a_global_using_is_flagged_in_any_namespace(self) -> None:
+        for text in ["global using Godot;\nnamespace Buckminster.Tests;\n", "global using Godot;\n", "global using global::Godot;\nnamespace Pong;\n"]:
+            found = conventions.godot_using_violations({"demo/pong/Usings.cs": text})
+            self.assertEqual(len(found), 1, text)
+            self.assertIn("demo/pong/Usings.cs:1:", found[0])
+
+    def test_a_using_item_in_msbuild_is_flagged(self) -> None:
+        for path, text in [("demo/pong/Pong.csproj", "<Project>\n  <ItemGroup>\n    <Using Include=\"Godot\" />\n  </ItemGroup>\n</Project>\n"), ("src/probe/Probe.props", "<Project><ItemGroup><Using\n Include=\"global::Godot\"></Using></ItemGroup></Project>")]:
+            found = conventions.godot_using_violations({path: text})
+            self.assertEqual(len(found), 1, text)
+            self.assertIn(f"{path}:", found[0])
+
+    def test_using_items_that_alias_name_another_namespace_or_are_commented_out_pass(self) -> None:
+        files = {
+            "demo/a/A.csproj": "<Project><ItemGroup><Using Include=\"Godot\" Alias=\"G\" /></ItemGroup></Project>",
+            "demo/b/B.csproj": "<Project><ItemGroup><Using Include=\"Godot.Collections\" /></ItemGroup></Project>",
+            "demo/c/C.csproj": "<Project><!-- <Using Include=\"Godot\" /> --></Project>",
+        }
+        self.assertEqual(conventions.godot_using_violations(files), [])
+
+    def test_a_using_inside_the_namespace_an_alias_or_another_namespace_passes(self) -> None:
+        files = {
+            "src/a/cs/Inside.cs": "using System;\n\nnamespace Buckminster.Tests.CompatGodotT;\n\nusing Godot;\n",
+            "src/b/cs/Alias.cs": "using GodotColor = global::Godot.Color;\n\nnamespace Buckminster.Compat;\n",
+            "demo/pong/Game.cs": "using Godot;\n\nnamespace Pong;\n",
+            "src/c/cs/Lookalike.cs": "using Godot.Collections;\nusing GodotSharp;\n\nnamespace Buckminster;\n",
+            "src/d/cs/Comment.cs": "// using Godot;\nnamespace Buckminster;\n",
+            "src/e/cs/BuckminsterLike.cs": "using Godot;\nnamespace BuckminsterFan;\n",
+        }
+        self.assertEqual(conventions.godot_using_violations(files), [])
+
+
 class Tree(unittest.TestCase):
     def test_the_tree_follows_every_convention(self) -> None:
         self.assertEqual(conventions.violations(util.repo_root()), [])

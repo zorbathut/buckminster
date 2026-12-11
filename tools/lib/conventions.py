@@ -1,4 +1,4 @@
-"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, and engine assemblies grant InternalsVisibleTo only to tests. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
+"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, and no file in a Buckminster.* namespace has a file-level `using Godot;`. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
 
 import os
 import re
@@ -43,6 +43,15 @@ _COMMENTS = re.compile(r"<!--.*?-->|//[^\n]*", re.S)
 _MSBUILD_SUFFIXES = (".csproj", ".props", ".targets")
 # Test assemblies, test-support harnesses included: what an engine assembly may let see its internals.
 _IVT_GRANTEE = re.compile(r"^Buckminster\.Tests(?:\.[\w.]+)?$")
+
+
+# compat-godot's namespace Godot shares type names with Buckminster's (Color, Vector2I, Vector3I, Vector4I and Rect2I, whose two-Vector2I constructors mean (position, size) in Godot's and (min, max) in Buckminster's), and inside a Buckminster.* namespace the enclosing namespace's types win over a file-level using, so the bare names there silently mean Buckminster's. A global using reaches every file of its project, Buckminster.* ones included, so it's refused anywhere. This comment is the list's one home.
+_GODOT_USING = re.compile(r"^\s*(global\s+)?using\s+(?:global::)?Godot\s*;", re.MULTILINE)
+_NAMESPACE = re.compile(r"^\s*namespace\s+([\w.]+)", re.MULTILINE)
+_USING_ITEM = re.compile(r"<Using\b[^>]*>", re.S)
+_USING_ITEM_GODOT = re.compile(r"\bInclude\s*=\s*\"(?:global::)?Godot\"")
+_USING_ITEM_ALIAS = re.compile(r"\bAlias\s*=")
+_CS_COMMENTS = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 
 
 def _is_cs_test_code(path: str) -> bool:
@@ -126,6 +135,32 @@ def internals_visible_to_violations(files: dict[str, str]) -> list[str]:
     return violations
 
 
+def godot_using_violations(files: dict[str, str]) -> list[str]:
+    """No `using Godot;` reaches code in a Buckminster.* namespace from outside it, where Godot's types would lose silently to Buckminster's same-named ones: a C# file declaring a Buckminster.* namespace has no file-level `using Godot;`, and no file or MSBuild project has a global one (`global using Godot;`, a `<Using Include="Godot"/>` item). Code using Godot's types puts its `using Godot;` inside its file-scoped namespace, where it wins, or lives outside Buckminster.*."""
+    advice = "put `using Godot;` inside the file-scoped namespace, where it wins, or keep code using Godot's types outside Buckminster.* namespaces (tools/lib/conventions.py has why)"
+    violations: list[str] = []
+    for path, text in sorted(files.items()):
+        if path.endswith(_MSBUILD_SUFFIXES):
+            code = _COMMENTS.sub(lambda comment: "\n" * comment.group(0).count("\n"), text)
+            for item in _USING_ITEM.finditer(code):
+                if _USING_ITEM_GODOT.search(item.group(0)) and not _USING_ITEM_ALIAS.search(item.group(0)):
+                    number = code.count("\n", 0, item.start()) + 1
+                    violations.append(f"{path}:{number}: a global using of Godot (a <Using> item) reaches every file of the project, Buckminster.* namespaces included, where Godot's types lose silently to Buckminster's same-named ones; {advice}")
+            continue
+        if not path.endswith(".cs"):
+            continue
+        code = _CS_COMMENTS.sub(lambda comment: "\n" * comment.group(0).count("\n"), text)
+        namespaces = list(_NAMESPACE.finditer(code))
+        in_buckminster = any(match.group(1) == "Buckminster" or match.group(1).startswith("Buckminster.") for match in namespaces)
+        for match in _GODOT_USING.finditer(code):
+            number = code.count("\n", 0, match.start()) + 1
+            if match.group(1) is not None:
+                violations.append(f"{path}:{number}: a `global using Godot;` reaches every file of the project, Buckminster.* namespaces included, where Godot's types lose silently to Buckminster's same-named ones; {advice}")
+            elif in_buckminster and match.start() < namespaces[0].start():
+                violations.append(f"{path}:{number}: a file-level `using Godot;` in a Buckminster.* namespace, where Godot's types lose silently to Buckminster's same-named ones; {advice}")
+    return violations
+
+
 # The engine, and the engine's own projects, whose tests ride the same harness rules.
 _SOURCE_ROOTS = ("src", "demo")
 
@@ -145,4 +180,4 @@ def _read_sources(root: str) -> dict[str, str]:
 
 def violations(root: str) -> list[str]:
     files = _read_sources(root)
-    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files)
+    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files)
