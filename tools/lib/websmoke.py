@@ -13,6 +13,7 @@ from collections.abc import Callable
 from types import MappingProxyType
 
 from lib import browsers
+from lib import timing
 from lib import wasmbrowser
 from lib import wasmbrowserfirefox
 from lib import windowsmoke
@@ -106,6 +107,7 @@ class Outcome:
     reasons: list[str]
 
 
+@timing.timed_judged("page")
 def run(browser: browsers.Browser, executable: str, page_dir: str, dump_dir: str, isolated: bool) -> Outcome:
     """Loads the page and drives it: the first passing frame, the key steps, a resize and its passing frame. A step that never completes ends the drive with its reason (the last frame checked is dumped into dump_dir). isolated as wasmbrowser.open_page: a threaded web variant's page needs it."""
     missing = xsession.missing([xsession.XVFB, xsession.XDOTOOL])
@@ -147,6 +149,7 @@ def notice_reasons(console: list[str], diagnosis: str | None) -> list[str]:
     return reasons
 
 
+@timing.timed_judged("notice")
 def run_notice(firefox: str, page_dir: str, isolated: bool) -> Outcome:
     """Loads the page in Firefox with NOTICE_PREFS and waits for the render-failure notice. Headless, since nothing is drawn or driven."""
     with wasmbrowserfirefox.open_page(firefox, page_dir, "index.html", wasmbrowser.HEADLESS, None, isolated, prefs=NOTICE_PREFS) as page:

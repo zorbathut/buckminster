@@ -21,6 +21,7 @@ from lib import platforms
 from lib import projectgen
 from lib import rustc
 from lib import shadergen
+from lib import timing
 from lib import util
 from lib import wasmnames
 from lib import wasmnative
@@ -376,6 +377,7 @@ def _complete(partial: str, target: Target, symbols: str, engine: str | None, pr
     return finish(partial)
 
 
+@timing.timed("export")
 def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], project_dir: str, target: Target, symbols: str, out_dir: str) -> str:
     """The export: checks the project and the output folder, builds what the target needs (scons_targets), publishes the project into out_dir/game/, puts its debug files where `symbols` says, writes the record and renames the export into place, returning its folder. Runs inside a build guard (buildguard.guard), whose token `env` carries to scons.
 

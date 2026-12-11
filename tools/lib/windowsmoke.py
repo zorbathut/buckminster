@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from lib import desktopsmoke
+from lib import timing
 from lib import xsession
 
 # The demo's clear color, linear: ModuleDemoSurface.cs's ClearRed/ClearGreen/ClearBlue. The first-frame shot pins the two together, since a mismatch fails the smoke.
@@ -353,6 +354,7 @@ class Outcome:
     reasons: list[str]
 
 
+@timing.timed_judged("smoke")
 def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
     """Runs the windowed demo through STEPS and judges it. Each step's action waits for the previous step's lines, so the table drives the host in lockstep with no fixed delays. Raises RuntimeError when Xvfb fails to start."""
     missing = xsession.missing([*xsession.PREREQUISITES, xsession.LAVAPIPE])

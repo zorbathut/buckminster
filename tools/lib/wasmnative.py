@@ -19,6 +19,7 @@ import sys
 from lib import cargodirs
 from lib import lanes
 from lib import notices
+from lib import timing
 from lib import util
 from lib import wasmnames
 from lib import webvariant
@@ -300,6 +301,7 @@ def find_desktop_natives(out: str) -> list[str]:
     return sorted(os.path.join(root, name) for root, _, names in os.walk(out) for name in names if DESKTOP_NATIVE.match(name) or (name == notices.ENGINE_NOTICES and os.path.basename(root) == notices.NOTICES_DIR))
 
 
+@timing.timed("publish")
 def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.WebVariant, flavour: Flavour) -> str:
     """Publishes a wasm executable as one web build variant into `out` and returns its servable wwwroot. Wasm cells and pages run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server). Publishing relinks the native runtime, so the variant's for-publish m2n pairs are checked and healed here, as the build heals its for-build ones. Raises PublishError, after dotnet has printed its errors, when the publish fails or staleness survives a forced relink, when the served module lacks function names where the flavour keeps them, when it carries the desktop native libraries, when what was published isn't the variant asked for, or when its license notices can't be written."""
     obj_root = publish_obj_root(csproj, flavour)

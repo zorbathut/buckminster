@@ -6,6 +6,7 @@ import unittest
 
 from lib import buildguard
 from lib import notices
+from lib import timing
 from lib import toolchains
 from lib import util
 from lib import webgpubindings
@@ -25,6 +26,8 @@ def run(args: list[str]) -> None:
     # The repository-location overrides git exports to what it runs (`git rebase -x`, hooks): the unit tests build throwaway repositories with git, and under these their writes land in this repository instead (its config made bare, its user replaced). The same set build/test_remote.py's GIT_LOCATION_VARS keeps out of its own git calls.
     for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_PREFIX"):
         os.environ.pop(name, None)
+    # And the timing sink a caller may run this under (lib/timing.py): the unit tests open spans of their own, which aren't the caller's.
+    os.environ.pop(timing.SINK_ENV, None)
     with buildguard.guard(tc.cargo):
         # The tooling's unit tests: generator fences and table invariants that only a hand-built registry or the tree's own project files reach, and the source conventions over the tree (conventions.py). In-process, so the environment is this script's (tools/ on sys.path, as `from lib import ...` needs); discovery, so a new *_test.py cannot silently not run.
         suite = unittest.TestLoader().discover(start_dir=os.path.join(util.repo_root(), "tools", "lib"), pattern="*_test.py")

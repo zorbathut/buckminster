@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 
 from lib import desktopsmoke
+from lib import timing
 from lib import windowsmoke
 from lib import xsession
 
@@ -22,6 +23,7 @@ def judge(returncode: int, stdout: str, stderr: str) -> list[str]:
     return reasons + desktopsmoke.sentinel_reasons(stdout, 0) + desktopsmoke.stderr_reasons(stderr)
 
 
+@timing.timed_judged("window-lost")
 def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> windowsmoke.Outcome:
     """Runs the windowed demo, destroys its window from outside once it shows a frame (a failed wait dumps its last screenshot into `dump_dir`), and judges the exit. Raises RuntimeError when Xvfb fails to start."""
     missing = xsession.missing([*xsession.PREREQUISITES, xsession.LAVAPIPE])

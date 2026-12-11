@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 from lib import browsers
 from lib import desktopsmoke
+from lib import timing
 from lib import wasmbrowser
 from lib import websmoke
 from lib import windowsmoke
@@ -44,6 +45,7 @@ def judge_web(console: list[str]) -> list[str]:
     return websmoke.console_errors(console) + _present_reasons(console)
 
 
+@timing.timed_judged("smoke")
 def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str) -> windowsmoke.Outcome:
     """Runs a project's built desktop executable `dll` windowed and judges it; the Xvfb's log goes into `log_dir`. Raises RuntimeError when Xvfb fails to start."""
     missing = xsession.missing(_DESKTOP_PREREQUISITES)
@@ -111,6 +113,7 @@ def _host_windows(pid: int, env: dict[str, str]) -> list[int]:
     return [int(window) for window in completed.stdout.split()]
 
 
+@timing.timed_judged("page")
 def run_web(browser: browsers.Browser, executable: str, page_dir: str, screen: wasmbrowser.Screen, isolated: bool) -> websmoke.Outcome:
     """Loads the published page in `page_dir` in `browser` on `screen`, headed (isolated as wasmbrowser.PageOpener's: a threaded web variant's page needs it), and judges its console once it has drawn and run DWELL seconds more, or once it has had _START_TIMEOUT seconds to draw."""
     with browser.open_page(executable, page_dir, "index.html", screen, None, isolated) as page:

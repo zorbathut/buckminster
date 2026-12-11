@@ -29,6 +29,7 @@ from lib import projectsmoke
 from lib import sections
 from lib import shadergen
 from lib import suites
+from lib import timing
 from lib import toolchains
 from lib import util
 from lib import wasmbrowser
@@ -46,14 +47,22 @@ def _banner(name: str) -> None:
 
 def _run_section(command: list[str], cwd: str, env: dict[str, str] | None = None, timeout: float | None = None) -> bool:
     print("Executing: " + " ".join(command))
-    try:
-        return subprocess.run(command, cwd=cwd, env=env, timeout=timeout).returncode == 0
-    except subprocess.TimeoutExpired:
-        print(f"FAIL: timed out after {timeout}s (if this is the C# cell, the usual suspect is a genuinely-async test deadlocking under RunOnMainThread -- see RunnerWasm.cs)")
-        return False
+    with timing.span(timing.command_label(command, util.repo_root())) as timed:
+        try:
+            timed.ok = subprocess.run(command, cwd=cwd, env=env, timeout=timeout).returncode == 0
+        except subprocess.TimeoutExpired:
+            print(f"FAIL: timed out after {timeout}s (if this is the C# cell, the usual suspect is a genuinely-async test deadlocking under RunOnMainThread -- see RunnerWasm.cs)")
+            timed.ok = False
+    return timed.ok
 
 
 def _run_browser_page(browser: browsers.Browser, executable: str, serve_dir: str, page: str, label: str, dump_dir: str, screen: wasmbrowser.Screen, isolated: bool) -> bool:
+    with timing.span(f"page {timing.label(label, util.repo_root())}") as timed:
+        timed.ok = _browser_page_passes(browser, executable, serve_dir, page, label, dump_dir, screen, isolated)
+    return timed.ok
+
+
+def _browser_page_passes(browser: browsers.Browser, executable: str, serve_dir: str, page: str, label: str, dump_dir: str, screen: wasmbrowser.Screen, isolated: bool) -> bool:
     try:
         run = wasmbrowser.run_page(functools.partial(browser.open_page, executable, serve_dir, page, screen, None, isolated))
     except (RuntimeError, OSError) as error:
@@ -80,7 +89,8 @@ def _run_browser_page(browser: browsers.Browser, executable: str, serve_dir: str
 def _trace_rerun(trace_opener: wasmbrowser.PageOpener, executable: str, serve_dir: str, page: str, label: str, screen: wasmbrowser.Screen, isolated: bool) -> None:
     print(f"--- {label}: rerunning with JS exceptions traced ---")
     try:
-        run = wasmbrowser.run_page(functools.partial(trace_opener, executable, serve_dir, page, screen, None, isolated))
+        with timing.span("traced rerun"):
+            run = wasmbrowser.run_page(functools.partial(trace_opener, executable, serve_dir, page, screen, None, isolated))
     except (RuntimeError, OSError) as error:
         print(f"the traced rerun failed to run: {error}")
         return
@@ -104,6 +114,7 @@ def _headed_screen(log_path: str) -> Generator[wasmbrowser.Screen, None, None]:
 
 
 # The desktop demo smoke: the demo project's built executable runs its headless composition to 100 ticks and exits clean (verdict: desktopsmoke.judge). Runs the dll scons built (dotnet run would rebuild outside scons's rust-before-dotnet ordering).
+@timing.timed_passed("smoke")
 def _run_desktop_smoke(dotnet: str, dll: str) -> bool:
     command = [dotnet, dll, "--headless"]
     print("Executing: " + " ".join(command))
