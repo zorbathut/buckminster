@@ -27,6 +27,7 @@ from lib import provision
 from lib import projectgen
 from lib import sections
 from lib import shadergen
+from lib import suites
 from lib import toolchains
 from lib import util
 from lib import wasmbrowser
@@ -497,19 +498,10 @@ def _check_variant_backstop(dotnet: str) -> bool:
 
 
 def _rust_native(context: Context) -> bool:
-    tc = context.tc
-    # Separate invocations: plain `cargo test` covers the default-members, and each excluded crate runs in its own explicit -p invocation (reasons in src/Cargo.toml).
-    ok = _run_section([tc.cargo, "test"], cwd=context.src)
-    ok = _run_section([tc.cargo, "test", "-p", "buckminster-ffi-dump"], cwd=context.src) and ok
-    ok = _run_section([tc.cargo, "test", "-p", "buckminster-api-dump"], cwd=context.src) and ok
-    ok = _run_section([tc.cargo, "test", "-p", "buckminster-shader-compile"], cwd=context.src) and ok
-    ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-desktop"], cwd=context.src) and ok
-    # Same wgpu-native PATH setup, and no BUCKMINSTER_WGPU_NATIVE export, as in tools/test.py.
-    webgpu_env = dict(os.environ)
-    webgpu_env["PATH"] = os.pathsep.join([os.path.join(tc.wgpu_native, "lib"), webgpu_env.get("PATH", "")])
-    ok = _run_section([tc.cargo, "test", "-p", "buckminster-webgpu-sys"], cwd=context.src, env=webgpu_env) and ok
-    ok = _run_section([tc.cargo, "test", "-p", "buckminster-rll"], cwd=context.src, env=webgpu_env) and ok
-    ok = _run_section([tc.cargo, "test", "-p", "buckminster-host-web"], cwd=context.src, env=webgpu_env) and ok
+    ok = True
+    for suite in suites.RUST_NATIVE:
+        suite_env = suites.wgpu_native_env(dict(os.environ), context.tc.wgpu_native) if suite.wgpu_native_on_path else None
+        ok = _run_section([context.tc.cargo, *suite.args()], cwd=context.src, env=suite_env) and ok
     return ok
 
 
@@ -546,7 +538,7 @@ def _rust_wasm_browser(browser: browsers.Browser) -> Callable[[Context], bool]:
 
 
 def _cs_native(context: Context) -> bool:
-    ok = _run_section([context.tc.dotnet, "test", "--solution", "Buckminster.slnx", "--no-build"], cwd=util.repo_root())
+    ok = _run_section([context.tc.dotnet, "test", "--solution", suites.SOLUTION, "--no-build"], cwd=util.repo_root())
     for solution in _project_test_solutions():
         ok = _run_section([context.tc.dotnet, "test", "--solution", solution, "--no-build"], cwd=util.repo_root()) and ok
     return ok
