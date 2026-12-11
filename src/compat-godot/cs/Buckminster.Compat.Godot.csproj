@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- compat-godot: Godot's C# value types and Mathf, vendored in ../vendor (namespace Godot; provenance and local patches in its VERSION.txt), so Godot C# code compiles against Buckminster unchanged, plus conversions to Buckminster's own types (namespace Buckminster.Compat.Godot). Managed only, no FFI, no module to boot. -->
+
+    <ItemGroup>
+        <Compile Include="../vendor/*.cs" Link="vendor/%(Filename)%(Extension)" />
+        <ProjectReference Include="../../general/cs/Buckminster.General.csproj" />
+    </ItemGroup>
+
+</Project>

@@ -122,6 +122,14 @@ public class SignatureFormatTests
     }
 
     [Test]
+    public void SkippedNamespaceTypes_RenderQualified()
+    {
+        // Program.SkippedNamespaces skips compat-godot's Godot, whose Rect2I shares its name with Buckminster's.
+        Assert.That(Members(typeof(Buckminster.Compat.GodotConversions)), Does.Contain("public static Rect2I ToBuckminster(this Godot.Rect2I rect);"));
+        Assert.That(SignatureFormat.TypeDisplay(typeof(Godot.Vector3.Axis), null), Is.EqualTo("Godot.Vector3.Axis"));
+    }
+
+    [Test]
     public void OperatorsRenderAsOperators()
     {
         List<string> members = Members(typeof(ApiDumpFixtureValue));

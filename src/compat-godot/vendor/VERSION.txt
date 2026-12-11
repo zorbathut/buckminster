@@ -1,0 +1,11 @@
+Source: Godot Engine (https://github.com/godotengine/godot), tag 4.7-stable, commit 5b4e0cb0fd279832bbdd69fed5354d4e5ad26f88. The C# files are modules/mono/glue/GodotSharp/GodotSharp/Core/{Aabb,Basis,Color,Colors,Mathf,MathfEx,Plane,Projection,Quaternion,Rect2,Rect2I,Transform2D,Transform3D,Vector2,Vector2I,Vector3,Vector3I,Vector4,Vector4I}.cs and modules/mono/glue/GodotSharp/GodotSharp/GlobalUsings.cs; LICENSE.txt is the repository's root LICENSE.txt. The release tracks the Godot version the ports this package serves run (Planefarer's), not upstream's head.
+
+Why: compat-godot gives Godot C# code Godot's value types and Mathf (namespace Godot), so it compiles against Buckminster unchanged. Pure upstream: a game's own fork patches to these types don't come along. Behaviour is Godot's, kept as is: real_t is float (REAL_T_IS_DOUBLE is never defined), Mathf's epsilon and libm calls, the #if DEBUG argument checks, Aabb's closed-ended HasPoint, mutable structs.
+
+Local patches, each between // BUCKMINSTER BEGIN - Fix: <desc> and // BUCKMINSTER END - Fix: <desc> markers:
+- Color.cs: the OKHSL members (OkHslH, OkHslS, OkHslL, FromOkHsl) are removed, since they call Godot's native code (porting thirdparty/misc/ok_color.h would bring them back); ToHex32 encodes with byte.ToString("x2") in place of StringExtensions' HexEncode, which isn't vendored; three doc crefs naming types that aren't vendored become <c>.
+- Projection.cs: one doc cref naming a type that isn't vendored becomes <c>.
+
+Not vendored, so absent: Godot's generated enums the types use, Side and EulerOrder (written by hand in ../cs/GodotEnums.cs, mirroring core/math/math_defs.h), and Variant, StringName, NodePath, Rid, GD, StringExtensions and the interop layer.
+
+Re-import from upstream rather than editing: to move to another Godot release, copy the files above from its tag, reapply the marked patches, update this file, and build (warnings are errors, so a cref or API the new release adds that isn't vendored fails the build and gets a marked patch).

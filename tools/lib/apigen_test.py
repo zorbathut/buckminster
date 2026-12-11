@@ -50,6 +50,24 @@ class AudienceSections(unittest.TestCase):
             with self.assertRaisesRegex(apigen.ApiError, "audience 'odd'"):
                 apigen._parse_cs(path)
 
+    def test_skipped_namespaces_are_read_and_listed_in_coverage(self) -> None:
+        dump: dict[str, object] = {"assemblies": [], "skippedNamespaces": [{"assembly": "Buckminster.Compat.Godot", "namespace": "Godot", "reason": "vendored"}]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "api-cs.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(dump, handle)
+            _, skipped = apigen._parse_cs(path)
+        self.assertIn("- `Godot` in `Buckminster.Compat.Godot` -- vendored", apigen._render_coverage([], skipped, ["Buckminster.Tests.Core"]))
+
+    def test_a_dump_without_skipped_namespaces_is_refused_at_parse(self) -> None:
+        dump: dict[str, object] = {"assemblies": []}
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "api-cs.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(dump, handle)
+            with self.assertRaises(dumpjson.SchemaError):
+                apigen._parse_cs(path)
+
     def test_a_namespace_without_an_audience_is_refused_at_parse(self) -> None:
         dump: dict[str, object] = {"assemblies": [{"assembly": "Buckminster.Core", "namespaces": [{"namespace": "Buckminster.Ffi", "types": []}]}]}
         with tempfile.TemporaryDirectory() as directory:

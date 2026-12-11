@@ -19,6 +19,7 @@
         <ProjectReference Include="../../ui-reactive/cs/Buckminster.Ui.Reactive.csproj" />
         <ProjectReference Include="../../ui-windowing/cs/Buckminster.Ui.Windowing.csproj" />
         <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
+        <ProjectReference Include="../../compat-godot/cs/Buckminster.Compat.Godot.csproj" />
         <ProjectReference Include="../../host-desktop/cs/Buckminster.Host.Desktop.csproj" />
         <ProjectReference Include="../../host-web/cs/Buckminster.Host.Web.csproj" />
         <ProjectReference Include="../../test-support/cs/Buckminster.Tests.Support.csproj" />

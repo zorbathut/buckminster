@@ -554,9 +554,24 @@ internal static class SignatureFormat
             {
                 return "(" + string.Join(", ", renderedArguments) + ")" + NullableSuffix(type, nullability);
             }
-            return StripArity(type.Name) + "<" + string.Join(", ", renderedArguments) + ">" + NullableSuffix(type, nullability);
+            return SkippedQualifier(type) + StripArity(type.Name) + "<" + string.Join(", ", renderedArguments) + ">" + NullableSuffix(type, nullability);
         }
-        return StripArity(type.Name) + NullableSuffix(type, nullability);
+        return SkippedQualifier(type) + StripArity(type.Name) + NullableSuffix(type, nullability);
+    }
+
+    // A type of a skipped namespace has no listing in the dump to resolve a bare name against, and may share it with a dumped type, so it's named in full: its namespace and, for a nested type, its declaring types.
+    private static string SkippedQualifier(Type type)
+    {
+        if (!Program.IsSkipped(type.Assembly.GetName().Name ?? "", type.Namespace))
+        {
+            return "";
+        }
+        string qualifier = "";
+        for (Type? outer = type.DeclaringType; outer != null; outer = outer.DeclaringType)
+        {
+            qualifier = StripArity(outer.Name) + "." + qualifier;
+        }
+        return type.Namespace + "." + qualifier;
     }
 
     private static string NullableSuffix(Type type, NullabilityInfo? nullability)

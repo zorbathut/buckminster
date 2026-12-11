@@ -2,22 +2,25 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using Godot.NativeInterop;
+// BUCKMINSTER BEGIN - Fix: OKHSL calls Godot's native code, which isn't here
+// BUCKMINSTER END - Fix: OKHSL calls Godot's native code, which isn't here
 
 #nullable enable
 
 namespace Godot
 {
+    // BUCKMINSTER BEGIN - Fix: Doc cref to a type not vendored
     /// <summary>
     /// A color represented by red, green, blue, and alpha (RGBA) components.
     /// The alpha component is often used for transparency.
     /// Values are in floating-point and usually range from 0 to 1.
-    /// Some properties (such as <see cref="CanvasItem.Modulate"/>) may accept values
+    /// Some properties (such as <c>CanvasItem.Modulate</c>) may accept values
     /// greater than 1 (overbright or HDR colors).
     ///
     /// If you want to supply values in a range of 0 to 255, you should use
     /// <see cref="Color8"/> and the <c>r8</c>/<c>g8</c>/<c>b8</c>/<c>a8</c> properties.
     /// </summary>
+    // BUCKMINSTER END - Fix: Doc cref to a type not vendored
     [Serializable]
     [StructLayout(LayoutKind.Sequential)]
     public struct Color : IEquatable<Color>
@@ -193,50 +196,8 @@ namespace Godot
             }
         }
 
-        /// <summary>
-        /// The OKHSL hue of this color, on the range 0 to 1.
-        /// </summary>
-        public float OkHslH
-        {
-            readonly get
-            {
-                return NativeFuncs.godotsharp_color_get_ok_hsl_h(this);
-            }
-            set
-            {
-                this = FromOkHsl(value, OkHslS, OkHslL, A);
-            }
-        }
-
-        /// <summary>
-        /// The OKHSL saturation of this color, on the range 0 to 1.
-        /// </summary>
-        public float OkHslS
-        {
-            readonly get
-            {
-                return NativeFuncs.godotsharp_color_get_ok_hsl_s(this);
-            }
-            set
-            {
-                this = FromOkHsl(OkHslH, value, OkHslL, A);
-            }
-        }
-
-        /// <summary>
-        /// The OKHSL lightness of this color, on the range 0 to 1.
-        /// </summary>
-        public float OkHslL
-        {
-            readonly get
-            {
-                return NativeFuncs.godotsharp_color_get_ok_hsl_l(this);
-            }
-            set
-            {
-                this = FromOkHsl(OkHslH, OkHslS, value, A);
-            }
-        }
+        // BUCKMINSTER BEGIN - Fix: OKHSL calls Godot's native code, which isn't here
+        // BUCKMINSTER END - Fix: OKHSL calls Godot's native code, which isn't here
 
         /// <summary>
         /// Returns the light intensity of the color, as a value between 0.0 and 1.0 (inclusive).
@@ -960,27 +921,17 @@ namespace Godot
             return ParseCol4(str, index) * 16 + ParseCol4(str, index + 1);
         }
 
-        /// <summary>
-        /// Constructs a color from an OK HSL profile. The <paramref name="hue"/>,
-        /// <paramref name="saturation"/>, and <paramref name="lightness"/> are typically
-        /// between 0.0 and 1.0.
-        /// </summary>
-        /// <param name="hue">The OK HSL hue, typically on the range of 0 to 1.</param>
-        /// <param name="saturation">The OK HSL saturation, typically on the range of 0 to 1.</param>
-        /// <param name="lightness">The OK HSL lightness, typically on the range of 0 to 1.</param>
-        /// <param name="alpha">The alpha (transparency) value, typically on the range of 0 to 1.</param>
-        /// <returns>The constructed color.</returns>
-        public static Color FromOkHsl(float hue, float saturation, float lightness, float alpha = 1.0f)
-        {
-            return NativeFuncs.godotsharp_color_from_ok_hsl(hue, saturation, lightness, alpha);
-        }
+        // BUCKMINSTER BEGIN - Fix: OKHSL calls Godot's native code, which isn't here
+        // BUCKMINSTER END - Fix: OKHSL calls Godot's native code, which isn't here
 
+        // BUCKMINSTER BEGIN - Fix: Doc cref to a type not vendored
         /// <summary>
         /// Encodes a <see cref="Color"/> from a RGBE9995 format integer.
-        /// See <see cref="Image.Format.Rgbe9995"/>.
+        /// See <c>Image.Format.Rgbe9995</c>.
         /// </summary>
         /// <param name="rgbe">The RGBE9995 encoded color.</param>
         /// <returns>The constructed color.</returns>
+        // BUCKMINSTER END - Fix: Doc cref to a type not vendored
         public static Color FromRgbe9995(uint rgbe)
         {
             float r = rgbe & 0x1ff;
@@ -1020,17 +971,21 @@ namespace Godot
         private static string ToHex32(float val)
         {
             byte b = (byte)Mathf.RoundToInt(Mathf.Clamp(val * 255, 0, 255));
-            return b.HexEncode();
+            // BUCKMINSTER BEGIN - Fix: HexEncode lives in StringExtensions, which isn't vendored
+            return b.ToString("x2");
+            // BUCKMINSTER END - Fix: HexEncode lives in StringExtensions, which isn't vendored
         }
 
+        // BUCKMINSTER BEGIN - Fix: Doc cref to a type not vendored
         /// <summary>
         /// Returns <see langword="true"/> if <paramref name="color"/> is a valid HTML hexadecimal
         /// color string. The string must be a hexadecimal value (case-insensitive) of either 3,
         /// 4, 6 or 8 digits, and may be prefixed by a hash sign (<c>#</c>). This method is
-        /// identical to <see cref="StringExtensions.IsValidHtmlColor(string)"/>.
+        /// identical to <c>StringExtensions.IsValidHtmlColor(string)</c>.
         /// </summary>
         /// <param name="color">The HTML hexadecimal color string.</param>
         /// <returns>Whether or not the string was a valid HTML hexadecimal color string.</returns>
+        // BUCKMINSTER END - Fix: Doc cref to a type not vendored
         public static bool HtmlIsValid(ReadOnlySpan<char> color)
         {
             if (color.IsEmpty)

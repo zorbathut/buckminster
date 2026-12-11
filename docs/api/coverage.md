@@ -21,11 +21,18 @@ Every project is either dumped into a sibling per-module file or listed here:
 - `Buckminster.Tests.Support.Text` -- the engine's text test harness (its test fonts); its types are all internal
 - `Buckminster.Tests.Wasm` -- the wasm test host: a wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal
 
+## C# namespaces
+
+Namespaces of a dumped assembly left out of its file:
+
+- `Godot` in `Buckminster.Compat.Godot` -- Godot's value types and Mathf, vendored from GodotSharp (src/compat-godot/vendor/VERSION.txt); Godot's documentation is their reference, and dumping ~1100 upstream members would drown the reviewable files
+
 ## C# test projects
 
 Every `src/*/tests/cs/*.csproj` -- test fixtures, which nothing references as API:
 
 - `Buckminster.Tests.ApiDump`
+- `Buckminster.Tests.Compat.Godot`
 - `Buckminster.Tests.Core`
 - `Buckminster.Tests.General`
 - `Buckminster.Tests.Input`

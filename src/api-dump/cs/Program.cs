@@ -25,6 +25,22 @@ internal sealed class DumpRoot
 {
     [JsonPropertyName("assemblies")]
     public List<DumpAssembly> Assemblies { get; set; } = new List<DumpAssembly>();
+
+    // Recorded so a reader can tell a deliberate absence from a bug.
+    [JsonPropertyName("skippedNamespaces")]
+    public List<DumpSkippedNamespace> SkippedNamespaces { get; set; } = new List<DumpSkippedNamespace>();
+}
+
+internal sealed class DumpSkippedNamespace
+{
+    [JsonPropertyName("assembly")]
+    public string Assembly { get; set; } = "";
+
+    [JsonPropertyName("namespace")]
+    public string Namespace { get; set; } = "";
+
+    [JsonPropertyName("reason")]
+    public string Reason { get; set; } = "";
 }
 
 internal sealed class DumpAssembly
@@ -77,7 +93,19 @@ internal static class Program
         ("Buckminster.Host.Web", typeof(Buckminster.Host.Web.HostWeb)),
         ("Buckminster.Tests.Support", typeof(Buckminster.Tests.EngineScope)),
         ("Buckminster.Tests.Support.Windowing", typeof(Buckminster.Tests.WindowingHarness)),
+        ("Buckminster.Compat.Godot", typeof(Buckminster.Compat.GodotConversions)),
     };
+
+    // Namespaces of a dumped assembly the dump leaves out, each with its reason, which coverage.md lists. A skip whose namespace the assembly doesn't export fails the dump, so none goes stale.
+    internal static readonly (string Assembly, string Namespace, string Reason)[] SkippedNamespaces = new (string, string, string)[]
+    {
+        ("Buckminster.Compat.Godot", "Godot", "Godot's value types and Mathf, vendored from GodotSharp (src/compat-godot/vendor/VERSION.txt); Godot's documentation is their reference, and dumping ~1100 upstream members would drown the reviewable files"),
+    };
+
+    internal static bool IsSkipped(string assembly, string? ns)
+    {
+        return SkippedNamespaces.Any(skip => skip.Assembly == assembly && skip.Namespace == ns);
+    }
 
     private static int Main(string[] args)
     {
@@ -121,6 +149,15 @@ internal static class Program
             root.Assemblies.Add(DumpOneAssembly(name, assembly));
         }
         root.Assemblies.Sort((a, b) => string.CompareOrdinal(a.Assembly, b.Assembly));
+        foreach ((string assembly, string ns, string reason) in SkippedNamespaces)
+        {
+            (string Name, Type Anchor) dumped = Assemblies.FirstOrDefault(entry => entry.Name == assembly);
+            if (dumped.Anchor == null || !dumped.Anchor.Assembly.GetExportedTypes().Any(type => type.Namespace == ns))
+            {
+                throw new ApiDumpException($"skipped namespace {ns} of {assembly} isn't exported by a dumped assembly; remove the stale skip");
+            }
+            root.SkippedNamespaces.Add(new DumpSkippedNamespace { Assembly = assembly, Namespace = ns, Reason = reason });
+        }
         return root;
     }
 
@@ -137,7 +174,7 @@ internal static class Program
 
         DumpAssembly dump = new DumpAssembly { Assembly = name };
 
-        foreach (IGrouping<string, Type> group in assembly.GetExportedTypes().GroupBy(type => type.Namespace ?? "").OrderBy(group => group.Key, StringComparer.Ordinal))
+        foreach (IGrouping<string, Type> group in assembly.GetExportedTypes().Where(type => !IsSkipped(name, type.Namespace)).GroupBy(type => type.Namespace ?? "").OrderBy(group => group.Key, StringComparer.Ordinal))
         {
             DumpNamespace ns = new DumpNamespace { Namespace = group.Key, Audience = Audience.Of(group.Key) };
             foreach (Type type in group.OrderBy(SignatureFormat.TypeDisplayName, StringComparer.Ordinal))

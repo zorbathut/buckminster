@@ -7,14 +7,16 @@ using System.Runtime.InteropServices;
 
 namespace Godot
 {
+    // BUCKMINSTER BEGIN - Fix: Doc cref to a type not vendored
     /// <summary>
     /// A 4x4 matrix used for 3D projective transformations. It can represent transformations such as
     /// translation, rotation, scaling, shearing, and perspective division. It consists of four
     /// <see cref="Vector4"/> columns.
     /// For purely linear transformations (translation, rotation, and scale), it is recommended to use
     /// <see cref="Transform3D"/>, as it is more performant and has a lower memory footprint.
-    /// Used internally as <see cref="Camera3D"/>'s projection matrix.
+    /// Used internally as <c>Camera3D</c>'s projection matrix.
     /// </summary>
+    // BUCKMINSTER END - Fix: Doc cref to a type not vendored
     [Serializable]
     [StructLayout(LayoutKind.Sequential)]
     public struct Projection : IEquatable<Projection>

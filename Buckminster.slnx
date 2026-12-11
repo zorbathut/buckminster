@@ -23,6 +23,8 @@
     <Project Path="src/ui-reactive/tests/cs/Buckminster.Tests.Ui.Reactive.csproj" />
     <Project Path="src/ui-windowing/cs/Buckminster.Ui.Windowing.csproj" />
     <Project Path="src/ui-windowing/tests/cs/Buckminster.Tests.Ui.Windowing.csproj" />
+    <Project Path="src/compat-godot/cs/Buckminster.Compat.Godot.csproj" />
+    <Project Path="src/compat-godot/tests/cs/Buckminster.Tests.Compat.Godot.csproj" />
     <Project Path="src/host-desktop/cs/Buckminster.Host.Desktop.csproj" />
     <Project Path="src/host-web/cs/Buckminster.Host.Web.csproj" />
     <Project Path="src/test-wasm/cs/Buckminster.Tests.Wasm.csproj" />

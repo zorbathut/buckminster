@@ -22,8 +22,9 @@ class _ModuleInfo:
     assemblies: tuple[str, ...]
 
 
-# One row per docs/api file, validated both ways against the dumps. Deliberate exclusions live in _SKIPPED_ASSEMBLIES, every src/*/tests/cs test project, and the Rust dump's skip list, and are rendered into docs/api/coverage.md.
+# One row per docs/api file, validated both ways against the dumps. Deliberate exclusions live in _SKIPPED_ASSEMBLIES, every src/*/tests/cs test project, the Rust dump's skip list and the C# dump's skipped namespaces, and are rendered into docs/api/coverage.md.
 _MODULES: dict[str, _ModuleInfo] = {
+    "compat-godot": _ModuleInfo(crate=None, assemblies=("Buckminster.Compat.Godot",)),
     "core": _ModuleInfo(crate="buckminster-core", assemblies=("Buckminster.Core",)),
     "ffi-macros": _ModuleInfo(crate="buckminster-ffi-macros", assemblies=()),
     "general": _ModuleInfo(crate="buckminster-general", assemblies=("Buckminster.General",)),
@@ -81,6 +82,13 @@ class _SkippedCrate:
 
 
 @dataclass(frozen=True)
+class _SkippedNamespace:
+    assembly: str
+    namespace: str
+    reason: str
+
+
+@dataclass(frozen=True)
 class _CsType:
     declaration: str
     members: tuple[str, ...]
@@ -121,7 +129,7 @@ def _parse_rust(path: str) -> tuple[dict[str, _RustCrate], list[_SkippedCrate]]:
     return crates, skipped
 
 
-def _parse_cs(path: str) -> dict[str, _CsAssembly]:
+def _parse_cs(path: str) -> tuple[dict[str, _CsAssembly], list[_SkippedNamespace]]:
     data = _load_json(path)
     assemblies: dict[str, _CsAssembly] = {}
     for entry in dumpjson.expect_list(data, "assemblies", path):
@@ -141,7 +149,8 @@ def _parse_cs(path: str) -> dict[str, _CsAssembly]:
                 raise ApiError(f"{where}: namespace {namespace_name} has audience '{audience}', which has no section here (known: {sorted(_AUDIENCES)})")
             namespaces.append(_CsNamespace(name=namespace_name, audience=audience, types=tuple(types)))
         assemblies[name] = _CsAssembly(name=name, namespaces=tuple(namespaces))
-    return assemblies
+    skipped = [_SkippedNamespace(assembly=dumpjson.expect_str(entry, "assembly", path), namespace=dumpjson.expect_str(entry, "namespace", path), reason=dumpjson.expect_str(entry, "reason", path)) for entry in dumpjson.expect_list(data, "skippedNamespaces", path)]
+    return assemblies, skipped
 
 
 def _csproj_names(repo_root: str, pattern: str) -> list[str]:
@@ -255,13 +264,16 @@ def _render_module(name: str, info: _ModuleInfo, crates: dict[str, _RustCrate], 
     return _finish(lines)
 
 
-def _render_coverage(skipped_crates: list[_SkippedCrate], test_projects: list[str]) -> str:
+def _render_coverage(skipped_crates: list[_SkippedCrate], skipped_namespaces: list[_SkippedNamespace], test_projects: list[str]) -> str:
     lines = [_HEADER, "", "# Coverage -- what this dump deliberately excludes", "", "Every project is either dumped into a sibling per-module file or listed here:", "", "## Rust crates", ""]
     for entry in sorted(skipped_crates, key=lambda entry: entry.member):
         lines.append(f"- `{entry.member}` -- {entry.reason}")
     lines.extend(["", "## C# assemblies", ""])
     for name, reason in sorted(_SKIPPED_ASSEMBLIES.items()):
         lines.append(f"- `{name}` -- {reason}")
+    lines.extend(["", "## C# namespaces", "", "Namespaces of a dumped assembly left out of its file:", ""])
+    for entry in sorted(skipped_namespaces, key=lambda entry: (entry.assembly, entry.namespace)):
+        lines.append(f"- `{entry.namespace}` in `{entry.assembly}` -- {entry.reason}")
     lines.extend(["", "## C# test projects", "", "Every `src/*/tests/cs/*.csproj` -- test fixtures, which nothing references as API:", ""])
     for name in test_projects:
         lines.append(f"- `{name}`")
@@ -291,10 +303,10 @@ def generate(rust_json_path: str, cs_json_path: str, repo_root: str, check: bool
     """Renders docs/api from the two dump artifacts and returns a process exit code. Check mode reports staleness with diffs and writes nothing."""
     try:
         crates, skipped_crates = _parse_rust(rust_json_path)
-        assemblies = _parse_cs(cs_json_path)
+        assemblies, skipped_namespaces = _parse_cs(cs_json_path)
         _validate_coverage(crates, assemblies, repo_root)
         files = {f"{name}.md": _render_module(name, info, crates, assemblies) for name, info in sorted(_MODULES.items())}
-        files["coverage.md"] = _render_coverage(skipped_crates, _csproj_names(repo_root, "src/*/tests/cs/*.csproj"))
+        files["coverage.md"] = _render_coverage(skipped_crates, skipped_namespaces, _csproj_names(repo_root, "src/*/tests/cs/*.csproj"))
         directory = os.path.join(repo_root, "docs", "api")
         if check:
             problems = _check_against(directory, files)
