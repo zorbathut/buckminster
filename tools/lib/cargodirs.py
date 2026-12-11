@@ -1,5 +1,6 @@
 """Where the engine's cargo builds put their outputs: the workspace's target dir, a configured build dir (cargo's build.build-dir, which keeps intermediates out of target/), and the dirs of their own that the builds with different flags get (SEPARATE). The build reads these to place its builds, and the build guard (buildguard.py) to clear them after a crash."""
 
+import dataclasses
 import json
 import os
 import subprocess
@@ -97,3 +98,17 @@ def separate_build_dir(configured: str, name: str) -> str:
     if name not in SEPARATE:
         raise ValueError(f"{name!r} isn't a build cargodirs.SEPARATE declares")
     return configured + "-" + name
+
+
+@dataclasses.dataclass(frozen=True)
+class BuildDir:
+    """A build dir as written for CARGO_BUILD_BUILD_DIR (templates unexpanded) and as the path it names."""
+
+    written: str
+    expanded: str
+
+
+def export_build_dir(repo_root: str, configured: str, env: dict[str, str], threads: bool) -> BuildDir:
+    """An export build's own build dir (buildtargets.export_cargo): the configured build dir's export sibling."""
+    written = separate_build_dir(configured, "export-threads" if threads else "export")
+    return BuildDir(written=written, expanded=expand_build_dir(repo_root, written, env))

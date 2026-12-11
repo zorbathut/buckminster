@@ -8,6 +8,7 @@ from lib import cargodirs
 from lib import emdawnwebgpu
 from lib import ffigen
 from lib import notices
+from lib import pathleaks
 from lib import projectgen
 from lib import rustc
 from lib import sconsfacade
@@ -133,7 +134,7 @@ def threads_cargo(env: dict[str, str], cargo: str, dir_name: str, link_args: lis
 
 _THREADS_RUSTFLAGS = ("-C", "target-feature=+atomics,+bulk-memory,+mutable-globals")
 _THREADS_BUILD_STD = "-Zbuild-std=std,panic_unwind"
-# The cargo setup of an export build (tools/lib/export.py) for `triple`: the export profile, in target and build dirs of its own (cargodirs.EXPORT), since the path remap is a rustflag and cargo refingerprints every crate on it; the remap itself (cargodirs.remap_flags); on Linux the GNU build-id the export's record and debug file pair the library by; on wasm no debug info, which the link drops anyway; no build-machine rpath (BUCKMINSTER_EXPORT); and for the threaded web export a std rebuilt with atomics, as threads_cargo's. The flags go in CARGO_ENCODED_RUSTFLAGS, which splits on a separator no path holds, so a home with a space in it remaps whole. Returns the environment, the extra cargo arguments, and the directory cargo writes the outputs to.
+# The cargo setup of an export build (tools/lib/export.py) for `triple`: the export profile, in target and build dirs of its own (cargodirs.EXPORT), since the path remap is a rustflag and cargo refingerprints every crate on it; the remap itself (pathleaks.remap_flags); on Linux the GNU build-id the export's record and debug file pair the library by; on wasm no debug info, which the link drops anyway; no build-machine rpath (BUCKMINSTER_EXPORT); and for the threaded web export a std rebuilt with atomics, as threads_cargo's. The flags go in CARGO_ENCODED_RUSTFLAGS, which splits on a separator no path holds, so a home with a space in it remaps whole. Returns the environment, the extra cargo arguments, and the directory cargo writes the outputs to.
 def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool) -> tuple[dict[str, str], list[str], str]:
     env = dict(env)
     dir_name = "export-threads" if threads else "export"
@@ -141,10 +142,11 @@ def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool) ->
     configured = cargodirs.configured_build_dir(util.repo_root(), cargo, env)
     build_dir = None
     if configured is not None:
-        env["CARGO_BUILD_BUILD_DIR"] = cargodirs.separate_build_dir(configured, dir_name)
-        build_dir = cargodirs.expand_build_dir(util.repo_root(), env["CARGO_BUILD_BUILD_DIR"], env)
-    rust_src = os.path.join(rustc.sysroot(cargo), "lib", "rustlib", "src", "rust")
-    flags = cargodirs.remap_flags(cargodirs.workspace_root(util.repo_root()), target_dir, build_dir, cargodirs.cargo_home(env), rust_src)
+        export_build_dir = cargodirs.export_build_dir(util.repo_root(), configured, env, threads)
+        env["CARGO_BUILD_BUILD_DIR"] = export_build_dir.written
+        build_dir = export_build_dir.expanded
+    roots = pathleaks.machine_roots(util.repo_root(), rustc.sysroot(cargo), build_dir, env)
+    flags = pathleaks.remap_flags(roots, target_dir)
     args = ["--profile", cargodirs.EXPORT_PROFILE, "--target", triple, "--target-dir", target_dir]
     if threads:
         env["RUSTC_BOOTSTRAP"] = "1"
