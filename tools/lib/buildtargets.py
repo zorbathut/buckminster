@@ -143,9 +143,8 @@ def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool) ->
     if configured is not None:
         env["CARGO_BUILD_BUILD_DIR"] = cargodirs.separate_build_dir(configured, dir_name)
         build_dir = cargodirs.expand_build_dir(util.repo_root(), env["CARGO_BUILD_BUILD_DIR"], env)
-    cargo_home = env.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
     rust_src = os.path.join(rustc.sysroot(cargo), "lib", "rustlib", "src", "rust")
-    flags = cargodirs.remap_flags(cargodirs.workspace_root(util.repo_root()), target_dir, build_dir, cargo_home, rust_src)
+    flags = cargodirs.remap_flags(cargodirs.workspace_root(util.repo_root()), target_dir, build_dir, cargodirs.cargo_home(env), rust_src)
     args = ["--profile", cargodirs.EXPORT_PROFILE, "--target", triple, "--target-dir", target_dir]
     if threads:
         env["RUSTC_BOOTSTRAP"] = "1"

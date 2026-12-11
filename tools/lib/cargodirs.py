@@ -75,10 +75,14 @@ class TemplateError(Exception):
     """A configured build dir whose path this tooling can't work out."""
 
 
+def cargo_home(env: dict[str, str]) -> str:
+    """Where cargo keeps its registry, git checkouts and config under `env`, as cargo resolves it."""
+    return env.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
+
+
 def expand_build_dir(repo_root: str, configured: str, env: dict[str, str]) -> str:
     """The path a configured build dir names, its templates expanded as cargo expands them. Raises TemplateError for a relative path (relative to a config file this can't name) or a template this doesn't compute ({workspace-path-hash})."""
-    cargo_home = env.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
-    expanded = configured.replace("{workspace-root}", workspace_root(repo_root)).replace("{cargo-cache-home}", cargo_home)
+    expanded = configured.replace("{workspace-root}", workspace_root(repo_root)).replace("{cargo-cache-home}", cargo_home(env))
     if "{" in expanded:
         raise TemplateError(f"cargo's build.build-dir, {configured}, uses a template the tooling can't expand")
     if not os.path.isabs(expanded):
