@@ -470,14 +470,14 @@ def fetch_artifacts(server: Server, job_id: str, names: set[str]) -> dict[str, b
     return found
 
 
-def unpack_dumps(archive: bytes, out_dir: str, display: Display) -> None:
-    """The failure dumps the worker packed, unpacked into out_dir with their paths in the checkout. Nothing is created when there are none."""
+def unpack_outputs(archive: bytes, out_dir: str, display: Display) -> None:
+    """The outputs the worker packed, unpacked into out_dir with their paths in the checkout. Nothing is created when there are none."""
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
         members = [m for m in tar.getmembers() if m.isfile()]
         if not members:
             return
         tar.extractall(out_dir, filter="data")
-    display.progress(f"{len(members)} failure dump file(s) in {out_dir}")
+    display.progress(f"{len(members)} output file(s) in {out_dir}")
 
 
 def verdict(result: dict[str, Any] | None, display: Display, where: str) -> int:
@@ -570,9 +570,9 @@ def run(request: Request, pipeline: str, out_dir: str, server: Server, remote: R
         # After the verdict, which a bad archive or an unwritable --out mustn't overturn.
         if worker.OUTPUTS_NAME in artifacts:
             try:
-                unpack_dumps(artifacts[worker.OUTPUTS_NAME], out_dir, display)
+                unpack_outputs(artifacts[worker.OUTPUTS_NAME], out_dir, display)
             except (OSError, tarfile.TarError) as e:
-                display.progress(f"warning: couldn't unpack the failure dumps into {out_dir}: {e!r}")
+                display.progress(f"warning: couldn't unpack the outputs into {out_dir}: {e!r}")
     except KeyboardInterrupt:
         code, failure = EXIT_INTERRUPTED, "interrupted"
     except UsageError as e:
@@ -611,7 +611,7 @@ def cache_root() -> str:
 
 
 def prune_runs(runs_dir: str, clock: Clock) -> list[str]:
-    """Deletes the run directories (job log, dumps) older than RUN_KEEP_SECONDS, and returns what it couldn't delete: another run may be removing the same directory."""
+    """Deletes the run directories (job log, outputs) older than RUN_KEEP_SECONDS, and returns what it couldn't delete: another run may be removing the same directory."""
     problems: list[str] = []
     for name in os.listdir(runs_dir):
         path = os.path.join(runs_dir, name)
@@ -642,7 +642,7 @@ def main() -> None:
     parser.add_argument("--ilmarinen", default=os.environ.get(ILMARINEN_ENV), help=f"the ilmarinen server's URL (default: ${ILMARINEN_ENV})")
     parser.add_argument("--pipeline", default=DEFAULT_PIPELINE, help=f"the ilmarinen pipeline to trigger (default: {DEFAULT_PIPELINE})")
     parser.add_argument("--commit", help="test this commit as committed, instead of the working tree; the working tree, index and refs are untouched")
-    parser.add_argument("--out", help="directory to unpack failure dumps into (default: next to the job log)")
+    parser.add_argument("--out", help="directory to unpack the run's outputs (failure dumps) into (default: next to the job log)")
     parser.add_argument("command", nargs=argparse.REMAINDER, help=f"the tool.bat command line to run, after -- (default: {' '.join(worker.DEFAULT_ARGV)})")
     options = parser.parse_args()
     argv: list[str] = options.command[1:] if options.command[:1] == ["--"] else options.command

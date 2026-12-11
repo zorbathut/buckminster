@@ -175,7 +175,7 @@ class FakeServer:
         return 404, headers, b""
 
 
-def dumps_archive(files: dict[str, bytes]) -> bytes:
+def outputs_archive(files: dict[str, bytes]) -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
         for name, content in files.items():
@@ -238,9 +238,9 @@ class Client(unittest.TestCase):
         # Triggered once, never cancelled once finished, and its branch deleted.
         self.assertEqual([call[0] for call in server.calls if call[0] != "GET"], ["POST", "git"])
 
-    def test_a_failing_command_exits_1_and_its_dumps_come_back(self) -> None:
+    def test_a_failing_command_exits_1_and_its_outputs_come_back(self) -> None:
         out = os.path.join(self.temp.name, "dumps")
-        server = FakeServer({worker.RESULT_NAME: self.result(phase="test", exit=2, timed_out=False), worker.OUTPUTS_NAME: dumps_archive({"src/x/golden-failures/a.png": b"png"})}, ["Running", "Success"], self.bare)
+        server = FakeServer({worker.RESULT_NAME: self.result(phase="test", exit=2, timed_out=False), worker.OUTPUTS_NAME: outputs_archive({"src/x/golden-failures/a.png": b"png"})}, ["Running", "Success"], self.bare)
         code, _ = self.run_with(server, out)
         self.assertEqual(code, test_remote.EXIT_FAIL)
         with open(os.path.join(out, "src/x/golden-failures/a.png"), "rb") as f:
@@ -335,7 +335,7 @@ class Worker(unittest.TestCase):
     def test_a_command_within_its_timeout_reports_its_exit(self) -> None:
         self.assertEqual(worker.run_limited([sys.executable, "-c", "raise SystemExit(5)"], self.repo, dict(os.environ), 60), (5, False))
 
-    def test_clean_removes_strays_and_old_dumps_but_spares_ilmarinen_paths_and_ignored_caches(self) -> None:
+    def test_clean_removes_strays_and_old_outputs_but_spares_ilmarinen_paths_and_ignored_caches(self) -> None:
         with open(os.path.join(self.repo, ".gitignore"), "w") as f:
             f.write("/cache/\n/build-out/\n")
         sh(self.repo, "git", "add", ".gitignore")
@@ -373,13 +373,13 @@ class Worker(unittest.TestCase):
         for kept in ("src/kept/cs/bin/a.dll", "src/kept/cs/Ffi/Generated/a.cs", "src/target/debug/a.so"):
             self.assertTrue(os.path.exists(os.path.join(self.repo, kept)), kept)
 
-    def test_dumps_are_packed_with_their_paths(self) -> None:
+    def test_outputs_are_packed_with_their_paths(self) -> None:
         for path in ("a/golden-failures/x.png", "b/c/smoke-failures/y.png", "a/elsewhere/z.png"):
             os.makedirs(os.path.dirname(os.path.join(self.repo, path)), exist_ok=True)
             with open(os.path.join(self.repo, path), "w") as f:
                 f.write("x")
         archive = os.path.join(self.temp.name, "out.tar.gz")
-        self.assertEqual(worker.pack_dumps(self.repo, archive), 2)
+        self.assertEqual(worker.pack_outputs(self.repo, archive), 2)
         with tarfile.open(archive) as tar:
             self.assertEqual(sorted(tar.getnames()), ["a/golden-failures/x.png", "b/c/smoke-failures/y.png"])
 

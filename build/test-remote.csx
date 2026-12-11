@@ -17,7 +17,7 @@ Step("test")
     .Run(async ctx =>
     {
         await ctx.Shell("python3 /workspace/.ilmarinen-remote/worker.py");
-        // The verdict first: if the dumps fail to upload, the client still learns how the run went.
+        // The verdict first: if the outputs fail to upload, the client still learns how the run went.
         await ctx.SaveArtifact(".ilmarinen-remote/result.json");
         await ctx.SaveArtifact(".ilmarinen-remote/out.tar.gz");
     });

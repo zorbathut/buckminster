@@ -23,7 +23,7 @@ Run it with plain `python3`, not through `tool.bat`, and in the background: a ru
 
 - **What gets tested.** Without `--commit`, the working tree is tested, untracked (but not ignored) files included. The snapshot is taken first, and once the client prints `snapshot taken; the working tree is free to change`, you can edit or check out something else. With `--commit REV`, the commit is tested exactly as committed, and the working tree, index and refs are never touched.
 - **Testing a series.** Start one `--commit` run per commit, each in the background. Jobs queue on the server, and the runs proceed in parallel across the workers. A queued job waits however long it takes; the timeout starts only once it runs.
-- **Output.** The command's output is printed with worker paths (`/workspace/…`) mapped back to your checkout. The job log and any failure dumps (every `golden-failures/` and `smoke-failures/` directory, with their paths in the checkout) land under `~/.cache/buckminster-test-remote/runs/`, or `--out DIR`. Their location is printed at the end, and runs older than a week are pruned.
+- **Output.** The command's output is printed with worker paths (`/workspace/…`) mapped back to your checkout. The job log and the run's outputs (every `golden-failures/` and `smoke-failures/` directory, with their paths in the checkout) land under `~/.cache/buckminster-test-remote/runs/`, or `--out DIR`. Their location is printed at the end, and runs older than a week are pruned.
 - **Cold workers.** A worker's first run builds everything from nothing (toolchains, native, wasm, .NET), which can take most of an hour. Later runs reuse its workspace.
 - **Where it ran.** The workers may include your own machine; the client says when a job lands there.
 
@@ -35,11 +35,11 @@ Run it with plain `python3`, not through `tool.bat`, and in the background: a ru
 4. **On the worker,** `test-remote.csx` runs in the persistent workspace `buckminster-test-remote`:
    - It builds the image from `.ilmarinen-remote/` alone, tagged by the Dockerfile's hash.
    - In that image, `worker.py`:
-     1. removes stray untracked files, old failure dumps, and module directories (`src/<name>/`, `demo/<name>/`) this commit has no tracked file in, which another branch's run built there;
+     1. removes stray untracked files, old outputs, and module directories (`src/<name>/`, `demo/<name>/`) this commit has no tracked file in, which another branch's run built there;
      2. runs `./tool.bat provision --resolve <command>`, which installs every toolchain the command needs, the pinned Rust included, so that a download failing is reported as infrastructure. NuGet's package restore still happens inside the command, so a NuGet outage reads as a failure. A commit from before `--resolve` existed skips this step, so its provisioning failures read as the command's;
      3. runs the command under a 90-minute timeout, killing its whole process group when it runs out;
      4. writes `result.json`;
-     5. packs the dumps into `out.tar.gz`.
+     5. packs the outputs into `out.tar.gz`.
    - The job saves both as artifacts, the verdict first.
    - A failing command is still a successful job; the job's status says only whether the infrastructure worked.
 5. **Verdict.** The client follows the log for display only and takes the verdict from `result.json`.
@@ -69,6 +69,6 @@ The server needs a repository entry for the snapshot repository and a pipeline. 
 - the snapshot and its overlay;
 - the pushes and the sweep, against a local bare repository;
 - the client's run, against a fake server;
-- the worker's command line, timeout, cleaning and dump packing.
+- the worker's command line, timeout, cleaning and output packing.
 
 `tools/lib/toolchains_test.py` checks that the image lists every static system prerequisite the provisioner knows.

@@ -1,6 +1,6 @@
 """The worker half of build/test_remote.py, run by test-remote.csx inside the test image (build/Dockerfile) from the snapshot's overlay, .ilmarinen-remote/. See build/README.md.
 
-It provisions what the requested tool.bat command needs, runs the command under a timeout, and writes the verdict to result.json and any failure dumps to out.tar.gz, which the pipeline saves as artifacts. A failing command still exits 0, with its outcome in result.json: the job's own status only says whether the infrastructure worked. Exiting nonzero (no verdict written) is reported by the client as an infrastructure failure.
+It provisions what the requested tool.bat command needs, runs the command under a timeout, and writes the verdict to result.json and its outputs (failure dumps) to out.tar.gz, which the pipeline saves as artifacts. A failing command still exits 0, with its outcome in result.json: the job's own status only says whether the infrastructure worked. Exiting nonzero (no verdict written) is reported by the client as an infrastructure failure.
 
 Stdlib only: it runs on the image's python3, before the tool's own venv exists. This module is also the protocol's one home: the client imports its constants."""
 
@@ -30,10 +30,10 @@ TIMEOUT_SECONDS = 90 * 60
 PROVISION_TIMEOUT_SECONDS = 30 * 60
 # After the timeout's SIGTERM to the command's process group, how long before SIGKILL.
 KILL_GRACE_SECONDS = 60
-# The directories failed golden tests and smokes dump into, by name wherever they are: test-all writes them in several places, and collecting by name keeps a new one from being missed.
-DUMP_DIR_NAMES = ("golden-failures", "smoke-failures")
-# Directories never searched for dumps: huge, and never holding one.
-DUMP_SEARCH_SKIP = {".git", ".tools", ".ilmarinen-cache", "node_modules", "deps", "incremental", ".fingerprint", "obj", "registry"}
+# The directories a run's outputs for the client go in, by name wherever they are: the ones failed golden tests and smokes dump into, which test-all writes in several places, and collecting by name keeps a new one from being missed.
+OUTPUT_DIR_NAMES = ("golden-failures", "smoke-failures")
+# Directories never searched for outputs: huge, and never holding one.
+OUTPUT_SEARCH_SKIP = {".git", ".tools", ".ilmarinen-cache", "node_modules", "deps", "incremental", ".fingerprint", "obj", "registry"}
 # Each compile job can take a few GB (rustc and emcc links, MSBuild alongside), and a worker that runs out of memory locks up and loses the job silently.
 BYTES_PER_BUILD_JOB = 3 * 1024 * 1024 * 1024
 MAX_BUILD_JOBS = 8
@@ -75,20 +75,20 @@ def memory_bytes() -> int:
     return min(total, int(limit)) if limit.isdigit() else total
 
 
-def find_dump_dirs(root: str) -> list[str]:
+def find_output_dirs(root: str) -> list[str]:
     found: list[str] = []
     for directory, subdirs, _ in os.walk(root):
         for name in sorted(subdirs):
-            if name in DUMP_DIR_NAMES:
+            if name in OUTPUT_DIR_NAMES:
                 found.append(os.path.join(directory, name))
-        subdirs[:] = sorted(name for name in subdirs if name not in DUMP_SEARCH_SKIP and name not in DUMP_DIR_NAMES)
+        subdirs[:] = sorted(name for name in subdirs if name not in OUTPUT_SEARCH_SKIP and name not in OUTPUT_DIR_NAMES)
     return found
 
 
 def clean(root: str) -> None:
-    """Untracked files a killed job left behind removed (an SDK-style project would compile a stray .cs), and old failure dumps removed so they can't come back as this run's. Ignored files are the persistent caches and stay, except module directories (`src/<name>/`, `demo/<name>/`) this commit has nothing in: another branch's run built that module here, the checkout left its ignored output behind, and the build guard would refuse it as output no root covers. A directory an ignore pattern names itself (`/src/target`) is a cache of this tree's and stays. `.ilmarinen-*` holds this run's overlay and the caches the image points at."""
+    """Untracked files a killed job left behind removed (an SDK-style project would compile a stray .cs), and old outputs removed so they can't come back as this run's. Ignored files are the persistent caches and stay, except module directories (`src/<name>/`, `demo/<name>/`) this commit has nothing in: another branch's run built that module here, the checkout left its ignored output behind, and the build guard would refuse it as output no root covers. A directory an ignore pattern names itself (`/src/target`) is a cache of this tree's and stays. `.ilmarinen-*` holds this run's overlay and the caches the image points at."""
     git(root, ["clean", "-fdq", "-e", ".ilmarinen-*"])
-    for directory in find_dump_dirs(root) + find_orphan_modules(root):
+    for directory in find_output_dirs(root) + find_orphan_modules(root):
         subprocess.run(["rm", "-rf", directory], check=True)
 
 
@@ -154,11 +154,11 @@ def run_limited(argv: list[str], cwd: str, env: dict[str, str], timeout: int) ->
     return process.returncode, timed_out
 
 
-def pack_dumps(root: str, archive: str) -> int:
-    """Every dump directory's files into archive, paths relative to root; returns how many files."""
+def pack_outputs(root: str, archive: str) -> int:
+    """Every output directory's files into archive, paths relative to root; returns how many files."""
     count = 0
     with tarfile.open(archive, "w:gz") as tar:
-        for directory in find_dump_dirs(root):
+        for directory in find_output_dirs(root):
             for walked, _, files in os.walk(directory):
                 for name in sorted(files):
                     path = os.path.join(walked, name)
@@ -206,11 +206,11 @@ def main() -> None:
     with open(os.path.join(overlay, RESULT_NAME), "w", encoding="utf-8") as f:
         json.dump(result, f)
     try:
-        count = pack_dumps(root, os.path.join(overlay, OUTPUTS_NAME))
-        print(f"[worker] {count} failure dump file(s) packed", flush=True)
+        count = pack_outputs(root, os.path.join(overlay, OUTPUTS_NAME))
+        print(f"[worker] {count} output file(s) packed", flush=True)
     except OSError as error:
-        # The verdict stands without the dumps; the job still saves result.json, and the client reports the archive missing.
-        print(f"[worker] warning: couldn't pack the failure dumps: {error!r}", flush=True)
+        # The verdict stands without the outputs; the job still saves result.json, and the client reports the archive missing.
+        print(f"[worker] warning: couldn't pack the outputs: {error!r}", flush=True)
         with tarfile.open(os.path.join(overlay, OUTPUTS_NAME), "w:gz"):
             pass
 
