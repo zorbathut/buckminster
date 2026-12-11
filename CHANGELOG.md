@@ -20,7 +20,7 @@ All notable changes to this project will be documented in this file.
 - Clipboard for text (`Window.Clipboard`).
 - Accessibility: UI semantics for screen readers, through AccessKit on desktop and an ARIA mirror on the web, and for tests that find nodes by role and name (`Node.Semantics`, `UiInput.SemanticsOf`, `UiInput.Perform`).
 - Keys report the character the layout types on them, for shortcuts that follow the layout (`KeyEventData.Character`, `KeyEventData.ShortcutCode`).
-- Key releases the platform synthesized on focus loss are marked (`KeyEventData.Cancelled`).
+- Key releases a focus loss makes are marked as cancelled (`KeyEventData.Cancelled`).
 - Colours with HDR and wide-gamut range (`Color`).
 - Vector and rect types with arithmetic (`Vector2F`, `Rect2F` and their siblings).
 - Godot's value types, for porting Godot C# games, with conversions to the engine's own (`compat-godot`).
@@ -62,6 +62,8 @@ All notable changes to this project will be documented in this file.
 - wgpu-native missing from the build output when cargo's `build.build-dir` is set.
 - Generated bindings broken by raw identifiers (`r#type`).
 - Desktop window creation crashing on Windows.
+- Desktop keys held through a focus loss on Wayland or macOS never released.
+- Desktop keys already down when a window gained focus on X11 or Windows wrongly reported as pressed.
 - Absolute build-machine source paths in C# log records and PDBs on Windows.
 - Rust log records' and panic reports' source paths relative to `src/` rather than the repo root, unlike C#'s, and backslash-separated on Windows.
 - Toolchain downloads failing certificate verification on Windows when Windows hadn't yet installed the server's root certificate.

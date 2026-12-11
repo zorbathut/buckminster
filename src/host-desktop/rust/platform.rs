@@ -28,10 +28,11 @@ use buckminster_input::modifiers::ModifierKeysHeld;
 use buckminster_input::semantics::SemanticUpdate;
 use buckminster_input::{KeyModifiers, MouseButton};
 use buckminster_windowing::held::DroppedKeys;
+use buckminster_windowing::keys::KeyTracker;
 use buckminster_windowing::text::TextNormalizer;
 use buckminster_windowing::{
-    EventKey, EventSemanticAction, EventSemanticsActive, EventWindowCloseRequested,
-    EventWindowFocusChanged, EventWindowLost, WindowSizeUnit,
+    EventSemanticAction, EventSemanticsActive, EventWindowCloseRequested, EventWindowFocusChanged,
+    EventWindowLost, WindowSizeUnit,
 };
 
 use crate::semantics;
@@ -137,11 +138,14 @@ struct App {
     next_create_token: u64,
     // One field, not per-window: the keyboard is one device, key events only reach the focused window, and winit re-delivers modifier state on focus change, so it self-corrects (including after a ModifiersChanged dropped for a destroyed window).
     modifiers: Flags<KeyModifiers>,
-    // Process-wide like `modifiers`. Cleared on every focus change, gain included: releases made while unfocused never arrive, nor does focus loss for a destroyed window, and on gain X11 re-presses every held key synthetically.
+    // Process-wide like `modifiers`. Cleared on every focus change, gain included: releases made while unfocused never arrive, nor does focus loss for a destroyed window.
     modifier_keys_held: ModifierKeysHeld<PhysicalKey>,
     mouse: MouseTracker<winit::event::MouseButton>,
+    keys: KeyTracker<PhysicalKey>,
     metrics: WindowMetrics,
     ime_keys: DroppedKeys<PhysicalKey>,
+    // Keys down since before focus came, which winit reports a synthetic press for on X11 and Windows.
+    unseen_keys: DroppedKeys<PhysicalKey>,
     text: TextNormalizer,
     // Opened on first use and kept: on X11 the clipboard's contents are served from it, and go when it does.
     clipboard: Option<arboard::Clipboard>,
@@ -164,8 +168,10 @@ impl App {
             modifiers: Flags::empty(),
             modifier_keys_held: ModifierKeysHeld::default(),
             mouse: MouseTracker::default(),
+            keys: KeyTracker::default(),
             metrics: WindowMetrics::default(),
             ime_keys: DroppedKeys::default(),
+            unseen_keys: DroppedKeys::default(),
             text: TextNormalizer::default(),
             clipboard: None,
             pastes: Vec::new(),
@@ -413,9 +419,11 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Focused(focused) => {
                 if !focused {
-                    // Their releases go wherever focus went, so they are released here first.
+                    // Their releases go wherever focus went (on Wayland and macOS winit synthesizes none), so they are released here first.
                     self.mouse.release_all(&mut self.events, rid);
+                    self.keys.release_all(&mut self.events, rid);
                     self.ime_keys.forget_window(rid);
+                    self.unseen_keys.forget_window(rid);
                 }
                 self.modifier_keys_held.clear();
                 self.events.push(&EventWindowFocusChanged {
@@ -437,6 +445,17 @@ impl ApplicationHandler for App {
                     PhysicalKey::Unidentified(_) => KeyCode::Unidentified,
                 };
                 let pressed = event.state == ElementState::Pressed;
+                // winit synthesizes a release for each held key when focus leaves (X11, Windows), which the focus loss above makes on every backend.
+                if is_synthetic && !pressed {
+                    return;
+                }
+                // Every report the platform made, so a modifier down since before focus still counts once its key is known.
+                let modifiers = self.modifier_keys_held.modifiers_for_event(
+                    self.modifiers,
+                    event.physical_key,
+                    modifier_bit(&event.key_without_modifiers()),
+                    pressed,
+                );
                 // Windows reports a key the IME takes as Process; the other platforms never deliver one.
                 let taken = event.logical_key == Key::Named(NamedKey::Process);
                 if !self
@@ -445,24 +464,25 @@ impl ApplicationHandler for App {
                 {
                     return;
                 }
-                let character = key_character(&event.key_without_modifiers());
-                let modifiers = self.modifier_keys_held.modifiers_for_event(
-                    self.modifiers,
-                    event.physical_key,
-                    modifier_bit(&event.key_without_modifiers()),
-                    pressed,
-                );
-                self.events.push(&EventKey {
-                    window: rid,
-                    keycode,
-                    character,
-                    pressed,
-                    repeat: event.repeat,
-                    // winit synthesizes a release for each held key when focus leaves (X11, Windows): the user never let go.
-                    cancelled: is_synthetic && !pressed,
-                    modifiers,
-                });
-                if let Some(text) = &event.text {
+                // winit synthesizes a press for each key already down when focus comes (X11, Windows), which the window never saw go down, as a page never does; X11 then reports its first auto-repeat as a fresh press.
+                if self
+                    .unseen_keys
+                    .deliver(rid, event.physical_key, pressed, is_synthetic)
+                {
+                    let character = key_character(&event.key_without_modifiers());
+                    self.keys.key(
+                        &mut self.events,
+                        rid,
+                        event.physical_key,
+                        keycode,
+                        character,
+                        pressed,
+                        event.repeat,
+                        modifiers,
+                    );
+                }
+                // Text is its own stream, as on the web's text element: a key held since before focus that the OS repeats still types.
+                if let (Some(text), false) = (&event.text, is_synthetic) {
                     self.text
                         .typed(&mut self.events, rid, text, pressed, self.modifiers);
                 }
@@ -643,6 +663,9 @@ fn window_destroy(window: Rid<handle::Window>) -> Result<(), FfiError> {
             Ok(entry) => {
                 state.app.by_winit_id.remove(&entry.window.id());
                 state.app.mouse.forget(window);
+                state.app.keys.forget(window);
+                state.app.ime_keys.forget_window(window);
+                state.app.unseen_keys.forget_window(window);
                 state.app.metrics.forget(window);
                 state.app.text.forget(window);
                 // Closes the window unless a live render surface still owns a clone of the Arc; then it survives untracked until that surface is destroyed. Correct order is surface-then-window; the surface's clone makes the wrong order safe, not invisible.

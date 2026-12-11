@@ -490,6 +490,7 @@ public enum KeyCode : uint
     F35 = 194,
 }
 
+/// A physical key going down, repeating or coming up. Every press gets exactly one release, in the window it went down in: a window losing focus releases what's still held, marked Cancelled, in press order and with no modifiers, before its focus change; a release the platform lost goes out, cancelled, before the key's next press; a key already down when focus came is never reported, nor are its repeats and release.
 public readonly struct KeyEventData
 {
     public KeyEventData(KeyCode code, Rune character, bool pressed, bool repeat, bool cancelled, KeyModifiers modifiers);

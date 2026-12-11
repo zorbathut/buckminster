@@ -81,7 +81,7 @@ pub struct EventWindowFocusChanged {
     pub focused: bool,
 }
 
-/// A physical key went down or up in the focused window.
+/// A physical key went down or up in the focused window. Every press gets exactly one release, in the window it went down in: a window losing focus releases what's still held, marked `cancelled`, in press order and with no modifiers, before its focus change; a release the platform lost goes out, cancelled, before the key's next press; a key already down when focus came is never reported, nor are its repeats and release.
 #[buckminster_struct(event)]
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -564,7 +564,7 @@ The plumbing generated bindings call and the handles and wire types they carry. 
 #### namespace `Buckminster.Os.Ffi`
 
 ```csharp
-/// A physical key went down or up in the focused window.
+/// A physical key went down or up in the focused window. Every press gets exactly one release, in the window it went down in: a window losing focus releases what's still held, marked `cancelled`, in press order and with no modifiers, before its focus change; a release the platform lost goes out, cancelled, before the key's next press; a key already down when focus came is never reported, nor are its repeats and release.
 public struct EventKey : IEventPayload
 {
     /// The character the key types under the active layout with no modifiers held, as a Unicode scalar value, or 0 for a key that types none (Enter, an arrow, a modifier). Shortcuts match on it, so Ctrl+Z follows the Z wherever the layout puts it; game bindings stay on `keycode`. The web undoes only Shift and Caps Lock, so there a shifted symbol reads as itself and a character AltGr or Option made reads as 0.

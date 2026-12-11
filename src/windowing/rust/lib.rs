@@ -69,7 +69,7 @@ pub struct EventWindowFocusChanged {
     pub focused: bool,
 }
 
-/// A physical key went down or up in the focused window.
+/// A physical key went down or up in the focused window. Every press gets exactly one release, in the window it went down in: a window losing focus releases what's still held, marked `cancelled`, in press order and with no modifiers, before its focus change; a release the platform lost goes out, cancelled, before the key's next press; a key already down when focus came is never reported, nor are its repeats and release.
 #[buckminster_struct(event)]
 #[repr(C)]
 #[derive(Clone, Copy)]

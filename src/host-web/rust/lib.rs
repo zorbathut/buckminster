@@ -219,13 +219,15 @@ fn web_events_window_created(
     })
 }
 
-/// Tells the queue a window is gone, so its size and scale are forgotten and a report the page queued for it before it went is dropped.
+/// Tells the queue a window is gone, so its held keys, size and scale are forgotten and a report the page queued for it before it went is dropped.
 #[buckminster_export]
 fn web_events_window_destroyed(
     queue: Rid<handle::WebEvents>,
     window: Rid<Window>,
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web events window destroyed", |queue| {
+        queue.keys.forget(window);
+        queue.ime_keys.forget_window(window);
         queue.metrics.forget(window)
     })
 }
@@ -586,6 +588,13 @@ fn web_event_key(
     modifiers: Flags<KeyModifiers>,
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web event key", |queue| {
+        // Every report the page made, as on desktop.
+        let held = queue.modifier_keys_held.modifiers_for_event(
+            modifiers,
+            code.to_string(),
+            modifier_bit(code, key),
+            pressed,
+        );
         // A key pressed into a composition is the IME's: it and its release go no further.
         if !queue
             .ime_keys
@@ -595,12 +604,6 @@ fn web_event_key(
         }
         let keycode = KeyCode::from_name(code).unwrap_or(KeyCode::Unidentified);
         let character = key_character(key, modifiers);
-        let held = queue.modifier_keys_held.modifiers_for_event(
-            modifiers,
-            code.to_string(),
-            modifier_bit(code, key),
-            pressed,
-        );
         queue.keys.key(
             &mut queue.events,
             window,

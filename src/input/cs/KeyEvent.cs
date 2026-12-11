@@ -2,6 +2,7 @@ using System.Text;
 
 namespace Buckminster.Input;
 
+/// <summary>A physical key going down, repeating or coming up. Every press gets exactly one release, in the window it went down in: a window losing focus releases what's still held, marked <see cref="Cancelled"/>, in press order and with no modifiers, before its focus change; a release the platform lost goes out, cancelled, before the key's next press; a key already down when focus came is never reported, nor are its repeats and release.</summary>
 public readonly struct KeyEventData
 {
     public KeyCode Code { get; }
