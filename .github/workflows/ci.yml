@@ -104,3 +104,55 @@ jobs:
       - name: Test matrix (${{ matrix.target }})
         run: .\tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
       - *upload_failures
+
+  # Code coverage of the native test suites (`./tool.bat coverage`): its own job, since it is a second, instrumented build of everything the desktop job builds. Not a required check: the numbers are a report, and the job fails only when a test fails under coverage or the report can't be made honestly. The tool writes the summary into the job's summary page and names the report's dir in its step outputs (--github-outputs); the report is the artifact. Not a matrix job, so it names its cache keys itself: coverage provisions toolchains no test-all target does (llvm-tools, ReportGenerator), so its caches are its own.
+  coverage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Refresh the apt package index
+        run: sudo apt-get update
+      - name: Cache keys and paths
+        id: caches
+        run: ./tool.bat provision --github-cache-outputs
+      - name: Restore the install root and the pinned Rust toolchain
+        if: github.event_name != 'schedule'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.caches.outputs.tools_paths }}
+          key: ${{ steps.caches.outputs.tools_key }}-coverage
+      - name: Restore cargo's registry
+        if: github.event_name != 'schedule'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.caches.outputs.cargo_paths }}
+          key: ${{ steps.caches.outputs.cargo_key }}-coverage
+          restore-keys: ${{ steps.caches.outputs.cargo_key }}-desktop
+      - name: Restore NuGet's packages
+        if: github.event_name != 'schedule'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.caches.outputs.nuget_paths }}
+          key: ${{ steps.caches.outputs.nuget_key }}-coverage
+          restore-keys: ${{ steps.caches.outputs.nuget_key }}-desktop
+      - name: Coverage
+        id: coverage
+        run: ./tool.bat coverage --github-outputs
+      # Also after failed tests: the report covers the run as it went. No report_dir means the run never got as far as writing one.
+      - name: Upload the coverage report
+        if: always() && steps.coverage.outputs.report_dir
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: ${{ steps.coverage.outputs.report_dir }}
+          if-no-files-found: error
+      # The golden-test dumps of the coverage lane's test apps, as the matrix jobs upload theirs.
+      - name: Upload failure dumps
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failures-coverage
+          path: |
+            src/*/tests/cs/bin/**/golden-failures/**
+            src/target/**/golden-failures/**
+          if-no-files-found: ignore

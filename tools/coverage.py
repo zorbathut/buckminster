@@ -1,4 +1,4 @@
-"""`./tool.bat coverage` -- build the engine instrumented, run its native Rust and C# test suites (the engine's own, not its projects'), and write the coverage report to src/target/coverage/run/coverage-report/: the merged lcov.info, summary.json, summary.md and html/. Rust reached from C# through FFI counts toward Rust. The report is written whether or not the tests pass; the command then fails if any did not. Linux only."""
+"""`./tool.bat coverage [--github-outputs]` -- build the engine instrumented, run its native Rust and C# test suites (the engine's own, not its projects'), and write the coverage report to src/target/coverage/run/coverage-report/: the merged lcov.info, summary.json, summary.md and html/. Rust reached from C# through FFI counts toward Rust. The report is written whether or not the tests pass; the command then fails if any did not. --github-outputs, in a GitHub Actions step, also puts the summary on the job's page and the report's dir in the step's outputs (report_dir). Linux only."""
 
 import glob
 import json
@@ -134,8 +134,12 @@ def _report(tc: toolchains.Toolchains, layout: coverage.Layout, rust_objects: li
 
 
 def run(args: list[str]) -> None:
-    if args:
-        print(f"coverage takes no arguments (got: {' '.join(args)})")
+    github = args == ["--github-outputs"]
+    if args and not github:
+        print(f"coverage takes nothing, or --github-outputs (got: {' '.join(args)})")
+        sys.exit(1)
+    if github and not (os.environ.get("GITHUB_OUTPUT") and os.environ.get("GITHUB_STEP_SUMMARY")):
+        print("coverage --github-outputs writes GitHub Actions step outputs and the job summary, and GITHUB_OUTPUT or GITHUB_STEP_SUMMARY isn't set: run it in a workflow step")
         sys.exit(1)
     if not sys.platform.startswith("linux"):
         print(f"Error: coverage runs on Linux only, not {sys.platform}: the instrumented native library and its profiles are set up for Linux's (ARCHITECTURE.md \"Build tooling\").")
@@ -161,6 +165,12 @@ def run(args: list[str]) -> None:
             print(f"Error: {error}")
             sys.exit(1)
     print(summary)
+    if github:
+        # The summary on the job's page, and the report's dir for the workflow's upload step, which names no path of its own.
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+            handle.write(summary)
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+            handle.write(f"report_dir={layout.report}\n")
     print(f"Coverage report: {layout.report}")
     if not (rust_ok and cs_ok):
         print("Error: tests failed under coverage; the report covers the run as it went.")
