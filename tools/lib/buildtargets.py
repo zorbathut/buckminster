@@ -162,7 +162,7 @@ def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool) ->
     return env, args, cargodirs.export_dir(util.repo_root(), triple, threads)
 
 
-def _run_export_cargo(command: list[str], env: dict[str, str]) -> int:
+def _run_encoded_cargo(command: list[str], env: dict[str, str]) -> int:
     print("Executing: CARGO_ENCODED_RUSTFLAGS='" + env["CARGO_ENCODED_RUSTFLAGS"].replace("\x1f", " ") + "' " + " ".join(command))
     return subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env).returncode
 
@@ -176,7 +176,7 @@ def _build_rust_export() -> int:
         print(f"Error: {error}")
         return 1
     env, args, out_dir = export_cargo(dict(os.environ), cargo, triple, threads=False)
-    code = _run_export_cargo([cargo, "build", "-p", "buckminster-host-desktop", *args], env)
+    code = _run_encoded_cargo([cargo, "build", "-p", "buckminster-host-desktop", *args], env)
     if code != 0:
         return code
     _stage_wgpu_native(out_dir)
@@ -187,7 +187,7 @@ def _build_rust_export() -> int:
 def _build_rust_wasm_export(threads: bool) -> int:
     cargo = _tool_env("BUCKMINSTER_CARGO")
     env, args, out_dir = export_cargo(dict(os.environ), cargo, notices.WEB_TRIPLE, threads)
-    code = _run_export_cargo([cargo, "rustc", "-p", "buckminster-wasm-root", "--crate-type", "staticlib", *args], env)
+    code = _run_encoded_cargo([cargo, "rustc", "-p", "buckminster-wasm-root", "--crate-type", "staticlib", *args], env)
     if code != 0:
         return code
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
