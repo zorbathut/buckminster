@@ -10,8 +10,10 @@
         <BuckminsterWebAot Condition="'$(BuckminsterWebAot)' == ''">false</BuckminsterWebAot>
         <BuckminsterWebThreads Condition="'$(BuckminsterWebThreads)' == ''">false</BuckminsterWebThreads>
         <!-- buckminster.a, not cargo's libbuckminster_wasm_root.a: DllImport("buckminster") only resolves to statically-linked code when it matches a linked file's name, lib prefix included; an unmatched name silently becomes a wasm import that fails at runtime. build-rust-wasm copies the archive to this name, and build-rust-wasm-threads its shared-memory build to the same name in a dir of its own. -->
-        <BuckminsterWasmStaticLib Condition="'$(BuckminsterWebThreads)' != 'true'">$(MSBuildThisFileDirectory)target/wasm32-unknown-emscripten/debug/buckminster.a</BuckminsterWasmStaticLib>
-        <BuckminsterWasmStaticLib Condition="'$(BuckminsterWebThreads)' == 'true'">$(MSBuildThisFileDirectory)target/threads/wasm32-unknown-emscripten/debug/buckminster.a</BuckminsterWasmStaticLib>
+        <!-- Where it is: the dev build's cargo output for the variant, unless a build passes its own. -->
+        <BuckminsterWasmNativeDir Condition="'$(BuckminsterWasmNativeDir)' == '' and '$(BuckminsterWebThreads)' != 'true'">$(MSBuildThisFileDirectory)target/wasm32-unknown-emscripten/debug/</BuckminsterWasmNativeDir>
+        <BuckminsterWasmNativeDir Condition="'$(BuckminsterWasmNativeDir)' == '' and '$(BuckminsterWebThreads)' == 'true'">$(MSBuildThisFileDirectory)target/threads/wasm32-unknown-emscripten/debug/</BuckminsterWasmNativeDir>
+        <BuckminsterWasmStaticLib>$(BuckminsterWasmNativeDir)buckminster.a</BuckminsterWasmStaticLib>
         <!-- The web WebGPU provider, staged by build-emdawnwebgpu (tools/lib/emdawnwebgpu.py): Dawn's webgpu.cpp precompiled, and the JS libraries that implement the rest of webgpu.h over the browser's WebGPU. A threaded link needs it compiled for shared memory (wasm-ld refuses a webgpu.o built without atomics), staged apart by build-emdawnwebgpu-threads. Forward slashes even on Windows: the dir is spliced into EmccExtraLDFlags below, and emcc reads its response file with POSIX quoting, which drops backslashes (D:\a\src\ arrives as D:asrc). -->
         <BuckminsterEmdawnwebgpuDir Condition="'$(BuckminsterWebThreads)' != 'true'">$(MSBuildThisFileDirectory.Replace('\', '/'))target/emdawnwebgpu/</BuckminsterEmdawnwebgpuDir>
         <BuckminsterEmdawnwebgpuDir Condition="'$(BuckminsterWebThreads)' == 'true'">$(MSBuildThisFileDirectory.Replace('\', '/'))target/emdawnwebgpu-threads/</BuckminsterEmdawnwebgpuDir>

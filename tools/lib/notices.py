@@ -677,14 +677,9 @@ ENGINE_NOTICES = "buckminster.txt"
 DOTNET_NOTICES = "dotnet.txt"
 
 
-def desktop_native_notices_path() -> str:
-    """Beside the desktop native library, where src/NativeLibraries.props names it for Buckminster.Core.csproj to copy into every desktop output."""
-    return os.path.join(util.repo_root(), "src", "target", "debug", NOTICES_DIR, ENGINE_NOTICES)
-
-
-def web_native_notices_path() -> str:
-    """Beside the default web build's Rust archive; the threaded build links the same crates and std sources, so every web variant's publish copies this one."""
-    return os.path.join(util.repo_root(), "src", "target", "wasm32-unknown-emscripten", "debug", NOTICES_DIR, ENGINE_NOTICES)
+def native_notices_path(native_dir: str) -> str:
+    """Beside a native library in `native_dir`: the desktop one, where src/NativeLibraries.props names it for Buckminster.Core.csproj to copy into every desktop output, or the web archive, whose publishes copy it. The dev web build writes it beside the default variant's archive; the threaded build links the same crates and std sources, so every dev web variant's publish copies that one."""
+    return os.path.join(native_dir, NOTICES_DIR, ENGINE_NOTICES)
 
 
 def host_triple(cargo: str) -> str:

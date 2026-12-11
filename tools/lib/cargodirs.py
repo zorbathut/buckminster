@@ -12,6 +12,16 @@ def target_dir(repo_root: str) -> str:
     return os.path.join(repo_root, "src", "target")
 
 
+def dev_desktop_dir(repo_root: str) -> str:
+    """The dev build's desktop native libraries: the cdylib cargo builds, and what build-rust stages beside it (wgpu-native, the license notices). src/NativeLibraries.props names the same dir as its default."""
+    return os.path.join(target_dir(repo_root), "debug")
+
+
+def dev_wasm_dir(repo_root: str) -> str:
+    """The dev build's default web archive, and its license notices. src/WasmLink.props names the same dir as its default."""
+    return os.path.join(target_dir(repo_root), "wasm32-unknown-emscripten", "debug")
+
+
 def threaded_target_dir(repo_root: str, name: str) -> str:
     if name not in THREADED:
         raise ValueError(f"{name!r} isn't a threaded build cargodirs.THREADED declares")

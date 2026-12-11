@@ -14,8 +14,10 @@ import re
 import shutil
 import subprocess
 
+from lib import cargodirs
 from lib import lanes
 from lib import notices
+from lib import util
 from lib import webvariant
 
 _TABLE_FILE = "wasm_m2n_invoke.g.h"
@@ -230,7 +232,7 @@ def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.We
 
 def write_notices(wwwroot: str, obj_root: str, title: str) -> None:
     """The page's license notices (tools/lib/notices.py), served beside it: the engine's native half the build wrote, and what this publish's .NET build resolved, from its restore in `obj_root`."""
-    native = notices.web_native_notices_path()
+    native = notices.native_notices_path(cargodirs.dev_wasm_dir(util.repo_root()))
     if not os.path.isfile(native):
         raise PublishError(f"the engine's web license notices are not at {native}; run ./tool.bat build (its build-rust-wasm step writes them)")
     try:

@@ -50,8 +50,8 @@ def _build_rust() -> int:
     code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "build", "-p", "buckminster-host-desktop"])
     if code != 0:
         return code
-    _stage_wgpu_native()
-    code = _write_native_notices(notices.DESKTOP_ROOT, None, notices.desktop_native_notices_path())
+    _stage_wgpu_native(cargodirs.dev_desktop_dir(util.repo_root()))
+    code = _write_native_notices(notices.DESKTOP_ROOT, None, notices.native_notices_path(cargodirs.dev_desktop_dir(util.repo_root())))
     if code != 0:
         return code
     # Link the webgpu-sys and rll test binaries without running them: linking against wgpu-native's import library is what a Windows build alone has to catch, before any test runs.
@@ -61,12 +61,12 @@ def _build_rust() -> int:
     return _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-rll"])
 
 
-# Copies the provisioned wgpu-native shared library beside the cdylib in target/debug, where Buckminster.Core.csproj picks the pair up. Here rather than in webgpu-sys's build script, which can't name target/: cargo gives build scripts only OUT_DIR, and under a configured build.build-dir that lives outside the target dir entirely.
-def _stage_wgpu_native() -> None:
+# Copies the provisioned wgpu-native shared library beside the cdylib in `dest_dir`, where Buckminster.Core.csproj picks the pair up (src/NativeLibraries.props). Here rather than in webgpu-sys's build script, which can't name target/: cargo gives build scripts only OUT_DIR, and under a configured build.build-dir that lives outside the target dir entirely.
+def _stage_wgpu_native(dest_dir: str) -> None:
     lib_dir = os.path.join(toolchains.find_wgpu_native(), "lib")
     file = util.platformswitch(linux="libwgpu_native.so", windows="wgpu_native.dll", mac="libwgpu_native.dylib")
     source = os.path.join(lib_dir, file)
-    dest = os.path.join(util.repo_root(), "src", "target", "debug", file)
+    dest = os.path.join(dest_dir, file)
     with open(source, "rb") as handle:
         source_bytes = handle.read()
     # A no-op rerun must not rewrite a library a running process has loaded (a sharing violation on windows), nor churn downstream timestamps.
@@ -83,9 +83,9 @@ def _build_rust_wasm() -> int:
     if code != 0:
         return code
     # Copy to the DllImport-matching name; the lib prefix is not stripped in that match (docs/wasm-toolchain.md). The rename also hides the root-crate difference: on wasm the archive is built from wasm-root (core, input and windowing; the wasm hosts have no Rust half), on desktop the cdylib from host-desktop, and C# sees one library name either way.
-    out_dir = os.path.join(util.repo_root(), "src", "target", "wasm32-unknown-emscripten", "debug")
+    out_dir = cargodirs.dev_wasm_dir(util.repo_root())
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
-    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, notices.web_native_notices_path())
+    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, notices.native_notices_path(out_dir))
 
 
 # The engine's native half of the license notices (tools/lib/notices.py), written beside the library it describes once that library built: the desktop one for the host triple, with the wgpu-native beside it, the web one with what Emscripten and emdawnwebgpu compile in. A dependency whose license can't be identified fails the build here.
