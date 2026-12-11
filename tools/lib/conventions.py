@@ -1,4 +1,4 @@
-"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, and no file in a Buckminster.* namespace has a file-level `using Godot;`. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
+"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, no file in a Buckminster.* namespace has a file-level `using Godot;`, and emscripten JS library functions declare their signatures. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
 
 import os
 import re
@@ -161,6 +161,30 @@ def godot_using_violations(files: dict[str, str]) -> list[str]:
     return violations
 
 
+# An emscripten JS library's file name, and a function entry at addToLibrary's top level (two-space indent); `$`-prefixed helpers and `name__deps`-style settings aren't functions wasm calls.
+_JS_LIBRARY = re.compile(r"(?:^|/)library_\w+\.js$")
+# Plain, quoted and method-shorthand entries alike.
+_JS_LIBRARY_FUNCTION = re.compile(r"^  ['\"]?([A-Za-z_]\w*)['\"]?\s*[:(]", re.M)
+
+
+def js_library_signature_violations(files: dict[str, str]) -> list[str]:
+    """Every function the engine's and its projects' emscripten JS libraries give wasm declares its `__sig`: emscripten reads a `p` argument unsigned only when the signature says so, and a heap past 2 GB hands an undeclared one over as a negative number (docs/wasm-toolchain.md "Pointers past 2 GB"). The signature's arity and letters aren't checked."""
+    violations: list[str] = []
+    for path, text in sorted(files.items()):
+        if not _JS_LIBRARY.search(path):
+            continue
+        names = [match.group(1) for match in _JS_LIBRARY_FUNCTION.finditer(text)]
+        settings = {name for name in names if "__" in name}
+        functions = [name for name in names if "__" not in name]
+        if not functions:
+            # Nothing found means a layout this reader can't see into (another indent, say), which must not pass as clean.
+            violations.append(f"{path}: no function entries found at addToLibrary's top level (two-space indent), so their signatures can't be checked (tools/lib/conventions.py)")
+        for name in functions:
+            if f"{name}__sig" not in settings:
+                violations.append(f"{path}: {name} has no {name}__sig; declare one so emscripten reads its pointer arguments unsigned, as a heap past 2 GB needs (docs/wasm-toolchain.md \"Pointers past 2 GB\")")
+    return violations
+
+
 # The engine, and the engine's own projects, whose tests ride the same harness rules.
 _SOURCE_ROOTS = ("src", "demo")
 
@@ -171,7 +195,7 @@ def _read_sources(root: str) -> dict[str, str]:
         for directory, subdirectories, names in os.walk(os.path.join(root, source_root)):
             subdirectories[:] = sorted(name for name in subdirectories if name not in _SKIPPED_DIRS)
             for name in names:
-                if name.endswith((".cs", ".rs") + _MSBUILD_SUFFIXES):
+                if name.endswith((".cs", ".rs") + _MSBUILD_SUFFIXES) or _JS_LIBRARY.search(name):
                     path = os.path.join(directory, name)
                     with open(path, encoding="utf-8") as handle:
                         files[os.path.relpath(path, root).replace(os.sep, "/")] = handle.read()
@@ -180,4 +204,4 @@ def _read_sources(root: str) -> dict[str, str]:
 
 def violations(root: str) -> list[str]:
     files = _read_sources(root)
-    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files)
+    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files)

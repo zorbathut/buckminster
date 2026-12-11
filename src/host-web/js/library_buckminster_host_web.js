@@ -52,11 +52,13 @@ addToLibrary({
     },
   },
 
+  buckminster_host_web_canvas_want__sig: 'vpp',
   buckminster_host_web_canvas_want__deps: ['$BuckminsterHostWeb'],
   buckminster_host_web_canvas_want: (id, length) => {
     BuckminsterHostWeb.wanted.add(UTF8ToString(id, length));
   },
 
+  buckminster_host_web_canvas_forget__sig: 'vpp',
   buckminster_host_web_canvas_forget__deps: ['$BuckminsterHostWeb', '$specialHTMLTargets'],
   buckminster_host_web_canvas_forget: (id, length) => {
     const name = UTF8ToString(id, length);

@@ -165,6 +165,33 @@ class GodotUsing(unittest.TestCase):
         self.assertEqual(conventions.godot_using_violations(files), [])
 
 
+_JS_LIBRARY = "src/rll/js/library_buckminster_rll.js"
+
+
+class JsLibrarySignature(unittest.TestCase):
+    def test_a_function_without_a_signature_is_flagged(self) -> None:
+        text = "addToLibrary({\n  probe_found__deps: ['$findCanvasEventTarget'],\n  probe_found: (selector) => !!findCanvasEventTarget(selector),\n});\n"
+        self.assertEqual(len(conventions.js_library_signature_violations({_JS_LIBRARY: text})), 1)
+
+    def test_a_declared_function_and_helpers_pass(self) -> None:
+        text = "addToLibrary({\n  $ProbeHelper: {\n    install() {\n    },\n  },\n  probe_found__sig: 'ip',\n  probe_found: (selector) => !!findCanvasEventTarget(selector),\n});\n"
+        self.assertEqual(conventions.js_library_signature_violations({_JS_LIBRARY: text}), [])
+
+    def test_quoted_and_shorthand_entries_are_functions_too(self) -> None:
+        text = "addToLibrary({\n  'probe_quoted': () => 0,\n  probe_shorthand(id) {\n  },\n});\n"
+        self.assertEqual(len(conventions.js_library_signature_violations({_JS_LIBRARY: text})), 2)
+
+    def test_a_library_this_check_cant_read_is_flagged_rather_than_passed(self) -> None:
+        text = "addToLibrary({\n    probe_found: (selector) => 0,\n});\n"
+        self.assertEqual(len(conventions.js_library_signature_violations({_JS_LIBRARY: text})), 1)
+
+    def test_a_projects_libraries_are_checked_too(self) -> None:
+        self.assertEqual(len(conventions.js_library_signature_violations({"demo/usergame/js/library_probe.js": "addToLibrary({\n  probe: () => 0,\n});\n"})), 1)
+
+    def test_other_js_is_not_a_library(self) -> None:
+        self.assertEqual(conventions.js_library_signature_violations({"src/host-web/cs/wwwroot/host.js": "addToLibrary({\n  probe: () => 0,\n});\n"}), [])
+
+
 class Tree(unittest.TestCase):
     def test_the_tree_follows_every_convention(self) -> None:
         self.assertEqual(conventions.violations(util.repo_root()), [])
