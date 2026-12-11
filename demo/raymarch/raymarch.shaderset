@@ -1,0 +1,4 @@
+<!-- The whole scene: one full-screen triangle, opaque, no depth. -->
+<shaderset format="1">
+    <shader vertex="raymarch.hlsl:vs_main" fragment="raymarch.hlsl:fs_main" blend="none" depth="none"/>
+</shaderset>

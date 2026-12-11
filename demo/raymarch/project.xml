@@ -1,0 +1,7 @@
+<!-- A small GPU tech demo: a raymarched signed-distance scene in one full-screen pixel shader. Drag to orbit, wheel to zoom, click to send a pulse, Space to change scene, Escape quits. -->
+<project format="1" name="Buckminster Raymarch">
+    <package name="windowing"/>
+    <package name="rll"/>
+    <package name="rhl"/>
+    <entry usergame="Buckminster.Usergame.Raymarch.UsergameRaymarch"/>
+</project>
