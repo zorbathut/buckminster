@@ -11,6 +11,7 @@ class CoverageError(Exception):
     """The run's evidence can't be turned into an honest report; the message says what was wrong."""
 
 
+# The worker's collected outputs include a dir by this name (build/worker.py OUTPUT_DIR_NAMES), which is how a remote run brings the report back.
 REPORT_DIR_NAME = "coverage-report"
 LCOV_NAME = "lcov.info"
 SUMMARY_JSON_NAME = "summary.json"

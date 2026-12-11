@@ -383,6 +383,12 @@ class Worker(unittest.TestCase):
         with tarfile.open(archive) as tar:
             self.assertEqual(sorted(tar.getnames()), ["a/golden-failures/x.png", "b/c/smoke-failures/y.png"])
 
+    def test_the_coverage_report_is_an_output(self) -> None:
+        # The worker can't import the tooling it runs (it runs from the overlay, before the tested tree is trusted), so the name is pinned here; check runs these tests with tools/ on the path.
+        from lib import coverage
+
+        self.assertIn(coverage.REPORT_DIR_NAME, worker.OUTPUT_DIR_NAMES)
+
     def test_build_jobs_are_capped_by_cpus_and_memory(self) -> None:
         gib = 1024 ** 3
         self.assertEqual(worker.build_jobs(64 * gib, 32, 8), 8)

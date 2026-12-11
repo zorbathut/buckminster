@@ -1,6 +1,6 @@
 """The worker half of build/test_remote.py, run by test-remote.csx inside the test image (build/Dockerfile) from the snapshot's overlay, .ilmarinen-remote/. See build/README.md.
 
-It provisions what the requested tool.bat command needs, runs the command under a timeout, and writes the verdict to result.json and its outputs (failure dumps) to out.tar.gz, which the pipeline saves as artifacts. A failing command still exits 0, with its outcome in result.json: the job's own status only says whether the infrastructure worked. Exiting nonzero (no verdict written) is reported by the client as an infrastructure failure.
+It provisions what the requested tool.bat command needs, runs the command under a timeout, and writes the verdict to result.json and its outputs (failure dumps, a coverage report) to out.tar.gz, which the pipeline saves as artifacts. A failing command still exits 0, with its outcome in result.json: the job's own status only says whether the infrastructure worked. Exiting nonzero (no verdict written) is reported by the client as an infrastructure failure.
 
 Stdlib only: it runs on the image's python3, before the tool's own venv exists. This module is also the protocol's one home: the client imports its constants."""
 
@@ -30,8 +30,8 @@ TIMEOUT_SECONDS = 90 * 60
 PROVISION_TIMEOUT_SECONDS = 30 * 60
 # After the timeout's SIGTERM to the command's process group, how long before SIGKILL.
 KILL_GRACE_SECONDS = 60
-# The directories a run's outputs for the client go in, by name wherever they are: the ones failed golden tests and smokes dump into, which test-all writes in several places, and collecting by name keeps a new one from being missed.
-OUTPUT_DIR_NAMES = ("golden-failures", "smoke-failures")
+# The directories a run's outputs for the client go in, by name wherever they are: the ones failed golden tests and smokes dump into, which test-all writes in several places, and collecting by name keeps a new one from being missed; and the coverage report (tools/lib/coverage.py REPORT_DIR_NAME).
+OUTPUT_DIR_NAMES = ("golden-failures", "smoke-failures", "coverage-report")
 # Directories never searched for outputs: huge, and never holding one.
 OUTPUT_SEARCH_SKIP = {".git", ".tools", ".ilmarinen-cache", "node_modules", "deps", "incremental", ".fingerprint", "obj", "registry"}
 # Each compile job can take a few GB (rustc and emcc links, MSBuild alongside), and a worker that runs out of memory locks up and loses the job silently.

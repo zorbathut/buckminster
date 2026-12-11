@@ -1,6 +1,6 @@
 # Remote test runs
 
-`build/test_remote.py` runs a `tool.bat` command, by default `test-all`, on an ilmarinen worker against a snapshot of your working tree or of a given commit. It prints the output as a local run would and brings back failure dumps. Its value is taking the heavy suite off your machine and running many at once: queue one run per commit of a series and wait for them all.
+`build/test_remote.py` runs a `tool.bat` command, by default `test-all`, on an ilmarinen worker against a snapshot of your working tree or of a given commit. It prints the output as a local run would and brings back the run's outputs: failure dumps, and the coverage report of `-- coverage`. Its value is taking the heavy suite off your machine and running many at once: queue one run per commit of a series and wait for them all.
 
 ```sh
 python3 build/test_remote.py --git <snapshot repository> --ilmarinen <server URL>                     # test-all on the working tree
@@ -23,7 +23,7 @@ Run it with plain `python3`, not through `tool.bat`, and in the background: a ru
 
 - **What gets tested.** Without `--commit`, the working tree is tested, untracked (but not ignored) files included. The snapshot is taken first, and once the client prints `snapshot taken; the working tree is free to change`, you can edit or check out something else. With `--commit REV`, the commit is tested exactly as committed, and the working tree, index and refs are never touched.
 - **Testing a series.** Start one `--commit` run per commit, each in the background. Jobs queue on the server, and the runs proceed in parallel across the workers. A queued job waits however long it takes; the timeout starts only once it runs.
-- **Output.** The command's output is printed with worker paths (`/workspace/…`) mapped back to your checkout. The job log and the run's outputs (every `golden-failures/` and `smoke-failures/` directory, with their paths in the checkout) land under `~/.cache/buckminster-test-remote/runs/`, or `--out DIR`. Their location is printed at the end, and runs older than a week are pruned.
+- **Output.** The command's output is printed with worker paths (`/workspace/…`) mapped back to your checkout. The job log and the run's outputs (every `golden-failures/`, `smoke-failures/` and `coverage-report/` directory, with their paths in the checkout) land under `~/.cache/buckminster-test-remote/runs/`, or `--out DIR`. Their location is printed at the end, and runs older than a week are pruned.
 - **Cold workers.** A worker's first run builds everything from nothing (toolchains, native, wasm, .NET), which can take most of an hour. Later runs reuse its workspace.
 - **Where it ran.** The workers may include your own machine; the client says when a job lands there.
 

@@ -642,7 +642,7 @@ def main() -> None:
     parser.add_argument("--ilmarinen", default=os.environ.get(ILMARINEN_ENV), help=f"the ilmarinen server's URL (default: ${ILMARINEN_ENV})")
     parser.add_argument("--pipeline", default=DEFAULT_PIPELINE, help=f"the ilmarinen pipeline to trigger (default: {DEFAULT_PIPELINE})")
     parser.add_argument("--commit", help="test this commit as committed, instead of the working tree; the working tree, index and refs are untouched")
-    parser.add_argument("--out", help="directory to unpack the run's outputs (failure dumps) into (default: next to the job log)")
+    parser.add_argument("--out", help="directory to unpack the run's outputs (failure dumps, a coverage report) into (default: next to the job log)")
     parser.add_argument("command", nargs=argparse.REMAINDER, help=f"the tool.bat command line to run, after -- (default: {' '.join(worker.DEFAULT_ARGV)})")
     options = parser.parse_args()
     argv: list[str] = options.command[1:] if options.command[:1] == ["--"] else options.command
