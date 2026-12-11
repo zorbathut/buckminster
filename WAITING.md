@@ -2,7 +2,7 @@
 
 Workarounds and fixes that wait on something outside this repo: an upstream merge, a release, a toolchain change. Each entry names what it waits on, how to check, and what to undo once it lands. Go over the list monthly and resolve whatever can be resolved.
 
-This is not PLAN.md's "Consciously deferred" list, which holds work we chose to postpone. An entry belongs here only when something someone else does would let us remove code or a pin. Add one whenever a workaround goes in for an upstream bug, and remove it in the commit that removes the workaround.
+This is not PLAN.md's "Consciously deferred" list, which holds work we chose to postpone. An entry belongs here only when something someone else does would let us remove code or a pin, or give us a capability we can't build ourselves. Add one whenever a workaround goes in for an upstream bug, and remove it in the commit that removes the workaround.
 
 ## wgpu D3D12: integer clears go through f32
 
@@ -106,3 +106,17 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Waiting on:** a naga release that lays out non-square matrices from DXC's SPIR-V correctly. No upstream issue is known yet. The owner's call (M9) still stands: vendor and patch naga ourselves once a shader needs a non-square matrix, and offer the fix upstream.
 - **Check:** naga's releases and changelog for row-major or non-square matrix fixes. naga's version moves with wgpu-native's pin (`src/webgpu-sys/wgpu-native-naga-version`).
 - **Then:** lift the refusal in `src/shader-compile/rust/main.rs` (the "non-square matrix" check and its test).
+
+## .NET on the web runs on Mono, not CoreCLR
+
+- **Since:** the M2 wasm skeleton; recorded 2026-12-11.
+- **Waiting on:** CoreCLR WebAssembly runtime packs shipping in a .NET release, tracked by [dotnet/runtime#134337](https://github.com/dotnet/runtime/issues/134337) ("Run WebAssembly applications using CoreCLR", milestone 12.0.0: R2R by default in Release, CoreCLR's interpreter otherwise). Until then Mono's `browser-wasm` pack is the only web runtime, so the web build sets `UseMonoRuntime=true` (`src/WasmLink.props`) while desktop runs CoreCLR.
+- **Check:** whether a .NET preview ships `Microsoft.NETCore.App.Runtime.browser-wasm` packs (not `.Mono.`) and the epic's SDK items are done.
+- **Then:** a migration, not a deletion, planned when it lands. The Mono-specific machinery to revisit: the m2n trampoline checker (`tools/lib/wasmnative.py`), ffigen's 12-argument-slot limit (Mono's interpreter), the AOT web variants (R2R plus interpreter instead), the AOT variant-identity check, `ManagedStackTrace`'s AOT frame handling, and the export's names-section strip, which hooks Mono's link. It also puts web and desktop on one runtime (Hosts behave alike).
+
+## A 64-bit web build (wasm memory64)
+
+- **Since:** 2026-12-11.
+- **Waiting on:** a .NET browser-wasm64 runtime, tracked by [dotnet/runtime#94108](https://github.com/dotnet/runtime/issues/94108) ("Memory64 support", milestone 12.0.0 since 2026-11-19, CoreCLR only, so it also waits on the entry above). The other layers are workable: Emscripten has `-sMEMORY64`, emdawnwebgpu handles it, and Rust's `wasm64-unknown-emscripten` (tier 3) needs a rustc newer than the pinned one plus `-Zbuild-std`. Browsers: Chrome 133+ and Firefox 134+; not Safari ([WebKit 300538](https://bugs.webkit.org/show_bug.cgi?id=300538)) or 32-bit Android Chrome.
+- **Check:** whether a .NET preview ships a `browser-wasm64` runtime pack.
+- **Then:** weigh a `web-64` variant (webvariant.py), which buys only a heap past 4 GB at a cost of explicit bounds checks (10% to over 100% slower per SpiderMonkey). Our own 32-bit assumptions to fix then: ffigen's slot counting of pointers on wasm32, `ModulePlatformWeb.cs`'s pthread pointer passed as a JS double, and the `wasm32-unknown-emscripten` triple hardcoded across the tools.
