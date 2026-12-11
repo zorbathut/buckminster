@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 
 from lib import util
 from lib import wasmbrowser
@@ -49,10 +49,11 @@ _COMMAND_TIMEOUT = 30.0
 _SERVER_FILE = "WebDriverBiDiServer.json"
 
 
-def user_js(device_scale: float | None) -> str:
-    """The profile's user.js: _PREFS, and the device pixel ratio, pinned to 1 when none is asked for so the desktop's display scaling (Windows) never becomes the page's."""
+def user_js(device_scale: float | None, overrides: Mapping[str, object] | None) -> str:
+    """The profile's user.js: _PREFS, and the device pixel ratio, pinned to 1 when none is asked for so the desktop's display scaling (Windows) never becomes the page's; then `overrides`, for a run that configures the browser otherwise."""
     prefs = dict(_PREFS)
     prefs["layout.css.devPixelsPerPx"] = f"{1.0 if device_scale is None else float(device_scale)}"
+    prefs.update(overrides or {})
     return "".join(f"user_pref({json.dumps(name)}, {json.dumps(value)});\n" for name, value in sorted(prefs.items()))
 
 
@@ -120,12 +121,12 @@ def _launch_env(screen: wasmbrowser.Screen) -> dict[str, str]:
 class _Session:
     """A Firefox with a fresh profile and the BiDi session over its WebSocket: commands, and the console events that arrive between their responses."""
 
-    def __init__(self, firefox: str, screen: wasmbrowser.Screen, device_scale: float | None, profile_dir: str) -> None:
+    def __init__(self, firefox: str, screen: wasmbrowser.Screen, device_scale: float | None, prefs: Mapping[str, object] | None, profile_dir: str) -> None:
         if screen.headed is False and device_scale is not None:
             raise RuntimeError("a device scale needs a headed Firefox")
         os.makedirs(profile_dir)
         with open(os.path.join(profile_dir, "user.js"), "w", encoding="utf-8") as handle:
-            handle.write(user_js(device_scale))
+            handle.write(user_js(device_scale, prefs))
         self.log_path = os.path.join(profile_dir, "firefox.log")
         # Firefox writes freely to stderr; a file never fills and blocks it the way an unread pipe would.
         self._log = open(self.log_path, "wb")
@@ -284,11 +285,11 @@ def deserialize(value: dict[str, object]) -> object:
 
 
 @contextlib.contextmanager
-def open_page(firefox: str, serve_dir: str, page: str, screen: wasmbrowser.Screen, device_scale: float | None, isolated: bool) -> Generator[FirefoxPage, None, None]:
-    """Firefox's PageOpener, with a throwaway profile under src/target. On a failure in the block, Firefox's own log tail is printed, since it is the only place a browser-side failure (a crashed GPU process, a refused pref) shows."""
+def open_page(firefox: str, serve_dir: str, page: str, screen: wasmbrowser.Screen, device_scale: float | None, isolated: bool, prefs: Mapping[str, object] | None = None) -> Generator[FirefoxPage, None, None]:
+    """Firefox's PageOpener, with a throwaway profile under src/target; `prefs` override the driver's own (user_js). On a failure in the block, Firefox's own log tail is printed, since it is the only place a browser-side failure (a crashed GPU process, a refused pref) shows."""
     profile_dir = os.path.join(util.repo_root(), "src", "target", "browser-profiles", f"firefox-{os.getpid()}-{time.monotonic_ns()}")
     try:
-        session = _Session(firefox, screen, device_scale, profile_dir)
+        session = _Session(firefox, screen, device_scale, prefs, profile_dir)
     except BaseException:
         _remove_profile(profile_dir)
         raise

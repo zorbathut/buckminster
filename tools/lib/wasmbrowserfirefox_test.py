@@ -64,13 +64,18 @@ class Values(unittest.TestCase):
 
 class Prefs(unittest.TestCase):
     def test_the_device_scale_defaults_to_one_and_follows_the_request(self) -> None:
-        self.assertIn('user_pref("layout.css.devPixelsPerPx", "1.0");', wasmbrowserfirefox.user_js(None))
-        self.assertIn('user_pref("layout.css.devPixelsPerPx", "2.0");', wasmbrowserfirefox.user_js(2))
+        self.assertIn('user_pref("layout.css.devPixelsPerPx", "1.0");', wasmbrowserfirefox.user_js(None, None))
+        self.assertIn('user_pref("layout.css.devPixelsPerPx", "2.0");', wasmbrowserfirefox.user_js(2, None))
 
     def test_webgpu_is_on_and_updates_off(self) -> None:
-        prefs = wasmbrowserfirefox.user_js(None)
+        prefs = wasmbrowserfirefox.user_js(None, None)
         self.assertIn('user_pref("dom.webgpu.enabled", true);', prefs)
         self.assertIn('user_pref("app.update.disabledForTesting", true);', prefs)
+
+    def test_overrides_replace_the_drivers_prefs(self) -> None:
+        prefs = wasmbrowserfirefox.user_js(None, {"dom.webgpu.enabled": False})
+        self.assertIn('user_pref("dom.webgpu.enabled", false);', prefs)
+        self.assertNotIn('user_pref("dom.webgpu.enabled", true);', prefs)
 
 
 if __name__ == "__main__":
