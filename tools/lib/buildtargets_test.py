@@ -7,6 +7,7 @@ from unittest import mock
 from lib import buildtargets
 from lib import export
 from lib import matrix
+from lib import util
 from lib import webvariant
 
 
@@ -98,6 +99,20 @@ class Graph(unittest.TestCase):
         built = self.graph.built([self.graph.default])
         self.assertLessEqual(_WHOLE_TREE - {"build"}, built)
         self.assertLessEqual(self.graph.built(buildtargets.executable_targets(None, buildtargets.BuildKind.DEV)) | self.graph.built(buildtargets.executable_targets(webvariant.DEFAULT, buildtargets.BuildKind.DEV)), built)
+
+
+class Table(unittest.TestCase):
+    def test_define_makes_exactly_the_tables_targets_and_the_default_group(self) -> None:
+        graph = _record()
+        names = [target.name for target in buildtargets.TARGETS]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(graph.defined, {*names, buildtargets.BUILD_GROUP})
+        self.assertEqual(graph.default, buildtargets.BUILD_GROUP)
+        self.assertEqual([entry.name for entry in buildtargets.target_entries(matrix.Platform.LINUX)], [buildtargets.BUILD_GROUP, *names])
+
+    def test_every_target_test_all_asks_for_is_defined(self) -> None:
+        rows: list[matrix.Row[object]] = util.load_command("test-all").ROWS
+        self.assertLessEqual(set(matrix.scons_targets(rows)), _record().defined)
 
 
 if __name__ == "__main__":

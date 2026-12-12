@@ -1,5 +1,6 @@
 """SCons target definitions, invoked from the SConstruct shim; all build logic lives here, typed. cargo and MSBuild remain the fine-grained inner build systems; SCons owns the coarse meta-DAG."""
 
+import dataclasses
 import enum
 import hashlib
 import os
@@ -10,6 +11,7 @@ from typing import Callable
 from lib import cargodirs
 from lib import emdawnwebgpu
 from lib import ffigen
+from lib import matrix
 from lib import notices
 from lib import pathleaks
 from lib import projectgen
@@ -19,6 +21,7 @@ from lib import sconsfacade
 from lib import shadergen
 from lib import toolchains
 from lib import util
+from lib import vocabulary
 from lib import wasmnative
 from lib import webgpubindings
 from lib import webvariant
@@ -410,36 +413,58 @@ def executable_targets(variant: webvariant.WebVariant | None, kind: BuildKind) -
 WHOLE_TREE_ONLY = frozenset({"link-rust-tests", "build-shaders", "build-dotnet", "build-projects"})
 
 
-def define() -> None:
-    webgpu_bindings = sconsfacade.phony("check-webgpu-bindings", _check_webgpu_bindings)
+@dataclasses.dataclass(frozen=True)
+class BuildTarget:
+    name: str
+    # What it builds, as `./tool.bat build --help` lists it.
+    description: str
+    action: Callable[[], int]
+    # Whether its cargo run compiles webgpu-sys, and so consumes the bindings gate's output, the sources it regenerates.
+    compiles_webgpu_sys: bool
 
-    # Edges here mean "consumes the output of": scons runs one target at a time and cargo waits on its own lock, so targets that merely share cargo need no edge. Every target whose cargo run compiles webgpu-sys consumes the bindings gate's output, the sources it regenerates.
-    def webgpu_phony(name: str, action: Callable[[], int]) -> sconsfacade.Target:
-        node = sconsfacade.phony(name, action)
-        sconsfacade.depends(node, webgpu_bindings)
-        return node
 
-    rust = webgpu_phony("build-rust", _build_rust)
-    rust_tests = webgpu_phony("link-rust-tests", _link_rust_tests)
-    rust_wasm = webgpu_phony("build-rust-wasm", _build_rust_wasm)
-    web_provider = sconsfacade.phony("build-emdawnwebgpu", _build_emdawnwebgpu)
+_BINDINGS_GATE = "check-webgpu-bindings"
+
+# Every scons target but the default group (BUILD_GROUP); define() makes each one, and `./tool.bat build --help` lists them.
+TARGETS = (
+    BuildTarget(_BINDINGS_GATE, "regenerate the webgpu-sys bindings when their inputs changed", _check_webgpu_bindings, compiles_webgpu_sys=False),
+    BuildTarget("build-rust", "the engine's native library", _build_rust, compiles_webgpu_sys=True),
+    BuildTarget("link-rust-tests", "the engine's Rust test binaries", _link_rust_tests, compiles_webgpu_sys=True),
+    BuildTarget("build-rust-wasm", "the engine's wasm static library", _build_rust_wasm, compiles_webgpu_sys=True),
+    BuildTarget("build-emdawnwebgpu", "the web WebGPU provider", _build_emdawnwebgpu, compiles_webgpu_sys=False),
     # The threaded web variants' archives, outside the default build: only a threaded publish links them (webvariant.WebVariant.native_targets).
-    webgpu_phony("build-rust-wasm-threads", _build_rust_wasm_threads)
-    sconsfacade.phony("build-emdawnwebgpu-threads", _build_emdawnwebgpu_threads)
+    BuildTarget("build-rust-wasm-threads", "the wasm static library for shared memory, which the threaded web variants link", _build_rust_wasm_threads, compiles_webgpu_sys=True),
+    BuildTarget("build-emdawnwebgpu-threads", "the web WebGPU provider for shared memory", _build_emdawnwebgpu_threads, compiles_webgpu_sys=False),
     # An export's release-profile native builds (tools/lib/export.py), outside the default build: only `./tool.bat export` asks for them.
-    webgpu_phony("build-rust-export", _build_rust_export)
-    webgpu_phony("build-rust-wasm-export", lambda: _build_rust_wasm_export(threads=False))
-    webgpu_phony("build-rust-wasm-export-threads", lambda: _build_rust_wasm_export(threads=True))
+    BuildTarget("build-rust-export", "an export's native library", _build_rust_export, compiles_webgpu_sys=True),
+    BuildTarget("build-rust-wasm-export", "an export's wasm static library", lambda: _build_rust_wasm_export(threads=False), compiles_webgpu_sys=True),
+    BuildTarget("build-rust-wasm-export-threads", "a threaded export's wasm static library", lambda: _build_rust_wasm_export(threads=True), compiles_webgpu_sys=True),
     # The coverage build's instrumented native library (tools/lib/coverage.py), outside the default build: only `./tool.bat coverage` asks for it.
-    webgpu_phony("build-rust-coverage", _build_rust_coverage)
-    codegen = webgpu_phony("build-codegen", _build_codegen)
-    shaders_engine = sconsfacade.phony("build-shaders-engine", _build_shaders_engine)
-    shaders = sconsfacade.phony("build-shaders", _build_shaders)
-    dotnet = sconsfacade.phony("build-dotnet", _build_dotnet)
-    projects = sconsfacade.phony("build-projects", _build_projects)
+    BuildTarget("build-rust-coverage", "the instrumented native library coverage measures", _build_rust_coverage, compiles_webgpu_sys=True),
+    BuildTarget("build-codegen", "the generated C# bindings", _build_codegen, compiles_webgpu_sys=True),
+    BuildTarget("build-shaders-engine", "the engine libraries' shader classes", _build_shaders_engine, compiles_webgpu_sys=False),
+    BuildTarget("build-shaders", "the engine tests' shader classes", _build_shaders, compiles_webgpu_sys=False),
+    BuildTarget("build-dotnet", "the engine's C# solution", _build_dotnet, compiles_webgpu_sys=False),
+    BuildTarget("build-projects", "the engine's projects (demo/*)", _build_projects, compiles_webgpu_sys=False),
+)
+# What a bare scons builds: the whole tree, but none of the targets only a variant, an export or coverage asks for.
+BUILD_GROUP = "build"
+
+
+def target_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
+    """The scons targets, the default group first; every one builds on every host."""
+    return [vocabulary.Entry(BUILD_GROUP, BUILD_GROUP)] + [vocabulary.Entry(target.name, target.name) for target in TARGETS]
+
+
+def define() -> None:
+    nodes = {target.name: sconsfacade.phony(target.name, target.action) for target in TARGETS}
+    # Edges here mean "consumes the output of": scons runs one target at a time and cargo waits on its own lock, so targets that merely share cargo need no edge.
+    for target in TARGETS:
+        if target.compiles_webgpu_sys:
+            sconsfacade.depends(nodes[target.name], nodes[_BINDINGS_GATE])
     # dotnet consumes the native library, the wasm staticlib, the web provider, the codegen output and the shader classes, so all must run first (alias-member order is no ordering contract).
-    for prerequisite in [rust, rust_wasm, web_provider, codegen, shaders_engine, shaders]:
-        sconsfacade.depends(dotnet, prerequisite)
+    for prerequisite in ["build-rust", "build-rust-wasm", "build-emdawnwebgpu", "build-codegen", "build-shaders-engine", "build-shaders"]:
+        sconsfacade.depends(nodes["build-dotnet"], nodes[prerequisite])
     # Projects build against the engine's built assemblies and native library; their own dotnet build re-evaluates the engine projects, which are then up to date.
-    sconsfacade.depends(projects, dotnet)
-    sconsfacade.default(sconsfacade.group("build", [webgpu_bindings, rust, rust_tests, rust_wasm, web_provider, codegen, shaders_engine, shaders, dotnet, projects]))
+    sconsfacade.depends(nodes["build-projects"], nodes["build-dotnet"])
+    sconsfacade.default(sconsfacade.group(BUILD_GROUP, [nodes[name] for name in (_BINDINGS_GATE, "build-rust", "link-rust-tests", "build-rust-wasm", "build-emdawnwebgpu", "build-codegen", "build-shaders-engine", "build-shaders", "build-dotnet", "build-projects")]))
