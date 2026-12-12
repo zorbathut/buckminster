@@ -300,11 +300,13 @@ class BuildDirTests(unittest.TestCase):
                 pass
             self.assertEqual(asked, ["resolve"])
 
-    def test_cargo_failing_leaves_the_build_dir_unknown(self) -> None:
+    def test_cargo_failing_leaves_the_build_dir_unknown_and_a_moved_target_dir_is_refused(self) -> None:
         env = {name: value for name, value in os.environ.items() if name not in ("CARGO_BUILD_BUILD_DIR", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR")}
         unknown = buildguard.resolve_build_dir(util.repo_root(), "cargo", {**env, "CARGO_BUILD_BUILD_DIR": "/x/{no-such-template}"})
         self.assertIsNone(unknown.path)
         self.assertIn("no-such-template", unknown.problem or "")
+        with tempfile.TemporaryDirectory() as elsewhere, self.assertRaises(buildguard.GuardError):
+            buildguard.resolve_build_dir(util.repo_root(), "cargo", {**env, "CARGO_TARGET_DIR": elsewhere})
 
 
 class LockTests(unittest.TestCase):

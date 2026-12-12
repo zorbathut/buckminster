@@ -410,12 +410,14 @@ def _finish(tree: str, marker: str, platform: Platform, build_dir: BuildDir) -> 
 
 
 def resolve_build_dir(tree: str, cargo: str, env: dict[str, str]) -> BuildDir:
-    """The guard's view of cargo's build dir (cargodirs.resolve_build_dir)."""
+    """The guard's view of cargo's build dir (cargodirs.resolve_build_dir). Raises GuardError when cargo's target dir isn't the tree's."""
     try:
         return BuildDir(path=cargodirs.resolve_build_dir(tree, cargo, env), problem=None)
     except cargodirs.MetadataError as error:
         # A half-edited Cargo.toml, say: the run goes on, since cargo reports it itself to whatever builds; the end flushes every filesystem in place of the build dir's, and a crash recovery refuses (_recover).
         return BuildDir(path=None, problem=str(error))
+    except cargodirs.TargetDirError as error:
+        raise GuardError(str(error)) from error
 
 
 @contextlib.contextmanager

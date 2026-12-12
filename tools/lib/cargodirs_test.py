@@ -90,6 +90,10 @@ class ResolveBuildDir(unittest.TestCase):
         # What cargo reports with none configured, which this machine's user config can't show.
         self.assertIsNone(cargodirs.resolve_build_dir(self.repo, "cargo", _env(CARGO_BUILD_BUILD_DIR=cargodirs.target_dir(self.repo))))
 
+    def test_a_target_dir_cargo_puts_elsewhere_is_refused(self) -> None:
+        with self.assertRaises(cargodirs.TargetDirError):
+            cargodirs.resolve_build_dir(self.repo, "cargo", _env(CARGO_TARGET_DIR=os.path.join(self.cache, "target")))
+
     def test_a_cargo_failure_carries_its_reason(self) -> None:
         with self.assertRaises(cargodirs.MetadataError) as raised:
             cargodirs.resolve_build_dir(self.repo, "cargo", _env(CARGO_BUILD_BUILD_DIR="/x/{no-such-template}"))

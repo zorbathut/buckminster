@@ -64,6 +64,10 @@ class MetadataError(CargoDirsError):
     """cargo couldn't report the workspace's dirs (a broken or half-edited Cargo.toml, a bad build.build-dir): its own message."""
 
 
+class TargetDirError(CargoDirsError):
+    """cargo puts the workspace's outputs somewhere other than src/target, where the tooling stages, publishes and recovers them."""
+
+
 def cargo_home(env: dict[str, str]) -> str:
     """Where cargo keeps its registry, git checkouts and config under `env`, as cargo resolves it."""
     return env.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
@@ -80,8 +84,11 @@ def _metadata_dirs(repo_root: str, cargo: str, env: dict[str, str]) -> tuple[str
 
 
 def resolve_build_dir(repo_root: str, cargo: str, env: dict[str, str]) -> str | None:
-    """The workspace's cargo build dir as cargo resolves it under `env`, or None when it is the target dir (no build.build-dir configured). Raises MetadataError when cargo can't say."""
+    """The workspace's cargo build dir as cargo resolves it under `env`, or None when it is the target dir (no build.build-dir configured). Raises MetadataError when cargo can't say, and TargetDirError when cargo's target dir isn't src/target."""
     target, built = _metadata_dirs(repo_root, cargo, env)
+    # Real paths: cargo reports the physical one, and the checkout may be reached through a symlink.
+    if os.path.normcase(os.path.realpath(target)) != os.path.normcase(os.path.realpath(target_dir(repo_root))):
+        raise TargetDirError(f"cargo puts this workspace's outputs in {target} (CARGO_TARGET_DIR or build.target-dir), but the tooling builds, stages and recovers them in {target_dir(repo_root)}; unset it for this workspace")
     return None if os.path.normcase(built) == os.path.normcase(target) else built
 
 

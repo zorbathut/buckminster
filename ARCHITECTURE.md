@@ -210,6 +210,7 @@ A component's license is its declared SPDX expression, checked against a closed 
   - Within one boot (a killed process), every MSBuild `obj/` and `bin/`, every project's `.buckminster/`, the tool's web publishes under `src/target/wasm-publish` and the generated C# go. MSBuild trusts a truncated `obj/*.dll` newer than its inputs and copies it on (checked); cargo's outputs survive a kill, since fingerprints are written after outputs and rustc's incremental sessions rename into place.
   - After a reboot (a crash, which can zero any file whose metadata reached disk), `src/target` and this workspace's cargo build-dir and threaded siblings go too. A build-dir other workspaces could share, or one holding the sources, is refused, not deleted, as is any root holding a tracked file.
   - External projects a run built are recorded in the marker, so their outputs are recovered too.
+  - Recovery and the tool's staging assume cargo's target dir is `src/target`, so guarded commands, and the separate flavours' builds, refuse one cargo puts elsewhere (`CARGO_TARGET_DIR`, `build.target-dir`).
 - **The recovery roots** come from one function, `output_roots`, built from what the producers enumerate. test-all's `build-outputs-covered` check, after every section, fails on any ignored path outside them that isn't declared non-output (`NOT_OUTPUTS`), so a new producer can't be forgotten.
 - **Accepted limitations:**
   - Windows has no unprivileged filesystem flush, so a crash shortly after a finished build can leave outputs unflagged there.
