@@ -1,6 +1,7 @@
-"""`./tool.bat test-all` -- the full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser; lib/matrix.py's Target is the build axis CI splits on, one per web variant), every project's generic desktop and web runs and the demo project's scripted smokes, plus the static gates as their own rows, with a per-row summary. `--target` and `--row` run part of it (lib/matrix.py), provisioning and building only what that part needs. Sections run concurrently (lib/sections.py), each printed whole in the order below once it and those before it finish. Every section runs even after a failure, except one whose input a failed section was meant to produce; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
+"""Runs the test matrix, or part of it.
 
-import argparse
+The full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser; lib/matrix.py's Target is the build axis CI splits on, one per web variant), every project's generic desktop and web runs and the demo project's scripted smokes, plus the static gates as their own rows, with a per-row summary. `--target` and `--row` run part of it (lib/matrix.py), provisioning and building only what that part needs. Sections run concurrently (lib/sections.py), each printed whole in the order below once it and those before it finish. Every section runs even after a failure, except one whose input a failed section was meant to produce; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
+
 import contextlib
 import functools
 import json
@@ -21,6 +22,7 @@ from lib import binaryid
 from lib import browsers
 from lib import buildguard
 from lib import buildtargets
+from lib import cli
 from lib import desktopsmoke
 from lib import export
 from lib import matrix
@@ -35,6 +37,7 @@ from lib import timing
 from lib import timingrecord
 from lib import toolchains
 from lib import util
+from lib import vocabulary
 from lib import wasmbrowser
 from lib import wasmnative
 from lib import websmoke
@@ -671,13 +674,29 @@ NEEDS = matrix.toolchain_needs(ROWS)
 BUILD_GUARD = buildguard.Scope.WHOLE
 
 
-def _parse(args: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="./tool.bat test-all", description="Run the test matrix, or the rows of some targets, or some rows by name, with what they need.")
-    parser.add_argument("--target", action="append", default=[], help=f"run every row of this target, or of every target of this family ({', '.join(matrix.target_names(ROWS))}); repeatable")
-    parser.add_argument("--row", action="append", default=[], help="run this row, and the rows it needs; repeatable")
-    # Internal: the scheduler's child for one row, after the parent has provisioned and built (lib/sections.py).
-    parser.add_argument("--child", help=argparse.SUPPRESS)
-    return parser.parse_args(args)
+def _row_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
+    """Every row, with why `host` can't run it: the reasons the run's summary reports NOT RUN, since a selection holds the rows its rows need (matrix.select)."""
+    unrunnable = matrix.unrunnable(ROWS, host)
+    return [vocabulary.Entry(row.name, row.name, unrunnable.get(row.name)) for row in ROWS]
+
+
+def _target_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
+    """Every target and family, noting how many of its rows can't run on `host`: a run takes it anyway and reports those NOT RUN."""
+    unrunnable = matrix.unrunnable(ROWS, host)
+    entries: list[vocabulary.Entry[str]] = []
+    for name in matrix.target_names(ROWS):
+        rows = matrix.select(ROWS, [name], [])
+        blocked = sum(1 for row in rows if row.name in unrunnable)
+        entries.append(vocabulary.Entry(name, name, note=f"{blocked} of its {len(rows)} rows don't run on {host.value}" if blocked else None))
+    return entries
+
+
+TARGET = cli.RepeatedOption("--target", "target", "run every row of this target, or of every target of this family", cli.Choices(_target_entries))
+# A row asked for by name that can't run is refused: the user wanted its evidence. A target's unrunnable rows are reported instead, since a target names many rows across platforms.
+ROW = cli.RepeatedOption("--row", "row", "run this row, and the rows it needs", cli.Choices(_row_entries, refuse_unavailable=True))
+# Internal: the scheduler's child for one row, after the parent has provisioned and built (lib/sections.py).
+CHILD = cli.Option("--child", "row", "run one row as the scheduler's child", cli.text, hidden=True)
+CLI = cli.Command(doc=__doc__, arguments=(TARGET, ROW, CHILD), runs_on=tuple(matrix.Platform))
 
 
 def _run_child(name: str) -> None:
@@ -689,27 +708,18 @@ def _run_child(name: str) -> None:
     sys.exit(0 if row.run(context) else 1)
 
 
-def run(args: list[str]) -> None:
-    options = _parse(args)
-    if options.child is not None:
-        _run_child(options.child)
-    try:
-        selected = matrix.select(ROWS, options.target, options.row)
-        platform = matrix.Platform.current()
-    except matrix.SelectionError as error:
-        print(f"Error: {error}")
-        sys.exit(1)
+def run(arguments: cli.Arguments) -> None:
+    child = arguments[CHILD]
+    if child is not None:
+        _run_child(child)
+    selected = matrix.select(ROWS, arguments[TARGET], arguments[ROW])
+    platform = matrix.Platform.current()
     not_run = matrix.unrunnable(selected, platform)
     runnable = [row for row in selected if row.name not in not_run]
-    # A row asked for by name that can't run is no pass: the user wanted its evidence. A target's unrunnable rows are reported instead, since a target names many rows across platforms.
-    for name in options.row:
-        if name in not_run:
-            print(f"Error: row '{name}' can't run on {platform.value}: {not_run[name]}")
-            sys.exit(1)
     if not runnable:
         print(f"Error: none of the selected rows can run on {platform.value}; a run that checks nothing would pass with no evidence")
         sys.exit(1)
-    _run_recorded(args, selected, runnable, not_run, platform)
+    _run_recorded(arguments.argv, selected, runnable, not_run, platform)
 
 
 def _git_facts(root: str) -> tuple[str | None, bool | None]:
@@ -833,4 +843,4 @@ def _write_run_record(record_path: str, run_sink: str, record: dict[str, object]
     print(f"timing record: {record_path}")
 
 if __name__ == "__main__":
-    run(sys.argv[1:])
+    cli.main(CLI, run)

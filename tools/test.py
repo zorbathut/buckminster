@@ -1,9 +1,12 @@
-"""`./tool.bat test` -- build, run the Rust and C# test suites natively, then the static gates (`./tool.bat check`, `./tool.bat api --check`): the quick slice, and the one command a commit has to pass. The full multi-target matrix is `./tool.bat test-all`."""
+"""Builds and runs the quick native test slice, the one a commit has to pass.
+
+It builds, runs the Rust and C# test suites natively, then the static gates (`./tool.bat check`, `./tool.bat api --check`): the quick slice, and the one command a commit has to pass. The full multi-target matrix is `./tool.bat test-all`."""
 
 import os
 import sys
 
 from lib import buildguard
+from lib import cli
 from lib import projectgen
 from lib import suites
 from lib import toolchains
@@ -15,11 +18,11 @@ NEEDS = toolchains.TEST
 BUILD_GUARD = buildguard.Scope.WHOLE
 
 
-def run(args: list[str]) -> None:
-    if args:
-        # cargo test and dotnet test share no argument vocabulary, so a blind pass-through to both can only break one of them.
-        print(f"test takes no arguments (got: {' '.join(args)})")
-        sys.exit(1)
+# No arguments: cargo test and dotnet test share no argument vocabulary, so a blind pass-through to both could only break one of them.
+CLI = cli.Command(doc=__doc__)
+
+
+def run(arguments: cli.Arguments) -> None:
     tc = toolchains.ensure_toolchains(NEEDS)
     with buildguard.guard(tc.cargo):
         # Inside the guard, so the children see its token (buildguard.ENV_TOKEN).
@@ -43,4 +46,4 @@ def run(args: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    run(sys.argv[1:])
+    cli.main(CLI, run)

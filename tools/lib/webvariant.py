@@ -30,6 +30,11 @@ class WebVariant:
         return "-".join(["release"] + (["aot"] if self.aot else []) + (["threads"] if self.threads else []))
 
     @property
+    def flags(self) -> list[str]:
+        """The command-line flags that name it (from_flags' inverse)."""
+        return [flag for flag, on in zip(FLAGS, (self.release, self.aot, self.threads)) if on]
+
+    @property
     def is_default(self) -> bool:
         """Today's web build, which keeps the SDK's own intermediate layout (obj/Debug) in a raw build, so the build's own wasm link and its m2n check are unaffected by variants."""
         return self == DEFAULT

@@ -1,4 +1,6 @@
-"""`./tool.bat serve <project-dir> [port] [--release] [--aot] [--threads]` -- build what the project's web executable needs, generate the Buckminster project in <project-dir> (the directory holding its project.xml, relative to where you ran the tool), publish its web executable as the web build variant the flags name (tools/lib/webvariant.py), and serve the page until Ctrl+C. Static files only: the page needs no server side (docs/wasm-toolchain.md "Deployment shape"), though a threaded page must be served cross-origin isolated."""
+"""Serves a project's web build, published as a web variant, until Ctrl+C.
+
+It builds what the project's web executable needs, generates the Buckminster project in <project-dir>, publishes its web executable as the web build variant the flags name (tools/lib/webvariant.py), and serves the page until Ctrl+C. Static files only: the page needs no server side (docs/wasm-toolchain.md "Deployment shape"), though a threaded page must be served cross-origin isolated."""
 
 import functools
 import http.server
@@ -7,6 +9,7 @@ import sys
 
 from lib import buildguard
 from lib import buildtargets
+from lib import cli
 from lib import projectgen
 from lib import shadergen
 from lib import toolchains
@@ -34,25 +37,31 @@ class _HandlerIsolated(_Handler):
         super().end_headers()
 
 
-_USAGE = "usage: ./tool.bat serve <project-dir> [port] [--release] [--aot] [--threads]"
+def _port(text: str) -> int:
+    if not text.isdigit():
+        raise cli.UsageError(f"<port> is a number, not '{text}'")
+    return int(text)
 
 
-def run(args: list[str]) -> None:
-    flags = [arg for arg in args if arg.startswith("--")]
-    args = [arg for arg in args if not arg.startswith("--")]
-    if not args or len(args) > 2 or (len(args) == 2 and not args[1].isdigit()):
-        print(_USAGE)
-        sys.exit(1)
+PROJECT_DIR = cli.Positional("project-dir", "the directory holding the project's project.xml, relative to where you ran the tool", cli.text)
+_DEFAULT_PORT = 8000
+PORT = cli.OptionalPositional("port", f"the port to serve on ({_DEFAULT_PORT} without it)", _port)
+FLAGS = tuple(cli.Flag(flag, "picks the web variant, together with the other flags (the variants are listed above)") for flag in webvariant.FLAGS)
+_VARIANTS = "; ".join(f"{variant.name}: {' '.join(variant.flags) or 'no flags'}" for variant in webvariant.ALL)
+CLI = cli.Command(doc=f"{__doc__}\n\nThe web variants, and the flags that pick each: {_VARIANTS}.", arguments=(PROJECT_DIR, PORT, *FLAGS))
+
+
+def run(arguments: cli.Arguments) -> None:
     try:
-        variant = webvariant.from_flags(flags)
+        variant = webvariant.from_flags([flag.name for flag in FLAGS if arguments[flag]])
     except webvariant.VariantError as error:
-        print(f"Error: {error}\n{_USAGE}")
-        sys.exit(1)
+        raise cli.UsageError(str(error)) from error
     invocation_dir = os.environ.get("BUCKMINSTER_INVOCATION_DIR")
     if invocation_dir is None:
         raise RuntimeError("BUCKMINSTER_INVOCATION_DIR is not set -- run this via ./tool.bat serve, which records the directory it was invoked from")
-    project_dir = os.path.abspath(os.path.join(invocation_dir, args[0]))
-    port = int(args[1]) if len(args) == 2 else 8000
+    project_dir = os.path.abspath(os.path.join(invocation_dir, arguments[PROJECT_DIR]))
+    given_port = arguments[PORT]
+    port = _DEFAULT_PORT if given_port is None else given_port
     tc = toolchains.ensure_toolchains(NEEDS)
     # What the variant's web executable needs from scons (buildtargets.executable_targets); the publish then builds the assemblies it references, in its own lane, as an export's does.
     with buildguard.guard(tc.cargo):
@@ -83,4 +92,4 @@ def run(args: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    run(sys.argv[1:])
+    cli.main(CLI, run)

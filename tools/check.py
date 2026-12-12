@@ -1,10 +1,13 @@
-"""`./tool.bat check` -- static gates: the tooling's unit tests (tools/lib/*_test.py, and build/*_test.py for the remote test runner), pyright strict over the tooling (config: [tool.pyright] in tools/lib/pyproject.toml), rustfmt, clippy, and the license gate (tools/lib/notices.py). CI-enforced."""
+"""Runs the static gates, which never modify anything.
+
+The gates: the tooling's unit tests (tools/lib/*_test.py, and build/*_test.py for the remote test runner), pyright strict over the tooling (config: [tool.pyright] in tools/lib/pyproject.toml), rustfmt, clippy, and the license gate (tools/lib/notices.py). CI-enforced."""
 
 import os
 import sys
 import unittest
 
 from lib import buildguard
+from lib import cli
 from lib import notices
 from lib import timing
 from lib import toolchains
@@ -17,10 +20,10 @@ NEEDS = toolchains.CHECK
 BUILD_GUARD = buildguard.Scope.WHOLE
 
 
-def run(args: list[str]) -> None:
-    if args:
-        print(f"check takes no arguments (got: {' '.join(args)})")
-        sys.exit(1)
+CLI = cli.Command(doc=__doc__)
+
+
+def run(arguments: cli.Arguments) -> None:
     # Before any gate: pyright needs Node, and clippy runs webgpu-sys's build script, which needs the wgpu-native artifact, so a fresh machine fails (or is offered installs) here rather than inside a gate.
     tc = toolchains.ensure_toolchains(NEEDS)
     # The repository-location overrides git exports to what it runs (`git rebase -x`, hooks): the unit tests build throwaway repositories with git, and under these their writes land in this repository instead (its config made bare, its user replaced). The same set build/test_remote.py's GIT_LOCATION_VARS keeps out of its own git calls.
@@ -57,4 +60,4 @@ def run(args: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    run(sys.argv[1:])
+    cli.main(CLI, run)

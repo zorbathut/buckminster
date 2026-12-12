@@ -1,4 +1,6 @@
-"""`./tool.bat run <project-dir> [args...]` -- build what the project's desktop executable needs (not its tests), generate and build the Buckminster project in <project-dir> (the directory holding its project.xml, relative to where you ran the tool), and run its desktop executable with the remaining arguments (--headless, for one)."""
+"""Builds a project and runs its desktop executable.
+
+It builds what the project's desktop executable needs (not its tests), generates and builds the Buckminster project in <project-dir>, and runs its desktop executable with the remaining arguments."""
 
 import os
 import subprocess
@@ -6,6 +8,7 @@ import sys
 
 from lib import buildguard
 from lib import buildtargets
+from lib import cli
 from lib import projectgen
 from lib import shadergen
 from lib import toolchains
@@ -17,14 +20,16 @@ NEEDS = toolchains.RUN_DESKTOP
 BUILD_GUARD = buildguard.Scope.PHASES
 
 
-def run(args: list[str]) -> None:
-    if not args:
-        print("usage: ./tool.bat run <project-dir> [args for the executable...]")
-        sys.exit(1)
+PROJECT_DIR = cli.Positional("project-dir", "the directory holding the project's project.xml, relative to where you ran the tool", cli.text)
+GAME_ARGS = cli.Tail("game-args", "passed to the game's executable (--headless, for one)")
+CLI = cli.Command(doc=__doc__, arguments=(PROJECT_DIR, GAME_ARGS))
+
+
+def run(arguments: cli.Arguments) -> None:
     invocation_dir = os.environ.get("BUCKMINSTER_INVOCATION_DIR")
     if invocation_dir is None:
         raise RuntimeError("BUCKMINSTER_INVOCATION_DIR is not set -- run this via ./tool.bat run, which records the directory it was invoked from")
-    project_dir = os.path.abspath(os.path.join(invocation_dir, args[0]))
+    project_dir = os.path.abspath(os.path.join(invocation_dir, arguments[PROJECT_DIR]))
     tc = toolchains.ensure_toolchains(NEEDS)
     # What the desktop executable needs from scons (buildtargets.executable_targets); its own dotnet build then builds the engine assemblies it references, and nothing a desktop run doesn't use (the project's tests, the wasm hosts).
     with buildguard.guard(tc.cargo):
@@ -38,11 +43,11 @@ def run(args: list[str]) -> None:
         except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError) as error:
             print(f"Error: {error}")
             sys.exit(1)
-    command = [tc.dotnet, dll] + args[1:]
+    command = [tc.dotnet, dll, *arguments[GAME_ARGS]]
     print("Executing: " + " ".join(command))
     # The project's own directory as cwd: that's where a project's relative paths (future assets) are rooted.
     sys.exit(subprocess.run(command, cwd=project_dir).returncode)
 
 
 if __name__ == "__main__":
-    run(sys.argv[1:])
+    cli.main(CLI, run)

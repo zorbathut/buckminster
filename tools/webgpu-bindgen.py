@@ -1,8 +1,11 @@
-"""`./tool.bat webgpu-bindgen` -- force-regenerate the committed webgpu-sys bindings from the vendored headers, for header/pin bumps. Normal builds regenerate only when the staleness stamp trips (policy in tools/lib/webgpubindings.py)."""
+"""Force-regenerates the committed webgpu-sys bindings, for header and pin bumps.
+
+It regenerates them from the vendored headers. Normal builds regenerate only when the staleness stamp trips (policy in tools/lib/webgpubindings.py)."""
 
 import sys
 
 from lib import buildguard
+from lib import cli
 from lib import toolchains
 from lib import webgpubindings
 
@@ -12,10 +15,10 @@ NEEDS = frozenset({toolchains.Need.RUST})
 BUILD_GUARD = buildguard.Scope.NONE
 
 
-def run(args: list[str]) -> None:
-    if args:
-        print(f"webgpu-bindgen takes no arguments (got: {' '.join(args)})")
-        sys.exit(1)
+CLI = cli.Command(doc=__doc__)
+
+
+def run(arguments: cli.Arguments) -> None:
     bindgen = webgpubindings.bindgen_path()
     if bindgen is None:
         print(webgpubindings.missing_bindgen_message())
@@ -25,4 +28,4 @@ def run(args: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    run(sys.argv[1:])
+    cli.main(CLI, run)

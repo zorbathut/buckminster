@@ -1,8 +1,10 @@
-"""`./tool.bat build` -- audit/provision toolchains, then run the SCons build. Extra args pass through to scons (e.g. `./tool.bat build build-rust`)."""
+"""Builds the engine, or the scons targets you name.
 
-import sys
+It audits and provisions the toolchains, then runs the SCons build. Its arguments pass through to scons: the targets to build (all of `build` by default), and scons's own options (`-H` lists them)."""
 
 from lib import buildguard
+from lib import buildtargets
+from lib import cli
 from lib import toolchains
 from lib import util
 
@@ -12,13 +14,17 @@ NEEDS = toolchains.BUILD
 BUILD_GUARD = buildguard.Scope.WHOLE
 
 
-def run(args: list[str]) -> None:
+SCONS_ARGS = cli.Tail("scons-args", "targets to build, and scons options", lists=buildtargets.target_entries)
+CLI = cli.Command(doc=__doc__, arguments=(SCONS_ARGS,))
+
+
+def run(arguments: cli.Arguments) -> None:
     tc = toolchains.ensure_toolchains(NEEDS)
     with buildguard.guard(tc.cargo):
         # Inside the guard, so the children see its token (buildguard.ENV_TOKEN).
         env = toolchains.tool_env(tc)
-        util.run(["scons"] + args, cwd=util.repo_root(), env=env)
+        util.run(["scons", *arguments[SCONS_ARGS]], cwd=util.repo_root(), env=env)
 
 
 if __name__ == "__main__":
-    run(sys.argv[1:])
+    cli.main(CLI, run)

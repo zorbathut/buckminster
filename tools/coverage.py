@@ -1,4 +1,6 @@
-"""`./tool.bat coverage [--github-outputs]` -- build the engine instrumented, run its native Rust and C# test suites (the engine's own, not its projects'), and write the coverage report to src/target/coverage/run/coverage-report/: the merged lcov.info, summary.json, summary.md and html/. Rust reached from C# through FFI counts toward Rust. The report is written whether or not the tests pass; the command then fails if any did not. --github-outputs, in a GitHub Actions step, also puts the summary on the job's page and the report's dir in the step's outputs (report_dir). Linux only."""
+"""Measures the code coverage of the engine's native Rust and C# suites.
+
+It builds the engine instrumented, runs its native Rust and C# test suites (the engine's own, not its projects'), and writes the coverage report to src/target/coverage/run/coverage-report/: the merged lcov.info, summary.json, summary.md and html/. Rust reached from C# through FFI counts toward Rust. The report is written whether or not the tests pass; the command then fails if any did not. Linux only: the instrumented native library and its profiles are set up for Linux's (ARCHITECTURE.md "Build tooling")."""
 
 import glob
 import json
@@ -11,8 +13,10 @@ import tempfile
 from lib import buildguard
 from lib import buildtargets
 from lib import cargodirs
+from lib import cli
 from lib import coverage
 from lib import lanes
+from lib import matrix
 from lib import rustc
 from lib import suites
 from lib import toolchains
@@ -134,16 +138,14 @@ def _report(tc: toolchains.Toolchains, layout: coverage.Layout, rust_objects: li
     return coverage.summary_markdown(totals)
 
 
-def run(args: list[str]) -> None:
-    github = args == ["--github-outputs"]
-    if args and not github:
-        print(f"coverage takes nothing, or --github-outputs (got: {' '.join(args)})")
-        sys.exit(1)
+GITHUB_OUTPUTS = cli.Flag("--github-outputs", "in a GitHub Actions step, also put the summary on the job's page and the report's dir in the step's outputs (report_dir)")
+CLI = cli.Command(doc=__doc__, arguments=(GITHUB_OUTPUTS,), runs_on=(matrix.Platform.LINUX,))
+
+
+def run(arguments: cli.Arguments) -> None:
+    github = arguments[GITHUB_OUTPUTS]
     if github and not (os.environ.get("GITHUB_OUTPUT") and os.environ.get("GITHUB_STEP_SUMMARY")):
         print("coverage --github-outputs writes GitHub Actions step outputs and the job summary, and GITHUB_OUTPUT or GITHUB_STEP_SUMMARY isn't set: run it in a workflow step")
-        sys.exit(1)
-    if not sys.platform.startswith("linux"):
-        print(f"Error: coverage runs on Linux only, not {sys.platform}: the instrumented native library and its profiles are set up for Linux's (ARCHITECTURE.md \"Build tooling\").")
         sys.exit(1)
     tc = toolchains.ensure_toolchains(NEEDS)
     layout = coverage.layout(util.repo_root())
@@ -179,4 +181,4 @@ def run(args: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    run(sys.argv[1:])
+    cli.main(CLI, run)

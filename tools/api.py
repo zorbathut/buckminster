@@ -1,4 +1,6 @@
-"""`./tool.bat api` -- regenerate the public-API dump under docs/api, one markdown file per module; `--check` is the CI staleness gate."""
+"""Regenerates the public-API dump under docs/api.
+
+It regenerates the public-API dump under docs/api, one markdown file per module; `--check` is the CI staleness gate."""
 
 import os
 import sys
@@ -6,6 +8,7 @@ import sys
 from lib import buildguard
 from lib import buildtargets
 from lib import apigen
+from lib import cli
 from lib import toolchains
 from lib import util
 
@@ -15,11 +18,12 @@ NEEDS = toolchains.BUILD
 BUILD_GUARD = buildguard.Scope.WHOLE
 
 
-def run(args: list[str]) -> None:
-    check = args == ["--check"]
-    if args and not check:
-        print(f"api takes no arguments except --check (got: {' '.join(args)})")
-        sys.exit(1)
+CHECK = cli.Flag("--check", "fail if the committed dump is stale, and write nothing")
+CLI = cli.Command(doc=__doc__, arguments=(CHECK,))
+
+
+def run(arguments: cli.Arguments) -> None:
+    check = arguments[CHECK]
     tc = toolchains.ensure_toolchains(NEEDS)
     with buildguard.guard(tc.cargo):
         root = util.repo_root()
@@ -38,4 +42,4 @@ def run(args: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    run(sys.argv[1:])
+    cli.main(CLI, run)

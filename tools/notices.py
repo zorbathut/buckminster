@@ -1,10 +1,13 @@
-"""`./tool.bat notices --wgpu-native` -- regenerate the committed license notices of the pinned wgpu-native release (src/webgpu-sys/wgpu-native-notices/), for a pin bump: fetches wgpu-native's source at the tag and its crates (the network, once), then runs the notices collector (tools/lib/notices.py) over its lockfile for each release triple. Builds write every other notices file themselves."""
+"""Regenerates the committed license notices of the pinned wgpu-native.
+
+They live in src/webgpu-sys/wgpu-native-notices/, and change with a pin bump. It fetches wgpu-native's source at the tag and its crates (the network, once), then runs the notices collector (tools/lib/notices.py) over its lockfile for each release triple. Builds write every other notices file themselves."""
 
 import os
 import subprocess
 import sys
 
 from lib import buildguard
+from lib import cli
 from lib import notices
 from lib import provision
 from lib import rustc
@@ -17,10 +20,11 @@ NEEDS = frozenset({toolchains.Need.RUST})
 BUILD_GUARD = buildguard.Scope.NONE
 
 
-def run(args: list[str]) -> None:
-    if args != ["--wgpu-native"]:
-        print("usage: ./tool.bat notices --wgpu-native  (regenerates src/webgpu-sys/wgpu-native-notices/ for the pinned wgpu-native)")
-        sys.exit(1)
+WGPU_NATIVE = cli.Flag("--wgpu-native", "regenerate src/webgpu-sys/wgpu-native-notices/ for the pinned wgpu-native, the only notices this command writes", required=True)
+CLI = cli.Command(doc=__doc__, arguments=(WGPU_NATIVE,))
+
+
+def run(arguments: cli.Arguments) -> None:
     cargo = toolchains.ensure_toolchains(NEEDS).cargo
     tag = toolchains.wgpu_native_artifact().version
     source = os.path.join(provision.user_cache_root(), "wgpu-native-src", tag)
@@ -42,4 +46,4 @@ def run(args: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    run(sys.argv[1:])
+    cli.main(CLI, run)

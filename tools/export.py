@@ -1,4 +1,6 @@
-"""`./tool.bat export <project-dir> <target> <out-dir> [--symbols keep|ship]` -- build the Buckminster project in <project-dir> (relative to where you ran the tool) as a release for <target> and write it to <out-dir>, which must not exist: `game/`, the folder you upload (web) or zip up (desktop), and `symbols/`, its debug files (with keep, the default) and `export.json`, the record that ties them to the binaries. Targets: web-<release web variant> and the desktop platforms (tools/lib/export.py); a desktop target builds only on its own OS."""
+"""Exports a game: builds the Buckminster project as a release and writes it where you say.
+
+It builds <project-dir> as a release for <target> and writes it to <out-dir>: `game/`, the folder you upload (web) or zip up (desktop), and `symbols/`, its debug files (with keep, the default) and `export.json`, the record that ties them to the binaries."""
 
 import os
 import sys
@@ -6,11 +8,13 @@ import time
 
 from lib import buildguard
 from lib import cargodirs
+from lib import cli
 from lib import export
 from lib import matrix
 from lib import projectgen
 from lib import shadergen
 from lib import toolchains
+from lib import vocabulary
 from lib import wasmnative
 from lib import webvariant
 
@@ -19,46 +23,27 @@ NEEDS = toolchains.BUILD
 # How much of this command holds the tree against killed builds (tools/lib/buildguard.py): the export, not the summary after it.
 BUILD_GUARD = buildguard.Scope.PHASES
 
-_USAGE = f"usage: ./tool.bat export <project-dir> <target> <out-dir> [--symbols {'|'.join(export.SYMBOLS)}]"
+
+def _symbols_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
+    return [vocabulary.Entry(mode, mode) for mode in export.SYMBOLS]
 
 
-def _parse(args: list[str]) -> tuple[list[str], str]:
-    positional: list[str] = []
-    symbols: str | None = None
-    index = 0
-    while index < len(args):
-        arg = args[index]
-        if arg == "--symbols":
-            if symbols is not None or index + 1 >= len(args) or args[index + 1] not in export.SYMBOLS:
-                raise export.ExportError(f"--symbols takes one of {', '.join(export.SYMBOLS)}, once")
-            symbols = args[index + 1]
-            index += 2
-            continue
-        if arg.startswith("--"):
-            raise export.ExportError(f"unknown option {arg}")
-        positional.append(arg)
-        index += 1
-    if len(positional) != 3:
-        raise export.ExportError("expected a project dir, a target and an output dir")
-    return positional, symbols or export.SYMBOLS_KEEP
+PROJECT_DIR = cli.Positional("project-dir", "the directory holding the project's project.xml, relative to where you ran the tool", cli.text)
+TARGET = cli.Positional("target", f"what to build it for: a release web variant or a desktop platform (a development web variant, as {', '.join(export.development_target_names())}, is no export)", cli.Choices(export.target_entries, refuse_unavailable=True))
+OUT_DIR = cli.Positional("out-dir", "where to write it, relative to where you ran the tool; it must not exist yet", cli.text)
+SYMBOLS = cli.Option("--symbols", "where", f"where the debug files go: {export.SYMBOLS_KEEP} (the default) keeps them out of the game, in {export.SYMBOLS_DIR}/; {export.SYMBOLS_SHIP} ships them beside the binaries", cli.Choices(_symbols_entries))
+CLI = cli.Command(doc=__doc__, arguments=(PROJECT_DIR, TARGET, OUT_DIR, SYMBOLS), runs_on=tuple(matrix.Platform))
 
 
-def run(args: list[str]) -> None:
+def run(arguments: cli.Arguments) -> None:
     started = time.monotonic()
-    try:
-        (project_arg, target_arg, out_arg), symbols = _parse(args)
-        target = export.parse_target(target_arg, matrix.Platform.current())
-    except matrix.SelectionError:
-        print(f"Error: the export runs on Linux and Windows, not {sys.platform}")
-        sys.exit(1)
-    except export.ExportError as error:
-        print(f"Error: {error}\n{_USAGE}")
-        sys.exit(1)
+    target = arguments[TARGET]
+    symbols = arguments[SYMBOLS] or export.SYMBOLS_KEEP
     invocation_dir = os.environ.get("BUCKMINSTER_INVOCATION_DIR")
     if invocation_dir is None:
         raise RuntimeError("BUCKMINSTER_INVOCATION_DIR is not set -- run this via ./tool.bat export, which records the directory it was invoked from")
-    project_dir = os.path.abspath(os.path.join(invocation_dir, project_arg))
-    out_dir = os.path.abspath(os.path.join(invocation_dir, out_arg))
+    project_dir = os.path.abspath(os.path.join(invocation_dir, arguments[PROJECT_DIR]))
+    out_dir = os.path.abspath(os.path.join(invocation_dir, arguments[OUT_DIR]))
     tc = toolchains.ensure_toolchains(NEEDS)
     with buildguard.guard(tc.cargo):
         try:
@@ -75,4 +60,4 @@ def run(args: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    run(sys.argv[1:])
+    cli.main(CLI, run)
