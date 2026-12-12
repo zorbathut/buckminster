@@ -101,13 +101,14 @@ def _stage_wgpu_native(dest_dir: str) -> None:
     shutil.copy2(source, dest)
 
 
-def _build_rust_wasm() -> int:
+# The web archive in the dev profile (the default web variant and the wasm test host) or the release profile (the release variants).
+def _build_rust_wasm(release: bool) -> int:
     # A per-invocation crate-type override: listing staticlib in wasm-root's Cargo.toml would make native builds attempt it too (an archive needs no linker). The wasm hosts link this archive via NativeFileReference (src/WasmHost.props).
-    code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", "buckminster-wasm-root", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib"])
+    code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", "buckminster-wasm-root", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib", *(["--profile", "release"] if release else [])])
     if code != 0:
         return code
     # Copy to the DllImport-matching name; the lib prefix is not stripped in that match (docs/wasm-toolchain.md). The rename also hides the root-crate difference: on wasm the archive is built from wasm-root, on desktop the cdylib from host-desktop, and C# sees one library name either way.
-    out_dir = cargodirs.dev_wasm_dir(util.repo_root())
+    out_dir = cargodirs.release_wasm_dir(util.repo_root()) if release else cargodirs.dev_wasm_dir(util.repo_root())
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
     return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir), os.environ)
 
@@ -129,20 +130,20 @@ def _write_native_notices(root: str, triple: str | None, features: list[str] | N
 
 
 # The threaded web variants' Rust staticlib (tools/lib/webvariant.py): the same crate built for shared memory, whose archive keeps the DllImport-matching name in a dir of its own, where src/WasmLink.props links it for a threaded build.
-def _build_rust_wasm_threads() -> int:
+def _build_rust_wasm_threads_release() -> int:
     try:
         env, args = threads_cargo(dict(os.environ), _tool_env("BUCKMINSTER_CARGO"), "threads", [])
     except cargodirs.CargoDirsError as error:
         print(f"Error: {error}")
         return 1
-    command = [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", "buckminster-wasm-root", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib", *args]
+    command = [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", "buckminster-wasm-root", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib", "--profile", "release", *args]
     print("Executing: RUSTC_BOOTSTRAP=1 RUSTFLAGS='" + env["RUSTFLAGS"] + "' " + " ".join(command))
     code = subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env).returncode
     if code != 0:
         return code
-    out_dir = os.path.join(cargodirs.separate_target_dir(util.repo_root(), "threads"), "wasm32-unknown-emscripten", "debug")
+    out_dir = cargodirs.threads_wasm_dir(util.repo_root())
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
-    return 0
+    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir), os.environ)
 
 
 # The cargo setup of a threaded wasm build: Rust ships only a prebuilt std without atomics, so std is rebuilt (-Zbuild-std, which stable rustc allows under RUSTC_BOOTSTRAP; WAITING.md) with the shared-memory features. Each kind of build (cargodirs.THREADED) gets target and build dirs named for it, since a std built with atomics can't mix with the default build's artifacts, and the Rust threads test cell (tools/test-all.py) links with flags of its own, which cargo fingerprints, so sharing dirs with the staticlib would rebuild each from scratch whenever the other ran. Returns the environment and the extra cargo arguments.
@@ -243,7 +244,7 @@ def _link_set_args(features: list[str]) -> list[str]:
     return ["--no-default-features", "--features", ",".join(features)]
 
 
-# An export's web archive, plain or threaded: build-rust-wasm's and build-rust-wasm-threads' in the export profile, linking the Rust of the packages `features` names, with the license notices for that link beside it.
+# An export's web archive, plain or threaded: build-rust-wasm's and build-rust-wasm-threads-release's in the export profile, linking the Rust of the packages `features` names, with the license notices for that link beside it.
 def _build_rust_wasm_export(threads: bool, features: list[str], tool_env: Mapping[str, str]) -> int:
     cargo = _tool_env_in(tool_env, "BUCKMINSTER_CARGO")
     try:
@@ -457,10 +458,11 @@ TARGETS = (
     BuildTarget(_BINDINGS_GATE, "regenerate the webgpu-sys bindings when their inputs changed", _check_webgpu_bindings, compiles_webgpu_sys=False),
     BuildTarget("build-rust", "the engine's native library", _build_rust, compiles_webgpu_sys=True),
     BuildTarget("link-rust-tests", "the engine's Rust test binaries", _link_rust_tests, compiles_webgpu_sys=True),
-    BuildTarget("build-rust-wasm", "the engine's wasm static library", _build_rust_wasm, compiles_webgpu_sys=True),
+    BuildTarget("build-rust-wasm", "the engine's wasm static library", lambda: _build_rust_wasm(release=False), compiles_webgpu_sys=True),
+    # The release web variants' archives, outside the default build: only a release publish links them (webvariant.WebVariant.native_targets).
+    BuildTarget("build-rust-wasm-release", "the engine's wasm static library in the release profile, which the release web variants link", lambda: _build_rust_wasm(release=True), compiles_webgpu_sys=True),
     BuildTarget("build-emdawnwebgpu", "the web WebGPU provider", _build_emdawnwebgpu, compiles_webgpu_sys=False),
-    # The threaded web variants' archives, outside the default build: only a threaded publish links them (webvariant.WebVariant.native_targets).
-    BuildTarget("build-rust-wasm-threads", "the wasm static library for shared memory, which the threaded web variants link", _build_rust_wasm_threads, compiles_webgpu_sys=True),
+    BuildTarget("build-rust-wasm-threads-release", "the wasm static library for shared memory in the release profile, which the threaded web variants link", _build_rust_wasm_threads_release, compiles_webgpu_sys=True),
     BuildTarget("build-emdawnwebgpu-threads", "the web WebGPU provider for shared memory", _build_emdawnwebgpu_threads, compiles_webgpu_sys=False),
     # The coverage build's instrumented native library (tools/lib/coverage.py), outside the default build: only `./tool.bat coverage` asks for it.
     BuildTarget("build-rust-coverage", "the instrumented native library coverage measures", _build_rust_coverage, compiles_webgpu_sys=True),

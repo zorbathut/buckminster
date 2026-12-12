@@ -5,6 +5,8 @@ The default is today's web build: Debug, interpreted, single-threaded. AOT needs
 import dataclasses
 import os
 
+from lib import cargodirs
+
 
 class VariantError(Exception):
     """A combination of web build flags that can't be built; the message names the flag that's missing."""
@@ -67,10 +69,20 @@ class WebVariant:
 
     @property
     def native_targets(self) -> list[str]:
-        """The scons targets of the native code a dev publish of this variant links (buildtargets.executable_targets): the wasm archive and the web WebGPU provider, both built for shared memory in a threaded variant. A threaded variant also builds the default archive, since every dev publish serves that build's notices (wasmnative.dev_flavour)."""
+        """The scons targets of the native code a dev publish of this variant links (buildtargets.executable_targets): the wasm archive, in the release profile for a release variant, and the web WebGPU provider, both built for shared memory in a threaded variant. native_dir is where that archive lands."""
         if self.threads:
-            return ["build-rust-wasm", "build-rust-wasm-threads", "build-emdawnwebgpu-threads"]
+            return ["build-rust-wasm-threads-release", "build-emdawnwebgpu-threads"]
+        if self.release:
+            return ["build-rust-wasm-release", "build-emdawnwebgpu"]
         return ["build-rust-wasm", "build-emdawnwebgpu"]
+
+    def native_dir(self, repo_root: str) -> str:
+        """Where native_targets' archive and its license notices land, which a dev publish links (wasmnative.dev_flavour)."""
+        if self.threads:
+            return cargodirs.threads_wasm_dir(repo_root)
+        if self.release:
+            return cargodirs.release_wasm_dir(repo_root)
+        return cargodirs.dev_wasm_dir(repo_root)
 
     @property
     def export_provider_targets(self) -> list[str]:

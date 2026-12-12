@@ -30,6 +30,16 @@ def dev_wasm_dir(repo_root: str) -> str:
     return os.path.join(target_dir(repo_root), "wasm32-unknown-emscripten", "debug")
 
 
+def release_wasm_dir(repo_root: str) -> str:
+    """The release web variants' archive, the same crates in the release profile, and its license notices."""
+    return os.path.join(target_dir(repo_root), "wasm32-unknown-emscripten", "release")
+
+
+def threads_wasm_dir(repo_root: str) -> str:
+    """The threaded web variants' archive, release only since threads need AOT and AOT needs release, and its license notices. src/WasmLink.props names the same dir as a threaded build's default."""
+    return os.path.join(separate_target_dir(repo_root, "threads"), "wasm32-unknown-emscripten", "release")
+
+
 def separate_target_dir(repo_root: str, name: str) -> str:
     if name not in SEPARATE:
         raise ValueError(f"{name!r} isn't a build cargodirs.SEPARATE declares")

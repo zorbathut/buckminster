@@ -16,7 +16,6 @@ import shutil
 import subprocess
 import sys
 
-from lib import cargodirs
 from lib import lanes
 from lib import notices
 from lib import timing
@@ -255,8 +254,9 @@ class Flavour:
 
 
 def dev_flavour(variant: webvariant.WebVariant) -> Flavour:
-    """A dev publish: in its variant's own lane, linking the dev build's archive (src/WasmLink.props' default) and serving the default web build's notices, since the threaded build links the same crates and std sources; uncompressed, because every dev caller serves the publish from a server that ignores the precompressed siblings, and Brotli at the SDK's maximum quality takes about a minute over an AOT build's 40 MB module; and keeping its names, which an AOT build's managed stacks come from (src/core/cs/ManagedStackTrace.cs)."""
-    return Flavour(lane=variant.name, properties=(), engine_notices=notices.native_notices_path(cargodirs.dev_wasm_dir(util.repo_root())), compress=False, strip_names=False, map_paths=False)
+    """A dev publish: in its variant's own lane, linking the variant's dev archive (webvariant.WebVariant.native_dir: the release profile's for a release variant) and serving that build's notices; uncompressed, because every dev caller serves the publish from a server that ignores the precompressed siblings, and Brotli at the SDK's maximum quality takes about a minute over an AOT build's 40 MB module; and keeping its names, which an AOT build's managed stacks come from (src/core/cs/ManagedStackTrace.cs)."""
+    native_dir = variant.native_dir(util.repo_root())
+    return Flavour(lane=variant.name, properties=(f"-p:BuckminsterWasmNativeDir={native_dir.replace(os.sep, '/')}/",), engine_notices=notices.native_notices_path(native_dir), compress=False, strip_names=False, map_paths=False)
 
 
 NAMES_MAP_FILE = "dotnet.native.names"

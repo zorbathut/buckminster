@@ -3,6 +3,7 @@
 import os
 import unittest
 
+from lib import util
 from lib import webvariant
 
 
@@ -45,11 +46,23 @@ class Derivation(unittest.TestCase):
         unthreaded = webvariant.from_flags(["--release", "--aot"])
         self.assertTrue(threaded.isolated and not threaded.runs_on_node)
         self.assertFalse(unthreaded.isolated or not unthreaded.runs_on_node)
-        self.assertIn("build-rust-wasm-threads", threaded.native_targets)
+        self.assertIn("build-rust-wasm-threads-release", threaded.native_targets)
         self.assertIn("build-emdawnwebgpu-threads", threaded.export_provider_targets)
         self.assertFalse([name for name in unthreaded.native_targets + unthreaded.export_provider_targets if "threads" in name])
         self.assertIn("-p:BuckminsterWebThreads=true", threaded.msbuild_properties())
         self.assertEqual(unthreaded.configuration, "Release")
+
+
+
+class NativeDirs(unittest.TestCase):
+    def test_raw_builds_default_to_the_dirs_the_tool_builds_into(self) -> None:
+        # src/WasmLink.props' defaults, which a build passing no BuckminsterWasmNativeDir uses: the default variant's archive, and the threaded one's, which is only ever release.
+        root = util.repo_root()
+        with open(os.path.join(root, "src", "WasmLink.props"), encoding="utf-8") as handle:
+            props = handle.read()
+        for variant in (webvariant.DEFAULT, webvariant.from_flags(["--release", "--aot", "--threads"])):
+            with self.subTest(variant=variant.name):
+                self.assertIn("$(MSBuildThisFileDirectory)" + os.path.relpath(variant.native_dir(root), os.path.join(root, "src")).replace(os.sep, "/") + "/", props)
 
 
 if __name__ == "__main__":

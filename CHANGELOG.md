@@ -15,11 +15,13 @@ All notable changes to this project will be documented in this file.
 - `RootRegistry::new` takes the kind's lock classes.
 - A project's library can't reference an engine package's csproj itself; it lists the package in `project.xml` (`<package>`).
 - `./tool.bat export` builds an export's native library itself, so the `build-rust-export`, `build-rust-wasm-export` and `build-rust-wasm-export-threads` build targets are gone.
+- The `build-rust-wasm-threads` build target is `build-rust-wasm-threads-release`, since threaded web builds link release-profile Rust.
 
 ### Improved
 
 - Third-party Rust libraries run optimized in development builds, many times faster.
 - Exported games have integer overflow checks and the engine's Rust assertions on, lock-order checking included, as development builds do.
+- Release web builds (`./tool.bat serve --release`) run the engine's Rust optimized.
 - Exports link only the native code of the packages a project uses (`project.xml`), and their license notices list only what they ship.
 
 ### Fixed

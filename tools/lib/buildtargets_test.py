@@ -69,7 +69,7 @@ class Graph(unittest.TestCase):
         self.graph = _record()
 
     def test_every_target_compiling_webgpu_sys_comes_after_the_bindings_gate(self) -> None:
-        for name in ["build-rust", "link-rust-tests", "build-rust-wasm", "build-rust-wasm-threads", "build-rust-coverage", "build-codegen"]:
+        for name in ["build-rust", "link-rust-tests", "build-rust-wasm", "build-rust-wasm-release", "build-rust-wasm-threads-release", "build-rust-coverage", "build-codegen"]:
             with self.subTest(target=name):
                 self.assertIn("check-webgpu-bindings", self.graph.built([name]))
 
@@ -79,9 +79,11 @@ class Graph(unittest.TestCase):
                 built = self.graph.built(buildtargets.executable_targets(variant, kind))
                 self.assertFalse(built & _WHOLE_TREE, sorted(built & _WHOLE_TREE))
 
-    def test_a_threaded_dev_publish_builds_the_archive_whose_notices_it_serves(self) -> None:
-        threaded = webvariant.from_flags(["--release", "--aot", "--threads"])
-        self.assertIn("build-rust-wasm", self.graph.built(buildtargets.executable_targets(threaded, buildtargets.BuildKind.DEV)))
+    def test_a_release_web_publish_links_no_dev_profile_archive(self) -> None:
+        for variant in webvariant.ALL:
+            with self.subTest(variant=variant.name):
+                built = self.graph.built(buildtargets.executable_targets(variant, buildtargets.BuildKind.DEV))
+                self.assertEqual("build-rust-wasm" in built, not variant.release)
 
     def test_every_full_build_target_is_needed_by_an_executable_or_whole_tree_only(self) -> None:
         assert self.graph.default is not None
@@ -102,7 +104,7 @@ class Graph(unittest.TestCase):
                 built = self.graph.built(export.scons_targets(target))
                 self.assertIn("check-webgpu-bindings", built)
                 # A web export still builds the dev desktop library, which Buckminster.Core.csproj checks for in every build (executable_targets).
-                self.assertFalse(built & {"build-rust-wasm", "build-rust-wasm-threads", "build-rust-coverage"})
+                self.assertFalse(built & {"build-rust-wasm", "build-rust-wasm-release", "build-rust-wasm-threads-release", "build-rust-coverage"})
 
     def test_the_full_build_builds_the_whole_tree_and_the_dev_executables_needs(self) -> None:
         assert self.graph.default is not None
