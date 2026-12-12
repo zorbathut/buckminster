@@ -153,7 +153,7 @@ def run(args: list[str]) -> None:
                 shutil.rmtree(directory)
         os.makedirs(layout.tmp)
         # Inside the guard, so the children see its token (buildguard.ENV_TOKEN). The codegen and shader classes the C# compiles, and the instrumented native library; never the wasm link.
-        util.run(["scons", "build-codegen", "build-shaders", "build-rust-coverage"], cwd=util.repo_root(), env=toolchains.tool_env(tc))
+        util.run(["scons", "build-codegen", "build-shaders-engine", "build-shaders", "build-rust-coverage"], cwd=util.repo_root(), env=toolchains.tool_env(tc))
         try:
             rust_ok, executables = _rust_suites(tc.cargo, tc.wgpu_native, layout, src)
             _, _, native_dir = buildtargets.coverage_cargo(dict(os.environ), tc.cargo, rustc.host_triple(tc.cargo))

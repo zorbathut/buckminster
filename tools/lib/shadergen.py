@@ -89,7 +89,12 @@ def _inputs_under(root: str, skip_dirs: set[str]) -> _Inputs:
 
 
 def discover_engine(repo_root: str) -> list[ShaderTree]:
-    """The engine's shader trees: each src/<module>/hlsl/ dir, compiled into the module's own cs/ library under Generated.Shaders/ in the library's namespace (its csproj's stem), and each src/<module>/tests/hlsl/ dir, compiled into its tests/cs/ project likewise."""
+    """The engine's shader trees: its libraries' (discover_engine_libraries), then its tests' (discover_engine_tests)."""
+    return [*discover_engine_libraries(repo_root), *discover_engine_tests(repo_root)]
+
+
+def discover_engine_libraries(repo_root: str) -> list[ShaderTree]:
+    """The engine libraries' shader trees: each src/<module>/hlsl/ dir, compiled into the module's own cs/ library under Generated.Shaders/ in the library's namespace (its csproj's stem). Anything that builds that library needs it compiled first."""
     trees: list[ShaderTree] = []
     for hlsl_dir in sorted(glob.glob(os.path.join(repo_root, "src", "*", "hlsl"))):
         module_dir = os.path.dirname(hlsl_dir)
@@ -108,6 +113,12 @@ def discover_engine(repo_root: str) -> list[ShaderTree]:
             namespace=os.path.splitext(os.path.basename(projects[0]))[0],
             display_root=repo_root,
         ))
+    return trees
+
+
+def discover_engine_tests(repo_root: str) -> list[ShaderTree]:
+    """The engine tests' shader trees: each src/<module>/tests/hlsl/ dir, compiled into its tests/cs/ project under Generated.Shaders/."""
+    trees: list[ShaderTree] = []
     for hlsl_dir in sorted(glob.glob(os.path.join(repo_root, "src", "*", "tests", "hlsl"))):
         module_tests = os.path.dirname(hlsl_dir)
         inputs = _inputs_under(hlsl_dir, set())

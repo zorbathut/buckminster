@@ -89,6 +89,14 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(trees[0].namespace, "Buckminster.TestRender")
             self.assertNotEqual(trees[0].work_dir, trees[1].work_dir)
 
+    def test_library_and_test_trees_are_discovered_apart(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _write(os.path.join(directory, "src", "testrender", "hlsl", "lib.hlsl"), "")
+            _write(os.path.join(directory, "src", "testrender", "cs", "Buckminster.TestRender.csproj"), "")
+            _write(os.path.join(directory, "src", "testrender", "tests", "hlsl", "t.hlsl"), "")
+            self.assertEqual([tree.out_dir for tree in shadergen.discover_engine_libraries(directory)], [os.path.join(directory, "src", "testrender", "cs", "Generated.Shaders")])
+            self.assertEqual([tree.out_dir for tree in shadergen.discover_engine_tests(directory)], [os.path.join(directory, "src", "testrender", "tests", "cs", "Generated.Shaders")])
+
     def test_module_hlsl_dir_without_a_single_library_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             _write(os.path.join(directory, "src", "testrender", "hlsl", "lib.hlsl"), "")

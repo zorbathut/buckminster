@@ -300,13 +300,13 @@ class BuildError(Exception):
 
 def scons_targets(target: Target) -> list[str]:
     """What the export builds before its publish, and nothing else, so a broken demo or test host never fails a game's export.
-    - build-codegen: the FFI bindings every engine assembly compiles. It runs after build-rust (a dependency), which also leaves the dev desktop libraries that Buckminster.Core.csproj checks for in every build, a wasm one included (src/WasmLink.props then drops them).
+    - build-codegen and build-shaders-engine: the FFI bindings and the shader classes the engine assemblies compile. It runs after build-rust (a dependency), which also leaves the dev desktop libraries that Buckminster.Core.csproj checks for in every build, a wasm one included (src/WasmLink.props then drops them).
     - The web export's archive (build-rust-wasm-export, or its threaded twin), and the web WebGPU provider its link names (build-emdawnwebgpu, or the shared-memory build for a threaded variant): src/WasmLink.props links both.
     - The desktop export's native libraries (build-rust-export), with wgpu-native and the notices staged beside them."""
     if isinstance(target, WebTarget):
         threads = target.variant.threads
-        return ["build-codegen", "build-emdawnwebgpu-threads" if threads else "build-emdawnwebgpu", "build-rust-wasm-export-threads" if threads else "build-rust-wasm-export"]
-    return ["build-codegen", "build-rust-export"]
+        return ["build-codegen", "build-shaders-engine", "build-emdawnwebgpu-threads" if threads else "build-emdawnwebgpu", "build-rust-wasm-export-threads" if threads else "build-rust-wasm-export"]
+    return ["build-codegen", "build-shaders-engine", "build-rust-export"]
 
 
 def _run(command: list[str], cwd: str, env: dict[str, str] | None = None) -> None:
