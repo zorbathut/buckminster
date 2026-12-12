@@ -38,7 +38,7 @@ for (const t of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'pointermove', 
 
 STANDALONE = """<!doctype html><html><head><meta charset=utf-8><title>probe</title>
 <style>html,body{margin:0;height:100%;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style>
-HOOK</head><body><canvas id=c tabindex=0></canvas><script>
+HOOK</head><body><canvas id=c tabindex=0></canvas><canvas id=g width=100 height=100 style="position:fixed;left:0;top:0;width:100px;height:100px"></canvas><div style="position:fixed;left:100px;top:0;width:100px;height:100px;background:#00ff00"></div><script>
 window.__probe = {done: false};
 (async () => {
   const p = window.__probe;
@@ -46,6 +46,7 @@ window.__probe = {done: false};
   p.hasGpu = !!navigator.gpu;
   p.devicePixelContentBoxSize = typeof ResizeObserverEntry !== 'undefined' && 'devicePixelContentBoxSize' in ResizeObserverEntry.prototype;
   { const gl = document.createElement('canvas').getContext('webgl2'); p.webgl2 = !!gl; if (gl) { const x = gl.getExtension('WEBGL_debug_renderer_info'); p.webglRenderer = x ? [gl.getParameter(x.UNMASKED_VENDOR_WEBGL), gl.getParameter(x.UNMASKED_RENDERER_WEBGL)] : gl.getParameter(gl.RENDERER); } }
+  { const gl = document.getElementById('g').getContext('webgl2'); if (gl) { gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); } }
   try {
     if (navigator.gpu) {
       p.preferredFormat = navigator.gpu.getPreferredCanvasFormat();
@@ -63,12 +64,18 @@ window.__probe = {done: false};
         const c = document.getElementById('c');
         c.width = Math.round(c.clientWidth * devicePixelRatio); c.height = Math.round(c.clientHeight * devicePixelRatio);
         const ctx = c.getContext('webgpu');
-        ctx.configure({device: d, format: p.preferredFormat, alphaMode: 'opaque'});
+        ctx.configure({device: d, format: p.preferredFormat, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC});
+        const readback = d.createBuffer({size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ});
         p.frames = 0;
         const frame = () => {
           const e = d.createCommandEncoder();
-          const pass = e.beginRenderPass({colorAttachments: [{view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: {r: 0.2, g: 0.4, b: 0.6, a: 1}}]});
-          pass.end(); d.queue.submit([e.finish()]); p.frames++;
+          const texture = ctx.getCurrentTexture();
+          const pass = e.beginRenderPass({colorAttachments: [{view: texture.createView(), loadOp: 'clear', storeOp: 'store', clearValue: {r: 0.2, g: 0.4, b: 0.6, a: 1}}]});
+          pass.end();
+          if (p.frames === 10) e.copyTextureToBuffer({texture, origin: {x: 5, y: 5}}, {buffer: readback, bytesPerRow: 256}, {width: 1, height: 1});
+          d.queue.submit([e.finish()]);
+          if (p.frames === 10) readback.mapAsync(GPUMapMode.READ).then(() => { p.readback = [...new Uint8Array(readback.getMappedRange(0, 4))]; readback.unmap(); }, err => { p.readback = String(err); });
+          p.frames++;
           requestAnimationFrame(frame);
         };
         frame();
@@ -176,6 +183,11 @@ class Driver:
             self.process.kill()
 
 
+def screencapture(path):
+    completed = subprocess.run(["screencapture", "-x", path], capture_output=True, text=True, timeout=60)
+    return [completed.returncode, completed.stdout[-500:], completed.stderr[-500:], os.path.exists(path) and os.path.getsize(path)]
+
+
 def step(log, name, fn):
     started = time.monotonic()
     try:
@@ -258,10 +270,9 @@ def standalone(out, log):
     url = serve(page_dir)
     driver = Driver(log)
     try:
-        caps, seconds = None, None
         try:
-            caps, seconds = driver.new_session({"browserName": "safari", "webSocketUrl": True})
-            log["bidi_session"] = {"ok": True, "caps": caps, "s": seconds}
+            returned, seconds = driver.new_session({"browserName": "safari", "webSocketUrl": True})
+            log["bidi_session"] = {"ok": True, "caps": returned, "s": seconds}
             driver.call("DELETE", f"/session/{driver.session}")
             driver.session = None
         except Exception as error:
@@ -270,6 +281,7 @@ def standalone(out, log):
         step(log, "navigate", lambda: driver.s("POST", "/url", {"url": url}))
         step(log, "probe", lambda: (wait_for(driver, "return window.__probe.done", 60), time.sleep(2), driver.run("return window.__probe"))[2])
         step(log, "shot_viewport", lambda: driver.screenshot(os.path.join(out, "standalone-viewport.png")))
+        step(log, "screencapture", lambda: screencapture(os.path.join(out, "standalone-screen.png")))
         step(log, "find_canvas", lambda: driver.s("POST", "/element", {"using": "css selector", "value": "canvas"}))
         canvas = log["find_canvas"].get("value", {}).get(ELEMENT) if log["find_canvas"]["ok"] else None
         if canvas:
@@ -301,6 +313,7 @@ def export(game, out, log):
         step(log, "page_state", lambda: driver.run("const c = document.querySelector('canvas'); return {title: document.title, dpr: devicePixelRatio, inner: [innerWidth, innerHeight], canvas: c && c.getBoundingClientRect().toJSON(), backing: c && [c.width, c.height], gpu: !!navigator.gpu}"))
         step(log, "body_text", lambda: driver.run("return [document.body.innerText, document.body.innerHTML.slice(0, 3000)]"))
         step(log, "shot_first", lambda: driver.screenshot(os.path.join(out, "export-first.png")))
+        step(log, "screencapture", lambda: screencapture(os.path.join(out, "export-screen.png")))
         step(log, "find_canvas", lambda: driver.s("POST", "/element", {"using": "css selector", "value": "canvas"}))
         canvas = log["find_canvas"].get("value", {}).get(ELEMENT) if log["find_canvas"]["ok"] else None
         if canvas:
