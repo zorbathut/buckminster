@@ -45,6 +45,20 @@ class Targets(unittest.TestCase):
         self.assertIn("linux-x64", messages[0])
         self.assertIn(matrix.Platform.WINDOWS.value, messages[1])
 
+    def test_the_listing_marks_what_each_host_cannot_build_and_parsing_refuses_it_for_that_reason(self) -> None:
+        for host, foreign in ((matrix.Platform.LINUX, "windows-x64"), (matrix.Platform.WINDOWS, "linux-x64")):
+            entries = {entry.name: entry for entry in export.target_entries(host)}
+            self.assertEqual(list(entries), [target.name for target in export.all_targets()])
+            self.assertEqual({name for name, entry in entries.items() if entry.unavailable is not None}, {foreign}, host)
+            with self.assertRaises(export.ExportError) as refused:
+                export.parse_target(foreign, host)
+            self.assertIn(entries[foreign].unavailable or "", str(refused.exception))
+
+    def test_the_development_names_are_the_web_variants_no_target_takes(self) -> None:
+        names = {target.name for target in export.all_targets()}
+        self.assertIn("web-debug", export.development_target_names())
+        self.assertFalse(names & set(export.development_target_names()))
+
     def test_an_export_lane_differs_from_every_dev_lane_and_by_whether_it_strips_names(self) -> None:
         kinds = {export.lane_kind(target, symbols) for target in export.all_targets() for symbols in export.SYMBOLS}
         self.assertFalse(kinds & {variant.name for variant in webvariant.ALL})

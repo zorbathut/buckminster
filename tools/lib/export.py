@@ -27,6 +27,7 @@ from lib import shadergen
 from lib import timing
 from lib import toolchains
 from lib import util
+from lib import vocabulary
 from lib import wasmnames
 from lib import wasmnative
 from lib import webvariant
@@ -74,17 +75,33 @@ def all_targets() -> list[Target]:
     return web + [DesktopTarget(platform) for platform in platforms.PLATFORMS]
 
 
-def parse_target(text: str, host: matrix.Platform) -> Target:
-    """The target named `text`, buildable on `host`. Raises ExportError naming the targets when it's unknown, and naming the host that builds it when this one can't."""
-    targets = all_targets()
-    for target in targets:
-        if target.name != text:
-            continue
+def target_entries(host: matrix.Platform) -> list[vocabulary.Entry[Target]]:
+    """Every export target, with why `host` can't build it: a desktop platform builds only on its own OS."""
+    entries: list[vocabulary.Entry[Target]] = []
+    for target in all_targets():
+        unavailable = None
         if isinstance(target, DesktopTarget) and target.platform.host != host:
-            raise ExportError(f"the {text} target builds only on {target.platform.host.value}, not on {host.value}: nothing is cross-compiled yet")
-        return target
-    names = ", ".join(target.name for target in targets)
-    if text.startswith(_WEB_PREFIX) and text[len(_WEB_PREFIX):] in [variant.name for variant in webvariant.ALL]:
+            unavailable = f"it builds only on {target.platform.host.value}, since nothing is cross-compiled yet"
+        entries.append(vocabulary.Entry(target.name, target, unavailable))
+    return entries
+
+
+def development_target_names() -> list[str]:
+    """What an export target would be named for each development web variant, which an export never builds: the near miss its errors and help name."""
+    return [WebTarget(variant).name for variant in webvariant.ALL if not variant.release]
+
+
+def parse_target(text: str, host: matrix.Platform) -> Target:
+    """The target named `text`, buildable on `host`. Raises ExportError naming the targets when it's unknown, and saying why when `host` can't build it."""
+    entries = target_entries(host)
+    for entry in entries:
+        if entry.name != text:
+            continue
+        if entry.unavailable is not None:
+            raise ExportError(f"the {text} target can't be built on {host.value}: {entry.unavailable}")
+        return entry.value
+    names = ", ".join(entry.name for entry in entries)
+    if text in development_target_names():
         raise ExportError(f"{text} is a development web variant; an export is a release build (targets: {names})")
     raise ExportError(f"unknown export target '{text}' (targets: {names})")
 
