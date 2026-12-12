@@ -17,6 +17,10 @@ pub mod handle;
 
 pub mod library;
 
+lock_class! { /* generated items elided */ }
+
+lock_class! { /* generated items elided */ }
+
 /// Creates a font library holding the default font. Any thread may use it.
 #[buckminster_export(ret_names(library))]
 pub fn text_library_create() -> Result<Rid<handle::FontLibrary>, FfiError>;

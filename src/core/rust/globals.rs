@@ -1,9 +1,10 @@
 //! The process-global engine lifecycle across the FFI. `buckminster_globals_init`/`buckminster_globals_shutdown` bracket one cycle; init configures the log pipeline and resets the state (also the poison-recovery path). Many cycles per process are supported. The tick counter lives here because there is one sim clock; demesnes do not tick.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Mutex;
 
 use crate::ffi::{FfiCode, FfiError, buckminster_export, buckminster_struct, panic_message};
+use crate::lock::Mutex;
+use crate::lock_class;
 use crate::logging::LogLevelFilter;
 
 /// Globals init config. The log fields feed logging::configure (process-scoped, last-wins across cycles).
@@ -28,13 +29,18 @@ struct Globals {
     poisoned: bool,
 }
 
-static GLOBALS: Mutex<Globals> = Mutex::new(Globals {
-    initialized: false,
-    tick_count: 0,
-    poisoned: false,
-});
+lock_class! { LOCK_GLOBALS }
+static GLOBALS: Mutex<Globals> = Mutex::new(
+    &LOCK_GLOBALS,
+    Globals {
+        initialized: false,
+        tick_count: 0,
+        poisoned: false,
+    },
+);
 
 // As with demesne.rs's with_demesne, catch_unwind runs inside the lock scope so a panic can never poison the std mutex. Unlike with_demesne, the one global lock is held across the whole body, so the body must not call into C# or re-enter any buckminster_* export.
+#[track_caller]
 fn with_globals<R>(body: impl FnOnce(&mut Globals) -> Result<R, FfiError>) -> Result<R, FfiError> {
     let mut globals = GLOBALS
         .lock()

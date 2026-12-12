@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 ### Breaking
 
 - A project whose tree holds a license file that can't ship (empty, not text, or crediting nothing in `content/`) or a text file named almost like one (`MyLicense.txt`) no longer builds.
+- `RootRegistry::new` takes the kind's lock classes.
 
 ### Fixed
 

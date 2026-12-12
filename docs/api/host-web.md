@@ -14,6 +14,10 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 pub mod frames;
 
 pub mod handle;
+
+lock_class! { /* generated items elided */ }
+
+lock_class! { /* generated items elided */ }
 ```
 
 ### `crate::frames`

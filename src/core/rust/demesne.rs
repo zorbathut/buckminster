@@ -4,6 +4,7 @@ use std::any::{Any, TypeId};
 
 use crate::ffi::{FfiCode, FfiError, buckminster_export};
 use crate::handle;
+use crate::lock_class;
 use crate::registry::{Affinity, RootRegistry};
 use crate::rid::Rid;
 
@@ -75,6 +76,15 @@ impl Drop for Demesne {
     }
 }
 
+lock_class! {
+    /// A demesne's own lock, held across each demesne-scoped export's body.
+    pub LOCK_DEMESNE
+}
+lock_class! {
+    /// The demesne registry's lock: taken only to resolve, insert or remove a handle, and under a demesne's lock when a body creates or destroys another.
+    pub LOCK_DEMESNE_REGISTRY: under [LOCK_DEMESNE]
+}
+
 // Every host holds a demesne to its creating thread, though only the web needs it (a WebGPU device can't leave the JS context that made it), so a game that would break on the web breaks on desktop first.
 static DEMESNES: RootRegistry<handle::Demesne, Demesne> = RootRegistry::new(
     "demesne",
@@ -82,9 +92,12 @@ static DEMESNES: RootRegistry<handle::Demesne, Demesne> = RootRegistry::new(
         why: "since on the web its render device can't leave that thread. [PLACEHOLDER-COPY: On desktop this rule could be relaxed; if you need that, contact the Buckminster developers.]",
     },
     "core::demesnes",
+    &LOCK_DEMESNE_REGISTRY,
+    &LOCK_DEMESNE,
 );
 
 /// Runs body on a demesne: every demesne-scoped export goes through here, so the owner-thread rule, re-entry refusal and panic poisoning hold for each (RootRegistry::with). Under a demesne's mutex, bodies construct RidAllocators (the RLL's child registries) and format RidErrors through the allocator-id registry, which is a leaf.
+#[track_caller]
 pub fn with_demesne<R>(
     rid: Rid<handle::Demesne>,
     body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,

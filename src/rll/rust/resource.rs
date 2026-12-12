@@ -7,9 +7,12 @@
 use std::ffi::c_void;
 use std::panic::catch_unwind;
 use std::ptr;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
+use buckminster_core::demesne::LOCK_DEMESNE;
 use buckminster_core::ffi::{FfiCode, FfiError, buckminster_enum, buckminster_object};
+use buckminster_core::lock::Mutex;
+use buckminster_core::lock_class;
 use buckminster_core::rid::Rid;
 use buckminster_webgpu_sys::webgpu as wg;
 
@@ -716,6 +719,9 @@ impl ReadbackSlot {
     }
 }
 
+// The readback's map slot, written by the map callback, which fires inside wgpuInstanceProcessEvents under the pumping demesne's lock.
+lock_class! { LOCK_RLL_MAP_DONE: under [LOCK_DEMESNE] }
+
 // A texture's readback in flight: the copy is submitted and the staging buffer's map requested; ProcessEvents (RenderPump) delivers the map into `slot`. Nothing waits on the GPU, which is what lets the browser run it.
 pub(crate) struct Readback {
     buffer: wg::WGPUBuffer,
@@ -777,7 +783,8 @@ impl Readback {
             wg::wgpuCommandBufferRelease(commands);
             wg::wgpuCommandEncoderRelease(encoder);
         }
-        let slot: Arc<Mutex<MapDone>> = Arc::new(Mutex::new(MapDone::default()));
+        let slot: Arc<Mutex<MapDone>> =
+            Arc::new(Mutex::new(&LOCK_RLL_MAP_DONE, MapDone::default()));
         let callback_info = wg::WGPUBufferMapCallbackInfo {
             nextInChain: ptr::null_mut(),
             mode: wg::WGPUCallbackMode_WGPUCallbackMode_AllowProcessEvents,

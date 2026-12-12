@@ -6,10 +6,11 @@ mod page;
 mod semantics;
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::Mutex;
 
 use buckminster_core::event::EventQueue;
 use buckminster_core::ffi::{FfiCode, FfiError, Flags, buckminster_export};
+use buckminster_core::lock::Mutex;
+use buckminster_core::lock_class;
 use buckminster_core::rid::{Rid, RidAllocator};
 #[cfg(target_os = "emscripten")]
 use buckminster_core::thread::ThreadOwner;
@@ -33,7 +34,9 @@ struct WebWindow {
 // Process-wide like the desktop platform, and thread-bound like it: one page, one set of canvases, whatever the demesnes, and every call from the thread that made the first, the one the page hands its canvases to. Windows and event queues share the binding.
 #[cfg(target_os = "emscripten")]
 static OWNER: ThreadOwner = ThreadOwner::new();
-static WINDOWS: Mutex<Option<RidAllocator<Window, WebWindow>>> = Mutex::new(None);
+lock_class! { LOCK_WEB_WINDOWS }
+static WINDOWS: Mutex<Option<RidAllocator<Window, WebWindow>>> =
+    Mutex::new(&LOCK_WEB_WINDOWS, None);
 
 // Natively this crate exists only for the FFI dump and its unit tests, which libtest runs on threads of their own, so the binding holds on the web alone.
 fn bind() -> Result<(), FfiError> {
@@ -42,6 +45,7 @@ fn bind() -> Result<(), FfiError> {
     Ok(())
 }
 
+#[track_caller]
 fn with_windows<R>(
     body: impl FnOnce(&mut RidAllocator<Window, WebWindow>) -> Result<R, FfiError>,
 ) -> Result<R, FfiError> {
@@ -50,6 +54,7 @@ fn with_windows<R>(
 }
 
 // Runs body on a registry, created on first use, with the panic caught inside the lock and re-raised after it drops: the export's guard still reports Panic, and the registry stays usable rather than poisoned for every later call, as desktop's platform state is (ARCHITECTURE.md "Poison policy": unscoped exports poison nothing).
+#[track_caller]
 fn with_contained<M, T, R>(
     registry: &Mutex<Option<RidAllocator<M, T>>>,
     allocator_name: &'static str,
@@ -160,7 +165,9 @@ fn create_surface(
 }
 
 // One queue per platform instance (the wasm test host makes one per test), so no page event outlives its platform into the next.
-static EVENT_QUEUES: Mutex<Option<RidAllocator<handle::WebEvents, WebEvents>>> = Mutex::new(None);
+lock_class! { LOCK_WEB_EVENT_QUEUES }
+static EVENT_QUEUES: Mutex<Option<RidAllocator<handle::WebEvents, WebEvents>>> =
+    Mutex::new(&LOCK_WEB_EVENT_QUEUES, None);
 
 struct WebEvents {
     events: EventQueue,
@@ -177,6 +184,7 @@ struct WebEvents {
     text: TextNormalizer,
 }
 
+#[track_caller]
 fn with_event_queues<R>(
     body: impl FnOnce(&mut RidAllocator<handle::WebEvents, WebEvents>) -> Result<R, FfiError>,
 ) -> Result<R, FfiError> {
@@ -184,6 +192,7 @@ fn with_event_queues<R>(
     with_contained(&EVENT_QUEUES, "host-web::event-queues", body)
 }
 
+#[track_caller]
 fn with_event_queue<R>(
     queue: Rid<handle::WebEvents>,
     what: &str,

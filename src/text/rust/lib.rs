@@ -5,15 +5,24 @@ pub mod handle;
 pub mod library;
 
 use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
+use buckminster_core::lock_class;
 use buckminster_core::registry::{Affinity, RootRegistry};
 use buckminster_core::rid::Rid;
 
 use editing::{TextBox, TextCaret, TextMotion, TextSpan};
 use library::{FontLibrary, Placement, TextAlign, TextGlyph, TextMetrics, TextRaster, TextStyle};
 
+lock_class! { LOCK_FONT_LIBRARY }
+lock_class! { LOCK_FONT_LIBRARY_REGISTRY: under [LOCK_FONT_LIBRARY] }
+
 // Shared: fonts, shaping and rasterizing are CPU state behind the library's own lock, so any thread may measure text (a loading thread, a worker), and calls on one library take turns. What must stay on one thread is GPU state, which the library has none of.
-static LIBRARIES: RootRegistry<handle::FontLibrary, FontLibrary> =
-    RootRegistry::new("font library", Affinity::Shared, "text::libraries");
+static LIBRARIES: RootRegistry<handle::FontLibrary, FontLibrary> = RootRegistry::new(
+    "font library",
+    Affinity::Shared,
+    "text::libraries",
+    &LOCK_FONT_LIBRARY_REGISTRY,
+    &LOCK_FONT_LIBRARY,
+);
 
 fn invalid(message: String) -> FfiError {
     FfiError::new(FfiCode::InvalidArgument, message)

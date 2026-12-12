@@ -1,7 +1,10 @@
 //! The desktop's assistive-tech bridge: AccessKit, fed the engine's semantics updates translated here, its requests queued for the pump to report. AccessKit calls its handlers on threads of its own (always another on Unix, the main thread on macOS, either on Windows), so they only queue, or read the window's tree; nothing here calls into C#.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
+
+use buckminster_core::lock::{Mutex, MutexGuard};
+use buckminster_core::lock_class;
 
 use accesskit::{
     Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, Affine,
@@ -17,7 +20,12 @@ use winit::window::WindowId;
 /// A text field's run gets its field's id with this bit set: the engine's ids are minted from 1 upward and never reach it.
 const RUN_BIT: u64 = 1 << 63;
 
+// Taken from AccessKit's threads and the platform thread, never under another engine lock.
+lock_class! { LOCK_ACCESSKIT_REQUESTS }
+lock_class! { LOCK_ACCESSKIT_TREE }
+
 // Nothing panics while holding these locks, so a poisoned one still holds whole data.
+#[track_caller]
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -25,8 +33,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// What assistive tech asked of a window's nodes, from AccessKit's threads, for the pump to report.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Requests(Arc<Mutex<Vec<(WindowId, ActionRequest)>>>);
+
+impl Default for Requests {
+    fn default() -> Requests {
+        Requests(Arc::new(Mutex::new(&LOCK_ACCESSKIT_REQUESTS, Vec::new())))
+    }
+}
 
 impl Requests {
     pub fn take(&self) -> Vec<(WindowId, ActionRequest)> {
@@ -35,8 +49,17 @@ impl Requests {
 }
 
 /// A window's whole tree as AccessKit last took it, kept so an adapter asking for the tree (when assistive tech first reads the window, or starts over) gets it at once, from whatever thread it asks on.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Tree(Arc<Mutex<TreeState>>);
+
+impl Default for Tree {
+    fn default() -> Tree {
+        Tree(Arc::new(Mutex::new(
+            &LOCK_ACCESSKIT_TREE,
+            TreeState::default(),
+        )))
+    }
+}
 
 #[derive(Default)]
 struct TreeState {

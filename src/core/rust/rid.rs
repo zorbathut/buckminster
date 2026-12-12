@@ -5,9 +5,10 @@
 //! Ported from Godot's core/templates/rid_owner.h, deviating deliberately: per-slot generations instead of a process-global counter (which wraps program-wide at ~2^31 allocations); a plain Vec of enum slots instead of chunked storage and sentinel encodings (the chunking serves lock-free readers we don't have, and the sentinels collide at generation 0x7FFFFFFF); and an allocator id stored in the RID rather than type safety by convention.
 
 use std::marker::PhantomData;
-use std::sync::Mutex;
 
 use crate::ffi::{BuckminsterValidate, BuckminsterWire};
+use crate::lock::Mutex;
+use crate::lock_class;
 
 /// Bit layout of a RID: low 20 bits slot index, next 20 bits generation, top 24 bits allocator id (high so a small garbage integer decodes to allocator 0, which belongs to nobody). Generation starts at 1 and the raw value 0 is reserved as null, so a live RID is never 0.
 ///
@@ -141,7 +142,9 @@ unsafe impl<M> BuckminsterValidate for Rid<M> {
 // Process-global allocator-id assignment. The vec index is the id, so no separate counter can drift from the name list. Slot 0 is seeded None and never claimed, so a zeroed or small garbage handle belongs to nobody. Ids are never recycled (reuse is exactly the aliasing the id exists to reject), so exhaustion is loud rather than wrapping.
 //
 // Leaf lock: nothing is called while ALLOCATOR_NAMES is held, above all no `log::` macro, since logging is the callback-rule-4 tripwire.
-static ALLOCATOR_NAMES: Mutex<Vec<Option<&'static str>>> = Mutex::new(Vec::new());
+lock_class! { LOCK_ALLOCATOR_NAMES: leaf }
+static ALLOCATOR_NAMES: Mutex<Vec<Option<&'static str>>> =
+    Mutex::new(&LOCK_ALLOCATOR_NAMES, Vec::new());
 
 // The guard is released before the cap check so an exhaustion panic fires outside the lock; panicking under it would poison ALLOCATOR_NAMES and bury the diagnostic under "mutex poisoned". The cost is one unreachable recorded name on a path that has already panicked.
 fn claim_allocator_id(name: &'static str) -> u32 {

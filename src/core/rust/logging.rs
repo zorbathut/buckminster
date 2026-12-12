@@ -7,12 +7,14 @@ use std::cell::Cell;
 use std::collections::VecDeque;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Mutex, Once, OnceLock, RwLock};
+use std::sync::{Once, OnceLock};
 use std::time::Instant;
 
 use crate::ffi::{
     BuckminsterRepr, FfiCode, FfiError, buckminster_enum, buckminster_export, buckminster_trait,
 };
+use crate::lock::{Mutex, RwLock};
+use crate::lock_class;
 
 /// The delivery target for buffered records, implemented by the engine's sink adapter. Internal: the public surface is the LogRecord delegate. The record span is valid only for the duration of the call.
 #[buckminster_trait(internal)]
@@ -136,11 +138,19 @@ struct LogBuffer {
     dropped: u64,
 }
 
-static BUFFER: Mutex<LogBuffer> = Mutex::new(LogBuffer {
-    records: VecDeque::new(),
-    dropped: 0,
-});
-static LOG_SINK: Mutex<Option<LogSinkProxy>> = Mutex::new(None);
+// The log's locks are leaves: anything may log under any engine lock, and nothing is taken under these.
+lock_class! { LOCK_LOG_BUFFER: leaf }
+lock_class! { LOCK_LOG_SINK: leaf }
+lock_class! { LOCK_LOG_CATEGORY_OVERRIDES: leaf }
+
+static BUFFER: Mutex<LogBuffer> = Mutex::new(
+    &LOCK_LOG_BUFFER,
+    LogBuffer {
+        records: VecDeque::new(),
+        dropped: 0,
+    },
+);
+static LOG_SINK: Mutex<Option<LogSinkProxy>> = Mutex::new(&LOCK_LOG_SINK, None);
 // Read on every log statement, written by every globals_init. Each channel filters itself beneath the single global max_level; otherwise {buffer: Error, stderr: Trace} would cap stderr at Error.
 static LEVEL_BUFFER: AtomicI32 = AtomicI32::new(0);
 static LEVEL_STDERR: AtomicI32 = AtomicI32::new(0);
@@ -156,7 +166,8 @@ static TICK: AtomicU64 = AtomicU64::new(0);
 // First initialization wins: config is last-wins, but the timebase must not move mid-process. Timestamps are process-relative; wall-clock time is not recoverable for a buffered record.
 static EPOCH: OnceLock<Instant> = OnceLock::new();
 // Buffer channel only, deliberately: stderr's threshold stays independent. A Vec because lookup is a longest-prefix scan over few entries; the flag keeps the no-overrides path lock-free.
-static CATEGORY_OVERRIDES: RwLock<Vec<(String, i32)>> = RwLock::new(Vec::new());
+static CATEGORY_OVERRIDES: RwLock<Vec<(String, i32)>> =
+    RwLock::new(&LOCK_LOG_CATEGORY_OVERRIDES, Vec::new());
 static OVERRIDES_PRESENT: AtomicBool = AtomicBool::new(false);
 
 /// Mirrors the globals tick counter for log records, updated inside globals' locked bodies so it cannot diverge.

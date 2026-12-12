@@ -1,17 +1,19 @@
 //! Per-demesne WebGPU initialization as an async state machine: `render_init_start` requests the adapter, and `render_pump` processes completions and advances adapter -> device -> clear probe -> Ready. Nothing here blocks on the GPU: the browser can't, so desktop doesn't either.
 //!
-//! Callback discipline: every request uses AllowProcessEvents, so completions fire only inside wgpuInstanceProcessEvents, on the pumping thread, while the pump holds the demesne mutex. Callbacks therefore never touch the demesne; they write into the completion slot (a leaf mutex) and return. Uncaptured-error (modeless) and device-lost (which also fires on device release) may fire from any thread at any time and only call `log::`, which is thread-safe.
+//! Callback discipline: every request uses AllowProcessEvents, so completions fire only inside wgpuInstanceProcessEvents, on the pumping thread, while the pump holds the demesne mutex. Callbacks therefore never touch the demesne; they write into the completion slot, whose lock class is declared under the demesne's and holds nothing but a log call, and return. Uncaptured-error (modeless) and device-lost (which also fires on device release) may fire from any thread at any time and only call `log::`, which is thread-safe.
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::panic::catch_unwind;
 use std::ptr;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
-use buckminster_core::demesne::{Demesne, with_demesne};
+use buckminster_core::demesne::{Demesne, LOCK_DEMESNE, with_demesne};
 use buckminster_core::ffi::{CallScope, FfiCode, FfiError, buckminster_enum, buckminster_export};
 use buckminster_core::handle;
+use buckminster_core::lock::Mutex;
+use buckminster_core::lock_class;
 use buckminster_core::rid::{Rid, RidAllocator};
 use buckminster_webgpu_sys::webgpu as wg;
 
@@ -39,6 +41,10 @@ buckminster_core::buckminster_roots!(
 );
 
 type Registry<M, E> = RidAllocator<M, E>;
+
+// The slots wgpu-native's completion callbacks write into, which fire inside wgpuInstanceProcessEvents under the pumping demesne's lock. They hold nothing but a log call.
+lock_class! { LOCK_RLL_COMPLETIONS: under [LOCK_DEMESNE] }
+lock_class! { LOCK_RLL_POP_DONE: under [LOCK_DEMESNE] }
 
 // Field order is teardown order: transients before what they record into, every child before `core` releases the device chain, and surfaces (which hold their windows) after the textures their frames came from. webgpu.h objects are refcounted, so the order is tidiness rather than safety, except surface-before-window, which SurfaceEntry's Drop owns.
 pub(crate) struct RenderState {
@@ -687,7 +693,7 @@ impl CallScope for PassScope {
 // Starts one pop whose result a later turn's ProcessEvents (render_pump) delivers into the returned slot.
 #[cfg(target_os = "emscripten")]
 fn start_pop(device: wg::WGPUDevice) -> Arc<Mutex<PopDone>> {
-    let slot: Arc<Mutex<PopDone>> = Arc::new(Mutex::new(PopDone::default()));
+    let slot: Arc<Mutex<PopDone>> = Arc::new(Mutex::new(&LOCK_RLL_POP_DONE, PopDone::default()));
     let callback_info = wg::WGPUPopErrorScopeCallbackInfo {
         nextInChain: ptr::null_mut(),
         mode: wg::WGPUCallbackMode_WGPUCallbackMode_AllowProcessEvents,
@@ -767,7 +773,7 @@ fn pop_error_scope(
     instance: wg::WGPUInstance,
     call: &str,
 ) -> Result<Option<(wg::WGPUErrorType, String)>, FfiError> {
-    let slot: Arc<Mutex<PopDone>> = Arc::new(Mutex::new(PopDone::default()));
+    let slot: Arc<Mutex<PopDone>> = Arc::new(Mutex::new(&LOCK_RLL_POP_DONE, PopDone::default()));
     let callback_info = wg::WGPUPopErrorScopeCallbackInfo {
         nextInChain: ptr::null_mut(),
         mode: wg::WGPUCallbackMode_WGPUCallbackMode_AllowSpontaneous,
@@ -1056,7 +1062,7 @@ pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), Ffi
             );
             return Ok(());
         }
-        let completions = Arc::new(Mutex::new(Completions::default()));
+        let completions = Arc::new(Mutex::new(&LOCK_RLL_COMPLETIONS, Completions::default()));
         let instance = unsafe { wg::wgpuCreateInstance(ptr::null()) };
         if instance.is_null() {
             init_failed(
@@ -1576,7 +1582,7 @@ mod tests {
     }
 
     fn resolved_pop(kind: wg::WGPUErrorType, message: &str) -> PendingPop {
-        let slot = Arc::new(Mutex::new(PopDone::default()));
+        let slot = Arc::new(Mutex::new(&LOCK_RLL_POP_DONE, PopDone::default()));
         slot.lock().expect("fresh slot").result = Some((
             wg::WGPUPopErrorScopeStatus_WGPUPopErrorScopeStatus_Success,
             kind,
@@ -1609,7 +1615,7 @@ mod tests {
             .push(resolved_pop(wg::WGPUErrorType_WGPUErrorType_NoError, ""));
         reports.pending.push(PendingPop {
             call: "render_texture_create",
-            slot: Arc::new(Mutex::new(PopDone::default())),
+            slot: Arc::new(Mutex::new(&LOCK_RLL_POP_DONE, PopDone::default())),
         });
         reports.deliver();
         assert_eq!(reports.pending.len(), 1, "the unresolved pop stays queued");
@@ -1630,7 +1636,7 @@ mod tests {
         let mut reports = DeferredReports::new(0x1);
         reports.pending.push(PendingPop {
             call: "render_texture_create",
-            slot: Arc::new(Mutex::new(PopDone::default())),
+            slot: Arc::new(Mutex::new(&LOCK_RLL_POP_DONE, PopDone::default())),
         });
     }
 

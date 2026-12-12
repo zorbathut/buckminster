@@ -97,7 +97,12 @@ impl Demesne {
 
 impl Drop for Demesne;
 
+lock_class! { /* generated items elided */ }
+
+lock_class! { /* generated items elided */ }
+
 /// Runs body on a demesne: every demesne-scoped export goes through here, so the owner-thread rule, re-entry refusal and panic poisoning hold for each (RootRegistry::with). Under a demesne's mutex, bodies construct RidAllocators (the RLL's child registries) and format RidErrors through the allocator-id registry, which is a leaf.
+#[track_caller]
 pub fn with_demesne<R>(
     rid: Rid<handle::Demesne>,
     body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,
@@ -889,6 +894,12 @@ pub trait LogSink {
     fn write(&mut self, record: &[u8]) -> Result<(), FfiError>;
 }
 
+lock_class! { /* generated items elided */ }
+
+lock_class! { /* generated items elided */ }
+
+lock_class! { /* generated items elided */ }
+
 /// Logs through `log::warn!` the first time this call site executes in the process. Unlike the C# once-latches it never resets per engine cycle: a per-callsite static cannot.
 #[macro_export]
 macro_rules! warn_once { /* body elided */ }
@@ -960,12 +971,16 @@ impl<M, T> RootRegistry<M, T> {
         kind: &'static str,
         affinity: Affinity,
         allocator_name: &'static str,
+        registry_class: &'static LockClass,
+        value_class: &'static LockClass,
     ) -> RootRegistry<M, T>;
 
     /// Registers a value, owned by the calling thread where the kind is pinned, and returns its handle.
+    #[track_caller]
     pub fn insert(&self, value: T) -> Rid<M>;
 
     /// Runs body on the value, which is what makes the kind's thread rule, re-entry refusal and poisoning hold for every export without each remembering them. A shared value's calls from several threads take turns on its lock.
+    #[track_caller]
     pub fn with<R>(
         &self,
         rid: Rid<M>,
@@ -973,6 +988,7 @@ impl<M, T> RootRegistry<M, T> {
     ) -> Result<R, FfiError>;
 
     /// Removes a value, from its owner thread where the kind is pinned. Works on poisoned values too. A pinned value drops here, on its own thread; a shared value drops once a call another thread has in flight finishes, on that thread.
+    #[track_caller]
     pub fn remove(&self, rid: Rid<M>) -> Result<(), FfiError>;
 }
 ```
@@ -1012,6 +1028,8 @@ impl<M> Rid<M> {
 unsafe impl<M> BuckminsterWire for Rid<M>;
 
 unsafe impl<M> BuckminsterValidate for Rid<M>;
+
+lock_class! { /* generated items elided */ }
 
 /// Why a RID operation failed. `remove` failures are errors while `get` failures are `None`: a stale lookup is a normal query the caller decides about, but a stale free is always a caller bug (double-free or cross-subsystem confusion), as in Godot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
