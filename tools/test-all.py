@@ -3,7 +3,6 @@
 import argparse
 import contextlib
 import functools
-import hashlib
 import json
 import os
 import shutil
@@ -241,16 +240,20 @@ def _run_web_page_notice(firefox: str, variant: webvariant.WebVariant) -> bool:
     return _report_page(lambda: websmoke.run_notice(firefox, wasmnative.served_dir(projectgen.web_publish_dir(layout, variant)), variant.isolated))
 
 
-# The export rows' output folders: outside the tree, since an export refuses a folder crash recovery would delete, and one per checkout, so worktrees don't collide. A passing row removes its own; a failing one leaves it to inspect, and the next run clears it.
+# An export row's folder, in the tree's own folder for them (buildguard.TEST_EXPORTS), which crash recovery spares, since an export refuses a folder recovery would delete. A passing row removes it; a failing one leaves it to inspect, and the next run clears it. Its page smoke's failure dumps go under _export_smoke_dir, which the row clears with it.
 def _export_out(row_name: str) -> str:
-    checkout = hashlib.sha256(os.path.abspath(util.repo_root()).encode()).hexdigest()[:8]
-    return os.path.join(provision.user_cache_root(), "export-rows", checkout, row_name)
+    return os.path.join(util.repo_root(), buildguard.TEST_EXPORTS, row_name)
+
+
+# Where an export's page smoke dumps its failures, under a subdirectory per browser: beside the export, in the tree, where CI's upload and the remote worker collect smoke-failures.
+def _export_smoke_dir(row_name: str) -> str:
+    return _export_out(row_name) + "-smoke"
 
 
 def _export_demo(context: "Context", target_name: str, row_name: str, symbols: str) -> str | None:
     """Exports the demo project as `target_name` through the command's own entry point (export.export_project), its checks and build included, and returns the export's folder."""
     out = _export_out(row_name)
-    for leftover in (out, out + ".partial", out + "-smoke-failures"):
+    for leftover in (out, out + ".partial", _export_smoke_dir(row_name)):
         _remove_tree(leftover)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     try:
@@ -352,10 +355,10 @@ def _export_web(context: "Context") -> bool:
         print(f"FAIL: {problem}")
     if problems:
         return False
-    if not _report_page(lambda: websmoke.run(browsers.CHROME, browsers.CHROME.executable(context.tc), game, out + "-smoke-failures", False)):
+    if not _report_page(lambda: websmoke.run(browsers.CHROME, browsers.CHROME.executable(context.tc), game, os.path.join(_export_smoke_dir("export-web-release"), browsers.CHROME.name, "smoke-failures"), False)):
         return False
     _remove_tree(out)
-    _remove_tree(out + "-smoke-failures")
+    _remove_tree(_export_smoke_dir("export-web-release"))
     return True
 
 

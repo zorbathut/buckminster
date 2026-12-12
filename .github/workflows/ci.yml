@@ -61,7 +61,7 @@ jobs:
         run: ./tool.bat check
       - name: Test matrix (${{ matrix.target }})
         run: ./tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
-      # A failed golden test dumps the actual image and a diff mask next to the test binary, a failed windowed smoke its last screenshot next to the demo's executable, and a failed page smoke its screenshots under the web publish; this upload is the only way to see them in CI.
+      # A failed golden test dumps the actual image and a diff mask next to the test binary, a failed windowed smoke its last screenshot next to the demo's executable, and a failed page smoke its screenshots under the web publish, or beside the export in .test-exports/; this upload is the only way to see them in CI.
       - &upload_failures
         name: Upload failure dumps
         if: failure()
@@ -73,8 +73,9 @@ jobs:
             src/target/**/golden-failures/**
             demo/*/.buckminster/desktop/bin/**/golden-failures/**
             demo/*/.buckminster/**/smoke-failures/**
+            .test-exports/**/smoke-failures/**
           if-no-files-found: ignore
-          # The smokes' dumps sit under a project's .buckminster/, which upload-artifact skips as hidden unless told otherwise.
+          # The smokes' dumps sit under a project's .buckminster/ or in .test-exports/, which upload-artifact skips as hidden unless told otherwise.
           include-hidden-files: true
 
   # As the Linux job, through tool.bat's cmd branch deliberately (the double-click path); its on-failure pause is CI-defused inside tool.bat. One tool.bat per step: a cmd script that runs a batch file without `call` never returns to it. The hosted runner has an interactive desktop, so the rows that take it (matrix.Row.desktop) run, one at a time; rows Windows can't run yet are reported NOT RUN with their reason.

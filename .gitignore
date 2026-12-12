@@ -47,3 +47,6 @@ src/*/tests/cs/Generated.Shaders/
 
 # test-all's per-run timing records (tools/lib/timingrecord.py), kept in the main checkout
 /.timings
+
+# test-all's export rows' folders (tools/lib/buildguard.py TEST_EXPORTS)
+/.test-exports/

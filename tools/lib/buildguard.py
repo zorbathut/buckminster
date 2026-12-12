@@ -197,8 +197,10 @@ def output_roots(tree: str, projects: list[str], crashed: bool, build_dir: str |
     return [unique[key] for key in sorted(unique)]
 
 
-# Ignored paths in the tree that aren't build outputs, so recovery never deletes them: the toolchains and the tools' venv and caches (each with its own owner), the remote worker's caches, this module's own state, the history of test-all's timing records, IDE and user settings, and trybuild's scratch dir, which the ffi-macros tests rewrite whole on every run.
-NOT_OUTPUTS = (".tools", ".ilmarinen-cache", ".claude/worktrees", STATE_DIR, timingrecord.HISTORY_DIR, ".idea", ".vs", "tools/lib/.venv", "tools/lib/.pytest_cache", "src/ffi-macros/wip")
+# test-all's export rows' folders (test-all's _export_out). Not recovered, since an export refuses a folder recovery deletes; each row clears its own before exporting, so nothing torn or stale is ever read.
+TEST_EXPORTS = ".test-exports"
+# Ignored paths in the tree that aren't build outputs, so recovery never deletes them: the toolchains and the tools' venv and caches (each with its own owner), the remote worker's caches, this module's own state, the history of test-all's timing records, IDE and user settings, and test scratch that each run of its tests rewrites whole: trybuild's (the ffi-macros tests) and test-all's exports (its export rows).
+NOT_OUTPUTS = (".tools", ".ilmarinen-cache", ".claude/worktrees", STATE_DIR, timingrecord.HISTORY_DIR, ".idea", ".vs", "tools/lib/.venv", "tools/lib/.pytest_cache", "src/ffi-macros/wip", TEST_EXPORTS)
 NOT_OUTPUT_NAMES = ("__pycache__",)
 NOT_OUTPUT_SUFFIXES = (".csproj.user", ".DotSettings.user", ".pyc", "/.claude/settings.local.json")
 

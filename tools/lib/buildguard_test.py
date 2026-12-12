@@ -358,6 +358,18 @@ class CoverageTests(unittest.TestCase):
             _touch(os.path.join(tree, "stray-output", "nested", "x"))
             self.assertEqual(buildguard.uncovered_outputs(tree), ["stray-output/"])
 
+    def test_test_alls_exports_are_ignored_and_neither_reported_nor_recovered(self) -> None:
+        # The repository's own .gitignore, which must ignore the folder; the export refuses a folder recovery deletes (export.check_out_dir).
+        with _fixture() as tree:
+            with open(os.path.join(util.repo_root(), ".gitignore"), encoding="utf-8") as source, open(os.path.join(tree, ".gitignore"), "w", encoding="utf-8") as handle:
+                handle.write(source.read())
+            export_dir = os.path.join(tree, buildguard.TEST_EXPORTS, "export-web-release")
+            _touch(os.path.join(export_dir, "game", "index.html"))
+            self.assertEqual(subprocess.run(["git", "check-ignore", "-q", os.path.join(export_dir, "game", "index.html")], cwd=tree).returncode, 0)
+            self.assertEqual(buildguard.uncovered_outputs(tree), [])
+            roots = [root.path for root in buildguard.output_roots(tree, [], crashed=True, build_dir=None)]
+            self.assertEqual([root for root in roots if os.path.commonpath([root, export_dir]) == root], [])
+
 
 if __name__ == "__main__":
     unittest.main()
