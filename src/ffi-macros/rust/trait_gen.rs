@@ -82,8 +82,11 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
             let result_ty = &method.result_ty;
             let result_expr = &method.result_expr;
             let message = format!("{trait_name_str}::{name} returned error code {{code}}");
+            let site = format!("the C# callback {trait_name_str}::{name}");
             quote! {
                 fn #name(&mut self #(, #params)*) -> ::core::result::Result<#result_ty, ::buckminster_core::ffi::FfiError> {
+                    // Callback rule 4: a lock held across the call could deadlock against a call back in.
+                    ::buckminster_core::lock::assert_none_held(#site);
                     #(#out_locals)*
                     let code = (self.#name)(self.userdata #(, #args)*);
                     if code != 0 {
@@ -161,6 +164,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         " Owns a `{vtable_name_str}`: implements `{trait_name_str}` by forwarding, and Drop calls the release pointer so the C#-side registration dies with the proxy (deterministic lifetime, no GC timing)."
     );
     let release_warning = format!("{trait_name_str} release returned error code {{code}}");
+    let release_site = format!("the C# callback {trait_name_str} release");
 
     Ok(quote! {
         #item
@@ -214,6 +218,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
 
         impl Drop for #proxy_name {
             fn drop(&mut self) {
+                ::buckminster_core::lock::assert_none_held(#release_site);
                 // A failed release leaks a registration, so error, not warn. The thunk stashed its exception C#-side, to attach as InnerException to whatever surfaces next on this thread.
                 let code = (self.vtable.release)(self.vtable.userdata);
                 if code != 0 {

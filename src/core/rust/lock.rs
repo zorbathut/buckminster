@@ -589,6 +589,52 @@ mod tests {
         assert_none_held("after the poisoned guard dropped");
     }
 
+    extern "C" fn demo_invoke(_userdata: u64, value: i32, out_value: *mut i32) -> i32 {
+        // SAFETY: the generated caller passes its own out-local.
+        unsafe { *out_value = value };
+        0
+    }
+
+    extern "C" fn demo_release(_userdata: u64) -> i32 {
+        0
+    }
+
+    fn demo_vtable() -> crate::CallbackDemoVtable {
+        crate::CallbackDemoVtable {
+            userdata: 0,
+            invoke: demo_invoke,
+            release: demo_release,
+        }
+    }
+
+    // Callback rule 4 as the generated code checks it: every call into C#, and every release, from any #[buckminster_trait].
+    #[buckminster_test_support::test]
+    fn generated_callback_calls_refuse_a_held_lock() {
+        use crate::CallbackDemo;
+        log.expect(log::Level::Error, is_lock_report);
+        log.expect(log::Level::Error, is_lock_report);
+        let mut vtable = demo_vtable();
+        assert!(
+            vtable.invoke(3).is_ok_and(|value| value == 3),
+            "nothing held, so the call goes through"
+        );
+        drop(crate::CallbackDemoProxy::from_vtable(demo_vtable()));
+        let outer = Mutex::new(&LOCK_TEST_OUTER, ());
+        let invoked = panic_text(|| {
+            let _outer = outer.lock().unwrap();
+            let returned = demo_vtable().invoke(3);
+            unreachable!("the call panics before returning: {}", returned.is_ok());
+        });
+        assert!(invoked.contains("CallbackDemo::invoke"), "{invoked}");
+        let outer = Mutex::new(&LOCK_TEST_OUTER, ());
+        let released = panic_text(|| {
+            let proxy = crate::CallbackDemoProxy::from_vtable(demo_vtable());
+            let _outer = outer.lock().unwrap();
+            drop(proxy);
+        });
+        assert!(released.contains("CallbackDemo release"), "{released}");
+    }
+
     #[buckminster_test_support::test]
     fn calling_out_with_a_lock_held_is_reported() {
         log.expect(log::Level::Error, is_lock_report);
