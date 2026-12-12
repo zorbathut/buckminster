@@ -2,53 +2,8 @@ name: safari-probe
 on:
   push:
 
-env:
-  BUCKMINSTER_PROVISION_YES: "1"
-
 jobs:
-  standalone:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-15, macos-26-intel]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v5
-      - name: System
-        run: |
-          sw_vers
-          sysctl -n hw.model machdep.cpu.brand_string hw.ncpu hw.memsize || true
-          system_profiler SPDisplaysDataType SPHardwareDataType || true
-          defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString || true
-          safaridriver --version || true
-          python3 --version
-      - name: Enable safaridriver
-        run: |
-          time sudo safaridriver --enable; echo "exit $?"
-      - name: Probe
-        timeout-minutes: 15
-        run: python3 probe/safari_probe.py standalone out
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: standalone-${{ matrix.os }}
-          path: out
-
-  export:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-      - run: sudo apt-get update
-      - name: Export web-release
-        run: ./tool.bat export demo/usergame web-release export-out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-release-game
-          path: export-out/game
-          include-hidden-files: true
-
-  export-safari:
-    needs: export
+  metal:
     strategy:
       fail-fast: false
       matrix:
@@ -56,17 +11,50 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
+      - run: swift probe/metal.swift
+
+  safari:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [standalone, export]
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
+        if: matrix.mode == 'export'
         with:
           name: web-release-game
           path: game
-      - name: Enable safaridriver
-        run: sudo safaridriver --enable
+          run-id: 48974956269
+          github-token: ${{ github.token }}
+      - name: Allow WebGPU in a VM
+        run: |
+          for domain in -g com.apple.Safari com.apple.WebKit.GPU com.apple.WebKit.WebContent; do
+            defaults write $domain WebKitAllowWebGPUOnVMs -bool YES && echo "wrote $domain" || echo "could not write $domain"
+          done
+          defaults read -g WebKitAllowWebGPUOnVMs || true
+      - run: sudo safaridriver --enable
       - name: Probe
         timeout-minutes: 15
-        run: python3 probe/safari_probe.py export game out
+        run: python3 probe/safari_probe.py ${{ matrix.mode }} ${{ matrix.mode == 'export' && 'game' || '' }} out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: export-${{ matrix.os }}
+          name: safari-${{ matrix.mode }}
+          path: out
+
+  chrome:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - name: Probe
+        timeout-minutes: 15
+        run: |
+          ls "$CHROMEWEBDRIVER" || true
+          PROBE_DRIVER="$CHROMEWEBDRIVER/chromedriver" python3 probe/safari_probe.py standalone out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chrome-standalone
           path: out

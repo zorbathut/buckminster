@@ -45,7 +45,7 @@ window.__probe = {done: false};
   p.ua = navigator.userAgent; p.dpr = devicePixelRatio; p.inner = [innerWidth, innerHeight]; p.screen = [screen.width, screen.height];
   p.hasGpu = !!navigator.gpu;
   p.devicePixelContentBoxSize = typeof ResizeObserverEntry !== 'undefined' && 'devicePixelContentBoxSize' in ResizeObserverEntry.prototype;
-  p.webgl2 = !!document.createElement('canvas').getContext('webgl2');
+  { const gl = document.createElement('canvas').getContext('webgl2'); p.webgl2 = !!gl; if (gl) { const x = gl.getExtension('WEBGL_debug_renderer_info'); p.webglRenderer = x ? [gl.getParameter(x.UNMASKED_VENDOR_WEBGL), gl.getParameter(x.UNMASKED_RENDERER_WEBGL)] : gl.getParameter(gl.RENDERER); } }
   try {
     if (navigator.gpu) {
       p.preferredFormat = navigator.gpu.getPreferredCanvasFormat();
@@ -119,7 +119,7 @@ class Driver:
         self.log = log
         self.port = free_port()
         started = time.monotonic()
-        self.process = subprocess.Popen(["safaridriver", "-p", str(self.port)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.process = subprocess.Popen([os.environ.get("PROBE_DRIVER", "safaridriver"), *([f"--port={self.port}"] if "chromedriver" in os.environ.get("PROBE_DRIVER", "") else ["-p", str(self.port)])], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         while True:
             try:
                 status = self.call("GET", "/status", timeout=2)
@@ -244,6 +244,12 @@ def window_steps(driver, log, out, tag):
     step(log, f"{tag}_rect_after", lambda: driver.s("GET", "/window/rect"))
 
 
+def caps():
+    if "chromedriver" in os.environ.get("PROBE_DRIVER", ""):
+        return {"browserName": "chrome", "goog:chromeOptions": {"args": ["--enable-unsafe-webgpu", "--window-size=800,680"]}}
+    return {"browserName": "safari"}
+
+
 def standalone(out, log):
     page_dir = os.path.join(out, "page")
     os.makedirs(page_dir, exist_ok=True)
@@ -260,7 +266,7 @@ def standalone(out, log):
             driver.session = None
         except Exception as error:
             log["bidi_session"] = {"ok": False, "error": str(error)}
-        step(log, "session", lambda: driver.new_session({"browserName": "safari"}))
+        step(log, "session", lambda: driver.new_session(caps()))
         step(log, "navigate", lambda: driver.s("POST", "/url", {"url": url}))
         step(log, "probe", lambda: (wait_for(driver, "return window.__probe.done", 60), time.sleep(2), driver.run("return window.__probe"))[2])
         step(log, "shot_viewport", lambda: driver.screenshot(os.path.join(out, "standalone-viewport.png")))
@@ -278,7 +284,7 @@ def standalone(out, log):
     # A second session, to see whether a fresh one starts as fast and cleanly.
     driver = Driver(log.setdefault("second", {}))
     try:
-        step(log["second"], "session", lambda: driver.new_session({"browserName": "safari"}))
+        step(log["second"], "session", lambda: driver.new_session(caps()))
     finally:
         driver.close()
 
@@ -287,12 +293,13 @@ def export(game, out, log):
     url = serve(game)
     driver = Driver(log)
     try:
-        step(log, "session", lambda: driver.new_session({"browserName": "safari"}))
+        step(log, "session", lambda: driver.new_session(caps()))
         step(log, "set_rect", lambda: driver.s("POST", "/window/rect", {"x": 0, "y": 0, "width": 640, "height": 560}))
         step(log, "navigate", lambda: driver.s("POST", "/url", {"url": url}))
         step(log, "window_line", lambda: wait_for(driver, "return (window.__console || []).some(l => l.includes('ModuleDemoWindowed: window '))", 120))
         time.sleep(2)
         step(log, "page_state", lambda: driver.run("const c = document.querySelector('canvas'); return {title: document.title, dpr: devicePixelRatio, inner: [innerWidth, innerHeight], canvas: c && c.getBoundingClientRect().toJSON(), backing: c && [c.width, c.height], gpu: !!navigator.gpu}"))
+        step(log, "body_text", lambda: driver.run("return [document.body.innerText, document.body.innerHTML.slice(0, 3000)]"))
         step(log, "shot_first", lambda: driver.screenshot(os.path.join(out, "export-first.png")))
         step(log, "find_canvas", lambda: driver.s("POST", "/element", {"using": "css selector", "value": "canvas"}))
         canvas = log["find_canvas"].get("value", {}).get(ELEMENT) if log["find_canvas"]["ok"] else None
