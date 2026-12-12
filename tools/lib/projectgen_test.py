@@ -345,6 +345,46 @@ class Plan(unittest.TestCase):
                 projectgen.plan(os.path.join(directory, "nothing"), _engine(directory))
             self.assertIn("project.xml", str(raised.exception))
 
+    # project.xml's packages are the one way a project takes engine packages, which an export's native link follows (tools/lib/linkset.py).
+    def test_a_library_referencing_an_engine_package_directly_is_refused(self) -> None:
+        for include in ["$(BuckminsterRoot)src/testgeneral/cs/Test.testgeneral.csproj", "../engine/src/testgeneral/cs/Test.testgeneral.csproj"]:
+            with self.subTest(include=include), tempfile.TemporaryDirectory() as directory:
+                engine = _engine(directory)
+                project = self._project(directory, '<package name="testcore"/>', library=False)
+                _write(os.path.join(project, "Test.Game.csproj"), _csproj([include]))
+                with self.assertRaises(projectgen.ProjectError) as raised:
+                    projectgen.plan(project, engine)
+                self.assertIn("testgeneral", str(raised.exception))
+                self.assertIn("project.xml", str(raised.exception))
+
+    def test_an_engine_package_reached_through_the_projects_own_csproj_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            project = self._project(directory, "", library=False)
+            _write(os.path.join(project, "Test.Game.csproj"), _csproj(["../shared/Test.Shared.csproj"]))
+            _write(os.path.join(directory, "shared", "Test.Shared.csproj"), _csproj(["$(MSBuildThisFileDirectory)../engine/src/testcore/cs/Test.testcore.csproj"]))
+            with self.assertRaises(projectgen.ProjectError) as raised:
+                projectgen.plan(project, engine)
+            self.assertIn("testcore", str(raised.exception))
+
+    def test_the_projects_own_references_and_its_tests_references_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            project = self._project(directory, '<package name="testcore"/>', library=False)
+            _write(os.path.join(project, "Test.Game.csproj"), _csproj(["../shared/Test.Shared.csproj"]))
+            _write(os.path.join(directory, "shared", "Test.Shared.csproj"), _csproj([]))
+            # Tests never ship, so they may reach any engine project.
+            _write(os.path.join(project, "tests", "Unit", "Test.Game.Tests.csproj"), _csproj(["$(BuckminsterRoot)src/testgeneral/cs/Test.testgeneral.csproj"]))
+            projectgen.plan(project, engine)
+
+    def test_a_library_reference_the_tool_cant_resolve_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            project = self._project(directory, "", library=False)
+            _write(os.path.join(project, "Test.Game.csproj"), _csproj(["$(SomewhereElse)Test.Shared.csproj"]))
+            with self.assertRaises(projectgen.ProjectError):
+                projectgen.plan(project, engine)
+
     def test_an_executable_named_like_its_library_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             project = self._project(directory, "", library=False, name="Test Game")

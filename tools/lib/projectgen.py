@@ -104,6 +104,11 @@ def parse_project(text: str, source: str) -> Project:
 
 def _project_references(csproj: str) -> list[str]:
     """The absolute paths a csproj's ProjectReference items name. Only literal relative paths: a package's edges must be readable without evaluating MSBuild."""
+    return _references(csproj, {}, "package edges are read from it without MSBuild")
+
+
+def _references(csproj: str, properties: dict[str, str], why: str) -> list[str]:
+    """_project_references, also expanding `properties` (an MSBuild property's name and its value) where an Include starts with one; `why` says why anything else is refused."""
     try:
         root = ElementTree.parse(csproj).getroot()
     except ElementTree.ParseError as error:
@@ -112,11 +117,37 @@ def _project_references(csproj: str) -> list[str]:
     for group in root.iter("ItemGroup"):
         for item in group.iter("ProjectReference"):
             include = item.get("Include", "")
-            if "$(" in include or "*" in include or group.get("Condition") is not None or item.get("Condition") is not None:
-                raise ProjectError(f"{csproj}: ProjectReference '{include}' must be an unconditional literal relative path, since package edges are read from it without MSBuild")
+            expanded = include
+            for name, value in properties.items():
+                if expanded.startswith(f"$({name})"):
+                    expanded = value + expanded[len(f"$({name})"):]
+            if "$(" in expanded or "*" in expanded or group.get("Condition") is not None or item.get("Condition") is not None:
+                allowed = "".join(f" or start with $({name})" for name in properties)
+                raise ProjectError(f"{csproj}: ProjectReference '{include}' must be an unconditional literal relative path{allowed}, since {why}")
             # MSBuild accepts either separator on every platform, and Visual Studio writes backslashes.
-            references.append(os.path.normcase(os.path.normpath(os.path.join(os.path.dirname(csproj), include.replace("\\", "/")))))
+            references.append(os.path.normcase(os.path.normpath(os.path.join(os.path.dirname(csproj), expanded.replace("\\", "/")))))
     return references
+
+
+def _refuse_engine_references(library: str, engine_root: str, packages: dict[str, Package], source: str) -> None:
+    """Refuses a project whose library reaches an engine package's project by a ProjectReference of its own, directly or through other csprojs outside the engine: project.xml's packages are the one way in, which is what an export's native link follows (tools/lib/linkset.py). Refused for every command, not only an export, so a project that runs also exports. The early, friendly error only: the walk reads csprojs without MSBuild, so it can't see a reference a Directory.Build.props or an import adds, nor one past an engine project that isn't a package (the walk ends there), and the export's own check of what it ships (export.check_link_set) is the guarantee."""
+    by_project = {os.path.normcase(package.project): name for name, package in packages.items()}
+    engine_src = os.path.normcase(os.path.join(os.path.abspath(engine_root), "src")) + os.sep
+    seen: set[str] = set()
+    pending = [os.path.normcase(os.path.abspath(library))]
+    while pending:
+        csproj = pending.pop()
+        if csproj in seen:
+            continue
+        seen.add(csproj)
+        if not os.path.isfile(csproj):
+            raise ProjectError(f"{library} reaches {csproj} through its ProjectReferences, which doesn't exist")
+        properties = {"BuckminsterRoot": engine_root.rstrip("/\\") + "/", "MSBuildThisFileDirectory": os.path.dirname(csproj) + "/"}
+        for reference in _references(csproj, properties, "the tool reads which engine packages the project's library reaches from it"):
+            if reference in by_project:
+                raise ProjectError(f"{csproj} references the engine package '{by_project[reference]}' itself; remove that ProjectReference and list the package in {source} (<package name=\"{by_project[reference]}\"/>), the one way a project takes engine packages, whose list decides the native code an export links")
+            if not reference.startswith(engine_src):
+                pending.append(reference)
 
 
 def load_packages(engine_root: str) -> dict[str, Package]:
@@ -286,6 +317,8 @@ def plan(project_dir: str, engine_root: str) -> Layout:
     if len(libraries) > 1:
         raise ProjectError(f"{project_dir}: a project holds at most one library csproj at its root, found {', '.join(os.path.basename(path) for path in libraries)}")
     library = libraries[0] if libraries else None
+    if library is not None:
+        _refuse_engine_references(library, engine_root, packages, source)
     if library is None and project.usergame is not None:
         raise ProjectError(f"{source}: <entry usergame=\"{project.usergame}\"> names code, but the project has no library csproj to hold it")
     # The executable copies every assembly it references into one directory, so a name it shares with one of them is a collision.
