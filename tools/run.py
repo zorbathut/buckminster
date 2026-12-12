@@ -1,10 +1,11 @@
-"""`./tool.bat run <project-dir> [args...]` -- build the engine, generate and build the Buckminster project in <project-dir> (the directory holding its project.xml, relative to where you ran the tool), and run its desktop executable with the remaining arguments (--headless, for one)."""
+"""`./tool.bat run <project-dir> [args...]` -- build what the project's desktop executable needs (not its tests), generate and build the Buckminster project in <project-dir> (the directory holding its project.xml, relative to where you ran the tool), and run its desktop executable with the remaining arguments (--headless, for one)."""
 
 import os
 import subprocess
 import sys
 
 from lib import buildguard
+from lib import buildtargets
 from lib import projectgen
 from lib import shadergen
 from lib import toolchains
@@ -25,14 +26,14 @@ def run(args: list[str]) -> None:
         raise RuntimeError("BUCKMINSTER_INVOCATION_DIR is not set -- run this via ./tool.bat run, which records the directory it was invoked from")
     project_dir = os.path.abspath(os.path.join(invocation_dir, args[0]))
     tc = toolchains.ensure_toolchains(NEEDS)
-    # The engine's native half, generated bindings and library shaders first, through scons's ordering; the project's own dotnet build then builds the engine assemblies it references, and nothing a desktop run doesn't use (the wasm hosts).
+    # What the desktop executable needs from scons (buildtargets.executable_targets); its own dotnet build then builds the engine assemblies it references, and nothing a desktop run doesn't use (the project's tests, the wasm hosts).
     with buildguard.guard(tc.cargo):
         # Inside the guard, so the children see its token (buildguard.ENV_TOKEN).
         env = toolchains.tool_env(tc)
-        util.run(["scons", "build-rust", "build-codegen", "build-shaders-engine"], cwd=util.repo_root(), env=env)
+        util.run(["scons", *buildtargets.executable_targets(None, buildtargets.BuildKind.DEV)], cwd=util.repo_root(), env=env)
         buildguard.record_project(project_dir)
         try:
-            layout = projectgen.build(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
+            layout = projectgen.build_desktop(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
             dll = projectgen.executable(layout, util.repo_root(), tc.dotnet)
         except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError) as error:
             print(f"Error: {error}")

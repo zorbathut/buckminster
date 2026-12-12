@@ -1,4 +1,4 @@
-"""`./tool.bat serve <project-dir> [port] [--release] [--aot] [--threads]` -- build the engine, generate the Buckminster project in <project-dir> (the directory holding its project.xml, relative to where you ran the tool), publish its web executable as the web build variant the flags name (tools/lib/webvariant.py), and serve the page until Ctrl+C. Static files only: the page needs no server side (docs/wasm-toolchain.md "Deployment shape"), though a threaded page must be served cross-origin isolated."""
+"""`./tool.bat serve <project-dir> [port] [--release] [--aot] [--threads]` -- build what the project's web executable needs, generate the Buckminster project in <project-dir> (the directory holding its project.xml, relative to where you ran the tool), publish its web executable as the web build variant the flags name (tools/lib/webvariant.py), and serve the page until Ctrl+C. Static files only: the page needs no server side (docs/wasm-toolchain.md "Deployment shape"), though a threaded page must be served cross-origin isolated."""
 
 import functools
 import http.server
@@ -54,16 +54,16 @@ def run(args: list[str]) -> None:
     project_dir = os.path.abspath(os.path.join(invocation_dir, args[0]))
     port = int(args[1]) if len(args) == 2 else 8000
     tc = toolchains.ensure_toolchains(NEEDS)
-    # The whole engine build: the web executable links the wasm staticlib and the web WebGPU provider, which a desktop run doesn't need, plus whatever the variant links beyond them.
+    # What the variant's web executable needs from scons (buildtargets.executable_targets); the publish then builds the assemblies it references, in its own lane, as an export's does.
     with buildguard.guard(tc.cargo):
         # Inside the guard, so the children see its token (buildguard.ENV_TOKEN).
         env = toolchains.tool_env(tc)
-        util.run(["scons", "build", *buildtargets.executable_targets(variant, buildtargets.BuildKind.DEV)], cwd=util.repo_root(), env=env)
+        util.run(["scons", *buildtargets.executable_targets(variant, buildtargets.BuildKind.DEV)], cwd=util.repo_root(), env=env)
         buildguard.record_project(project_dir)
         try:
-            layout = projectgen.build(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
+            layout = projectgen.prepare(project_dir, util.repo_root(), shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
             page = wasmnative.publish(tc.dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), util.repo_root(), variant, wasmnative.dev_flavour(variant))
-        except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError, wasmnative.PublishError) as error:
+        except (projectgen.ProjectError, shadergen.ShaderError, wasmnative.PublishError) as error:
             print(f"Error: {error}")
             sys.exit(1)
     handler = functools.partial(_HandlerIsolated if variant.isolated else _Handler, directory=page)

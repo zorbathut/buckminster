@@ -565,20 +565,36 @@ def prepare(project_dir: str, engine_root: str, shader_tools: shadergen.ShaderTo
 def build(project_dir: str, engine_root: str, dotnet: str, shader_tools: shadergen.ShaderTools) -> Layout:
     """Generates a project's glue, compiles its shaders, and builds its solution (library, tests, executable). A failing build raises ProjectBuildError after dotnet has printed its errors; a failing shader raises shadergen.ShaderError."""
     layout = prepare(project_dir, engine_root, shader_tools)
-    command = [dotnet, "build", layout.solution]
+    _dotnet_build(layout, engine_root, dotnet, layout.solution)
+    _write_desktop_notices(layout, engine_root, dotnet)
+    return layout
+
+
+def build_desktop(project_dir: str, engine_root: str, dotnet: str, shader_tools: shadergen.ShaderTools) -> Layout:
+    """build's desktop executable alone, and the library it references, without the project's tests: what running the game needs. Raises as build does."""
+    layout = prepare(project_dir, engine_root, shader_tools)
+    _dotnet_build(layout, engine_root, dotnet, layout.desktop_project)
+    _write_desktop_notices(layout, engine_root, dotnet)
+    return layout
+
+
+def _dotnet_build(layout: Layout, engine_root: str, dotnet: str, target: str) -> None:
+    command = [dotnet, "build", target]
     print("Executing: " + " ".join(command))
     # cwd in the engine, whose global.json pins the SDK and opts into the test runner; a project outside the checkout has none of its own.
     code = subprocess.run(command, cwd=engine_root).returncode
     if code != 0:
         raise ProjectBuildError(f"building {layout.project_dir} failed (dotnet exit {code}; its errors are above)")
-    # The desktop output's .NET license notices, beside the engine's native half that Buckminster.Core.csproj copies in (tools/lib/notices.py).
+
+
+def _write_desktop_notices(layout: Layout, engine_root: str, dotnet: str) -> None:
+    """The desktop output's .NET license notices, beside the engine's native half that Buckminster.Core.csproj copies in (tools/lib/notices.py)."""
     properties = _desktop_properties(layout, engine_root, dotnet, ["TargetPath", "MSBuildProjectExtensionsPath"])
     try:
         text = notices.dotnet_notices(properties["MSBuildProjectExtensionsPath"], f"{os.path.splitext(os.path.basename(properties['TargetPath']))[0]} (desktop build): .NET notices")
     except notices.NoticesError as error:
         raise ProjectError(str(error)) from error
     notices.write_if_changed(os.path.join(os.path.dirname(properties["TargetPath"]), notices.NOTICES_DIR, notices.DOTNET_NOTICES), text)
-    return layout
 
 
 def _desktop_properties(layout: Layout, engine_root: str, dotnet: str, names: list[str]) -> dict[str, str]:
