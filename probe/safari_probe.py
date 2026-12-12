@@ -18,6 +18,7 @@ import traceback
 import urllib.error
 import urllib.request
 
+READBACK = '''const snapshot = (canvas, fx, fy) => { const snap = document.createElement('canvas'); snap.width = canvas.width; snap.height = canvas.height; const s2 = snap.getContext('2d'); s2.drawImage(canvas, 0, 0); return [...s2.getImageData(Math.floor(canvas.width * fx), Math.floor(canvas.height * fy), 1, 1).data]; }; return Array.from(document.querySelectorAll('canvas')).map(canvas => ({id: canvas.id, size: [canvas.width, canvas.height], center: snapshot(canvas, 0.5, 0.5), corner: snapshot(canvas, 0.05, 0.05), quarter: snapshot(canvas, 0.25, 0.5)}));'''
 ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
 META = ""
 SHIFT = ""
@@ -74,6 +75,7 @@ window.__probe = {done: false};
           pass.end();
           if (p.frames === 10) e.copyTextureToBuffer({texture, origin: {x: 5, y: 5}}, {buffer: readback, bytesPerRow: 256}, {width: 1, height: 1});
           d.queue.submit([e.finish()]);
+          if (p.frames === 10) { const snap = document.createElement('canvas'); snap.width = 4; snap.height = 4; const s2 = snap.getContext('2d'); s2.drawImage(c, 0, 0, 4, 4); p.drawImageSameTask = [...s2.getImageData(1, 1, 1, 1).data]; }
           if (p.frames === 10) readback.mapAsync(GPUMapMode.READ).then(() => { p.readback = [...new Uint8Array(readback.getMappedRange(0, 4))]; readback.unmap(); }, err => { p.readback = String(err); });
           p.frames++;
           requestAnimationFrame(frame);
@@ -282,6 +284,7 @@ def standalone(out, log):
         step(log, "probe", lambda: (wait_for(driver, "return window.__probe.done", 60), time.sleep(2), driver.run("return window.__probe"))[2])
         step(log, "shot_viewport", lambda: driver.screenshot(os.path.join(out, "standalone-viewport.png")))
         step(log, "screencapture", lambda: screencapture(os.path.join(out, "standalone-screen.png")))
+        step(log, "canvas_readback", lambda: driver.run(READBACK))
         step(log, "find_canvas", lambda: driver.s("POST", "/element", {"using": "css selector", "value": "canvas"}))
         canvas = log["find_canvas"].get("value", {}).get(ELEMENT) if log["find_canvas"]["ok"] else None
         if canvas:
@@ -314,6 +317,7 @@ def export(game, out, log):
         step(log, "body_text", lambda: driver.run("return [document.body.innerText, document.body.innerHTML.slice(0, 3000)]"))
         step(log, "shot_first", lambda: driver.screenshot(os.path.join(out, "export-first.png")))
         step(log, "screencapture", lambda: screencapture(os.path.join(out, "export-screen.png")))
+        step(log, "canvas_readback", lambda: driver.run(READBACK))
         step(log, "find_canvas", lambda: driver.s("POST", "/element", {"using": "css selector", "value": "canvas"}))
         canvas = log["find_canvas"].get("value", {}).get(ELEMENT) if log["find_canvas"]["ok"] else None
         if canvas:
@@ -321,6 +325,7 @@ def export(game, out, log):
         input_steps(driver, log, canvas)
         window_steps(driver, log, out, "export")
         time.sleep(2)
+        step(log, "canvas_readback_last", lambda: driver.run(READBACK))
         step(log, "shot_last", lambda: driver.screenshot(os.path.join(out, "export-last.png")))
         step(log, "console", lambda: driver.run("return window.__console"))
     finally:
