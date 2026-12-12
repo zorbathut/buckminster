@@ -339,9 +339,17 @@ def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: d
     expected += first.expect
     if not _await_events(page, expected):
         return False
-    sample = page.evaluate("window.smokeMouse")
-    if not isinstance(sample, list) or len(sample) != 4:  # pyright: ignore[reportUnknownArgumentType]
+    # Polled, not read once: the demo's "mouse inside" comes from pointerenter, which Firefox dispatches a refresh tick ahead of the coalesced pointermove.
+    sample: object = None
+
+    def sampled() -> bool:
+        nonlocal sample
+        sample = page.evaluate("window.smokeMouse ?? null")
+        return isinstance(sample, list) and len(sample) == 4  # pyright: ignore[reportUnknownArgumentType]
+
+    if not _await(page, sampled):
         raise windowsmoke.StepFailed(f"the smoke's own pointermove listener saw no move into the canvas: {sample!r}")
+    assert isinstance(sample, list)
     sample_screen_x, sample_screen_y, client_x, client_y = (float(value) for value in sample)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
     # The canvas sits at the viewport's corner (_resized_and_drawn checked), so the viewport's screen origin is the canvas's.
     origin = (round((sample_screen_x - client_x) * DEVICE_SCALE), round((sample_screen_y - client_y) * DEVICE_SCALE))
