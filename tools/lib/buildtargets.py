@@ -65,7 +65,7 @@ def _build_rust() -> int:
     if code != 0:
         return code
     _stage_wgpu_native(cargodirs.dev_desktop_dir(util.repo_root()))
-    code = _write_native_notices(notices.DESKTOP_ROOT, None, notices.native_notices_path(cargodirs.dev_desktop_dir(util.repo_root())))
+    code = _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(cargodirs.dev_desktop_dir(util.repo_root())))
     return code
 
 
@@ -102,11 +102,11 @@ def _build_rust_wasm() -> int:
     # Copy to the DllImport-matching name; the lib prefix is not stripped in that match (docs/wasm-toolchain.md). The rename also hides the root-crate difference: on wasm the archive is built from wasm-root, on desktop the cdylib from host-desktop, and C# sees one library name either way.
     out_dir = cargodirs.dev_wasm_dir(util.repo_root())
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
-    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, notices.native_notices_path(out_dir))
+    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir))
 
 
 # The engine's native half of the license notices (tools/lib/notices.py), written beside the library it describes once that library built: the desktop one for the host triple, with the wgpu-native beside it, the web one with what Emscripten and emdawnwebgpu compile in. A dependency whose license can't be identified fails the build here.
-def _write_native_notices(root: str, triple: str | None, path: str) -> int:
+def _write_native_notices(root: str, triple: str | None, features: list[str] | None, path: str) -> int:
     cargo = _tool_env("BUCKMINSTER_CARGO")
     try:
         if triple is None:
@@ -114,7 +114,7 @@ def _write_native_notices(root: str, triple: str | None, path: str) -> int:
             artifacts = [toolchains.wgpu_native_notices(triple)]
         else:
             artifacts = [toolchains.emscripten_notices(_tool_env("BUCKMINSTER_DOTNET")), toolchains.emdawnwebgpu_notices(_tool_env("BUCKMINSTER_EMDAWNWEBGPU"))]
-        notices.write_if_changed(path, notices.native_notices(cargo, root, triple, artifacts).text)
+        notices.write_if_changed(path, notices.native_notices(cargo, root, triple, features, artifacts).text)
     except (notices.NoticesError, rustc.RustcError) as error:
         print(f"Error: {error}")
         return 1
@@ -228,7 +228,7 @@ def _build_rust_export() -> int:
     if code != 0:
         return code
     _stage_wgpu_native(out_dir)
-    return _write_native_notices(notices.DESKTOP_ROOT, None, notices.native_notices_path(out_dir))
+    return _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(out_dir))
 
 
 # An export's web archive, plain or threaded: build-rust-wasm's and build-rust-wasm-threads' in the export profile, with the license notices beside it.
@@ -243,7 +243,7 @@ def _build_rust_wasm_export(threads: bool) -> int:
     if code != 0:
         return code
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
-    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, notices.native_notices_path(out_dir))
+    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir))
 
 
 # The cargo setup of the coverage build (tools/lib/coverage.py) for the host's `triple`: instrumented for LLVM's source-based coverage, in target and build dirs of its own (cargodirs.COVERAGE), since the flag is a rustflag cargo fingerprints. The explicit --target keeps the rustflags off build scripts and proc-macros, which would otherwise be instrumented and drop profiles into crate dirs at build time. Returns the environment, the extra cargo arguments, and the directory cargo writes the outputs to.
@@ -272,7 +272,7 @@ def _build_rust_coverage() -> int:
     if code != 0:
         return code
     _stage_wgpu_native(out_dir)
-    return _write_native_notices(notices.DESKTOP_ROOT, None, notices.native_notices_path(out_dir))
+    return _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(out_dir))
 
 
 # The web WebGPU provider, staged where src/WasmLink.props links it (module doc in emdawnwebgpu.py), plain for the default build and compiled for shared memory for the threaded variants. Fast when nothing changed: the stamp decides.

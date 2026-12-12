@@ -187,6 +187,12 @@ class DeclaredFiles(unittest.TestCase):
         self.assertGreaterEqual(len(notices.webgpu_headers_component().texts), 2)
         self.assertIn("Godot Engine contributors", notices.godot_component().texts[0].body)
 
+    def test_inter_ships_with_the_text_crate_alone(self) -> None:
+        def crate(name: str) -> notices.Crate:
+            return notices.Crate(name=name, version="0.0.0", source_note="", license="MIT", license_file=None, directory="", workspace=True)
+        self.assertEqual([component.name for component in notices.font_components([crate("buckminster-core"), crate("buckminster-text")])], [notices.INTER])
+        self.assertEqual(notices.font_components([crate("buckminster-core")]), [])
+
     def test_rust_std_carries_the_license_texts_its_in_tree_section_names(self) -> None:
         with tempfile.TemporaryDirectory() as sysroot:
             doc = os.path.join(sysroot, "share", "doc", "rust")

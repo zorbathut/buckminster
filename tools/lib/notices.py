@@ -332,9 +332,10 @@ def cargo_metadata(cargo: str, workspace: str, triple: str) -> dict[str, object]
     return _json_object(json.loads(metadata.stdout), "cargo metadata's output")
 
 
-def shipped_crates(cargo: str, workspace: str, root: str, triple: str, metadata: dict[str, object]) -> list[Crate]:
-    """The crates the build of `root` (a package of the workspace at `workspace`) for `triple` links: cargo's own feature resolution for that package, with default features as the build uses them (so a feature only another workspace member enables stays out), over normal edges, not into proc-macros, whose code runs at build time and doesn't ship. Fetches what it describes, as the build does."""
-    tree = subprocess.run([cargo, "tree", "-e", "normal,no-proc-macro", "-p", root, "--target", triple, "--prefix", "none", "--format", "{p}", "--locked"], cwd=workspace, capture_output=True, text=True)
+def shipped_crates(cargo: str, workspace: str, root: str, triple: str, features: list[str] | None, metadata: dict[str, object]) -> list[Crate]:
+    """The crates the build of `root` (a package of the workspace at `workspace`) for `triple` links: cargo's own feature resolution for that package, with its default features as the build uses them (so a feature only another workspace member enables stays out), or with only `features` when the build names them (an export's link set, tools/lib/linkset.py), over normal edges, not into proc-macros, whose code runs at build time and doesn't ship. Fetches what it describes, as the build does."""
+    selection = [] if features is None else ["--no-default-features", "--features", ",".join(features)]
+    tree = subprocess.run([cargo, "tree", "-e", "normal,no-proc-macro", "-p", root, "--target", triple, *selection, "--prefix", "none", "--format", "{p}", "--locked"], cwd=workspace, capture_output=True, text=True)
     if tree.returncode != 0:
         raise NoticesError(f"cargo tree for {root} on {triple} failed:\n{tree.stderr}")
     return crates_from_metadata(metadata, parse_tree(tree.stdout))
@@ -445,8 +446,16 @@ GODOT = "Godot Engine (code ported or vendored from it)"
 RUST_STD = "Rust standard library"
 
 
+_TEXT_CRATE = "buckminster-text"
+
+
 def inter_component() -> Component:
     return files_component(INTER, os.path.join(util.repo_root(), "src", "text", "fonts"), ["Inter-OFL.txt"])
+
+
+def font_components(crates: list[Crate]) -> list[Component]:
+    """The fonts a build ships, which come with the crates that embed them: the text crate's default font, Inter (src/text/rust/library.rs)."""
+    return [inter_component()] if any(crate.name == _TEXT_CRATE for crate in crates) else []
 
 
 def webgpu_headers_component() -> Component:
@@ -467,11 +476,11 @@ def godot_component() -> Component:
     return files_component(GODOT, os.path.join(util.repo_root(), "src", "compat-godot", "vendor"), ["LICENSE.txt"])
 
 
-def native_notices(cargo: str, root: str, triple: str, artifacts: list[Component]) -> NativeNotices:
-    """The engine's own notices for one target: its native half (Buckminster, the crates `root` links on `triple`, Rust std, Inter, the WebGPU headers, and the target's prebuilt `artifacts`) and Godot, for the code taken from it."""
+def native_notices(cargo: str, root: str, triple: str, features: list[str] | None, artifacts: list[Component]) -> NativeNotices:
+    """The engine's own notices for one target: its native half (Buckminster, the crates `root` links on `triple` with `features` as shipped_crates takes them, Rust std, Inter where the text crate is linked, the WebGPU headers, and the target's prebuilt `artifacts`) and Godot, for the code taken from it."""
     overrides = load_overrides(overrides_dir())
     used: set[tuple[str, str]] = set()
-    crates = shipped_crates(cargo, os.path.join(util.repo_root(), "src"), root, triple, cargo_metadata(cargo, os.path.join(util.repo_root(), "src"), triple))
+    crates = shipped_crates(cargo, os.path.join(util.repo_root(), "src"), root, triple, features, cargo_metadata(cargo, os.path.join(util.repo_root(), "src"), triple))
     version = next((crate.version for crate in crates if crate.name == root), None)
     if version is None:
         raise NoticesError(f"cargo tree for {root} on {triple} doesn't list {root} itself")
@@ -479,7 +488,7 @@ def native_notices(cargo: str, root: str, triple: str, artifacts: list[Component
         std = rust_std_component(rustc.sysroot(cargo), rustc.run(cargo, ["--version"]).split()[1])
     except rustc.RustcError as error:
         raise NoticesError(str(error)) from error
-    components = [buckminster_component(version), *crate_components(crates, overrides, used), std, inter_component(), webgpu_headers_component(), godot_component(), *artifacts]
+    components = [buckminster_component(version), *crate_components(crates, overrides, used), std, *font_components(crates), webgpu_headers_component(), godot_component(), *artifacts]
     return NativeNotices(text=render(f"Buckminster {version}: third-party notices ({triple})", components), used_overrides=frozenset(used))
 
 
@@ -497,7 +506,7 @@ def wgpu_native_notices_path(triple: str) -> str:
 def wgpu_native_notices(cargo: str, source: str, tag: str, triple: str) -> str:
     """The notices of the wgpu-native release binary for `triple`, from its source at `tag` (checked out at `source`, crates fetched): wgpu-native itself and every crate it links. Its Rust standard library is the toolchain its rust-toolchain.toml names, whose notices the engine's own Rust standard library entry stands in for."""
     overrides = load_overrides(overrides_dir())
-    crates = shipped_crates(cargo, source, "wgpu-native", triple, cargo_metadata(cargo, source, triple))
+    crates = shipped_crates(cargo, source, "wgpu-native", triple, None, cargo_metadata(cargo, source, triple))
     components = [Component(name=f"wgpu-native {tag}", texts=tuple(Text(name=name, body=read_text(os.path.join(source, name))) for name in license_files(source)))]
     components += [Component(name=crate.label(), texts=crate_texts(crate, overrides, set())) for crate in crates if not crate.workspace]
     return render(f"wgpu-native {tag}: third-party notices ({triple})", components)
@@ -753,7 +762,7 @@ def gate(cargo: str, wgpu_native_tag: str) -> list[str]:
     problems: list[str] = []
     for root, triple in [*[(DESKTOP_ROOT, triple) for triple in WGPU_NATIVE_TRIPLES], (WEB_ROOT, WEB_TRIPLE)]:
         try:
-            crates = shipped_crates(cargo, src, root, triple, cargo_metadata(cargo, src, triple))
+            crates = shipped_crates(cargo, src, root, triple, None, cargo_metadata(cargo, src, triple))
         except NoticesError as error:
             problems.append(f"{triple}: {error}")
             continue
