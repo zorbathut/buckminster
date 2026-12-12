@@ -317,7 +317,7 @@ class BuildError(Exception):
 
 
 def scons_targets(target: Target) -> list[str]:
-    """What the export builds before its publish, and nothing else, so a broken demo or test host never fails a game's export."""
+    """What the export builds before its publish, and nothing else, so a broken demo or test host never fails a game's export. Its own native library isn't among them: the export builds that once it has read its project (buildtargets.export_native)."""
     return buildtargets.executable_targets(target.variant if isinstance(target, WebTarget) else None, buildtargets.BuildKind.EXPORT)
 
 
@@ -427,7 +427,7 @@ def _complete(partial: str, target: Target, symbols: str, engine: str | None, pr
 
 @timing.timed("export")
 def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], project_dir: str, target: Target, symbols: str, out_dir: str) -> str:
-    """The export: checks the project and the output folder, builds what the target needs (scons_targets), publishes the project into out_dir/game/, puts its debug files where `symbols` says, writes the record, refuses the export if any file names a path of this machine (check_leaks) and renames the export into place, returning its folder. Runs inside a build guard (buildguard.guard), whose token `env` carries to scons.
+    """The export: checks the project and the output folder, builds what the target needs (scons_targets) and its native library, publishes the project into out_dir/game/, puts its debug files where `symbols` says, writes the record, refuses the export if any file names a path of this machine (check_leaks) and renames the export into place, returning its folder. Runs inside a build guard (buildguard.guard), whose token `env` carries to scons.
 
     Raises ExportError for a user's mistake, cargodirs.CargoDirsError when cargo's dirs can't be used, BuildError when a build step failed (it printed why), and projectgen.ProjectError, shadergen.ShaderError and wasmnative.PublishError as those modules do. Any failure inside this process deletes the .partial folder it created; only a killed run leaves one."""
     if not os.path.isfile(os.path.join(project_dir, projectgen.PROJECT_FILE)):
@@ -447,6 +447,9 @@ def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], proje
     _run(["scons", *scons_targets(target)], util.repo_root(), env)
     buildguard.record_project(project_dir)
     layout = projectgen.prepare(project_dir, util.repo_root(), shadergen.ShaderTools(cargo=cargo, dxc=dxc, engine_root=util.repo_root()))
+    code = buildtargets.export_native(target.variant if isinstance(target, WebTarget) else None, env)
+    if code != 0:
+        raise BuildError(f"building the export's native library failed (exit {code}; its errors are above)")
     with working_folder(out_dir, guarded) as partial:
         binaries = _build(dotnet, cargo, layout, target, symbols, stamp, partial)
         return _complete(partial, target, symbols, engine, project, binaries, needles)

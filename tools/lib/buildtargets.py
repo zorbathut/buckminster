@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 from typing import Callable
+from typing import Mapping
 
 from lib import cargodirs
 from lib import emdawnwebgpu
@@ -19,6 +20,7 @@ from lib import provision
 from lib import rustc
 from lib import sconsfacade
 from lib import shadergen
+from lib import timing
 from lib import toolchains
 from lib import util
 from lib import vocabulary
@@ -28,7 +30,12 @@ from lib import webvariant
 
 
 def _tool_env(var: str) -> str:
-    value = os.environ.get(var)
+    return _tool_env_in(os.environ, var)
+
+
+# _tool_env for a build run outside scons, in the environment the tool hands scons (toolchains.tool_env).
+def _tool_env_in(env: Mapping[str, str], var: str) -> str:
+    value = env.get(var)
     if value is None:
         # No fallback to PATH cargo/dotnet: that would silently bypass the rustup/global.json pins.
         raise RuntimeError(f"{var} is not set -- run builds via ./tool.bat build, which resolves and pins the toolchains")
@@ -65,7 +72,7 @@ def _build_rust() -> int:
     if code != 0:
         return code
     _stage_wgpu_native(cargodirs.dev_desktop_dir(util.repo_root()))
-    code = _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(cargodirs.dev_desktop_dir(util.repo_root())))
+    code = _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(cargodirs.dev_desktop_dir(util.repo_root())), os.environ)
     return code
 
 
@@ -102,18 +109,18 @@ def _build_rust_wasm() -> int:
     # Copy to the DllImport-matching name; the lib prefix is not stripped in that match (docs/wasm-toolchain.md). The rename also hides the root-crate difference: on wasm the archive is built from wasm-root, on desktop the cdylib from host-desktop, and C# sees one library name either way.
     out_dir = cargodirs.dev_wasm_dir(util.repo_root())
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
-    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir))
+    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir), os.environ)
 
 
 # The engine's native half of the license notices (tools/lib/notices.py), written beside the library it describes once that library built: the desktop one for the host triple, with the wgpu-native beside it, the web one with what Emscripten and emdawnwebgpu compile in. A dependency whose license can't be identified fails the build here.
-def _write_native_notices(root: str, triple: str | None, features: list[str] | None, path: str) -> int:
-    cargo = _tool_env("BUCKMINSTER_CARGO")
+def _write_native_notices(root: str, triple: str | None, features: list[str] | None, path: str, env: Mapping[str, str]) -> int:
+    cargo = _tool_env_in(env, "BUCKMINSTER_CARGO")
     try:
         if triple is None:
             triple = rustc.host_triple(cargo)
             artifacts = [toolchains.wgpu_native_notices(triple)]
         else:
-            artifacts = [toolchains.emscripten_notices(_tool_env("BUCKMINSTER_DOTNET")), toolchains.emdawnwebgpu_notices(_tool_env("BUCKMINSTER_EMDAWNWEBGPU"))]
+            artifacts = [toolchains.emscripten_notices(_tool_env_in(env, "BUCKMINSTER_DOTNET")), toolchains.emdawnwebgpu_notices(_tool_env_in(env, "BUCKMINSTER_EMDAWNWEBGPU"))]
         notices.write_if_changed(path, notices.native_notices(cargo, root, triple, features, artifacts).text)
     except (notices.NoticesError, rustc.RustcError) as error:
         print(f"Error: {error}")
@@ -206,8 +213,8 @@ def _run_encoded_cargo(command: list[str], env: dict[str, str]) -> int:
 
 
 # An export's desktop native libraries, for the host's triple (nothing is cross-compiled): the cdylib in the export profile, with wgpu-native and the license notices staged beside it as build-rust stages the dev build's, where an export's publish points src/NativeLibraries.props.
-def _build_rust_export() -> int:
-    cargo = _tool_env("BUCKMINSTER_CARGO")
+def _build_rust_export(tool_env: Mapping[str, str]) -> int:
+    cargo = _tool_env_in(tool_env, "BUCKMINSTER_CARGO")
     try:
         triple = rustc.host_triple(cargo)
     except rustc.RustcError as error:
@@ -220,7 +227,7 @@ def _build_rust_export() -> int:
             return code
         linker = _stage_export_linker()
     try:
-        env, args, out_dir = export_cargo(dict(os.environ), cargo, triple, threads=False, linker=linker)
+        env, args, out_dir = export_cargo(dict(tool_env), cargo, triple, threads=False, linker=linker)
     except cargodirs.CargoDirsError as error:
         print(f"Error: {error}")
         return 1
@@ -228,14 +235,14 @@ def _build_rust_export() -> int:
     if code != 0:
         return code
     _stage_wgpu_native(out_dir)
-    return _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(out_dir))
+    return _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(out_dir), tool_env)
 
 
 # An export's web archive, plain or threaded: build-rust-wasm's and build-rust-wasm-threads' in the export profile, with the license notices beside it.
-def _build_rust_wasm_export(threads: bool) -> int:
-    cargo = _tool_env("BUCKMINSTER_CARGO")
+def _build_rust_wasm_export(threads: bool, tool_env: Mapping[str, str]) -> int:
+    cargo = _tool_env_in(tool_env, "BUCKMINSTER_CARGO")
     try:
-        env, args, out_dir = export_cargo(dict(os.environ), cargo, notices.WEB_TRIPLE, threads, linker=None)
+        env, args, out_dir = export_cargo(dict(tool_env), cargo, notices.WEB_TRIPLE, threads, linker=None)
     except cargodirs.CargoDirsError as error:
         print(f"Error: {error}")
         return 1
@@ -243,7 +250,21 @@ def _build_rust_wasm_export(threads: bool) -> int:
     if code != 0:
         return code
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
-    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir))
+    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir), tool_env)
+
+
+def export_native(variant: webvariant.WebVariant | None, tool_env: Mapping[str, str]) -> int:
+    """An export's own native library for the web `variant` or (None) the desktop, built in `tool_env`, the environment the tool hands scons (toolchains.tool_env): built by the export itself once it has read its project, rather than as a scons target, which takes no project. Run after executable_targets(variant, BuildKind.EXPORT), whose bindings gate it consumes. Each build is a span (lib/timing.py), as a scons target's is."""
+    if variant is None:
+        with timing.span("build-rust-export") as timed:
+            code = _build_rust_export(tool_env)
+            timed.ok = code == 0
+        return code
+    name = "build-rust-wasm-export-threads" if variant.threads else "build-rust-wasm-export"
+    with timing.span(name) as timed:
+        code = _build_rust_wasm_export(variant.threads, tool_env)
+        timed.ok = code == 0
+    return code
 
 
 # The cargo setup of the coverage build (tools/lib/coverage.py) for the host's `triple`: instrumented for LLVM's source-based coverage, in target and build dirs of its own (cargodirs.COVERAGE), since the flag is a rustflag cargo fingerprints. The explicit --target keeps the rustflags off build scripts and proc-macros, which would otherwise be instrumented and drop profiles into crate dirs at build time. Returns the environment, the extra cargo arguments, and the directory cargo writes the outputs to.
@@ -272,7 +293,7 @@ def _build_rust_coverage() -> int:
     if code != 0:
         return code
     _stage_wgpu_native(out_dir)
-    return _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(out_dir))
+    return _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(out_dir), os.environ)
 
 
 # The web WebGPU provider, staged where src/WasmLink.props links it (module doc in emdawnwebgpu.py), plain for the default build and compiled for shared memory for the threaded variants. Fast when nothing changed: the stamp decides.
@@ -395,6 +416,9 @@ class BuildKind(enum.Enum):
     EXPORT = "export"
 
 
+_BINDINGS_GATE = "check-webgpu-bindings"
+
+
 # What every build of the engine's assemblies needs, an executable's or not: the FFI bindings and the engine libraries' shader classes they compile.
 ENGINE_LIBRARY_TARGETS = ["build-codegen", "build-shaders-engine"]
 
@@ -402,11 +426,11 @@ ENGINE_LIBRARY_TARGETS = ["build-codegen", "build-shaders-engine"]
 def executable_targets(variant: webvariant.WebVariant | None, kind: BuildKind) -> list[str]:
     """Every scons target one engine executable's build needs, for the web `variant` or (None) the desktop: what a command building one asks scons for, in place of the full build.
     - ENGINE_LIBRARY_TARGETS.
-    - The native code the executable links or ships, in that kind of build (the variant's, for the web).
+    - The native code the executable links or ships: in a dev build, the variant's for the web; in an export, only the bindings gate and the web WebGPU provider, since the export builds its own library afterwards, once it has read its project (export_native).
     - On the web, the dev desktop libraries too (build-rust), only because Buckminster.Core.csproj checks for them in every build, a wasm one included (src/WasmLink.props then drops them)."""
     if variant is None:
-        return [*ENGINE_LIBRARY_TARGETS, "build-rust" if kind is BuildKind.DEV else "build-rust-export"]
-    return [*ENGINE_LIBRARY_TARGETS, "build-rust", *(variant.native_targets if kind is BuildKind.DEV else variant.export_native_targets)]
+        return [*ENGINE_LIBRARY_TARGETS, "build-rust" if kind is BuildKind.DEV else _BINDINGS_GATE]
+    return [*ENGINE_LIBRARY_TARGETS, "build-rust", *(variant.native_targets if kind is BuildKind.DEV else [_BINDINGS_GATE, *variant.export_provider_targets])]
 
 
 # The full build's targets no executable needs (executable_targets): the engine's test binaries, its whole solution with its tests, the test shaders, and every engine project. buildtargets_test holds every target of the full build to being needed by an executable or listed here.
@@ -423,8 +447,6 @@ class BuildTarget:
     compiles_webgpu_sys: bool
 
 
-_BINDINGS_GATE = "check-webgpu-bindings"
-
 # Every scons target but the default group (BUILD_GROUP); define() makes each one, and `./tool.bat build --help` lists them.
 TARGETS = (
     BuildTarget(_BINDINGS_GATE, "regenerate the webgpu-sys bindings when their inputs changed", _check_webgpu_bindings, compiles_webgpu_sys=False),
@@ -435,10 +457,6 @@ TARGETS = (
     # The threaded web variants' archives, outside the default build: only a threaded publish links them (webvariant.WebVariant.native_targets).
     BuildTarget("build-rust-wasm-threads", "the wasm static library for shared memory, which the threaded web variants link", _build_rust_wasm_threads, compiles_webgpu_sys=True),
     BuildTarget("build-emdawnwebgpu-threads", "the web WebGPU provider for shared memory", _build_emdawnwebgpu_threads, compiles_webgpu_sys=False),
-    # An export's release-profile native builds (tools/lib/export.py), outside the default build: only `./tool.bat export` asks for them.
-    BuildTarget("build-rust-export", "an export's native library", _build_rust_export, compiles_webgpu_sys=True),
-    BuildTarget("build-rust-wasm-export", "an export's wasm static library", lambda: _build_rust_wasm_export(threads=False), compiles_webgpu_sys=True),
-    BuildTarget("build-rust-wasm-export-threads", "a threaded export's wasm static library", lambda: _build_rust_wasm_export(threads=True), compiles_webgpu_sys=True),
     # The coverage build's instrumented native library (tools/lib/coverage.py), outside the default build: only `./tool.bat coverage` asks for it.
     BuildTarget("build-rust-coverage", "the instrumented native library coverage measures", _build_rust_coverage, compiles_webgpu_sys=True),
     BuildTarget("build-codegen", "the generated C# bindings", _build_codegen, compiles_webgpu_sys=True),

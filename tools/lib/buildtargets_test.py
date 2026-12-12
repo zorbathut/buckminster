@@ -69,7 +69,7 @@ class Graph(unittest.TestCase):
         self.graph = _record()
 
     def test_every_target_compiling_webgpu_sys_comes_after_the_bindings_gate(self) -> None:
-        for name in ["build-rust", "link-rust-tests", "build-rust-wasm", "build-rust-wasm-threads", "build-rust-export", "build-rust-wasm-export", "build-rust-wasm-export-threads", "build-rust-coverage", "build-codegen"]:
+        for name in ["build-rust", "link-rust-tests", "build-rust-wasm", "build-rust-wasm-threads", "build-rust-coverage", "build-codegen"]:
             with self.subTest(target=name):
                 self.assertIn("check-webgpu-bindings", self.graph.built([name]))
 
@@ -93,6 +93,16 @@ class Graph(unittest.TestCase):
     def test_a_desktop_export_builds_no_dev_native_library(self) -> None:
         built = self.graph.built(export.scons_targets(export.parse_target("linux-x64", matrix.Platform.LINUX)))
         self.assertFalse(built & {"build-rust", "build-rust-wasm"})
+
+    # An export builds its own library after scons, once it has read its project (buildtargets.export_native), from webgpu-sys sources the bindings gate has made current.
+    def test_an_export_leaves_its_native_library_to_the_export_after_the_bindings_gate(self) -> None:
+        for name in _EXPORTS:
+            with self.subTest(target=name):
+                target = export.parse_target(name, matrix.Platform.LINUX)
+                built = self.graph.built(export.scons_targets(target))
+                self.assertIn("check-webgpu-bindings", built)
+                # A web export still builds the dev desktop library, which Buckminster.Core.csproj checks for in every build (executable_targets).
+                self.assertFalse(built & {"build-rust-wasm", "build-rust-wasm-threads", "build-rust-coverage"})
 
     def test_the_full_build_builds_the_whole_tree_and_the_dev_executables_needs(self) -> None:
         assert self.graph.default is not None

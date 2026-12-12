@@ -353,7 +353,7 @@ def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.We
 def write_notices(wwwroot: str, obj_root: str, native: str, title: str, game: str | None) -> None:
     """The page's license notices (tools/lib/notices.py), served beside it: the engine's native half the build wrote at `native`, what this publish's .NET build resolved, from its restore in `obj_root`, and the game's own, `game`."""
     if not os.path.isfile(native):
-        raise PublishError(f"the engine's web license notices are not at {native}; run ./tool.bat build (its build-rust-wasm step writes them, or an export's build-rust-wasm-export)")
+        raise PublishError(f"the engine's web license notices are not at {native}; run ./tool.bat build (its build-rust-wasm step writes them, or an export's own native build, buildtargets.export_native)")
     try:
         notices.write_output(wwwroot, obj_root, title, engine=native, game=game)
     except notices.NoticesError as error:

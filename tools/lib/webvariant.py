@@ -73,11 +73,11 @@ class WebVariant:
         return ["build-rust-wasm", "build-emdawnwebgpu"]
 
     @property
-    def export_native_targets(self) -> list[str]:
-        """native_targets for an export of this variant: the archive in the export profile, beside the same provider."""
+    def export_provider_targets(self) -> list[str]:
+        """The scons targets an export of this variant links beside its own archive, which the export builds itself for its project's packages (buildtargets.export_native): the web WebGPU provider, built for shared memory in a threaded variant."""
         if self.threads:
-            return ["build-rust-wasm-export-threads", "build-emdawnwebgpu-threads"]
-        return ["build-rust-wasm-export", "build-emdawnwebgpu"]
+            return ["build-emdawnwebgpu-threads"]
+        return ["build-emdawnwebgpu"]
 
 
 DEFAULT = WebVariant(release=False, aot=False, threads=False)

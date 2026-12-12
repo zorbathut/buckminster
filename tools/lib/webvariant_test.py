@@ -46,8 +46,8 @@ class Derivation(unittest.TestCase):
         self.assertTrue(threaded.isolated and not threaded.runs_on_node)
         self.assertFalse(unthreaded.isolated or not unthreaded.runs_on_node)
         self.assertIn("build-rust-wasm-threads", threaded.native_targets)
-        self.assertIn("build-rust-wasm-export-threads", threaded.export_native_targets)
-        self.assertFalse([name for name in unthreaded.native_targets + unthreaded.export_native_targets if "threads" in name])
+        self.assertIn("build-emdawnwebgpu-threads", threaded.export_provider_targets)
+        self.assertFalse([name for name in unthreaded.native_targets + unthreaded.export_provider_targets if "threads" in name])
         self.assertIn("-p:BuckminsterWebThreads=true", threaded.msbuild_properties())
         self.assertEqual(unthreaded.configuration, "Release")
 

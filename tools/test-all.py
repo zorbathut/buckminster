@@ -656,7 +656,7 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         *[row for variant in WEB_VARIANTS for row in _wasm_rows(variant)],
         # After the wasm rows, since the demo project's web runs take its page from the default variant's page publish.
         *_projects_rows(project_dirs),
-        # The release exports (tools/lib/export.py), each run through the command's own entry point. They hold cargo, since the export's scons run builds with it (the parent has built their targets already, so it finds them current); their MSBuild lanes are their own. The AOT web exports and windows-x64 are checked by hand.
+        # The release exports (tools/lib/export.py), each run through the command's own entry point. They hold cargo, since each builds its native library itself, which the parent's scons phase can't build ahead for it (the parent has built their scons targets already, so the export's scons run finds them current); their MSBuild lanes are their own. The AOT web exports and windows-x64 are checked by hand.
         matrix.Row("export-linux-x64", matrix.DESKTOP, _export_linux, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target("linux-x64", matrix.Platform.LINUX))), unsupported=_EXPORT_LINUX),
         # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page rows, one per browser, hold nothing while their browser runs.
         matrix.Row(_EXPORT_WEB_ROW, matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target(_EXPORT_WEB_TARGET, matrix.Platform.LINUX)))),
