@@ -1,5 +1,6 @@
 """Tests for the remote test client and worker (build/test_remote.py, build/worker.py): snapshots and pushes against real git repositories in temporary directories, the client's run against a fake server, and the worker against fake commands."""
 
+import contextlib
 import hashlib
 import io
 import json
@@ -272,6 +273,10 @@ class Client(unittest.TestCase):
         server = FakeServer({worker.RESULT_NAME: self.result(phase="provision", exit=1, timed_out=False)}, ["Running", "Success"], self.bare)
         self.assertEqual(self.run_with(server)[0], test_remote.EXIT_INFRA)
 
+    def test_a_build_guard_that_cant_list_its_leftovers_fails_the_commit_not_the_infrastructure(self) -> None:
+        server = FakeServer({worker.RESULT_NAME: self.result(phase="clean", exit=1, timed_out=False)}, ["Running", "Success"], self.bare)
+        self.assertEqual(self.run_with(server)[0], test_remote.EXIT_FAIL)
+
     def test_a_timeout_is_a_failure(self) -> None:
         server = FakeServer({worker.RESULT_NAME: self.result(phase="test", exit=124, timed_out=True, timeout_seconds=60)}, ["Running", "Success"], self.bare)
         self.assertEqual(self.run_with(server)[0], test_remote.EXIT_FAIL)
@@ -372,28 +377,62 @@ class Worker(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.repo, "cache/kept")))
         self.assertFalse(os.path.exists(os.path.join(self.repo, "build-out/golden-failures")))
 
-    def test_clean_removes_modules_another_branch_built_but_spares_this_trees_and_ignored_roots(self) -> None:
+    def _guard_reporting(self, uncovered: list[str]) -> None:
+        # A stand-in for the tested commit's own build guard: the worker calls only uncovered_outputs(tree), whose shape the pin test below ties to the real one.
+        # tools/lib is a namespace package, as the real one is.
+        os.makedirs(os.path.join(self.repo, "tools", "lib"))
+        with open(os.path.join(self.repo, "tools", "lib", "buildguard.py"), "w") as f:
+            f.write(f"def uncovered_outputs(tree):\n    assert tree == {self.repo!r}, tree\n    return {uncovered!r}\n")
         with open(os.path.join(self.repo, ".gitignore"), "w") as f:
-            f.write("**/bin\n**/obj\n/src/target\nsrc/*/cs/**/Generated/\n")
-        os.makedirs(os.path.join(self.repo, "src/kept/cs"))
-        with open(os.path.join(self.repo, "src/kept/cs/Kept.csproj"), "w") as f:
-            f.write("x")
-        os.makedirs(os.path.join(self.repo, "demo/kept"))
-        with open(os.path.join(self.repo, "demo/kept/Kept.csproj"), "w") as f:
-            f.write("x")
-        sh(self.repo, "git", "add", ".gitignore", "src/kept/cs/Kept.csproj", "demo/kept/Kept.csproj")
-        sh(self.repo, "git", "commit", "-q", "-m", "layout")
-        for path in ("src/gone/cs/bin/a.dll", "src/gone/cs/Ffi/Generated/a.cs", "demo/gone/obj/a.json", "src/kept/cs/bin/a.dll", "src/kept/cs/Ffi/Generated/a.cs", "src/target/debug/a.so"):
+            f.write("/left/\n/kept/\n")
+        sh(self.repo, "git", "add", ".gitignore", "tools")
+        sh(self.repo, "git", "commit", "-q", "-m", "guard")
+        for path in ("left/over/a.dll", "kept/cache/b.bin"):
             os.makedirs(os.path.dirname(os.path.join(self.repo, path)), exist_ok=True)
             with open(os.path.join(self.repo, path), "w") as f:
                 f.write("x")
-        # Config that changes `git status`'s listing must not hide a leftover.
-        sh(self.repo, "git", "config", "status.showUntrackedFiles", "all")
+
+    def test_clean_removes_exactly_what_the_commits_build_guard_reports_uncovered(self) -> None:
+        self._guard_reporting(["left/over/"])
         worker.clean(self.repo)
-        self.assertFalse(os.path.exists(os.path.join(self.repo, "src/gone")))
-        self.assertFalse(os.path.exists(os.path.join(self.repo, "demo/gone")))
-        for kept in ("src/kept/cs/bin/a.dll", "src/kept/cs/Ffi/Generated/a.cs", "src/target/debug/a.so"):
-            self.assertTrue(os.path.exists(os.path.join(self.repo, kept)), kept)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "left/over")))
+        self.assertTrue(os.path.exists(os.path.join(self.repo, "kept/cache/b.bin")))
+
+    def test_clean_leaves_ignored_files_alone_in_a_commit_without_a_build_guard(self) -> None:
+        with open(os.path.join(self.repo, ".gitignore"), "w") as f:
+            f.write("/left/\n")
+        sh(self.repo, "git", "add", ".gitignore")
+        sh(self.repo, "git", "commit", "-q", "-m", "no guard")
+        os.makedirs(os.path.join(self.repo, "left"))
+        with open(os.path.join(self.repo, "left", "a.dll"), "w") as f:
+            f.write("x")
+        worker.clean(self.repo)
+        self.assertTrue(os.path.exists(os.path.join(self.repo, "left/a.dll")))
+
+    def test_clean_fails_when_the_build_guard_cant_say(self) -> None:
+        self._guard_reporting([])
+        with open(os.path.join(self.repo, "tools", "lib", "buildguard.py"), "w") as f:
+            f.write("def uncovered_outputs(tree):\n    raise RuntimeError('no evidence')\n")
+        with self.assertRaisesRegex(worker.GuardError, "no evidence"):
+            worker.clean(self.repo)
+
+    def test_clean_refuses_a_listed_path_outside_the_tree(self) -> None:
+        for listed in ("", ".", "../elsewhere", "left/../..", "/etc"):
+            with self.subTest(listed=listed):
+                self.tearDown()
+                self.setUp()
+                self._guard_reporting([listed])
+                with self.assertRaises(worker.GuardError):
+                    worker.clean(self.repo)
+                self.assertTrue(os.path.exists(os.path.join(self.repo, "kept/cache/b.bin")))
+
+    def test_a_build_guard_failure_is_the_runs_verdict(self) -> None:
+        self._guard_reporting([])
+        with open(os.path.join(self.repo, "tools", "lib", "buildguard.py"), "w") as f:
+            f.write("def uncovered_outputs(tree):\n    raise RuntimeError('no evidence')\n")
+        sh(self.repo, "git", "commit", "-q", "-am", test_remote.snapshot_message(["test-all"], "n"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(worker.work(self.repo, dict(os.environ))["phase"], worker.PHASE_CLEAN)
 
     def test_outputs_are_packed_with_their_paths(self) -> None:
         for path in ("a/golden-failures/x.png", "b/c/smoke-failures/y.png", "a/elsewhere/z.png"):
@@ -446,6 +485,16 @@ class Timing(unittest.TestCase):
 
         self.assertEqual(worker.TIMING_RECORD_ENV, timing.RECORD_ENV)
         self.assertEqual(test_remote.HISTORY_DIR, timingrecord.HISTORY_DIR)
+
+
+class RealBuildGuard(unittest.TestCase):
+    def test_the_worker_lists_this_trees_uncovered_outputs_with_the_bare_interpreter(self) -> None:
+        # The real tools/, under the interpreter without the tools' venv, as the image runs it before provisioning: the build guard's whole import closure must be stdlib only and print nothing, and its answer must be paths inside the tree.
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with mock.patch.object(worker.sys, "executable", getattr(sys, "_base_executable", sys.executable)):
+            found = worker.find_uncovered(root)
+        for path in found:
+            self.assertTrue(path.startswith(root + os.sep), path)
 
 
 class GitLocation(unittest.TestCase):

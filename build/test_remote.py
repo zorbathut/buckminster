@@ -234,7 +234,7 @@ class Display:
         at = line.find(worker.PHASE_PREFIX)
         if at >= 0:
             self.phase = line[at + len(worker.PHASE_PREFIX):].split(" ", 1)[0]
-            self.progress({worker.PHASE_PROVISION: "provisioning toolchains", worker.PHASE_TEST: "running the command"}.get(self.phase, f"phase {self.phase}"))
+            self.progress({worker.PHASE_CLEAN: "clearing leftovers", worker.PHASE_PROVISION: "provisioning toolchains", worker.PHASE_TEST: "running the command"}.get(self.phase, f"phase {self.phase}"))
             return
         local = line.replace("/workspace/", self.repo_root + "/")
         self.tail.append(local)
@@ -497,6 +497,11 @@ def verdict(result: dict[str, Any] | None, display: Display, where: str) -> int:
             display.echo(line)
         display.progress("run the command locally instead")
         return EXIT_INFRA
+    if result["phase"] == worker.PHASE_CLEAN:
+        display.progress("the tested commit's build guard couldn't say which leftover outputs to clear before the run; its last lines:")
+        for line in display.tail:
+            display.echo(line)
+        return EXIT_FAIL
     if result["phase"] == worker.PHASE_PROVISION:
         display.progress(f"provisioning the toolchains failed on the worker (exit {result['exit']}{', timed out' if result.get('timed_out') else ''}); its last lines:")
         for line in display.tail:

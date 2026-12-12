@@ -2,7 +2,7 @@
 
 It provisions what the requested tool.bat command needs, runs the command under a timeout, and writes the verdict (with test-all's timing record, when the command wrote one) to result.json and its outputs (failure dumps, a coverage report) to out.tar.gz, which the pipeline saves as artifacts. A failing command still exits 0, with its outcome in result.json: the job's own status only says whether the infrastructure worked. Exiting nonzero (no verdict written) is reported by the client as an infrastructure failure.
 
-Stdlib only: it runs on the image's python3, before the tool's own venv exists. This module is also the protocol's one home: the client imports its constants."""
+Stdlib only: it runs on the image's python3, before the tool's own venv exists. So does the one piece of the tested commit it runs before provisioning, its build guard's uncovered-output check (find_uncovered). This module is also the protocol's one home: the client imports its constants."""
 
 import json
 import os
@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import typing
 
 # Where the client overlays the pipeline files in each snapshot, relative to the repository root, and the name the pipeline compiles from it.
 OVERLAY_DIR = ".ilmarinen-remote"
@@ -25,6 +26,7 @@ TIMING_RECORD_ENV = "BUCKMINSTER_TIMING_RECORD"
 TIMINGS_NAME = "timings.json"
 # Printed alone on a line as each phase starts; the client shows the test phase's output as it comes.
 PHASE_PREFIX = "##buckminster-remote## phase="
+PHASE_CLEAN = "clean"
 PHASE_PROVISION = "provision"
 PHASE_TEST = "test"
 # ilmarinen has no job timeout, so this is what stops a hung run holding the worker. Long enough for a worker's first, cold build: toolchains, then the native, wasm and .NET builds from nothing.
@@ -89,25 +91,43 @@ def find_output_dirs(root: str) -> list[str]:
 
 
 def clean(root: str) -> None:
-    """Untracked files a killed job left behind removed (an SDK-style project would compile a stray .cs), and old outputs removed so they can't come back as this run's. Ignored files are the persistent caches and stay, except module directories (`src/<name>/`, `demo/<name>/`) this commit has nothing in: another branch's run built that module here, the checkout left its ignored output behind, and the build guard would refuse it as output no root covers. A directory an ignore pattern names itself (`/src/target`) is a cache of this tree's and stays. `.ilmarinen-*` holds this run's overlay and the caches the image points at."""
+    """Untracked files a killed job left behind removed (an SDK-style project would compile a stray .cs), and old outputs removed so they can't come back as this run's. Ignored files are the persistent caches and stay, except what this commit's build guard would refuse as output no root covers: another branch's run built something here this commit doesn't have, and the checkout left its ignored output behind. `.ilmarinen-*` holds this run's overlay and the caches the image points at."""
     git(root, ["clean", "-fdq", "-e", ".ilmarinen-*"])
-    for directory in find_output_dirs(root) + find_orphan_modules(root):
+    for directory in find_output_dirs(root) + find_uncovered(root):
         subprocess.run(["rm", "-rf", directory], check=True)
 
 
-def find_orphan_modules(root: str) -> list[str]:
-    """Module directories holding only ignored files and not named by an ignore pattern themselves. Only meaningful after `git clean`, which removes the untracked files that would otherwise keep a directory off the ignored-only listing."""
-    # Plumbing, unlike `git status`, ignores config (status.showUntrackedFiles) that would change the listing's shape. With --directory, a directory is listed whole only when nothing in it is tracked.
-    listing = git(root, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--", "src", "demo"])
-    candidates = sorted(path for path in listing.split("\0") if path.endswith("/") and path.count("/") == 2)
-    if not candidates:
+class GuardError(Exception):
+    """The tested commit's build guard couldn't list its uncovered outputs: the commit's failure, reported as its verdict, not the worker's."""
+
+
+# Run in the tested tree with the image's own Python: buildguard.uncovered_outputs and everything it imports are stdlib only (test_remote_test pins that against the real tools/), so it runs before provisioning.
+_UNCOVERED_SCRIPT = "import json, sys; sys.path.insert(0, sys.argv[1] + '/tools'); from lib import buildguard; print(json.dumps(buildguard.uncovered_outputs(sys.argv[1])))"
+
+
+def find_uncovered(root: str) -> list[str]:
+    """The ignored paths the tested commit's own build guard reports as uncovered (buildguard.uncovered_outputs), the same rule its build-outputs-covered check fails on. A commit from before the build guard has no such check, so nothing ignored needs to go. Only meaningful after `git clean`, whose leftovers would otherwise be listed too."""
+    if not os.path.exists(os.path.join(root, "tools", "lib", "buildguard.py")):
         return []
-    # check-ignore exits 1 when it matches none of its paths; its stdout is what matched.
-    matched = subprocess.run(["git", "-C", root, "check-ignore", "--stdin", "-z"], input="\0".join(candidates), capture_output=True, text=True)
-    if matched.returncode not in (0, 1):
-        raise RuntimeError(f"git check-ignore failed: {matched.stderr}")
-    named = {path.rstrip("/") for path in matched.stdout.split("\0") if path}
-    return [os.path.join(root, path) for path in candidates if path.rstrip("/") not in named]
+    result = subprocess.run([sys.executable, "-I", "-c", _UNCOVERED_SCRIPT, root], cwd=root, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise GuardError(f"the tested commit's build guard couldn't list its uncovered outputs:\n{result.stderr}")
+    try:
+        listed = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise GuardError(f"the tested commit's build guard printed something other than its list of uncovered outputs ({error}):\n{result.stdout}\n{result.stderr}") from error
+    if not isinstance(listed, list):
+        raise GuardError(f"the tested commit's build guard listed its uncovered outputs as something other than a list of paths: {result.stdout}")
+    found: list[str] = []
+    for path in typing.cast(list[object], listed):
+        if not isinstance(path, str):
+            raise GuardError(f"the tested commit's build guard listed {path!r} as an uncovered output, which isn't a path")
+        # Another commit's code, maybe a half-edited working tree, choosing what gets deleted: only a path inside the tree, never the tree itself.
+        parts = path.rstrip("/").split("/")
+        if not path or os.path.isabs(path) or any(part in ("", ".", "..") for part in parts):
+            raise GuardError(f"the tested commit's build guard listed {path!r} as an uncovered output, which isn't a path inside the tree")
+        found.append(os.path.join(root, *parts))
+    return found
 
 
 def kill_group(pgid: int) -> None:
@@ -187,7 +207,12 @@ def collect_timings(path: str) -> dict[str, object]:
 def work(root: str, env: dict[str, str]) -> dict[str, object]:
     """The run itself, returning the verdict result.json records."""
     argv = read_argv(git(root, ["log", "-1", "--format=%B", "HEAD"]))
-    clean(root)
+    print(phase_line(PHASE_CLEAN), flush=True)
+    try:
+        clean(root)
+    except GuardError as error:
+        print(f"[worker] {error}", flush=True)
+        return {"phase": PHASE_CLEAN, "exit": 1, "timed_out": False}
     tool = os.path.join(root, "tool.bat")
     timings = os.path.join(root, OVERLAY_DIR, TIMINGS_NAME)
     if os.path.exists(timings):

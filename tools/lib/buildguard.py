@@ -210,7 +210,9 @@ def _under(path: str, root: str) -> bool:
 
 
 def uncovered_outputs(tree: str) -> list[str]:
-    """The ignored paths in the tree that neither lie under a recovery root nor are declared not to be outputs: what a producer wrote without registering where (output_roots). A path that only holds roots (src/core/cs/Ffi/, holding the generated dir) is covered."""
+    """The ignored paths in the tree that neither lie under a recovery root nor are declared not to be outputs: what a producer wrote without registering where (output_roots). A path that only holds roots (src/core/cs/Ffi/, holding the generated dir) is covered.
+
+    The remote worker (build/worker.py find_uncovered) calls this from any commit's tree, with the test image's bare python3 before provisioning, to clear what other branches' runs left behind: so this module and everything it imports stay stdlib only and print nothing, and this keeps its name, its one argument and its answer of '/'-separated paths relative to the tree. build/test_remote_test.py runs it that way against this tree."""
     listed = subprocess.run(["git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"], cwd=tree, capture_output=True, text=True, check=True).stdout
     roots = [os.path.relpath(root.path, tree).replace(os.sep, "/") for root in output_roots(tree, [], crashed=True, build_dir=None)]
     uncovered: list[str] = []

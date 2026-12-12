@@ -35,7 +35,7 @@ Run it with plain `python3`, not through `tool.bat`, and in the background: a ru
 4. **On the worker,** `test-remote.csx` runs in the persistent workspace `buckminster-test-remote`:
    - It builds the image from `.ilmarinen-remote/` alone, tagged by the Dockerfile's hash.
    - In that image, `worker.py`:
-     1. removes stray untracked files, old outputs, and module directories (`src/<name>/`, `demo/<name>/`) this commit has no tracked file in, which another branch's run built there;
+     1. removes stray untracked files, old outputs, and whatever ignored output the tested commit's own build guard reports as uncovered (`buildguard.uncovered_outputs`), which another branch's run built there;
      2. runs `./tool.bat provision --resolve <command>`, which installs every toolchain the command needs, the pinned Rust included, so that a download failing is reported as infrastructure. NuGet's package restore still happens inside the command, so a NuGet outage reads as a failure. A commit from before `--resolve` existed skips this step, so its provisioning failures read as the command's;
      3. runs the command under a 90-minute timeout, killing its whole process group when it runs out;
      4. writes `result.json`, carrying test-all's timing record when the command wrote one (`BUCKMINSTER_TIMING_RECORD`), and the provisioning seconds;
