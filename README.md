@@ -175,7 +175,7 @@ Source is organized by module, not by language. A module that spans both languag
 ## Documentation
 
 - `docs/api/`: the current public API, one file per module.
-- `CLAUDE.md`: the working conventions the repo is developed under: workflow, style, commenting, and testing rules.
+- `CLAUDE.md`: the working conventions the repo is developed under: workflow, commits, architecture review and testing rules; `CLAUDE-code-style.md`, which it imports, holds the code style, commenting and naming rules.
 - `CHANGELOG.md`: every user-facing change.
 
 The rest of the files are frankly not heavily reviewed and should be taken with much salt. This will be cleaned up in time.
