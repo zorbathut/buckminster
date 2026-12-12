@@ -43,8 +43,11 @@ class Derivation(unittest.TestCase):
     def test_threads_are_isolated_browser_only_and_need_their_archives(self) -> None:
         threaded = webvariant.from_flags(["--release", "--aot", "--threads"])
         unthreaded = webvariant.from_flags(["--release", "--aot"])
-        self.assertTrue(threaded.isolated and not threaded.runs_on_node and threaded.scons_targets)
-        self.assertFalse(unthreaded.isolated or not unthreaded.runs_on_node or unthreaded.scons_targets)
+        self.assertTrue(threaded.isolated and not threaded.runs_on_node)
+        self.assertFalse(unthreaded.isolated or not unthreaded.runs_on_node)
+        self.assertIn("build-rust-wasm-threads", threaded.native_targets)
+        self.assertIn("build-rust-wasm-export-threads", threaded.export_native_targets)
+        self.assertFalse([name for name in unthreaded.native_targets + unthreaded.export_native_targets if "threads" in name])
         self.assertIn("-p:BuckminsterWebThreads=true", threaded.msbuild_properties())
         self.assertEqual(unthreaded.configuration, "Release")
 

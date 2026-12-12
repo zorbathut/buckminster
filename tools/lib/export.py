@@ -13,6 +13,7 @@ from collections.abc import Generator
 
 from lib import binaryid
 from lib import buildguard
+from lib import buildtargets
 from lib import cargodirs
 from lib import lanes
 from lib import matrix
@@ -299,14 +300,8 @@ class BuildError(Exception):
 
 
 def scons_targets(target: Target) -> list[str]:
-    """What the export builds before its publish, and nothing else, so a broken demo or test host never fails a game's export.
-    - build-codegen and build-shaders-engine: the FFI bindings and the shader classes the engine assemblies compile.
-    - The web export's archive (build-rust-wasm-export, or its threaded twin), and the web WebGPU provider its link names (build-emdawnwebgpu, or the shared-memory build for a threaded variant): src/WasmLink.props links both. And the dev desktop libraries (build-rust), only because Buckminster.Core.csproj checks for them in every build, a wasm one included (src/WasmLink.props then drops them).
-    - The desktop export's native libraries (build-rust-export), with wgpu-native and the notices staged beside them."""
-    if isinstance(target, WebTarget):
-        threads = target.variant.threads
-        return ["build-rust", "build-codegen", "build-shaders-engine", "build-emdawnwebgpu-threads" if threads else "build-emdawnwebgpu", "build-rust-wasm-export-threads" if threads else "build-rust-wasm-export"]
-    return ["build-codegen", "build-shaders-engine", "build-rust-export"]
+    """What the export builds before its publish, and nothing else, so a broken demo or test host never fails a game's export."""
+    return buildtargets.executable_targets(target.variant if isinstance(target, WebTarget) else None, buildtargets.BuildKind.EXPORT)
 
 
 def _run(command: list[str], cwd: str, env: dict[str, str] | None = None) -> None:

@@ -1,5 +1,6 @@
 """SCons target definitions, invoked from the SConstruct shim; all build logic lives here, typed. cargo and MSBuild remain the fine-grained inner build systems; SCons owns the coarse meta-DAG."""
 
+import enum
 import hashlib
 import os
 import shutil
@@ -374,6 +375,31 @@ def _build_projects() -> int:
     return 0
 
 
+class BuildKind(enum.Enum):
+    """Which build of an executable: the dev build that run, serve and the tests use (whatever its web variant), or a release export."""
+
+    DEV = "dev"
+    EXPORT = "export"
+
+
+# What every build of the engine's assemblies needs, an executable's or not: the FFI bindings and the engine libraries' shader classes they compile.
+ENGINE_LIBRARY_TARGETS = ["build-codegen", "build-shaders-engine"]
+
+
+def executable_targets(variant: webvariant.WebVariant | None, kind: BuildKind) -> list[str]:
+    """Every scons target one engine executable's build needs, for the web `variant` or (None) the desktop: what a command building one asks scons for, in place of the full build.
+    - ENGINE_LIBRARY_TARGETS.
+    - The native code the executable links or ships, in that kind of build (the variant's, for the web).
+    - On the web, the dev desktop libraries too (build-rust), only because Buckminster.Core.csproj checks for them in every build, a wasm one included (src/WasmLink.props then drops them)."""
+    if variant is None:
+        return [*ENGINE_LIBRARY_TARGETS, "build-rust" if kind is BuildKind.DEV else "build-rust-export"]
+    return [*ENGINE_LIBRARY_TARGETS, "build-rust", *(variant.native_targets if kind is BuildKind.DEV else variant.export_native_targets)]
+
+
+# The full build's targets no executable needs (executable_targets): the engine's test binaries, its whole solution with its tests, the test shaders, and every engine project. buildtargets_test holds every target of the full build to being needed by an executable or listed here.
+WHOLE_TREE_ONLY = frozenset({"link-rust-tests", "build-shaders", "build-dotnet", "build-projects"})
+
+
 def define() -> None:
     webgpu_bindings = sconsfacade.phony("check-webgpu-bindings", _check_webgpu_bindings)
 
@@ -387,7 +413,7 @@ def define() -> None:
     rust_tests = webgpu_phony("link-rust-tests", _link_rust_tests)
     rust_wasm = webgpu_phony("build-rust-wasm", _build_rust_wasm)
     web_provider = sconsfacade.phony("build-emdawnwebgpu", _build_emdawnwebgpu)
-    # The threaded web variants' archives, outside the default build: only a threaded publish links them, and webvariant.WebVariant.scons_targets is how the tools that publish one ask for them.
+    # The threaded web variants' archives, outside the default build: only a threaded publish links them (webvariant.WebVariant.native_targets).
     webgpu_phony("build-rust-wasm-threads", _build_rust_wasm_threads)
     sconsfacade.phony("build-emdawnwebgpu-threads", _build_emdawnwebgpu_threads)
     # An export's release-profile native builds (tools/lib/export.py), outside the default build: only `./tool.bat export` asks for them.

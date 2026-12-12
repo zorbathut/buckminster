@@ -61,9 +61,18 @@ class WebVariant:
         return not self.threads
 
     @property
-    def scons_targets(self) -> list[str]:
-        """The build targets this variant needs beyond the default build: the threaded variants link archives built for shared memory."""
-        return ["build-rust-wasm-threads", "build-emdawnwebgpu-threads"] if self.threads else []
+    def native_targets(self) -> list[str]:
+        """The scons targets of the native code a dev publish of this variant links (buildtargets.executable_targets): the wasm archive and the web WebGPU provider, both built for shared memory in a threaded variant. A threaded variant also builds the default archive, since every dev publish serves that build's notices (wasmnative.dev_flavour)."""
+        if self.threads:
+            return ["build-rust-wasm", "build-rust-wasm-threads", "build-emdawnwebgpu-threads"]
+        return ["build-rust-wasm", "build-emdawnwebgpu"]
+
+    @property
+    def export_native_targets(self) -> list[str]:
+        """native_targets for an export of this variant: the archive in the export profile, beside the same provider."""
+        if self.threads:
+            return ["build-rust-wasm-export-threads", "build-emdawnwebgpu-threads"]
+        return ["build-rust-wasm-export", "build-emdawnwebgpu"]
 
 
 DEFAULT = WebVariant(release=False, aot=False, threads=False)

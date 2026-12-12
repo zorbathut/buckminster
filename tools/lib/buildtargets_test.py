@@ -7,6 +7,7 @@ from unittest import mock
 from lib import buildtargets
 from lib import export
 from lib import matrix
+from lib import webvariant
 
 
 class _Graph:
@@ -57,8 +58,9 @@ def _record() -> _Graph:
 
 
 # What only the full build (and the test suites run on it) needs: the engine's tests, its whole solution and every demo.
-_WHOLE_TREE = {"build", "build-dotnet", "build-projects", "build-shaders", "link-rust-tests"}
+_WHOLE_TREE = {"build", *buildtargets.WHOLE_TREE_ONLY}
 _EXPORTS = ["linux-x64", "web-release", "web-release-aot", "web-release-aot-threads"]
+_EXECUTABLES: list[tuple[webvariant.WebVariant | None, buildtargets.BuildKind]] = [(variant, kind) for variant in [None, *webvariant.ALL] for kind in buildtargets.BuildKind]
 
 
 class Graph(unittest.TestCase):
@@ -70,21 +72,32 @@ class Graph(unittest.TestCase):
             with self.subTest(target=name):
                 self.assertIn("check-webgpu-bindings", self.graph.built([name]))
 
-    def test_an_export_builds_no_whole_tree_target(self) -> None:
-        for name in _EXPORTS:
-            with self.subTest(target=name):
-                built = self.graph.built(export.scons_targets(export.parse_target(name, matrix.Platform.LINUX)))
+    def test_an_executable_builds_no_whole_tree_target(self) -> None:
+        for variant, kind in _EXECUTABLES:
+            with self.subTest(variant=variant, kind=kind):
+                built = self.graph.built(buildtargets.executable_targets(variant, kind))
                 self.assertFalse(built & _WHOLE_TREE, sorted(built & _WHOLE_TREE))
+
+    def test_a_threaded_dev_publish_builds_the_archive_whose_notices_it_serves(self) -> None:
+        threaded = webvariant.from_flags(["--release", "--aot", "--threads"])
+        self.assertIn("build-rust-wasm", self.graph.built(buildtargets.executable_targets(threaded, buildtargets.BuildKind.DEV)))
+
+    def test_every_full_build_target_is_needed_by_an_executable_or_whole_tree_only(self) -> None:
+        assert self.graph.default is not None
+        needed = set[str]().union(*(self.graph.built(buildtargets.executable_targets(variant, kind)) for variant, kind in _EXECUTABLES))
+        for name in self.graph.built([self.graph.default]) - {self.graph.default}:
+            with self.subTest(target=name):
+                self.assertNotEqual(name in needed, name in buildtargets.WHOLE_TREE_ONLY, "a full-build target is either built for an executable or listed in buildtargets.WHOLE_TREE_ONLY, never both or neither")
 
     def test_a_desktop_export_builds_no_dev_native_library(self) -> None:
         built = self.graph.built(export.scons_targets(export.parse_target("linux-x64", matrix.Platform.LINUX)))
         self.assertFalse(built & {"build-rust", "build-rust-wasm"})
 
-    def test_the_full_build_builds_everything_but_the_other_builds(self) -> None:
+    def test_the_full_build_builds_the_whole_tree_and_the_dev_executables_needs(self) -> None:
         assert self.graph.default is not None
         built = self.graph.built([self.graph.default])
-        self.assertLessEqual(_WHOLE_TREE, built)
-        self.assertFalse({name for name in built if "export" in name or "coverage" in name or "threads" in name})
+        self.assertLessEqual(_WHOLE_TREE - {"build"}, built)
+        self.assertLessEqual(self.graph.built(buildtargets.executable_targets(None, buildtargets.BuildKind.DEV)) | self.graph.built(buildtargets.executable_targets(webvariant.DEFAULT, buildtargets.BuildKind.DEV)), built)
 
 
 if __name__ == "__main__":

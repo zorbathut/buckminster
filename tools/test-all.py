@@ -471,7 +471,7 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
         return run
 
     web = matrix.web_target(variant)
-    build = tuple(variant.scons_targets)
+    build = tuple(buildtargets.executable_targets(variant, buildtargets.BuildKind.DEV))
     rows: list[matrix.Row[Context]] = [matrix.Row(publish_name, web, publish, holds=publish_holds, scons_targets=build)]
     if variant.runs_on_node:
         rows.append(matrix.Row(_cell_name("cs-wasm-node", variant), web, node, needs=(publish_name,), toolchains=frozenset({toolchains.Need.NODE})))
@@ -530,7 +530,7 @@ def _project_rows(project_dir: str) -> list[matrix.Row[Context]]:
 
     rows: list[matrix.Row[Context]] = [matrix.Row(_project_row("desktop", project_dir), matrix.DESKTOP, lambda context: _run_project_desktop(context.tc.dotnet, project_dir), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_PROJECT_DESKTOP)]
     if project_dir != _DEMO_DIR:
-        rows.append(matrix.Row(publish, web, lambda context: _publish_web_page(context.tc.dotnet, project_dir, _PROJECT_WEB_VARIANT), scons_targets=tuple(_PROJECT_WEB_VARIANT.scons_targets)))
+        rows.append(matrix.Row(publish, web, lambda context: _publish_web_page(context.tc.dotnet, project_dir, _PROJECT_WEB_VARIANT), scons_targets=tuple(buildtargets.executable_targets(_PROJECT_WEB_VARIANT, buildtargets.BuildKind.DEV))))
     for browser in browsers.ALL:
         rows.append(matrix.Row(browser.row_name(_project_row("web", project_dir)), web, web_cell(browser), needs=(publish,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=browser.unsupported, desktop=True))
     return rows

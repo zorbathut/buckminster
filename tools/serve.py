@@ -6,6 +6,7 @@ import os
 import sys
 
 from lib import buildguard
+from lib import buildtargets
 from lib import projectgen
 from lib import shadergen
 from lib import toolchains
@@ -57,7 +58,7 @@ def run(args: list[str]) -> None:
     with buildguard.guard(tc.cargo):
         # Inside the guard, so the children see its token (buildguard.ENV_TOKEN).
         env = toolchains.tool_env(tc)
-        util.run(["scons", "build", *variant.scons_targets], cwd=util.repo_root(), env=env)
+        util.run(["scons", "build", *buildtargets.executable_targets(variant, buildtargets.BuildKind.DEV)], cwd=util.repo_root(), env=env)
         buildguard.record_project(project_dir)
         try:
             layout = projectgen.build(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
