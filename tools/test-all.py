@@ -240,7 +240,7 @@ def _run_web_page_notice(firefox: str, variant: webvariant.WebVariant) -> bool:
     return _report_page(lambda: websmoke.run_notice(firefox, wasmnative.served_dir(projectgen.web_publish_dir(layout, variant)), variant.isolated))
 
 
-# An export row's folder, in the tree's own folder for them (buildguard.TEST_EXPORTS), which crash recovery spares, since an export refuses a folder recovery would delete. A passing row removes it; a failing one leaves it to inspect, and the next run clears it. Its page smoke's failure dumps go under _export_smoke_dir, which the row clears with it.
+# An export row's folder, in the tree's own folder for them (buildguard.TEST_EXPORTS), which crash recovery spares, since an export refuses a folder recovery would delete. The web export lasts until its row's next run clears it, as a publish row's output does; the Linux export, which nothing else reads, its row removes on passing, being the larger. Its page smoke's failure dumps go under _export_smoke_dir, which the row clears with it.
 def _export_out(row_name: str) -> str:
     return os.path.join(util.repo_root(), buildguard.TEST_EXPORTS, row_name)
 
@@ -355,11 +355,7 @@ def _export_web(context: "Context") -> bool:
         print(f"FAIL: {problem}")
     if problems:
         return False
-    if not _report_page(lambda: websmoke.run(browsers.CHROME, browsers.CHROME.executable(context.tc), game, os.path.join(_export_smoke_dir("export-web-release"), browsers.CHROME.name, "smoke-failures"), False)):
-        return False
-    _remove_tree(out)
-    _remove_tree(_export_smoke_dir("export-web-release"))
-    return True
+    return _report_page(lambda: websmoke.run(browsers.CHROME, browsers.CHROME.executable(context.tc), game, os.path.join(_export_smoke_dir("export-web-release"), browsers.CHROME.name, "smoke-failures"), False))
 
 
 # The engine's projects that have tests, as the solutions dotnet test takes; the build already generated their glue.
