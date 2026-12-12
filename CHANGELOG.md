@@ -3,6 +3,10 @@ All notable changes to this project will be documented in this file.
 
 ## [unreleased]
 
+### Added
+
+- Testing: offscreen render surfaces for a project's own tests (`ModulePlatformFakeRendering`).
+
 ## [0.0.1-dev] - 2026-12-12
 
 ### Added

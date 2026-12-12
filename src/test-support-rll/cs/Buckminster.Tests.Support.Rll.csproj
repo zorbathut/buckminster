@@ -1,15 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <!-- The render test harness: readback and the turn-spanning waits render tests share. Deliberately not at a path ending in tests/cs (that would trip the test-project autodetect in src/Directory.Build.props). Its own assembly because it references the RLL, and Tests.Support references Core alone. -->
+    <!-- The render test harness: readback and the turn-spanning waits render tests share, and the fake platform whose windows render offscreen. Deliberately not at a path ending in tests/cs (that would trip the test-project autodetect in src/Directory.Build.props). Its own assembly because it references the RLL, and Tests.Support references Core alone. -->
 
     <ItemGroup>
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <ProjectReference Include="../../general/cs/Buckminster.General.csproj" />
         <ProjectReference Include="../../rll/cs/Buckminster.Rll.csproj" />
         <ProjectReference Include="../../test-support/cs/Buckminster.Tests.Support.csproj" />
+        <ProjectReference Include="../../test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
+        <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
     </ItemGroup>
 
     <ItemGroup>
-        <!-- Internal: readback and ExpectRejected lean on the RLL's internal FFI and its log text, so the harness serves the engine's own test assemblies only. The wasm test host is listed because the test sources are compiled into its assembly. -->
+        <!-- Mostly internal: readback and ExpectRejected lean on the RLL's internal FFI and its log text, so they serve the engine's own test assemblies only. The public part is ModulePlatformFakeRendering, which any project's tests may use. The wasm test host is listed because the test sources are compiled into its assembly. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
         <InternalsVisibleTo Include="Buckminster.Tests.Rhl" />
         <InternalsVisibleTo Include="Buckminster.Tests.Ui" />

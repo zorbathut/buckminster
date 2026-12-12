@@ -36,6 +36,7 @@ _MODULES: dict[str, _ModuleInfo] = {
     "rll": _ModuleInfo(crate="buckminster-rll", assemblies=("Buckminster.Rll",)),
     "text": _ModuleInfo(crate="buckminster-text", assemblies=("Buckminster.Text",)),
     "test-support": _ModuleInfo(crate=None, assemblies=("Buckminster.Tests.Support",)),
+    "test-support-rll": _ModuleInfo(crate=None, assemblies=("Buckminster.Tests.Support.Rll",)),
     "test-support-windowing": _ModuleInfo(crate=None, assemblies=("Buckminster.Tests.Support.Windowing",)),
     "ui": _ModuleInfo(crate=None, assemblies=("Buckminster.Ui",)),
     "ui-reactive": _ModuleInfo(crate=None, assemblies=("Buckminster.Ui.Reactive",)),
@@ -46,7 +47,6 @@ _MODULES: dict[str, _ModuleInfo] = {
 # Every non-test csproj must appear in a module row or here, enforced against the actual src/*/cs tree.
 _SKIPPED_ASSEMBLIES: dict[str, str] = {
     "Buckminster.ApiDump": "the dump tool itself; no engine API",
-    "Buckminster.Tests.Support.Rll": "the engine's render test harness; its types are all internal, since it leans on the RLL's internal FFI",
     "Buckminster.Tests.Support.Text": "the engine's text test harness (its test fonts); its types are all internal",
     "Buckminster.Tests.Wasm": "the wasm test host: a wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal",
 }
@@ -173,6 +173,9 @@ def _validate_coverage(crates: dict[str, _RustCrate], assemblies: dict[str, _CsA
     if table_assemblies != set(assemblies):
         raise ApiError(f"module table / C# dump mismatch: table has {sorted(table_assemblies)}, dump has {sorted(assemblies)}; every dumped assembly needs a module row and vice versa")
     # Every actual non-test csproj must be dumped or a recorded skip; test projects live at src/*/tests/cs, a different depth, and coverage.md lists them as their own category.
+    both = sorted(table_assemblies & set(_SKIPPED_ASSEMBLIES))
+    if both:
+        raise ApiError(f"assemblies both dumped and recorded as skipped in tools/lib/apigen.py: {both}; a dumped assembly's skip reason is stale, so remove it")
     found = set(_csproj_names(repo_root, "src/*/cs/*.csproj"))
     declared = table_assemblies | set(_SKIPPED_ASSEMBLIES)
     if found != declared:

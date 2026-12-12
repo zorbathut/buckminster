@@ -32,6 +32,9 @@ _HOST_DESKTOP_PROJECT = os.path.join("src", "host-desktop", "cs", "Buckminster.H
 _HOST_WEB_PROJECT = os.path.join("src", "host-web", "cs", "Buckminster.Host.Web.csproj")
 _TEST_SUPPORT_WINDOWING_PROJECT = os.path.join("src", "test-support-windowing", "cs", "Buckminster.Tests.Support.Windowing.csproj")
 _RHL_PACKAGE = "rhl"
+# A project whose closure holds the RLL gets its test harness too, whose fake platform renders offscreen (ModulePlatformFakeRendering).
+_RLL_PACKAGE = "rll"
+_TEST_SUPPORT_RLL_PROJECT = os.path.join("src", "test-support-rll", "cs", "Buckminster.Tests.Support.Rll.csproj")
 _DOTTED_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
 
 
@@ -365,6 +368,8 @@ def plan(project_dir: str, engine_root: str) -> Layout:
     ])
     tests_props_refs = [f"        <ProjectReference Include=\"{_msbuild_path(path)}\" />" for path in ([library] if library else [])]
     tests_props_refs.append(f"        <ProjectReference Include=\"$(BuckminsterRoot){_msbuild_path(_TEST_SUPPORT_WINDOWING_PROJECT)}\" />")
+    if _RLL_PACKAGE in closure:
+        tests_props_refs.append(f"        <ProjectReference Include=\"$(BuckminsterRoot){_msbuild_path(_TEST_SUPPORT_RLL_PROJECT)}\" />")
     tests_props = "\n".join([
         "<Project>",
         "    " + _HEADER,

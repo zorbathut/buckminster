@@ -94,6 +94,7 @@ internal static class Program
         ("Buckminster.Host.Web", typeof(Buckminster.Host.Web.HostWeb)),
         ("Buckminster.Tests.Support", typeof(Buckminster.Tests.EngineScope)),
         ("Buckminster.Tests.Support.Windowing", typeof(Buckminster.Tests.WindowingHarness)),
+        ("Buckminster.Tests.Support.Rll", typeof(Buckminster.Tests.ModulePlatformFakeRendering)),
         ("Buckminster.Compat.Godot", typeof(Buckminster.Compat.GodotConversions)),
     };
 

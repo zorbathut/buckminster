@@ -213,6 +213,17 @@ class Plan(unittest.TestCase):
             _write(os.path.join(project, "Test.Game.csproj"), '<Project Sdk="Microsoft.NET.Sdk"><Import Project=".buckminster/Project.props" /></Project>')
         return project
 
+    # The RLL's test harness, whose fake platform renders offscreen, goes to a project's tests exactly when its closure holds the RLL, here through a dependency; the package's real name is the contract.
+    def test_tests_get_the_render_harness_exactly_when_the_closure_holds_the_rll(self) -> None:
+        for packages, expected in [('<package name="testgame"/>', True), ('<package name="testwindow"/>', False)]:
+            with self.subTest(packages=packages), tempfile.TemporaryDirectory() as directory:
+                engine = _engine(directory)
+                _package(engine, "rll", ["testwindow"])
+                _package(engine, "testgame", ["rll"])
+                layout = projectgen.plan(self._project(directory, packages + '<entry usergame="Test.Game.Entry"/>', library=True), engine)
+                self.assertEqual("Buckminster.Tests.Support.Rll.csproj" in layout.files["ProjectTests.props"], expected)
+                self.assertIn("Buckminster.Tests.Support.Windowing.csproj", layout.files["ProjectTests.props"])
+
     def test_a_project_with_code_references_its_closure_and_its_entry(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             engine = _engine(directory)
