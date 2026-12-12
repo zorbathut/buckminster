@@ -619,9 +619,14 @@ def build(project_dir: str, engine_root: str, dotnet: str, shader_tools: shaderg
 def build_desktop(project_dir: str, engine_root: str, dotnet: str, shader_tools: shadergen.ShaderTools, properties: list[str]) -> Layout:
     """build's desktop executable alone, and the library it references, without the project's tests: what running the game needs, built with MSBuild `properties` (a build type's, buildtype.BuildType.msbuild_properties). Raises as build does."""
     layout = prepare(project_dir, engine_root, shader_tools)
+    build_desktop_prepared(layout, engine_root, dotnet, properties)
+    return layout
+
+
+def build_desktop_prepared(layout: Layout, engine_root: str, dotnet: str, properties: list[str]) -> None:
+    """build_desktop past the glue and shaders, for a project something has already prepared (the full build's build-projects), so a caller beside others reading the glue doesn't rewrite it. Raises ProjectBuildError as build does."""
     _dotnet_build(layout, engine_root, dotnet, layout.desktop_project, properties)
     _write_desktop_notices(layout, engine_root, dotnet, properties)
-    return layout
 
 
 def _dotnet_build(layout: Layout, engine_root: str, dotnet: str, target: str, properties: list[str]) -> None:

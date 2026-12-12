@@ -3,6 +3,7 @@
 The full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser; lib/matrix.py's Target is the build axis CI splits on, one per web variant), every project's generic desktop and web runs and the demo project's scripted smokes, plus the static gates as their own rows, with a per-row summary. `--target` and `--row` run part of it (lib/matrix.py), provisioning and building only what that part needs. Sections run concurrently (lib/sections.py), each printed whole in the order below once it and those before it finish. Every section runs even after a failure, except one whose input a failed section was meant to produce; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
 
 import contextlib
+import filecmp
 import functools
 import json
 import os
@@ -22,6 +23,7 @@ from lib import binaryid
 from lib import browsers
 from lib import buildguard
 from lib import buildtargets
+from lib import buildtype
 from lib import cli
 from lib import desktopsmoke
 from lib import export
@@ -425,6 +427,58 @@ def _project_executable(dotnet: str, project_dir: str) -> str | None:
     return dll
 
 
+# The build types whose engine layers differ from the ones the other desktop rows run (which are the default's): the engine optimized, the game either way. debug-all differs from the default only in its native library, and building it here would cost a full unoptimized build of every third-party crate per run.
+_CHECKED_CONFIGURATIONS = tuple(build_type for build_type in buildtype.BuildType if build_type.engine_optimized)
+
+
+# The demo's desktop executable in each of _CHECKED_CONFIGURATIONS (tools/lib/buildtype.py), from the glue the full build generated: each built in its own lane, checked for the native library and the optimization its layers should have, then smoked headless. What it catches: a lane running another type's native library (MSBuild's copy keeps whichever is newer), and an engine or game assembly built at the wrong optimization, as an engine project reached by a second path in another configuration would be.
+def _check_configurations(context: "Context") -> bool:
+    layout = _project_layout(_DEMO_DIR)
+    if layout is None:
+        return False
+    if layout.library is None:
+        print(f"FAIL: {_DEMO_DIR} has no library, so there's no game assembly to check")
+        return False
+    ok = True
+    for build_type in _CHECKED_CONFIGURATIONS:
+        print(f"--- {build_type.value} ---")
+        properties = build_type.msbuild_properties(layout.desktop_project, util.repo_root())
+        try:
+            projectgen.build_desktop_prepared(layout, util.repo_root(), context.tc.dotnet, properties)
+            dll = projectgen.executable(layout, util.repo_root(), context.tc.dotnet, properties)
+        except (projectgen.ProjectError, projectgen.ProjectBuildError) as error:
+            print(f"FAIL: {error}")
+            ok = False
+            continue
+        out = os.path.dirname(dll)
+        library = util.platformswitch(linux="libbuckminster.so", windows="buckminster.dll", mac="libbuckminster.dylib")
+        if not filecmp.cmp(os.path.join(out, library), os.path.join(build_type.native_dir(util.repo_root()), library), shallow=False):
+            print(f"FAIL: {build_type.value}'s {library} isn't the one its cargo profile built in {build_type.native_dir(util.repo_root())}")
+            ok = False
+        # The game's layer: its executable, and its library, whose assembly is its csproj's stem (projects don't override AssemblyName). Every other Buckminster.* beside them is the engine's.
+        game = {os.path.basename(dll), os.path.splitext(os.path.basename(layout.library))[0] + ".dll"}
+        for name in sorted(os.listdir(out)):
+            if not (name in game or (name.startswith("Buckminster.") and name.endswith(".dll"))):
+                continue
+            with open(os.path.join(out, name), "rb") as handle:
+                modes = binaryid.assembly_debugging_modes(handle.read())
+            if modes is None:
+                print(f"FAIL: {name} has no DebuggableAttribute, which the compiler always emits")
+                ok = False
+                continue
+            optimized = not modes & _DEBUGGING_MODES_DISABLE_OPTIMIZATIONS
+            should_be = build_type.game_configuration == "Release" if name in game else build_type.engine_optimized
+            if optimized != should_be:
+                print(f"FAIL: {build_type.value} built {name} {'optimized' if optimized else 'unoptimized'}, not {'optimized' if should_be else 'unoptimized'}")
+                ok = False
+        ok = _run_desktop_smoke(context.tc.dotnet, dll) and ok
+    return ok
+
+
+# DebuggableAttribute.DebuggingModes.DisableOptimizations, which the compiler sets only when it didn't optimize.
+_DEBUGGING_MODES_DISABLE_OPTIMIZATIONS = 0x100
+
+
 # The web build variants the matrix runs the wasm C# cells in, each a target of its own (matrix.web_target): today's default, and the two AOT variants (tools/lib/webvariant.py).
 _WEB_THREADS = webvariant.WebVariant(release=True, aot=True, threads=True)
 WEB_VARIANTS = (webvariant.DEFAULT, webvariant.WebVariant(release=True, aot=True, threads=False), _WEB_THREADS)
@@ -678,6 +732,7 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         matrix.Row("rust-wasm-browser-stage", _WEB_RUST, _rust_wasm_browser_stage, holds=("cargo",)),
         *[matrix.Row(browser.row_name("rust-wasm-browser"), _WEB_RUST, _rust_wasm_browser(browser), needs=("rust-wasm-browser-stage",), toolchains=browser.needs, unsupported=browser.unsupported) for browser in browsers.ALL],
         matrix.Row("cs-native", matrix.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
+        matrix.Row("cs-desktop-configurations", matrix.DESKTOP, _check_configurations, scons_targets=tuple(sorted({target for build_type in _CHECKED_CONFIGURATIONS for target in buildtargets.desktop_targets(build_type)}))),
         matrix.Row("cs-desktop-host", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
         matrix.Row("cs-desktop-windowed", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOWED_SMOKE),
         matrix.Row("cs-desktop-window-lost", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_window_lost_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOW_LOST_SMOKE),

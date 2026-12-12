@@ -197,6 +197,101 @@ def assembly_mvid(data: bytes) -> str | None:
     return str(uuid.UUID(bytes_le=data[guid_start:guid_start + 16]))
 
 
+# ECMA-335 II.22 table numbers this reads, and the tables each coded index the rows before CustomAttribute use can point into (II.24.2.6), in tag order; None for a tag no table has.
+_MODULE, _TYPE_REF, _TYPE_DEF, _FIELD_PTR, _FIELD, _METHOD_PTR, _METHOD_DEF, _PARAM_PTR, _PARAM, _INTERFACE_IMPL, _MEMBER_REF, _CONSTANT, _CUSTOM_ATTRIBUTE = range(13)
+_ASSEMBLY = 0x20
+_RESOLUTION_SCOPE = (_MODULE, 0x1A, 0x23, _TYPE_REF)
+_TYPE_DEF_OR_REF = (_TYPE_DEF, _TYPE_REF, 0x1B)
+_MEMBER_REF_PARENT = (_TYPE_DEF, _TYPE_REF, 0x1A, _METHOD_DEF, 0x1B)
+_HAS_CONSTANT = (_FIELD, _PARAM, 0x17)
+_HAS_CUSTOM_ATTRIBUTE = (_METHOD_DEF, _FIELD, _TYPE_REF, _TYPE_DEF, _PARAM, _INTERFACE_IMPL, _MEMBER_REF, _MODULE, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B, _ASSEMBLY, 0x23, 0x26, 0x27, 0x28, 0x2A, 0x2C, 0x2B)
+_CUSTOM_ATTRIBUTE_TYPE: tuple[int | None, ...] = (None, None, _METHOD_DEF, _MEMBER_REF, None)
+
+
+def assembly_debugging_modes(data: bytes) -> int | None:
+    """The DebuggingModes a .NET assembly's own [assembly: DebuggableAttribute] carries, which the compiler sets from whether it optimized (DisableOptimizations, 0x100, only when it didn't); None for an assembly without one. Raises BinaryError for anything but a managed PE file, or metadata this can't read."""
+    pe = _read_pe(data)
+    clr = pe.directory(_PE_CLR_DIRECTORY)
+    if clr is None:
+        raise BinaryError("not a .NET assembly: no CLR header")
+    metadata_rva, _ = _unpack("<II", data, pe.offset(clr[0]) + 8)
+    streams = _metadata_streams(data, pe.offset(metadata_rva))
+    if any(name not in streams for name in (b"#~", b"#Strings", b"#Blob")):
+        raise BinaryError("metadata without its tables stream (#~), #Strings heap or #Blob heap")
+    tables = streams[b"#~"][0]
+    (heap_sizes,) = _unpack("<B", data, tables + 6)
+    (valid,) = _unpack("<Q", data, tables + 8)
+    rows = [0] * 64
+    cursor = tables + 24
+    for table in range(64):
+        if valid >> table & 1:
+            (rows[table],) = _unpack("<I", data, cursor)
+            cursor += 4
+    if heap_sizes & 0x40:
+        # The undocumented extra-data flag: four more bytes before the rows.
+        cursor += 4
+    string, guid, blob = (4 if heap_sizes & bit else 2 for bit in (1, 2, 4))
+
+    def index(table: int) -> int:
+        return 2 if rows[table] < 1 << 16 else 4
+
+    def coded(targets: tuple[int | None, ...]) -> int:
+        bits = (len(targets) - 1).bit_length()
+        return 2 if max(rows[table] for table in targets if table is not None) < 1 << (16 - bits) else 4
+
+    # Each table's row size up to CustomAttribute (II.22), which is all that lies before it.
+    sizes = {
+        _MODULE: 2 + string + 3 * guid,
+        _TYPE_REF: coded(_RESOLUTION_SCOPE) + 2 * string,
+        _TYPE_DEF: 4 + 2 * string + coded(_TYPE_DEF_OR_REF) + index(_FIELD) + index(_METHOD_DEF),
+        _FIELD_PTR: index(_FIELD),
+        _FIELD: 2 + string + blob,
+        _METHOD_PTR: index(_METHOD_DEF),
+        _METHOD_DEF: 8 + string + blob + index(_PARAM),
+        _PARAM_PTR: index(_PARAM),
+        _PARAM: 4 + string,
+        _INTERFACE_IMPL: index(_TYPE_DEF) + coded(_TYPE_DEF_OR_REF),
+        _MEMBER_REF: coded(_MEMBER_REF_PARENT) + string + blob,
+        _CONSTANT: 2 + coded(_HAS_CONSTANT) + blob,
+    }
+    starts: dict[int, int] = {}
+    for table in range(_CUSTOM_ATTRIBUTE):
+        starts[table] = cursor
+        cursor += rows[table] * sizes[table]
+
+    def read(offset: int, size: int) -> int:
+        return _unpack("<H" if size == 2 else "<I", data, offset)[0]
+
+    def name(string_index: int) -> bytes:
+        start = streams[b"#Strings"][0] + string_index
+        return data[start:data.index(b"\0", start)]
+
+    def type_ref_name(row: int) -> tuple[bytes, bytes]:
+        """A TypeRef's namespace and name."""
+        at = starts[_TYPE_REF] + (row - 1) * sizes[_TYPE_REF] + coded(_RESOLUTION_SCOPE)
+        return name(read(at + string, string)), name(read(at, string))
+
+    parent_size, type_size = coded(_HAS_CUSTOM_ATTRIBUTE), coded(_CUSTOM_ATTRIBUTE_TYPE)
+    for row in range(rows[_CUSTOM_ATTRIBUTE]):
+        at = cursor + row * (parent_size + type_size + blob)
+        parent = read(at, parent_size)
+        if parent & 0x1F != _HAS_CUSTOM_ATTRIBUTE.index(_ASSEMBLY):
+            continue
+        constructor = read(at + parent_size, type_size)
+        # The compiler's DebuggableAttribute is always the framework's, so its constructor is a MemberRef on a TypeRef.
+        if _CUSTOM_ATTRIBUTE_TYPE[constructor & 0x7] != _MEMBER_REF:
+            continue
+        member_parent = read(starts[_MEMBER_REF] + ((constructor >> 3) - 1) * sizes[_MEMBER_REF], coded(_MEMBER_REF_PARENT))
+        if _MEMBER_REF_PARENT[member_parent & 0x7] != _TYPE_REF or type_ref_name(member_parent >> 3) != (b"System.Diagnostics", b"DebuggableAttribute"):
+            continue
+        value = _blob(data, streams[b"#Blob"][0], read(at + parent_size + type_size, blob))
+        # The prolog, then the DebuggingModes constructor's one int32 (the bool, bool constructor's older form isn't what compilers emit).
+        if len(value) < 6 or value[:2] != b"\x01\x00":
+            raise BinaryError("a DebuggableAttribute whose value isn't the DebuggingModes constructor's")
+        return _unpack("<i", value, 2)[0]
+    return None
+
+
 def _compressed_uint(data: bytes, offset: int) -> tuple[int, int]:
     """An ECMA-335 compressed unsigned integer at `offset` (II.23.2): its value and the offset just past it."""
     (first,) = _unpack("<B", data, offset)

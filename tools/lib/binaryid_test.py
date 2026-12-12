@@ -179,6 +179,67 @@ class PeIdentity(unittest.TestCase):
 
 
 
+def _attributed_assembly(attributes: list[tuple[int, int, bytes]], wide_heaps: bool) -> bytes:
+    """An assembly whose metadata holds a Module row, TypeRefs to a decoy attribute (row 1) and System.Diagnostics.DebuggableAttribute (row 2), a TypeDef, MethodDef and Param row, a constructor MemberRef on each TypeRef (same rows), and a CustomAttribute row per (HasCustomAttribute parent, MemberRef row, value blob)."""
+    width = "<I" if wide_heaps else "<H"
+    strings = b"\0Test.Module\0TestDecoyAttribute\0DebuggableAttribute\0.ctor\0System.Diagnostics\0TestType\0TestMethod\0"
+    module_name, decoy_name, debuggable_name, ctor_name, diagnostics, type_name, method_name = (strings.index(text) for text in (b"Test.Module", b"TestDecoyAttribute", b"DebuggableAttribute", b".ctor", b"System.Diagnostics", b"TestType", b"TestMethod"))
+    blob = bytearray(b"\0")
+    signature = len(blob)
+    blob += b"\x03\x20\x01\x01\x08"
+    values: list[int] = []
+    for _, _, value in attributes:
+        values.append(len(blob))
+        blob += _compressed(len(value)) + value
+    module_row = struct.pack("<H", 0) + struct.pack(width, module_name) + struct.pack(width, 1) + struct.pack(width, 0) * 2
+    # ResolutionScope 0 (no scope), then name and namespace; the decoy shares DebuggableAttribute's namespace, so only the name tells them apart.
+    type_refs = b"".join(struct.pack("<H", 0) + struct.pack(width, name) + struct.pack(width, diagnostics) for name in (decoy_name, debuggable_name))
+    # One row each of TypeDef (flags, name, namespace, extends, field list, method list), MethodDef (RVA, impl flags, flags, name, signature, param list) and Param (flags, sequence, name), which lie between TypeRef and MemberRef, so the reader must size their rows to find the tables after them.
+    type_def = struct.pack("<I", 0) + struct.pack(width, type_name) + struct.pack(width, 0) + struct.pack("<HHH", 0, 1, 1)
+    method_def = struct.pack("<IHH", 0, 0, 0) + struct.pack(width, method_name) + struct.pack(width, signature) + struct.pack("<H", 1)
+    param = struct.pack("<HH", 0, 1) + struct.pack(width, 0)
+    # MemberRefParent tag 1 is TypeRef.
+    member_refs = b"".join(struct.pack("<H", row << 3 | 1) + struct.pack(width, ctor_name) + struct.pack(width, signature) for row in (1, 2))
+    # CustomAttributeType tag 3 is MemberRef.
+    custom = b"".join(struct.pack("<HH", parent, member << 3 | 3) + struct.pack(width, values[index]) for index, (parent, member, _) in enumerate(attributes))
+    valid = 1 << 0 | 1 << 1 | 1 << 2 | 1 << 6 | 1 << 8 | 1 << 10 | 1 << 12
+    tables = struct.pack("<IBBBBQQ", 0, 2, 0, 0x7 if wide_heaps else 0, 1, valid, 0) + struct.pack("<7I", 1, 2, 1, 1, 1, 2, len(attributes)) + module_row + type_refs + type_def + method_def + param + member_refs + custom
+    tables += bytes(-len(tables) % 4)
+    strings += bytes(-len(strings) % 4)
+    guids = _MVID.bytes_le
+    blob += bytes(-len(blob) % 4)
+    version = b"v4.0.30319\0\0"
+    streams = [(b"#~\0\0", tables), (b"#Strings\0\0\0\0", strings), (b"#GUID\0\0\0", guids), (b"#Blob\0\0\0", bytes(blob))]
+    offset = 16 + len(version) + 4 + sum(8 + len(name) for name, _ in streams)
+    root = struct.pack("<IHHII", 0x424A5342, 1, 1, 0, len(version)) + version + struct.pack("<HH", 0, len(streams))
+    for name, body in streams:
+        root += struct.pack("<II", offset, len(body)) + name
+        offset += len(body)
+    metadata = root + b"".join(body for _, body in streams)
+    clr = struct.pack("<IHHII", 72, 2, 5, _SECTION_RVA + 72, len(metadata)) + bytes(72 - 16) + metadata
+    return pe_fixture(None, _CODEVIEW, clr)
+
+
+# HasCustomAttribute parents: tag 14 is Assembly, tag 7 Module; row 1 either way.
+_ON_ASSEMBLY = 1 << 5 | 14
+_ON_MODULE = 1 << 5 | 7
+
+
+class DebuggingModes(unittest.TestCase):
+    def test_the_assemblys_own_debuggable_attribute_is_read_past_other_attributes(self) -> None:
+        for wide in (False, True):
+            with self.subTest(wide=wide):
+                attributes = [(_ON_ASSEMBLY, 1, b"\x01\x00\x00\x00\x00\x00\x00\x00"), (_ON_MODULE, 2, b"\x01\x00\x02\x00\x00\x00\x00\x00"), (_ON_ASSEMBLY, 2, b"\x01\x00\x07\x01\x00\x00\x00\x00")]
+                self.assertEqual(binaryid.assembly_debugging_modes(_attributed_assembly(attributes, wide)), 0x107)
+
+    def test_an_assembly_without_one_has_none(self) -> None:
+        self.assertIsNone(binaryid.assembly_debugging_modes(_attributed_assembly([(_ON_ASSEMBLY, 1, b"\x01\x00\x00\x00")], False)))
+
+    def test_a_native_pe_is_refused(self) -> None:
+        with self.assertRaises(binaryid.BinaryError):
+            binaryid.assembly_debugging_modes(pe_fixture(_codeview(1), _CODEVIEW, None))
+
+
 class PortablePdbDocuments(unittest.TestCase):
     def test_each_documents_name_is_joined_from_its_parts(self) -> None:
         names = [(b"/", [b"", b"home", b"someone", b"Game.cs"]), (b"\\", [b"C:", b"Users", b"Someone", b"x.cs"]), (b"\0", [b"whole/path.cs"])]

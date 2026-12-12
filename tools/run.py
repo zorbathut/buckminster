@@ -1,6 +1,6 @@
 """Builds a project and runs its desktop executable.
 
-It builds what the project's desktop executable needs (not its tests), generates and builds the Buckminster project in <project-dir>, and runs its desktop executable with the remaining arguments."""
+It builds what the project's desktop executable needs (not its tests), generates and builds the Buckminster project in <project-dir>, and runs its desktop executable with the remaining arguments. --configuration picks how much of it is debuggable (ARCHITECTURE.md "Build types"); it goes before <project-dir>, since everything after that goes to the game."""
 
 import os
 import subprocess
@@ -8,6 +8,7 @@ import sys
 
 from lib import buildguard
 from lib import buildtargets
+from lib import buildtype
 from lib import cli
 from lib import projectgen
 from lib import shadergen
@@ -21,8 +22,9 @@ BUILD_GUARD = buildguard.Scope.PHASES
 
 
 PROJECT_DIR = cli.Positional("project-dir", "the directory holding the project's project.xml, relative to where you ran the tool", cli.text)
+CONFIGURATION = cli.Option("--configuration", "type", f"how far down the game, the engine and third-party code the build is debuggable (default {buildtype.DEFAULT.value})", cli.Choices(buildtype.entries))
 GAME_ARGS = cli.Tail("game-args", "passed to the game's executable (--headless, for one)")
-CLI = cli.Command(doc=__doc__, arguments=(PROJECT_DIR, GAME_ARGS))
+CLI = cli.Command(doc=__doc__, arguments=(PROJECT_DIR, CONFIGURATION, GAME_ARGS))
 
 
 def run(arguments: cli.Arguments) -> None:
@@ -30,16 +32,18 @@ def run(arguments: cli.Arguments) -> None:
     if invocation_dir is None:
         raise RuntimeError("BUCKMINSTER_INVOCATION_DIR is not set -- run this via ./tool.bat run, which records the directory it was invoked from")
     project_dir = os.path.abspath(os.path.join(invocation_dir, arguments[PROJECT_DIR]))
+    build_type = arguments[CONFIGURATION] or buildtype.DEFAULT
     tc = toolchains.ensure_toolchains(NEEDS)
-    # What the desktop executable needs from scons (buildtargets.executable_targets); its own dotnet build then builds the engine assemblies it references, and nothing a desktop run doesn't use (the project's tests, the wasm hosts).
+    # What the desktop executable needs from scons (buildtargets.desktop_targets); its own dotnet build then builds the engine assemblies it references, and nothing a desktop run doesn't use (the project's tests, the wasm hosts).
     with buildguard.guard(tc.cargo):
         # Inside the guard, so the children see its token (buildguard.ENV_TOKEN).
         env = toolchains.tool_env(tc)
-        util.run(["scons", *buildtargets.executable_targets(None, buildtargets.BuildKind.DEV)], cwd=util.repo_root(), env=env)
+        util.run(["scons", *buildtargets.desktop_targets(build_type)], cwd=util.repo_root(), env=env)
         buildguard.record_project(project_dir)
         try:
-            layout = projectgen.build_desktop(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()), [])
-            dll = projectgen.executable(layout, util.repo_root(), tc.dotnet, [])
+            properties = build_type.msbuild_properties(projectgen.plan(project_dir, util.repo_root()).desktop_project, util.repo_root())
+            layout = projectgen.build_desktop(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()), properties)
+            dll = projectgen.executable(layout, util.repo_root(), tc.dotnet, properties)
         except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError) as error:
             print(f"Error: {error}")
             sys.exit(1)
