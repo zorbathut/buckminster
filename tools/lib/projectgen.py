@@ -609,23 +609,23 @@ def prepare(project_dir: str, engine_root: str, shader_tools: shadergen.ShaderTo
 
 
 def build(project_dir: str, engine_root: str, dotnet: str, shader_tools: shadergen.ShaderTools) -> Layout:
-    """Generates a project's glue, compiles its shaders, and builds its solution (library, tests, executable). A failing build raises ProjectBuildError after dotnet has printed its errors; a failing shader raises shadergen.ShaderError."""
+    """Generates a project's glue, compiles its shaders, and builds its solution (library, tests, executable), as the default build type. A failing build raises ProjectBuildError after dotnet has printed its errors; a failing shader raises shadergen.ShaderError."""
     layout = prepare(project_dir, engine_root, shader_tools)
-    _dotnet_build(layout, engine_root, dotnet, layout.solution)
-    _write_desktop_notices(layout, engine_root, dotnet)
+    _dotnet_build(layout, engine_root, dotnet, layout.solution, [])
+    _write_desktop_notices(layout, engine_root, dotnet, [])
     return layout
 
 
-def build_desktop(project_dir: str, engine_root: str, dotnet: str, shader_tools: shadergen.ShaderTools) -> Layout:
-    """build's desktop executable alone, and the library it references, without the project's tests: what running the game needs. Raises as build does."""
+def build_desktop(project_dir: str, engine_root: str, dotnet: str, shader_tools: shadergen.ShaderTools, properties: list[str]) -> Layout:
+    """build's desktop executable alone, and the library it references, without the project's tests: what running the game needs, built with MSBuild `properties` (a build type's, buildtype.BuildType.msbuild_properties). Raises as build does."""
     layout = prepare(project_dir, engine_root, shader_tools)
-    _dotnet_build(layout, engine_root, dotnet, layout.desktop_project)
-    _write_desktop_notices(layout, engine_root, dotnet)
+    _dotnet_build(layout, engine_root, dotnet, layout.desktop_project, properties)
+    _write_desktop_notices(layout, engine_root, dotnet, properties)
     return layout
 
 
-def _dotnet_build(layout: Layout, engine_root: str, dotnet: str, target: str) -> None:
-    command = [dotnet, "build", target]
+def _dotnet_build(layout: Layout, engine_root: str, dotnet: str, target: str, properties: list[str]) -> None:
+    command = [dotnet, "build", target, *properties]
     print("Executing: " + " ".join(command))
     # cwd in the engine, whose global.json pins the SDK and opts into the test runner; a project outside the checkout has none of its own.
     code = subprocess.run(command, cwd=engine_root).returncode
@@ -633,18 +633,18 @@ def _dotnet_build(layout: Layout, engine_root: str, dotnet: str, target: str) ->
         raise ProjectBuildError(f"building {layout.project_dir} failed (dotnet exit {code}; its errors are above)")
 
 
-def _write_desktop_notices(layout: Layout, engine_root: str, dotnet: str) -> None:
+def _write_desktop_notices(layout: Layout, engine_root: str, dotnet: str, build_properties: list[str]) -> None:
     """The desktop output's .NET license notices and the game's own, beside the engine's native half that Buckminster.Core.csproj copies in (tools/lib/notices.py)."""
-    properties = _desktop_properties(layout, engine_root, dotnet, ["TargetPath", "MSBuildProjectExtensionsPath"])
+    properties = _desktop_properties(layout, engine_root, dotnet, build_properties, ["TargetPath", "MSBuildProjectExtensionsPath"])
     try:
         notices.write_output(os.path.dirname(properties["TargetPath"]), properties["MSBuildProjectExtensionsPath"], f"{os.path.splitext(os.path.basename(properties['TargetPath']))[0]} (desktop build)", engine=None, game=layout.notices)
     except notices.NoticesError as error:
         raise ProjectError(str(error)) from error
 
 
-def _desktop_properties(layout: Layout, engine_root: str, dotnet: str, names: list[str]) -> dict[str, str]:
-    """MSBuild's values of the desktop executable's `names`, so callers never hand-assemble bin/ and obj/ paths."""
-    result = subprocess.run([dotnet, "msbuild", layout.desktop_project, *[f"-getProperty:{name}" for name in names]], cwd=engine_root, capture_output=True, text=True, timeout=120)
+def _desktop_properties(layout: Layout, engine_root: str, dotnet: str, build_properties: list[str], names: list[str]) -> dict[str, str]:
+    """MSBuild's values of the desktop executable's `names` in the build `build_properties` make, so callers never hand-assemble bin/ and obj/ paths."""
+    result = subprocess.run([dotnet, "msbuild", layout.desktop_project, *build_properties, *[f"-getProperty:{name}" for name in names]], cwd=engine_root, capture_output=True, text=True, timeout=120)
     # Infrastructure, not a user mistake: the project just built.
     if result.returncode != 0:
         raise RuntimeError(f"could not ask MSBuild for {layout.desktop_project}'s {', '.join(names)} (exit {result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
@@ -658,9 +658,9 @@ def _desktop_properties(layout: Layout, engine_root: str, dotnet: str, names: li
     return {name: str(values[name]) for name in names}
 
 
-def executable(layout: Layout, engine_root: str, dotnet: str) -> str:
-    """The built desktop executable's dll, as MSBuild names it, so callers never hand-assemble bin/ paths."""
-    return _desktop_properties(layout, engine_root, dotnet, ["TargetPath"])["TargetPath"]
+def executable(layout: Layout, engine_root: str, dotnet: str, properties: list[str]) -> str:
+    """The desktop executable's dll as MSBuild names it in the build `properties` make (a build type's, buildtype.BuildType.msbuild_properties), so callers never hand-assemble bin/ paths."""
+    return _desktop_properties(layout, engine_root, dotnet, properties, ["TargetPath"])["TargetPath"]
 
 
 def export_publish_dir(layout: Layout, lane_kind: str) -> str:

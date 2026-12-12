@@ -38,8 +38,8 @@ def run(arguments: cli.Arguments) -> None:
         util.run(["scons", *buildtargets.executable_targets(None, buildtargets.BuildKind.DEV)], cwd=util.repo_root(), env=env)
         buildguard.record_project(project_dir)
         try:
-            layout = projectgen.build_desktop(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
-            dll = projectgen.executable(layout, util.repo_root(), tc.dotnet)
+            layout = projectgen.build_desktop(project_dir, util.repo_root(), tc.dotnet, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()), [])
+            dll = projectgen.executable(layout, util.repo_root(), tc.dotnet, [])
         except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError) as error:
             print(f"Error: {error}")
             sys.exit(1)

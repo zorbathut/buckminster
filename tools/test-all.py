@@ -413,7 +413,7 @@ def _project_test_solutions() -> list[str]:
 def _project_executable(dotnet: str, project_dir: str) -> str | None:
     try:
         layout = projectgen.plan(project_dir, util.repo_root())
-        dll = projectgen.executable(layout, util.repo_root(), dotnet)
+        dll = projectgen.executable(layout, util.repo_root(), dotnet, [])
     except (projectgen.ProjectError, RuntimeError) as error:
         print(f"FAIL: {error}")
         return None

@@ -6,6 +6,10 @@
         <BuckminsterRevision>$(BuckminsterEngineRevision)</BuckminsterRevision>
     </PropertyGroup>
     <Import Project="$(MSBuildThisFileDirectory)Buckminster.Common.props" />
+    <!-- The engine's C# optimized apart from the game's, for the build types that optimize the engine (tools/lib/buildtype.py: release and debug-game), which the tool passes as a global property so every engine project gets it however it's reached; game projects don't import this file. Set ahead of the SDK's configuration defaults, which only fill an empty Optimize. -->
+    <PropertyGroup>
+        <Optimize Condition="'$(BuckminsterEngineOptimized)' == 'true'">true</Optimize>
+    </PropertyGroup>
     <PropertyGroup>
         <Nullable>enable</Nullable>
         <ImplicitUsings>disable</ImplicitUsings>
