@@ -15,6 +15,10 @@ All notable changes to this project will be documented in this file.
 - `RootRegistry::new` takes the kind's lock classes.
 - `./tool.bat export` builds an export's native library itself, so the `build-rust-export`, `build-rust-wasm-export` and `build-rust-wasm-export-threads` build targets are gone.
 
+### Improved
+
+- Exports link only the native code of the packages a project uses (`project.xml`), and their license notices list only what they ship.
+
 ### Fixed
 
 - Wrong advice in the web page's render-failure notice for browsers without WebGPU, among them Chrome on Linux, Apple systems before iOS 26 and macOS 26, and Android.

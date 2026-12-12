@@ -16,6 +16,7 @@ from lib import buildguard
 from lib import buildtargets
 from lib import cargodirs
 from lib import lanes
+from lib import linkset
 from lib import matrix
 from lib import notices
 from lib import pathleaks
@@ -317,7 +318,7 @@ class BuildError(Exception):
 
 
 def scons_targets(target: Target) -> list[str]:
-    """What the export builds before its publish, and nothing else, so a broken demo or test host never fails a game's export. Its own native library isn't among them: the export builds that once it has read its project (buildtargets.export_native)."""
+    """What the export builds before its publish, and nothing else, so a broken demo or test host never fails a game's export. Its own native library isn't among them: the export builds that once it has read its project's packages (buildtargets.export_native)."""
     return buildtargets.executable_targets(target.variant if isinstance(target, WebTarget) else None, buildtargets.BuildKind.EXPORT)
 
 
@@ -385,6 +386,26 @@ def _build(dotnet: str, cargo: str, layout: projectgen.Layout, target: Target, s
     return _desktop(dotnet, cargo, layout, target, symbols, stamp, partial)
 
 
+def shipped_assemblies(game: str, target: Target) -> set[str]:
+    """The names of the assemblies an export's game/ ships, without their extension: beside the executable on desktop, in the page's _framework/ on the web, where each name carries its fingerprint."""
+    if isinstance(target, WebTarget):
+        return {name[:-len(".wasm")] for name in os.listdir(os.path.join(game, "_framework")) if name.endswith(".wasm")}
+    return {name[:-len(".dll")] for name in os.listdir(game) if name.endswith(".dll")}
+
+
+def check_link_set(cargo: str, packages: dict[str, projectgen.Package], game: str, target: Target, features: list[str]) -> None:
+    """Refuses an export that ships an engine package's assembly though it didn't link the package's Rust (linkset.unlinked_packages): one reached around project.xml, whose calls into its native code would fail in the player's hands."""
+    root, triple = (notices.WEB_ROOT, notices.WEB_TRIPLE) if isinstance(target, WebTarget) else (notices.DESKTOP_ROOT, None)
+    try:
+        linked = set(features) | linkset.floor_packages(cargo, util.repo_root(), root, triple)
+    except linkset.LinkSetError as error:
+        raise RuntimeError(f"can't check what the export linked: {error}") from error
+    unlinked = linkset.unlinked_packages(packages, shipped_assemblies(game, target), linked)
+    if unlinked:
+        listing = ", ".join(f"<package name=\"{name}\"/>" for name in unlinked)
+        raise ExportError(f"the export ships the assemblies of packages its project.xml doesn't list, so their native code isn't linked: the project reaches them some other way (a ProjectReference, a Directory.Build.props, an import); list them in project.xml: {listing}")
+
+
 def engine_built(binaries: list[Binary]) -> set[str]:
     """The files the engine's own build links (Binary.engine), relative to the export folder, with their debug files wherever `symbols` put them. A machine path in one of them is the engine's bug, not the game's."""
     found: set[str] = set()
@@ -427,7 +448,7 @@ def _complete(partial: str, target: Target, symbols: str, engine: str | None, pr
 
 @timing.timed("export")
 def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], project_dir: str, target: Target, symbols: str, out_dir: str) -> str:
-    """The export: checks the project and the output folder, builds what the target needs (scons_targets) and its native library, publishes the project into out_dir/game/, puts its debug files where `symbols` says, writes the record, refuses the export if any file names a path of this machine (check_leaks) and renames the export into place, returning its folder. Runs inside a build guard (buildguard.guard), whose token `env` carries to scons.
+    """The export: checks the project and the output folder, builds what the target needs (scons_targets) and its native library, linking the Rust of the project's packages alone (tools/lib/linkset.py), publishes the project into out_dir/game/, puts its debug files where `symbols` says, writes the record, refuses the export if any file names a path of this machine (check_leaks) and renames the export into place, returning its folder. Runs inside a build guard (buildguard.guard), whose token `env` carries to scons.
 
     Raises ExportError for a user's mistake, cargodirs.CargoDirsError when cargo's dirs can't be used, BuildError when a build step failed (it printed why), and projectgen.ProjectError, shadergen.ShaderError and wasmnative.PublishError as those modules do. Any failure inside this process deletes the .partial folder it created; only a killed run leaves one."""
     if not os.path.isfile(os.path.join(project_dir, projectgen.PROJECT_FILE)):
@@ -447,9 +468,12 @@ def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], proje
     _run(["scons", *scons_targets(target)], util.repo_root(), env)
     buildguard.record_project(project_dir)
     layout = projectgen.prepare(project_dir, util.repo_root(), shadergen.ShaderTools(cargo=cargo, dxc=dxc, engine_root=util.repo_root()))
-    code = buildtargets.export_native(target.variant if isinstance(target, WebTarget) else None, env)
+    packages = projectgen.load_packages(util.repo_root())
+    features = linkset.link_features(packages, list(layout.closure))
+    code = buildtargets.export_native(target.variant if isinstance(target, WebTarget) else None, features, env)
     if code != 0:
         raise BuildError(f"building the export's native library failed (exit {code}; its errors are above)")
     with working_folder(out_dir, guarded) as partial:
         binaries = _build(dotnet, cargo, layout, target, symbols, stamp, partial)
+        check_link_set(cargo, packages, os.path.join(partial, GAME_DIR), target, features)
         return _complete(partial, target, symbols, engine, project, binaries, needles)

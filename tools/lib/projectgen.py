@@ -238,6 +238,8 @@ class Layout:
     content: str | None
     # The game's own notices (notices/game.txt) from its license files (game_notices), or None when it has none.
     notices: str | None
+    # The project's package closure (package_closure), dependencies first.
+    closure: tuple[str, ...]
 
     @property
     def solution(self) -> str:
@@ -500,7 +502,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         os.path.join("web", "wwwroot", "index.html"): web_page,
         os.path.join("web", "wwwroot", "main.js"): web_main,
     }
-    return Layout(project_dir=project_dir, library=library, tests=tests, files=files, shaders=shaders, content=content if has_content else None, notices=game_notices(project_dir, project.name))
+    return Layout(project_dir=project_dir, library=library, tests=tests, files=files, shaders=shaders, content=content if has_content else None, notices=game_notices(project_dir, project.name), closure=tuple(closure))
 
 
 # Where write mirrors the project's content for the web executable, relative to the generated dir.

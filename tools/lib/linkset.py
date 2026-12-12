@@ -1,6 +1,6 @@
 """Which engine Rust crates a native build links. A package's Rust half is the crate beside its cs/ project (src/<module>/Cargo.toml, the convention src/Directory.Build.props detects as BuckminsterHasRustHalf), and each executor root (EXECUTOR_ROOTS) has one cargo feature per such package, named as the package, which links that crate. An export asks for the Rust halves of its project's package closure (link_features); every other build takes the roots' default, every package. A package the root links whatever the features say, its floor (its plain dependencies and what they pull in, which should be what its own code uses), has an empty feature.
 
-`./tool.bat check` holds each root's features to that shape (gate), since nothing else would notice a package added without its feature, which every export would then silently leave out. It can't tell a floor package the root's code needs from one made a plain dependency needlessly, which links more than it must and is otherwise harmless."""
+`./tool.bat check` holds each root's features to that shape (gate), since nothing else would notice a package added without its feature, which every export would then silently leave out. It can't tell a floor package the root's code needs from one made a plain dependency needlessly, which links more than it must and is otherwise harmless. After its publish, an export checks that no engine assembly ships whose package's Rust it left out (unlinked_packages): an assembly reached around project.xml (a Directory.Build.props, an import) would otherwise ship calling exports its library lacks."""
 
 import dataclasses
 import json
@@ -29,6 +29,21 @@ def rust_half(package: projectgen.Package) -> str:
 
 def has_rust_half(package: projectgen.Package) -> bool:
     return os.path.isfile(rust_half(package))
+
+
+def package_assembly(package: projectgen.Package) -> str:
+    """The package's assembly name: its csproj's stem, since engine projects don't override AssemblyName."""
+    return os.path.splitext(os.path.basename(package.project))[0]
+
+
+def _ships(assembly: str, shipped: set[str]) -> bool:
+    # A web export's file names carry a fingerprint before the extension (Buckminster.Core.3shg664ghc).
+    return assembly in shipped or any(name.rsplit(".", 1)[0] == assembly for name in shipped)
+
+
+def unlinked_packages(packages: dict[str, projectgen.Package], shipped: set[str], linked: set[str]) -> list[str]:
+    """The packages with a Rust half whose assembly is among `shipped` (file names without their extension) though they aren't among `linked`, the packages whose Rust the build linked, sorted."""
+    return sorted(name for name, package in packages.items() if name not in linked and has_rust_half(package) and _ships(package_assembly(package), shipped))
 
 
 def link_features(packages: dict[str, projectgen.Package], closure: list[str]) -> list[str]:
@@ -128,3 +143,11 @@ def _floor(cargo: str, src: str, root: str, triple: str | None) -> frozenset[str
     except notices.NoticesError as error:
         raise LinkSetError(str(error)) from error
 
+
+def floor_packages(cargo: str, engine_root: str, root: str, triple: str | None) -> set[str]:
+    """The packages whose Rust `root` links for `triple` (None: the host's) whatever the features say."""
+    src = os.path.join(engine_root, "src")
+    manifests = _manifests(cast(dict[str, object], json.loads(_cargo(cargo, src, ["metadata", "--format-version", "1", "--no-deps", "--locked"]))))
+    by_manifest = {manifest_path: manifest.name for manifest_path, manifest in manifests.values()}
+    floor = _floor(cargo, src, root, triple)
+    return {package for package, crate in _package_crates(by_manifest, projectgen.load_packages(engine_root)).items() if crate in floor}

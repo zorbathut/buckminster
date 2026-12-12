@@ -29,6 +29,16 @@ class LinkFeatures(unittest.TestCase):
             self.assertEqual(linkset.link_features(packages, ["testui"]), [])
 
 
+class UnlinkedPackages(unittest.TestCase):
+    def test_a_shipped_assembly_whose_rust_isnt_linked_is_named(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            packages = {name: _package(directory, name, rust) for name, rust in [("testcore", True), ("testtext", True), ("testpng", True), ("testui", False)]}
+            # The web's fingerprinted name counts; a C#-only package has no Rust to miss; a package that doesn't ship needs none.
+            shipped = {"Test.testcore", "Test.testtext.ab12cd34ef", "Test.testui", "TestGame"}
+            self.assertEqual(linkset.unlinked_packages(packages, shipped, {"testcore"}), ["testtext"])
+            self.assertEqual(linkset.unlinked_packages(packages, shipped, {"testcore", "testtext"}), [])
+
+
 _CRATES = {"testcore": "test-core", "testtext": "test-text"}
 # testcore is the floor, testtext optional.
 _FLOOR = frozenset({"test-root", "test-core"})

@@ -154,6 +154,20 @@ class DebugFiles(unittest.TestCase):
 _NEEDLES = pathleaks.Needles(roots=("/home/someone",), username=None, case_insensitive=False)
 
 
+class ShippedAssemblies(unittest.TestCase):
+    def test_desktop_names_the_dlls_beside_the_executable(self) -> None:
+        with tempfile.TemporaryDirectory() as game:
+            for name in ["Test.Core.dll", "TestGame.dll", "TestGame", "libbuckminster.so"]:
+                _touch(os.path.join(game, name))
+            self.assertEqual(export.shipped_assemblies(game, export.parse_target("linux-x64", matrix.Platform.LINUX)), {"Test.Core", "TestGame"})
+
+    def test_web_names_the_frameworks_modules_with_their_fingerprints(self) -> None:
+        with tempfile.TemporaryDirectory() as game:
+            for name in ["Test.Core.3shg664ghc.wasm", "Test.Core.3shg664ghc.wasm.br", "Test.Core.3shg664ghc.wasm.gz", "dotnet.js"]:
+                _touch(os.path.join(game, "_framework", name))
+            self.assertEqual(export.shipped_assemblies(game, export.parse_target("web-release", matrix.Platform.LINUX)), {"Test.Core.3shg664ghc"})
+
+
 class Leaks(unittest.TestCase):
     @staticmethod
     def _fill(partial: str, leaking: str) -> None:

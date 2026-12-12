@@ -779,9 +779,12 @@ def gate(cargo: str, wgpu_native_tag: str) -> list[str]:
 
 
 # What a smoke expects each output's notices to carry, beyond the files existing, as the starts of carrier lines (`<component>: <text>`): the parts every output carries with the texts that are easiest to lose, and per platform the prebuilt ones and the .NET pack it ships.
-_NATIVE_EXPECTED = ["Buckminster ", f"{RUST_STD} ", f"{INTER}: Inter-OFL.txt", f"{WEBGPU_HEADERS}: LICENSE-webgpu-headers", f"{GODOT}: LICENSE.txt"]
-DESKTOP_EXPECTED = {ENGINE_NOTICES: [*_NATIVE_EXPECTED, "wgpu-native "], DOTNET_NOTICES: ["Microsoft.NETCore.App.Host."]}
-WEB_EXPECTED = {ENGINE_NOTICES: [*_NATIVE_EXPECTED, "Emscripten ", "emdawnwebgpu "], DOTNET_NOTICES: ["Microsoft.NETCore.App.Runtime."]}
+_NATIVE_EXPECTED = ["Buckminster ", f"{RUST_STD} ", f"{WEBGPU_HEADERS}: LICENSE-webgpu-headers", f"{GODOT}: LICENSE.txt"]
+# Inter's carrier, which ships with the text crate (font_components): in every desktop output, since the desktop host links text whatever the project, and in a dev web output, which links every package; a web export carries it only when its project's packages include text.
+INTER_EXPECTED = f"{INTER}: Inter-OFL.txt"
+DESKTOP_EXPECTED = {ENGINE_NOTICES: [*_NATIVE_EXPECTED, INTER_EXPECTED, "wgpu-native "], DOTNET_NOTICES: ["Microsoft.NETCore.App.Host."]}
+WEB_EXPORT_EXPECTED = {ENGINE_NOTICES: [*_NATIVE_EXPECTED, "Emscripten ", "emdawnwebgpu "], DOTNET_NOTICES: ["Microsoft.NETCore.App.Runtime."]}
+WEB_EXPECTED = {ENGINE_NOTICES: [*WEB_EXPORT_EXPECTED[ENGINE_NOTICES], INTER_EXPECTED], DOTNET_NOTICES: WEB_EXPORT_EXPECTED[DOTNET_NOTICES]}
 # A desktop export is self-contained: it ships the .NET runtime pack, whose notices no .NET install of the player's covers, beside the apphost.
 DESKTOP_EXPORT_EXPECTED = {ENGINE_NOTICES: DESKTOP_EXPECTED[ENGINE_NOTICES], DOTNET_NOTICES: ["Microsoft.NETCore.App.Host.", "Microsoft.NETCore.App.Runtime."]}
 # Texts a carrier must have, by a regex over its whole line: std's license texts (named, not included, by its notices file) and the runtime pack's third-party notices.

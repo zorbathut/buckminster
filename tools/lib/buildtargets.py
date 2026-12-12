@@ -212,8 +212,8 @@ def _run_encoded_cargo(command: list[str], env: dict[str, str]) -> int:
     return subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env).returncode
 
 
-# An export's desktop native libraries, for the host's triple (nothing is cross-compiled): the cdylib in the export profile, with wgpu-native and the license notices staged beside it as build-rust stages the dev build's, where an export's publish points src/NativeLibraries.props.
-def _build_rust_export(tool_env: Mapping[str, str]) -> int:
+# An export's desktop native libraries, for the host's triple (nothing is cross-compiled): the cdylib in the export profile, linking the Rust of the packages `features` names (tools/lib/linkset.py), with wgpu-native and the license notices for that link staged beside it as build-rust stages the dev build's, where an export's publish points src/NativeLibraries.props. Another link set's earlier build in the same dirs is no hazard: cargo relinks the library whenever the features change.
+def _build_rust_export(features: list[str], tool_env: Mapping[str, str]) -> int:
     cargo = _tool_env_in(tool_env, "BUCKMINSTER_CARGO")
     try:
         triple = rustc.host_triple(cargo)
@@ -231,38 +231,43 @@ def _build_rust_export(tool_env: Mapping[str, str]) -> int:
     except cargodirs.CargoDirsError as error:
         print(f"Error: {error}")
         return 1
-    code = _run_encoded_cargo(cargo_desktop_cdylib(cargo, args), env)
+    code = _run_encoded_cargo(cargo_desktop_cdylib(cargo, [*args, *_link_set_args(features)]), env)
     if code != 0:
         return code
     _stage_wgpu_native(out_dir)
-    return _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(out_dir), tool_env)
+    return _write_native_notices(notices.DESKTOP_ROOT, None, features, notices.native_notices_path(out_dir), tool_env)
 
 
-# An export's web archive, plain or threaded: build-rust-wasm's and build-rust-wasm-threads' in the export profile, with the license notices beside it.
-def _build_rust_wasm_export(threads: bool, tool_env: Mapping[str, str]) -> int:
+# The cargo arguments that link only the Rust of the packages `features` names, in place of the executor roots' default, every package (tools/lib/linkset.py).
+def _link_set_args(features: list[str]) -> list[str]:
+    return ["--no-default-features", "--features", ",".join(features)]
+
+
+# An export's web archive, plain or threaded: build-rust-wasm's and build-rust-wasm-threads' in the export profile, linking the Rust of the packages `features` names, with the license notices for that link beside it.
+def _build_rust_wasm_export(threads: bool, features: list[str], tool_env: Mapping[str, str]) -> int:
     cargo = _tool_env_in(tool_env, "BUCKMINSTER_CARGO")
     try:
         env, args, out_dir = export_cargo(dict(tool_env), cargo, notices.WEB_TRIPLE, threads, linker=None)
     except cargodirs.CargoDirsError as error:
         print(f"Error: {error}")
         return 1
-    code = _run_encoded_cargo([cargo, "rustc", "-p", "buckminster-wasm-root", "--crate-type", "staticlib", *args], env)
+    code = _run_encoded_cargo([cargo, "rustc", "-p", "buckminster-wasm-root", "--crate-type", "staticlib", *args, *_link_set_args(features)], env)
     if code != 0:
         return code
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
-    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir), tool_env)
+    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, features, notices.native_notices_path(out_dir), tool_env)
 
 
-def export_native(variant: webvariant.WebVariant | None, tool_env: Mapping[str, str]) -> int:
-    """An export's own native library for the web `variant` or (None) the desktop, built in `tool_env`, the environment the tool hands scons (toolchains.tool_env): built by the export itself once it has read its project, rather than as a scons target, which takes no project. Run after executable_targets(variant, BuildKind.EXPORT), whose bindings gate it consumes. Each build is a span (lib/timing.py), as a scons target's is."""
+def export_native(variant: webvariant.WebVariant | None, features: list[str], tool_env: Mapping[str, str]) -> int:
+    """An export's own native library for the web `variant` or (None) the desktop, linking the Rust of the packages `features` names, built in `tool_env`, the environment the tool hands scons (toolchains.tool_env): built by the export itself once it knows its project's packages, rather than as a scons target, which takes no project. Run after executable_targets(variant, BuildKind.EXPORT), whose bindings gate it consumes. Each build is a span (lib/timing.py), as a scons target's is."""
     if variant is None:
         with timing.span("build-rust-export") as timed:
-            code = _build_rust_export(tool_env)
+            code = _build_rust_export(features, tool_env)
             timed.ok = code == 0
         return code
     name = "build-rust-wasm-export-threads" if variant.threads else "build-rust-wasm-export"
     with timing.span(name) as timed:
-        code = _build_rust_wasm_export(variant.threads, tool_env)
+        code = _build_rust_wasm_export(variant.threads, features, tool_env)
         timed.ok = code == 0
     return code
 
@@ -426,7 +431,7 @@ ENGINE_LIBRARY_TARGETS = ["build-codegen", "build-shaders-engine"]
 def executable_targets(variant: webvariant.WebVariant | None, kind: BuildKind) -> list[str]:
     """Every scons target one engine executable's build needs, for the web `variant` or (None) the desktop: what a command building one asks scons for, in place of the full build.
     - ENGINE_LIBRARY_TARGETS.
-    - The native code the executable links or ships: in a dev build, the variant's for the web; in an export, only the bindings gate and the web WebGPU provider, since the export builds its own library afterwards, once it has read its project (export_native).
+    - The native code the executable links or ships: in a dev build, the variant's for the web; in an export, only the bindings gate and the web WebGPU provider, since the export builds its own library afterwards for its project's packages (export_native).
     - On the web, the dev desktop libraries too (build-rust), only because Buckminster.Core.csproj checks for them in every build, a wasm one included (src/WasmLink.props then drops them)."""
     if variant is None:
         return [*ENGINE_LIBRARY_TARGETS, "build-rust" if kind is BuildKind.DEV else _BINDINGS_GATE]

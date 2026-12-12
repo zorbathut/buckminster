@@ -25,11 +25,13 @@ from lib import buildtargets
 from lib import cli
 from lib import desktopsmoke
 from lib import export
+from lib import linkset
 from lib import matrix
 from lib import notices
 from lib import provision
 from lib import projectgen
 from lib import projectsmoke
+from lib import rustc
 from lib import sections
 from lib import shadergen
 from lib import suites
@@ -309,6 +311,7 @@ def _export_linux(context: "Context") -> bool:
         record = json.load(handle)
     problems = _stamp_problems(game, record, [binary["path"] for binary in record["binaries"] if binary["path"].endswith(".dll")])
     problems += _content_problems(os.path.join(util.repo_root(), "demo", "usergame", projectgen.CONTENT_DIR), os.path.join(game, projectgen.CONTENT_DIR))
+    problems += _link_set_notice_problems(context.tc.cargo, game, notices.DESKTOP_ROOT, None)
     # The headless run never reads content, so the option that finds it beside the executable is checked where it lands.
     with open(os.path.join(game, "BuckminsterDemo.runtimeconfig.json"), encoding="utf-8") as handle:
         content_option = json.load(handle).get("runtimeOptions", {}).get("configProperties", {}).get("Buckminster.ContentDirectory")
@@ -359,10 +362,37 @@ def _export_web(context: "Context") -> bool:
     with open(os.path.join(out, export.SYMBOLS_DIR, export.RECORD_FILE), encoding="utf-8") as handle:
         (module,) = json.load(handle)["binaries"]
     problems = [problem for problem in [wasmnative.find_names_problem(os.path.join(game, module["path"]), os.path.join(out, export.SYMBOLS_DIR, *module["debug_files"]))] if problem is not None]
-    problems += notices.output_problems(game, notices.WEB_EXPECTED, layout.notices)
+    problems += notices.output_problems(game, notices.WEB_EXPORT_EXPECTED, layout.notices)
+    problems += _link_set_notice_problems(context.tc.cargo, game, notices.WEB_ROOT, notices.WEB_TRIPLE)
     for problem in problems:
         print(f"FAIL: {problem}")
     return not problems
+
+
+# Whether a demo export's engine notices describe the link its project's packages call for, derived as the export derives it (tools/lib/linkset.py): each third-party crate `root` links for `triple` (None: the host's) with the demo's package features, none that only the packages it leaves out would bring, and Inter just when the text crate is linked.
+def _link_set_notice_problems(cargo: str, game: str, root: str, triple: str | None) -> list[str]:
+    src = os.path.join(util.repo_root(), "src")
+    features = linkset.link_features(projectgen.load_packages(util.repo_root()), list(projectgen.plan(_DEMO_DIR, util.repo_root()).closure))
+    try:
+        target = triple if triple is not None else rustc.host_triple(cargo)
+        metadata = notices.cargo_metadata(cargo, src, target)
+        linked = notices.shipped_crates(cargo, src, root, target, features, metadata)
+        every = notices.shipped_crates(cargo, src, root, target, None, metadata)
+    except (notices.NoticesError, rustc.RustcError) as error:
+        return [f"can't work out what the export should link: {error}"]
+    path = os.path.join(game, notices.NOTICES_DIR, notices.ENGINE_NOTICES)
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    linked_names = {crate.name for crate in linked}
+    problems = [f"{path} doesn't name {crate.name} {crate.version}, which the demo's packages link" for crate in linked if not crate.workspace and f"\n{crate.name} {crate.version}" not in text]
+    problems += [f"{path} names {crate.name} {crate.version}, which only packages the demo leaves out link" for crate in every if not crate.workspace and crate.name not in linked_names and f"\n{crate.name} {crate.version}" in text]
+    fonts = notices.font_components(linked)
+    carries_inter = f"\n{notices.INTER_EXPECTED}" in text
+    if fonts and not carries_inter:
+        problems.append(f"{path} lacks {notices.INTER!r}, though the text crate that embeds it is linked")
+    if carries_inter and not fonts:
+        problems.append(f"{path} carries {notices.INTER!r}, though the text crate that embeds it isn't linked")
+    return problems
 
 
 def _export_web_page(browser: browsers.Browser) -> Callable[["Context"], bool]:
@@ -656,7 +686,7 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         *[row for variant in WEB_VARIANTS for row in _wasm_rows(variant)],
         # After the wasm rows, since the demo project's web runs take its page from the default variant's page publish.
         *_projects_rows(project_dirs),
-        # The release exports (tools/lib/export.py), each run through the command's own entry point. They hold cargo, since each builds its native library itself, which the parent's scons phase can't build ahead for it (the parent has built their scons targets already, so the export's scons run finds them current); their MSBuild lanes are their own. The AOT web exports and windows-x64 are checked by hand.
+        # The release exports (tools/lib/export.py), each run through the command's own entry point. They hold cargo, since each builds its native library for the demo's packages itself (the parent has built their scons targets already, so the export's scons run finds them current); their MSBuild lanes are their own. The AOT web exports and windows-x64 are checked by hand.
         matrix.Row("export-linux-x64", matrix.DESKTOP, _export_linux, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target("linux-x64", matrix.Platform.LINUX))), unsupported=_EXPORT_LINUX),
         # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page rows, one per browser, hold nothing while their browser runs.
         matrix.Row(_EXPORT_WEB_ROW, matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target(_EXPORT_WEB_TARGET, matrix.Platform.LINUX)))),

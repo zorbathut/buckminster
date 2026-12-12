@@ -235,6 +235,7 @@ class Plan(unittest.TestCase):
                 self.assertIn(f"Test.{name}.csproj", props)
             self.assertNotIn("testgeneral", props)
             self.assertLess(props.index("Test.testcore.csproj"), props.index("Test.testwindow.csproj"))
+            self.assertEqual(layout.closure, ("testcore", "testinput", "testwindow"))
             program = layout.files[os.path.join("desktop", "Program.g.cs")]
             self.assertIn('HostDesktop.Run("Test Game", new global::Test.Game.Entry(), args)', program)
             executor = layout.files[os.path.join("desktop", "Desktop.csproj")]
