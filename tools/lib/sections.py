@@ -29,6 +29,8 @@ HOLDS: Mapping[str, int] = {
     "aot": 2,
     # The session's own desktop, which a row showing a window on Windows uses (no display there is a test's own): one at a time, so no two windows fight over focus (matrix.Row.desktop).
     "desktop": 1,
+    # A browser on Windows (matrix.holds_on): one at a time, since GitHub's 4-CPU Windows runner starves Firefoxes sharing it with each other and the publishes until their BiDi answers come later than the drivers wait.
+    "browser": 1,
 }
 
 # How many sections run at once.

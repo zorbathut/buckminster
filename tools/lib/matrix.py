@@ -66,6 +66,9 @@ _NO_PLATFORMS: Mapping[Platform, str] = MappingProxyType({})
 DESKTOP_OPT_IN = "BUCKMINSTER_ALLOW_DESKTOP_INPUT"
 # The hold every desktop row takes on Windows (sections.HOLDS).
 _DESKTOP_HOLD = "desktop"
+# The hold every row running a browser, one needing a browser toolchain, takes on Windows (sections.HOLDS).
+_BROWSER_HOLD = "browser"
+_BROWSER_NEEDS = frozenset({Need.CHROME, Need.FIREFOX})
 
 
 @dataclasses.dataclass(frozen=True)
@@ -122,8 +125,9 @@ def target_names(rows: Sequence[Row[ContextT]]) -> list[str]:
 
 
 def holds_on(row: Row[ContextT], platform: Platform) -> tuple[str, ...]:
-    """What the row holds when it runs on `platform`: its own holds, and the desktop for a desktop row on Windows."""
-    return row.holds + ((_DESKTOP_HOLD,) if row.desktop and platform == Platform.WINDOWS else ())
+    """What the row holds when it runs on `platform`: its own holds, and on Windows the desktop for a desktop row and the browser for a row running one."""
+    windows = platform == Platform.WINDOWS
+    return row.holds + ((_DESKTOP_HOLD,) if row.desktop and windows else ()) + ((_BROWSER_HOLD,) if row.toolchains & _BROWSER_NEEDS and windows else ())
 
 
 def _reasons(row: Row[ContextT], platform: Platform) -> list[str]:

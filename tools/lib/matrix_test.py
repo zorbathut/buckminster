@@ -233,6 +233,15 @@ class DesktopOptIn(unittest.TestCase):
     def test_the_desktop_hold_exists(self) -> None:
         self.assertIn("desktop", sections.HOLDS)
 
+    def test_a_row_running_a_browser_holds_the_browser_on_windows_only(self) -> None:
+        for browser in (toolchains.Need.CHROME, toolchains.Need.FIREFOX):
+            row: matrix.Row[None] = matrix.Row("page", WEB_A, lambda _: True, holds=("cargo",), toolchains=frozenset({browser, toolchains.Need.SOFTWARE_VULKAN}))
+            with self.subTest(browser=browser):
+                self.assertEqual(matrix.holds_on(row, W), ("cargo", "browser"))
+                self.assertEqual(matrix.holds_on(row, matrix.Platform.LINUX), ("cargo",))
+        self.assertEqual(matrix.holds_on(_row("node", WEB_A), W), ())
+        self.assertIn("browser", sections.HOLDS)
+
 
 if __name__ == "__main__":
     unittest.main()
