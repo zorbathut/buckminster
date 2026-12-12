@@ -484,7 +484,7 @@ def native_notices(cargo: str, root: str, triple: str, artifacts: list[Component
 # --- wgpu-native ---
 
 # The desktop triples the engine supports, which are the release triples whose wgpu-native notices are committed (one file each). The release CI builds each with `cargo build --release --target <triple>` and default features (wgpu-native's Makefile and .github/workflows/cd.yml), which is the resolution shipped_crates reproduces.
-WGPU_NATIVE_TRIPLES = ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc")
+WGPU_NATIVE_TRIPLES = ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "aarch64-apple-darwin")
 _WGPU_NATIVE_HEADER = re.compile(r"^wgpu-native (?P<tag>\S+): third-party notices \((?P<triple>[^)]+)\)$")
 
 
