@@ -2379,7 +2379,7 @@ def generate(dump_path: str, repo_root: str) -> int:
                     raise GenError(f"wrapper name collision in {crate}: '{methods[method]}' and '{export.name}' both PascalCase to {method}")
                 methods[method] = export.name
 
-        # Every mapped crate gets its raw and wrapper files even with zero exports, so the BuckminsterCheckGeneratedFfi guard (src/Directory.Build.targets) has a stable file to check. Mirrors emit into their owning crate's dir; traits stay core-fenced.
+        # Every mapped crate gets its raw and wrapper files even with zero exports, so the BuckminsterCheckGeneratedFfi guard (src/Directory.Build.targets) has a stable file to check. Mirrors and traits emit into their owning crate's dir.
         handles = _collect_handles(exports, structs)
         classes = _object_classes(objects)
         mirrors = dataclasses.replace(mirrors, internal_descriptors=_internal_descriptors(descriptors, classes))
