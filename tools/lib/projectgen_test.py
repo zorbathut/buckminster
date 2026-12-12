@@ -2,6 +2,7 @@
 
 import os
 import re
+import sys
 import tempfile
 import unittest
 
@@ -433,3 +434,75 @@ class Mirror(unittest.TestCase):
             self.assertEqual(os.stat(os.path.join(target, "a.png")).st_mtime_ns, unchanged, "an unchanged file must not be copied again")
             projectgen.mirror(None, target)
             self.assertFalse(os.path.exists(target))
+
+
+def _link_folder(target: str, link: str) -> None:
+    """A link to the folder `target` at `link`: on Windows a junction, which needs no privilege, where a symlink needs Developer Mode or elevation."""
+    if sys.platform == "win32":
+        import _winapi
+        _winapi.CreateJunction(target, link)
+    else:
+        os.symlink(target, link)
+
+
+class GameLicenses(unittest.TestCase):
+    def _notices(self, directory: str, files: dict[str, str]) -> str | None:
+        project = os.path.join(directory, "testproject")
+        _write(os.path.join(project, "project.xml"), _project_xml(""))
+        for path, text in files.items():
+            _write(os.path.join(project, *path.split("/")), text)
+        return projectgen.plan(project, _engine(directory)).notices
+
+    def test_a_project_without_license_files_has_no_notices(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertIsNone(self._notices(directory, {"content/a.png": "png", "Licenses.cs": "class Licenses {}", "content/credits.png": "png"}))
+
+    def test_license_files_are_found_in_every_folder_the_game_can_ship_from(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            text = self._notices(directory, {
+                "content/art/LICENSE.txt": "Art credits",
+                "content/art/sprites/a.png": "png",
+                "Ported/License.md": "Ported code license",
+                "Ported/Game.cs": "class Game {}",
+                "Fonts/OFL.txt": "Font license",
+                "LICENSE": "The game's own license",
+                "tests/Unit/LICENSE.txt": "test data's license",
+                "bin/LICENSE.txt": "a build output",
+                ".git/LICENSE": "elsewhere",
+            })
+            assert text is not None
+            self.assertTrue(text.startswith("Test Game: notices\n"))
+            for line in ["\ncontent/art: LICENSE.txt\n", "\nPorted: License.md\n", "\nFonts: OFL.txt\n", "\n(project folder): LICENSE\n"]:
+                self.assertIn(line, text)
+            for absent in ["test data's license", "a build output", "elsewhere"]:
+                self.assertNotIn(absent, text)
+
+    def test_the_project_folders_own_license_ships_without_content_or_code(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertIsNotNone(self._notices(directory, {"LICENSE": "The game's own license"}))
+
+    def test_a_symlinked_content_folder_is_followed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _write(os.path.join(directory, "pack", "a.png"), "png")
+            _write(os.path.join(directory, "pack", "LICENSE.txt"), "Pack credits")
+            os.makedirs(os.path.join(directory, "testproject", "content"))
+            _link_folder(os.path.join(directory, "pack"), os.path.join(directory, "testproject", "content", "pack"))
+            text = self._notices(directory, {})
+            assert text is not None
+            self.assertIn("\ncontent/pack: LICENSE.txt\n", text)
+
+    def test_a_content_license_file_crediting_nothing_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(projectgen.ProjectError, "content/gone/LICENSE.txt credits nothing"):
+                self._notices(directory, {"content/a.png": "png", "content/gone/LICENSE.txt": "credits", "content/gone/sub/CREDITS.md": "more credits"})
+
+    def test_a_file_named_almost_like_a_license_is_refused(self) -> None:
+        for name in ["MyLicense.txt", "readme-license.txt", "LICENSE (copy).txt"]:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                with self.assertRaisesRegex(projectgen.ProjectError, "named like a license file but not quite"):
+                    self._notices(directory, {"content/a.png": "png", f"content/{name}": "credits"})
+
+    def test_a_license_file_that_isnt_text_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(projectgen.ProjectError, "LICENSE.txt is empty"):
+                self._notices(directory, {"content/a.png": "png", "content/LICENSE.txt": ""})

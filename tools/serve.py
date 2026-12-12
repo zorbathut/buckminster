@@ -71,7 +71,7 @@ def run(arguments: cli.Arguments) -> None:
         buildguard.record_project(project_dir)
         try:
             layout = projectgen.prepare(project_dir, util.repo_root(), shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
-            page = wasmnative.publish(tc.dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), util.repo_root(), variant, wasmnative.dev_flavour(variant))
+            page = wasmnative.publish(tc.dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), util.repo_root(), variant, wasmnative.dev_flavour(variant), game=layout.notices)
         except (projectgen.ProjectError, shadergen.ShaderError, wasmnative.PublishError) as error:
             print(f"Error: {error}")
             sys.exit(1)

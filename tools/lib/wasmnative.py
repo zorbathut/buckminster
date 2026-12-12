@@ -302,8 +302,8 @@ def find_desktop_natives(out: str) -> list[str]:
 
 
 @timing.timed("publish")
-def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.WebVariant, flavour: Flavour) -> str:
-    """Publishes a wasm executable as one web build variant into `out` and returns its servable wwwroot. Wasm cells and pages run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server). Publishing relinks the native runtime, so the variant's for-publish m2n pairs are checked and healed here, as the build heals its for-build ones. Raises PublishError, after dotnet has printed its errors, when the publish fails or staleness survives a forced relink, when the served module lacks function names where the flavour keeps them, when it carries the desktop native libraries, when what was published isn't the variant asked for, or when its license notices can't be written."""
+def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.WebVariant, flavour: Flavour, game: str | None) -> str:
+    """Publishes a wasm executable as one web build variant into `out` and returns its servable wwwroot. Wasm cells and pages run the publish output because the WebAssembly SDK's build output isn't a runnable bundle (its assets resolve through the dev server). Publishing relinks the native runtime, so the variant's for-publish m2n pairs are checked and healed here, as the build heals its for-build ones. Raises PublishError, after dotnet has printed its errors, when the publish fails or staleness survives a forced relink, when the served module lacks function names where the flavour keeps them, when it carries the desktop native libraries, when what was published isn't the variant asked for, or when its license notices can't be written. `game` is the project's own notices (projectgen.Layout.notices), None for one without license files or an executable of the engine's own."""
     obj_root = publish_obj_root(csproj, flavour)
     # A fresh dir: publish adds files without removing a previous publish's, and fingerprinted names don't overwrite, so stale assets (two dotnet.<hash>.js) would accumulate.
     shutil.rmtree(out, ignore_errors=True)
@@ -346,15 +346,15 @@ def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.We
     mismatches = find_variant_mismatches(wwwroot, variant, names)
     if mismatches:
         raise PublishError(f"the publish of {csproj} isn't the {variant.name} web variant it was asked for: {'; '.join(mismatches)} (src/WasmLink.props, tools/lib/webvariant.py)")
-    write_notices(wwwroot, obj_root, flavour.engine_notices, f"{os.path.splitext(os.path.basename(csproj))[0]} ({variant.name} web build)")
+    write_notices(wwwroot, obj_root, flavour.engine_notices, f"{os.path.splitext(os.path.basename(csproj))[0]} ({variant.name} web build)", game)
     return wwwroot
 
 
-def write_notices(wwwroot: str, obj_root: str, native: str, title: str) -> None:
-    """The page's license notices (tools/lib/notices.py), served beside it: the engine's native half the build wrote at `native`, and what this publish's .NET build resolved, from its restore in `obj_root`."""
+def write_notices(wwwroot: str, obj_root: str, native: str, title: str, game: str | None) -> None:
+    """The page's license notices (tools/lib/notices.py), served beside it: the engine's native half the build wrote at `native`, what this publish's .NET build resolved, from its restore in `obj_root`, and the game's own, `game`."""
     if not os.path.isfile(native):
         raise PublishError(f"the engine's web license notices are not at {native}; run ./tool.bat build (its build-rust-wasm step writes them, or an export's build-rust-wasm-export)")
     try:
-        notices.write_output(wwwroot, obj_root, title, native)
+        notices.write_output(wwwroot, obj_root, title, engine=native, game=game)
     except notices.NoticesError as error:
         raise PublishError(str(error)) from error

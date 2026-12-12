@@ -1,0 +1,3 @@
+checker.png was made for this demo and is part of Buckminster, under its MIT license.
+
+Copyright (c) 2026 Ben Rog-Wilhelm

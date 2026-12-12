@@ -284,26 +284,89 @@ class Outputs(unittest.TestCase):
     def test_output_problems_name_missing_files_and_parts(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             _write(os.path.join(directory, notices.NOTICES_DIR, notices.ENGINE_NOTICES), "Title\n\n====\nwinit 1: LICENSE\n")
-            problems = notices.output_problems(directory, {notices.ENGINE_NOTICES: ["winit ", "Inter "], notices.DOTNET_NOTICES: []})
+            problems = notices.output_problems(directory, {notices.ENGINE_NOTICES: ["winit ", "Inter "], notices.DOTNET_NOTICES: []}, None)
             self.assertEqual(len(problems), 3)
             self.assertIn("'Inter '", problems[0])
             self.assertIn("Rust standard library", problems[1])
             self.assertIn(notices.DOTNET_NOTICES, problems[2])
             _write(os.path.join(directory, notices.NOTICES_DIR, notices.ENGINE_NOTICES), f"Title\n\n====\nwinit 1: LICENSE\n{notices.RUST_STD} 1.0: Apache-2.0.txt\n")
             _write(os.path.join(directory, notices.NOTICES_DIR, notices.DOTNET_NOTICES), "Title\n\n====\nMicrosoft.NETCore.App.Runtime.Mono.browser-wasm 11.0.0: LICENSE.TXT\n")
-            problems = notices.output_problems(directory, notices.WEB_EXPECTED)
+            problems = notices.output_problems(directory, notices.WEB_EXPECTED, None)
             self.assertIn(".NET runtime pack's third-party notices", "\n".join(problems))
 
     def test_a_desktop_export_needs_the_runtime_packs_third_party_notices(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             pack_lines = "Microsoft.NETCore.App.Host.linux-x64 11.0.0 (part of .NET): LICENSE.txt\nMicrosoft.NETCore.App.Runtime.linux-x64 11.0.0: LICENSE.TXT\n"
             _write(os.path.join(directory, notices.NOTICES_DIR, notices.DOTNET_NOTICES), "Title\n\n====\n" + pack_lines)
-            problems = notices.output_problems(directory, {notices.DOTNET_NOTICES: notices.DESKTOP_EXPORT_EXPECTED[notices.DOTNET_NOTICES]})
+            problems = notices.output_problems(directory, {notices.DOTNET_NOTICES: notices.DESKTOP_EXPORT_EXPECTED[notices.DOTNET_NOTICES]}, None)
             self.assertEqual(len(problems), 1)
             self.assertIn(".NET runtime pack's third-party notices", problems[0])
             _write(os.path.join(directory, notices.NOTICES_DIR, notices.DOTNET_NOTICES), "Title\n\n====\n" + pack_lines + "Microsoft.NETCore.App.Runtime.linux-x64 11.0.0: THIRD-PARTY-NOTICES.TXT\n")
-            self.assertEqual(notices.output_problems(directory, {notices.DOTNET_NOTICES: notices.DESKTOP_EXPORT_EXPECTED[notices.DOTNET_NOTICES]}), [])
+            self.assertEqual(notices.output_problems(directory, {notices.DOTNET_NOTICES: notices.DESKTOP_EXPORT_EXPECTED[notices.DOTNET_NOTICES]}, None), [])
 
+
+class GameNotices(unittest.TestCase):
+    def test_license_files_are_known_by_their_whole_stem(self) -> None:
+        for name in ["LICENSE", "License.txt", "LICENSE.Betsy.md", "LICENSE-MIT", "licence.md", "COPYING", "COPYING.LESSER", "NOTICES.txt", "THIRD-PARTY-NOTICES.TXT", "THIRD_PARTY_NOTICES.txt", "ThirdPartyNotices.txt", "CREDITS.md", "Attribution.txt", "UNLICENSE", "LICENSE_apache.txt", "LICENSE-CC-BY-4.0.txt", "OFL.txt", "AUTHORS", "license.html"]:
+            with self.subTest(name=name):
+                self.assertTrue(notices.is_game_license_file(name))
+        for name in ["notice_board.png", "credits.png", "Licenses.cs", "LICENSE.txt.bak", "LICENSE (copy).txt", "license.png", "README.md", "MyLicense.txt"]:
+            with self.subTest(name=name):
+                self.assertFalse(notices.is_game_license_file(name))
+
+    def test_text_files_named_almost_like_licenses_are_caught(self) -> None:
+        for name in ["MyLicense.txt", "readme-license.txt", "LICENSE (copy).txt", "Copyright2024.txt"]:
+            with self.subTest(name=name):
+                self.assertTrue(notices.is_near_game_license_file(name))
+        for name in ["LICENSE.txt", "Licenses.cs", "notice_board.txt", "credits.json", "license.png"]:
+            with self.subTest(name=name):
+                self.assertFalse(notices.is_near_game_license_file(name))
+
+    def test_a_license_file_must_be_text(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "LICENSE.txt")
+            for data, accepted in [("\ttabbed credits\r\n".encode("utf-8"), True), ("\ufeffcredits".encode("utf-8"), True), ("credits \u00e9".encode("utf-16"), True), (b"caf\xe9 credits", True), (b"\x89PNG\r\n\x1a\n\x00\x00", False), (b"credits\x00", False), (b"   \n", False)]:
+                with self.subTest(data=data):
+                    with open(path, "wb") as handle:
+                        handle.write(data)
+                    if accepted:
+                        self.assertTrue(notices.read_game_license(path, "LICENSE.txt"))
+                    else:
+                        with self.assertRaises(notices.NoticesError):
+                            notices.read_game_license(path, "LICENSE.txt")
+            with open(path, "wb") as handle:
+                handle.write("\tParticle Pack\r\n".encode("utf-8"))
+            self.assertEqual(notices.read_game_license(path, "LICENSE.txt"), "\tParticle Pack")
+
+    def test_the_game_notices_list_each_folders_files_once_per_text(self) -> None:
+        self.assertIsNone(notices.game_notices("Game: notices", {}))
+        text = notices.game_notices("Game: notices", {"content/art": {"LICENSE.txt": "Art by Someone, CC BY 4.0"}, "Fonts": {"OFL.txt": "Font license"}, "content/icons": {"License.txt": "Art by Someone, CC BY 4.0"}})
+        assert text is not None
+        self.assertTrue(text.startswith("Game: notices\n"))
+        self.assertIn("\ncontent/art: LICENSE.txt\ncontent/icons: License.txt\n", text)
+        self.assertEqual(text.count("Art by Someone, CC BY 4.0"), 1)
+        self.assertIn("\nFonts: OFL.txt\n", text)
+
+    def _extensions(self, directory: str) -> str:
+        extensions = os.path.join(directory, "obj")
+        _write(os.path.join(extensions, "project.assets.json"), '{"packageFolders": {"/nowhere/": {}}, "targets": {"net11.0": {}}}')
+        _write(os.path.join(extensions, notices.RESOLVED_PACKS_FILE), f"root|{directory}/\n")
+        return extensions
+
+    def test_the_writer_keeps_the_game_notices_exactly_while_there_are_any(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = os.path.join(directory, "out")
+            game = os.path.join(output, notices.NOTICES_DIR, notices.GAME_NOTICES)
+            notices.write_output(output, self._extensions(directory), "Game (desktop build)", None, "Game: notices\n")
+            with open(game, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "Game: notices\n")
+            self.assertEqual(notices.output_problems(output, {}, "Game: notices\n"), [])
+            self.assertEqual(len(notices.output_problems(output, {}, "Game: other notices\n")), 1)
+            self.assertEqual(len(notices.output_problems(output, {}, None)), 1)
+            notices.write_output(output, self._extensions(directory), "Game (desktop build)", None, None)
+            self.assertFalse(os.path.exists(game))
+            self.assertEqual(notices.output_problems(output, {}, None), [])
+            self.assertEqual(len(notices.output_problems(output, {}, "Game: notices\n")), 1)
 
 if __name__ == "__main__":
     unittest.main()

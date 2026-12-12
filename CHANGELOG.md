@@ -5,7 +5,12 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- License notices for a game's own third-party files, from the license files kept beside them (`notices/game.txt`).
 - Testing: offscreen render surfaces for a project's own tests (`ModulePlatformFakeRendering`).
+
+### Breaking
+
+- A project whose tree holds a license file that can't ship (empty, not text, or crediting nothing in `content/`) or a text file named almost like one (`MyLicense.txt`) no longer builds.
 
 ## [0.0.1-dev] - 2026-12-12
 

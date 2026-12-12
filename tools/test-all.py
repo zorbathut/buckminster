@@ -185,9 +185,9 @@ def _report_page(drive: Callable[[], websmoke.Outcome]) -> bool:
     return not outcome.reasons
 
 
-def _publish_wasm(dotnet: str, csproj: str, out: str, variant: webvariant.WebVariant) -> str | None:
+def _publish_wasm(dotnet: str, csproj: str, out: str, variant: webvariant.WebVariant, game: str | None) -> str | None:
     try:
-        wwwroot = wasmnative.publish(dotnet, csproj, out, util.repo_root(), variant, wasmnative.dev_flavour(variant))
+        wwwroot = wasmnative.publish(dotnet, csproj, out, util.repo_root(), variant, wasmnative.dev_flavour(variant), game)
     except wasmnative.PublishError as error:
         print(f"FAIL: {error}")
         return None
@@ -216,10 +216,10 @@ def _publish_web_page(dotnet: str, project_dir: str, variant: webvariant.WebVari
     layout = _project_layout(project_dir)
     if layout is None:
         return False
-    page = _publish_wasm(dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), variant)
+    page = _publish_wasm(dotnet, layout.web_project, projectgen.web_publish_dir(layout, variant), variant, layout.notices)
     if page is None:
         return False
-    if problems := notices.output_problems(page, notices.WEB_EXPECTED):
+    if problems := notices.output_problems(page, notices.WEB_EXPECTED, layout.notices):
         for problem in problems:
             print(f"FAIL: {problem}")
         return False
@@ -352,13 +352,14 @@ _EXPORT_WEB_TARGET = "web-release"
 def _export_web(context: "Context") -> bool:
     """The web export row, with the symbols kept: the demo exported for web-release serves no names section and keeps a names map in symbols/ that belongs to its module (the export's own leak scan refuses any path of this machine), and carries its notices. Its page rows smoke it in each browser (_export_web_page)."""
     out = _export_demo(context, _EXPORT_WEB_TARGET, _EXPORT_WEB_ROW, export.SYMBOLS_KEEP)
-    if out is None:
+    layout = _project_layout(_DEMO_DIR)
+    if out is None or layout is None:
         return False
     game = os.path.join(out, export.GAME_DIR)
     with open(os.path.join(out, export.SYMBOLS_DIR, export.RECORD_FILE), encoding="utf-8") as handle:
         (module,) = json.load(handle)["binaries"]
     problems = [problem for problem in [wasmnative.find_names_problem(os.path.join(game, module["path"]), os.path.join(out, export.SYMBOLS_DIR, *module["debug_files"]))] if problem is not None]
-    problems += notices.output_problems(game, notices.WEB_EXPECTED)
+    problems += notices.output_problems(game, notices.WEB_EXPECTED, layout.notices)
     for problem in problems:
         print(f"FAIL: {problem}")
     return not problems
@@ -381,12 +382,13 @@ def _project_test_solutions() -> list[str]:
 # A smoke's subject: a project's desktop executable, as MSBuild names it, or None after reporting why there's none to run.
 def _project_executable(dotnet: str, project_dir: str) -> str | None:
     try:
-        dll = projectgen.executable(projectgen.plan(project_dir, util.repo_root()), util.repo_root(), dotnet)
+        layout = projectgen.plan(project_dir, util.repo_root())
+        dll = projectgen.executable(layout, util.repo_root(), dotnet)
     except (projectgen.ProjectError, RuntimeError) as error:
         print(f"FAIL: {error}")
         return None
     # The output's license notices, which the build wrote (tools/lib/notices.py).
-    if problems := notices.output_problems(os.path.dirname(dll), notices.DESKTOP_EXPECTED):
+    if problems := notices.output_problems(os.path.dirname(dll), notices.DESKTOP_EXPECTED, layout.notices):
         for problem in problems:
             print(f"FAIL: {problem}")
         return None
@@ -449,7 +451,7 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
     page_publish_name = _cell_name("cs-web-page-publish", variant)
 
     def publish(context: Context) -> bool:
-        return _publish_wasm(context.tc.dotnet, os.path.join(context.src, "test-wasm", "cs", "Buckminster.Tests.Wasm.csproj"), _test_host_out(variant), variant) is not None
+        return _publish_wasm(context.tc.dotnet, os.path.join(context.src, "test-wasm", "cs", "Buckminster.Tests.Wasm.csproj"), _test_host_out(variant), variant, game=None) is not None
 
     def node(context: Context) -> bool:
         # One publish serves every test host cell: its entry scripts (Node's main.mjs, the browser's index.html) share a bundle.

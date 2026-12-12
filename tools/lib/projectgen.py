@@ -35,6 +35,10 @@ _RHL_PACKAGE = "rhl"
 # A project whose closure holds the RLL gets its test harness too, whose fake platform renders offscreen (ModulePlatformFakeRendering).
 _RLL_PACKAGE = "rll"
 _TEST_SUPPORT_RLL_PROJECT = os.path.join("src", "test-support-rll", "cs", "Buckminster.Tests.Support.Rll.csproj")
+# Project-root folders that never ship, so no license file in them is the game's: its tests and MSBuild's outputs. Dot-folders (the generated glue among them) are skipped everywhere.
+_LICENSE_SKIPPED_ROOTS = ("tests", "bin", "obj")
+# How the game's notices list a license file in the project's own folder.
+_PROJECT_FOLDER = "(project folder)"
 _DOTTED_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
 
 
@@ -232,6 +236,8 @@ class Layout:
     shaders: shadergen.ShaderTree | None
     # The project's content directory, or None when it has none.
     content: str | None
+    # The game's own notices (notices/game.txt) from its license files (game_notices), or None when it has none.
+    notices: str | None
 
     @property
     def solution(self) -> str:
@@ -494,7 +500,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         os.path.join("web", "wwwroot", "index.html"): web_page,
         os.path.join("web", "wwwroot", "main.js"): web_main,
     }
-    return Layout(project_dir=project_dir, library=library, tests=tests, files=files, shaders=shaders, content=content if has_content else None)
+    return Layout(project_dir=project_dir, library=library, tests=tests, files=files, shaders=shaders, content=content if has_content else None, notices=game_notices(project_dir, project.name))
 
 
 # Where write mirrors the project's content for the web executable, relative to the generated dir.
@@ -593,10 +599,10 @@ def _dotnet_build(layout: Layout, engine_root: str, dotnet: str, target: str) ->
 
 
 def _write_desktop_notices(layout: Layout, engine_root: str, dotnet: str) -> None:
-    """The desktop output's .NET license notices, beside the engine's native half that Buckminster.Core.csproj copies in (tools/lib/notices.py)."""
+    """The desktop output's .NET license notices and the game's own, beside the engine's native half that Buckminster.Core.csproj copies in (tools/lib/notices.py)."""
     properties = _desktop_properties(layout, engine_root, dotnet, ["TargetPath", "MSBuildProjectExtensionsPath"])
     try:
-        notices.write_output(os.path.dirname(properties["TargetPath"]), properties["MSBuildProjectExtensionsPath"], f"{os.path.splitext(os.path.basename(properties['TargetPath']))[0]} (desktop build)", None)
+        notices.write_output(os.path.dirname(properties["TargetPath"]), properties["MSBuildProjectExtensionsPath"], f"{os.path.splitext(os.path.basename(properties['TargetPath']))[0]} (desktop build)", engine=None, game=layout.notices)
     except notices.NoticesError as error:
         raise ProjectError(str(error)) from error
 
@@ -630,3 +636,32 @@ def export_publish_dir(layout: Layout, lane_kind: str) -> str:
 def web_publish_dir(layout: Layout, variant: webvariant.WebVariant) -> str:
     """Where the web executable's page is published as one web build variant; its wwwroot/ is the servable page. Beside the generated glue, so no path names the target framework, and one dir per variant, so publishing one never replaces another's page."""
     return os.path.join(layout.project_dir, GENERATED_DIR, "web-publish", variant.name)
+
+
+
+def game_notices(project_dir: str, name: str) -> str | None:
+    """The game's own notices (notices.game_notices, titled with the project's `name`): its license files, found by name (notices.is_game_license_file) in every folder but its tests, MSBuild's outputs and dot-folders, following symlinked folders as the content mirror does, each listed under its folder; None when it has none. Each credits the files beside it and in folders under it, a convention the tooling checks only inside content/, the one folder whose every file ships: there a license file with no other file beside or under it is refused, since what it credited is gone. Refused anywhere: a text file named almost like one (notices.is_near_game_license_file), which wouldn't ship, and one that isn't text (notices.read_game_license). Folder names compare as the filesystem does, so a Content/ folder on Windows is the content folder. Raises ProjectError, worded for whoever keeps the files, an artist as often as not."""
+    texts: dict[str, dict[str, str]] = {}
+    content_files: list[tuple[str, ...]] = []
+    licenses: list[tuple[tuple[str, ...], str, str]] = []
+    for root, folders, files in os.walk(project_dir, followlinks=True):
+        parts = () if root == project_dir else tuple(os.path.relpath(root, project_dir).split(os.sep))
+        skipped: set[str] = {os.path.normcase(folder) for folder in _LICENSE_SKIPPED_ROOTS} if not parts else set()
+        folders[:] = sorted(folder for folder in folders if not folder.startswith(".") and os.path.normcase(folder) not in skipped)
+        in_content = bool(parts) and os.path.normcase(parts[0]) == os.path.normcase(CONTENT_DIR)
+        for file in sorted(files):
+            shown = "/".join((*parts, file))
+            if notices.is_game_license_file(file):
+                licenses.append((parts, file, shown))
+            elif notices.is_near_game_license_file(file):
+                raise ProjectError(f"{project_dir}: {shown} is named like a license file but not quite, so it wouldn't ship with the game: name it LICENSE.txt, CREDITS.txt or a name ARCHITECTURE.md \"Projects\" lists (LICENSE-<anything>.txt works), or rename it away from the word if it isn't one.")
+            elif in_content:
+                content_files.append(parts)
+    for parts, file, shown in licenses:
+        if parts and os.path.normcase(parts[0]) == os.path.normcase(CONTENT_DIR) and not any(found[:len(parts)] == parts for found in content_files):
+            raise ProjectError(f"{project_dir}: the license file {shown} credits nothing the game ships: no other file is in its folder or in folders under it. Delete it if what it credited is gone, or move it beside the files it credits.")
+        try:
+            texts.setdefault("/".join(parts) if parts else _PROJECT_FOLDER, {})[file] = notices.read_game_license(os.path.join(project_dir, *parts, file), shown)
+        except notices.NoticesError as error:
+            raise ProjectError(f"{project_dir}: {error}") from error
+    return notices.game_notices(f"{name}: notices", texts)

@@ -351,10 +351,10 @@ def _desktop(dotnet: str, cargo: str, layout: projectgen.Layout, target: Desktop
     command = [dotnet, "publish", layout.desktop_project, "-c", "Release", "-r", platform.rid, "--self-contained", "true", *lanes.properties(layout.desktop_project, lane), f"-p:BuckminsterNativeDir={native_dir.replace(os.sep, '/')}/", *stamp, "-p:PublishDocumentationFiles=false", "-p:BuckminsterContentShipped=true", "-o", game]
     _run(command, util.repo_root())
     try:
-        notices.write_output(game, lanes.obj_root(layout.desktop_project, lane), f"{os.path.basename(layout.project_dir)} ({target.name} export)", None)
+        notices.write_output(game, lanes.obj_root(layout.desktop_project, lane), f"{os.path.basename(layout.project_dir)} ({target.name} export)", engine=None, game=layout.notices)
     except notices.NoticesError as error:
         raise ExportError(str(error)) from error
-    if problems := notices.output_problems(game, notices.DESKTOP_EXPORT_EXPECTED):
+    if problems := notices.output_problems(game, notices.DESKTOP_EXPORT_EXPECTED, layout.notices):
         raise RuntimeError("the export's license notices are incomplete: " + "; ".join(problems))
     debug, pdbs = desktop_debug_files(game, platform, native_dir, cargo)
     binaries = [native_binary(game, platform, debug), *managed_binaries(game, pdbs)]
@@ -370,7 +370,7 @@ def _web(dotnet: str, layout: projectgen.Layout, target: WebTarget, symbols: str
     strips = strips_names(target, symbols)
     native_dir = cargodirs.export_dir(util.repo_root(), notices.WEB_TRIPLE, variant.threads)
     flavour = wasmnative.Flavour(lane=lane, properties=(f"-p:BuckminsterWasmNativeDir={native_dir.replace(os.sep, '/')}/", *stamp), engine_notices=notices.native_notices_path(native_dir), compress=True, strip_names=strips, map_paths=True)
-    page = wasmnative.publish(dotnet, layout.web_project, projectgen.export_publish_dir(layout, lane), util.repo_root(), variant, flavour)
+    page = wasmnative.publish(dotnet, layout.web_project, projectgen.export_publish_dir(layout, lane), util.repo_root(), variant, flavour, game=layout.notices)
     shutil.copytree(page, game)
     modules = [path for path in _files(game) if os.path.basename(path).startswith("dotnet.native") and path.endswith(".wasm")]
     if len(modules) != 1:

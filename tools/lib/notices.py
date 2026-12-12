@@ -1,9 +1,10 @@
 """License notices: what a build output must carry for everything the engine compiles in or ships beside a game, gathered from the real build and refused when a license can't be identified.
 
-An output carries two files under notices/: buckminster.txt, the engine's own notices (its native half: Buckminster, the Rust crates and std its native library links, Inter, the vendored WebGPU headers and per platform wgpu-native's or Emscripten's and emdawnwebgpu's notices; and Godot, whose code core ports and compat-godot vendors as C#), built per target; and dotnet.txt, what the game's .NET build resolved (the runtime or apphost packs, and every NuGet package that ships assets), written when the tool builds or publishes the game. ARCHITECTURE.md "License notices" has the rules; the identification rules are here.
+An output carries up to three files under notices/: buckminster.txt, the engine's own notices (its native half: Buckminster, the Rust crates and std its native library links, Inter, the vendored WebGPU headers and per platform wgpu-native's or Emscripten's and emdawnwebgpu's notices; and Godot, whose code core ports and compat-godot vendors as C#), built per target; and dotnet.txt, what the game's .NET build resolved (the runtime or apphost packs, and every NuGet package that ships assets), written when the tool builds or publishes the game; and game.txt, the game's own license files, found by name across its tree (projectgen.game_notices), when it has any. ARCHITECTURE.md "License notices" has the rules; the identification rules are here.
 
 A component's license is identified by its declared SPDX expression, checked against a closed allow-list, and every license-like file it carries ships verbatim: crates often carry notices beside their license (a LICENSE-UNICODE for embedded data, a LICENSE-THIRD-PARTY for vendored code), which choosing one license's file would drop. A crate with no such file is refused unless an override in tools/lib/licenses/overrides/ supplies its notices, and a NuGet package with none is refused."""
 
+import codecs
 import html.parser
 import json
 import os
@@ -23,7 +24,7 @@ class NoticesError(Exception):
     """A dependency whose license can't be identified or whose notices can't be found; the message is complete and names it."""
 
 
-# The licenses a shipped component may carry. Closed: a new id is a decision about what games may ship, made here.
+# The licenses a component the engine ships may carry, whatever reaches a game without the game's say-so. Closed: a new id is a decision about what every game ships, made here. A game's own license files (game_notices) aren't held to it: putting one in its tree is the game's say-so.
 ALLOWED = frozenset({"0BSD", "MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "BSL-1.0", "Unicode-3.0", "OFL-1.1", "CC0-1.0", "Unlicense"})
 
 # A crate's license-like files, at its root: its licenses and the notices it carries beside them.
@@ -664,20 +665,74 @@ def dotnet_notices(extensions_dir: str, title: str) -> str:
     return render(title, components)
 
 
-# Where an output carries its notices: the engine's native half and the .NET build's, one file per producer, so a game's own notices (a root THIRD-PARTY-NOTICES.txt, or another file here) sit beside them rather than colliding.
+# Where an output carries its notices: one file per producer, the engine's native half, the .NET build's and the game's own license files, so none collides with another.
 NOTICES_DIR = "notices"
 ENGINE_NOTICES = "buckminster.txt"
 DOTNET_NOTICES = "dotnet.txt"
+GAME_NOTICES = "game.txt"
 
 
-def write_output(output_dir: str, extensions_dir: str, title: str, engine: str | None) -> None:
-    """Writes an output's notices under `output_dir`/NOTICES_DIR, the one place every output (a desktop build, a web publish, an export) gets them from: what its .NET build resolved, from the restore in `extensions_dir` (dotnet_notices), and, when `engine` names the engine's native half, a copy of it. A desktop output passes None: Buckminster.Core.csproj copies that half into it. `title` names the output. Raises NoticesError."""
+def write_output(output_dir: str, extensions_dir: str, title: str, engine: str | None, game: str | None) -> None:
+    """Writes an output's notices under `output_dir`/NOTICES_DIR, the one place every output (a desktop build, a web publish, an export) gets them from: what its .NET build resolved, from the restore in `extensions_dir` (dotnet_notices); when `engine` names the engine's native half, a copy of it (a desktop output passes None: Buckminster.Core.csproj copies that half into it); and the game's own notices, `game` (game_notices), or none, when a stale file from an earlier build goes, since outputs are built incrementally. `title` names the output. Raises NoticesError."""
     dotnet_text = dotnet_notices(extensions_dir, f"{title}: .NET notices")
     target = os.path.join(output_dir, NOTICES_DIR)
     if engine is not None:
         os.makedirs(target, exist_ok=True)
         shutil.copyfile(engine, os.path.join(target, ENGINE_NOTICES))
     write_if_changed(os.path.join(target, DOTNET_NOTICES), dotnet_text)
+    game_path = os.path.join(target, GAME_NOTICES)
+    if game is not None:
+        write_if_changed(game_path, game)
+    elif os.path.exists(game_path):
+        os.remove(game_path)
+
+
+# --- A game's own license files ---
+
+
+# A game's license files, by name, in any case: the whole stem one of these words, then a .txt, .md, .html or .rtf extension, with at most one qualifier before it (License.txt, LICENSE.Betsy.md, LICENSE-CC-BY-4.0.txt), or no extension, with at most one qualifier that holds no dot (LICENSE, LICENSE-MIT) or an upper-case one after a dot (COPYING.LESSER). Its own pattern rather than _LICENSE_FILE's prefix match, which is written for a crate's top level and in a game's tree would take assets (notice_board.png, credits.png) and leftovers (LICENSE.txt.bak).
+_GAME_LICENSE_STEM = r"(?i:LICEN[CS]E|COPYING|COPYRIGHT|NOTICES?|UNLICENSE|THIRD[-_ ]?PARTY[-_ ]?NOTICES|CREDITS|ATTRIBUTIONS?|AUTHORS|OFL)"
+_GAME_LICENSE_FILE = re.compile(rf"^{_GAME_LICENSE_STEM}(?:(?i:[-_. ][A-Z0-9][A-Z0-9. -]*)?(?i:\.(?:txt|md|html?|rtf))|(?i:[-_][A-Z0-9-]+)?|\.[A-Z][A-Z0-9-]*)$")
+# A text file named like a license that the pattern doesn't take, which would otherwise not ship without a word. Not "notice" or "credit", which name game data as often (notice_board.txt).
+_GAME_LICENSE_WORD = re.compile(r"licen[cs]e|copying|copyright|attribution|third.?party", re.IGNORECASE)
+_TEXT_EXTENSIONS = ("", ".txt", ".md", ".html", ".htm", ".rtf")
+
+
+def is_game_license_file(name: str) -> bool:
+    return _GAME_LICENSE_FILE.match(name) is not None
+
+
+def is_near_game_license_file(name: str) -> bool:
+    """Whether a file isn't a game license file by name (is_game_license_file) but reads like one: a text file with a license word in its name (MyLicense.txt, readme-license.txt), which a game's tooling refuses rather than leave unshipped."""
+    return not is_game_license_file(name) and os.path.splitext(name)[1].lower() in _TEXT_EXTENSIONS and _GAME_LICENSE_WORD.search(name) is not None
+
+
+def read_game_license(path: str, shown: str) -> str:
+    """A game's license file's text, as its author wrote it: UTF-16 with a byte-order mark (what Windows Notepad's "Unicode" saves), else UTF-8 (a byte-order mark allowed), else Latin-1, as read_text reads the engine's. Unlike read_text it refuses a file holding control characters, an asset whose name matched by accident (LICENSE.PNG), and an empty one, naming the file as `shown`, since a game's are matched by name across its whole tree."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        try:
+            text = data.decode("utf-16")
+        except UnicodeDecodeError:
+            raise NoticesError(f"{shown} isn't text: a license file must be plain text, saved as UTF-8") from None
+    else:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("latin-1")
+    if any(ord(character) < 32 and character not in "\t\n\r\f" for character in text):
+        raise NoticesError(f"{shown} isn't text: a license file must be plain text, saved as UTF-8; if it's an asset, rename it, since its name is a license file's")
+    if not normalise(text).strip():
+        raise NoticesError(f"{shown} is empty: write the credits for the files beside it, or delete it")
+    return normalise(text)
+
+
+def game_notices(title: str, files: dict[str, dict[str, str]]) -> str | None:
+    """The game's notices file, from its license files' texts by folder (`files`: a folder's project-relative path, with / on every host, to its license files' names and texts), or None when it has none."""
+    if not files:
+        return None
+    return render(title, [Component(folder, tuple(Text(name, body) for name, body in sorted(texts.items()))) for folder, texts in sorted(files.items())])
 
 
 def native_notices_path(native_dir: str) -> str:
@@ -725,9 +780,19 @@ _STD_TEXT = re.compile(rf"^{RUST_STD} \S+: Apache-2\.0\.txt$", re.MULTILINE)
 _RUNTIME_THIRD_PARTY = re.compile(r"^Microsoft\.NETCore\.App\.Runtime\.\S+ \S+: THIRD-PARTY-NOTICES\.TXT$", re.MULTILINE | re.IGNORECASE)
 
 
-def output_problems(directory: str, expected: dict[str, list[str]]) -> list[str]:
-    """Why an output's notices/ (under `directory`) isn't what the smokes expect: a file missing, or a part it should name absent."""
+def output_problems(directory: str, expected: dict[str, list[str]], game: str | None) -> list[str]:
+    """Why an output's notices/ (under `directory`) isn't what the smokes expect: a file missing, a part it should name absent, or the game's notices not `game`, its project's own (game_notices), which None says it has none of."""
     problems: list[str] = []
+    game_path = os.path.join(directory, NOTICES_DIR, GAME_NOTICES)
+    if game is None and os.path.exists(game_path):
+        problems.append(f"{game_path} is there, though the project has no license files")
+    elif game is not None:
+        if not os.path.isfile(game_path):
+            problems.append(f"{game_path} is missing")
+        else:
+            with open(game_path, "r", encoding="utf-8", newline="") as handle:
+                if handle.read() != game:
+                    problems.append(f"{game_path} isn't the project's license files as they are now")
     for file, parts in expected.items():
         path = os.path.join(directory, NOTICES_DIR, file)
         if not os.path.isfile(path):
