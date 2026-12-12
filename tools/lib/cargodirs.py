@@ -3,6 +3,8 @@
 import json
 import os
 import subprocess
+import tempfile
+from typing import Any
 
 # Each kind of threaded wasm build, by the dir name its target and build dirs are named for: the staticlib the threaded web variants link, and test-all's Rust threads test cell (buildtargets.threads_cargo).
 THREADED = ("threads", "threads-tests")
@@ -73,23 +75,66 @@ def cargo_home(env: dict[str, str]) -> str:
     return env.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
 
 
-def _metadata_dirs(repo_root: str, cargo: str, env: dict[str, str]) -> tuple[str, str]:
-    """The target and build dirs cargo reports (`cargo metadata`'s target_directory and build_directory, every build.build-dir template expanded), normalized. Run from the engine's workspace root, since cargo reads its config from its working dir; --no-deps --offline, so nothing is resolved or fetched. Kept apart from notices.cargo_metadata, which resolves the dependency graph online on purpose."""
-    command = [cargo, "metadata", "--format-version", "1", "--no-deps", "--offline"]
+def _metadata(repo_root: str, cargo: str, env: dict[str, str], manifest: str | None) -> dict[str, Any]:
+    """`cargo metadata`'s report for the workspace at `manifest` or, when None, the engine's: its packages, and its target and build dirs (target_directory, build_directory, every build.build-dir template expanded). Always run from the engine's workspace root, since cargo reads its config from its working dir; --no-deps --offline, so nothing is resolved or fetched. Kept apart from notices.cargo_metadata, which resolves the dependency graph online on purpose."""
+    command = [cargo, "metadata", "--format-version", "1", "--no-deps", "--offline", *(["--manifest-path", manifest] if manifest is not None else [])]
     result = subprocess.run(command, cwd=workspace_root(repo_root), env=env, capture_output=True, text=True)
     if result.returncode != 0:
         raise MetadataError(f"`{' '.join(command)}` failed (exit {result.returncode}): {result.stderr.strip()}")
-    report = json.loads(result.stdout)
+    return json.loads(result.stdout)
+
+
+def _dirs(report: dict[str, Any]) -> tuple[str, str]:
+    """A metadata report's target and build dirs, normalized ({workspace-root} gives a doubled separator)."""
     return os.path.normpath(report["target_directory"]), os.path.normpath(report["build_directory"])
 
 
 def resolve_build_dir(repo_root: str, cargo: str, env: dict[str, str]) -> str | None:
     """The workspace's cargo build dir as cargo resolves it under `env`, or None when it is the target dir (no build.build-dir configured). Raises MetadataError when cargo can't say, and TargetDirError when cargo's target dir isn't src/target."""
-    target, built = _metadata_dirs(repo_root, cargo, env)
+    target, built = _dirs(_metadata(repo_root, cargo, env, None))
     # Real paths: cargo reports the physical one, and the checkout may be reached through a symlink.
     if os.path.normcase(os.path.realpath(target)) != os.path.normcase(os.path.realpath(target_dir(repo_root))):
         raise TargetDirError(f"cargo puts this workspace's outputs in {target} (CARGO_TARGET_DIR or build.target-dir), but the tooling builds, stages and recovers them in {target_dir(repo_root)}; unset it for this workspace")
     return None if os.path.normcase(built) == os.path.normcase(target) else built
+
+
+def probe_build_dirs(repo_root: str, cargo: str, env: dict[str, str]) -> tuple[str, str]:
+    """The build dirs cargo's config for this workspace (`env`, and the config files cargo finds from src/) gives two throwaway workspaces whose paths differ only in their last component. Equal means the config doesn't give each workspace a dir of its own: a literal path, or a template that climbs out of the workspace. Raises MetadataError when cargo can't say.
+
+    The throwaway workspaces live inside the engine's (in src/target), so they see the same config files whether cargo looks for them from its working dir, as it does, or from the manifest's."""
+    os.makedirs(target_dir(repo_root), exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="build-dir-probe-", dir=target_dir(repo_root)) as scratch:
+        dirs: list[str] = []
+        for name in ("ws1", "ws2"):
+            manifest = os.path.join(scratch, "a", name, "Cargo.toml")
+            os.makedirs(os.path.dirname(manifest))
+            with open(manifest, "w", encoding="utf-8") as handle:
+                handle.write("[workspace]\n")
+            dirs.append(_dirs(_metadata(repo_root, cargo, env, manifest))[1])
+    return dirs[0], dirs[1]
+
+
+# Where trybuild (the compile tests of the crates that dev-depend on it) builds each such crate's test cases, as a cargo workspace of its own: <the engine's target dir>/tests/trybuild/<package name>/.
+TRYBUILD_DIR = ("tests", "trybuild")
+
+
+def trybuild_build_dirs(repo_root: str, cargo: str, env: dict[str, str]) -> list[str]:
+    """The build dirs cargo gives trybuild's workspaces under `env` that lie outside the engine's target dir (under {workspace-path-hash}, each its own; with no build dir configured, none), sorted. Each is asked through a fresh `[workspace]` manifest at the workspace's path, since cargo names a build dir by the manifest's path alone and a crash may have zeroed or lost the one trybuild wrote; for a crash recovery only, which deletes the target dir, those manifests with it, next. Raises MetadataError when cargo can't say."""
+    report = _metadata(repo_root, cargo, env, None)
+    names = sorted(package["name"] for package in report["packages"] if any(dependency["name"] == "trybuild" for dependency in package["dependencies"]))
+    target_real = os.path.normcase(os.path.realpath(target_dir(repo_root)))
+    dirs: list[str] = []
+    for name in names:
+        workspace = os.path.join(target_dir(repo_root), *TRYBUILD_DIR, name)
+        os.makedirs(workspace, exist_ok=True)
+        manifest = os.path.join(workspace, "Cargo.toml")
+        with open(manifest, "w", encoding="utf-8") as handle:
+            handle.write("[workspace]\n")
+        built = _dirs(_metadata(repo_root, cargo, env, manifest))[1]
+        built_real = os.path.normcase(os.path.realpath(built))
+        if os.path.commonpath([built_real, target_real]) != target_real:
+            dirs.append(built)
+    return sorted(set(dirs))
 
 
 def separate_build_dir(build_dir: str, name: str) -> str:

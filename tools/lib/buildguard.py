@@ -81,9 +81,13 @@ class BuildDir:
 
 @dataclasses.dataclass(frozen=True)
 class CargoQueries:
-    """What the guard asks cargo, swappable in tests. Asked only once the guard knows it's the outermost run."""
+    """What the guard asks cargo, swappable in tests. Asked only when needed: resolve once the guard knows it's the outermost run, probe only when a crash recovery would delete the build dir."""
 
     resolve: Callable[[], BuildDir]
+    # The build dirs the same config gives two throwaway workspaces (cargodirs.probe_build_dirs).
+    probe: Callable[[], tuple[str, str]]
+    # The build dirs of trybuild's workspaces outside the target dir (cargodirs.trybuild_build_dirs).
+    trybuild: Callable[[], list[str]]
 
 
 def _linux_boot() -> str:
@@ -183,8 +187,8 @@ def _tree_csprojs(tree: str) -> list[str]:
     return sorted(os.path.join(tree, path) for path in listed.split("\0") if path)
 
 
-def output_roots(tree: str, projects: list[str], crashed: bool, build_dir: str | None) -> list[Root]:
-    """What recovery deletes after a dead run: always every MSBuild output and everything generated around it, and after a crash the cargo outputs too. projects are the external project dirs the dead run built; the engine's own come from projectgen.discover. Sorted and without duplicates."""
+def output_roots(tree: str, projects: list[str], crashed: bool, build_dir: str | None, trybuild_build_dirs: list[str]) -> list[Root]:
+    """What recovery deletes after a dead run: always every MSBuild output and everything generated around it, and after a crash the cargo outputs too. projects are the external project dirs the dead run built; the engine's own come from projectgen.discover. build_dir is the workspace's cargo build dir and trybuild_build_dirs those of trybuild's workspaces, as cargo reports them (CargoQueries). Sorted and without duplicates."""
     roots: list[Root] = []
     for csproj in _tree_csprojs(tree):
         roots.extend(_csproj_roots(os.path.dirname(csproj), "MSBuild's outputs, which it trusts by timestamp"))
@@ -198,6 +202,7 @@ def output_roots(tree: str, projects: list[str], crashed: bool, build_dir: str |
         if build_dir is not None:
             roots.append(Root(build_dir, "cargo's intermediates (build.build-dir)"))
             roots.extend(Root(cargodirs.separate_build_dir(build_dir, name), "a separate build's cargo intermediates") for name in cargodirs.SEPARATE)
+        roots.extend(Root(path, "the cargo intermediates of a trybuild workspace in the target dir") for path in trybuild_build_dirs)
     unique: dict[str, Root] = {}
     for root in roots:
         unique.setdefault(os.path.normcase(os.path.abspath(root.path)), root)
@@ -221,7 +226,7 @@ def uncovered_outputs(tree: str) -> list[str]:
 
     The remote worker (build/worker.py find_uncovered) calls this from any commit's tree, with the test image's bare python3 before provisioning, to clear what other branches' runs left behind: so this module and everything it imports stay stdlib only and print nothing, and this keeps its name, its one argument and its answer of '/'-separated paths relative to the tree. build/test_remote_test.py runs it that way against this tree."""
     listed = subprocess.run(["git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"], cwd=tree, capture_output=True, text=True, check=True).stdout
-    roots = [os.path.relpath(root.path, tree).replace(os.sep, "/") for root in output_roots(tree, [], crashed=True, build_dir=None)]
+    roots = [os.path.relpath(root.path, tree).replace(os.sep, "/") for root in output_roots(tree, [], crashed=True, build_dir=None, trybuild_build_dirs=[])]
     uncovered: list[str] = []
     for entry in sorted(path for path in listed.split("\0") if path):
         path = entry.rstrip("/")
@@ -236,17 +241,15 @@ def uncovered_outputs(tree: str) -> list[str]:
     return uncovered
 
 
-def check_build_dir(tree: str, build_dir: str) -> None:
-    """Refuses a cargo build dir that isn't this workspace's own: one other workspaces share would lose their caches too. Own means its path ends in the cargo workspace's path, as cargo's {workspace-root} template makes it."""
+def check_build_dir(tree: str, build_dir: str, probes: tuple[str, str]) -> None:
+    """Refuses a cargo build dir that isn't this workspace's own: one other workspaces share would lose their caches too, and may be mid-build. Own means the config gives each workspace a dir of its own, which probes, the dirs it gives two throwaway workspaces (cargodirs.probe_build_dirs), tell: they differ under {workspace-path-hash} or {workspace-root}, and agree under a literal path or a template climbing out of the workspace."""
     workspace = cargodirs.workspace_root(tree)
-    workspace_parts = [part for part in os.path.normcase(os.path.realpath(workspace)).replace("\\", "/").split("/") if part and not part.endswith(":")]
-    dir_parts = [part for part in os.path.normcase(os.path.realpath(build_dir)).replace("\\", "/").split("/") if part]
     tree_real = os.path.normcase(os.path.realpath(tree))
     dir_real = os.path.normcase(os.path.realpath(build_dir))
     if dir_real == os.path.normcase(os.path.realpath(workspace)) or tree_real == dir_real or tree_real.startswith(dir_real.rstrip(os.sep) + os.sep):
         raise GuardError(f"cargo's build.build-dir, {build_dir}, is or holds this workspace's sources, so recovery won't delete it. Point build.build-dir elsewhere, then delete {os.path.join(tree, STATE_DIR, _MARKER)} and rerun.")
-    if dir_parts[-len(workspace_parts):] != workspace_parts:
-        raise GuardError(f"cargo's build.build-dir, {build_dir}, isn't this workspace's own (its path doesn't end in {workspace}), so recovery won't delete it: other workspaces may share it. Delete this workspace's intermediates in it by hand, then delete {os.path.join(tree, STATE_DIR, _MARKER)} and rerun.")
+    if os.path.normcase(probes[0]) == os.path.normcase(probes[1]):
+        raise GuardError(f"cargo's build.build-dir, {build_dir}, isn't this workspace's own (cargo's config gives other workspaces the same dir, {probes[0]}), so recovery won't delete it: other workspaces may share it, and a crash may have torn their files in it too. Give each workspace its own with {{workspace-path-hash}} in build.build-dir, delete the intermediates in it by hand, then delete {os.path.join(tree, STATE_DIR, _MARKER)} and rerun.")
 
 
 def _fsync_dir(directory: str) -> None:
@@ -304,7 +307,7 @@ def _refuse_tracked(tree: str, roots: list[Root]) -> None:
         raise GuardError(f"recovery would delete tracked files, {', '.join(tracked[:5])}{' and more' if len(tracked) > 5 else ''}, which an output directory shouldn't hold. Move them out of it (or untrack them), then rerun.")
 
 
-def _recover(tree: str, marker: str, platform: Platform, build_dir: BuildDir) -> None:
+def _recover(tree: str, marker: str, platform: Platform, build_dir: BuildDir, cargo: CargoQueries) -> None:
     record = _read_marker(marker)
     if record is None:
         crashed = True
@@ -315,13 +318,20 @@ def _recover(tree: str, marker: str, platform: Platform, build_dir: BuildDir) ->
         command = str(record.get("command"))
         projects = _projects(record)
     resolved = None
+    trybuild_dirs: list[str] = []
     if crashed:
         if build_dir.problem is not None:
             raise GuardError(f"{build_dir.problem}, so recovery from a crash can't find cargo's build dir to clear it. Fix that and rerun, or delete this workspace's intermediates in it by hand, then delete {marker} and rerun.")
         resolved = build_dir.path
         if resolved is not None:
-            check_build_dir(tree, resolved)
-    roots = output_roots(tree, projects, crashed, resolved)
+            try:
+                probes = cargo.probe()
+                trybuild_dirs = cargo.trybuild()
+            except cargodirs.MetadataError as error:
+                raise GuardError(f"{error}, so recovery from a crash can't tell whether cargo's build.build-dir, {resolved}, is this workspace's own, or find trybuild's. Fix that and rerun, or delete this workspace's intermediates in it by hand, then delete {marker} and rerun.") from error
+            for path in [resolved, *trybuild_dirs]:
+                check_build_dir(tree, path, probes)
+    roots = output_roots(tree, projects, crashed, resolved, trybuild_dirs)
     _refuse_tracked(tree, roots)
     how = "the machine went down during it" if crashed else "it was killed or interrupted"
     print(f"The last tool run in this tree ({command}) didn't finish: {how}. Deleting the outputs it may have left half-written:")
@@ -334,7 +344,7 @@ def _recover(tree: str, marker: str, platform: Platform, build_dir: BuildDir) ->
             except OSError as error:
                 raise GuardError(f"couldn't delete {root.path} ({error}); close whatever has files open in it (a running game, an IDE's build) and rerun") from error
     # The deletions on disk before the marker that asked for them goes, or a crash now would leave outputs half-deleted with nothing to say so.
-    platform.sync([tree, *[project for project in projects if os.path.exists(project)], *([resolved] if resolved is not None else [])])
+    platform.sync([tree, *[project for project in projects if os.path.exists(project)], *([resolved] if resolved is not None else []), *trybuild_dirs])
     torn = os.path.join(os.path.dirname(marker), _TORN)
     if os.path.exists(torn):
         os.remove(torn)
@@ -373,7 +383,7 @@ def guard_tree(tree: str, command: str, platform: Platform, cargo: CargoQueries)
             handle.write(f"pid {os.getpid()}: {command}\n")
         build_dir = cargo.resolve()
         if os.path.exists(marker):
-            _recover(tree, marker, platform, build_dir)
+            _recover(tree, marker, platform, build_dir, cargo)
         _write_durably(marker, json.dumps({"boot": platform.boot(), "command": command, "projects": []}))
         os.environ[ENV_TOKEN] = tree
         try:
@@ -402,6 +412,7 @@ def _finish(tree: str, marker: str, platform: Platform, build_dir: BuildDir) -> 
         return
     projects = _projects(_read_marker(marker))
     # The outputs on disk before the marker goes: unlinked first, a crash could keep the unlink and lose the outputs, the incident this exists for.
+    # The build dir's filesystem holds trybuild's build dirs too: one config expands them all under the same prefix (cargodirs.trybuild_build_dirs).
     platform.sync([tree, *[project for project in projects if os.path.exists(project)], *([build_dir.path] if build_dir.path is not None else [])])
     if build_dir.problem is not None:
         platform.sync_all()
@@ -426,7 +437,7 @@ def guard(cargo: str) -> Generator[None]:
     tree = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     command = " ".join(["./tool.bat", os.path.splitext(os.path.basename(sys.argv[0]))[0], *sys.argv[1:]])
     env = dict(os.environ)
-    queries = CargoQueries(resolve=lambda: resolve_build_dir(tree, cargo, env))
+    queries = CargoQueries(resolve=lambda: resolve_build_dir(tree, cargo, env), probe=lambda: cargodirs.probe_build_dirs(tree, cargo, env), trybuild=lambda: cargodirs.trybuild_build_dirs(tree, cargo, env))
     with contextlib.ExitStack() as stack:
         try:
             stack.enter_context(guard_tree(tree, command, current_platform(), queries))

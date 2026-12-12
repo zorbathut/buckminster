@@ -417,7 +417,7 @@ def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], proje
     if not os.path.isfile(os.path.join(project_dir, projectgen.PROJECT_FILE)):
         raise ExportError(f"{project_dir} is not a Buckminster project: it has no {projectgen.PROJECT_FILE}")
     build_dir = cargodirs.resolve_build_dir(util.repo_root(), cargo, env)
-    guarded = [root.path for root in buildguard.output_roots(util.repo_root(), [project_dir], crashed=True, build_dir=build_dir)]
+    guarded = [root.path for root in buildguard.output_roots(util.repo_root(), [project_dir], crashed=True, build_dir=build_dir, trybuild_build_dirs=[])]
     export_build_dir = cargodirs.export_build_dir(build_dir, isinstance(target, WebTarget) and target.variant.threads) if build_dir is not None else None
     roots = pathleaks.machine_roots(util.repo_root(), provision.main_checkout(util.repo_root()), rustc.sysroot(cargo), export_build_dir, env)
     needles, notes = pathleaks.needles(roots, case_insensitive=matrix.Platform.current() == matrix.Platform.WINDOWS)
