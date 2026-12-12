@@ -240,12 +240,12 @@ def _run_web_page_notice(firefox: str, variant: webvariant.WebVariant) -> bool:
     return _report_page(lambda: websmoke.run_notice(firefox, wasmnative.served_dir(projectgen.web_publish_dir(layout, variant)), variant.isolated))
 
 
-# An export row's folder, in the tree's own folder for them (buildguard.TEST_EXPORTS), which crash recovery spares, since an export refuses a folder recovery would delete. The web export lasts until its row's next run clears it, as a publish row's output does; the Linux export, which nothing else reads, its row removes on passing, being the larger. Its page smoke's failure dumps go under _export_smoke_dir, which the row clears with it.
+# An export row's folder, in the tree's own folder for them (buildguard.TEST_EXPORTS), which crash recovery spares, since an export refuses a folder recovery would delete. The web export lasts until its row's next run clears it, so the rows that read it find it; they need the row, so they never read one an earlier run left. The Linux export, which nothing else reads, its row removes on passing, being the larger. The readers' failure dumps go under _export_smoke_dir, which the row clears with the export.
 def _export_out(row_name: str) -> str:
     return os.path.join(util.repo_root(), buildguard.TEST_EXPORTS, row_name)
 
 
-# Where an export's page smoke dumps its failures, under a subdirectory per browser: beside the export, in the tree, where CI's upload and the remote worker collect smoke-failures.
+# Where the rows reading an export dump their failures, each under its own subdirectory: beside the export, in the tree, where CI's upload and the remote worker collect smoke-failures.
 def _export_smoke_dir(row_name: str) -> str:
     return _export_out(row_name) + "-smoke"
 
@@ -341,9 +341,14 @@ def _export_linux(context: "Context") -> bool:
     return True
 
 
+# The web export's row, which its page rows need and read from, and the target it exports.
+_EXPORT_WEB_ROW = "export-web-release"
+_EXPORT_WEB_TARGET = "web-release"
+
+
 def _export_web(context: "Context") -> bool:
-    """The web export row, with the symbols kept: the demo exported for web-release serves no names section and keeps a names map in symbols/ that belongs to its module (the export's own leak scan refuses any path of this machine), carries its notices, and passes the page smoke."""
-    out = _export_demo(context, "web-release", "export-web-release", export.SYMBOLS_KEEP)
+    """The web export row, with the symbols kept: the demo exported for web-release serves no names section and keeps a names map in symbols/ that belongs to its module (the export's own leak scan refuses any path of this machine), and carries its notices. Its page rows smoke it in each browser (_export_web_page)."""
+    out = _export_demo(context, _EXPORT_WEB_TARGET, _EXPORT_WEB_ROW, export.SYMBOLS_KEEP)
     if out is None:
         return False
     game = os.path.join(out, export.GAME_DIR)
@@ -353,9 +358,15 @@ def _export_web(context: "Context") -> bool:
     problems += notices.output_problems(game, notices.WEB_EXPECTED)
     for problem in problems:
         print(f"FAIL: {problem}")
-    if problems:
-        return False
-    return _report_page(lambda: websmoke.run(browsers.CHROME, browsers.CHROME.executable(context.tc), game, os.path.join(_export_smoke_dir("export-web-release"), browsers.CHROME.name, "smoke-failures"), False))
+    return not problems
+
+
+def _export_web_page(browser: browsers.Browser) -> Callable[["Context"], bool]:
+    """The page smoke in `browser` on the web export's game/, as its export row left it."""
+    def run(context: "Context") -> bool:
+        target = cast(export.WebTarget, export.parse_target(_EXPORT_WEB_TARGET, matrix.Platform.current()))
+        return _report_page(lambda: websmoke.run(browser, browser.executable(context.tc), os.path.join(_export_out(_EXPORT_WEB_ROW), export.GAME_DIR), os.path.join(_export_smoke_dir(_EXPORT_WEB_ROW), browser.name, "smoke-failures"), target.variant.isolated))
+    return run
 
 
 # The engine's projects that have tests, as the solutions dotnet test takes; the build already generated their glue.
@@ -642,8 +653,9 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         *_projects_rows(project_dirs),
         # The release exports (tools/lib/export.py), each run through the command's own entry point. They hold cargo, since the export's scons run builds with it (the parent has built their targets already, so it finds them current); their MSBuild lanes are their own. The AOT web exports and windows-x64 are checked by hand.
         matrix.Row("export-linux-x64", matrix.DESKTOP, _export_linux, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target("linux-x64", matrix.Platform.LINUX))), unsupported=_EXPORT_LINUX),
-        # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page smoke runs in Chrome only, since a Firefox twin would need the export kept past this row.
-        matrix.Row("export-web-release", matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), toolchains=browsers.CHROME.needs | {toolchains.Need.WINDOWED_SMOKE}, scons_targets=tuple(export.scons_targets(export.parse_target("web-release", matrix.Platform.LINUX))), unsupported=_blockers(browsers.CHROME.unsupported, _PAGE_SMOKE)),
+        # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page rows, one per browser, hold nothing while their browser runs.
+        matrix.Row(_EXPORT_WEB_ROW, matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target(_EXPORT_WEB_TARGET, matrix.Platform.LINUX)))),
+        *[matrix.Row(browser.row_name(_EXPORT_WEB_ROW + "-page"), matrix.web_target(webvariant.DEFAULT), _export_web_page(browser), needs=(_EXPORT_WEB_ROW,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=_blockers(browser.unsupported, _PAGE_SMOKE)) for browser in browsers.ALL],
         # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
         matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
         matrix.Row("api-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),
