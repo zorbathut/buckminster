@@ -1,0 +1,8 @@
+# The engine's locks go through buckminster_core::lock, which checks every acquisition against the declared lock order in debug builds; a raw std lock would be invisible to it.
+disallowed-types = [
+    { path = "std::sync::Mutex", reason = "use buckminster_core::lock::Mutex, with a lock class" },
+    { path = "std::sync::MutexGuard", reason = "use buckminster_core::lock::MutexGuard" },
+    { path = "std::sync::RwLock", reason = "use buckminster_core::lock::RwLock, with a lock class" },
+    { path = "std::sync::RwLockReadGuard", reason = "use buckminster_core::lock::RwLockReadGuard" },
+    { path = "std::sync::RwLockWriteGuard", reason = "use buckminster_core::lock::RwLockWriteGuard" },
+]

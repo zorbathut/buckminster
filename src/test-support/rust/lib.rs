@@ -4,6 +4,11 @@
 //!
 //! Attribution is per thread: a record belongs to the guard open on the thread that emitted it. A Warn or Error from a thread with no guard is an orphan: it is echoed to stderr at once and fails the next guard to drop, on any thread.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "buckminster-test-support doesn't depend on buckminster-core, whose locks the ban points at"
+)]
+
 use std::cell::RefCell;
 use std::marker::PhantomData;
 use std::panic::Location;

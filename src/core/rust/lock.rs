@@ -2,7 +2,12 @@
 //!
 //! The order: a class names the classes it may be taken under (`under`), from its own crate or an upstream one, so the order is a DAG by construction: a cycle within a crate is a cycle between constants, which doesn't compile, and a crate can't name a downstream crate's classes. The check allows a lock under another when the held class is reachable through `under`, transitively. A **leaf** class (`leaf`) may be taken under any class that isn't a leaf and holds nothing, not even a `log::` call: logging's locks and the RID allocator-name registry. No two locks of one class are held at once, which is what keeps a body from locking a second value of its own registry.
 //!
-//! What this can't see: locks inside C libraries and C#, `OnceLock`/`Once` initialization, and waits on threads or channels. A violation involving a leaf is reported to stderr alone, so where a C callback's `catch_unwind` swallows its panic nothing fails. See ARCHITECTURE.md "Threading model".
+//! What this can't see: locks inside C libraries and C#, `OnceLock`/`Once` initialization, and waits on threads or channels. A violation involving a leaf is reported to stderr alone, so where a C callback's `catch_unwind` swallows its panic nothing fails. The clippy ban on std's locks (src/clippy.toml) lints native targets only, so web-only code escapes it. See ARCHITECTURE.md "Threading model".
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the wrappers over std's locks, which everything else uses instead"
+)]
 
 use std::fmt;
 use std::ops::{Deref, DerefMut};

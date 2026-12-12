@@ -121,6 +121,10 @@ pub fn demesne_destroy(demesne: Rid<handle::Demesne>) -> Result<(), FfiError> {
 // Wherever std can start threads: thread::spawn fails on single-threaded emscripten. Channel timeouts, never bare waits, so a regression fails instead of hanging.
 #[cfg(test)]
 #[cfg(any(not(target_os = "emscripten"), target_feature = "atomics"))]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the drop-order log is fixture data, never taken under an engine lock"
+)]
 mod tests {
     use std::sync::mpsc;
     use std::thread;
