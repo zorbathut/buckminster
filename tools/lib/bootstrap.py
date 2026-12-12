@@ -20,14 +20,9 @@ from lib import provision
 from lib import util
 
 
-def available_commands() -> list[str]:
-    # Every tools/*.py is a command; support code lives in tools/lib/.
-    return sorted(name[:-3] for name in os.listdir("tools") if name.endswith(".py"))
-
-
 def print_usage() -> None:
     print("Usage: ./tool.bat <command> [args...]")
-    print("Commands: " + ", ".join(available_commands()))
+    print("Commands: " + ", ".join(util.command_names()))
 
 
 def verify_venv(venv_python: str) -> bool:
@@ -53,7 +48,7 @@ def execute(token: str | None, args: list[str]) -> None:
     # Paths below are repo-root-relative; keyed off __file__ so invocation cwd doesn't matter.
     os.chdir(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-    if token is None or token not in available_commands():
+    if token is None or token not in util.command_names():
         if token is not None:
             print(f"Unknown command: {token}")
         print_usage()

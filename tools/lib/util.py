@@ -1,8 +1,10 @@
 """Shared helpers for tools/ scripts."""
 
+import importlib.util
 import os
 import subprocess
 import sys
+from types import ModuleType
 from typing import TypeVar
 
 T = TypeVar("T")
@@ -15,6 +17,22 @@ class Terminated(SystemExit):
 def repo_root() -> str:
     # This file lives in tools/lib/, so the root is three levels up.
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def command_names() -> list[str]:
+    """Every tool.bat command: each tools/*.py is one, since support code lives in tools/lib/."""
+    return sorted(name[:-3] for name in os.listdir(os.path.join(repo_root(), "tools")) if name.endswith(".py"))
+
+
+def load_command(command: str) -> ModuleType:
+    """The module of tools/<command>.py, loaded under a name of its own, for what a command declares (its NEEDS, its CLI)."""
+    path = os.path.join(repo_root(), "tools", f"{command}.py")
+    spec = importlib.util.spec_from_file_location(f"buckminster_command_{command.replace('-', '_')}", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"can't load {path} as a module")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def platformswitch(linux: T, windows: T, mac: T) -> T:
