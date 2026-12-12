@@ -80,7 +80,7 @@ internal static partial class WebNoticePage
     public static partial string[] Diagnoses();
 
     [JSImport("diagnoseRenderFailure", ModulePlatformWeb.JsModule)]
-    public static partial string Diagnose(string stage, bool adapterUnavailable, bool gpu, bool secureContext, bool pageGpu, string userAgent);
+    public static partial string Diagnose(string stage, bool adapterUnavailable, bool gpu, bool secureContext, bool pageGpu, string userAgent, string platform);
 }
 
 // The notice a page shows when the engine can't draw, browser only. The notice is the page's, outliving any engine, so each test clears it as it starts (async: the wasm runner keeps fixture hooks synchronous) and again after.
@@ -94,6 +94,16 @@ public class WebNoticeTests
     private const string ChromeWindows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
     private const string ChromeOs = "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
     private const string ChromeAndroid = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36";
+    private const string ChromeMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+    private const string EdgeMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0";
+    private const string FirefoxMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:161.0) Gecko/20100101 Firefox/161.0";
+    private const string SafariMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
+    // An iPad's Safari asks for desktop sites, and says what a Mac's Safari says.
+    private const string IpadSafariDesktop = SafariMac;
+    private const string SafariIphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1";
+    private const string ChromeIphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0.0.0 Mobile/15E148 Safari/604.1";
+    private const string FirefoxIphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/143.0 Mobile/15E148 Safari/605.1.15";
+    private const string SamsungAndroid = "Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36";
 
     private static async Task Begin()
     {
@@ -108,7 +118,11 @@ public class WebNoticeTests
         WebNoticePage.RemoveNotices();
     }
 
-    private sealed record DiagnoseCase(string Name, string Stage, bool AdapterUnavailable, bool Gpu, bool SecureContext, bool PageGpu, string UserAgent, string Expected);
+    private sealed record DiagnoseCase(string Name, string Stage, bool AdapterUnavailable, bool Gpu, bool SecureContext, bool PageGpu, string UserAgent, string Expected)
+    {
+        // navigator.userAgentData's platform; empty where the browser has none.
+        public string Platform { get; init; } = "";
+    }
 
     // One test over a table, since an async test (the host module must be imported first) takes no parameters.
     [Test]
@@ -120,7 +134,7 @@ public class WebNoticeTests
         {
             foreach (DiagnoseCase test in cases)
             {
-                Assert.That(WebNoticePage.Diagnose(test.Stage, test.AdapterUnavailable, test.Gpu, test.SecureContext, test.PageGpu, test.UserAgent), Is.EqualTo(test.Expected), test.Name);
+                Assert.That(WebNoticePage.Diagnose(test.Stage, test.AdapterUnavailable, test.Gpu, test.SecureContext, test.PageGpu, test.UserAgent, test.Platform), Is.EqualTo(test.Expected), test.Name);
             }
         });
     }
@@ -132,12 +146,32 @@ public class WebNoticeTests
             new DiagnoseCase("an insecure context is the deployer's", "adapter", true, false, false, false, FirefoxLinux, "insecure-context"),
             new DiagnoseCase("desktop Firefox without WebGPU is the pref", "adapter", true, false, true, false, FirefoxLinux, "firefox-pref"),
             new DiagnoseCase("a Firefox worker without WebGPU while the page has it is unknown", "adapter", true, false, true, true, FirefoxLinux, "unknown"),
-            new DiagnoseCase("Android's Firefox without WebGPU is not the pref", "adapter", true, false, true, false, FirefoxAndroid, "api-missing"),
+            new DiagnoseCase("Android's Firefox without WebGPU is Firefox for Android", "adapter", true, false, true, false, FirefoxAndroid, "firefox-android"),
+            new DiagnoseCase("Android's Firefox refusing the adapter is refused", "adapter", true, true, true, true, FirefoxAndroid, "adapter-refused"),
+            new DiagnoseCase("Firefox on an Intel Mac refusing the adapter is refused", "adapter", true, true, true, true, FirefoxMac, "adapter-refused"),
+            new DiagnoseCase("Firefox on an Intel Mac without WebGPU is the pref", "adapter", true, false, true, false, FirefoxMac, "firefox-pref"),
             new DiagnoseCase("Chrome on Linux without WebGPU is the flag", "adapter", true, false, true, false, ChromeLinux, "chrome-flag"),
             new DiagnoseCase("a Chrome worker on Linux without WebGPU while the page has it is unknown", "adapter", true, false, true, true, ChromeLinux, "unknown"),
             new DiagnoseCase("Chrome on Windows without WebGPU is not the flag", "adapter", true, false, true, false, ChromeWindows, "api-missing"),
             new DiagnoseCase("ChromeOS without WebGPU is not the flag", "adapter", true, false, true, false, ChromeOs, "api-missing"),
-            new DiagnoseCase("Android's Chrome without WebGPU is not the flag", "adapter", true, false, true, false, ChromeAndroid, "api-missing"),
+            new DiagnoseCase("Android's Chrome without WebGPU is not the flag", "adapter", true, false, true, false, ChromeAndroid, "android-device"),
+            new DiagnoseCase("Chrome on Linux refusing the adapter is the flag", "adapter", true, true, true, true, ChromeLinux, "chrome-flag"),
+            new DiagnoseCase("an Android tablet's Chrome asking for desktop sites is the device, by its platform", "adapter", true, true, true, true, ChromeLinux, "android-device") { Platform = "Android" },
+            new DiagnoseCase("an adapter request error on Chrome on Linux is unknown", "adapter", false, true, true, true, ChromeLinux, "unknown"),
+            new DiagnoseCase("an adapter request error on Android's Chrome is unknown", "adapter", false, true, true, true, ChromeAndroid, "unknown"),
+            new DiagnoseCase("an Android Chrome worker without WebGPU while the page has it is unknown", "adapter", true, false, true, true, ChromeAndroid, "unknown"),
+            new DiagnoseCase("Android's Chrome refusing the adapter is the device", "adapter", true, true, true, true, ChromeAndroid, "android-device"),
+            new DiagnoseCase("a Chromium browser on Android refusing the adapter is the device", "adapter", true, true, true, true, SamsungAndroid, "android-device"),
+            new DiagnoseCase("ChromeOS refusing the adapter is refused", "adapter", true, true, true, true, ChromeOs, "adapter-refused"),
+            new DiagnoseCase("Chrome on Windows refusing the adapter is refused", "adapter", true, true, true, true, ChromeWindows, "adapter-refused"),
+            new DiagnoseCase("a Mac's Safari without WebGPU is the system update", "adapter", true, false, true, false, SafariMac, "apple-update"),
+            new DiagnoseCase("an iPad's Safari, which says Macintosh, without WebGPU is the system update", "adapter", true, false, true, false, IpadSafariDesktop, "apple-update"),
+            new DiagnoseCase("an iPhone's Safari without WebGPU is the system update", "adapter", true, false, true, false, SafariIphone, "apple-update"),
+            new DiagnoseCase("an iPhone's Chrome without WebGPU is the system update", "adapter", true, false, true, false, ChromeIphone, "apple-update"),
+            new DiagnoseCase("an iPhone's Firefox without WebGPU is the system update", "adapter", true, false, true, false, FirefoxIphone, "apple-update"),
+            new DiagnoseCase("a Mac's Safari refusing the adapter is refused", "adapter", true, true, true, true, SafariMac, "adapter-refused"),
+            new DiagnoseCase("Chrome on a Mac without WebGPU is missing", "adapter", true, false, true, false, ChromeMac, "api-missing"),
+            new DiagnoseCase("Edge on a Mac without WebGPU is missing", "adapter", true, false, true, false, EdgeMac, "api-missing"),
             new DiagnoseCase("a null adapter is refused", "adapter", true, true, true, true, FirefoxLinux, "adapter-refused"),
             new DiagnoseCase("an adapter request error is unknown", "adapter", false, true, true, true, FirefoxLinux, "unknown"),
             new DiagnoseCase("a device failure is unknown", "device", false, true, true, true, FirefoxLinux, "unknown"),

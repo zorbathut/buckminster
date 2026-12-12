@@ -12,6 +12,10 @@ All notable changes to this project will be documented in this file.
 
 - A project whose tree holds a license file that can't ship (empty, not text, or crediting nothing in `content/`) or a text file named almost like one (`MyLicense.txt`) no longer builds.
 
+### Fixed
+
+- Wrong advice in the web page's render-failure notice for browsers without WebGPU, among them Chrome on Linux, Apple systems before iOS 26 and macOS 26, and Android.
+
 ## [0.0.1-dev] - 2026-12-12
 
 ### Added

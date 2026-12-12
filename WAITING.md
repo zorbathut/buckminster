@@ -30,9 +30,16 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 ## Firefox on Linux: WebGPU behind a pref
 
 - **Since:** 2026-12-10 (Firefox in test-all).
-- **Waiting on:** Firefox shipping WebGPU on Linux. Release 161 ships it on Windows only; on Linux `navigator.gpu` is absent until `dom.webgpu.enabled` is set.
+- **Waiting on:** Firefox shipping WebGPU on Linux. Release 161 ships it on Windows and Apple-silicon Macs only; on Linux `navigator.gpu` is absent until `dom.webgpu.enabled` is set.
 - **Check:** run a Firefox browser row on Linux with the pref left out of `tools/lib/wasmbrowserfirefox.py`'s `_PREFS`; the C# suite's `[RequiresGpu]` fixtures fail there while the pref is still needed.
 - **Then:** drop `dom.webgpu.enabled` from `_PREFS`, and the sentence about it from that module's docstring.
+
+## Browsers shipping WebGPU: the render-failure notice's advice
+
+- **Since:** 2026-12-12 (the owner chose pointing players at browsers that have WebGPU over a WebGL2 backend).
+- **Waiting on:** browsers shipping WebGPU where they don't yet. As of 2026-12-12 these are Firefox on Linux, on Intel Macs and on Android; Chrome on Linux for graphics cards other than Intel Gen12+ and NVIDIA (on Wayland, driver 535.183.01+); and Chrome on Android before 12, or on GPUs its blocklist rejects.
+- **Check:** the [gpuweb Implementation Status](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status) page, against what `diagnoseRenderFailure` in `src/host-web/cs/host.js` assumes (its comments carry the versions they were true of).
+- **Then:** for each newly shipped case, drop the branch or step that sends players elsewhere (`firefox-pref`, `firefox-android`, `chrome-flag`, `android-device`), update the `api-missing` advice that lists who runs it, and the tests' cases in `src/test-wasm/tests/cs/WebNoticeTests.cs`.
 
 ## Firefox on Windows: installed from the candidates zip
 

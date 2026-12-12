@@ -679,8 +679,8 @@ window.addEventListener('buckminster-render-failed', (event) => {
     showRenderFailure(event.detail);
 });
 
-// Why the engine can't draw, as far as the facts tell: a key of renderFailureCopy. Pure. pageGpu is the page's own navigator.gpu, which differs from gpu when a worker's WebGPU is off on its own.
-export function diagnoseRenderFailure(stage, adapterUnavailable, gpu, secureContext, pageGpu, userAgent) {
+// Why the engine can't draw, as far as the facts tell: a key of renderFailureCopy. Pure. pageGpu is the page's own navigator.gpu, which differs from gpu when a worker's WebGPU is off on its own. platform is navigator.userAgentData's, where the browser has it (Chromium), or empty.
+export function diagnoseRenderFailure(stage, adapterUnavailable, gpu, secureContext, pageGpu, userAgent, platform) {
     // Every browser keeps WebGPU from a page that isn't a secure context, so nothing else can be told there.
     if (!secureContext) {
         return 'insecure-context';
@@ -688,23 +688,38 @@ export function diagnoseRenderFailure(stage, adapterUnavailable, gpu, secureCont
     if (stage !== 'adapter') {
         return 'unknown';
     }
-    if (!gpu) {
-        // The page has WebGPU and the engine's worker doesn't: no advice here covers that.
-        if (pageGpu) {
-            return 'unknown';
-        }
-        // Desktop Firefox turns WebGPU off with about:config's dom.webgpu.enabled, which is off by default where it hasn't shipped WebGPU (Linux, as of 161). Android's Firefox has no about:config to set it in.
-        if (/Firefox\//.test(userAgent) && !/Android|Mobile|Tablet/.test(userAgent)) {
-            return 'firefox-pref';
-        }
-        // Chrome on Linux, and the browsers built on it, keep WebGPU behind chrome://flags where they haven't shipped it; elsewhere Chrome ships it, so its absence there is a policy or a build no flag of ours fixes. ChromeOS and Android say Linux too, and ship it.
-        if (/Chrome\//.test(userAgent) && /Linux/.test(userAgent) && !/Android|CrOS|Mobile/.test(userAgent)) {
-            return 'chrome-flag';
-        }
-        return 'api-missing';
+    // An adapter request that errored, rather than coming back empty, is beyond advice.
+    if (gpu && !adapterUnavailable) {
+        return 'unknown';
     }
-    // WebGPU is there and the browser gave no adapter: Firefox, for one, refuses adapters on its blocklist.
-    return adapterUnavailable ? 'adapter-refused' : 'unknown';
+    // The page has WebGPU and the engine's worker doesn't: no advice here covers that.
+    if (!gpu && pageGpu) {
+        return 'unknown';
+    }
+    // An Android tablet's Chrome asks for desktop sites, and so says X11 and Linux, but its userAgentData still says Android. Firefox has no userAgentData, so its desktop mode on Android reads as desktop Firefox: an accepted limitation.
+    const android = /Android/.test(userAgent) || platform === 'Android';
+    // Chromium defines navigator.gpu wherever it's built with WebGPU and answers no adapter where its blocklist keeps WebGPU off, so for Chromium an empty answer means WebGPU is off. Chrome on Linux, and the browsers built on it, keep it off for most graphics cards (all but recent Intel and NVIDIA ones, as of 157), and its flags turn it back on. ChromeOS says Linux too, and isn't that.
+    if (/Chrome\//.test(userAgent) && /Linux/.test(userAgent) && !/CrOS/.test(userAgent) && !android) {
+        return 'chrome-flag';
+    }
+    // Chrome on Android offers WebGPU from Android 12 on, and only on graphics hardware its blocklist trusts. Its flags may lift that blocklist too (unverified), but it lists hardware known to fail, so the advice doesn't send players there.
+    if (android && !/Firefox\//.test(userAgent)) {
+        return 'android-device';
+    }
+    if (gpu) {
+        // WebGPU is there and the browser gave no adapter: Firefox, for one, refuses adapters on its blocklist.
+        return 'adapter-refused';
+    }
+    // Desktop Firefox turns WebGPU off with about:config's dom.webgpu.enabled, which is off by default where it hasn't shipped WebGPU (Linux and Intel Macs, as of 161). Firefox on Android keeps it off, with no about:config to set it in.
+    if (/Firefox\//.test(userAgent)) {
+        return android || /Mobile|Tablet/.test(userAgent) ? 'firefox-android' : 'firefox-pref';
+    }
+    // Apple's WebKit offers WebGPU from iOS 26 and macOS 26 on, and every browser on iOS and iPadOS is WebKit. On a Mac, Safari is WebKit, while Chrome, Edge and Firefox say their own names. An iPad's Safari says Macintosh, like a Mac's.
+    if (/iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && /Safari\//.test(userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(userAgent))) {
+        return 'apple-update';
+    }
+    // Elsewhere Chrome and Edge ship WebGPU, so their lacking it is a policy or a build no setting of ours fixes.
+    return 'api-missing';
 }
 
 // The notice's words per diagnosis: a title, paragraphs, and steps to follow, if any.
@@ -725,16 +740,32 @@ const renderFailureCopy = {
     },
     'chrome-flag': {
         title: 'WebGPU is turned off in this browser',
-        paragraphs: ['This game draws with WebGPU, which this browser keeps behind a flag on Linux. To turn it on:'],
+        paragraphs: ['This game draws with WebGPU, which this browser keeps off on Linux for most graphics cards. To turn it on:'],
         steps: [
             'Open chrome://flags in a new tab.',
             'Search for "Unsafe WebGPU Support" and "Vulkan", and set both to Enabled.',
             'Relaunch the browser, and reload this page.',
+            'If both were on already, this browser can\'t use this computer\'s graphics: check that "Use graphics acceleration when available" is on in its settings, and that the graphics driver is up to date.',
         ],
     },
     'api-missing': {
         title: 'This browser doesn\'t offer WebGPU',
-        paragraphs: ['This game draws with WebGPU, which this browser doesn\'t offer, or has turned off. A current version of Chrome, Edge, Safari or Firefox can run it.'],
+        paragraphs: ['This game draws with WebGPU, which this browser doesn\'t offer, or has turned off. A current version of Chrome or Edge can run it, and so can Safari on iOS 26 or macOS 26, and Firefox on Windows or on a Mac with Apple silicon.'],
+        steps: [],
+    },
+    'firefox-android': {
+        title: 'Firefox for Android doesn\'t offer WebGPU yet',
+        paragraphs: ['This game draws with WebGPU, which Firefox for Android doesn\'t yet offer. Chrome on this device may run it.'],
+        steps: [],
+    },
+    'apple-update': {
+        title: 'This system\'s browsers don\'t offer WebGPU yet',
+        paragraphs: ['This game draws with WebGPU, which Apple\'s browsers offer from iOS 26, iPadOS 26 and macOS 26 (Tahoe) on. If this device can be updated to them, updating lets it run the game; on an older Mac, a current Chrome or Edge can run it too.'],
+        steps: [],
+    },
+    'android-device': {
+        title: 'This device can\'t run WebGPU in this browser',
+        paragraphs: ['This game draws with WebGPU, which browsers on Android offer from Android 12 on, and only on some devices\' graphics hardware. Updating Android and the browser may help, as may Chrome if this is another browser; otherwise this device can\'t run the game.'],
         steps: [],
     },
     'adapter-refused': {
@@ -797,9 +828,10 @@ const inertBehindNotice = new MutationObserver((records) => {
 function showRenderFailure(detail) {
     installDefaultStyle();
     const pageGpu = 'gpu' in navigator;
+    const platform = navigator.userAgentData?.platform ?? '';
     let notice = document.querySelector('.buckminster-notice');
     if (!notice) {
-        const diagnosis = diagnoseRenderFailure(detail.stage, detail.adapterUnavailable, detail.gpu, detail.secureContext, pageGpu, navigator.userAgent);
+        const diagnosis = diagnoseRenderFailure(detail.stage, detail.adapterUnavailable, detail.gpu, detail.secureContext, pageGpu, navigator.userAgent, platform);
         const copy = renderFailureCopyOf(diagnosis);
         notice = document.createElement('div');
         notice.className = 'buckminster-notice';
@@ -843,6 +875,7 @@ function showRenderFailure(detail) {
         `worker: ${detail.worker}`,
         `pageGpu: ${pageGpu}`,
         `userAgent: ${navigator.userAgent}`,
+        `platform: ${platform}`,
     ].join('\n');
     if ([...notice.querySelectorAll('pre[data-facts]')].some((shown) => shown.textContent === text)) {
         return;
