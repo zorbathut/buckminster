@@ -4,6 +4,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+from typing import Callable
 
 from lib import cargodirs
 from lib import emdawnwebgpu
@@ -61,9 +62,11 @@ def _build_rust() -> int:
         return code
     _stage_wgpu_native(cargodirs.dev_desktop_dir(util.repo_root()))
     code = _write_native_notices(notices.DESKTOP_ROOT, None, notices.native_notices_path(cargodirs.dev_desktop_dir(util.repo_root())))
-    if code != 0:
-        return code
-    # Link the webgpu-sys and rll test binaries without running them: linking against wgpu-native's import library is what a Windows build alone has to catch, before any test runs.
+    return code
+
+
+# Links the webgpu-sys and rll test binaries without running them: linking against wgpu-native's import library is what a Windows build alone has to catch, before any test runs. In the full build only, since no executable needs the test binaries.
+def _link_rust_tests() -> int:
     code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-webgpu-sys"])
     if code != 0:
         return code
@@ -73,6 +76,7 @@ def _build_rust() -> int:
 # Copies the provisioned wgpu-native shared library beside the cdylib in `dest_dir`, where Buckminster.Core.csproj picks the pair up (src/NativeLibraries.props). Here rather than in webgpu-sys's build script, which can't name target/: cargo gives build scripts only OUT_DIR, and under a configured build.build-dir that lives outside the target dir entirely.
 def _stage_wgpu_native(dest_dir: str) -> None:
     lib_dir = os.path.join(toolchains.find_wgpu_native(), "lib")
+    os.makedirs(dest_dir, exist_ok=True)
     file = util.platformswitch(linux="libwgpu_native.so", windows="wgpu_native.dll", mac="libwgpu_native.dylib")
     source = os.path.join(lib_dir, file)
     dest = os.path.join(dest_dir, file)
@@ -312,6 +316,8 @@ def _check_and_heal_m2n() -> int:
 # FFI codegen: dump the macro-registered metadata (the dump bin enables the ffi-dump feature in its own resolution universe), then emit C# into the gitignored Generated/ dirs ffigen owns, regenerated every build.
 def _build_codegen() -> int:
     src = os.path.join(util.repo_root(), "src")
+    # The dump binary loads wgpu-native, which Windows finds only beside the executable (src/ffi-dump/build.rs): the dev build's output dir, where build-rust stages it too.
+    _stage_wgpu_native(cargodirs.dev_desktop_dir(util.repo_root()))
     dump_path = os.path.join(src, "target", "ffi-dump.json")
     code = _run_in(src, [_tool_env("BUCKMINSTER_CARGO"), "run", "-p", "buckminster-ffi-dump", "--", dump_path])
     if code != 0:
@@ -370,42 +376,34 @@ def _build_projects() -> int:
 
 def define() -> None:
     webgpu_bindings = sconsfacade.phony("check-webgpu-bindings", _check_webgpu_bindings)
-    rust = sconsfacade.phony("build-rust", _build_rust)
-    rust_wasm = sconsfacade.phony("build-rust-wasm", _build_rust_wasm)
+
+    # Edges here mean "consumes the output of": scons runs one target at a time and cargo waits on its own lock, so targets that merely share cargo need no edge. Every target whose cargo run compiles webgpu-sys consumes the bindings gate's output, the sources it regenerates.
+    def webgpu_phony(name: str, action: Callable[[], int]) -> sconsfacade.Target:
+        node = sconsfacade.phony(name, action)
+        sconsfacade.depends(node, webgpu_bindings)
+        return node
+
+    rust = webgpu_phony("build-rust", _build_rust)
+    rust_tests = webgpu_phony("link-rust-tests", _link_rust_tests)
+    rust_wasm = webgpu_phony("build-rust-wasm", _build_rust_wasm)
     web_provider = sconsfacade.phony("build-emdawnwebgpu", _build_emdawnwebgpu)
     # The threaded web variants' archives, outside the default build: only a threaded publish links them, and webvariant.WebVariant.scons_targets is how the tools that publish one ask for them.
-    rust_wasm_threads = sconsfacade.phony("build-rust-wasm-threads", _build_rust_wasm_threads)
+    webgpu_phony("build-rust-wasm-threads", _build_rust_wasm_threads)
     sconsfacade.phony("build-emdawnwebgpu-threads", _build_emdawnwebgpu_threads)
     # An export's release-profile native builds (tools/lib/export.py), outside the default build: only `./tool.bat export` asks for them.
-    rust_export = sconsfacade.phony("build-rust-export", _build_rust_export)
-    rust_wasm_export = sconsfacade.phony("build-rust-wasm-export", lambda: _build_rust_wasm_export(threads=False))
-    rust_wasm_export_threads = sconsfacade.phony("build-rust-wasm-export-threads", lambda: _build_rust_wasm_export(threads=True))
+    webgpu_phony("build-rust-export", _build_rust_export)
+    webgpu_phony("build-rust-wasm-export", lambda: _build_rust_wasm_export(threads=False))
+    webgpu_phony("build-rust-wasm-export-threads", lambda: _build_rust_wasm_export(threads=True))
     # The coverage build's instrumented native library (tools/lib/coverage.py), outside the default build: only `./tool.bat coverage` asks for it.
-    rust_coverage = sconsfacade.phony("build-rust-coverage", _build_rust_coverage)
-    codegen = sconsfacade.phony("build-codegen", _build_codegen)
+    webgpu_phony("build-rust-coverage", _build_rust_coverage)
+    codegen = webgpu_phony("build-codegen", _build_codegen)
     shaders_engine = sconsfacade.phony("build-shaders-engine", _build_shaders_engine)
     shaders = sconsfacade.phony("build-shaders", _build_shaders)
     dotnet = sconsfacade.phony("build-dotnet", _build_dotnet)
     projects = sconsfacade.phony("build-projects", _build_projects)
-    # dotnet consumes the native library, the wasm staticlib and the codegen output, so all three must run first (alias-member order is no ordering contract, especially under -j). codegen-after-rust only keeps the dump's cargo run off build-rust's target-dir lock. The bindings gate runs before rust so cargo compiles the regenerated bindings.
-    sconsfacade.depends(rust, webgpu_bindings)
-    sconsfacade.depends(codegen, rust)
-    # Both cargo runs of the Rust staticlibs lock the same workspace (Cargo.lock), so one after the other.
-    sconsfacade.depends(rust_wasm_threads, rust_wasm)
-    # The export builds use dirs of their own but lock the same Cargo.lock, so each after the dev build its export always runs beside.
-    sconsfacade.depends(rust_export, rust)
-    sconsfacade.depends(rust_wasm_export, rust_wasm)
-    sconsfacade.depends(rust_wasm_export_threads, rust_wasm)
-    sconsfacade.depends(rust_coverage, rust)
-    sconsfacade.depends(dotnet, rust)
-    sconsfacade.depends(dotnet, rust_wasm)
-    sconsfacade.depends(dotnet, web_provider)
-    sconsfacade.depends(dotnet, codegen)
-    # The shader classes are C# the dotnet build compiles. After rust only to keep the naga tool's cargo run off build-rust's target-dir lock, as codegen does.
-    sconsfacade.depends(shaders, rust)
-    sconsfacade.depends(shaders_engine, rust)
-    sconsfacade.depends(dotnet, shaders)
-    sconsfacade.depends(dotnet, shaders_engine)
+    # dotnet consumes the native library, the wasm staticlib, the web provider, the codegen output and the shader classes, so all must run first (alias-member order is no ordering contract).
+    for prerequisite in [rust, rust_wasm, web_provider, codegen, shaders_engine, shaders]:
+        sconsfacade.depends(dotnet, prerequisite)
     # Projects build against the engine's built assemblies and native library; their own dotnet build re-evaluates the engine projects, which are then up to date.
     sconsfacade.depends(projects, dotnet)
-    sconsfacade.default(sconsfacade.group("build", [webgpu_bindings, rust, rust_wasm, web_provider, codegen, shaders_engine, shaders, dotnet, projects]))
+    sconsfacade.default(sconsfacade.group("build", [webgpu_bindings, rust, rust_tests, rust_wasm, web_provider, codegen, shaders_engine, shaders, dotnet, projects]))
