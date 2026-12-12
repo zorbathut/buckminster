@@ -39,7 +39,7 @@ for (const t of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'pointermove', 
 
 STANDALONE = """<!doctype html><html><head><meta charset=utf-8><title>probe</title>
 <style>html,body{margin:0;height:100%;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style>
-HOOK</head><body><canvas id=c tabindex=0></canvas><canvas id=g width=100 height=100 style="position:fixed;left:0;top:0;width:100px;height:100px"></canvas><div style="position:fixed;left:100px;top:0;width:100px;height:100px;background:#00ff00"></div><script>
+HOOK</head><body><canvas id=c tabindex=0></canvas><canvas id=g width=100 height=100 style="position:fixed;left:0;top:0;width:100px;height:100px"></canvas><canvas id=g2 width=100 height=100 style="position:fixed;left:200px;top:0;width:100px;height:100px"></canvas><div style="position:fixed;left:100px;top:0;width:100px;height:100px;background:#00ff00"></div><script>
 window.__probe = {done: false};
 (async () => {
   const p = window.__probe;
@@ -47,7 +47,7 @@ window.__probe = {done: false};
   p.hasGpu = !!navigator.gpu;
   p.devicePixelContentBoxSize = typeof ResizeObserverEntry !== 'undefined' && 'devicePixelContentBoxSize' in ResizeObserverEntry.prototype;
   { const gl = document.createElement('canvas').getContext('webgl2'); p.webgl2 = !!gl; if (gl) { const x = gl.getExtension('WEBGL_debug_renderer_info'); p.webglRenderer = x ? [gl.getParameter(x.UNMASKED_VENDOR_WEBGL), gl.getParameter(x.UNMASKED_RENDERER_WEBGL)] : gl.getParameter(gl.RENDERER); } }
-  { const gl = document.getElementById('g').getContext('webgl2'); if (gl) { gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); } }
+  { const gl = document.getElementById('g').getContext('webgl2'); if (gl) { gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); } const gl2 = document.getElementById('g2').getContext('webgl2', {preserveDrawingBuffer: true}); if (gl2) { gl2.clearColor(0, 0, 1, 1); gl2.clear(gl2.COLOR_BUFFER_BIT); } }
   try {
     if (navigator.gpu) {
       p.preferredFormat = navigator.gpu.getPreferredCanvasFormat();
@@ -75,7 +75,14 @@ window.__probe = {done: false};
           pass.end();
           if (p.frames === 10) e.copyTextureToBuffer({texture, origin: {x: 5, y: 5}}, {buffer: readback, bytesPerRow: 256}, {width: 1, height: 1});
           d.queue.submit([e.finish()]);
-          if (p.frames === 10) { const snap = document.createElement('canvas'); snap.width = 4; snap.height = 4; const s2 = snap.getContext('2d'); s2.drawImage(c, 0, 0, 4, 4); p.drawImageSameTask = [...s2.getImageData(1, 1, 1, 1).data]; }
+          if (p.frames === 10) {
+            const attempt = (name, fn) => { try { const r = fn(); if (r && r.then) { r.then(v => { p[name] = v; }, err => { p[name] = 'rejected: ' + err; }); } else { p[name] = r; } } catch (err) { p[name] = 'threw: ' + err; } };
+            attempt('drawImageSameTask', () => { const snap = document.createElement('canvas'); snap.width = 4; snap.height = 4; const s2 = snap.getContext('2d'); s2.drawImage(c, 0, 0, 4, 4); return [...s2.getImageData(1, 1, 1, 1).data]; });
+            attempt('toDataUrlSameTask', () => c.toDataURL().slice(0, 40) + '... length ' + c.toDataURL().length);
+            attempt('imageBitmapSameTask', () => createImageBitmap(c).then(b => { const snap = document.createElement('canvas'); snap.width = b.width; snap.height = b.height; const s2 = snap.getContext('2d'); s2.drawImage(b, 0, 0); return [b.width, b.height, ...s2.getImageData(5, 5, 1, 1).data]; }));
+            attempt('webglDrawImage', () => { const snap = document.createElement('canvas'); snap.width = 4; snap.height = 4; const s2 = snap.getContext('2d'); s2.drawImage(document.getElementById('g2'), 0, 0, 4, 4); return [...s2.getImageData(1, 1, 1, 1).data]; });
+            attempt('webglReadPixels', () => { const gl = document.getElementById('g2').getContext('webgl2'); const px = new Uint8Array(4); gl.readPixels(5, 5, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [...px]; });
+          }
           if (p.frames === 10) readback.mapAsync(GPUMapMode.READ).then(() => { p.readback = [...new Uint8Array(readback.getMappedRange(0, 4))]; readback.unmap(); }, err => { p.readback = String(err); });
           p.frames++;
           requestAnimationFrame(frame);
