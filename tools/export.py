@@ -5,6 +5,7 @@ import sys
 import time
 
 from lib import buildguard
+from lib import cargodirs
 from lib import export
 from lib import matrix
 from lib import projectgen
@@ -63,7 +64,7 @@ def run(args: list[str]) -> None:
         try:
             # Inside the guard, so the children see its token (buildguard.ENV_TOKEN).
             finished = export.export_project(tc.dotnet, tc.cargo, tc.dxc, toolchains.tool_env(tc), project_dir, target, symbols, out_dir)
-        except (export.ExportError, export.BuildError, projectgen.ProjectError, shadergen.ShaderError, wasmnative.PublishError) as error:
+        except (cargodirs.CargoDirsError, export.ExportError, export.BuildError, projectgen.ProjectError, shadergen.ShaderError, wasmnative.PublishError) as error:
             print(f"Error: {error}")
             sys.exit(1)
     game = os.path.join(finished, export.GAME_DIR)

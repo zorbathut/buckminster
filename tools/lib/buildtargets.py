@@ -120,7 +120,11 @@ def _write_native_notices(root: str, triple: str | None, path: str) -> int:
 
 # The threaded web variants' Rust staticlib (tools/lib/webvariant.py): the same crate built for shared memory, whose archive keeps the DllImport-matching name in a dir of its own, where src/WasmLink.props links it for a threaded build.
 def _build_rust_wasm_threads() -> int:
-    env, args = threads_cargo(dict(os.environ), _tool_env("BUCKMINSTER_CARGO"), "threads", [])
+    try:
+        env, args = threads_cargo(dict(os.environ), _tool_env("BUCKMINSTER_CARGO"), "threads", [])
+    except cargodirs.CargoDirsError as error:
+        print(f"Error: {error}")
+        return 1
     command = [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", "buckminster-wasm-root", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib", *args]
     print("Executing: RUSTC_BOOTSTRAP=1 RUSTFLAGS='" + env["RUSTFLAGS"] + "' " + " ".join(command))
     code = subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env).returncode
@@ -135,10 +139,10 @@ def _build_rust_wasm_threads() -> int:
 def threads_cargo(env: dict[str, str], cargo: str, dir_name: str, link_args: list[str]) -> tuple[dict[str, str], list[str]]:
     env = dict(env)
     env["RUSTC_BOOTSTRAP"] = "1"
-    # A configured build dir would be shared with the default build, and the threaded build's flags invalidate the host artifacts there, so each build recompiled the other's proc-macros. A threaded build gets a sibling of it instead; with none configured, its own target dir already holds its intermediates apart.
-    configured = cargodirs.configured_build_dir(util.repo_root(), cargo, env)
-    if configured is not None:
-        env["CARGO_BUILD_BUILD_DIR"] = cargodirs.separate_build_dir(configured, dir_name)
+    # A build dir (build.build-dir) would be shared with the default build, and the threaded build's flags invalidate the host artifacts there, so each build recompiled the other's proc-macros. A threaded build gets a sibling of it instead; with none configured, its own target dir already holds its intermediates apart.
+    build_dir = cargodirs.resolve_build_dir(util.repo_root(), cargo, env)
+    if build_dir is not None:
+        env["CARGO_BUILD_BUILD_DIR"] = cargodirs.separate_build_dir(build_dir, dir_name)
     # Replaces any configured rustflags for these builds; the workspace configures none.
     env["RUSTFLAGS"] = " ".join([*_THREADS_RUSTFLAGS, *(f"-C link-arg={arg}" for arg in link_args)])
     return env, [_THREADS_BUILD_STD, "--target-dir", cargodirs.separate_target_dir(util.repo_root(), dir_name)]
@@ -151,12 +155,10 @@ def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool, li
     env = dict(env)
     dir_name = "export-threads" if threads else "export"
     target_dir = cargodirs.separate_target_dir(util.repo_root(), dir_name)
-    configured = cargodirs.configured_build_dir(util.repo_root(), cargo, env)
-    build_dir = None
-    if configured is not None:
-        export_build_dir = cargodirs.export_build_dir(util.repo_root(), configured, env, threads)
-        env["CARGO_BUILD_BUILD_DIR"] = export_build_dir.written
-        build_dir = export_build_dir.expanded
+    build_dir = cargodirs.resolve_build_dir(util.repo_root(), cargo, env)
+    if build_dir is not None:
+        build_dir = cargodirs.export_build_dir(build_dir, threads)
+        env["CARGO_BUILD_BUILD_DIR"] = build_dir
     sysroot = rustc.sysroot(cargo)
     roots = pathleaks.machine_roots(util.repo_root(), provision.main_checkout(util.repo_root()), sysroot, build_dir, env)
     flags = pathleaks.remap_flags(roots, target_dir)
@@ -214,7 +216,11 @@ def _build_rust_export() -> int:
         if code != 0:
             return code
         linker = _stage_export_linker()
-    env, args, out_dir = export_cargo(dict(os.environ), cargo, triple, threads=False, linker=linker)
+    try:
+        env, args, out_dir = export_cargo(dict(os.environ), cargo, triple, threads=False, linker=linker)
+    except cargodirs.CargoDirsError as error:
+        print(f"Error: {error}")
+        return 1
     code = _run_encoded_cargo(cargo_desktop_cdylib(cargo, args), env)
     if code != 0:
         return code
@@ -225,7 +231,11 @@ def _build_rust_export() -> int:
 # An export's web archive, plain or threaded: build-rust-wasm's and build-rust-wasm-threads' in the export profile, with the license notices beside it.
 def _build_rust_wasm_export(threads: bool) -> int:
     cargo = _tool_env("BUCKMINSTER_CARGO")
-    env, args, out_dir = export_cargo(dict(os.environ), cargo, notices.WEB_TRIPLE, threads, linker=None)
+    try:
+        env, args, out_dir = export_cargo(dict(os.environ), cargo, notices.WEB_TRIPLE, threads, linker=None)
+    except cargodirs.CargoDirsError as error:
+        print(f"Error: {error}")
+        return 1
     code = _run_encoded_cargo([cargo, "rustc", "-p", "buckminster-wasm-root", "--crate-type", "staticlib", *args], env)
     if code != 0:
         return code
@@ -237,9 +247,9 @@ def _build_rust_wasm_export(threads: bool) -> int:
 def coverage_cargo(env: dict[str, str], cargo: str, triple: str) -> tuple[dict[str, str], list[str], str]:
     env = dict(env)
     target_dir = cargodirs.separate_target_dir(util.repo_root(), cargodirs.COVERAGE)
-    configured = cargodirs.configured_build_dir(util.repo_root(), cargo, env)
-    if configured is not None:
-        env["CARGO_BUILD_BUILD_DIR"] = cargodirs.separate_build_dir(configured, cargodirs.COVERAGE)
+    build_dir = cargodirs.resolve_build_dir(util.repo_root(), cargo, env)
+    if build_dir is not None:
+        env["CARGO_BUILD_BUILD_DIR"] = cargodirs.separate_build_dir(build_dir, cargodirs.COVERAGE)
     # Replaces any configured rustflags for these builds; the workspace configures none.
     env.pop("RUSTFLAGS", None)
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(["-C", "instrument-coverage"])
@@ -251,10 +261,10 @@ def _build_rust_coverage() -> int:
     cargo = _tool_env("BUCKMINSTER_CARGO")
     try:
         triple = rustc.host_triple(cargo)
-    except rustc.RustcError as error:
+        env, args, out_dir = coverage_cargo(dict(os.environ), cargo, triple)
+    except (rustc.RustcError, cargodirs.CargoDirsError) as error:
         print(f"Error: {error}")
         return 1
-    env, args, out_dir = coverage_cargo(dict(os.environ), cargo, triple)
     code = _run_encoded_cargo(cargo_desktop_cdylib(cargo, args), env)
     if code != 0:
         return code

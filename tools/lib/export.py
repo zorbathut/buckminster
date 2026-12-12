@@ -413,14 +413,13 @@ def _complete(partial: str, target: Target, symbols: str, engine: str | None, pr
 def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], project_dir: str, target: Target, symbols: str, out_dir: str) -> str:
     """The export: checks the project and the output folder, builds what the target needs (scons_targets), publishes the project into out_dir/game/, puts its debug files where `symbols` says, writes the record, refuses the export if any file names a path of this machine (check_leaks) and renames the export into place, returning its folder. Runs inside a build guard (buildguard.guard), whose token `env` carries to scons.
 
-    Raises ExportError for a user's mistake, BuildError when a build step failed (it printed why), and projectgen.ProjectError, shadergen.ShaderError and wasmnative.PublishError as those modules do. Any failure inside this process deletes the .partial folder it created; only a killed run leaves one."""
+    Raises ExportError for a user's mistake, cargodirs.CargoDirsError when cargo's dirs can't be used, BuildError when a build step failed (it printed why), and projectgen.ProjectError, shadergen.ShaderError and wasmnative.PublishError as those modules do. Any failure inside this process deletes the .partial folder it created; only a killed run leaves one."""
     if not os.path.isfile(os.path.join(project_dir, projectgen.PROJECT_FILE)):
         raise ExportError(f"{project_dir} is not a Buckminster project: it has no {projectgen.PROJECT_FILE}")
-    configured = cargodirs.configured_build_dir(util.repo_root(), cargo, env)
-    build_dir = cargodirs.expand_build_dir(util.repo_root(), configured, env) if configured is not None else None
+    build_dir = cargodirs.resolve_build_dir(util.repo_root(), cargo, env)
     guarded = [root.path for root in buildguard.output_roots(util.repo_root(), [project_dir], crashed=True, build_dir=build_dir)]
-    export_build_dir = cargodirs.export_build_dir(util.repo_root(), configured, env, isinstance(target, WebTarget) and target.variant.threads) if configured is not None else None
-    roots = pathleaks.machine_roots(util.repo_root(), provision.main_checkout(util.repo_root()), rustc.sysroot(cargo), export_build_dir.expanded if export_build_dir is not None else None, env)
+    export_build_dir = cargodirs.export_build_dir(build_dir, isinstance(target, WebTarget) and target.variant.threads) if build_dir is not None else None
+    roots = pathleaks.machine_roots(util.repo_root(), provision.main_checkout(util.repo_root()), rustc.sysroot(cargo), export_build_dir, env)
     needles, notes = pathleaks.needles(roots, case_insensitive=matrix.Platform.current() == matrix.Platform.WINDOWS)
     for note in notes:
         print(f"Leak scan: {note}")

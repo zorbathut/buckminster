@@ -1,6 +1,5 @@
-"""Where the engine's cargo builds put their outputs: the workspace's target dir, a configured build dir (cargo's build.build-dir, which keeps intermediates out of target/), and the dirs of their own that the builds with different flags get (SEPARATE). The build reads these to place its builds, and the build guard (buildguard.py) to clear them after a crash."""
+"""Where the engine's cargo builds put their outputs: the workspace's target dir, a build dir (cargo's build.build-dir, which keeps intermediates out of target/, as cargo resolves it), and the dirs of their own that the builds with different flags get (SEPARATE). The build reads these to place its builds, and the build guard (buildguard.py) to clear them after a crash."""
 
-import dataclasses
 import json
 import os
 import subprocess
@@ -57,25 +56,12 @@ def workspace_root(repo_root: str) -> str:
     return os.path.join(repo_root, "src")
 
 
-def configured_build_dir(repo_root: str, cargo: str, env: dict[str, str]) -> str | None:
-    """The workspace's build.build-dir as its config writes it, templates unexpanded (cargo expands them itself, so a threaded build's sibling can be passed back as written), or None when none is configured (intermediates then stay in the target dir)."""
-    env = dict(env)
-    # `cargo config` is unstable; stable cargo takes -Z under RUSTC_BOOTSTRAP.
-    env["RUSTC_BOOTSTRAP"] = "1"
-    command = [cargo, "-Zunstable-options", "config", "get", "build.build-dir", "--format", "json-value"]
-    result = subprocess.run(command, cwd=os.path.join(repo_root, "src"), env=env, capture_output=True, text=True)
-    if result.returncode != 0:
-        if "is not set" in result.stderr:
-            return None
-        raise RuntimeError(f"`{' '.join(command)}` failed (exit {result.returncode}): {result.stderr.strip()}")
-    configured = json.loads(result.stdout)
-    if not isinstance(configured, str):
-        raise RuntimeError(f"cargo reported build.build-dir as {configured!r}, not a path")
-    return configured.rstrip("/\\")
+class CargoDirsError(Exception):
+    """cargo's dirs for the workspace can't be used: the message says why."""
 
 
-class TemplateError(Exception):
-    """A configured build dir whose path this tooling can't work out."""
+class MetadataError(CargoDirsError):
+    """cargo couldn't report the workspace's dirs (a broken or half-edited Cargo.toml, a bad build.build-dir): its own message."""
 
 
 def cargo_home(env: dict[str, str]) -> str:
@@ -83,32 +69,29 @@ def cargo_home(env: dict[str, str]) -> str:
     return env.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
 
 
-def expand_build_dir(repo_root: str, configured: str, env: dict[str, str]) -> str:
-    """The path a configured build dir names, its templates expanded as cargo expands them. Raises TemplateError for a relative path (relative to a config file this can't name) or a template this doesn't compute ({workspace-path-hash})."""
-    expanded = configured.replace("{workspace-root}", workspace_root(repo_root)).replace("{cargo-cache-home}", cargo_home(env))
-    if "{" in expanded:
-        raise TemplateError(f"cargo's build.build-dir, {configured}, uses a template the tooling can't expand")
-    if not os.path.isabs(expanded):
-        raise TemplateError(f"cargo's build.build-dir, {configured}, is relative to the config file that sets it, which the tooling can't tell")
-    return expanded
+def _metadata_dirs(repo_root: str, cargo: str, env: dict[str, str]) -> tuple[str, str]:
+    """The target and build dirs cargo reports (`cargo metadata`'s target_directory and build_directory, every build.build-dir template expanded), normalized. Run from the engine's workspace root, since cargo reads its config from its working dir; --no-deps --offline, so nothing is resolved or fetched. Kept apart from notices.cargo_metadata, which resolves the dependency graph online on purpose."""
+    command = [cargo, "metadata", "--format-version", "1", "--no-deps", "--offline"]
+    result = subprocess.run(command, cwd=workspace_root(repo_root), env=env, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise MetadataError(f"`{' '.join(command)}` failed (exit {result.returncode}): {result.stderr.strip()}")
+    report = json.loads(result.stdout)
+    return os.path.normpath(report["target_directory"]), os.path.normpath(report["build_directory"])
 
 
-def separate_build_dir(configured: str, name: str) -> str:
-    """A separate build's sibling of the configured build dir, suffixed with its name."""
+def resolve_build_dir(repo_root: str, cargo: str, env: dict[str, str]) -> str | None:
+    """The workspace's cargo build dir as cargo resolves it under `env`, or None when it is the target dir (no build.build-dir configured). Raises MetadataError when cargo can't say."""
+    target, built = _metadata_dirs(repo_root, cargo, env)
+    return None if os.path.normcase(built) == os.path.normcase(target) else built
+
+
+def separate_build_dir(build_dir: str, name: str) -> str:
+    """A separate build's sibling of the workspace's build dir (build_dir()), suffixed with its name, which the build hands cargo as its build dir."""
     if name not in SEPARATE:
         raise ValueError(f"{name!r} isn't a build cargodirs.SEPARATE declares")
-    return configured + "-" + name
+    return build_dir + "-" + name
 
 
-@dataclasses.dataclass(frozen=True)
-class BuildDir:
-    """A build dir as written for CARGO_BUILD_BUILD_DIR (templates unexpanded) and as the path it names."""
-
-    written: str
-    expanded: str
-
-
-def export_build_dir(repo_root: str, configured: str, env: dict[str, str], threads: bool) -> BuildDir:
-    """An export build's own build dir (buildtargets.export_cargo): the configured build dir's export sibling."""
-    written = separate_build_dir(configured, "export-threads" if threads else "export")
-    return BuildDir(written=written, expanded=expand_build_dir(repo_root, written, env))
+def export_build_dir(build_dir: str, threads: bool) -> str:
+    """An export build's own build dir (buildtargets.export_cargo): the workspace's build dir's (resolve_build_dir) export sibling."""
+    return separate_build_dir(build_dir, "export-threads" if threads else "export")

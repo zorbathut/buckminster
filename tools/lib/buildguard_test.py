@@ -87,12 +87,16 @@ def _plant_marker(tree: str, boot: object, projects: list[str]) -> None:
         json.dump({"boot": boot, "command": "./tool.bat build", "projects": projects}, handle)
 
 
-_NO_BUILD_DIR = buildguard.BuildDir(path=None, problem=None)
+def _cargo(build_dir: buildguard.BuildDir) -> buildguard.CargoQueries:
+    return buildguard.CargoQueries(resolve=lambda: build_dir)
 
 
-def _guard(tree: str, fake: _FakePlatform, build_dir: buildguard.BuildDir) -> contextlib.AbstractContextManager[None]:
+_NO_BUILD_DIR = _cargo(buildguard.BuildDir(path=None, problem=None))
+
+
+def _guard(tree: str, fake: _FakePlatform, cargo: buildguard.CargoQueries) -> contextlib.AbstractContextManager[None]:
     fake.marker = _marker(tree)
-    return buildguard.guard_tree(tree, "./tool.bat test", fake.platform(), build_dir)
+    return buildguard.guard_tree(tree, "./tool.bat test", fake.platform(), cargo)
 
 
 class MarkerTests(unittest.TestCase):
@@ -149,7 +153,7 @@ class MarkerTests(unittest.TestCase):
                 f"sys.path.insert(0, {_TOOLS!r})\n"
                 "from lib import buildguard\n"
                 f"platform = buildguard.Platform(boot=lambda: {_BOOT!r}, sync=lambda paths: None, sync_all=lambda: None)\n"
-                f"with buildguard.guard_tree({tree!r}, 'child', platform, buildguard.BuildDir(path=None, problem=None)):\n"
+                f"with buildguard.guard_tree({tree!r}, 'child', platform, buildguard.CargoQueries(resolve=lambda: buildguard.BuildDir(path=None, problem=None))):\n"
                 "    print('in', flush=True)\n"
                 "    time.sleep(60)\n"
             )
@@ -183,13 +187,12 @@ class RecoveryTests(unittest.TestCase):
     def test_a_crash_also_clears_cargos_outputs_and_build_dirs(self) -> None:
         with _fixture() as tree:
             cache = os.path.join(os.path.dirname(tree), "cache")
-            # As this machine's config writes it: an absolute prefix and cargo's {workspace-root}. On Windows that root is drive-absolute and can't nest under a prefix, so the workspace's path goes there without its drive, the shape the guard's ownership check accepts.
-            configured = cache + os.path.splitdrive(cargodirs.workspace_root(tree))[1] if os.name == "nt" else cache + "/{workspace-root}"
-            build_dir = cargodirs.expand_build_dir(tree, configured, {})
+            # As cargo resolves an absolute prefix and its {workspace-root}. On Windows that root is drive-absolute and can't nest under a prefix, so the workspace's path goes there without its drive, the shape the guard's ownership check accepts.
+            build_dir = cache + os.path.splitdrive(cargodirs.workspace_root(tree))[1]
             for directory in (build_dir, *(cargodirs.separate_build_dir(build_dir, name) for name in cargodirs.SEPARATE)):
                 _touch(os.path.join(directory, "debug", "incremental", "x"))
             _plant_marker(tree, "boot-before-the-crash", [])
-            with contextlib.redirect_stdout(io.StringIO()) as out, _guard(tree, _FakePlatform(_BOOT), buildguard.BuildDir(path=build_dir, problem=None)):
+            with contextlib.redirect_stdout(io.StringIO()) as out, _guard(tree, _FakePlatform(_BOOT), _cargo(buildguard.BuildDir(path=build_dir, problem=None))):
                 pass
             for path in ("src/target", "src/core/cs/obj", "demo/game/.buckminster"):
                 self.assertFalse(os.path.exists(os.path.join(tree, path)), path)
@@ -265,28 +268,43 @@ class BuildDirTests(unittest.TestCase):
             with self.subTest(build_dir=sources), self.assertRaises(buildguard.GuardError):
                 buildguard.check_build_dir("/werk/buckminster", sources)
 
-    def test_templates_expand_as_cargo_expands_them(self) -> None:
-        self.assertEqual(os.path.normpath(cargodirs.expand_build_dir("/werk/b", "/cache/{workspace-root}", {})), os.path.normpath("/cache/werk/b/src"))
-        self.assertEqual(cargodirs.expand_build_dir("/werk/b", "{cargo-cache-home}/build", {"CARGO_HOME": "/ch"}), "/ch/build")
-        for unknowable in ("/cache/{workspace-path-hash}", "relative/build"):
-            with self.subTest(configured=unknowable), self.assertRaises(cargodirs.TemplateError):
-                cargodirs.expand_build_dir("/werk/b", unknowable, {})
-
-    def test_a_shared_build_dir_stops_a_crash_recovery_before_anything_is_deleted(self) -> None:
+    def test_a_build_dir_recovery_cant_clear_stops_it_before_anything_is_deleted(self) -> None:
         with _fixture() as tree:
             _plant_marker(tree, "boot-before-the-crash", [])
-            for build_dir in (buildguard.BuildDir(path=os.path.dirname(tree), problem=None), buildguard.BuildDir(path=None, problem="a template the tooling can't expand")):
-                with self.subTest(build_dir=build_dir), self.assertRaises(buildguard.GuardError), contextlib.redirect_stdout(io.StringIO()), _guard(tree, _FakePlatform(_BOOT), build_dir):
+            for name, cargo in [
+                ("holds the sources", _cargo(buildguard.BuildDir(path=os.path.dirname(tree), problem=None))),
+                ("unknown", _cargo(buildguard.BuildDir(path=None, problem="cargo metadata failed"))),
+            ]:
+                with self.subTest(name), self.assertRaises(buildguard.GuardError), contextlib.redirect_stdout(io.StringIO()), _guard(tree, _FakePlatform(_BOOT), cargo):
                     pass
                 self.assertTrue(os.path.exists(os.path.join(tree, "src/target")))
                 self.assertTrue(os.path.exists(_marker(tree)))
 
-    def test_an_unexpandable_build_dir_flushes_everything_at_the_end(self) -> None:
+    def test_an_unknown_build_dir_flushes_everything_at_the_end(self) -> None:
         with _fixture() as tree:
             fake = _FakePlatform(_BOOT)
-            with contextlib.redirect_stdout(io.StringIO()), _guard(tree, fake, buildguard.BuildDir(path=None, problem="a template the tooling can't expand")):
+            with contextlib.redirect_stdout(io.StringIO()), _guard(tree, fake, _cargo(buildguard.BuildDir(path=None, problem="cargo metadata failed"))):
                 pass
             self.assertEqual(fake.synced_all, 1)
+
+    def test_cargo_is_asked_only_by_the_outermost_run(self) -> None:
+        asked: list[str] = []
+
+        def resolve() -> buildguard.BuildDir:
+            asked.append("resolve")
+            return buildguard.BuildDir(path=None, problem=None)
+
+        with _fixture() as tree:
+            cargo = buildguard.CargoQueries(resolve=resolve)
+            with contextlib.redirect_stdout(io.StringIO()), _guard(tree, _FakePlatform(_BOOT), cargo), _guard(tree, _FakePlatform(_BOOT), cargo):
+                pass
+            self.assertEqual(asked, ["resolve"])
+
+    def test_cargo_failing_leaves_the_build_dir_unknown(self) -> None:
+        env = {name: value for name, value in os.environ.items() if name not in ("CARGO_BUILD_BUILD_DIR", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR")}
+        unknown = buildguard.resolve_build_dir(util.repo_root(), "cargo", {**env, "CARGO_BUILD_BUILD_DIR": "/x/{no-such-template}"})
+        self.assertIsNone(unknown.path)
+        self.assertIn("no-such-template", unknown.problem or "")
 
 
 class LockTests(unittest.TestCase):

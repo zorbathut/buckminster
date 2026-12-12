@@ -73,10 +73,17 @@ class Platform:
 
 @dataclasses.dataclass(frozen=True)
 class BuildDir:
-    """The workspace's configured cargo build dir, expanded (cargodirs.expand_build_dir): path None when none is configured, or when problem says why it can't be expanded."""
+    """The workspace's cargo build dir as cargo reports it (cargodirs.resolve_build_dir): path None when none is configured, or when problem says why cargo couldn't report it."""
 
     path: str | None
     problem: str | None
+
+
+@dataclasses.dataclass(frozen=True)
+class CargoQueries:
+    """What the guard asks cargo, swappable in tests. Asked only once the guard knows it's the outermost run."""
+
+    resolve: Callable[[], BuildDir]
 
 
 def _linux_boot() -> str:
@@ -310,7 +317,7 @@ def _recover(tree: str, marker: str, platform: Platform, build_dir: BuildDir) ->
     resolved = None
     if crashed:
         if build_dir.problem is not None:
-            raise GuardError(f"{build_dir.problem}, so recovery from a crash can't clear it. Delete this workspace's intermediates in it by hand, then delete {marker} and rerun.")
+            raise GuardError(f"{build_dir.problem}, so recovery from a crash can't find cargo's build dir to clear it. Fix that and rerun, or delete this workspace's intermediates in it by hand, then delete {marker} and rerun.")
         resolved = build_dir.path
         if resolved is not None:
             check_build_dir(tree, resolved)
@@ -338,8 +345,8 @@ def _same_tree(a: str, b: str) -> bool:
 
 
 @contextlib.contextmanager
-def guard_tree(tree: str, command: str, platform: Platform, build_dir: BuildDir) -> Generator[None]:
-    """guard()'s body, with the tree, the platform and the cargo build dir passed in."""
+def guard_tree(tree: str, command: str, platform: Platform, cargo: CargoQueries) -> Generator[None]:
+    """guard()'s body, with the tree, the platform and what it asks cargo passed in."""
     state = os.path.join(tree, STATE_DIR)
     marker = os.path.join(state, _MARKER)
     held = os.environ.get(ENV_TOKEN)
@@ -364,6 +371,7 @@ def guard_tree(tree: str, command: str, platform: Platform, build_dir: BuildDir)
             filelock.acquire(lock, wait=True)
         with open(os.path.join(state, _HOLDER), "w", encoding="utf-8") as handle:
             handle.write(f"pid {os.getpid()}: {command}\n")
+        build_dir = cargo.resolve()
         if os.path.exists(marker):
             _recover(tree, marker, platform, build_dir)
         _write_durably(marker, json.dumps({"boot": platform.boot(), "command": command, "projects": []}))
@@ -401,21 +409,25 @@ def _finish(tree: str, marker: str, platform: Platform, build_dir: BuildDir) -> 
     _fsync_dir(os.path.dirname(marker))
 
 
+def resolve_build_dir(tree: str, cargo: str, env: dict[str, str]) -> BuildDir:
+    """The guard's view of cargo's build dir (cargodirs.resolve_build_dir)."""
+    try:
+        return BuildDir(path=cargodirs.resolve_build_dir(tree, cargo, env), problem=None)
+    except cargodirs.MetadataError as error:
+        # A half-edited Cargo.toml, say: the run goes on, since cargo reports it itself to whatever builds; the end flushes every filesystem in place of the build dir's, and a crash recovery refuses (_recover).
+        return BuildDir(path=None, problem=str(error))
+
+
 @contextlib.contextmanager
 def guard(cargo: str) -> Generator[None]:
     """Holds the engine tree for an output-writing phase of a tool command: waits for any other run in it, recovers from a dead one, and marks the tree unfinished until the phase ends normally. Raises GuardError when recovery needs the user."""
     tree = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     command = " ".join(["./tool.bat", os.path.splitext(os.path.basename(sys.argv[0]))[0], *sys.argv[1:]])
-    configured = cargodirs.configured_build_dir(tree, cargo, dict(os.environ))
-    build_dir = BuildDir(path=None, problem=None)
-    if configured is not None:
-        try:
-            build_dir = BuildDir(path=cargodirs.expand_build_dir(tree, configured, dict(os.environ)), problem=None)
-        except cargodirs.TemplateError as error:
-            build_dir = BuildDir(path=None, problem=str(error))
+    env = dict(os.environ)
+    queries = CargoQueries(resolve=lambda: resolve_build_dir(tree, cargo, env))
     with contextlib.ExitStack() as stack:
         try:
-            stack.enter_context(guard_tree(tree, command, current_platform(), build_dir))
+            stack.enter_context(guard_tree(tree, command, current_platform(), queries))
         except GuardError as error:
             print(f"Error: {error}")
             sys.exit(1)

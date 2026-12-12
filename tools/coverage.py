@@ -10,6 +10,7 @@ import tempfile
 
 from lib import buildguard
 from lib import buildtargets
+from lib import cargodirs
 from lib import coverage
 from lib import lanes
 from lib import rustc
@@ -161,7 +162,7 @@ def run(args: list[str]) -> None:
             if cs_missing:
                 print(f"Error: {', '.join(cs_missing)} left no C# coverage (a failed build, or a test app that died); the report leaves them out.")
             summary = _report(tc, layout, [os.path.join(native_dir, "libbuckminster.so"), *executables], not cs_missing)
-        except (coverage.CoverageError, rustc.RustcError) as error:
+        except (coverage.CoverageError, rustc.RustcError, cargodirs.CargoDirsError) as error:
             print(f"Error: {error}")
             sys.exit(1)
     print(summary)

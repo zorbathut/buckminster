@@ -1,9 +1,11 @@
-"""Unit tests for the export build's path remap: which prefixes map where, and in what order rustc sees them."""
+"""Unit tests for cargodirs: the build dir as cargo reports it, and the export build's path remap (which prefixes map where, and in what order rustc sees them)."""
 
 import os
+import tempfile
 import unittest
 
 from lib import cargodirs
+from lib import util
 
 _WORKSPACE = os.path.normpath("/home/u/game/src")
 _TARGET = os.path.join(_WORKSPACE, "target", "export")
@@ -53,6 +55,45 @@ class Remap(unittest.TestCase):
     def test_without_a_build_dir_the_rest_still_map(self) -> None:
         self.assertNotIn("/build", [replacement for _, replacement in _remaps(None)])
         self.assertEqual(_apply(_remaps(None), os.path.join(_TARGET, "a.rs")), "/target/a.rs")
+
+
+def _env(**overrides: str) -> dict[str, str]:
+    env = dict(os.environ)
+    for name in ("CARGO_BUILD_BUILD_DIR", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"):
+        env.pop(name, None)
+    env.update(overrides)
+    return env
+
+
+class ResolveBuildDir(unittest.TestCase):
+    """Against the real cargo, the engine's pinned one: what it reports is the contract, and its hash is its own."""
+
+    def setUp(self) -> None:
+        self.cache = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, self.cache)
+        self.repo = util.repo_root()
+
+    def test_the_hash_template_resolves(self) -> None:
+        env = _env(CARGO_BUILD_BUILD_DIR=self.cache + "/{workspace-path-hash}")
+        build_dir = cargodirs.resolve_build_dir(self.repo, "cargo", env)
+        assert build_dir is not None
+        self.assertTrue(os.path.isabs(build_dir))
+        self.assertNotIn("{", build_dir)
+        self.assertTrue(build_dir.startswith(os.path.join(self.cache, "")))
+
+    @unittest.skipIf(os.name == "nt", "cargo substitutes {workspace-root} as text, which can't nest under a prefix on Windows")
+    def test_the_workspace_root_template_comes_back_normalized(self) -> None:
+        build_dir = cargodirs.resolve_build_dir(self.repo, "cargo", _env(CARGO_BUILD_BUILD_DIR=self.cache + "/{workspace-root}"))
+        self.assertEqual(build_dir, os.path.normpath(self.cache + "/" + cargodirs.workspace_root(self.repo)))
+
+    def test_a_build_dir_that_is_the_target_dir_is_none(self) -> None:
+        # What cargo reports with none configured, which this machine's user config can't show.
+        self.assertIsNone(cargodirs.resolve_build_dir(self.repo, "cargo", _env(CARGO_BUILD_BUILD_DIR=cargodirs.target_dir(self.repo))))
+
+    def test_a_cargo_failure_carries_its_reason(self) -> None:
+        with self.assertRaises(cargodirs.MetadataError) as raised:
+            cargodirs.resolve_build_dir(self.repo, "cargo", _env(CARGO_BUILD_BUILD_DIR="/x/{no-such-template}"))
+        self.assertIn("no-such-template", str(raised.exception))
 
 
 if __name__ == "__main__":
