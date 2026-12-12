@@ -1,0 +1,25 @@
+error[E0391]: cycle detected when simplifying constant for the type system `FIRST`
+ --> tests/compile_fail/lock_class_cycle.rs:4:1
+  |
+4 | lock_class! { FIRST: under [SECOND] }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+note: ...which requires const-evaluating + checking `FIRST`...
+ --> tests/compile_fail/lock_class_cycle.rs:4:1
+  |
+4 | lock_class! { FIRST: under [SECOND] }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: ...which requires simplifying constant for the type system `SECOND`...
+ --> tests/compile_fail/lock_class_cycle.rs:5:1
+  |
+5 | lock_class! { SECOND: under [FIRST] }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: ...which requires const-evaluating + checking `SECOND`...
+ --> tests/compile_fail/lock_class_cycle.rs:5:1
+  |
+5 | lock_class! { SECOND: under [FIRST] }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: ...which again requires simplifying constant for the type system `FIRST`, completing the cycle
+  = note: cycle used when running analysis passes on crate `$CRATE`
+  = note: see https://rustc-dev-guide.rust-lang.org/overview.html#queries and https://rustc-dev-guide.rust-lang.org/query.html for more information
+  = note: this error originates in the macro `lock_class` (in Nightly builds, run with -Z macro-backtrace for more info)

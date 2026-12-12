@@ -19,6 +19,8 @@ pub mod ffi;
 
 pub mod handle;
 
+pub mod lock;
+
 pub mod logging;
 
 pub mod registry;
@@ -767,6 +769,112 @@ pub trait BuckminsterHandle {
 
 ```rust
 crate::buckminster_handle_markers! { /* generated items elided */ }
+```
+
+### `crate::lock`
+
+> The engine's locks: `Mutex` and `RwLock` over std's, each built with a `LockClass` that places it in a declared lock order. Under `debug_assertions` every acquisition is checked, before it blocks, against the locks its thread already holds, and one the order doesn't allow is reported and panics, whether or not it would have deadlocked on that run. Release builds keep the API and skip the check.
+
+```rust
+/// A kind of lock and its place in the lock order. Declared with [`lock_class!`], never built by hand.
+pub struct LockClass {
+    /* private fields */
+}
+
+impl LockClass {
+    pub const fn declare(
+        name: &'static str,
+        leaf: bool,
+        under: &'static [LockClass],
+    ) -> LockClass;
+
+    /// The class's path, as violations name it.
+    pub fn name(&self) -> &'static str;
+    pub const fn is_declared_under(&self, outer: &LockClass) -> bool;
+}
+
+impl fmt::Debug for LockClass;
+
+/// Declares a lock class as a `const`: `lock_class! { pub NAME }` (taken under nothing), `lock_class! { pub NAME: under [OUTER, other_crate::OUTER2] }`, or `lock_class! { pub NAME: leaf }`. Classes under it name it in their own `under`.
+#[macro_export]
+macro_rules! lock_class { /* body elided */ }
+
+/// Panics, after reporting, if this thread holds any engine lock: for code about to call out (into C#, under callback rule 4) where holding one could deadlock against a call back in.
+#[track_caller]
+pub fn assert_none_held(site: &str);
+
+/// [`std::sync::Mutex`] with a lock class, checked on every acquisition in debug builds.
+pub struct Mutex<T> {
+    /* private fields */
+}
+
+impl<T> Mutex<T> {
+    pub const fn new(class: &'static LockClass, value: T) -> Mutex<T>;
+
+    /// As [`std::sync::Mutex::lock`], after checking the lock order.
+    #[track_caller]
+    pub fn lock(&self) -> LockResult<MutexGuard<'_, T>>;
+    pub fn into_inner(self) -> LockResult<T>;
+    pub fn get_mut(&mut self) -> LockResult<&mut T>;
+}
+
+impl<T: fmt::Debug> fmt::Debug for Mutex<T>;
+
+/// [`std::sync::RwLock`] with a lock class, checked on every acquisition in debug builds. A read counts as holding the class, as a write does: a second read of one class on one thread can deadlock behind a queued writer.
+pub struct RwLock<T> {
+    /* private fields */
+}
+
+impl<T> RwLock<T> {
+    pub const fn new(class: &'static LockClass, value: T) -> RwLock<T>;
+
+    /// As [`std::sync::RwLock::read`], after checking the lock order.
+    #[track_caller]
+    pub fn read(&self) -> LockResult<RwLockReadGuard<'_, T>>;
+
+    /// As [`std::sync::RwLock::write`], after checking the lock order.
+    #[track_caller]
+    pub fn write(&self) -> LockResult<RwLockWriteGuard<'_, T>>;
+    pub fn into_inner(self) -> LockResult<T>;
+    pub fn get_mut(&mut self) -> LockResult<&mut T>;
+}
+
+impl<T: fmt::Debug> fmt::Debug for RwLock<T>;
+
+/// A [`Mutex`]'s guard.
+pub struct MutexGuard<'a, T> {
+    /* private fields */
+}
+
+impl<T> Deref for MutexGuard<'_, T>;
+
+impl<T> DerefMut for MutexGuard<'_, T>;
+
+impl<T: fmt::Debug> fmt::Debug for MutexGuard<'_, T>;
+
+/// A [`RwLock`]'s shared guard.
+pub struct RwLockReadGuard<'a, T> {
+    /* private fields */
+}
+
+impl<T> Deref for RwLockReadGuard<'_, T>;
+
+impl<T: fmt::Debug> fmt::Debug for RwLockReadGuard<'_, T>;
+
+/// A [`RwLock`]'s exclusive guard.
+pub struct RwLockWriteGuard<'a, T> {
+    /* private fields */
+}
+
+impl<T> Deref for RwLockWriteGuard<'_, T>;
+
+impl<T> DerefMut for RwLockWriteGuard<'_, T>;
+
+impl<T: fmt::Debug> fmt::Debug for RwLockWriteGuard<'_, T>;
+
+crate::lock_class! { /* generated items elided */ }
+
+crate::lock_class! { /* generated items elided */ }
 ```
 
 ### `crate::logging`

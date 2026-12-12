@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - License notices for a game's own third-party files, from the license files kept beside them (`notices/game.txt`).
+- Lock-order checking for Rust locks in debug builds (`buckminster_core::lock`, `lock_class!`).
 - Testing: offscreen render surfaces for a project's own tests (`ModulePlatformFakeRendering`).
 
 ### Breaking
