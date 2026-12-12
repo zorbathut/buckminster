@@ -78,7 +78,7 @@ KEY_STEPS = [
     Step(["keyup", "Shift_L"], ["key ShiftLeft up modifiers=None"], None),
 ]
 
-# The mouse steps, shared with the web page smoke like KEY_STEPS. Moves are in the window's device pixels from its client-area corner (`--window {wid}`), which the web smoke translates to the screen, so the hosts must agree on positions too; the first step only enters the window, since the web smoke uses that move to learn where the canvas is on the screen. Buttons and the wheel go through XTEST at the pointer: 1 left, 2 middle, 3 right, 4 to 7 the wheel (up, down, left, right), 8 back, 9 forward. MOUSE_LEAVE is a screen point outside both hosts' windows.
+# The mouse steps, shared with the web page smoke like KEY_STEPS. Moves are in the window's device pixels from its client-area corner (`--window {wid}`), which the web smoke translates to the screen, so the hosts must agree on positions too; the first step only enters the window, since the web smoke uses that move to learn where the canvas is on the screen. Buttons and the wheel go through XTEST at the pointer: 1 left, 2 middle, 3 right, 4 to 7 the wheel (up, down, left, right), 8 back, 9 forward. MOUSE_LEAVE is a screen point outside the desktop demo's window, which the web smoke swaps for one outside the browser's on its own screen.
 MOUSE_LEAVE = ["mousemove", "1000", "740"]
 MOUSE_STEPS = [
     Step(["mousemove", "--window", "{wid}", "60", "40"], ["mouse inside"], None),
@@ -363,7 +363,7 @@ def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
     for stale in glob.glob(os.path.join(dump_dir, f"{_DUMP_PREFIX}*.ppm")):
         os.remove(stale)
     with tempfile.TemporaryFile() as xvfb_log:
-        xvfb, display = xsession.start_xvfb(xvfb_log)
+        xvfb, display = xsession.start_xvfb(xvfb_log, xsession.SCREEN)
         host: subprocess.Popen[str] | None = None
         try:
             env = xsession.host_env(display, DESKTOP_SCALE)

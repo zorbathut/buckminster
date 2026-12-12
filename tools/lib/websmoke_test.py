@@ -1,4 +1,4 @@
-"""Unit tests for the web page smoke's verdict pieces: the screenshot decoder and the console check."""
+"""Unit tests for the web page smoke's verdict pieces: the screenshot decoder, the console check, and the window-geometry checks."""
 
 import struct
 import unittest
@@ -64,6 +64,53 @@ class Notice(unittest.TestCase):
     def test_other_errors_and_a_missing_failure_line_fail(self) -> None:
         reasons = websmoke.notice_reasons(["error: [Error] boom", "warning: careful"], websmoke.NOTICE_DIAGNOSIS)
         self.assertEqual(len(reasons), 3)
+
+
+class Resize(unittest.TestCase):
+    def test_a_window_and_viewport_at_the_size_asked_for_meet_it(self) -> None:
+        self.assertIsNone(websmoke.resize_shortfall((1100, 600), websmoke.Geometry(0, 0, 1100, 600), 550, 2))
+
+    def test_a_page_still_at_its_launch_size_falls_short(self) -> None:
+        # The X window took the resize, the page hasn't caught up: its viewport is still the launch window's.
+        self.assertIsNotNone(websmoke.resize_shortfall((1100, 600), websmoke.Geometry(0, 0, 1100, 600), 1024, 2))
+
+    def test_a_window_the_browser_widened_back_falls_short(self) -> None:
+        # Firefox asked for 640 resizes its window back to 1000.
+        self.assertIsNotNone(websmoke.resize_shortfall((640, 560), websmoke.Geometry(0, 0, 1000, 560), 500, 2))
+
+    def test_content_wider_than_its_window_falls_short(self) -> None:
+        # Firefox asked for 900 takes it at the X level, but lays its content out at 1000.
+        self.assertIsNotNone(websmoke.resize_shortfall((900, 560), websmoke.Geometry(0, 0, 900, 560), 500, 2))
+
+    def test_the_sizes_fit_the_smokes_screen_and_clear_firefoxs_narrowest(self) -> None:
+        for size in (websmoke.FIRST_SIZE, websmoke.RESIZED_SIZE):
+            self.assertLessEqual(size[0], websmoke.SCREEN[0])
+            self.assertLessEqual(size[1], websmoke.SCREEN[1])
+            self.assertGreater(size[0], websmoke.FIREFOX_NARROWEST_CSS * websmoke.DEVICE_SCALE)
+
+
+class Geometry(unittest.TestCase):
+    def test_xdotools_shell_output_parses(self) -> None:
+        self.assertEqual(websmoke.parse_geometry("WINDOW=2097156\nX=0\nY=0\nWIDTH=1100\nHEIGHT=600\nSCREEN=0\n"), websmoke.Geometry(0, 0, 1100, 600))
+
+    def test_anything_else_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            websmoke.parse_geometry("Window 2097156\n  Geometry: 1100x600\n")
+
+    def test_the_leave_point_is_on_the_screen_and_off_the_window_at_every_size(self) -> None:
+        sizes = ((1100, 600), (1200, 700))
+        for x, y in ((0, 0), (30, 200)):
+            point = websmoke.leave_point(x, y, sizes, (1280, 1024))
+            assert point is not None
+            self.assertTrue(0 <= point[0] < 1280 and 0 <= point[1] < 1024)
+            for width, height in sizes:
+                self.assertFalse(x <= point[0] < x + width and y <= point[1] < y + height, (x, y, width, height))
+
+    def test_the_smokes_window_has_room_below_it(self) -> None:
+        self.assertIsNotNone(websmoke.leave_point(0, 0, (websmoke.FIRST_SIZE, websmoke.RESIZED_SIZE), websmoke.SCREEN))
+
+    def test_a_window_reaching_the_screens_bottom_leaves_no_point(self) -> None:
+        self.assertIsNone(websmoke.leave_point(0, 324, ((1100, 600), (1200, 700)), (1280, 1024)))
 
 
 if __name__ == "__main__":

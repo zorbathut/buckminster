@@ -29,7 +29,7 @@ def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> windowsmoke.Outc
     missing = xsession.missing([*xsession.PREREQUISITES, xsession.LAVAPIPE])
     if missing:
         return windowsmoke.Outcome("", "", missing)
-    with tempfile.TemporaryDirectory() as scratch, xsession.xvfb(os.path.join(scratch, "xvfb.log")) as display:
+    with tempfile.TemporaryDirectory() as scratch, xsession.xvfb(os.path.join(scratch, "xvfb.log"), xsession.SCREEN) as display:
         env = xsession.host_env(display, windowsmoke.DESKTOP_SCALE)
         stdout_path = os.path.join(scratch, "stdout")
         stderr_path = os.path.join(scratch, "stderr")

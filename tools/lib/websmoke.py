@@ -24,10 +24,50 @@ WINDOW_LINE = "ModuleDemoWindowed: window "
 # The page's title while the demo runs (its window's), which names the browser window to xdotool.
 _TITLE = "^Buckminster demo"
 DEVICE_SCALE = 2
-# Browser window sizes, kept small because every frame check decodes the screenshot in Python: the first frame's, then the resize step's.
-_FIRST_SIZE = (640, 560)
-_RESIZED_SIZE = (800, 640)
+# The smoke's own screen, roomier than the other drivers' (xsession.SCREEN), so its browser windows fit at sizes every browser honours.
+SCREEN = (1280, 1024)
+# Firefox's narrowest content, in CSS pixels: in a narrower window it lays its content out at this width anyway (161).
+FIREFOX_NARROWEST_CSS = 500
+# Browser window sizes, the first frame's then the resize step's: kept small, because every frame check decodes the screenshot in Python, but each width clear of FIREFOX_NARROWEST_CSS in device pixels.
+FIRST_SIZE = (1100, 600)
+RESIZED_SIZE = (1200, 700)
 _TIMEOUT = 60.0
+
+
+@dataclasses.dataclass(frozen=True)
+class Geometry:
+    """An X window's place and size on the screen, as xdotool reports it."""
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+def parse_geometry(shell: str) -> Geometry:
+    """`xdotool getwindowgeometry --shell`'s output as a Geometry; raises ValueError on anything else."""
+    values = dict(line.split("=", 1) for line in shell.splitlines() if "=" in line)
+    try:
+        return Geometry(int(values["X"]), int(values["Y"]), int(values["WIDTH"]), int(values["HEIGHT"]))
+    except (KeyError, ValueError) as error:
+        raise ValueError(f"not xdotool's window geometry: {shell!r}") from error
+
+
+def resize_shortfall(asked: tuple[int, int], window: Geometry, viewport_width: float, scale: float) -> str | None:
+    """Why the browser window isn't yet at the size `asked` of it, or None when it is: the X window must be that size, and the viewport must span its width in device pixels at the ratio `scale` (no frame), since a browser can keep its content wider than a window it was made to shrink to."""
+    if (window.width, window.height) != asked:
+        return f"the window is {window.width}x{window.height}, asked for {asked[0]}x{asked[1]}"
+    spanned = round(viewport_width * scale)
+    if spanned != asked[0]:
+        return f"the page's viewport spans {spanned} device pixels of the window's {asked[0]}: the browser laid its content out at another width"
+    return None
+
+
+def leave_point(x: int, y: int, sizes: tuple[tuple[int, int], ...], screen: tuple[int, int]) -> tuple[int, int] | None:
+    """A screen point clear of a browser window at (x, y) at every one of its `sizes`, the web side of the shared steps' MOUSE_LEAVE (a point on the desktop smoke's screen): the mouse is left there from the mouse steps through the resize step. Midway between the tallest size's bottom edge and the screen's, below the narrowest's middle, since the screen has more room below the window than beside it. None when there is no room below."""
+    bottom = y + max(height for _, height in sizes)
+    if bottom >= screen[1]:
+        return None
+    return (x + min(width for width, _ in sizes) // 2, (bottom + screen[1]) // 2)
 
 
 def decode_png(data: bytes) -> windowsmoke.Image:
@@ -114,7 +154,7 @@ def run(browser: browsers.Browser, executable: str, page_dir: str, dump_dir: str
     if missing:
         return Outcome(console=[], reasons=missing)
     os.makedirs(dump_dir, exist_ok=True)
-    with xsession.xvfb(os.path.join(dump_dir, "xvfb.log")) as display:
+    with xsession.xvfb(os.path.join(dump_dir, "xvfb.log"), SCREEN) as display:
         with browser.open_page(executable, page_dir, "index.html", wasmbrowser.x_display(display), DEVICE_SCALE, isolated) as page:
             env = dict(os.environ)
             env["DISPLAY"] = display
@@ -189,23 +229,23 @@ def _drive(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[st
     if len(found) != 1:
         raise windowsmoke.StepFailed(f"expected exactly one browser window titled {_TITLE!r}, xdotool found {found}")
     wid = found[0]
-    windowsmoke.xdotool(["windowsize", "--sync", wid, str(_FIRST_SIZE[0]), str(_FIRST_SIZE[1])], env)
+    windowsmoke.xdotool(["windowsize", "--sync", wid, str(FIRST_SIZE[0]), str(FIRST_SIZE[1])], env)
     # The window fills the viewport, so its size is the viewport's in device pixels, reported as a resize.
-    first = _resized_and_drawn(page, env, wid, dump_dir, expected, "first-frame", None, DEVICE_SCALE, 0)
+    _resized_and_drawn(page, env, wid, dump_dir, expected, "first-frame", FIRST_SIZE, DEVICE_SCALE, 0)
     windowsmoke.xdotool(["windowfocus", "--sync", wid], env)
     for step in windowsmoke.KEY_STEPS:
         windowsmoke.xdotool(step.action, env)
         expected += step.expect
         if not _await_events(page, expected):
             return
-    if not _drive_mouse(page, browser, env, expected):
+    if not _drive_mouse(page, browser, env, wid, expected):
         return
     if not _drive_text(page, browser, env, expected):
         return
     if not _drive_semantics(page, env, expected):
         return
-    windowsmoke.xdotool(["windowsize", "--sync", wid, str(_RESIZED_SIZE[0]), str(_RESIZED_SIZE[1])], env)
-    resized = _resized_and_drawn(page, env, wid, dump_dir, expected, "resized-frame", first, DEVICE_SCALE, 0)
+    windowsmoke.xdotool(["windowsize", "--sync", wid, str(RESIZED_SIZE[0]), str(RESIZED_SIZE[1])], env)
+    resized = _resized_and_drawn(page, env, wid, dump_dir, expected, "resized-frame", RESIZED_SIZE, DEVICE_SCALE, 0)
     # A browser zoom changes the ratio and, on a canvas filling the viewport, not its device size: the window reports only its new scale, and still draws one texel per pixel.
     _zoom(page, env, "ctrl+equal")
     zoomed = _zoomed_ratio(page)
@@ -272,10 +312,15 @@ def _drive_css_box_fallback(page: wasmbrowser.LoadedPage, env: dict[str, str], w
 _BACK_FORWARD_CLICKS = (["click", "8"], ["click", "9"])
 
 
-def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[str, str], expected: list[str]) -> bool:
+def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[str, str], wid: str, expected: list[str]) -> bool:
     """Runs the windowed smoke's mouse steps against the page, appending their expected lines; True when every step's lines arrived. Their moves are in the canvas's device pixels, translated to the screen through where the canvas is on it, which this learns from a listener of its own rather than from the host's reports, so the host's coordinate scaling is checked, not assumed. At the device pixel ratio the browser runs at, X screen pixels are device pixels."""
     # Out of the browser window first, so the steps start with the mouse outside the canvas, as on desktop.
-    windowsmoke.xdotool(windowsmoke.MOUSE_LEAVE, env)
+    window = _window_geometry(wid, env)
+    leave = leave_point(window.x, window.y, (FIRST_SIZE, RESIZED_SIZE), SCREEN)
+    if leave is None:
+        raise windowsmoke.StepFailed(f"the browser window at ({window.x}, {window.y}) leaves no room below it on the {SCREEN[0]}x{SCREEN[1]} screen for the mouse to leave it")
+    leave_action = ["mousemove", str(leave[0]), str(leave[1])]
+    windowsmoke.xdotool(leave_action, env)
 
     def outside() -> bool:
         lines = [event for event in windowsmoke.demo_events(_console_text(page.console)) if event.startswith("mouse ")]
@@ -285,14 +330,12 @@ def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: d
         raise windowsmoke.StepFailed("the page never saw the mouse leave its canvas before the mouse steps")
     page.evaluate(f"console.log({_MOUSE_STEPS_MARKER!r}); 0")
     page.evaluate("window.addEventListener('pointermove', (event) => { window.smokeMouse = [event.screenX, event.screenY, event.clientX, event.clientY]; }, true); 0")
-    # The middle of the viewport, which the canvas fills: the viewport is the bottom of the browser window, below its toolbars.
-    window = page.evaluate("[screenX, screenY, outerWidth, outerHeight, innerHeight]")
-    if not isinstance(window, list) or len(window) != 5:  # pyright: ignore[reportUnknownArgumentType]
-        raise windowsmoke.StepFailed(f"the page couldn't say where its window is: {window!r}")
-    screen_x, screen_y, outer_width, outer_height, inner_height = (float(value) for value in window)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
-    enter = [round((screen_x + outer_width / 2) * DEVICE_SCALE), round((screen_y + outer_height - inner_height / 2) * DEVICE_SCALE)]
+    # The middle of the viewport, which the canvas fills: the viewport is the bottom of the browser window, below its toolbars, and spans its width. The window's size comes from X, the authority on it, not the page's outerWidth and outerHeight, which Chrome reports wrong for a narrow window.
+    viewport = _viewport(page)
+    if not viewport:
+        raise windowsmoke.StepFailed("the page couldn't say how big its viewport is")
     first, *rest = windowsmoke.MOUSE_STEPS
-    windowsmoke.xdotool(["mousemove", str(enter[0]), str(enter[1])], env)
+    windowsmoke.xdotool(["mousemove", "--window", wid, str(window.width // 2), str(window.height - round(viewport[1] * DEVICE_SCALE / 2))], env)
     expected += first.expect
     if not _await_events(page, expected):
         return False
@@ -308,7 +351,9 @@ def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: d
         if not browser.mouse_back_forward and step.action in _BACK_FORWARD_CLICKS:
             continue
         action = step.action
-        if action[:3] == ["mousemove", "--window", "{wid}"]:
+        if action == windowsmoke.MOUSE_LEAVE:
+            action = leave_action
+        elif action[:3] == ["mousemove", "--window", "{wid}"]:
             action = ["mousemove", str(origin[0] + int(action[3])), str(origin[1] + int(action[4]))]
         windowsmoke.xdotool(action, env)
         expected += step.expect
@@ -425,25 +470,37 @@ def _drive_semantics(page: wasmbrowser.LoadedPage, env: dict[str, str], expected
     return _await_events(page, expected)
 
 
-def _resized_and_drawn(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, dump_dir: str, expected: list[str], name: str, previous: tuple[int, int] | None, scale: float, start: int) -> tuple[int, int]:
-    """Waits for the canvas to fill the viewport at a size other than `previous` in device pixels at the device pixel ratio `scale`, and for the demo to log that size as a resize in the console from line `start` on, then for a frame passing at that size; returns the size. Raises StepFailed when the canvas never settles there."""
+def _resized_and_drawn(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, dump_dir: str, expected: list[str], name: str, asked: tuple[int, int] | None, scale: float, start: int) -> tuple[int, int]:
+    """Waits for the browser window to reach the size `asked` of it (resize_shortfall), when the step resized it, and for the canvas to fill the viewport, its size in device pixels at the device pixel ratio `scale` logged by the demo as a resize in the console from line `start` on; then for a frame passing at that size; returns the size. Raises StepFailed when the canvas never settles there. A step that resized must wait for the size it asked for, polling, since the page catches up with the X window on its own clock: until it does, it shows its old size, filling the viewport and logged as a resize too."""
     rect: list[float] = []
     viewport: list[float] = []
+    shortfall: str | None = None
 
     def settled() -> bool:
-        nonlocal rect, viewport
+        nonlocal rect, viewport, shortfall
         rect = _canvas_rect(page)
         viewport = _viewport(page)
         size = _device_size(rect, scale)
-        return size is not None and size != previous and _fills_viewport(rect, viewport) and f"resized to {size[0]}x{size[1]}" in _demo_events(_console_text(page.console[start:]))
+        if asked is not None:
+            shortfall = resize_shortfall(asked, _window_geometry(wid, env), viewport[0], scale) if viewport else "the page couldn't say how big its viewport is"
+            if shortfall is not None:
+                return False
+        return size is not None and _fills_viewport(rect, viewport) and f"resized to {size[0]}x{size[1]}" in _demo_events(_console_text(page.console[start:]))
 
     if not _await(page, settled):
-        raise windowsmoke.StepFailed(f"{name}: the canvas never settled filling the viewport with its size logged as a resize (canvas {rect}, viewport {viewport}, previous size {previous}, the demo's resize lines {[line for line in _demo_events(_console_text(page.console[start:])) if line.startswith('resized to ')]})")
+        raise windowsmoke.StepFailed(f"{name}: " + (shortfall if shortfall is not None else f"the canvas never settled filling the viewport with its size logged as a resize (canvas {rect}, viewport {viewport}, the demo's resize lines {[line for line in _demo_events(_console_text(page.console[start:])) if line.startswith('resized to ')]})"))
     size = _device_size(rect, scale)
     assert size is not None
     expected.append(f"resized to {size[0]}x{size[1]}")
     _await_frame(page, env, wid, rect, size, scale != DEVICE_SCALE, dump_dir, name)
     return size
+
+
+def _window_geometry(wid: str, env: dict[str, str]) -> Geometry:
+    try:
+        return parse_geometry(windowsmoke.xdotool(["getwindowgeometry", "--shell", wid], env))
+    except ValueError as error:
+        raise windowsmoke.StepFailed(str(error)) from error
 
 
 def _fills_viewport(rect: list[float], viewport: list[float]) -> bool:

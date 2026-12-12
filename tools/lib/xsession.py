@@ -106,12 +106,16 @@ class OutputCollector:
         self._thread.join(timeout)
 
 
-def start_xvfb(log: IO[bytes]) -> tuple[subprocess.Popen[bytes], str]:
-    """An Xvfb on a display it picks itself (-displayfd), so concurrent runs never collide. Its own output goes to `log`, a file, so a chatty server can never block on a full pipe."""
+# The drivers' usual Xvfb screen size.
+SCREEN = (1024, 768)
+
+
+def start_xvfb(log: IO[bytes], screen: tuple[int, int]) -> tuple[subprocess.Popen[bytes], str]:
+    """An Xvfb with a `screen`-sized screen on a display it picks itself (-displayfd), so concurrent runs never collide. Its own output goes to `log`, a file, so a chatty server can never block on a full pipe."""
     read_end, write_end = os.pipe()
     try:
         # A repeat delay far past any step: a stalled machine must not turn a held key into auto-repeat lines a driver's steps don't expect.
-        process = subprocess.Popen(["Xvfb", "-displayfd", str(write_end), "-screen", "0", "1024x768x24", "-nolisten", "tcp", "-ardelay", "3600000"], pass_fds=(write_end,), stdout=log, stderr=log)
+        process = subprocess.Popen(["Xvfb", "-displayfd", str(write_end), "-screen", "0", f"{screen[0]}x{screen[1]}x24", "-nolisten", "tcp", "-ardelay", "3600000"], pass_fds=(write_end,), stdout=log, stderr=log)
     finally:
         os.close(write_end)
     try:
@@ -139,10 +143,10 @@ def _read_log(log: IO[bytes]) -> str:
 
 
 @contextlib.contextmanager
-def xvfb(log_path: str) -> Generator[str, None, None]:
-    """An Xvfb of its own for the block, yielding its DISPLAY; its output goes to log_path. For other drivers that need a display (the headed browser cells)."""
+def xvfb(log_path: str, screen: tuple[int, int]) -> Generator[str, None, None]:
+    """An Xvfb of its own for the block, with a `screen`-sized screen, yielding its DISPLAY; its output goes to log_path. For other drivers that need a display (the headed browser cells)."""
     with open(log_path, "wb") as log:
-        process, display = start_xvfb(log)
+        process, display = start_xvfb(log, screen)
         try:
             yield display
         finally:

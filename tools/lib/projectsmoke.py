@@ -52,7 +52,7 @@ def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str) -> windowsmoke.Ou
     if missing:
         return windowsmoke.Outcome("", "", missing)
     os.makedirs(log_dir, exist_ok=True)
-    with xsession.xvfb(os.path.join(log_dir, "xvfb.log")) as display:
+    with xsession.xvfb(os.path.join(log_dir, "xvfb.log"), xsession.SCREEN) as display:
         env = xsession.host_env(display, _DESKTOP_SCALE)
         print(f"Executing on {display} with {env['VK_DRIVER_FILES']}: {dotnet} {dll}")
         host = subprocess.Popen([dotnet, dll], cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")

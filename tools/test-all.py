@@ -115,7 +115,7 @@ def _headed_screen(log_path: str) -> Generator[wasmbrowser.Screen, None, None]:
         yield wasmbrowser.DESKTOP
         return
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
-    with xsession.xvfb(log_path) as display:
+    with xsession.xvfb(log_path, xsession.SCREEN) as display:
         yield wasmbrowser.x_display(display)
 
 
