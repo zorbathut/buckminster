@@ -18,12 +18,14 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- Third-party Rust libraries run optimized in development builds, many times faster.
 - Exports link only the native code of the packages a project uses (`project.xml`), and their license notices list only what they ship.
 
 ### Fixed
 
 - Wrong advice in the web page's render-failure notice for browsers without WebGPU, among them Chrome on Linux, Apple systems before iOS 26 and macOS 26, and Android.
 - Web platform calls incorrectly failing for good after one of them panicked.
+||||||| parent of d61e318d (Optimize third-party crates in the dev build, keeping the engine's own crates debuggable.)
 
 ## [0.0.1-dev] - 2026-12-12
 
