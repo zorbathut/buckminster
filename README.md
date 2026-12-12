@@ -12,28 +12,32 @@ But if this kind of thing sounds interesting, [come visit Discord](https://disco
 
 ## Status
 
-Currently working on fundamental foundation pieces. Most notably, the Rust/C# FFI, run targets for Linux desktop and Web export, and the absolute core of the game engine.
+Currently working on fundamental foundation pieces. Next milestones:
 
-Current major checklist:
+* UI-heavy recognizably-gamelike projects
+* Simple platformer
+* Port my own game over to it
+* Add support for other major platforms (mac, android, iphone, ARM linux/windows)
+* Declare the game engine "ready for basic user-interface games that can be written by a programmer"
 
-* Low-level rendering
-* High-level rendering
+Things that are implemented in a prototype state:
+
+* Low-level rendering API
+* High-level rendering API
 * Mouse/keyboard
 * User interface widgets (including text)
 * Proper "game module" concept
 * Release exporting
-* Start trying to port Godot UI examples over
-* Asset importing
-* Native Windows support
-* Declare the game engine "ready for basic user-interface games that can be written by a programmer"
+* Support for Linux, Windows, and web browsers
+* Runtime texture loading
 
 Things that are planned so long-term that I'm ordering them alphabetically instead of chronologically:
 
 * 2d game rendering
 * 3d rendering
-* Accessibility
-* Android
+* Accessibility (partly supported)
 * Animation
+* Asset importing
 * Async load (*performant* async load)
 * Audio
 * Console (Playstation, Xbox, Switch, all presumably out of tree)
@@ -42,9 +46,7 @@ Things that are planned so long-term that I'm ordering them alphabetically inste
 * Debug tooling and introspection (CPU, GPU, CPU memory, GPU memory, hitch, GC objects, etc)
 * ECS
 * HDR
-* iOS
 * Localization
-* Mac
 * Modding/DLC support
 * Netplay
 * Particle systems
@@ -52,60 +54,83 @@ Things that are planned so long-term that I'm ordering them alphabetically inste
 * Physics
 * Scene system
 * Shadergraph
-* Steam Native Linux
 * VR
+* WebGL support
 * WYSIWYG editor
 
 I cannot emphasize "this is a marathon, not a sprint" enough.
 
 `PLAN.md` has a vibecoded milestone plan that I barely pay attention to, and `CHANGELOG.md` technically records what has landed but I'm not trying to keep this readable until a major release.
 
-## Run targets
+## Build targets
 
-| Target | What it is |
-|---|---|
-| `linux` | Native desktop |
-| `web` | Browser, via emscripten and the .NET wasm build |
-| `wasm-desktop` | The same wasm build hosted by Node |
+| Target | Builds on | What it is |
+|---|---|---|
+| `linux-x64` | Linux | Native desktop, self-contained: no .NET install needed to run it |
+| `windows-x64` | Windows | Native desktop, self-contained |
+| `web-release` | Linux, Windows | Browser, interpreted .NET; a folder of static files to upload |
+| `web-release-aot` | Linux, Windows | Browser, .NET compiled ahead of time to wasm: bigger download, faster game code |
+| `web-release-aot-threads` | Linux, Windows | Browser, AOT with threads; the host must send cross-origin isolation headers, which the export prints |
 
 ## Getting started
 
-Currently probably requires Linux. Come pester me on Discord if you want to run this on something that isn't Linux.
+Currently runs on Linux and Windows, x64 in both cases. Come pester me on Discord if you want to run this on something else.
 
-You need git and Python 3.10 or newer. The tool uses what you already have (your rustup, a suitable .NET SDK, Node 24) and installs whatever is missing into this checkout's `.tools/` directory: the pinned Rust toolchain, the .NET SDK and its wasm workload, Node, the wgpu-native and DXC prebuilts, and the pinned Chrome the browser tests run on. `./tool.bat provision user-wide` installs into your user directories instead, shared by every checkout. Anything that needs admin rights to install (a C++ compiler, the test display tools) is offered as the exact command, which runs only if you say so. (Please report any errors!)
+Install Git plus Python 3.10 or newer. Run `./tool.bat provision` and it'll do its best to sort things out; it won't install anything outside its local directories without permission. If you want things installed user-wide, which is a lot more space-efficient if you have more than one git checkout, `./tool.bat provision user-wide` does that. Anything that needs admin rights to install (a C++ compiler, the test display tools) is offered as the exact command, which runs only if you say so. (Please report any errors!)
 
 There is one entry point, `tool.bat`, which runs under both sh and cmd:
 
 ```
-./tool.bat build       # build everything: Rust, generated bindings, C#
-./tool.bat test        # the native test suites, then the static checks
-./tool.bat test-all    # the full matrix: Rust and C# tests on all three targets, plus the demo's desktop and web smokes
-./tool.bat check       # rustfmt, clippy, pyright; never modifies anything
-./tool.bat api         # regenerate the public API dump in docs/api
-./tool.bat provision   # where missing toolchains install: local (.tools/, the default) or user-wide
+./tool.bat build            # build everything: Rust, generated bindings, C#
+./tool.bat run <project>    # build a project and run it natively in a window
+./tool.bat serve <project>  # build a project for the web and serve it locally
+./tool.bat export <project> <target> <out-dir>   # build a release for one of the targets above
+
+./tool.bat test             # the native test suites, then the static checks
+./tool.bat test-all         # the full matrix: tests and smokes on all targets
+./tool.bat coverage         # code coverage of the engine's Rust and C# test suites (Linux only)
+./tool.bat check            # rustfmt, clippy, pyright; never modifies anything
+./tool.bat api              # regenerate the public API dump in docs/api
+./tool.bat provision        # where missing toolchains install: local (.tools/, the default) or user-wide
+./tool.bat notices --wgpu-native   # regenerate wgpu-native's committed license notices, after bumping its pin
+./tool.bat webgpu-bindgen   # regenerate the committed WebGPU bindings, after bumping the headers
 ```
 
-The demo game lives outside the engine's source as a Buckminster project. This runs it in a window until Escape or the close button; with `--headless` it runs 100 ticks without a window and exits, which is what the test matrix uses as its smoke test.
+The demo games live outside the engine's source as Buckminster projects.
+
+| Project | What it is |
+|---|---|
+| `demo/usergame` | Simple "demo game": a window drawing shaded quads and a cube, plus a checker texture loaded from its `content/`; it logs every input event, and `--headless` runs 100 ticks without a window for the test matrix |
+| `demo/raymarch` | A small GPU tech demo: a raymarched signed-distance scene in one full-screen pixel shader. Drag to orbit, wheel to zoom, click to send a pulse, Space to change scene |
+| `demo/empty` | A project with no code at all: it opens a window titled with its name that quits on close |
+
+To run natively:
 
 ```
-./tool.bat run demo/usergame [--headless]
+./tool.bat run demo/usergame
 ```
 
-The same game runs in the browser: this builds its web executable and serves the page at http://127.0.0.1:8000/ until Ctrl+C (WebGPU needs Chrome or Edge 137 or later).
+To run in the browser (WebGPU needs a reasonably modern browser):
 
 ```
-./tool.bat serve demo/usergame [port]
+./tool.bat serve demo/usergame [port] [--release] [--aot] [--threads]
 ```
 
-A release of it, as a folder of static files to upload (`game/`) and the debug files kept beside it (`symbols/`); `linux-x64` and `windows-x64` export the desktop game instead, each on its own OS.
+To export as a native platform release, as a folder of files to zip and ship (`game/`) and the debug files kept beside it (`symbols/`):
 
 ```
-./tool.bat export demo/usergame web-release-aot ../usergame-export
+./tool.bat export demo/usergame linux-x64 ../destination-directory-native
+```
+
+And the same, except for a web server to serve up to web browsers:
+
+```
+./tool.bat export demo/usergame web-release-aot ../destination-directory-web-aot
 ```
 
 Run cargo directly only from inside `src/`, where the pinned toolchain file lives.
 
-There isn't really a good way to "build a game on this" yet. Marathon and all that. Come pester me on Discord.
+In theory you can build a game on this! There is, as yet, no tutorial. Marathon and all that. Come pester me on Discord.
 
 ## Architecture and Philosophy
 
@@ -113,13 +138,13 @@ Buckminster is a microkernel-inspired game engine. All the game functionality is
 
 Most importantly: The default way to write anything must be simple, even at the cost of power and performance. However, power and performance *must* be available if needed, a la carte and without requiring extensive game-wide rewrites.
 
-Cross-version stability guarantees will be provided. I know how they're going to work! Right now none of them exist. I am aware they're important, but I will reiterate once again that nobody should be actually building a game on this.
+Cross-version stability guarantees will be provided. I know how they're going to work! Right now none of them exist, this thing is unstable ground and *will* break your code. I am aware stability is important, but I will reiterate once again that nobody should be actually building a game on this except *maybe* me and masochists.
 
 Everything should have automated tests. Near-100% test coverage is a starting point. Tests include performance, rendering output, and user interactions, to the greatest extent possible.
 
 This engine is heavily AI-coded, and the existence of good AI tools was a large nucleation site for starting this. Despite that, I don't plan to make this "an AI engine". I'm not personally interested in integrating generative AI into game design or in-game character behavior. Perhaps other people will do that, but this will never be mandatory; this engine is intended to be suitable for people who want to do the game-relevant parts by hand.
 
-That said, if you hate AI and anything built by it, you probably shouldn't use this engine.
+That said, if you hate AI and anything built by it, you probably shouldn't use this engine. I'd tell you go yell at the Big Walk guys some more instead, but they don't deserve it. So don't do that. Find something more productive to do.
 
 ## Layout
 
@@ -132,25 +157,31 @@ Source is organized by module, not by language. A module that spans both languag
 | `src/input`, `src/windowing` | Keyboard and window event vocabularies and their C# modules |
 | `src/rll`, `src/webgpu-sys` | The low-level rendering layer and the raw WebGPU bindings beneath it |
 | `src/rhl` | The high-level rendering layer: shader sets, materials, meshes and passes |
-| `src/general` | General-purpose managed code, such as the seeded PRNG (likely slated for removal) |
+| `src/text` | Text: shaping, line breaking and glyph rasterizing in Rust (Parley, ICU4X, skrifa), with `FontLibrary` and text layout exposed to C# |
+| `src/ui` | The retained UI: the widget tree, its layout engine, styles, painting and drawing, C# only |
+| `src/ui-reactive` | The reactive layer over the UI: describe a UI as plain C# over your own model objects, and each rebuild reconciles the widget tree |
+| `src/ui-windowing` | The glue between a UI and a window: fitting its scale and size to the window, and feeding it the window's mouse, keys and text |
+| `src/format-png-read` | Reading PNG files into an `Image<Rgba8>`, a package a project lists if it reads PNGs |
+| `src/compat-godot` | Help porting Godot games: today Godot's C# value types (vendored from GodotSharp, in namespace `Godot`) and conversions to and from Buckminster's |
+| `src/shader-compile` | The shader compiler's Rust half: turns DXC's output for each HLSL file into WGSL, and reports its resources and vertex inputs for binding |
+| `src/test-macros`, `src/test-support-text` | The Rust `#[test]` wrapper the engine's tests use, and the fonts the text tests register |
+| `src/general` | General-purpose managed code |
 | `src/wasm-root` | The Rust link root for the two wasm targets |
 | `src/host-desktop`, `src/host-web` | The desktop and web hosts, which a project's generated executables call |
 | `src/test-wasm` | The wasm test host: the C# suite under Node and in the browser |
-| `demo/usergame`, `demo/empty` | Two Buckminster projects built outside the engine's source: the demo game (`./tool.bat run demo/usergame`), and a project with no code at all |
 | `src/test-support`, `src/test-support-windowing`, `src/test-support-rll`, `src/api-dump` | Shared test infrastructure, the windowing and render test harnesses, and the extractor behind the `docs/api` dump |
 | `tools` | The build tooling behind `tool.bat`, all Python |
-| `docs/api` | The generated public API of every module, committed so API changes show up as diffs |
 
 ## Documentation
 
 - `docs/api/`: the current public API, one file per module.
 - `CLAUDE.md`: the working conventions the repo is developed under: workflow, style, commenting, and testing rules.
+- `CHANGELOG.md`: every user-facing change.
 
 The rest of the files are frankly not heavily reviewed and should be taken with much salt. This will be cleaned up in time.
 
 - `ARCHITECTURE.md`: the load-bearing decisions and conventions, from the FFI doctrine to coordinate systems.
 - `PLAN.md`: the milestone plan and the reasoning behind the foundation choices.
-- `CHANGELOG.md`: every user-facing change.
 - `docs/wasm-toolchain.md`: the pinned wasm toolchain set and how to re-verify it after a bump.
 
 ## License
