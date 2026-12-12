@@ -339,6 +339,29 @@ def export(game, out, log):
         driver.close()
 
 
+def suite(root, out, log):
+    pages = [root] if os.path.exists(os.path.join(root, "index.html")) else [os.path.join(root, name) for name in sorted(os.listdir(root)) if os.path.exists(os.path.join(root, name, "index.html"))]
+    driver = Driver(log)
+    try:
+        step(log, "session", lambda: driver.new_session(caps()))
+        for page in pages:
+            name = os.path.basename(page.rstrip("/")) or "page"
+            started = time.monotonic()
+            url = serve(page)
+            entry = log.setdefault("pages", {}).setdefault(name, {})
+            step(entry, "navigate", lambda: driver.s("POST", "/url", {"url": url}))
+            step(entry, "sentinel", lambda: wait_for(driver, "const o = document.getElementById('out'); return o && /BUCKMINSTER-TEST-EXIT:-?\\d+\\s*$/.test(o.textContent.trim()) ? o.textContent.trim().slice(-200) : null", 900))
+            step(entry, "text", lambda: driver.run("const o = document.getElementById('out'); return o ? o.textContent : document.body.innerText"))
+            step(entry, "console", lambda: driver.run("return window.__console"))
+            entry["s"] = round(time.monotonic() - started, 1)
+            text = entry["text"].get("value") or ""
+            with open(os.path.join(out, f"{name}.txt"), "w") as f:
+                f.write(text if isinstance(text, str) else json.dumps(text))
+            print(f"{name}: {entry['s']}s, tail {str(entry['sentinel'].get('value'))[-120:]!r}", flush=True)
+    finally:
+        driver.close()
+
+
 def main():
     mode = sys.argv[1]
     out = os.path.abspath(sys.argv[-1])
@@ -348,6 +371,8 @@ def main():
     try:
         if mode == "standalone":
             standalone(out, log)
+        elif mode == "suite":
+            suite(os.path.abspath(sys.argv[2]), out, log)
         else:
             export(os.path.abspath(sys.argv[2]), out, log)
     finally:

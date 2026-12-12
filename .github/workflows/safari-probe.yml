@@ -2,59 +2,56 @@ name: safari-probe
 on:
   push:
 
+env:
+  BUCKMINSTER_PROVISION_YES: "1"
+
 jobs:
-  metal:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-15]
-    runs-on: ${{ matrix.os }}
+  publish:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - run: swift probe/metal.swift
+      - run: sudo apt-get update
+      - name: Publish the test host and stage the Rust browser tests
+        run: ./tool.bat test-all --row cs-wasm-publish --row rust-wasm-browser-stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: suites
+          path: |
+            src/target/wasm-publish/test-wasm/debug/wwwroot
+            src/target/browser-rust-tests
+          include-hidden-files: true
 
-  safari:
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [standalone, export]
+  suites-safari:
+    needs: publish
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
-        if: matrix.mode == 'export'
         with:
-          name: web-release-game
-          path: game
-          run-id: 48974956269
-          github-token: ${{ github.token }}
+          name: suites
+          path: suites
+      - run: find suites -maxdepth 4 -name index.html | head -40
       - name: Allow WebGPU in a VM
-        run: |
-          for domain in -g com.apple.Safari com.apple.WebKit.GPU com.apple.WebKit.WebContent; do
-            defaults write $domain WebKitAllowWebGPUOnVMs -bool YES && echo "wrote $domain" || echo "could not write $domain"
-          done
-          defaults read -g WebKitAllowWebGPUOnVMs || true
+        run: defaults write -g WebKitAllowWebGPUOnVMs -bool YES
       - run: sudo safaridriver --enable
-      - name: Probe
-        timeout-minutes: 15
-        run: python3 probe/safari_probe.py ${{ matrix.mode }} ${{ matrix.mode == 'export' && 'game' || '' }} out
+      - name: C# wasm suite
+        timeout-minutes: 20
+        run: python3 probe/safari_probe.py suite "$(dirname "$(find suites -path '*wasm-publish/test-wasm/debug/wwwroot/index.html' | head -1)")" out-cs
+      - name: Rust wasm suites
+        if: always()
+        timeout-minutes: 20
+        run: python3 probe/safari_probe.py suite "$(find suites -type d -name browser-rust-tests | head -1)" out-rust
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: safari-${{ matrix.mode }}
-          path: out
+          name: suites-safari
+          path: |
+            out-cs
+            out-rust
 
-  chrome:
+  tool-on-mac:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
-      - name: Probe
-        timeout-minutes: 15
-        run: |
-          ls "$CHROMEWEBDRIVER" || true
-          PROBE_DRIVER="$CHROMEWEBDRIVER/chromedriver" python3 probe/safari_probe.py standalone out
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: chrome-standalone
-          path: out
+      - name: Export web-release on macOS
+        run: time ./tool.bat export demo/usergame web-release export-out
