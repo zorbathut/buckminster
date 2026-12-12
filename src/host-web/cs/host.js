@@ -710,41 +710,41 @@ export function diagnoseRenderFailure(stage, adapterUnavailable, gpu, secureCont
 // The notice's words per diagnosis: a title, paragraphs, and steps to follow, if any.
 const renderFailureCopy = {
     'insecure-context': {
-        title: '[PLACEHOLDER-COPY: This game can\'t draw on this page]',
-        paragraphs: ['[PLACEHOLDER-COPY: Browsers offer WebGPU, which this game draws with, only to secure pages (https, or a page on this computer), and this page isn\'t one. Whoever hosts the game needs to serve it over https.]'],
+        title: 'This game can\'t draw on this page',
+        paragraphs: ['Browsers offer WebGPU, which this game draws with, only to secure pages (https, or a page on this computer), and this page isn\'t one. Whoever hosts the game needs to serve it over https.'],
         steps: [],
     },
     'firefox-pref': {
-        title: '[PLACEHOLDER-COPY: WebGPU is turned off in this Firefox]',
-        paragraphs: ['[PLACEHOLDER-COPY: This game draws with WebGPU, which this Firefox has switched off. To turn it on:]'],
+        title: 'WebGPU is turned off in this Firefox',
+        paragraphs: ['This game draws with WebGPU, which this Firefox has switched off. To turn it on:'],
         steps: [
-            '[PLACEHOLDER-COPY: Open about:config in a new tab, and accept its warning.]',
-            '[PLACEHOLDER-COPY: Search for dom.webgpu.enabled, and set it to true.]',
-            '[PLACEHOLDER-COPY: Reload this page.]',
+            'Open about:config in a new tab, and accept its warning.',
+            'Search for dom.webgpu.enabled, and set it to true.',
+            'Reload this page.',
         ],
     },
     'chrome-flag': {
-        title: '[PLACEHOLDER-COPY: WebGPU is turned off in this browser]',
-        paragraphs: ['[PLACEHOLDER-COPY: This game draws with WebGPU, which this browser keeps behind a flag on Linux. To turn it on:]'],
+        title: 'WebGPU is turned off in this browser',
+        paragraphs: ['This game draws with WebGPU, which this browser keeps behind a flag on Linux. To turn it on:'],
         steps: [
-            '[PLACEHOLDER-COPY: Open chrome://flags in a new tab.]',
-            '[PLACEHOLDER-COPY: Search for "Unsafe WebGPU Support" and "Vulkan", and set both to Enabled.]',
-            '[PLACEHOLDER-COPY: Relaunch the browser, and reload this page.]',
+            'Open chrome://flags in a new tab.',
+            'Search for "Unsafe WebGPU Support" and "Vulkan", and set both to Enabled.',
+            'Relaunch the browser, and reload this page.',
         ],
     },
     'api-missing': {
-        title: '[PLACEHOLDER-COPY: This browser doesn\'t offer WebGPU]',
-        paragraphs: ['[PLACEHOLDER-COPY: This game draws with WebGPU, which this browser doesn\'t offer, or has turned off. A current version of Chrome, Edge, Safari or Firefox can run it.]'],
+        title: 'This browser doesn\'t offer WebGPU',
+        paragraphs: ['This game draws with WebGPU, which this browser doesn\'t offer, or has turned off. A current version of Chrome, Edge, Safari or Firefox can run it.'],
         steps: [],
     },
     'adapter-refused': {
-        title: '[PLACEHOLDER-COPY: The browser wouldn\'t give this game a graphics device]',
-        paragraphs: ['[PLACEHOLDER-COPY: This browser has WebGPU, but refused the game a graphics adapter. Browsers do that for graphics cards or drivers they don\'t trust. Updating the graphics driver or the browser may help.]'],
+        title: 'The browser wouldn\'t give this game a graphics device',
+        paragraphs: ['This browser has WebGPU, but refused the game a graphics adapter. Browsers do that for graphics cards or drivers they don\'t trust. Updating the graphics driver or the browser may help.'],
         steps: [],
     },
     'unknown': {
-        title: '[PLACEHOLDER-COPY: This game couldn\'t start its graphics]',
-        paragraphs: ['[PLACEHOLDER-COPY: Something kept WebGPU, which this game draws with, from starting. The details below are what the game saw; include them if you report this.]'],
+        title: 'This game couldn\'t start its graphics',
+        paragraphs: ['Something kept WebGPU, which this game draws with, from starting. The details below are what the game saw; include them if you report this.'],
         steps: [],
     },
 };
@@ -824,7 +824,7 @@ function showRenderFailure(detail) {
             notice.append(steps);
         }
         const heading = document.createElement('h2');
-        heading.textContent = '[PLACEHOLDER-COPY: Details]';
+        heading.textContent = 'Details';
         notice.append(heading);
         document.body.append(notice);
         for (const element of document.body.children) {

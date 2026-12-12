@@ -71,7 +71,7 @@ internal sealed class GlyphAtlas
         if (pages.Count - pagesAtFrameStart > PageLimit && !reportedThrashing)
         {
             reportedThrashing = true;
-            Log.Warn($"UI text: one frame's glyphs filled {pages.Count - pagesAtFrameStart} atlas pages, more than the {PageLimit} the atlas keeps, so every frame rasterizes its text again. [PLACEHOLDER-COPY: Draw less text at once, or at fewer sizes.]", "ui");
+            Log.Warn($"UI text: one frame's glyphs filled {pages.Count - pagesAtFrameStart} atlas pages, more than the {PageLimit} the atlas keeps, so every frame rasterizes its text again. Draw less text at once, or at fewer sizes, or increase the page limit, or come pester the engine developers to change things.", "ui");
         }
         if (pages.Count <= PageLimit)
         {
@@ -89,7 +89,7 @@ internal sealed class GlyphAtlas
         if (!reportedTooBig)
         {
             reportedTooBig = true;
-            Log.Error($"UI text: {what}, so it isn't drawn. [PLACEHOLDER-COPY: Text this large isn't supported yet.]", "ui");
+            Log.Error($"UI text: {what}, so it isn't drawn. Text this large isn't supported yet; come pester the Buckminster devs if you need it.", "ui");
         }
     }
 
