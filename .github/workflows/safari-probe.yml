@@ -23,8 +23,7 @@ jobs:
       - name: tool.bat build on macOS
         run: |
           start=$(date +%s)
-          BUCKMINSTER_DXC=$PWD/dxc-build/bin/dxc ./tool.bat build > build.log 2>&1
-          code=$?
+          BUCKMINSTER_DXC=$PWD/dxc-build/bin/dxc ./tool.bat build > build.log 2>&1 && code=0 || code=$?
           grep -v "^   Compiling\|^  Restored\|^  Determining" build.log | tail -150
           echo "build exit $code in $(( $(date +%s) - start ))s"
           exit $code
