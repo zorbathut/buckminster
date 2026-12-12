@@ -101,6 +101,8 @@ public class FrameLoopWebTests
             stop = true;
             stoppedAt = frames + 1;
         }
+        // The frame that sees stop returns false and ends the loop; a loaded browser can space frames past Settle, and a loop still running refuses the next test's start.
+        await Until(() => frames >= stoppedAt);
         await Settle();
         Assert.That(refused, Is.Not.Null, "a second loop on one thread is refused");
         Assert.That(frames, Is.LessThanOrEqualTo(stoppedAt));
