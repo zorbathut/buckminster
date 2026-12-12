@@ -319,6 +319,12 @@ mod tests {
                 ),
                 method("configure", "method", "render_surface_configure"),
                 method("present", "method", "render_surface_present"),
+                method("has_presented", "method", "render_surface_has_presented"),
+                method("capture_start", "method", "render_surface_capture_start"),
+                method("capture_status", "method", "render_surface_capture_status"),
+                method("capture_width", "method", "render_surface_capture_width"),
+                method("capture_height", "method", "render_surface_capture_height"),
+                method("capture_take", "method", "render_surface_capture_take"),
                 method("destroy", "destroy", "render_surface_destroy"),
             ]
         );

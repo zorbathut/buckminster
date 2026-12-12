@@ -6,14 +6,14 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::{Arc, Weak};
 
-use buckminster_core::ffi::{FfiCode, FfiError, buckminster_object};
+use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export, buckminster_object};
 use buckminster_core::rid::Rid;
 use buckminster_webgpu_sys::webgpu as wg;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 
 use crate::handle;
 use crate::render::DeviceCtx;
-use crate::resource::TextureEntry;
+use crate::resource::{ReadbackNames, ReadbackSlot, RenderReadbackStatus, TextureEntry};
 use crate::vocab::{
     RenderSurfaceConfiguration, RenderTextureFormat, no_label, texture_usage_to_wgpu,
 };
@@ -43,6 +43,7 @@ enum SurfaceSourceKind {
         hinstance: *mut c_void,
         hwnd: *mut c_void,
     },
+    Offscreen,
     #[cfg(target_os = "emscripten")]
     Canvas {
         // NUL-terminated as well as length-bounded: emdawnwebgpu ignores the string view's length and reads the selector as a C string, so without the NUL its canvas lookup reads past the end into whatever the heap holds, and finds the canvas only when the next byte happens to be zero.
@@ -64,6 +65,14 @@ impl SurfaceSource {
             kind,
             window: Some(window),
         })
+    }
+
+    /// No window: the surface renders into a texture of its own, made at each Configure, which test support reads back (`render_surface_capture_start`). For a test platform that has no display; a product host presents to a window.
+    pub fn offscreen() -> SurfaceSource {
+        SurfaceSource {
+            kind: SurfaceSourceKind::Offscreen,
+            window: None,
+        }
     }
 
     /// The page canvas a CSS selector names (e.g. "#buckminster-window-1"), for the web host. Not raw-window-handle's WebCanvas, which identifies canvases the wasm-bindgen way and carries no selector, the one thing the web provider takes. A canvas the page hands to a worker reaches it an event-loop turn after the window is made, so the surface may be made before its canvas has arrived, and is then created when it does. Fails on a selector holding a NUL byte, which the provider would cut short.
@@ -195,12 +204,65 @@ fn canvas_surface(instance: wg::WGPUInstance, selector: &std::ffi::CStr) -> wg::
 // What a surface's first successful present logs after its handle, once per surface: a sentinel tooling matches as the evidence a project drew (tools/lib/projectsmoke.py FIRST_PRESENT, pinned to this by its test), so changing it means changing that. On web, where Present only ends the frame, it means the first frame was submitted.
 const FIRST_PRESENT: &str = "presented its first frame";
 
-pub(crate) struct SurfaceEntry {
-    // Null exactly while `pending` holds a selector.
-    surface: wg::WGPUSurface,
+// What a surface presents through.
+enum Backing {
+    // A window's or a canvas's WGPUSurface. Null only in test dummies.
+    Surface(wg::WGPUSurface),
     // A canvas surface's selector while its canvas hasn't reached this thread (SurfaceSource::canvas): the surface is created when it arrives, at the first acquire after, and configured with the configuration the entry stored meanwhile; until then acquires skip their frames. Capabilities don't wait for it (`capabilities`).
     #[cfg(target_os = "emscripten")]
-    pending: Option<std::ffi::CString>,
+    PendingCanvas(std::ffi::CString),
+    // No window (SurfaceSource::offscreen): frames render into a texture the entry owns.
+    Offscreen(OffscreenImage),
+}
+
+// An offscreen surface's one image. Each frame hands out the same texture, so a frame starts with the last one's contents, which a real swapchain doesn't promise; one image is enough to capture the last presented frame exactly, since a capture's copy is queued after that frame's submit and before the next one's.
+struct OffscreenImage {
+    // Made at each nonzero Configure, with CopySrc added for capture; None until then and while parked.
+    texture: Option<OffscreenTexture>,
+    // Whether the texture holds a presented frame: set by Present, cleared by an acquire (the frame being drawn isn't presented yet) and by Configure (a new image).
+    presented: bool,
+    capture: ReadbackSlot,
+}
+
+struct OffscreenTexture(wg::WGPUTexture);
+
+impl Drop for OffscreenTexture {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { wg::wgpuTextureRelease(self.0) };
+        }
+    }
+}
+
+impl OffscreenImage {
+    // No image yet: configuring makes one.
+    fn empty() -> OffscreenImage {
+        OffscreenImage {
+            texture: None,
+            presented: false,
+            capture: ReadbackSlot::new(&SURFACE_CAPTURE),
+        }
+    }
+}
+
+const SURFACE_CAPTURE: ReadbackNames = ReadbackNames {
+    subject: "this surface",
+    status: "CaptureStatus",
+    none: "no capture of this surface is in flight (none was started, or a Configure since ended it)",
+};
+
+// What an offscreen surface offers: RGBA8 alone, its sRGB-encoding form first, and the usages of an ordinary render target. Fixed, since there is no display to ask; desktop surfaces usually prefer BGRA (ARCHITECTURE "Hosts behave alike").
+const OFFSCREEN_FORMATS: [wg::WGPUTextureFormat; 2] = [
+    wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8UnormSrgb,
+    wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8Unorm,
+];
+const OFFSCREEN_USAGES: wg::WGPUTextureUsage = wg::WGPUTextureUsage_RenderAttachment
+    | wg::WGPUTextureUsage_TextureBinding
+    | wg::WGPUTextureUsage_CopySrc
+    | wg::WGPUTextureUsage_CopyDst;
+
+pub(crate) struct SurfaceEntry {
+    backing: Backing,
     config: SurfaceConfig,
     frame: Frame,
     // A presented frame's texture still alive at the next acquire is reported once per surface: it leaks every frame, so once is the signal and more is noise.
@@ -218,8 +280,10 @@ unsafe impl Send for SurfaceEntry {}
 // The surface must be released before the fields drop: dropping the window first could destroy the native window under a live WGPUSurface. Null-guarded for test dummies; the release fn is not documented null-tolerant.
 impl Drop for SurfaceEntry {
     fn drop(&mut self) {
-        if !self.surface.is_null() {
-            unsafe { wg::wgpuSurfaceRelease(self.surface) };
+        if let Backing::Surface(surface) = self.backing
+            && !surface.is_null()
+        {
+            unsafe { wg::wgpuSurfaceRelease(surface) };
         }
     }
 }
@@ -327,7 +391,7 @@ impl SurfaceEntry {
         ctx: DeviceCtx,
         call: &str,
     ) -> Result<bool, FfiError> {
-        let Some(selector) = &self.pending else {
+        let Backing::PendingCanvas(selector) = &self.backing else {
             return Ok(true);
         };
         if !canvas_found(selector) {
@@ -344,8 +408,7 @@ impl SurfaceEntry {
                 ),
             ));
         }
-        self.surface = created;
-        self.pending = None;
+        self.backing = Backing::Surface(created);
         if let SurfaceConfig::Configured {
             format,
             base,
@@ -356,7 +419,7 @@ impl SurfaceEntry {
         {
             unsafe {
                 configure_raw(
-                    self.surface,
+                    created,
                     ctx.live().device,
                     base,
                     stored_view_format(format, base),
@@ -369,15 +432,53 @@ impl SurfaceEntry {
         Ok(true)
     }
 
+    // An offscreen surface's image; refuses a window's surface, which test support has no business reading.
+    fn offscreen(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        call: &str,
+    ) -> Result<&mut OffscreenImage, FfiError> {
+        match &mut self.backing {
+            Backing::Offscreen(image) => Ok(image),
+            _ => Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{call}: surface {:#x} presents to a window; only an offscreen surface can be captured",
+                    surface.raw()
+                ),
+            )),
+        }
+    }
+
+    // The WGPUSurface of a backing that has one by now: a window's, or a canvas's once it arrived.
+    fn surface_raw(&self) -> wg::WGPUSurface {
+        match &self.backing {
+            Backing::Surface(surface) => *surface,
+            #[cfg(target_os = "emscripten")]
+            Backing::PendingCanvas(_) => {
+                unreachable!("a pending canvas's surface is made by `arrive` before any use")
+            }
+            Backing::Offscreen(_) => {
+                unreachable!("an offscreen surface has no WGPUSurface; its callers branch first")
+            }
+        }
+    }
+
     // The surface's native formats in its preference order and the usages it supports, or why it has none: capabilities.formats is provider-allocated, and freeMembers runs on every path. A pending canvas asks with its null surface, which emdawnwebgpu never reads: it answers every canvas alike, from the browser's preferred canvas format (docs/wasm-toolchain.md checklist, emdawnwebgpu bumps).
     fn capabilities(
         &self,
         adapter: wg::WGPUAdapter,
         call: &str,
     ) -> Result<(Vec<wg::WGPUTextureFormat>, wg::WGPUTextureUsage), FfiError> {
+        let surface = match &self.backing {
+            Backing::Surface(surface) => *surface,
+            #[cfg(target_os = "emscripten")]
+            Backing::PendingCanvas(_) => ptr::null_mut(),
+            Backing::Offscreen(_) => return Ok((OFFSCREEN_FORMATS.to_vec(), OFFSCREEN_USAGES)),
+        };
         unsafe {
             let mut capabilities = std::mem::zeroed::<wg::WGPUSurfaceCapabilities>();
-            let status = wg::wgpuSurfaceGetCapabilities(self.surface, adapter, &mut capabilities);
+            let status = wg::wgpuSurfaceGetCapabilities(surface, adapter, &mut capabilities);
             let formats = if status == wg::WGPUStatus_WGPUStatus_Success
                 && !capabilities.formats.is_null()
             {
@@ -469,17 +570,37 @@ impl SurfaceEntry {
         };
         let vocabulary_format = RenderTextureFormat::from_wgpu(format)
             .expect("Configure accepts only vocabulary formats");
+        if let Backing::Offscreen(image) = &mut self.backing {
+            let texture = image
+                .texture
+                .as_ref()
+                .expect("a configured offscreen surface has its texture")
+                .0;
+            image.presented = false;
+            // The frame's TextureEntry releases its reference when destroyed; the image keeps its own.
+            unsafe { wg::wgpuTextureAddRef(texture) };
+            let token = Arc::new(());
+            self.frame = Frame::Out(Arc::downgrade(&token));
+            return Ok(Some(TextureEntry::new_frame(
+                texture,
+                width,
+                height,
+                vocabulary_format,
+                token,
+            )));
+        }
         // A canvas still on its way skips the frame, the one a new window on a threaded web build costs.
         #[cfg(target_os = "emscripten")]
         if !self.arrive(surface, ctx, CALL)? {
             return Ok(None);
         }
+        let raw = self.surface_raw();
         if abandoned {
             // A canvas hands out a fresh texture each turn whatever happened to the last, so only a native swapchain needs recreating.
             #[cfg(not(target_os = "emscripten"))]
             unsafe {
                 configure_raw(
-                    self.surface,
+                    raw,
                     gpu.device,
                     base,
                     stored_view_format(format, base),
@@ -493,7 +614,7 @@ impl SurfaceEntry {
         // The texture is ReturnedWithOwnership on every status, so each skip releases it.
         for attempt in 0..2 {
             let mut surface_texture = unsafe { std::mem::zeroed::<wg::WGPUSurfaceTexture>() };
-            unsafe { wg::wgpuSurfaceGetCurrentTexture(self.surface, &mut surface_texture) };
+            unsafe { wg::wgpuSurfaceGetCurrentTexture(raw, &mut surface_texture) };
             let status = surface_texture.status;
             let release_texture = || {
                 if !surface_texture.texture.is_null() {
@@ -518,7 +639,7 @@ impl SurfaceEntry {
                 wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_Outdated => {
                     release_texture();
                     if attempt == 0 {
-                        unsafe { configure_raw(self.surface, gpu.device, base, stored_view_format(format, base), usage, width, height) };
+                        unsafe { configure_raw(raw, gpu.device, base, stored_view_format(format, base), usage, width, height) };
                         continue;
                     }
                     log::debug!("{CALL}: surface {:#x} still outdated after reconfigure; skipping the frame", surface.raw());
@@ -583,6 +704,17 @@ impl SurfaceEntry {
             );
             return None;
         }
+        if let SurfaceSourceKind::Offscreen = kind {
+            return Some(SurfaceEntry {
+                backing: Backing::Offscreen(OffscreenImage::empty()),
+                config: SurfaceConfig::NeverConfigured,
+                frame: Frame::None,
+                frame_leak_reported: false,
+                lost_streak: 0,
+                first_present_logged: false,
+                _window: window,
+            });
+        }
         let descriptor_label = no_label();
         // SAFETY: `kind` was read from `window`, which the entry owns and drops only after releasing the surface; raw-window-handle's contract is that an object's handles last as long as it does (the reading wgpu's safe create_surface relies on). An X window id is outside that promise: a stale one is an X protocol error, not memory unsafety.
         // Each chain struct is a local that lives through the create call, which copies what it needs.
@@ -633,12 +765,12 @@ impl SurfaceEntry {
                     };
                     wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
                 }
+                SurfaceSourceKind::Offscreen => unreachable!("made above, with no WGPUSurface"),
                 #[cfg(target_os = "emscripten")]
                 SurfaceSourceKind::Canvas { selector } => {
                     if !canvas_found(&selector) {
                         return Some(SurfaceEntry {
-                            surface: ptr::null_mut(),
-                            pending: Some(selector),
+                            backing: Backing::PendingCanvas(selector),
                             config: SurfaceConfig::NeverConfigured,
                             frame: Frame::None,
                             frame_leak_reported: false,
@@ -659,9 +791,7 @@ impl SurfaceEntry {
             return None;
         }
         Some(SurfaceEntry {
-            surface,
-            #[cfg(target_os = "emscripten")]
-            pending: None,
+            backing: Backing::Surface(surface),
             config: SurfaceConfig::NeverConfigured,
             frame: Frame::None,
             frame_leak_reported: false,
@@ -701,8 +831,11 @@ impl SurfaceEntry {
         self.frame_settle(surface, CALL)?;
         if configuration.width == 0 || configuration.height == 0 {
             // A pending canvas has nothing configured yet; its arrival applies the stored configuration.
-            if !self.surface.is_null() {
-                unsafe { wg::wgpuSurfaceUnconfigure(self.surface) };
+            match &mut self.backing {
+                Backing::Surface(raw) => unsafe { wg::wgpuSurfaceUnconfigure(*raw) },
+                #[cfg(target_os = "emscripten")]
+                Backing::PendingCanvas(_) => {}
+                Backing::Offscreen(image) => *image = OffscreenImage::empty(),
             }
             self.config = SurfaceConfig::ZeroSized;
             self.frame = Frame::None;
@@ -734,10 +867,10 @@ impl SurfaceEntry {
             ));
         }
         // A pending canvas gets this configuration when it arrives.
-        if !self.surface.is_null() {
-            unsafe {
+        match &mut self.backing {
+            Backing::Surface(raw) => unsafe {
                 configure_raw(
-                    self.surface,
+                    *raw,
                     gpu.device,
                     base,
                     view_format,
@@ -745,7 +878,35 @@ impl SurfaceEntry {
                     configuration.width,
                     configuration.height,
                 )
-            };
+            },
+            #[cfg(target_os = "emscripten")]
+            Backing::PendingCanvas(_) => {}
+            Backing::Offscreen(image) => {
+                let view_formats = view_format.as_slice();
+                let descriptor = wg::WGPUTextureDescriptor {
+                    nextInChain: ptr::null_mut(),
+                    label: no_label(),
+                    usage: usage | wg::WGPUTextureUsage_CopySrc,
+                    dimension: wg::WGPUTextureDimension_WGPUTextureDimension_2D,
+                    size: wg::WGPUExtent3D {
+                        width: configuration.width,
+                        height: configuration.height,
+                        depthOrArrayLayers: 1,
+                    },
+                    format: base,
+                    mipLevelCount: 1,
+                    sampleCount: 1,
+                    viewFormatCount: view_formats.len(),
+                    viewFormats: view_formats.as_ptr(),
+                };
+                // A new image, so neither the last presented frame nor a capture of it carries over.
+                *image = OffscreenImage {
+                    texture: Some(OffscreenTexture(unsafe {
+                        wg::wgpuDeviceCreateTexture(gpu.device, &descriptor)
+                    })),
+                    ..OffscreenImage::empty()
+                };
+            }
         }
         self.config = SurfaceConfig::Configured {
             format,
@@ -786,10 +947,13 @@ impl SurfaceEntry {
             }
         };
         self.frame = Frame::Presented(token);
+        if let Backing::Offscreen(image) = &mut self.backing {
+            image.presented = true;
+        }
         // The browser presents a canvas's frame itself when the animation-frame task that rendered it returns; emdawnwebgpu aborts on an explicit present. So on web, Present only ends the frame.
         #[cfg(not(target_os = "emscripten"))]
-        {
-            let status = unsafe { wg::wgpuSurfacePresent(self.surface) };
+        if let Backing::Surface(raw) = self.backing {
+            let status = unsafe { wg::wgpuSurfacePresent(raw) };
             if status != wg::WGPUStatus_WGPUStatus_Success {
                 return Err(FfiError::new(
                     FfiCode::External,
@@ -807,6 +971,106 @@ impl SurfaceEntry {
         Ok(())
     }
 
+    /// Whether an offscreen surface holds a presented frame: one presented since its last Configure, with no acquire since. For test support, which waits on it. Fails for a window's surface.
+    #[object(internal)]
+    #[expect(unused_variables)]
+    fn has_presented(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<bool, FfiError> {
+        Ok(self
+            .offscreen(surface, "render_surface_has_presented")?
+            .presented)
+    }
+
+    /// Starts reading back an offscreen surface's last presented frame, as RGBA8 in the format it was configured with: copies it into a mappable buffer and requests the map. RenderPump completes it; poll CaptureStatus, then CaptureTake with a buffer of CaptureWidth x CaptureHeight x 4 bytes. A Configure ends a capture in flight. For test support, never sim input. Fails for a window's surface, one with no presented frame, or one with a capture in flight.
+    #[object(internal)]
+    fn capture_start(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<(), FfiError> {
+        const CALL: &str = "render_surface_capture_start";
+        let gpu = ctx.live();
+        let config = self.config;
+        let image = self.offscreen(surface, CALL)?;
+        let (
+            SurfaceConfig::Configured {
+                base,
+                width,
+                height,
+                ..
+            },
+            Some(texture),
+            true,
+        ) = (config, &image.texture, image.presented)
+        else {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{CALL}: surface {:#x} has no presented frame to capture (none presented since its last Configure, or one acquired since)",
+                    surface.raw()
+                ),
+            ));
+        };
+        let format = RenderTextureFormat::from_wgpu(base)
+            .expect("an offscreen surface is configured only with RGBA8 formats");
+        let texture = texture.0;
+        image
+            .capture
+            .start(CALL, gpu.device, gpu.queue, texture, width, height, format)
+    }
+
+    /// Where the surface's capture stands. Fails when none was started, or a Configure ended it.
+    #[object(internal)]
+    #[expect(unused_variables)]
+    fn capture_status(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<RenderReadbackStatus, FfiError> {
+        const CALL: &str = "render_surface_capture_status";
+        self.offscreen(surface, CALL)?.capture.status(CALL)
+    }
+
+    /// The width in pixels of the frame CaptureTake hands back: the surface's configured width when the capture started.
+    #[object(internal)]
+    #[expect(unused_variables)]
+    fn capture_width(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<u32, FfiError> {
+        const CALL: &str = "render_surface_capture_width";
+        Ok(self.offscreen(surface, CALL)?.capture.size(CALL)?.0)
+    }
+
+    /// The height in pixels of the frame CaptureTake hands back: the surface's configured height when the capture started.
+    #[object(internal)]
+    #[expect(unused_variables)]
+    fn capture_height(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<u32, FfiError> {
+        const CALL: &str = "render_surface_capture_height";
+        Ok(self.offscreen(surface, CALL)?.capture.size(CALL)?.1)
+    }
+
+    /// Takes a Ready capture's pixels, tightly packed RGBA8 rows from the top, and ends the capture. Fails unless it is Ready; a Failed one is ended too, with the provider's reason.
+    #[object(internal)]
+    #[expect(unused_variables)]
+    fn capture_take(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+        pixels: &mut [u8],
+    ) -> Result<(), FfiError> {
+        const CALL: &str = "render_surface_capture_take";
+        self.offscreen(surface, CALL)?.capture.take(CALL, pixels)
+    }
+
     /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.
     #[object(destroy)]
     fn destroy(self) {
@@ -819,6 +1083,14 @@ impl SurfaceEntry {
             );
         }
     }
+}
+
+/// Creates an offscreen surface on the demesne (SurfaceSource::offscreen): no window, frames render into a texture of its own, and test support captures the last presented one. For test platforms, which have no display; returns the null handle, with the reason logged, when the demesne has no ready render device.
+#[buckminster_export(ret_names(surface))]
+pub(crate) fn render_surface_create_offscreen(
+    demesne: Rid<buckminster_core::handle::Demesne>,
+) -> Result<Rid<handle::Surface>, FfiError> {
+    render_surface_create(demesne, SurfaceSource::offscreen())
 }
 
 // The ready-demesne tests need a WebGPU adapter (GPU-less CI runs on lavapipe, which test-all's windowed-smoke prerequisites install). Real surfaces need a live window, so this covers only the headless-reachable paths.
@@ -1190,7 +1462,7 @@ mod tests {
 
     fn bare_entry(frame: Frame) -> SurfaceEntry {
         SurfaceEntry {
-            surface: ptr::null_mut(),
+            backing: Backing::Surface(ptr::null_mut()),
             config: SurfaceConfig::NeverConfigured,
             frame,
             frame_leak_reported: false,
@@ -1198,6 +1470,25 @@ mod tests {
             first_present_logged: false,
             _window: None,
         }
+    }
+
+    #[buckminster_test_support::test]
+    fn an_offscreen_surface_offers_rgba8_srgb_first_without_asking_any_provider() {
+        let mut entry = bare_entry(Frame::None);
+        entry.backing = Backing::Offscreen(OffscreenImage::empty());
+        // A null adapter: the provider is never asked, since there is no WGPUSurface to ask about.
+        let (native, usages) = entry
+            .capabilities(ptr::null_mut(), "probe")
+            .expect("an offscreen surface's capabilities are fixed");
+        assert_eq!(
+            format_preferred(&formats_offered(&native)),
+            Some(RenderTextureFormat::Rgba8UnormSrgb)
+        );
+        assert_eq!(
+            format_configured(&native, RGBA8_SRGB),
+            Some((RGBA8_SRGB, None))
+        );
+        assert_ne!(usages & wg::WGPUTextureUsage_RenderAttachment, 0);
     }
 
     #[buckminster_test_support::test]
@@ -1312,7 +1603,7 @@ mod tests {
                 let (registry, _ctx) = crate::render::surface_children(demesne, d)
                     .expect("a ready demesne has render state");
                 Ok(registry.insert(SurfaceEntry {
-                    surface: ptr::null_mut(),
+                    backing: Backing::Surface(ptr::null_mut()),
                     config: SurfaceConfig::NeverConfigured,
                     frame: Frame::None,
                     frame_leak_reported: false,

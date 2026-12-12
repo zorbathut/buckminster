@@ -42,6 +42,9 @@ impl SurfaceSource {
         window: impl HasWindowHandle + HasDisplayHandle + Send + 'static,
     ) -> Option<SurfaceSource>;
 
+    /// No window: the surface renders into a texture of its own, made at each Configure, which test support reads back (`render_surface_capture_start`). For a test platform that has no display; a product host presents to a window.
+    pub fn offscreen() -> SurfaceSource;
+
     /// The page canvas a CSS selector names (e.g. "#buckminster-window-1"), for the web host. Not raw-window-handle's WebCanvas, which identifies canvases the wasm-bindgen way and carries no selector, the one thing the web provider takes. A canvas the page hands to a worker reaches it an event-loop turn after the window is made, so the surface may be made before its canvas has arrived, and is then created when it does. Fails on a selector holding a NUL byte, which the provider would cut short.
     #[cfg(target_os = "emscripten")]
     pub fn canvas(selector: &str) -> Result<SurfaceSource, FfiError>;
@@ -81,6 +84,55 @@ impl SurfaceEntry {
         &mut self,
         surface: Rid<handle::Surface>,
         ctx: DeviceCtx,
+    ) -> Result<(), FfiError>;
+
+    /// Whether an offscreen surface holds a presented frame: one presented since its last Configure, with no acquire since. For test support, which waits on it. Fails for a window's surface.
+    #[object(internal)]
+    fn has_presented(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<bool, FfiError>;
+
+    /// Starts reading back an offscreen surface's last presented frame, as RGBA8 in the format it was configured with: copies it into a mappable buffer and requests the map. RenderPump completes it; poll CaptureStatus, then CaptureTake with a buffer of CaptureWidth x CaptureHeight x 4 bytes. A Configure ends a capture in flight. For test support, never sim input. Fails for a window's surface, one with no presented frame, or one with a capture in flight.
+    #[object(internal)]
+    fn capture_start(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<(), FfiError>;
+
+    /// Where the surface's capture stands. Fails when none was started, or a Configure ended it.
+    #[object(internal)]
+    fn capture_status(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<RenderReadbackStatus, FfiError>;
+
+    /// The width in pixels of the frame CaptureTake hands back: the surface's configured width when the capture started.
+    #[object(internal)]
+    fn capture_width(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<u32, FfiError>;
+
+    /// The height in pixels of the frame CaptureTake hands back: the surface's configured height when the capture started.
+    #[object(internal)]
+    fn capture_height(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<u32, FfiError>;
+
+    /// Takes a Ready capture's pixels, tightly packed RGBA8 rows from the top, and ends the capture. Fails unless it is Ready; a Failed one is ended too, with the provider's reason.
+    #[object(internal)]
+    fn capture_take(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+        pixels: &mut [u8],
     ) -> Result<(), FfiError>;
 
     /// Destroys a surface, releasing its GPU object and its hold on the host's window immediately rather than at demesne teardown.

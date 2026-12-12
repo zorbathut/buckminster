@@ -656,6 +656,12 @@ impl ReadbackSlot {
         Ok(self.started(call)?.readback.status())
     }
 
+    // The width and height of the readback in flight, which a take's buffer must hold.
+    pub(crate) fn size(&self, call: &str) -> Result<(u32, u32), FfiError> {
+        let in_flight = self.started(call)?;
+        Ok((in_flight.width, in_flight.height))
+    }
+
     pub(crate) fn take(&mut self, call: &str, pixels: &mut [u8]) -> Result<(), FfiError> {
         let in_flight = self.started(call)?;
         let expected =
