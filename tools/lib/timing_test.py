@@ -134,6 +134,11 @@ class Labels(unittest.TestCase):
             self.assertEqual(timing.command_label([sys.executable, "-u", os.path.join(root, "tools", "check.py")], root), "python -u tools/check.py")
             self.assertEqual(timing.command_label(["dotnet", "test", "--solution", os.path.join(root, "demo", "usergame", "BuckminsterDemo.slnx")], root), "dotnet test --solution demo/usergame/BuckminsterDemo.slnx")
 
+    def test_a_windows_checkouts_paths_are_named_with_forward_slashes(self) -> None:
+        root = "C:\\work\\checkout"
+        self.assertEqual(timing.command_label([sys.executable, "-u", root + "\\tools\\check.py"], root), "python -u tools/check.py")
+        self.assertEqual(timing.label(f"publish {root}\\demo\\usergame to {root}", root), "publish demo/usergame to .")
+
     def test_cargos_hash_suffix_is_dropped(self) -> None:
         self.assertEqual(timing.label("buckminster_core-0123456789abcdef.wasm", "/x"), "buckminster_core.wasm")
         self.assertEqual(timing.label("rll-0123456789abcdef", "/x"), "rll")

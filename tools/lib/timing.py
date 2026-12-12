@@ -169,7 +169,8 @@ _CARGO_HASH = re.compile(r"-[0-9a-f]{16}(?=$|\.)")
 def label(text: str, root: str) -> str:
     """A span name that's the same in every checkout and on every build: paths under `root` relative to it, the tool's own Python as `python`, and cargo's hash suffixes dropped."""
     text = text.replace(sys.executable, "python")
-    text = text.replace(os.path.join(root, ""), "").replace(root, ".")
+    # Paths under the root relative to it, their parts joined with / on every host, so a Windows checkout's are named as a Linux one's.
+    text = re.sub(re.escape(root) + r"[\\/](\S*)", lambda match: match.group(1).replace("\\", "/"), text).replace(root, ".")
     return _CARGO_HASH.sub("", text)
 
 
