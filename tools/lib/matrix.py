@@ -44,8 +44,13 @@ class Platform(enum.Enum):
     WINDOWS = "windows"
 
     @staticmethod
+    def here() -> "Platform | None":
+        """This host, or None on one no Platform names (macOS)."""
+        return util.platformswitch(linux=Platform.LINUX, windows=Platform.WINDOWS, mac=None)
+
+    @staticmethod
     def current() -> "Platform":
-        platform = util.platformswitch(linux=Platform.LINUX, windows=Platform.WINDOWS, mac=None)
+        platform = Platform.here()
         if platform is None:
             raise SelectionError(f"test-all runs on Linux and Windows, not {sys.platform}")
         return platform
