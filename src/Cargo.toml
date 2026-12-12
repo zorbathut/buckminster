@@ -11,7 +11,7 @@ winit = { git = "https://github.com/rust-windowing/winit", rev = "5a82761936380f
 
 # The engine version, one for both languages: Directory.Build.props reads it from here for the C# assemblies.
 [workspace.package]
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 
 # Release backtraces need file:line; "line-tables-only" is the minimum for symbolized frames. The export's wasm build opts back out (backtraces are Unsupported there) through its environment, not [target] rustflags, which would strip dev wasm debug info too.
 [profile.release]

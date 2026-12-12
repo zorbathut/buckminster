@@ -3,27 +3,24 @@ All notable changes to this project will be documented in this file.
 
 ## [unreleased]
 
+## [0.0.1-dev] - 2026-12-12
+
 ### Added
 
 - Standalone game projects (`project.xml`, `IUsergame`).
-- Rendering: a WebGPU-style render API (`Buckminster.Rll`) and a renderer over it (`Buckminster.Rhl`), with a notice on the web page saying why when rendering can't start (`.buckminster-notice`).
-- Shaders and shader sets (`.shaderset`).
+- Rendering: a WebGPU-style render API (`Buckminster.Rll`), a renderer over it (`Buckminster.Rhl`), and shaders and shader sets (`.shaderset`), with a notice on the web page saying why when rendering can't start (`.buckminster-notice`).
 - Game content: a project's own files, read with plain file IO on every host and shipped by exports (`content/`, `Content.Directory`).
 - CPU images, PNG decoding, and textures made from images (`Image<TPixel>`, `Rgba8`, `Buckminster.Format.Png.Read`, `Renderer.CreateTexture`).
 - Web window events (`canvas.buckminster-window`).
-- Mouse input (`Window.MouseButton`).
-- Held keys and mouse buttons (`Window.IsKeyHeld`, `Window.IsMouseButtonHeld`, `UiWindowInput.IsKeyHeld`).
+- Mouse input, and queries for held keys and mouse buttons (`Window.MouseButton`, `Window.IsKeyHeld`, `Window.IsMouseButtonHeld`, `UiWindowInput.IsKeyHeld`).
+- Keys report the character the layout types on them, for shortcuts that follow the layout, and the key releases a focus loss makes are marked as cancelled (`KeyEventData.Character`, `KeyEventData.ShortcutCode`, `KeyEventData.Cancelled`).
 - Display scaling: each window's scale, windows sized in logical or physical pixels, and UI that follows the scale (`Window.Scale`, `WindowSizeUnit`, `UiWindowFit`).
 - UI layout with named child slots, paint, drawing, themed looks, basic widgets and tooltips, size observers, and input with focus and keyboard or gamepad navigation (`Buckminster.Ui`, `NodeSlot`, `Theme`, `Widgets`, `UiInput`, `UiWindowInput`, `UserValue`, `Node.SizeChanged`).
 - A reactive UI layer, building the UI from plain C# over the game's model (`Buckminster.Ui.Reactive`, `UiReactive`, `UiBuilder`, `UiModifiers`), with custom and composite widgets (`UiBuilder.Widget`).
 - Text: shaping, line breaking and drawing, with a bundled default font (`Buckminster.Text`, `LayoutText`).
-- Text input and IME on every host, with a text field (`LayoutTextField`, `Window.TextInserted`, `Window.SetTextInput`).
-- Clipboard for text (`Window.Clipboard`).
+- Text input and IME on every host, with a text field and the text clipboard (`LayoutTextField`, `Window.TextInserted`, `Window.SetTextInput`, `Window.Clipboard`).
 - Accessibility: UI semantics for screen readers, through AccessKit on desktop and an ARIA mirror on the web, and for tests that find nodes by role and name (`Node.Semantics`, `UiInput.SemanticsOf`, `UiInput.Perform`).
-- Keys report the character the layout types on them, for shortcuts that follow the layout (`KeyEventData.Character`, `KeyEventData.ShortcutCode`).
-- Key releases a focus loss makes are marked as cancelled (`KeyEventData.Cancelled`).
-- Colours with HDR and wide-gamut range (`Color`).
-- Vector and rect types with arithmetic (`Vector2F`, `Rect2F` and their siblings).
+- Colors with HDR and wide-gamut range, and vector and rect types with arithmetic (`Color`, `Vector2F`, `Rect2F` and their siblings).
 - Godot's value types, for porting Godot C# games, with conversions to the engine's own (`compat-godot`).
 - Web build options for release, AOT and threads (`./tool.bat serve --release --aot --threads`).
 - Release exports of a game for the web and desktop (`./tool.bat export`).
@@ -52,9 +49,9 @@ All notable changes to this project will be documented in this file.
 
 - Single-threaded web builds can use up to 4 GB of memory, up from 2 GB (`EmccMaximumHeapSize`).
 - Binding generation refuses an export too wide for the wasm interpreter's native calls.
-- `./tool.bat test-all` runs its sections concurrently and times each.
-- Faster web publishes in `./tool.bat serve` and `test-all`, with `serve` building only the game rather than the whole engine.
-- Builds no longer rebuild everything after each commit: assemblies don't record the git commit.
+- `./tool.bat test-all` runs its sections concurrently.
+- Faster `./tool.bat run` and `serve`, which build only the game rather than the whole engine, and faster web publishes in `serve` and `test-all`.
+- Builds no longer rebuild everything after each commit: only an export records the commit in its assemblies.
 
 ### Fixed
 

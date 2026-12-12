@@ -437,7 +437,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-api-dump"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-test-support",
  "prettyplease",
@@ -450,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-core"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-ffi-macros",
  "buckminster-test-support",
@@ -462,14 +462,14 @@ dependencies = [
 
 [[package]]
 name = "buckminster-export-link"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-test-support",
 ]
 
 [[package]]
 name = "buckminster-ffi-dump"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-format-png-read",
@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-ffi-macros"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-test-support",
  "proc-macro2",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-format-png-read"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-test-support",
@@ -508,14 +508,14 @@ dependencies = [
 
 [[package]]
 name = "buckminster-general"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
 ]
 
 [[package]]
 name = "buckminster-host-desktop"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-host-web"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-input",
@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-input"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-test-support",
@@ -557,7 +557,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-rll"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-general",
@@ -569,7 +569,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-shader-compile"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-test-support",
  "naga",
@@ -579,7 +579,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-test-macros"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "quote",
  "syn 2.0.119",
@@ -587,7 +587,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-test-support"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-test-macros",
  "log",
@@ -595,7 +595,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-text"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-test-support",
@@ -608,7 +608,7 @@ dependencies = [
 
 [[package]]
 name = "buckminster-wasm-root"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-format-png-read",
@@ -622,14 +622,14 @@ dependencies = [
 
 [[package]]
 name = "buckminster-webgpu-sys"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-test-support",
 ]
 
 [[package]]
 name = "buckminster-windowing"
-version = "0.0.0-dev"
+version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-input",
