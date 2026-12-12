@@ -888,26 +888,30 @@ impl Drop for RenderCore {
             if !self.instance.is_null() {
                 wg::wgpuInstanceRelease(self.instance);
             }
-            // An unconsumed completion still carries a provider reference; drain the slot after the instance release so cancellation callbacks have fired. A poisoned slot leaks instead, since a panic inside Drop risks a double-panic abort.
-            match self.completions.lock() {
+            // An unconsumed completion still carries a provider reference; drain the slot after the instance release so cancellation callbacks have fired, and release what it held after its lock drops, since a release can fire wgpu-native's callbacks, and one writing into this slot would deadlock on its lock. A poisoned slot leaks instead, since a panic inside Drop risks a double-panic abort.
+            let undelivered = match self.completions.lock() {
                 Ok(mut completions) => {
-                    if let Some((status, adapter, _message)) = completions.adapter.take()
-                        && status == wg::WGPURequestAdapterStatus_WGPURequestAdapterStatus_Success
-                        && !adapter.is_null()
-                    {
-                        wg::wgpuAdapterRelease(adapter);
-                    }
-                    if let Some((status, device, _message)) = completions.device.take()
-                        && status == wg::WGPURequestDeviceStatus_WGPURequestDeviceStatus_Success
-                        && !device.is_null()
-                    {
-                        wg::wgpuDeviceRelease(device);
-                    }
+                    Some((completions.adapter.take(), completions.device.take()))
                 }
                 Err(_poisoned) => {
                     eprintln!(
                         "[buckminster:render] completion slot poisoned during teardown; leaking any undelivered completion rather than aborting"
                     );
+                    None
+                }
+            };
+            if let Some((adapter, device)) = undelivered {
+                if let Some((status, adapter, _message)) = adapter
+                    && status == wg::WGPURequestAdapterStatus_WGPURequestAdapterStatus_Success
+                    && !adapter.is_null()
+                {
+                    wg::wgpuAdapterRelease(adapter);
+                }
+                if let Some((status, device, _message)) = device
+                    && status == wg::WGPURequestDeviceStatus_WGPURequestDeviceStatus_Success
+                    && !device.is_null()
+                {
+                    wg::wgpuDeviceRelease(device);
                 }
             }
         }
