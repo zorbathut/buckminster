@@ -6,52 +6,78 @@ env:
   BUCKMINSTER_PROVISION_YES: "1"
 
 jobs:
-  publish:
+  mac-build:
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - name: Homebrew dxc?
+        run: |
+          brew info directx-shader-compiler 2>&1 | head -5 || true
+          brew search dxc 2>&1 | head -10 || true
+          which cmake ninja || true
+      - uses: actions/cache@v4
+        id: dxc
+        with:
+          path: dxc-build/bin
+          key: dxc-src-v1.9.2609-${{ runner.os }}-${{ runner.arch }}
+      - name: Build DXC from source
+        if: steps.dxc.outputs.cache-hit != 'true'
+        run: |
+          which ninja || brew install ninja
+          start=$(date +%s)
+          git clone --quiet --depth 1 --branch v1.9.2609 --recurse-submodules --shallow-submodules https://github.com/microsoft/DirectXShaderCompiler dxc-src
+          echo "clone $(( $(date +%s) - start ))s"
+          cmake -S dxc-src -B dxc-build -G Ninja -C dxc-src/cmake/caches/PredefinedParams.cmake -DCMAKE_BUILD_TYPE=Release > cmake.log 2>&1 || { tail -50 cmake.log; exit 1; }
+          ninja -C dxc-build dxc > ninja.log 2>&1 || { tail -80 ninja.log; exit 1; }
+          echo "dxc built in $(( $(date +%s) - start ))s"
+          ls -la dxc-build/bin
+      - name: dxc works
+        run: dxc-build/bin/dxc --version || dxc-build/bin/dxc -help | head -3
+      - name: tool.bat build on macOS
+        run: |
+          start=$(date +%s)
+          BUCKMINSTER_DXC=$PWD/dxc-build/bin/dxc ./tool.bat build 2>&1 | tail -150
+          code=${PIPESTATUS[0]}
+          echo "build exit $code in $(( $(date +%s) - start ))s"
+          exit $code
+
+  isolation:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo safaridriver --enable
+      - run: python3 probe/safari_probe.py isolation out
+      - run: cat out/isolation.json | python3 -c "import json,sys; d=json.load(sys.stdin); [print(k, d[k].get('read'), d[k].get('write')) for k in ('session0','session1')]"
+
+  publish-threads:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - run: sudo apt-get update
-      - name: Publish the test host and stage the Rust browser tests
-        run: ./tool.bat test-all --row cs-wasm-publish --row rust-wasm-browser-stage
+      - run: ./tool.bat test-all --row cs-wasm-publish-release-aot-threads
       - uses: actions/upload-artifact@v4
         with:
-          name: suites
-          path: |
-            src/target/wasm-publish/test-wasm/debug/wwwroot
-            src/target/browser-rust-tests
+          name: threads
+          path: src/target/wasm-publish/test-wasm/release-aot-threads/wwwroot
           include-hidden-files: true
 
-  suites-safari:
-    needs: publish
+  threads-safari:
+    needs: publish-threads
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
-          name: suites
-          path: suites
-      - run: find suites -maxdepth 4 -name index.html | head -40
-      - name: Allow WebGPU in a VM
-        run: defaults write -g WebKitAllowWebGPUOnVMs -bool YES
+          name: threads
+          path: threads
+      - run: defaults write -g WebKitAllowWebGPUOnVMs -bool YES
       - run: sudo safaridriver --enable
-      - name: C# wasm suite
-        timeout-minutes: 20
-        run: python3 probe/safari_probe.py suite "$(dirname "$(find suites -path '*wasm-publish/test-wasm/debug/wwwroot/index.html' | head -1)")" out-cs
-      - name: Rust wasm suites
-        if: always()
-        timeout-minutes: 20
-        run: python3 probe/safari_probe.py suite "$(find suites -type d -name browser-rust-tests | head -1)" out-rust
+      - name: Threaded C# wasm suite (isolated)
+        timeout-minutes: 25
+        run: PROBE_ISOLATED=1 python3 probe/safari_probe.py suite threads out-threads
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: suites-safari
-          path: |
-            out-cs
-            out-rust
-
-  tool-on-mac:
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v5
-      - name: Export web-release on macOS
-        run: time ./tool.bat export demo/usergame web-release export-out
+          name: threads-safari
+          path: out-threads

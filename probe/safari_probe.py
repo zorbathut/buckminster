@@ -100,6 +100,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+    def end_headers(self):
+        if os.environ.get("PROBE_ISOLATED"):
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+        super().end_headers()
+
     def do_GET(self):
         path = self.path.split("?")[0]
         if path in ("/", "/index.html"):
@@ -362,6 +368,24 @@ def suite(root, out, log):
         driver.close()
 
 
+def isolation(out, log):
+    page_dir = os.path.join(out, "page")
+    os.makedirs(page_dir, exist_ok=True)
+    with open(os.path.join(page_dir, "index.html"), "w") as f:
+        f.write("<!doctype html><html><head><title>iso</title></head><body>iso</body></html>")
+    url = serve(page_dir)
+    for index in range(2):
+        driver = Driver(log.setdefault(f"session{index}", {}))
+        entry = log[f"session{index}"]
+        try:
+            step(entry, "session", lambda: driver.new_session(caps()))
+            step(entry, "navigate", lambda: driver.s("POST", "/url", {"url": url}))
+            step(entry, "read", lambda: driver.s("POST", "/execute/async", {"script": "const done = arguments[arguments.length - 1]; caches.keys().then(keys => done({local: localStorage.getItem('probe'), session: sessionStorage.getItem('probe'), cookie: document.cookie, caches: keys}), e => done({local: localStorage.getItem('probe'), cacheError: String(e)}));", "args": []}))
+            step(entry, "write", lambda: driver.s("POST", "/execute/async", {"script": "const done = arguments[arguments.length - 1]; localStorage.setItem('probe', 'set-by-session-' + Date.now()); sessionStorage.setItem('probe', 'x'); document.cookie = 'probe=1; max-age=3600'; caches.open('probe').then(() => done(true), e => done(String(e)));", "args": []}))
+        finally:
+            driver.close()
+
+
 def main():
     mode = sys.argv[1]
     out = os.path.abspath(sys.argv[-1])
@@ -371,6 +395,8 @@ def main():
     try:
         if mode == "standalone":
             standalone(out, log)
+        elif mode == "isolation":
+            isolation(out, log)
         elif mode == "suite":
             suite(os.path.abspath(sys.argv[2]), out, log)
         else:
