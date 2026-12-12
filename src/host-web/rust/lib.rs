@@ -5,6 +5,7 @@ pub mod handle;
 mod page;
 mod semantics;
 
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Mutex;
 
 use buckminster_core::event::EventQueue;
@@ -45,10 +46,24 @@ fn with_windows<R>(
     body: impl FnOnce(&mut RidAllocator<Window, WebWindow>) -> Result<R, FfiError>,
 ) -> Result<R, FfiError> {
     bind()?;
-    let mut guard = WINDOWS
-        .lock()
-        .expect("web window registry poisoned: a panic escaped a registry body");
-    body(guard.get_or_insert_with(|| RidAllocator::new("host-web::windows")))
+    with_contained(&WINDOWS, "host-web::windows", body)
+}
+
+// Runs body on a registry, created on first use, with the panic caught inside the lock and re-raised after it drops: the export's guard still reports Panic, and the registry stays usable rather than poisoned for every later call, as desktop's platform state is (ARCHITECTURE.md "Poison policy": unscoped exports poison nothing).
+fn with_contained<M, T, R>(
+    registry: &Mutex<Option<RidAllocator<M, T>>>,
+    allocator_name: &'static str,
+    body: impl FnOnce(&mut RidAllocator<M, T>) -> Result<R, FfiError>,
+) -> Result<R, FfiError> {
+    let outcome = {
+        let mut guard = registry
+            .lock()
+            .expect("web registry poisoned: a panic escaped its containment");
+        catch_unwind(AssertUnwindSafe(|| {
+            body(guard.get_or_insert_with(|| RidAllocator::new(allocator_name)))
+        }))
+    };
+    outcome.unwrap_or_else(|payload| resume_unwind(payload))
 }
 
 /// The thread the page hands this platform's canvases to (emscripten's pthread for it), for host.js `createCanvas`: the platform's own thread when it is a worker, as on a threaded build, or 0 when it is the page's thread, which keeps its canvases in the page.
@@ -166,10 +181,7 @@ fn with_event_queues<R>(
     body: impl FnOnce(&mut RidAllocator<handle::WebEvents, WebEvents>) -> Result<R, FfiError>,
 ) -> Result<R, FfiError> {
     bind()?;
-    let mut guard = EVENT_QUEUES
-        .lock()
-        .expect("web event queue registry poisoned: a panic escaped a registry body");
-    body(guard.get_or_insert_with(|| RidAllocator::new("host-web::event-queues")))
+    with_contained(&EVENT_QUEUES, "host-web::event-queues", body)
 }
 
 fn with_event_queue<R>(
@@ -839,6 +851,24 @@ mod tests {
         let window = web_window_create("buckminster-window-1").expect("a plain id is fine");
         web_window_destroy(window).expect("destroy");
         web_window_destroy(window).expect_err("a destroyed window's handle is stale");
+    }
+
+    // The registries are process-wide, so a poisoned lock would break every later web call, unlike desktop's, which a panic leaves usable.
+    #[buckminster_test_support::test]
+    fn a_panicking_registry_body_leaves_the_registries_usable() {
+        let windows = std::panic::catch_unwind(|| {
+            with_windows(|_| -> Result<(), FfiError> { panic!("a windows body panics") })
+        });
+        assert!(windows.is_err(), "the panic reaches the caller");
+        let queues = std::panic::catch_unwind(|| {
+            with_event_queues(|_| -> Result<(), FfiError> { panic!("an event queues body panics") })
+        });
+        assert!(queues.is_err(), "the panic reaches the caller");
+        let window =
+            web_window_create("buckminster-window-after-panic").expect("windows still work");
+        web_window_destroy(window).expect("destroy");
+        let queue = web_events_create().expect("event queues still work");
+        web_events_destroy(queue).expect("destroy");
     }
 
     fn header(record: &[u8]) -> (u64, usize) {

@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - Wrong advice in the web page's render-failure notice for browsers without WebGPU, among them Chrome on Linux, Apple systems before iOS 26 and macOS 26, and Android.
+- Web platform calls incorrectly failing for good after one of them panicked.
 
 ## [0.0.1-dev] - 2026-12-12
 
