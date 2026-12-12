@@ -58,6 +58,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Every tool run needlessly relinking the desktop native library and copying it again into every build output, which made no-op builds slow.
 - Desktop games left running with no window, logging an error every frame, when another X11 client destroyed their window.
 - `./tool.bat test-all`'s windowed smoke crashing on systems without libxkbcommon-x11.
 - wgpu-native missing from the build output when cargo's `build.build-dir` is set.

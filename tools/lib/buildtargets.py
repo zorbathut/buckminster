@@ -47,11 +47,16 @@ def _check_webgpu_bindings() -> int:
     return webgpubindings.regenerate(bindgen, _tool_env("BUCKMINSTER_CARGO"))
 
 
+def cargo_desktop_cdylib(cargo: str, args: list[str]) -> list[str]:
+    """The cargo command that builds the desktop executor's cdylib, the native library C# loads, with cargo's `args` (a profile, a target, a target dir). A per-invocation crate-type override, as build-rust-wasm's staticlib is, because host-desktop's Cargo.toml lists only rlib: buckminster-ffi-dump links the crate with its ffi-dump feature on, and a cdylib listed there would be built for it too, under the same unhashed file name as this one, relinking the library on every tool run."""
+    return [cargo, "rustc", "-p", "buckminster-host-desktop", "--lib", "--crate-type", "cdylib", *args]
+
+
 def _build_rust() -> int:
     # cwd src/: walk-up discovery of the workspace, Cargo.lock and rust-toolchain.toml starts at the cwd.
     #
     # Not --workspace: default-members excludes ffi-dump to keep its feature out of the shipped cdylib (src/Cargo.toml). host-desktop is the explicit -p because it is the desktop executor (host-as-executor): its cdylib, lib name "buckminster", is what C# loads.
-    code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "build", "-p", "buckminster-host-desktop"])
+    code = _run_in(os.path.join(util.repo_root(), "src"), cargo_desktop_cdylib(_tool_env("BUCKMINSTER_CARGO"), []))
     if code != 0:
         return code
     _stage_wgpu_native(cargodirs.dev_desktop_dir(util.repo_root()))
@@ -205,7 +210,7 @@ def _build_rust_export() -> int:
             return code
         linker = _stage_export_linker()
     env, args, out_dir = export_cargo(dict(os.environ), cargo, triple, threads=False, linker=linker)
-    code = _run_encoded_cargo([cargo, "build", "-p", "buckminster-host-desktop", *args], env)
+    code = _run_encoded_cargo(cargo_desktop_cdylib(cargo, args), env)
     if code != 0:
         return code
     _stage_wgpu_native(out_dir)
@@ -245,7 +250,7 @@ def _build_rust_coverage() -> int:
         print(f"Error: {error}")
         return 1
     env, args, out_dir = coverage_cargo(dict(os.environ), cargo, triple)
-    code = _run_encoded_cargo([cargo, "build", "-p", "buckminster-host-desktop", *args], env)
+    code = _run_encoded_cargo(cargo_desktop_cdylib(cargo, args), env)
     if code != 0:
         return code
     _stage_wgpu_native(out_dir)

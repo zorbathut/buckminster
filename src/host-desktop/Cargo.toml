@@ -7,9 +7,10 @@ license = "MIT"
 # Module layout convention: language subdirs inside src/<module>/, so the crate root lives in rust/ rather than cargo's default src/.
 [lib]
 path = "rust/lib.rs"
-# C# loads one agreed library name, "buckminster", whichever executor built it, because the [LibraryImport] constant is baked into shared assemblies. Not "buckminster_core": core's rlib already claims that filename in the shared target dir (rust-lang/cargo#6313). rlib is for buckminster-ffi-dump, which links this crate to collect its exports' dump metadata.
+# C# loads one agreed library name, "buckminster", whichever executor built it, because the [LibraryImport] constant is baked into shared assemblies. Not "buckminster_core": core's rlib already claims that filename in the shared target dir (rust-lang/cargo#6313).
 name = "buckminster"
-crate-type = ["cdylib", "rlib"]
+# The cdylib C# loads comes from `cargo rustc --crate-type cdylib` (buildtargets.cargo_desktop_cdylib), as wasm-root's staticlib does. Listing it here would make buckminster-ffi-dump, which links this crate with its ffi-dump feature on, build a cdylib too: cargo gives a cdylib unhashed file names, so the featured and plain builds would overwrite each other and relink the library on every tool run.
+crate-type = ["rlib"]
 
 [features]
 # The #[cfg(feature = "ffi-dump")] the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch, forwarded to core's, and to rll's and windowing's because its exports' dump metadata names their handles (Surface, Window).
