@@ -1,7 +1,8 @@
 //! buckminster-host-desktop: the desktop executor's Rust half, the native link root C# loads on desktop (core is a library linked into this cdylib), and the home of the winit platform layer (platform.rs).
 
-// Hard references: an unreferenced dependency is not linked into the cdylib at all, silently dropping every buckminster_* export it defines. The macro paths below also reference core; these lines are the guarantee that survives refactors.
+// Hard references: an unreferenced dependency is not linked into the cdylib at all, silently dropping every buckminster_* export it defines. The macro paths below also reference core; these lines are the guarantee that survives refactors. An optional package's line is gated on its feature, so an export whose project doesn't use the package leaves it out (Cargo.toml).
 use buckminster_core as _;
+#[cfg(feature = "format-png-read")]
 use buckminster_format_png_read as _;
 use buckminster_general as _;
 use buckminster_input as _;

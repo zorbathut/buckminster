@@ -1,6 +1,6 @@
 """Runs the static gates, which never modify anything.
 
-The gates: the tooling's unit tests (tools/lib/*_test.py, and build/*_test.py for the remote test runner), pyright strict over the tooling (config: [tool.pyright] in tools/lib/pyproject.toml), rustfmt, clippy, and the license gate (tools/lib/notices.py). CI-enforced."""
+The gates: the tooling's unit tests (tools/lib/*_test.py, and build/*_test.py for the remote test runner), pyright strict over the tooling (config: [tool.pyright] in tools/lib/pyproject.toml), rustfmt, clippy, the license gate (tools/lib/notices.py), and the executor roots' per-package features (tools/lib/linkset.py). CI-enforced."""
 
 import os
 import sys
@@ -8,6 +8,7 @@ import unittest
 
 from lib import buildguard
 from lib import cli
+from lib import linkset
 from lib import notices
 from lib import timing
 from lib import toolchains
@@ -51,6 +52,15 @@ def run(arguments: cli.Arguments) -> None:
         cargo = tc.cargo
         # The license gate (tools/lib/notices.py): every supported target's crates have identifiable licenses and notice texts.
         if problems := notices.gate(cargo, toolchains.wgpu_native_artifact().version):
+            for problem in problems:
+                print(f"Error: {problem}")
+            sys.exit(1)
+        # The executor roots' per-package features, which an export's link set depends on (tools/lib/linkset.py).
+        try:
+            problems = linkset.gate(cargo, util.repo_root())
+        except linkset.LinkSetError as error:
+            problems = [str(error)]
+        if problems:
             for problem in problems:
                 print(f"Error: {problem}")
             sys.exit(1)

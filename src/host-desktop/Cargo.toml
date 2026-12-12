@@ -15,10 +15,19 @@ crate-type = ["rlib"]
 [features]
 # The #[cfg(feature = "ffi-dump")] the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch, forwarded to core's, and to rll's and windowing's because its exports' dump metadata names their handles (Surface, Window).
 ffi-dump = ["buckminster-core/ffi-dump", "buckminster-rll/ffi-dump", "buckminster-windowing/ffi-dump"]
+# One feature per engine package with a Rust half, named as the package: what an export links is the Rust halves of its project's packages (tools/lib/linkset.py), which it asks for with --no-default-features and these. A package this crate's own code uses (the floor) is a plain dependency, linked whatever the project, so its feature is empty. Every other build takes the default, all of them. `./tool.bat check` holds the list to the packages.
+default = ["core", "format-png-read", "general", "input", "rll", "text", "windowing"]
+core = []
+format-png-read = ["dep:buckminster-format-png-read"]
+general = []
+input = []
+rll = []
+text = []
+windowing = []
 
 [dependencies]
 buckminster-core = { path = "../core" }
-buckminster-format-png-read = { path = "../format-png-read" }
+buckminster-format-png-read = { path = "../format-png-read", optional = true }
 buckminster-general = { path = "../general" }
 buckminster-input = { path = "../input" }
 buckminster-text = { path = "../text" }

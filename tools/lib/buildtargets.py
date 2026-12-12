@@ -99,7 +99,7 @@ def _build_rust_wasm() -> int:
     code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", "buckminster-wasm-root", "--target", "wasm32-unknown-emscripten", "--crate-type", "staticlib"])
     if code != 0:
         return code
-    # Copy to the DllImport-matching name; the lib prefix is not stripped in that match (docs/wasm-toolchain.md). The rename also hides the root-crate difference: on wasm the archive is built from wasm-root (core, input and windowing; the wasm hosts have no Rust half), on desktop the cdylib from host-desktop, and C# sees one library name either way.
+    # Copy to the DllImport-matching name; the lib prefix is not stripped in that match (docs/wasm-toolchain.md). The rename also hides the root-crate difference: on wasm the archive is built from wasm-root, on desktop the cdylib from host-desktop, and C# sees one library name either way.
     out_dir = cargodirs.dev_wasm_dir(util.repo_root())
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
     return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, notices.native_notices_path(out_dir))

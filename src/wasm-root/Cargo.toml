@@ -9,12 +9,23 @@ path = "rust/lib.rs"
 # The emscripten staticlib comes from `cargo rustc --crate-type staticlib` (build-rust-wasm); listing it here would make native builds attempt it too.
 crate-type = ["rlib"]
 
+[features]
+# One feature per engine package with a Rust half, named as the package: what an export links is the Rust halves of its project's packages (tools/lib/linkset.py), which it asks for with --no-default-features and these. A package the web host needs (the floor) is a plain dependency, linked whatever the project, so its feature is empty. Every other build takes the default, all of them. `./tool.bat check` holds the list to the packages.
+default = ["core", "format-png-read", "general", "input", "rll", "text", "windowing"]
+core = []
+format-png-read = ["dep:buckminster-format-png-read"]
+general = []
+input = []
+rll = []
+text = ["dep:buckminster-text"]
+windowing = []
+
 [dependencies]
 buckminster-core = { path = "../core" }
 buckminster-host-web = { path = "../host-web" }
-buckminster-format-png-read = { path = "../format-png-read" }
+buckminster-format-png-read = { path = "../format-png-read", optional = true }
 buckminster-general = { path = "../general" }
 buckminster-input = { path = "../input" }
 buckminster-rll = { path = "../rll" }
-buckminster-text = { path = "../text" }
+buckminster-text = { path = "../text", optional = true }
 buckminster-windowing = { path = "../windowing" }
