@@ -20,9 +20,14 @@ def target_dir(repo_root: str) -> str:
     return os.path.join(repo_root, "src", "target")
 
 
+def profile_dir(repo_root: str, profile: str) -> str:
+    """A cargo profile's outputs for the host: cargo names the dev profile's dir "debug", and every other profile's after the profile."""
+    return os.path.join(target_dir(repo_root), "debug" if profile == "dev" else profile)
+
+
 def dev_desktop_dir(repo_root: str) -> str:
     """The dev build's desktop native libraries: the cdylib cargo builds, and what build-rust stages beside it (wgpu-native, the license notices). src/NativeLibraries.props names the same dir as its default."""
-    return os.path.join(target_dir(repo_root), "debug")
+    return profile_dir(repo_root, "dev")
 
 
 def dev_wasm_dir(repo_root: str) -> str:

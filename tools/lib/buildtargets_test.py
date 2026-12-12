@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from unittest import mock
 
 from lib import buildtargets
+from lib import buildtype
 from lib import export
 from lib import matrix
 from lib import util
@@ -78,6 +79,13 @@ class Graph(unittest.TestCase):
             with self.subTest(variant=variant, kind=kind):
                 built = self.graph.built(buildtargets.executable_targets(variant, kind))
                 self.assertFalse(built & _WHOLE_TREE, sorted(built & _WHOLE_TREE))
+
+    def test_a_desktop_build_type_builds_its_own_native_library_and_no_whole_tree_target(self) -> None:
+        for build_type in buildtype.BuildType:
+            with self.subTest(build_type=build_type.value):
+                built = self.graph.built(buildtargets.desktop_targets(build_type))
+                self.assertFalse(built & _WHOLE_TREE)
+                self.assertEqual({name for name in built if name.startswith("build-rust")}, {build_type.native_target})
 
     def test_a_release_web_publish_links_no_dev_profile_archive(self) -> None:
         for variant in webvariant.ALL:

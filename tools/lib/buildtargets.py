@@ -9,6 +9,7 @@ import subprocess
 from typing import Callable
 from typing import Mapping
 
+from lib import buildtype
 from lib import cargodirs
 from lib import emdawnwebgpu
 from lib import ffigen
@@ -64,16 +65,17 @@ def cargo_desktop_cdylib(cargo: str, args: list[str]) -> list[str]:
     return [cargo, "rustc", "-p", "buckminster-host-desktop", "--lib", "--crate-type", "cdylib", *args]
 
 
-def _build_rust() -> int:
+# The desktop native library for one build type (buildtype.BuildType.native_target), in its cargo profile and dir.
+def _build_rust(build_type: buildtype.BuildType) -> int:
     # cwd src/: walk-up discovery of the workspace, Cargo.lock and rust-toolchain.toml starts at the cwd.
     #
     # Not --workspace: default-members excludes ffi-dump to keep its feature out of the shipped cdylib (src/Cargo.toml). host-desktop is the explicit -p because it is the desktop executor (host-as-executor): its cdylib, lib name "buckminster", is what C# loads.
-    code = _run_in(os.path.join(util.repo_root(), "src"), cargo_desktop_cdylib(_tool_env("BUCKMINSTER_CARGO"), []))
+    code = _run_in(os.path.join(util.repo_root(), "src"), cargo_desktop_cdylib(_tool_env("BUCKMINSTER_CARGO"), ["--profile", build_type.cargo_profile]))
     if code != 0:
         return code
-    _stage_wgpu_native(cargodirs.dev_desktop_dir(util.repo_root()))
-    code = _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(cargodirs.dev_desktop_dir(util.repo_root())), os.environ)
-    return code
+    out_dir = build_type.native_dir(util.repo_root())
+    _stage_wgpu_native(out_dir)
+    return _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(out_dir), os.environ)
 
 
 # Links the webgpu-sys and rll test binaries without running them: linking against wgpu-native's import library is what a Windows build alone has to catch, before any test runs. In the full build only, since no executable needs the test binaries.
@@ -429,13 +431,18 @@ _BINDINGS_GATE = "check-webgpu-bindings"
 ENGINE_LIBRARY_TARGETS = ["build-codegen", "build-shaders-engine"]
 
 
+def desktop_targets(build_type: buildtype.BuildType) -> list[str]:
+    """Every scons target a dev desktop executable of `build_type` needs: ENGINE_LIBRARY_TARGETS and its native library."""
+    return [*ENGINE_LIBRARY_TARGETS, build_type.native_target]
+
+
 def executable_targets(variant: webvariant.WebVariant | None, kind: BuildKind) -> list[str]:
     """Every scons target one engine executable's build needs, for the web `variant` or (None) the desktop: what a command building one asks scons for, in place of the full build.
     - ENGINE_LIBRARY_TARGETS.
     - The native code the executable links or ships: in a dev build, the variant's for the web; in an export, only the bindings gate and the web WebGPU provider, since the export builds its own library afterwards for its project's packages (export_native).
     - On the web, the dev desktop libraries too (build-rust), only because Buckminster.Core.csproj checks for them in every build, a wasm one included (src/WasmLink.props then drops them)."""
     if variant is None:
-        return [*ENGINE_LIBRARY_TARGETS, "build-rust" if kind is BuildKind.DEV else _BINDINGS_GATE]
+        return desktop_targets(buildtype.DEFAULT) if kind is BuildKind.DEV else [*ENGINE_LIBRARY_TARGETS, _BINDINGS_GATE]
     return [*ENGINE_LIBRARY_TARGETS, "build-rust", *(variant.native_targets if kind is BuildKind.DEV else [_BINDINGS_GATE, *variant.export_provider_targets])]
 
 
@@ -453,10 +460,21 @@ class BuildTarget:
     compiles_webgpu_sys: bool
 
 
+def _native_build_types() -> list[list[buildtype.BuildType]]:
+    """The build types other than the default, grouped by the native library they share (one per cargo profile), in the vocabulary's order."""
+    groups: dict[str, list[buildtype.BuildType]] = {}
+    for build_type in buildtype.BuildType:
+        if build_type is not buildtype.DEFAULT:
+            groups.setdefault(build_type.native_target, []).append(build_type)
+    return list(groups.values())
+
+
 # Every scons target but the default group (BUILD_GROUP); define() makes each one, and `./tool.bat build --help` lists them.
 TARGETS = (
     BuildTarget(_BINDINGS_GATE, "regenerate the webgpu-sys bindings when their inputs changed", _check_webgpu_bindings, compiles_webgpu_sys=False),
-    BuildTarget("build-rust", "the engine's native library", _build_rust, compiles_webgpu_sys=True),
+    BuildTarget("build-rust", "the engine's native library", lambda: _build_rust(buildtype.DEFAULT), compiles_webgpu_sys=True),
+    # The other build types' native libraries (`./tool.bat run --configuration`), outside the default build.
+    *(BuildTarget(types[0].native_target, f"the engine's native library in the {types[0].cargo_profile} profile, for --configuration {' and '.join(build_type.value for build_type in types)}", lambda build_type=types[0]: _build_rust(build_type), compiles_webgpu_sys=True) for types in _native_build_types()),
     BuildTarget("link-rust-tests", "the engine's Rust test binaries", _link_rust_tests, compiles_webgpu_sys=True),
     BuildTarget("build-rust-wasm", "the engine's wasm static library", lambda: _build_rust_wasm(release=False), compiles_webgpu_sys=True),
     # The release web variants' archives, outside the default build: only a release publish links them (webvariant.WebVariant.native_targets).
