@@ -5,6 +5,7 @@ import re
 import unittest
 from types import ModuleType
 
+from lib import bootstrap
 from lib import cli
 from lib import matrix
 from lib import util
@@ -55,6 +56,24 @@ class Commands(unittest.TestCase):
                 self.assertTrue(lines[0].strip(), "has no summary line")
                 self.assertTrue(len(lines) == 1 or not lines[1].strip(), "its summary line isn't followed by a blank line")
                 self.assertIsNone(re.search(r"\./tool\.bat " + re.escape(name) + r"(?![\w-])", doc), "writes its own usage line")
+
+
+class Listing(unittest.TestCase):
+    def test_the_listing_names_each_command_with_its_summary_and_marks_one_that_does_not_run_here(self) -> None:
+        commands = [("test-anywhere", cli.Command(doc="Test summary one.\n\nMore.")), ("test-windows", cli.Command(doc="Test summary two.", runs_on=(matrix.Platform.WINDOWS,)))]
+        linux = cli.commands_text(commands, matrix.Platform.LINUX).splitlines()
+        windows = cli.commands_text(commands, matrix.Platform.WINDOWS).splitlines()
+        line = {name: [text for text in linux if name in text][0] for name, _ in commands}
+        self.assertIn("Test summary one.", line["test-anywhere"])
+        self.assertNotIn("More.", "\n".join(linux))
+        self.assertIn([text for text in windows if "test-anywhere" in text][0], linux)
+        self.assertNotIn([text for text in windows if "test-windows" in text][0], linux)
+
+
+class Bootstrap(unittest.TestCase):
+    def test_the_bootstrap_takes_the_help_options_the_commands_do(self) -> None:
+        # The bootstrap runs before the venv, so it can't import cli.
+        self.assertEqual(bootstrap.HELP, cli.HELP)
 
 
 class TestAllRows(unittest.TestCase):

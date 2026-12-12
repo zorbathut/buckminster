@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Generic, TypeVar, cast, overload
 
 from lib import matrix
+from lib import util
 from lib.vocabulary import Entry
 
 T = TypeVar("T")
@@ -368,3 +369,24 @@ def main(command: Command, run: Callable[[Arguments], None]) -> None:
     except UsageError as error:
         print(f"Error: {error}\nusage: {usage(command, name)}  (./tool.bat {name} --help has more)")
         sys.exit(1)
+
+
+def summary(command: Command) -> str:
+    """The command's one-line description: its doc's first line, as PEP 257 has docstrings begin."""
+    return (command.doc or "").strip().split("\n", 1)[0]
+
+
+def commands_text(commands: Sequence[tuple[str, Command]], host: matrix.Platform | None) -> str:
+    """`./tool.bat --help`: every command, what it does, and whether it runs on `host`."""
+    width = max(len(name) for name, _ in commands)
+    lines = ["usage: ./tool.bat <command> [<args>...]", "", "Commands (`./tool.bat <command> --help` says what each takes):"]
+    for name, command in commands:
+        mark = "" if runs_here(command, host) else f" (not on {_host_name(host)})"
+        lines.append(f"  {name.ljust(width)}  {summary(command)}{mark}")
+    return "\n".join(lines)
+
+
+def print_commands() -> None:
+    """`./tool.bat --help`, as the bootstrap runs it: loads every command, so a command's module must do no real work at import."""
+    commands = [(name, util.load_command(name).CLI) for name in util.command_names()]
+    print(commands_text(commands, current_host()))

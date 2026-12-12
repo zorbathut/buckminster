@@ -20,9 +20,13 @@ from lib import provision
 from lib import util
 
 
+HELP = ("-h", "--help")
+
+
 def print_usage() -> None:
     print("Usage: ./tool.bat <command> [args...]")
     print("Commands: " + ", ".join(util.command_names()))
+    print("`./tool.bat --help` says what each does, and `./tool.bat <command> --help` what it takes.")
 
 
 def verify_venv(venv_python: str) -> bool:
@@ -48,7 +52,7 @@ def execute(token: str | None, args: list[str]) -> None:
     # Paths below are repo-root-relative; keyed off __file__ so invocation cwd doesn't matter.
     os.chdir(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-    if token is None or token not in util.command_names():
+    if token not in HELP and (token is None or token not in util.command_names()):
         if token is not None:
             print(f"Unknown command: {token}")
         print_usage()
@@ -81,6 +85,10 @@ def execute(token: str | None, args: list[str]) -> None:
     # poetry.toml makes this install into tools/lib/.venv. If Windows hits python-poetry issue #10219 here, the known workaround is `poetry config virtualenvs.use-poetry-python true --local`.
     util.run([venv_python, "-I", "-m", "poetry", "install", "--no-root", "--quiet"], cwd=os.path.join("tools", "lib"))
 
+    if token in HELP:
+        # The listing imports every command (lib/cli.py), so it runs in the venv like one; tools/ as the cwd puts `lib` on sys.path, as a command's own directory does.
+        util.run([venv_python, "-u", "-c", "from lib import cli; cli.print_commands()"], cwd="tools")
+        return
     # python puts the script's directory (tools/) on sys.path, which makes `from lib import ...` work. -u keeps child output interleaved under CI log capture.
     util.run([venv_python, "-I", "-m", "poetry", "run", "python", "-u", os.path.join("..", f"{token}.py")] + args, cwd=os.path.join("tools", "lib"))
 
