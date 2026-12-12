@@ -79,7 +79,7 @@ pub(crate) struct TextureEntry {
     width: u32,
     height: u32,
     format: RenderTextureFormat,
-    readback: Option<Readback>,
+    readback: ReadbackSlot,
     // Some for a surface's frame: the surface reads whether its frame is still alive through this token's weak half.
     _frame_token: Option<Arc<()>>,
     #[cfg(test)]
@@ -102,13 +102,6 @@ impl Drop for TextureEntry {
 impl TextureEntry {
     pub(crate) fn texel_format(&self) -> RenderTextureFormat {
         self.format
-    }
-
-    // Every format readback accepts is uncompressed, so it has a texel size.
-    fn texel_bytes(&self) -> u32 {
-        self.format
-            .texel_bytes()
-            .expect("readback refuses formats without a texel size")
     }
 
     pub(crate) fn new(
@@ -143,7 +136,7 @@ impl TextureEntry {
             width,
             height,
             format,
-            readback: None,
+            readback: ReadbackSlot::new(&TEXTURE_READBACK),
             _frame_token: frame_token,
             #[cfg(test)]
             drop_probe: None,
@@ -238,41 +231,15 @@ impl TextureEntry {
         ctx: TextureCtx<'_>,
     ) -> Result<(), FfiError> {
         let gpu = ctx.device.live();
-        // The copy moves raw texels, taken tightly packed, so a format outside these could come back as wrong bytes rather than an error.
-        if !matches!(
-            self.format,
-            RenderTextureFormat::Rgba8Unorm
-                | RenderTextureFormat::Rgba8UnormSrgb
-                | RenderTextureFormat::R32Uint
-                | RenderTextureFormat::R32Sint
-                | RenderTextureFormat::Rg32Uint
-                | RenderTextureFormat::Rg32Sint
-                | RenderTextureFormat::Rgba32Uint
-                | RenderTextureFormat::Rgba32Sint
-        ) {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "render_texture_readback_start: the texture is {:?}; readback takes Rgba8Unorm, Rgba8UnormSrgb or a 32-bit integer format",
-                    self.format
-                ),
-            ));
-        }
-        if self.readback.is_some() {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                "render_texture_readback_start: a readback is already in flight on this texture; take it first",
-            ));
-        }
-        self.readback = Some(Readback::start(
+        self.readback.start(
+            "render_texture_readback_start",
             gpu.device,
             gpu.queue,
             self.texture,
             self.width,
             self.height,
-            self.texel_bytes(),
-        ));
-        Ok(())
+            self.format,
+        )
     }
 
     /// Where this texture's readback stands. Fails when none was started.
@@ -283,13 +250,7 @@ impl TextureEntry {
         texture: Rid<handle::Texture>,
         ctx: TextureCtx<'_>,
     ) -> Result<RenderReadbackStatus, FfiError> {
-        match &self.readback {
-            Some(readback) => Ok(readback.status()),
-            None => Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                "render_texture_readback_status: no readback was started on this texture",
-            )),
-        }
+        self.readback.status("render_texture_readback_status")
     }
 
     /// Takes a Ready readback's pixels, tightly packed, and ends the readback. Fails unless it is Ready; a Failed one is ended too, with the provider's reason.
@@ -301,43 +262,7 @@ impl TextureEntry {
         ctx: TextureCtx<'_>,
         pixels: &mut [u8],
     ) -> Result<(), FfiError> {
-        let Some(readback) = &self.readback else {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                "render_texture_readback_take: no readback was started on this texture",
-            ));
-        };
-        let expected = self.width as usize * self.height as usize * self.texel_bytes() as usize;
-        if pixels.len() != expected {
-            return Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                format!(
-                    "render_texture_readback_take: buffer holds {} bytes but the {}x{} texture needs exactly {expected}",
-                    pixels.len(),
-                    self.width,
-                    self.height
-                ),
-            ));
-        }
-        match readback.status() {
-            RenderReadbackStatus::Pending => Err(FfiError::new(
-                FfiCode::InvalidArgument,
-                "render_texture_readback_take: the readback is still pending; pump until ReadbackStatus reports Ready",
-            )),
-            RenderReadbackStatus::Failed => {
-                let message = readback.failure();
-                self.readback = None;
-                Err(FfiError::new(
-                    FfiCode::External,
-                    format!("render_texture_readback_take: the buffer map failed: {message}"),
-                ))
-            }
-            RenderReadbackStatus::Ready => {
-                let result = readback.copy_out(self.width, self.height, self.texel_bytes(), pixels);
-                self.readback = None;
-                result
-            }
-        }
+        self.readback.take("render_texture_readback_take", pixels)
     }
 
     /// Destroys the texture, releasing it now rather than at demesne teardown. A surface frame is destroyed after Present; destroyed before, it abandons the frame, which is an error.
@@ -638,6 +563,151 @@ pub enum RenderReadbackStatus {
     Ready = 1,
     /// The map failed; taking reports why.
     Failed = 2,
+}
+
+// A texture's one readback at a time, with the checks every reader makes: a format the copy can move as raw texels, no second start while one is in flight, a buffer of exactly the size the readback started with, and a take that ends it. A texture's readback and a surface's capture share it; `call` names the export in errors, and `names` the rest of what they say.
+pub(crate) struct ReadbackSlot {
+    names: &'static ReadbackNames,
+    in_flight: Option<InFlight>,
+}
+
+// How a slot's errors name what it reads and its status call.
+pub(crate) struct ReadbackNames {
+    pub(crate) subject: &'static str,
+    pub(crate) status: &'static str,
+    pub(crate) none: &'static str,
+}
+
+pub(crate) const TEXTURE_READBACK: ReadbackNames = ReadbackNames {
+    subject: "this texture",
+    status: "ReadbackStatus",
+    none: "no readback was started on this texture",
+};
+
+// A readback with the geometry it started with, which its take must match.
+struct InFlight {
+    readback: Readback,
+    width: u32,
+    height: u32,
+    texel_bytes: u32,
+}
+
+impl ReadbackSlot {
+    pub(crate) fn new(names: &'static ReadbackNames) -> ReadbackSlot {
+        ReadbackSlot {
+            names,
+            in_flight: None,
+        }
+    }
+
+    #[expect(clippy::too_many_arguments)]
+    pub(crate) fn start(
+        &mut self,
+        call: &str,
+        device: wg::WGPUDevice,
+        queue: wg::WGPUQueue,
+        texture: wg::WGPUTexture,
+        width: u32,
+        height: u32,
+        format: RenderTextureFormat,
+    ) -> Result<(), FfiError> {
+        // The copy moves raw texels, taken tightly packed, so a format outside these could come back as wrong bytes rather than an error.
+        if !matches!(
+            format,
+            RenderTextureFormat::Rgba8Unorm
+                | RenderTextureFormat::Rgba8UnormSrgb
+                | RenderTextureFormat::R32Uint
+                | RenderTextureFormat::R32Sint
+                | RenderTextureFormat::Rg32Uint
+                | RenderTextureFormat::Rg32Sint
+                | RenderTextureFormat::Rgba32Uint
+                | RenderTextureFormat::Rgba32Sint
+        ) {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{call}: the texture is {format:?}; readback takes Rgba8Unorm, Rgba8UnormSrgb or a 32-bit integer format"
+                ),
+            ));
+        }
+        if self.in_flight.is_some() {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{call}: a readback is already in flight on {}; take it first",
+                    self.names.subject
+                ),
+            ));
+        }
+        // Every format readback accepts is uncompressed, so it has a texel size.
+        let texel_bytes = format
+            .texel_bytes()
+            .expect("readback refuses formats without a texel size");
+        self.in_flight = Some(InFlight {
+            readback: Readback::start(device, queue, texture, width, height, texel_bytes),
+            width,
+            height,
+            texel_bytes,
+        });
+        Ok(())
+    }
+
+    pub(crate) fn status(&self, call: &str) -> Result<RenderReadbackStatus, FfiError> {
+        Ok(self.started(call)?.readback.status())
+    }
+
+    pub(crate) fn take(&mut self, call: &str, pixels: &mut [u8]) -> Result<(), FfiError> {
+        let in_flight = self.started(call)?;
+        let expected =
+            in_flight.width as usize * in_flight.height as usize * in_flight.texel_bytes as usize;
+        if pixels.len() != expected {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{call}: buffer holds {} bytes but the {}x{} texture needs exactly {expected}",
+                    pixels.len(),
+                    in_flight.width,
+                    in_flight.height
+                ),
+            ));
+        }
+        match in_flight.readback.status() {
+            RenderReadbackStatus::Pending => Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{call}: the readback is still pending; pump until {} reports Ready",
+                    self.names.status
+                ),
+            )),
+            RenderReadbackStatus::Failed => {
+                let message = in_flight.readback.failure();
+                self.in_flight = None;
+                Err(FfiError::new(
+                    FfiCode::External,
+                    format!("{call}: the buffer map failed: {message}"),
+                ))
+            }
+            RenderReadbackStatus::Ready => {
+                let result = in_flight.readback.copy_out(
+                    in_flight.width,
+                    in_flight.height,
+                    in_flight.texel_bytes,
+                    pixels,
+                );
+                self.in_flight = None;
+                result
+            }
+        }
+    }
+
+    fn started(&self, call: &str) -> Result<&InFlight, FfiError> {
+        self.in_flight.as_ref().ok_or_else(|| {
+            FfiError::new(
+                FfiCode::InvalidArgument,
+                format!("{call}: {}", self.names.none),
+            )
+        })
+    }
 }
 
 // A texture's readback in flight: the copy is submitted and the staging buffer's map requested; ProcessEvents (RenderPump) delivers the map into `slot`. Nothing waits on the GPU, which is what lets the browser run it.
