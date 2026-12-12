@@ -135,6 +135,44 @@ def _require_posix() -> None:
         raise RuntimeError("the browser test driver is POSIX-only for now (CDP over inherited fds)")
 
 
+# A browser start, from launch to its first navigate returning, shares one budget across its phases. On a worker writing a publish beside it, every phase slows together, and a start has taken tens of seconds where an idle machine takes a few.
+STARTUP_TIMEOUT = 180.0
+
+
+class Startup:
+    """One browser start's shared deadline (STARTUP_TIMEOUT) and the time each phase took. Every start prints the summary, so a slow but passing start shows. Whatever a phase waits on must be given remaining() as its timeout: a TimeoutError inside a phase is reported as the budget running out, naming the phase, the phases before it, and the machine's load."""
+
+    def __init__(self, browser: str, clock: Callable[[], float] = time.monotonic) -> None:
+        self._browser = browser
+        self._clock = clock
+        self._started = clock()
+        self._phases: list[tuple[str, float]] = []
+
+    def remaining(self) -> float:
+        """The seconds left of the budget; raises TimeoutError once it is spent, since a zero timeout means "don't wait" to some waits (a socket's) rather than "time out now"."""
+        left = self._started + STARTUP_TIMEOUT - self._clock()
+        if left <= 0:
+            raise TimeoutError("no time left")
+        return left
+
+    @contextlib.contextmanager
+    def phase(self, name: str) -> Generator[None, None, None]:
+        began = self._clock()
+        try:
+            yield
+        except TimeoutError as error:
+            # Windows keeps no load average.
+            load = "" if sys.platform == "win32" else "; load average " + " ".join(f"{value:.1f}" for value in os.getloadavg())
+            raise TimeoutError(f"{self._browser} startup ran out of its {STARTUP_TIMEOUT:.0f}s at {name}, after {self._phase_list() or 'no earlier phase'}{load}: {error}") from error
+        self._phases.append((name, self._clock() - began))
+
+    def summary(self) -> str:
+        return f"{self._browser} started in {self._clock() - self._started:.1f}s ({self._phase_list()})"
+
+    def _phase_list(self) -> str:
+        return ", ".join(f"{name} {seconds:.1f}s" for name, seconds in self._phases)
+
+
 class _ChromePipe:
     """Minimal CDP client over --remote-debugging-pipe: chrome reads commands on its fd 3 and writes responses on its fd 4, each a \\0-terminated JSON blob. Just enough protocol for navigate + evaluate, plus the console events that arrive between responses."""
 
@@ -357,19 +395,26 @@ def open_page(chrome: str, serve_dir: str, page: str, screen: Screen, device_sca
     if screen.headed and screen.display is None:
         raise RuntimeError("headed Chrome needs an X display; the desktop transport (Windows) isn't built yet")
     profile_dir = None if screen.display is None else os.path.join(util.repo_root(), "src", "target", "browser-profiles", f"{os.getpid()}-{time.monotonic_ns()}")
+    startup = Startup("Chrome")
     client = _ChromePipe(chrome, None if screen.display is None or profile_dir is None else (screen.display, profile_dir), device_scale)
     try:
         with serve(serve_dir, isolated) as origin:
             # Blank first, so the console is being listened to before the page's first line runs.
-            target = client.command("Target.createTarget", {"url": "about:blank"})
-            attach = client.command("Target.attachToTarget", {"targetId": target["targetId"], "flatten": True})
+            with startup.phase("Target.createTarget"):
+                target = client.command("Target.createTarget", {"url": "about:blank"}, timeout=startup.remaining())
+            with startup.phase("Target.attachToTarget"):
+                attach = client.command("Target.attachToTarget", {"targetId": target["targetId"], "flatten": True}, timeout=startup.remaining())
             session = attach["sessionId"]
             assert isinstance(session, str)
-            client.command("Runtime.enable", session=session)
+            with startup.phase("Runtime.enable"):
+                client.command("Runtime.enable", session=session, timeout=startup.remaining())
             if trace_exceptions:
-                client.command("Debugger.enable", session=session)
-                client.command("Debugger.setPauseOnExceptions", {"state": "all"}, session=session)
-            client.command("Page.navigate", {"url": f"{origin}/{page}"}, session=session)
+                with startup.phase("Debugger.enable"):
+                    client.command("Debugger.enable", session=session, timeout=startup.remaining())
+                    client.command("Debugger.setPauseOnExceptions", {"state": "all"}, session=session, timeout=startup.remaining())
+            with startup.phase("Page.navigate"):
+                client.command("Page.navigate", {"url": f"{origin}/{page}"}, session=session, timeout=startup.remaining())
+            print(startup.summary())
             yield Page(client, session)
     finally:
         client.close()

@@ -45,7 +45,6 @@ _PREFS: dict[str, object] = {
     "remote.active-protocols": 1,
 }
 _WINDOW_SIZE = ("--width", "1024", "--height", "768")
-_CONNECT_TIMEOUT = 60.0
 _COMMAND_TIMEOUT = 30.0
 # The BiDi listener's address, which Firefox writes into the profile once it listens.
 _SERVER_FILE = "WebDriverBiDiServer.json"
@@ -123,7 +122,7 @@ def _launch_env(screen: wasmbrowser.Screen) -> dict[str, str]:
 class _Session:
     """A Firefox with a fresh profile and the BiDi session over its WebSocket: commands, and the console events that arrive between their responses."""
 
-    def __init__(self, firefox: str, screen: wasmbrowser.Screen, device_scale: float | None, prefs: Mapping[str, object] | None, profile_dir: str) -> None:
+    def __init__(self, firefox: str, screen: wasmbrowser.Screen, device_scale: float | None, prefs: Mapping[str, object] | None, profile_dir: str, startup: wasmbrowser.Startup) -> None:
         if screen.headed is False and device_scale is not None:
             raise RuntimeError("a device scale needs a headed Firefox")
         os.makedirs(profile_dir)
@@ -143,17 +142,21 @@ class _Session:
         self._next_id = 1
         self.console: list[str] = []
         try:
-            self._socket = websocket.WebSocket.connect("127.0.0.1", self._await_port(profile_dir), "/session", _CONNECT_TIMEOUT)
-            # Still startup, which a loaded machine (test-all's concurrent sections) stretches well past a command's usual wait.
-            self.command("session.new", {"capabilities": {}}, _CONNECT_TIMEOUT)
-            self.command("session.subscribe", {"events": ["log.entryAdded"]}, _CONNECT_TIMEOUT)
+            with startup.phase("listening"):
+                port = self._await_port(profile_dir, startup.remaining())
+            with startup.phase("connect"):
+                self._socket = websocket.WebSocket.connect("127.0.0.1", port, "/session", startup.remaining())
+            with startup.phase("session.new"):
+                self.command("session.new", {"capabilities": {}}, startup.remaining())
+            with startup.phase("session.subscribe"):
+                self.command("session.subscribe", {"events": ["log.entryAdded"]}, startup.remaining())
         except BaseException:
             print(f"--- Firefox's log tail ({self.log_path}) ---\n{self.log_tail()}")
             self.close()
             raise
 
-    def _await_port(self, profile_dir: str) -> int:
-        deadline = time.monotonic() + _CONNECT_TIMEOUT
+    def _await_port(self, profile_dir: str, timeout: float) -> int:
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             port = read_server_port(profile_dir)
             if port is not None:
@@ -161,7 +164,7 @@ class _Session:
             if self._process.poll() is not None:
                 raise RuntimeError(f"Firefox exited ({self._process.returncode}) before listening for automation; its log: {self.log_tail()}")
             time.sleep(0.1)
-        raise TimeoutError(f"Firefox wrote no {_SERVER_FILE} in {_CONNECT_TIMEOUT:.0f}s; its log: {self.log_tail()}")
+        raise TimeoutError(f"Firefox wrote no {_SERVER_FILE} in {timeout:.0f}s; its log: {self.log_tail()}")
 
     def log_tail(self) -> str:
         self._log.flush()
@@ -290,21 +293,27 @@ def deserialize(value: dict[str, object]) -> object:
 def open_page(firefox: str, serve_dir: str, page: str, screen: wasmbrowser.Screen, device_scale: float | None, isolated: bool, prefs: Mapping[str, object] | None = None) -> Generator[FirefoxPage, None, None]:
     """Firefox's PageOpener, with a throwaway profile under src/target; `prefs` override the driver's own (user_js). On a failure in the block, Firefox's own log tail is printed, since it is the only place a browser-side failure (a crashed GPU process, a refused pref) shows."""
     profile_dir = os.path.join(util.repo_root(), "src", "target", "browser-profiles", f"firefox-{os.getpid()}-{time.monotonic_ns()}")
+    startup = wasmbrowser.Startup("Firefox")
     try:
-        session = _Session(firefox, screen, device_scale, prefs, profile_dir)
+        session = _Session(firefox, screen, device_scale, prefs, profile_dir, startup)
     except BaseException:
         _remove_profile(profile_dir)
         raise
     failed = True
     try:
         with wasmbrowser.serve(serve_dir, isolated) as origin:
-            startup = [str(_as_dict(entry).get("context")) for entry in _as_list(session.command("browsingContext.getTree", {}).get("contexts"))]
+            with startup.phase("browsingContext.getTree"):
+                startup_tabs = [str(_as_dict(entry).get("context")) for entry in _as_list(session.command("browsingContext.getTree", {}, startup.remaining()).get("contexts"))]
             # A tab of its own in the foreground, the startup one closed: the startup tab's focus stays in the address bar whatever it navigates to, so its page never has focus (document.hasFocus(), focus events, keys), while a new tab's does.
-            context = str(session.command("browsingContext.create", {"type": "tab", "background": False}).get("context"))
-            for tab in startup:
-                session.command("browsingContext.close", {"context": tab})
+            with startup.phase("browsingContext.create"):
+                context = str(session.command("browsingContext.create", {"type": "tab", "background": False}, startup.remaining()).get("context"))
+            with startup.phase("browsingContext.close"):
+                for tab in startup_tabs:
+                    session.command("browsingContext.close", {"context": tab}, startup.remaining())
             # Navigation returns at "none": the console is listened to from session start, and the page's own sentinel or the caller's polls say when it's ready.
-            session.command("browsingContext.navigate", {"context": context, "url": f"{origin}/{page}", "wait": "none"})
+            with startup.phase("browsingContext.navigate"):
+                session.command("browsingContext.navigate", {"context": context, "url": f"{origin}/{page}", "wait": "none"}, startup.remaining())
+            print(startup.summary())
             yield FirefoxPage(session, context)
             failed = False
     finally:

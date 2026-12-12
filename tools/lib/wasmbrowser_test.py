@@ -1,4 +1,4 @@
-"""Unit tests for the browser driver's report and event parsing."""
+"""Unit tests for the browser driver's report and event parsing, and its startup budget."""
 
 import base64
 import os
@@ -55,6 +55,49 @@ class PausedExceptions(unittest.TestCase):
 
     def test_a_pause_that_is_not_an_exception_is_dropped(self) -> None:
         self.assertIsNone(wasmbrowser.describe_paused({"reason": "other", "callFrames": []}))
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class Startup(unittest.TestCase):
+    def test_the_phases_share_one_budget(self) -> None:
+        clock = _Clock()
+        startup = wasmbrowser.Startup("Browser", clock)
+        with startup.phase("first"):
+            clock.now += 50
+        self.assertEqual(startup.remaining(), wasmbrowser.STARTUP_TIMEOUT - 50)
+        clock.now += wasmbrowser.STARTUP_TIMEOUT
+        with self.assertRaises(TimeoutError) as raised:
+            with startup.phase("second"):
+                startup.remaining()
+        self.assertIn("second", str(raised.exception))
+
+    def test_the_summary_names_every_phase(self) -> None:
+        clock = _Clock()
+        startup = wasmbrowser.Startup("Browser", clock)
+        for name in ("first", "second"):
+            with startup.phase(name):
+                clock.now += 2
+        summary = startup.summary()
+        self.assertIn("first", summary)
+        self.assertIn("second", summary)
+
+    def test_a_phase_that_runs_out_names_itself_and_the_phases_before_it(self) -> None:
+        startup = wasmbrowser.Startup("Browser", _Clock())
+        with startup.phase("first"):
+            pass
+        with self.assertRaises(TimeoutError) as raised:
+            with startup.phase("second"):
+                raise TimeoutError("no response")
+        self.assertIn("second", str(raised.exception))
+        self.assertIn("first", str(raised.exception))
+        self.assertIn("no response", str(raised.exception))
 
 
 if __name__ == "__main__":
