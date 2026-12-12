@@ -355,10 +355,6 @@ def write_notices(wwwroot: str, obj_root: str, native: str, title: str) -> None:
     if not os.path.isfile(native):
         raise PublishError(f"the engine's web license notices are not at {native}; run ./tool.bat build (its build-rust-wasm step writes them, or an export's build-rust-wasm-export)")
     try:
-        dotnet_text = notices.dotnet_notices(obj_root, f"{title}: .NET notices")
+        notices.write_output(wwwroot, obj_root, title, native)
     except notices.NoticesError as error:
         raise PublishError(str(error)) from error
-    target = os.path.join(wwwroot, notices.NOTICES_DIR)
-    os.makedirs(target, exist_ok=True)
-    shutil.copyfile(native, os.path.join(target, notices.ENGINE_NOTICES))
-    notices.write_if_changed(os.path.join(target, notices.DOTNET_NOTICES), dotnet_text)

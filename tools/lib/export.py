@@ -351,10 +351,9 @@ def _desktop(dotnet: str, cargo: str, layout: projectgen.Layout, target: Desktop
     command = [dotnet, "publish", layout.desktop_project, "-c", "Release", "-r", platform.rid, "--self-contained", "true", *lanes.properties(layout.desktop_project, lane), f"-p:BuckminsterNativeDir={native_dir.replace(os.sep, '/')}/", *stamp, "-p:PublishDocumentationFiles=false", "-p:BuckminsterContentShipped=true", "-o", game]
     _run(command, util.repo_root())
     try:
-        text = notices.dotnet_notices(lanes.obj_root(layout.desktop_project, lane), f"{os.path.basename(layout.project_dir)} ({target.name} export): .NET notices")
+        notices.write_output(game, lanes.obj_root(layout.desktop_project, lane), f"{os.path.basename(layout.project_dir)} ({target.name} export)", None)
     except notices.NoticesError as error:
         raise ExportError(str(error)) from error
-    notices.write_if_changed(os.path.join(game, notices.NOTICES_DIR, notices.DOTNET_NOTICES), text)
     if problems := notices.output_problems(game, notices.DESKTOP_EXPORT_EXPECTED):
         raise RuntimeError("the export's license notices are incomplete: " + "; ".join(problems))
     debug, pdbs = desktop_debug_files(game, platform, native_dir, cargo)

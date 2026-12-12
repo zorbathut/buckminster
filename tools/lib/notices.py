@@ -8,6 +8,7 @@ import html.parser
 import json
 import os
 import re
+import shutil
 import subprocess
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Iterable
@@ -667,6 +668,16 @@ def dotnet_notices(extensions_dir: str, title: str) -> str:
 NOTICES_DIR = "notices"
 ENGINE_NOTICES = "buckminster.txt"
 DOTNET_NOTICES = "dotnet.txt"
+
+
+def write_output(output_dir: str, extensions_dir: str, title: str, engine: str | None) -> None:
+    """Writes an output's notices under `output_dir`/NOTICES_DIR, the one place every output (a desktop build, a web publish, an export) gets them from: what its .NET build resolved, from the restore in `extensions_dir` (dotnet_notices), and, when `engine` names the engine's native half, a copy of it. A desktop output passes None: Buckminster.Core.csproj copies that half into it. `title` names the output. Raises NoticesError."""
+    dotnet_text = dotnet_notices(extensions_dir, f"{title}: .NET notices")
+    target = os.path.join(output_dir, NOTICES_DIR)
+    if engine is not None:
+        os.makedirs(target, exist_ok=True)
+        shutil.copyfile(engine, os.path.join(target, ENGINE_NOTICES))
+    write_if_changed(os.path.join(target, DOTNET_NOTICES), dotnet_text)
 
 
 def native_notices_path(native_dir: str) -> str:

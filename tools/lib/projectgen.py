@@ -596,10 +596,9 @@ def _write_desktop_notices(layout: Layout, engine_root: str, dotnet: str) -> Non
     """The desktop output's .NET license notices, beside the engine's native half that Buckminster.Core.csproj copies in (tools/lib/notices.py)."""
     properties = _desktop_properties(layout, engine_root, dotnet, ["TargetPath", "MSBuildProjectExtensionsPath"])
     try:
-        text = notices.dotnet_notices(properties["MSBuildProjectExtensionsPath"], f"{os.path.splitext(os.path.basename(properties['TargetPath']))[0]} (desktop build): .NET notices")
+        notices.write_output(os.path.dirname(properties["TargetPath"]), properties["MSBuildProjectExtensionsPath"], f"{os.path.splitext(os.path.basename(properties['TargetPath']))[0]} (desktop build)", None)
     except notices.NoticesError as error:
         raise ProjectError(str(error)) from error
-    notices.write_if_changed(os.path.join(os.path.dirname(properties["TargetPath"]), notices.NOTICES_DIR, notices.DOTNET_NOTICES), text)
 
 
 def _desktop_properties(layout: Layout, engine_root: str, dotnet: str, names: list[str]) -> dict[str, str]:
