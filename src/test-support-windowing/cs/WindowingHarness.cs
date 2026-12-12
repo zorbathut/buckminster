@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using Buckminster.Ffi;
 using Buckminster.Input;
@@ -12,9 +13,10 @@ public sealed class WindowingHarness
 {
     private readonly ModuleEvents events;
 
-    public WindowingHarness()
+    /// <summary>The harness over <paramref name="platform"/>, boot-listed as the platform module, or over a plain <see cref="ModulePlatformFake"/> when null. A subclass adds capabilities the plain fake lacks, such as render surfaces (<c>ModulePlatformFakeRendering</c>).</summary>
+    public WindowingHarness(ModulePlatformFake? platform = null)
     {
-        Platform = new ModulePlatformFake();
+        Platform = platform ?? new ModulePlatformFake();
         events = new ModuleEvents();
         ModuleWindow = new ModuleWindow();
         Modules = new IModule[] { Platform, events, ModuleWindow };
@@ -39,6 +41,12 @@ public sealed class WindowingHarness
     public ModulePlatformFake Platform { get; }
 
     public ModuleWindow ModuleWindow { get; }
+
+    /// <summary>The windows ModuleWindow holds, in creation order: how a test reaches the windows a game made for itself.</summary>
+    public IReadOnlyList<Window> Windows
+    {
+        get { return ModuleWindow.LiveWindows; }
+    }
 
     // Boot-list order, dependencies first, the way a host lists them.
     public IModule[] Modules { get; }

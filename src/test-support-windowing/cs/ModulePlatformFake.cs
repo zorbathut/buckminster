@@ -9,7 +9,7 @@ using Buckminster.Os.Ffi;
 namespace Buckminster.Tests;
 
 // A fake platform module, shaped like the desktop host's ModulePlatformDesktop (which tests can't reference: it would drag pinvoke code into the wasm publishes): one module implementing both core's IPlatformEventSource and windowing's IPlatformWindowing. Events come from the composed Source; window ops hand out handles and track which are live, so no window ever exists on screen, but they keep the real seam's stale-handle contract: an op on a handle that isn't live throws InvalidOperationException, as the desktop host's does through FfiCall. Boot-listable because ModuleEvents and ModuleWindow depend on the platform interfaces it implements.
-public sealed class ModulePlatformFake : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformClipboard, IPlatformSemantics
+public class ModulePlatformFake : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformClipboard, IPlatformSemantics
 {
     private ulong nextRid = 1;
     private readonly HashSet<RidWindow> live = new HashSet<RidWindow>();
@@ -121,7 +121,8 @@ public sealed class ModulePlatformFake : IModule, IPlatformEventSource, IPlatfor
         }
     }
 
-    private void ThrowIfNotLive(RidWindow window, string operation)
+    // The real seam's stale-handle contract, for this fake's ops and a subclass's capabilities alike.
+    protected void ThrowIfNotLive(RidWindow window, string operation)
     {
         if (!live.Contains(window))
         {

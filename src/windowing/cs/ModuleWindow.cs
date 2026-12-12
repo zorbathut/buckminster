@@ -66,6 +66,12 @@ public sealed class ModuleWindow : IModule
     {
     }
 
+    // For the windowing test harness, which hands a test the windows a game made.
+    internal IReadOnlyList<Window> LiveWindows
+    {
+        get { return windows; }
+    }
+
     internal IPlatformWindowing Platform
     {
         get { return platform ?? throw new InvalidOperationException("ModuleWindow has no platform until the engine initializes it"); }

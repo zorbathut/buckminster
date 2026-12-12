@@ -9,7 +9,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster.Tests`
 
 ```csharp
-public sealed class ModulePlatformFake : IModule, IPlatformClipboard, IPlatformEventSource, IPlatformSemantics, IPlatformWindowing
+public class ModulePlatformFake : IModule, IPlatformClipboard, IPlatformEventSource, IPlatformSemantics, IPlatformWindowing
 {
     public ModulePlatformFake();
 
@@ -33,15 +33,20 @@ public sealed class ModulePlatformFake : IModule, IPlatformClipboard, IPlatformE
     public void Initialize();
     public void PumpEvents();
     public void Shutdown();
+    protected void ThrowIfNotLive(RidWindow window, string operation);
     public void Tick(double dt);
 }
 
 public sealed class WindowingHarness
 {
-    public WindowingHarness();
+    /// The harness over platform, boot-listed as the platform module, or over a plain ModulePlatformFake when null. A subclass adds capabilities the plain fake lacks, such as render surfaces (ModulePlatformFakeRendering).
+    public WindowingHarness(ModulePlatformFake? platform = null);
     public ModuleWindow ModuleWindow { get; }
     public IModule[] Modules { get; }
     public ModulePlatformFake Platform { get; }
+
+    /// The windows ModuleWindow holds, in creation order: how a test reaches the windows a game made for itself.
+    public IReadOnlyList<Window> Windows { get; }
     public EngineScope Boot();
     public void PumpEvents();
     public void PushCloseRequested(Window window);
