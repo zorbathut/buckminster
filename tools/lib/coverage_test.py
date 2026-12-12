@@ -1,13 +1,15 @@
 """Unit tests for the coverage report's merge, exclusions, summary and undercount guards."""
 
 import os
+import posixpath
 import unittest
 
 from lib import coverage
 from lib import util
 
-_REPO = os.path.normpath("/home/u/buckminster")
-_CARGO_HOME = os.path.normpath("/home/u/.cargo")
+# As the Linux build the report is of writes them, whatever the host the tests run on.
+_REPO = "/home/u/buckminster"
+_CARGO_HOME = "/home/u/.cargo"
 _DROPPED = [_CARGO_HOME, "/rustc"]
 
 
@@ -21,7 +23,7 @@ def _record(path: str, lines: dict[int, int], branches: dict[tuple[int, str, str
 
 class MergeTest(unittest.TestCase):
     def test_paths_become_repo_relative_and_the_same_file_sums_across_inputs(self) -> None:
-        rust = _record(os.path.join(_REPO, "src", "core", "rust", "lib.rs"), {1: 1, 2: 0})
+        rust = _record(posixpath.join(_REPO, "src", "core", "rust", "lib.rs"), {1: 1, 2: 0})
         first = _record("./src/core/cs/Engine.cs", {10: 1, 11: 0}, {(10, "0", "0"): 1, (10, "0", "1"): None})
         second = _record("./src/core/cs/Engine.cs", {10: 2, 11: 3}, {(10, "0", "0"): None, (10, "0", "1"): 4})
         records = coverage.merge([("rust", rust), ("a", first), ("b", second)], _REPO, _DROPPED)
@@ -32,13 +34,13 @@ class MergeTest(unittest.TestCase):
 
     def test_third_party_and_excluded_files_are_dropped(self) -> None:
         inputs = [
-            ("registry", _record(os.path.join(_CARGO_HOME, "registry", "src", "x", "lib.rs"), {1: 1})),
+            ("registry", _record(posixpath.join(_CARGO_HOME, "registry", "src", "x", "lib.rs"), {1: 1})),
             ("std", _record("/rustc/abc/library/core/src/option.rs", {1: 1})),
             ("vendor", _record("./src/compat-godot/vendor/Vector2.cs", {1: 1})),
             ("tests", _record("./src/core/tests/cs/EngineTests.cs", {1: 1})),
             ("obj", _record("./src/core/cs/obj/Debug/net11.0/AssemblyInfo.cs", {1: 1})),
-            ("tooling", _record(os.path.join(_REPO, "src", "ffi-dump", "rust", "main.rs"), {1: 1})),
-            ("split tests", _record(os.path.join(_REPO, "src", "text", "rust", "tests.rs"), {1: 1})),
+            ("tooling", _record(posixpath.join(_REPO, "src", "ffi-dump", "rust", "main.rs"), {1: 1})),
+            ("split tests", _record(posixpath.join(_REPO, "src", "text", "rust", "tests.rs"), {1: 1})),
             ("browser only", _record("./src/host-web/cs/HostWeb.cs", {1: 1})),
         ]
         self.assertEqual(coverage.merge(inputs, _REPO, _DROPPED), {})
@@ -49,7 +51,7 @@ class MergeTest(unittest.TestCase):
 
     def test_a_source_among_the_build_outputs_is_refused(self) -> None:
         with self.assertRaises(coverage.CoverageError):
-            coverage.merge([("generated", _record(os.path.join(_REPO, "src", "target", "coverage", "out", "gen.rs"), {1: 1}))], _REPO, _DROPPED)
+            coverage.merge([("generated", _record(posixpath.join(_REPO, "src", "target", "coverage", "out", "gen.rs"), {1: 1}))], _REPO, _DROPPED)
 
     def test_a_relative_path_climbing_out_of_the_repo_is_refused(self) -> None:
         with self.assertRaises(coverage.CoverageError):

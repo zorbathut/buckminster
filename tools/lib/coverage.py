@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import os
+import posixpath
 
 from lib import cargodirs
 
@@ -162,19 +163,20 @@ def parse_lcov(text: str, source: str) -> dict[str, FileRecord]:
 
 def repo_relative(path: str, repo_root: str, dropped_roots: list[str]) -> str | None:
     """`path` (absolute, or relative to the repo root as the engine's PathMap writes C# sources, "./src/...") as a repo-relative path with forward slashes; None for a file under one of `dropped_roots` (third-party sources). Anything else outside the repo is refused, since it would be a machine path in a published report, and so is a source under the build's outputs, which no module owns."""
+    # POSIX paths whatever the host: the report is of the Linux build (the command refuses elsewhere), whose tools write them.
     normalized = path.replace("\\", "/")
-    if os.path.isabs(path):
-        absolute = os.path.normpath(path)
+    if posixpath.isabs(normalized):
+        absolute = posixpath.normpath(normalized)
         for dropped in dropped_roots:
-            dropped = os.path.normpath(dropped)
-            if os.path.commonpath([absolute, dropped]) == dropped:
+            dropped = posixpath.normpath(dropped)
+            if posixpath.commonpath([absolute, dropped]) == dropped:
                 return None
-        root = os.path.normpath(repo_root)
-        if os.path.commonpath([absolute, root]) != root:
+        root = posixpath.normpath(repo_root)
+        if posixpath.commonpath([absolute, root]) != root:
             raise CoverageError(f"source path {path!r} is outside the repo and outside every third-party root ({', '.join(dropped_roots)}); add its root to coverage.third_party_roots if it's third-party")
-        relative = os.path.relpath(absolute, root).replace("\\", "/")
+        relative = posixpath.relpath(absolute, root)
     else:
-        relative = os.path.normpath(normalized).replace("\\", "/")
+        relative = posixpath.normpath(normalized)
         if relative.startswith("../") or relative == "..":
             raise CoverageError(f"source path {path!r} climbs out of the repo")
     if relative.startswith("src/target/"):
