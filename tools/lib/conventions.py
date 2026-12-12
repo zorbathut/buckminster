@@ -1,4 +1,4 @@
-"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, no file in a Buckminster.* namespace has a file-level `using Godot;`, and emscripten JS library functions declare their signatures. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
+"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, no file in a Buckminster.* namespace has a file-level `using Godot;`, emscripten JS library functions declare their signatures, and no public static conversion is named result-last (`XToY`). Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
 
 import os
 import re
@@ -203,6 +203,111 @@ def format_module_violations(files: dict[str, str]) -> list[str]:
     return violations
 
 
+# Public API whose name reads like a result-last conversion but isn't one (a verb phrase such as SnapToGrid), as (dump, name). Listing a real conversion here defeats the rule; rename it instead.
+CONVERSION_NAME_ALLOWED: frozenset[tuple[str, str]] = frozenset()
+
+_API_DUMP = re.compile(r"^docs/api/[^/]+\.md$")
+# Every fn a dump prints, `pub` or not (a trait's methods print without it), with any qualifiers; a doc line never starts this way.
+_RUST_FN = re.compile(r"^[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?(?:(?:const|async|unsafe|safe|extern(?:[ \t]+\"[^\"\n]*\")?)[ \t]+)*fn[ \t]+([A-Za-z_]\w*)", re.M)
+_RUST_FN_ANYWHERE = re.compile(r"^(?![ \t]*//)[^\n]*\bfn[ \t]+[A-Za-z_]\w*[ \t]*[<(]", re.M)
+_RUST_RESULT_LAST = re.compile(r"(?:^|_)to_[a-z0-9]")
+_RUST_RECEIVER = re.compile(r"^(?:#\[[^\]]*\]\s*)*(?:&\s*(?:'\w+\s+)?(?:mut\s+)?)?(?:mut\s+)?self\b")
+_CS_STATIC = re.compile(r"^[ \t]*public[ \t]+(?:\w+[ \t]+)*?static[ \t]+([^\n]*)", re.M)
+_CS_RESULT_LAST = re.compile(r"To[A-Z]")
+_CS_TRAILING_NAME = re.compile(r"([A-Za-z_]\w*)$")
+_CS_EXTENSION = re.compile(r"^(?:\[[^\]]*\]\s*)*(?:(?:scoped|ref|in|readonly)\s+)*this\s")
+
+
+def _parameters_after(text: str, at: int) -> int | None:
+    """Where the parameter list opens after a name ending at `at`, past any generic parameters (whose bounds may nest brackets and hold `->`), or None when there is no such list."""
+    depth = 0
+    index = at
+    while index < len(text):
+        char = text[index]
+        if char == "<":
+            depth += 1
+        elif char == ">" and text[index - 1] != "-":
+            depth -= 1
+        elif char == "(" and depth == 0:
+            return index + 1
+        elif char in ";{" and depth == 0:
+            return None
+        index += 1
+    return None
+
+
+def _cs_static_name(signature: str) -> tuple[str | None, str]:
+    """A C# static member's name and what follows its opening parenthesis, ("", "") for one that isn't a method (a field, a property, an operator), or (None, "") for a method this reader can't name."""
+    depth = 0
+    for index, char in enumerate(signature):
+        if char == "<":
+            depth += 1
+        elif char == ">":
+            depth -= 1
+        elif char in "{=;" and depth == 0:
+            return "", ""
+        elif char == "(" and depth == 0:
+            head = signature[:index].rstrip()
+            if re.search(r"\boperator\b", head):
+                return "", ""
+            if head.endswith(">"):
+                level = 0
+                for back in range(len(head) - 1, -1, -1):
+                    if head[back] == ">":
+                        level += 1
+                    elif head[back] == "<":
+                        level -= 1
+                        if level == 0:
+                            head = head[:back].rstrip()
+                            break
+            name = _CS_TRAILING_NAME.search(head)
+            return (name.group(1), signature[index + 1:]) if name else (None, "")
+    return "", ""
+
+
+def conversion_name_violations(files: dict[str, str], allowed: frozenset[tuple[str, str]]) -> list[str]:
+    """Public statics named result-last (`XToY`, `x_to_y`), which the naming convention refuses (CLAUDE-code-style.md "Naming"), read from the API dumps (docs/api), which list exactly the public surface and which `api --check` keeps current. A method called on a value (a C# extension, a Rust method taking self) is exempt; a signature this reader can't parse is refused rather than passed."""
+    violations: list[str] = []
+    found: set[tuple[str, str]] = set()
+    for path, text in sorted(files.items()):
+        if not _API_DUMP.match(path):
+            continue
+        names: list[tuple[str, int]] = []
+        unreadable: list[int] = []
+        rust_starts: set[int] = set()
+        for match in _RUST_FN.finditer(text):
+            line_start = text.rfind("\n", 0, match.start()) + 1
+            rust_starts.add(line_start)
+            if not _RUST_RESULT_LAST.search(match.group(1)):
+                continue
+            opened = _parameters_after(text, match.end())
+            if opened is None:
+                unreadable.append(match.start())
+            elif not _RUST_RECEIVER.match(text[opened:].lstrip()):
+                names.append((match.group(1), match.start()))
+        for match in _RUST_FN_ANYWHERE.finditer(text):
+            if match.start() not in rust_starts:
+                unreadable.append(match.start())
+        for match in _CS_STATIC.finditer(text):
+            name, rest = _cs_static_name(match.group(1))
+            if name is None:
+                unreadable.append(match.start())
+            elif name and _CS_RESULT_LAST.search(name) and not _CS_EXTENSION.match(rest.lstrip()):
+                names.append((name, match.start()))
+        for start in sorted(unreadable):
+            number = text.count("\n", 0, start) + 1
+            violations.append(f"{path}:{number}: a function signature the conversion-name check can't read; teach it the shape (tools/lib/conventions.py)")
+        for name, start in sorted(names, key=lambda item: item[1]):
+            if (path, name) in allowed:
+                found.add((path, name))
+                continue
+            number = text.count("\n", 0, start) + 1
+            violations.append(f"{path}:{number}: `{name}` names a static conversion result-last; name it result-first (`YFromX`, `y_from_x`), or make it an extension method `x.ToY()`; if it isn't a conversion, list it in CONVERSION_NAME_ALLOWED (CLAUDE-code-style.md \"Naming\", tools/lib/conventions.py)")
+    for path, name in sorted(allowed - found):
+        violations.append(f"{path}: `{name}` is in CONVERSION_NAME_ALLOWED but no longer in the dump; remove the stale entry (tools/lib/conventions.py)")
+    return violations
+
+
 # The engine, and the engine's own projects, whose tests ride the same harness rules.
 _SOURCE_ROOTS = ("src", "demo")
 
@@ -220,6 +325,16 @@ def _read_sources(root: str) -> dict[str, str]:
     return files
 
 
+def _read_api_dumps(root: str) -> dict[str, str]:
+    files: dict[str, str] = {}
+    directory = os.path.join(root, "docs", "api")
+    for name in sorted(os.listdir(directory)):
+        if name.endswith(".md"):
+            with open(os.path.join(directory, name), encoding="utf-8") as handle:
+                files[f"docs/api/{name}"] = handle.read()
+    return files
+
+
 def violations(root: str) -> list[str]:
-    files = _read_sources(root)
-    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files)
+    files = _read_sources(root) | _read_api_dumps(root)
+    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files) + conversion_name_violations(files, CONVERSION_NAME_ALLOWED)

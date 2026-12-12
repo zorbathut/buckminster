@@ -208,6 +208,44 @@ class JsLibrarySignature(unittest.TestCase):
         self.assertEqual(conventions.js_library_signature_violations({"src/host-web/cs/wwwroot/host.js": "addToLibrary({\n  probe: () => 0,\n});\n"}), [])
 
 
+
+_DUMP = "docs/api/probe.md"
+
+
+class ConversionName(unittest.TestCase):
+    def test_result_last_statics_are_flagged_in_both_languages(self) -> None:
+        text = "```csharp\npublic static class Probe\n{\n    public static float LinearToSrgb(float linear);\n    public static Color ToColor(Vector4 value);\n}\n```\n```rust\npub fn srgb_to_linear(encoded: f32) -> f32;\n\nimpl Probe {\n    pub fn bytes_to_probe(\n        bytes: &[u8],\n    ) -> Probe;\n}\n```\n"
+        found = conventions.conversion_name_violations({_DUMP: text}, frozenset())
+        self.assertEqual([line.split("`")[1] for line in found], ["LinearToSrgb", "ToColor", "srgb_to_linear", "bytes_to_probe"])
+        self.assertIn(f"{_DUMP}:4:", found[0])
+
+    def test_result_first_statics_and_conversions_on_their_input_pass(self) -> None:
+        text = "```csharp\n    public static float SrgbFromLinear(float linear);\n    public static Color ToColor(this Vector4 value);\n    public Vector4 ToVector4();\n    public static void Toggle(bool on);\n    public static int GetTotal();\n```\n```rust\npub fn linear_from_srgb(encoded: f32) -> f32;\n    pub fn to_linear(&self) -> f32;\n    pub fn into_parts(self) -> (u8, u8);\n    pub fn bytes_to_vec(\n        &mut self,\n    ) -> Vec<u8>;\npub fn set_total(value: u32);\n```\n"
+        self.assertEqual(conventions.conversion_name_violations({_DUMP: text}, frozenset()), [])
+
+    def test_nested_generics_trait_methods_qualifiers_and_acronyms_are_read(self) -> None:
+        text = "```rust\npub fn bytes_to_root<'a, T: DescField<'a>>(\n    bytes: &'a [u8],\n) -> T;\npub trait Probe {\n    fn raw_to_probe(raw: u32) -> Self;\n}\npub async fn file_to_probe(path: &str);\npub fn screen_to_world(#[cfg(x)] &self, p: f32);\n```\n```csharp\n    public static Hsv RGBToHsv(Color c);\n    public static Color ToColor(ref this Vector4 v);\n    public static Color ToColor([Attr] this Vector4 v);\n    public static Color operator +(Color a, Color b);\n    public static implicit operator Color(Vector4 v);\n    public static readonly Color Black;\n    public static T ParseTo<T>(string s) where T : struct;\n```\n"
+        found = conventions.conversion_name_violations({_DUMP: text}, frozenset())
+        self.assertEqual([line.split("`")[1] for line in found], ["bytes_to_root", "raw_to_probe", "file_to_probe", "RGBToHsv"])
+
+    def test_a_signature_this_check_cant_read_is_flagged_rather_than_passed(self) -> None:
+        for text in ["```rust\npub fn bytes_to_probe;\n```\n", "```rust\n    default fn probe(x: u32);\n```\n"]:
+            found = conventions.conversion_name_violations({_DUMP: text}, frozenset())
+            self.assertEqual(len(found), 1, text)
+            self.assertIn("can't read", found[0])
+
+    def test_only_api_dumps_are_read(self) -> None:
+        self.assertEqual(conventions.conversion_name_violations({"src/general/cs/Probe.cs": "    public static float LinearToSrgb(float linear)\n"}, frozenset()), [])
+
+    def test_an_allowlisted_name_passes_and_a_stale_entry_is_flagged(self) -> None:
+        text = "```rust\npub fn go_to_end(steps: u32);\n```\n"
+        self.assertEqual(conventions.conversion_name_violations({_DUMP: text}, frozenset({(_DUMP, "go_to_end")})), [])
+        found = conventions.conversion_name_violations({_DUMP: "```rust\n```\n"}, frozenset({(_DUMP, "go_to_end")}))
+        self.assertEqual(len(found), 1)
+        self.assertIn("stale", found[0])
+
+
+
 class Tree(unittest.TestCase):
     def test_the_tree_follows_every_convention(self) -> None:
         self.assertEqual(conventions.violations(util.repo_root()), [])
@@ -215,3 +253,4 @@ class Tree(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

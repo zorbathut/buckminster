@@ -292,14 +292,14 @@ public readonly struct Color : IEquatable<Color>
     /// A colour from linear channels, unclamped: values above 1 and below 0 are kept (see the type). Every value must be finite.
     public static Color Linear(float r, float g, float b, float a);
 
-    /// The sRGB transfer function's encode (IEC 61966-2-1): a linear channel to its encoded value. Defined from 0 to 1 only (not the extended curve for scRGB values outside it); anything else is refused.
-    public static float LinearToSrgb(float linear);
+    /// The sRGB transfer function's decode (IEC 61966-2-1): an encoded channel to its linear value. Defined from 0 to 1 only (not the extended curve for scRGB values outside it); anything else is refused.
+    public static float LinearFromSrgb(float encoded);
 
     /// This colour with its channels multiplied by its alpha, (R·A, G·A, B·A, A), unclamped: the form the engine's own GPU data takes. Nothing records that it was applied, so apply it once.
     public Color Premultiply();
 
-    /// The sRGB transfer function's decode (IEC 61966-2-1): an encoded channel to its linear value. Defined from 0 to 1 only (not the extended curve for scRGB values outside it); anything else is refused.
-    public static float SrgbToLinear(float encoded);
+    /// The sRGB transfer function's encode (IEC 61966-2-1): a linear channel to its encoded value. Defined from 0 to 1 only (not the extended curve for scRGB values outside it); anything else is refused.
+    public static float SrgbFromLinear(float linear);
     public override string ToString();
 
     /// The channels as a vector (R, G, B, A), for APIs that take colours as vectors, such as shader-set parameters.

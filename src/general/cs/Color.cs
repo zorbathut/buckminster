@@ -46,7 +46,7 @@ public readonly partial record struct Color
     /// <summary>A colour from 8-bit sRGB-encoded channels, as a colour picker or a hex code gives them; alpha is linear coverage, as in CSS.</summary>
     public static Color FromSrgb(byte r, byte g, byte b, byte a)
     {
-        return new Color(SrgbToLinear(r / 255f), SrgbToLinear(g / 255f), SrgbToLinear(b / 255f), a / 255f);
+        return new Color(LinearFromSrgb(r / 255f), LinearFromSrgb(g / 255f), LinearFromSrgb(b / 255f), a / 255f);
     }
 
     /// <summary>A colour from a hex code 0xRRGGBBAA of sRGB-encoded channels.</summary>
@@ -91,7 +91,7 @@ public readonly partial record struct Color
     }
 
     /// <summary>The sRGB transfer function's decode (IEC 61966-2-1): an encoded channel to its linear value. Defined from 0 to 1 only (not the extended curve for scRGB values outside it); anything else is refused.</summary>
-    public static float SrgbToLinear(float encoded)
+    public static float LinearFromSrgb(float encoded)
     {
         CheckUnit(encoded, nameof(encoded));
         if (encoded <= 0.04045f)
@@ -102,7 +102,7 @@ public readonly partial record struct Color
     }
 
     /// <summary>The sRGB transfer function's encode (IEC 61966-2-1): a linear channel to its encoded value. Defined from 0 to 1 only (not the extended curve for scRGB values outside it); anything else is refused.</summary>
-    public static float LinearToSrgb(float linear)
+    public static float SrgbFromLinear(float linear)
     {
         CheckUnit(linear, nameof(linear));
         if (linear <= 0.0031308f)

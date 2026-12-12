@@ -76,7 +76,7 @@ public class ColorTests
         for (int value = 0; value < 256; value++)
         {
             float encoded = value / 255f;
-            Assert.That(MathF.Round(Color.LinearToSrgb(Color.SrgbToLinear(encoded)) * 255f), Is.EqualTo(value));
+            Assert.That(MathF.Round(Color.SrgbFromLinear(Color.LinearFromSrgb(encoded)) * 255f), Is.EqualTo(value));
         }
     }
 }

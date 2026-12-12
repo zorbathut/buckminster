@@ -225,7 +225,7 @@ public class RendererTests
         }
         await RenderTest.Settle(context, demesne);
         Rgba8 half = premultipliedImage.PixelGet(1, 0);
-        byte dataGrey = (byte)Math.Round(Color.LinearToSrgb(128 / 255f) * 255);
+        byte dataGrey = (byte)Math.Round(Color.SrgbFromLinear(128 / 255f) * 255);
         Assert.That(Pixel(drawn[0], 2, 0, 0), Is.EqualTo(new byte[] { 128, 128, 128 }).Within(1), "premultiplied, opaque");
         Assert.That(Pixel(drawn[0], 2, 1, 0), Is.EqualTo(new[] { half.R, half.G, half.B }).Within(1), "premultiplied, half-transparent");
         Assert.That(half.R, Is.LessThan(250), "premultiplying darkened the half-transparent white");

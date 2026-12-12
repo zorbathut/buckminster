@@ -36,9 +36,9 @@ public class TexelsTests
             {
                 byte[] texel = [(byte)channel, 0, 0, (byte)alpha];
                 Texels.PremultiplyRgba8Srgb(texel);
-                float target = Color.SrgbToLinear(channel / 255f) * (alpha / 255f);
-                bool atOrBelow = Color.SrgbToLinear(texel[0] / 255f) <= target;
-                bool largest = texel[0] == 255 || Color.SrgbToLinear((texel[0] + 1) / 255f) > target;
+                float target = Color.LinearFromSrgb(channel / 255f) * (alpha / 255f);
+                bool atOrBelow = Color.LinearFromSrgb(texel[0] / 255f) <= target;
+                bool largest = texel[0] == 255 || Color.LinearFromSrgb((texel[0] + 1) / 255f) > target;
                 if (!atOrBelow || !largest)
                 {
                     failures.Add($"({channel}, {alpha}) -> {texel[0]}");

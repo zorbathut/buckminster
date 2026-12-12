@@ -133,3 +133,4 @@ A comment earns its place by saying something the code cannot: a non-obvious "wh
 
 **Category-instance prefix**: When a name combines a category with an instance, put the category first so related names group alphabetically and the category reads as the classification. `SpawnerBurst`, `ShapeRadial`, `AttackStart()` — not `BurstSpawner`, `RadialShape`, `StartAttack()`. The category is the "kind of thing"; the instance is the specific variant. Apply this to types, functions, files, and config keys alike.
 
+**Conversions name the result first**: a public static conversion is `YFromX(x)` (Rust `y_from_x`, or `Y::from_x` when the result is `Self`), never `XToY(x)`, so it reads like the result's constructor or a `FromSrgb` factory. The rule covers statics only: a conversion called on a value (a C# instance or extension method, a Rust method taking `self`) stays `x.ToY()`. `./tool.bat check` refuses a public static named result-last (tools/lib/conventions.py).

@@ -17,7 +17,7 @@ public static class Texels
         Span<float> linear = stackalloc float[256];
         for (int value = 0; value < 256; value++)
         {
-            linear[value] = Color.SrgbToLinear(value / 255f);
+            linear[value] = Color.LinearFromSrgb(value / 255f);
         }
         for (int at = 0; at < texels.Length; at += 4)
         {
