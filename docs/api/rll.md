@@ -23,7 +23,31 @@ pub mod vocab;
 > RID handle markers for this crate. See buckminster_core::handle for why markers are distinct from allocator payloads; the generated C# handle types land in this crate's assembly because identity follows the marker's owner.
 
 ```rust
-buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
+pub struct Buffer;
+
+pub struct Texture;
+
+pub struct TextureView;
+
+pub struct ShaderModule;
+
+pub struct RenderPipeline;
+
+pub struct CommandEncoder;
+
+pub struct CommandBuffer;
+
+pub struct RenderPassEncoder;
+
+pub struct Surface;
+
+pub struct BindGroupLayout;
+
+pub struct PipelineLayout;
+
+pub struct BindGroup;
+
+pub struct Sampler;
 ```
 
 ### `crate::surface`

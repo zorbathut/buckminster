@@ -239,6 +239,43 @@ mod tests {
     use super::*;
 
     /// Pins a few load-bearing facts against the real tree; the committed docs/api gate does the exhaustive pinning.
+    // extract.rs generated_items restates what these macros declare and can't share their code, so their definitions are pinned here: a changed definition fails until the restatement is checked against it and the fingerprint updated.
+    #[buckminster_test_support::test]
+    fn generator_macros_are_the_ones_the_dump_restates() {
+        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        for (file, name, pinned) in [
+            ("core/rust/lock.rs", "lock_class", 298170351521995954),
+            (
+                "core/rust/rid.rs",
+                "buckminster_handle_markers",
+                10258199030748775763,
+            ),
+        ] {
+            let source = std::fs::read_to_string(src_dir.join(file)).unwrap();
+            let parsed = syn::parse_file(&source).unwrap();
+            let definition = parsed
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    syn::Item::Macro(m) if m.ident.as_ref().is_some_and(|ident| ident == name) => {
+                        Some(m.mac.tokens.to_string())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{file} defines no macro_rules! {name}"));
+            // FNV-1a: stable across toolchains, unlike std's hasher.
+            let fingerprint = definition
+                .bytes()
+                .fold(0xcbf29ce484222325u64, |hash, byte| {
+                    (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+                });
+            assert_eq!(
+                fingerprint, pinned,
+                "{name}! changed in {file}: update what extract.rs generated_items renders for it, then this fingerprint"
+            );
+        }
+    }
+
     #[buckminster_test_support::test]
     fn real_workspace_extraction_holds_the_load_bearing_facts() {
         let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
@@ -266,6 +303,29 @@ mod tests {
         assert!(
             rid.items.iter().any(|item| item.contains("pub const NULL")),
             "the associated const Rid::NULL must survive impl pruning"
+        );
+        // The engine's item generators render as the items they declare (extract.rs generated_items): a public lock class other crates declare theirs under, a handle marker, and no private class.
+        let module_items = |path: &str| {
+            core.modules
+                .iter()
+                .find(|m| m.path == path)
+                .unwrap_or_else(|| panic!("core must have {path}"))
+                .items
+                .join("\n")
+        };
+        assert!(
+            module_items("crate::demesne").contains(
+                "pub const LOCK_DEMESNE_REGISTRY: LockClass = lock_class!(under[LOCK_DEMESNE]);"
+            ),
+            "the demesne registry's lock class missing from crate::demesne"
+        );
+        assert!(
+            module_items("crate::handle").contains("pub struct Demesne;"),
+            "the Demesne handle marker missing from crate::handle"
+        );
+        assert!(
+            !format!("{core:?}").contains("LOCK_LOG_BUFFER"),
+            "a private lock class leaked into the dump"
         );
         // EngineConfig is `pub` inside the private globals module, so reachability must exclude it; doc prose may still mention the name.
         assert!(

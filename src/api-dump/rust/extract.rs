@@ -284,8 +284,15 @@ impl Walker<'_> {
                         }
                         Ok(())
                     }
-                    // A module-level invocation may generate public items this walk cannot see, so leave a marker.
+                    // A module-level invocation may generate public items this walk cannot see: an engine generator's are restated, and any other gets a marker.
                     None => {
+                        // Not registered as types: impls attach by the type's last ident, and a marker shares its name with the payload type of the same name (handle::Demesne, demesne::Demesne), so an impl on a marker would land on the payload.
+                        if let Some(items) = generated_items(&m.mac, &m.attrs, mod_path)? {
+                            for item in items {
+                                self.push_entry(mod_path, render::item(item));
+                            }
+                            return Ok(());
+                        }
                         let path_text = path_to_string(&m.mac.path);
                         if !PRIVATE_ITEM_MACROS.contains(&path_text.as_str()) {
                             let mut text = String::new();
@@ -667,6 +674,93 @@ fn cfg_test_status(attrs: &[syn::Attribute], what: &str) -> Result<bool, String>
         }
     }
     Ok(false)
+}
+
+/// The engine's own item generators, whose public items are API the walk would otherwise see only as an elided invocation: each restates what its macro declares (src/core/rust/lock.rs `lock_class!`, src/core/rust/rid.rs `buckminster_handle_markers!`; `generator_macros_are_the_ones_the_dump_restates` pins both definitions), matched by the macro's name whatever path names it. The invocation's own attributes (a `#[cfg]`) carry onto each item. None for any other macro; an invocation of one of these in a shape this can't read is an error, never an elision.
+fn generated_items(
+    mac: &syn::Macro,
+    invocation_attrs: &[syn::Attribute],
+    mod_path: &str,
+) -> Result<Option<Vec<syn::Item>>, String> {
+    let Some(last) = mac.path.segments.last() else {
+        return Ok(None);
+    };
+    let name = last.ident.to_string();
+    let parsed = match name.as_str() {
+        "lock_class" => mac
+            .parse_body_with(lock_class_item)
+            .map(|item| item.into_iter().collect::<Vec<_>>()),
+        "buckminster_handle_markers" => mac.parse_body_with(handle_marker_items),
+        _ => return Ok(None),
+    };
+    let mut items = parsed.map_err(|error| {
+        format!("{name}! invocation in {mod_path} the API dump can't read: {error}")
+    })?;
+    for item in &mut items {
+        let attrs = match item {
+            syn::Item::Const(c) => &mut c.attrs,
+            syn::Item::Struct(s) => &mut s.attrs,
+            _ => unreachable!("the generators build only consts and structs"),
+        };
+        let mut combined = invocation_attrs.to_vec();
+        combined.append(attrs);
+        *attrs = prepared_attrs(&combined);
+    }
+    Ok(Some(items))
+}
+
+/// `lock_class! { $vis NAME }`, `{ $vis NAME: leaf }` or `{ $vis NAME: under [PATHS] }`: the const it declares, if public, with its place in the order as the macro call that sets it.
+fn lock_class_item(input: syn::parse::ParseStream) -> syn::Result<Option<syn::Item>> {
+    let attrs = input.call(syn::Attribute::parse_outer)?;
+    let vis: syn::Visibility = input.parse()?;
+    let name: syn::Ident = input.parse()?;
+    let order = if input.peek(syn::Token![:]) {
+        input.parse::<syn::Token![:]>()?;
+        let kind: syn::Ident = input.parse()?;
+        if kind == "leaf" {
+            quote::quote!(leaf)
+        } else if kind == "under" {
+            let content;
+            syn::bracketed!(content in input);
+            let outers =
+                syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated(
+                    &content,
+                )?;
+            quote::quote!(under [#outers])
+        } else {
+            return Err(syn::Error::new(kind.span(), "expected `leaf` or `under`"));
+        }
+    } else {
+        quote::quote!()
+    };
+    if !input.is_empty() {
+        return Err(input.error("unexpected tokens after the class"));
+    }
+    if !is_pub(&vis) {
+        return Ok(None);
+    }
+    Ok(Some(syn::parse_quote! {
+        #(#attrs)*
+        pub const #name: LockClass = lock_class!(#order);
+    }))
+}
+
+/// `buckminster_handle_markers!(NAME, ...)`, each with its own attributes: a public unit struct apiece. The ffi-dump identity impl each gets is dump-build plumbing, as the attribute macros' mirror impls are.
+fn handle_marker_items(input: syn::parse::ParseStream) -> syn::Result<Vec<syn::Item>> {
+    let mut items = Vec::new();
+    while !input.is_empty() {
+        let attrs = input.call(syn::Attribute::parse_outer)?;
+        let name: syn::Ident = input.parse()?;
+        items.push(syn::parse_quote! {
+            #(#attrs)*
+            pub struct #name;
+        });
+        if input.is_empty() {
+            break;
+        }
+        input.parse::<syn::Token![,]>()?;
+    }
+    Ok(items)
 }
 
 /// First non-empty doc line, raw so re-rendering matches the source.
@@ -1061,6 +1155,50 @@ mod tests {
                 "some_generator! { /* generated items elided */ }".to_string()
             ]
         );
+    }
+
+    #[buckminster_test_support::test]
+    fn known_generators_render_the_public_items_they_declare() {
+        let source = "lock_class! { pub LOCK_A }\nlock_class! {\n    /// Doc of B.\n    pub LOCK_B: under [LOCK_A, other::LOCK_C]\n}\ncrate::lock_class! { pub LOCK_LEAF: leaf }\nlock_class! { LOCK_PRIVATE }\nlock_class! { pub(crate) LOCK_CRATE: under [LOCK_A] }\nbuckminster_core::buckminster_handle_markers!(\n    /// Doc of First.\n    First,\n    Second,\n);";
+        let dump = extract(&[("lib.rs", source)]).unwrap();
+        assert_eq!(
+            module(&dump, "crate").items,
+            vec![
+                "pub const LOCK_A: LockClass = lock_class!();",
+                "/// Doc of B.\npub const LOCK_B: LockClass = lock_class!(under[LOCK_A, other::LOCK_C]);",
+                "pub const LOCK_LEAF: LockClass = lock_class!(leaf);",
+                "/// Doc of First.\npub struct First;",
+                "pub struct Second;",
+            ]
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn generated_items_keep_their_attributes_and_the_invocations() {
+        let source = "#[cfg(feature = \"extra\")]\nlock_class! {\n    /// Doc.\n    #[deprecated]\n    #[allow(dead_code)]\n    pub LOCK_D\n}";
+        let dump = extract(&[("lib.rs", source)]).unwrap();
+        assert_eq!(
+            module(&dump, "crate").items,
+            vec![
+                "/// Doc.\n#[cfg(feature = \"extra\")]\n#[deprecated]\npub const LOCK_D: LockClass = lock_class!();"
+            ]
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_known_generator_invoked_in_a_shape_the_dump_cannot_read_is_loud() {
+        for source in [
+            "lock_class! { pub 3 }",
+            "lock_class! { pub LOCK_A: over [LOCK_B] }",
+            "buckminster_handle_markers!(First Second);",
+        ] {
+            let error = extract(&[("lib.rs", source)]).unwrap_err();
+            let macro_name = source.split('!').next().unwrap();
+            assert!(
+                error.contains(&format!("{macro_name}! invocation in crate ")),
+                "names the macro and its module: {error}"
+            );
+        }
     }
 
     #[buckminster_test_support::test]

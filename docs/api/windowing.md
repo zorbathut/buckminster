@@ -235,7 +235,7 @@ pub struct EventSemanticAction {
 > RID handle markers for this crate. See buckminster_core::handle for why markers are distinct from allocator payloads.
 
 ```rust
-buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
+pub struct Window;
 ```
 
 ### `crate::held`

@@ -14,10 +14,6 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 pub mod frames;
 
 pub mod handle;
-
-lock_class! { /* generated items elided */ }
-
-lock_class! { /* generated items elided */ }
 ```
 
 ### `crate::frames`
@@ -38,7 +34,7 @@ pub trait WebFrames {
 > RID handle markers for this crate. See buckminster_core::handle for why markers are distinct from allocator payloads.
 
 ```rust
-buckminster_core::buckminster_handle_markers! { /* generated items elided */ }
+pub struct WebEvents;
 ```
 
 ## C# -- assembly `Buckminster.Host.Web`

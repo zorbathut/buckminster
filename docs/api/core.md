@@ -97,9 +97,11 @@ impl Demesne {
 
 impl Drop for Demesne;
 
-lock_class! { /* generated items elided */ }
+/// A demesne's own lock, held across each demesne-scoped export's body.
+pub const LOCK_DEMESNE: LockClass = lock_class!();
 
-lock_class! { /* generated items elided */ }
+/// The demesne registry's lock: taken only to resolve, insert or remove a handle, and under a demesne's lock when a body creates or destroys another.
+pub const LOCK_DEMESNE_REGISTRY: LockClass = lock_class!(under[LOCK_DEMESNE]);
 
 /// Runs body on a demesne: every demesne-scoped export goes through here, so the owner-thread rule, re-entry refusal and panic poisoning hold for each (RootRegistry::with). Under a demesne's mutex, bodies construct RidAllocators (the RLL's child registries) and format RidErrors through the allocator-id registry, which is a leaf.
 #[track_caller]
@@ -773,7 +775,11 @@ pub trait BuckminsterHandle {
 > RID handle markers for this crate: zero-sized types naming what a `Rid<M>` refers to.
 
 ```rust
-crate::buckminster_handle_markers! { /* generated items elided */ }
+pub struct Demesne;
+
+pub struct TestObject;
+
+pub struct TestPart;
 ```
 
 ### `crate::lock`
@@ -876,10 +882,6 @@ impl<T> Deref for RwLockWriteGuard<'_, T>;
 impl<T> DerefMut for RwLockWriteGuard<'_, T>;
 
 impl<T: fmt::Debug> fmt::Debug for RwLockWriteGuard<'_, T>;
-
-crate::lock_class! { /* generated items elided */ }
-
-crate::lock_class! { /* generated items elided */ }
 ```
 
 ### `crate::logging`
@@ -893,12 +895,6 @@ pub trait LogSink {
     /// Delivers one serialized record. One buffer rather than flat parameters because Mono-wasm's trampolines reject the wide flat signature, and growing the record never changes this signature.
     fn write(&mut self, record: &[u8]) -> Result<(), FfiError>;
 }
-
-lock_class! { /* generated items elided */ }
-
-lock_class! { /* generated items elided */ }
-
-lock_class! { /* generated items elided */ }
 
 /// Logs through `log::warn!` the first time this call site executes in the process. Unlike the C# once-latches it never resets per engine cycle: a per-callsite static cannot.
 #[macro_export]
@@ -1028,8 +1024,6 @@ impl<M> Rid<M> {
 unsafe impl<M> BuckminsterWire for Rid<M>;
 
 unsafe impl<M> BuckminsterValidate for Rid<M>;
-
-lock_class! { /* generated items elided */ }
 
 /// Why a RID operation failed. `remove` failures are errors while `get` failures are `None`: a stale lookup is a normal query the caller decides about, but a stale free is always a caller bug (double-free or cross-subsystem confusion), as in Godot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
