@@ -3,5 +3,6 @@
     <package name="rll"/>
     <package name="rhl"/>
     <package name="format-png-read"/>
+    <package name="gamepad"/>
     <entry usergame="Buckminster.Usergame.Demo.UsergameDemo"/>
 </project>

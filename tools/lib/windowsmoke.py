@@ -131,14 +131,14 @@ def clear_color_srgb() -> tuple[int, int, int]:
 
 
 def demo_events(stdout: str) -> list[str]:
-    """The structured tails of ModuleDemoWindowed's key, text, mouse, focus, resize, scale and semantics lines, in order."""
+    """The structured tails of ModuleDemoWindowed's key, text, mouse, pad, focus, resize, scale and semantics lines, in order."""
     tails: list[str] = []
     for line in stdout.splitlines():
         index = line.find(_DEMO_MARKER)
         if index < 0:
             continue
         tail = line[index + len(_DEMO_MARKER):]
-        if tail.startswith(("key ", "text ", "preedit ", "delete ", "mouse ", "focus ", "resized to ", "scale ", "semantic")):
+        if tail.startswith(("key ", "text ", "preedit ", "delete ", "mouse ", "pad ", "focus ", "resized to ", "scale ", "semantic")):
             tails.append(tail)
     return tails
 

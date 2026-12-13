@@ -238,6 +238,8 @@ def _drive(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[st
         expected += step.expect
         if not _await_events(page, expected):
             return
+    if not _drive_gamepads(page, expected):
+        return
     if not _drive_mouse(page, browser, env, wid, expected):
         return
     if not _drive_text(page, browser, env, expected):
@@ -368,6 +370,35 @@ def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: d
         if not _await_events(page, expected):
             return False
     return True
+
+
+# The pad the gamepad steps show the page in place of the browser's own (navigator.getGamepads, replaced), as the browser would report a mapped Xbox 360 pad in Firefox's id form, so the steps need no pad: buttons and axes as `samplePad` takes them, which stamps each sample as the browser stamps a change.
+_PAD_STUB = """
+window.smokePads = [];
+window.smokePadStamp = 0;
+window.samplePad = (pressed, axes) => {
+    window.smokePadStamp += 1;
+    window.smokePads = [{ index: 0, id: '045e-028e-Smoke Pad', mapping: 'standard', connected: true, timestamp: window.smokePadStamp, buttons: Array.from({ length: 17 }, (_, at) => ({ value: pressed.includes(at) ? 1 : 0, pressed: pressed.includes(at) })), axes }];
+};
+Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => window.smokePads });
+0
+"""
+
+
+def _drive_gamepads(page: wasmbrowser.LoadedPage, expected: list[str]) -> bool:
+    """Drives the page's pad sampling with a stubbed pad while the canvas has focus: its appearance with a button held (the press that reveals a pad to a page), the button's release, a stick moved, and its removal, which centres the stick before the pad goes. Runs host.js's sampling and host-web's translation for real; the browser's own pad discovery (its privacy rule) is untested. True when every step's lines arrived."""
+    page.evaluate(_PAD_STUB)
+    page.evaluate("samplePad([0], [0, 0, 0, 0]); 0")
+    expected += ["pad 0 connected 'Smoke Pad' 045e:028e mapped", "pad 0 FaceSouth down"]
+    if not _await_events(page, expected):
+        return False
+    page.evaluate("samplePad([], [0.5, 0, 0, 0]); 0")
+    expected += ["pad 0 FaceSouth up", "pad 0 StickLeftX 0.5"]
+    if not _await_events(page, expected):
+        return False
+    page.evaluate("window.smokePads = []; 0")
+    expected += ["pad 0 StickLeftX 0", "pad 0 disconnected"]
+    return _await_events(page, expected)
 
 
 # Logged to the page's console by the smoke itself when the text steps begin, so the check that the window never lost focus looks only at them.

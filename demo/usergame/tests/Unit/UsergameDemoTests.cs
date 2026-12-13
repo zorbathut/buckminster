@@ -34,6 +34,7 @@ public class UsergameDemoTests
         List<IModule> usergame = new UsergameDemo().Modules(new UsergameContext("test", harness.Modules)).ToList();
         ModuleDemoWindowed demo = usergame.OfType<ModuleDemoWindowed>().Single();
         List<IModule> modules = new List<IModule>(harness.Modules);
+        modules.Add(usergame.OfType<ModuleGamepad>().Single());
         modules.Add(demo);
         return (harness, demo, modules.ToArray());
     }

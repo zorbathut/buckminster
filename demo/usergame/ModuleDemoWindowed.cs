@@ -8,22 +8,24 @@ using Buckminster.Os;
 
 namespace Buckminster.Usergame.Demo;
 
-// The windowed demo: creates one window (ModuleDemoSurface renders into it), logs every event kind it receives, and on Escape or the close button destroys the window, then queues exit. Windows still live at Engine.Shutdown are destroyed by ModuleWindow's IModule.Shutdown (ARCHITECTURE's shutdown contract); the demo models the cooperative path.
+// The windowed demo: creates one window (ModuleDemoSurface renders into it), logs every event kind it receives, the gamepads' included, and on Escape or the close button destroys the window, then queues exit. Windows still live at Engine.Shutdown are destroyed by ModuleWindow's IModule.Shutdown (ARCHITECTURE's shutdown contract); the demo models the cooperative path.
 public sealed class ModuleDemoWindowed : IModule
 {
     private readonly ModuleWindow moduleWindow;
+    private readonly ModuleGamepad gamepads;
     private ulong textSession;
     // The node F5 last moved the stand-in semantics tree's focus to (2, 3, then 4).
     private ulong semanticFocus = 2;
 
-    public ModuleDemoWindowed(ModuleWindow moduleWindow)
+    public ModuleDemoWindowed(ModuleWindow moduleWindow, ModuleGamepad gamepads)
     {
         this.moduleWindow = moduleWindow;
+        this.gamepads = gamepads;
     }
 
     public Type[] Dependencies
     {
-        get { return new[] { typeof(ModuleWindow) }; }
+        get { return new[] { typeof(ModuleWindow), typeof(ModuleGamepad) }; }
     }
 
     // For modules that hang state on the demo's window. Null until Initialize runs; stays set after destroy.
@@ -81,6 +83,14 @@ public sealed class ModuleDemoWindowed : IModule
         window.MouseInsideChanged += (w, inside) => Log.Info($"ModuleDemoWindowed: mouse {(inside ? "inside" : "outside")}");
         window.MouseButton += (w, button) => Log.Info($"ModuleDemoWindowed: mouse {button.Button} {(button.Pressed ? "down" : "up")}{(button.Cancelled ? " (cancelled)" : "")} at {Format(button.Position)} modifiers={button.Modifiers}");
         window.MouseWheel += (w, wheel) => Log.Info($"ModuleDemoWindowed: mouse wheel {Format(wheel.Delta)} at {Format(wheel.Position)} modifiers={wheel.Modifiers}");
+        // The pads, which address no window but log beside it so the smokes read one stream.
+        gamepads.Connected += pad =>
+        {
+            Log.Info($"ModuleDemoWindowed: pad {pad.Id} connected '{pad.Name}' {pad.VendorId:x4}:{pad.ProductId:x4} {(pad.IsMapped ? "mapped" : "unmapped")}");
+            pad.Button += (p, button) => Log.Info($"ModuleDemoWindowed: pad {p.Id} {button.Button} {(button.Pressed ? "down" : "up")}{(button.Cancelled ? " (cancelled)" : "")}");
+            pad.AxisMoved += (p, axis) => Log.Info(string.Create(CultureInfo.InvariantCulture, $"ModuleDemoWindowed: pad {p.Id} {axis.Axis} {axis.Value}"));
+            pad.Disconnected += p => Log.Info($"ModuleDemoWindowed: pad {p.Id} disconnected");
+        };
     }
 
     public void Shutdown()

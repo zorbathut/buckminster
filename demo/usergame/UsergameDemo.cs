@@ -1,10 +1,11 @@
 using System.Collections.Generic;
 using System.Linq;
+using Buckminster.Input;
 using Buckminster.Os;
 
 namespace Buckminster.Usergame.Demo;
 
-// The demo's entry, named by its project.xml. Headless it runs the clock-and-reporter composition (100 ticks and out), which the headless smoke runs; windowed it opens one window and clears it.
+// The demo's entry, named by its project.xml. Headless it runs the clock-and-reporter composition (100 ticks and out), which the headless smoke runs; windowed it opens one window and clears it, and reads the pads.
 public sealed class UsergameDemo : IUsergame
 {
     public IEnumerable<IModule> Modules(UsergameContext context)
@@ -17,7 +18,8 @@ public sealed class UsergameDemo : IUsergame
             ModuleDemoClock clock = new ModuleDemoClock();
             return new IModule[] { clock, new ModuleDemoReporter(clock) };
         }
-        ModuleDemoWindowed windowed = new ModuleDemoWindowed(moduleWindow);
-        return new IModule[] { windowed, new ModuleDemoSurface(windowed) };
+        ModuleGamepad gamepads = new ModuleGamepad();
+        ModuleDemoWindowed windowed = new ModuleDemoWindowed(moduleWindow, gamepads);
+        return new IModule[] { gamepads, windowed, new ModuleDemoSurface(windowed) };
     }
 }
