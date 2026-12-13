@@ -181,3 +181,14 @@ fn grapheme_lengths_count_a_cluster_whole() {
     // A thumbs-up with a skin tone: two code points, one character.
     assert_eq!(grapheme_lengths("👍🏽"), vec![8]);
 }
+
+#[buckminster_test_support::test]
+fn a_selection_off_the_values_boundaries_is_reported_and_clamped() {
+    // Inside the surrogate pair of a character outside the BMP: the engine never sends one, so it's a bug to report.
+    let text = "a\u{1F600}";
+    let lengths = run_lengths(text);
+    log.expect(log::Level::Error, |record| {
+        record.message.contains("isn't on its value's boundaries")
+    });
+    assert_eq!(character_index(text, &lengths, 2), lengths.len());
+}

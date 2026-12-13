@@ -328,8 +328,11 @@ fn run_lengths(text: &str) -> Vec<u8> {
 
 /// A UTF-16 index of the field's value as a character of its run: the character it starts, or the one it falls inside.
 fn character_index(text: &str, lengths: &[u8], utf16: u32) -> usize {
-    // The engine's selection always lies on the value's boundaries; one past the end clamps.
-    let byte = byte_index(text, utf16).unwrap_or(text.len());
+    // The engine's selection always lies on the value's boundaries, so an index that doesn't is a bug: reported, and clamped to the end so the tree still builds.
+    let byte = byte_index(text, utf16).unwrap_or_else(|error| {
+        log::error!("a text field's selection isn't on its value's boundaries: {error}");
+        text.len()
+    });
     let mut at = 0;
     for (index, length) in lengths.iter().enumerate() {
         if at + usize::from(*length) > byte {
