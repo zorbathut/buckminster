@@ -153,6 +153,10 @@ struct App {
     pastes: Vec<Rid<handle::Window>>,
     // What AccessKit's handlers asked, from their own threads, reported at the next pump.
     access_requests: semantics::Requests,
+    // The windows winit last said have focus: more than one only between one's loss and another's gain.
+    focused: Vec<Rid<handle::Window>>,
+    #[cfg(feature = "gamepad")]
+    pads: buckminster_gamepad::desktop::DesktopPads,
 }
 
 impl App {
@@ -176,6 +180,9 @@ impl App {
             clipboard: None,
             pastes: Vec::new(),
             access_requests: semantics::Requests::default(),
+            focused: Vec::new(),
+            #[cfg(feature = "gamepad")]
+            pads: buckminster_gamepad::desktop::DesktopPads::default(),
         }
     }
 }
@@ -415,9 +422,14 @@ impl ApplicationHandler for App {
             }
             // Only a death outside the engine reaches here: window_destroy untracks a window before dropping it, and a backend that reports that drop at all does so in a later dispatch, where the lookup above drops it (Windows replays it early in the next pump, before about_to_wait creates new windows, and X11 hands out XIDs incrementally, so no new window has taken the id). The entry stays, over a dead native window, until C# destroys the Window in reply.
             WindowEvent::Destroyed => {
+                self.focused.retain(|known| *known != rid);
                 self.events.push(&EventWindowLost { window: rid });
             }
             WindowEvent::Focused(focused) => {
+                self.focused.retain(|known| *known != rid);
+                if focused {
+                    self.focused.push(rid);
+                }
                 if !focused {
                     // Their releases go wherever focus went (on Wayland and macOS winit synthesizes none), so they are released here first.
                     self.mouse.release_all(&mut self.events, rid);
@@ -584,6 +596,36 @@ fn pump_once(state: &mut PlatformState) {
     {
         state.exited = true;
     }
+    // The pump's end, when the focus it ends with is known.
+    #[cfg(feature = "gamepad")]
+    {
+        let focused = !state.app.focused.is_empty();
+        state.app.pads.pump(&mut state.app.events, focused);
+    }
+}
+
+/// Starts or stops the platform's pads (`IPlatformGamepads`): while started, each pump reports them through the shared tracker. A platform gilrs can't read reports a warning and has no pads, rather than failing the game's start. Refused by a build that doesn't link the gamepad package, which a game without the gamepad module never asks for.
+#[buckminster_export]
+fn platform_gamepads(started: bool) -> Result<(), FfiError> {
+    with_platform(|state| gamepads(state, started))
+}
+
+#[cfg(feature = "gamepad")]
+fn gamepads(state: &mut PlatformState, started: bool) -> Result<(), FfiError> {
+    if !started {
+        state.app.pads.stop();
+    } else if let Err(why) = state.app.pads.start() {
+        log::warn!("{why}; this run has no gamepads");
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "gamepad"))]
+fn gamepads(_state: &mut PlatformState, _started: bool) -> Result<(), FfiError> {
+    Err(FfiError::new(
+        FfiCode::External,
+        "platform gamepads: this build doesn't link the gamepad package",
+    ))
 }
 
 /// Drives the platform event loop exactly one non-blocking pump. See the module doc for the thread-affinity contract.
@@ -666,6 +708,7 @@ fn window_destroy(window: Rid<handle::Window>) -> Result<(), FfiError> {
                 state.app.keys.forget(window);
                 state.app.ime_keys.forget_window(window);
                 state.app.unseen_keys.forget_window(window);
+                state.app.focused.retain(|known| *known != window);
                 state.app.metrics.forget(window);
                 state.app.text.forget(window);
                 // Closes the window unless a live render surface still owns a clone of the Arc; then it survives untracked until that surface is destroyed. Correct order is surface-then-window; the surface's clone makes the wrong order safe, not invisible.

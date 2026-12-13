@@ -2,6 +2,8 @@
 //!
 //! A pad on the wire is a connection: `pad` numbers it, never reused within a host's run, so a pad that comes back is a new number. A host reports pads only while the gamepad module has started it (`IPlatformGamepads`).
 
+#[cfg(not(target_os = "emscripten"))]
+pub mod desktop;
 pub mod tracker;
 pub mod web;
 

@@ -11,6 +11,9 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 > The gamepad package's Rust half: the pad records every host produces (`EventGamepad*`, carrying input's `GamepadButton` and `GamepadAxis`), and the shared machinery that produces them, [`tracker::GamepadTracker`], which both hosts feed so their pads behave alike (ARCHITECTURE "Gamepads"). Pads address no window, so their records are this package's, routed by its own C# module rather than windowing's.
 
 ```rust
+#[cfg(not(target_os = "emscripten"))]
+pub mod desktop;
+
 pub mod tracker;
 
 pub mod web;
@@ -69,6 +72,43 @@ pub struct EventGamepadAxis {
     pub axis: GamepadAxis,
     pub value: f32,
 }
+```
+
+### `crate::desktop`
+
+> The desktop host's pads: gilrs (evdev on Linux, Windows.Gaming.Input on Windows, IOKit on macOS) turned into reports for the shared tracker. gilrs' own filters are off, so its values reach the tracker raw: no deadzone, no jitter filter, and a hat d-pad comes as axes, which become the four d-pad buttons here. Its force-feedback thread stays off until rumble exists.
+
+```rust
+/// The pads one desktop platform instance reads.
+#[derive(Default)]
+pub struct DesktopPads {
+    /* private fields */
+}
+
+impl DesktopPads {
+    /// Starts gilrs and connects the pads already present. A platform gilrs can't read (no backend, udev unavailable) is an error for the host to report; the pads then stay empty.
+    pub fn start(&mut self) -> Result<(), String>;
+
+    /// Stops reading pads, dropping gilrs and its threads.
+    pub fn stop(&mut self);
+
+    /// Drains gilrs' events into the tracker and ends the host's pump; see [`GamepadTracker::pump`].
+    pub fn pump(&mut self, events: &mut EventQueue, focused: bool);
+}
+
+/// gilrs' name for a button in the vocabulary, or None for one it doesn't name (gilrs' C and Z, and Unknown).
+pub fn button_from_gilrs(button: Button) -> Option<GamepadButton>;
+
+/// What one of gilrs' axis reports means in the vocabulary.
+#[derive(Debug, PartialEq)]
+pub enum Input {
+    Button(GamepadButton, f32),
+    Axis(GamepadAxis, f32),
+    Dropped,
+}
+
+/// gilrs' axis report as the vocabulary's inputs. gilrs' stick Y is positive up and the vocabulary's down, so it's flipped; a hat d-pad's axes (gilrs' DPadX and DPadY, also positive up) press and release the d-pad buttons; LeftZ, RightZ and Unknown aren't the vocabulary's.
+pub fn inputs_from_axis(axis: Axis, value: f32) -> Vec<Input>;
 ```
 
 ### `crate::tracker`

@@ -129,6 +129,8 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.RUST] = _ensure_cargo(session)
             # Rust links through the platform C toolchain.
             prerequisites.append(_COMPILER)
+            if _LIBUDEV is not None:
+                prerequisites.append(_LIBUDEV)
         if Need.DOTNET in needs:
             resolved[Need.DOTNET] = _ensure_dotnet(session)
         if Need.WGPU_NATIVE in needs:
@@ -269,6 +271,25 @@ _COMPILER = util.platformswitch(
         present=_gcc_family_present,
         manual="run `xcode-select --install`",
     ),
+)
+
+
+def _libudev_present() -> bool:
+    pkg_config = shutil.which("pkg-config")
+    return pkg_config is not None and subprocess.run([pkg_config, "--exists", "libudev"], capture_output=True).returncode == 0
+
+
+# The gamepad package's desktop backend, gilrs, links libudev on Linux, found through pkg-config at build time (libudev-sys); every native Rust build compiles it, since the dumps and the dev builds link every package.
+_LIBUDEV: provision.Prerequisite | None = util.platformswitch(
+    linux=provision.Prerequisite(
+        name="libudev's development files and pkg-config",
+        purpose="the gamepad package's Linux backend (gilrs links libudev)",
+        present=_libudev_present,
+        packages={"pacman": ("systemd-libs", "pkgconf"), "apt-get": ("libudev-dev", "pkg-config"), "dnf": ("systemd-devel", "pkgconf-pkg-config")},
+        manual="install libudev's development files (libudev-dev, systemd-devel) and pkg-config with your package manager",
+    ),
+    windows=None,
+    mac=None,
 )
 
 

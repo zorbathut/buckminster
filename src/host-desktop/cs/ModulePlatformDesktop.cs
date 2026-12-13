@@ -11,8 +11,8 @@ using Native = Buckminster.Host.Desktop.Ffi.Native;
 
 namespace Buckminster.Host.Desktop;
 
-// The managed face of this assembly's Rust winit layer (src/host-desktop/rust/platform.rs). Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, the RLL's IPlatformRenderSurfaces capability, and the clipboard and assistive-tech (AccessKit) capabilities. Inherits the Rust layer's contracts: process singleton, thread-bound to the first-calling thread, error in headless environments.
-internal sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces, IPlatformClipboard, IPlatformSemantics
+// The managed face of this assembly's Rust winit layer (src/host-desktop/rust/platform.rs). Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, the RLL's IPlatformRenderSurfaces capability, the clipboard and assistive-tech (AccessKit) capabilities, and the gamepads (gilrs) the gamepad module starts. Inherits the Rust layer's contracts: process singleton, thread-bound to the first-calling thread, error in headless environments.
+internal sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces, IPlatformClipboard, IPlatformSemantics, IPlatformGamepads
 {
     public Type[] Dependencies
     {
@@ -74,6 +74,16 @@ internal sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPl
     void IPlatformSemantics.PushSemantics(RidWindow window, SemanticUpdate update)
     {
         Native.WindowSetSemantics(window, update);
+    }
+
+    void IPlatformGamepads.StartGamepads()
+    {
+        Native.PlatformGamepads(true);
+    }
+
+    void IPlatformGamepads.StopGamepads()
+    {
+        Native.PlatformGamepads(false);
     }
 
     void IPlatformClipboard.WriteClipboard(string text)

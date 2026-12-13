@@ -20,6 +20,10 @@ buckminster-input = { path = "../input" }
 # The tracker reports what it drops through the process-global log pipeline.
 log = "0.4"
 
+# The desktop host's pads. On Linux it links libudev (libudev-sys, through pkg-config), a build-machine prerequisite (tools/lib/toolchains.py); Windows uses its default Windows.Gaming.Input backend. The web reads pads through the page instead.
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+gilrs = "0.11"
+
 [dev-dependencies]
 # Every test runs under the strict test logger (#[buckminster_test_support::test]).
 buckminster-test-support = { path = "../test-support" }
