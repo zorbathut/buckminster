@@ -1,8 +1,10 @@
 """Unit tests for the Firefox driver's protocol mapping: console lines, the server file, values and the profile's prefs."""
 
 import os
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from lib import wasmbrowserfirefox
 
@@ -77,6 +79,19 @@ class Prefs(unittest.TestCase):
         self.assertIn('user_pref("dom.webgpu.enabled", false);', prefs)
         self.assertNotIn('user_pref("dom.webgpu.enabled", true);', prefs)
 
+
+
+class Kill(unittest.TestCase):
+    def test_a_hung_taskkill_is_reported_and_the_launcher_still_killed(self) -> None:
+        session = wasmbrowserfirefox._Session.__new__(wasmbrowserfirefox._Session)  # pyright: ignore[reportPrivateUsage]
+        process = mock.Mock(pid=1234)
+        session._process = process  # pyright: ignore[reportPrivateUsage]
+        hung = subprocess.TimeoutExpired(["taskkill"], 60)
+        with mock.patch.object(wasmbrowserfirefox.sys, "platform", "win32"), mock.patch.object(wasmbrowserfirefox.subprocess, "run", side_effect=hung), mock.patch("builtins.print") as printed:
+            session._kill()  # pyright: ignore[reportPrivateUsage]
+        process.kill.assert_called_once_with()
+        process.wait.assert_called_once_with()
+        self.assertIn("taskkill", printed.call_args.args[0])
 
 if __name__ == "__main__":
     unittest.main()
