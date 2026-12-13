@@ -112,10 +112,10 @@ def _trace_rerun(trace_opener: wasmbrowser.PageOpener, executable: str, serve_di
         print("\n".join(run.console[-12:]))
 
 
-# A headed browser's screen for the block: an Xvfb of its own on Linux, logging to log_path, and the session's own desktop on Windows, which has no display a test can own.
+# A headed browser's screen for the block: an Xvfb of its own on Linux, logging to log_path, and the session's own desktop on Windows and macOS, which have no display a test can own.
 @contextlib.contextmanager
 def _headed_screen(log_path: str) -> Generator[wasmbrowser.Screen, None, None]:
-    if sys.platform == "win32":
+    if matrix.Platform.current().shared_desktop:
         yield wasmbrowser.DESKTOP
         return
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
@@ -511,14 +511,6 @@ class Context:
         return _project_executable(self.tc.dotnet, _DEMO_DIR)
 
 
-# Why rows can't run on a platform yet, beyond their browser's own reasons (browsers.Browser.unsupported): the reasons the summary prints.
-_PAGE_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "it drives the page with xdotool on Xvfb, X11-only until the Win32 input driver lands"})
-_EXPORT_LINUX = MappingProxyType({matrix.Platform.WINDOWS: "exports linux-x64, which builds only on Linux; windows-x64 is checked by hand"})
-_WINDOWED_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until the Win32 input driver lands"})
-_WINDOW_LOST_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "X11-only by nature: no other platform lets another process destroy a window"})
-_PROJECT_DESKTOP = MappingProxyType({matrix.Platform.WINDOWS: "finds the window with xdotool on Xvfb and asks it to close through libX11, X11-only until a Win32 close request lands"})
-
-
 def _blockers(*reasons: Mapping[matrix.Platform, str]) -> Mapping[matrix.Platform, str]:
     """Every blocker per platform, joined, so lifting one doesn't leave the row to crash on the next (matrix.Row.unsupported)."""
     joined: dict[matrix.Platform, str] = {}
@@ -526,6 +518,16 @@ def _blockers(*reasons: Mapping[matrix.Platform, str]) -> Mapping[matrix.Platfor
         for platform, reason in table.items():
             joined[platform] = f"{joined[platform]}; and {reason}" if platform in joined else reason
     return MappingProxyType(joined)
+
+
+# Why rows can't run on a platform yet, beyond their browser's own reasons (browsers.Browser.unsupported): the reasons the summary prints.
+_PAGE_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "it drives the page with xdotool on Xvfb, X11-only until the Win32 input driver lands", matrix.Platform.MACOS: "it drives the page with xdotool on Xvfb, X11-only"})
+_EXPORT_LINUX = MappingProxyType({matrix.Platform.WINDOWS: "exports linux-x64, which builds only on Linux; windows-x64 is checked by hand", matrix.Platform.MACOS: "exports linux-x64, which builds only on Linux"})
+# The rows that run the desktop host, which macOS builds but nothing has run yet.
+_MACOS_DESKTOP = MappingProxyType({matrix.Platform.MACOS: "it runs the engine natively, which macOS builds but nothing has run there yet (the mac target)"})
+_WINDOWED_SMOKE = _blockers(_MACOS_DESKTOP, {matrix.Platform.WINDOWS: "drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until the Win32 input driver lands", matrix.Platform.MACOS: "it drives the window with xdotool on Xvfb, X11-only"})
+_WINDOW_LOST_SMOKE = _blockers(_MACOS_DESKTOP, {matrix.Platform.WINDOWS: "X11-only by nature: no other platform lets another process destroy a window", matrix.Platform.MACOS: "X11-only by nature: no other platform lets another process destroy a window"})
+_PROJECT_DESKTOP = _blockers(_MACOS_DESKTOP, {matrix.Platform.WINDOWS: "finds the window with xdotool on Xvfb and asks it to close through libX11, X11-only until a Win32 close request lands", matrix.Platform.MACOS: "finds the window with xdotool on Xvfb, X11-only"})
 
 
 def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
@@ -723,7 +725,7 @@ def _check_outputs_covered() -> bool:
 def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
     """The matrix, given the engine's projects (projectgen.discover), in the order the logs and the summary list them. What each holds: see lib/sections.py HOLDS."""
     return [
-        matrix.Row("rust-native", matrix.DESKTOP, _rust_native, holds=("cargo",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
+        matrix.Row("rust-native", matrix.DESKTOP, _rust_native, holds=("cargo",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN}), unsupported=_MACOS_DESKTOP),
         # Node cells get timeouts because a hung wasm runtime would stall the matrix (and CI) forever; the browser cells are bounded by their drivers' own timeouts. Default-members only: the dump bin never builds for wasm.
         matrix.Row("rust-wasm-node", _WEB_RUST, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=context.src, env=context.emsdk, timeout=600), holds=("cargo",), toolchains=frozenset({toolchains.Need.NODE})),
         # Its own target and build dirs (buildtargets.threads_cargo), so no cargo hold.
@@ -731,9 +733,9 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         # Staged once for every browser's row, which then holds nothing while its browser runs.
         matrix.Row("rust-wasm-browser-stage", _WEB_RUST, _rust_wasm_browser_stage, holds=("cargo",)),
         *[matrix.Row(browser.row_name("rust-wasm-browser"), _WEB_RUST, _rust_wasm_browser(browser), needs=("rust-wasm-browser-stage",), toolchains=browser.needs, unsupported=browser.unsupported) for browser in browsers.ALL],
-        matrix.Row("cs-native", matrix.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
+        matrix.Row("cs-native", matrix.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN}), unsupported=_MACOS_DESKTOP),
         matrix.Row("cs-desktop-configurations", matrix.DESKTOP, _check_configurations, scons_targets=tuple(sorted({target for build_type in _CHECKED_CONFIGURATIONS for target in buildtargets.desktop_targets(build_type)}))),
-        matrix.Row("cs-desktop-host", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
+        matrix.Row("cs-desktop-host", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), unsupported=_MACOS_DESKTOP),
         matrix.Row("cs-desktop-windowed", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOWED_SMOKE),
         matrix.Row("cs-desktop-window-lost", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_window_lost_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOW_LOST_SMOKE),
         # A raw Release build, outside any publish lane: it restores into the libraries' shared obj/.

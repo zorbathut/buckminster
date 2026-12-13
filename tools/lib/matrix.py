@@ -3,7 +3,6 @@
 import dataclasses
 import enum
 import os
-import sys
 from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Generic, TypeVar
@@ -42,18 +41,18 @@ def web_target(variant: WebVariant) -> Target:
 class Platform(enum.Enum):
     LINUX = "linux"
     WINDOWS = "windows"
-
-    @staticmethod
-    def here() -> "Platform | None":
-        """This host, or None on one no Platform names (macOS)."""
-        return util.platformswitch(linux=Platform.LINUX, windows=Platform.WINDOWS, mac=None)
+    # A host for the web targets: its desktop half builds, but nothing runs it yet.
+    MACOS = "macos"
 
     @staticmethod
     def current() -> "Platform":
-        platform = Platform.here()
-        if platform is None:
-            raise SelectionError(f"test-all runs on Linux and Windows, not {sys.platform}")
-        return platform
+        """This host."""
+        return util.platformswitch(linux=Platform.LINUX, windows=Platform.WINDOWS, mac=Platform.MACOS)
+
+    @property
+    def shared_desktop(self) -> bool:
+        """Whether a window or a headed browser shows on the session's own desktop, which no test owns (Windows, macOS), rather than on a display of the test's own (an Xvfb on Linux): there such rows hold the desktop one at a time and run only on the user's opt-in (Row.desktop)."""
+        return self != Platform.LINUX
 
 
 # What every row's build includes: the default scons build (which links the wasm test host too, so even a desktop row builds wasm), and so the toolchains it needs.
@@ -62,11 +61,11 @@ BASE_TOOLCHAINS: frozenset[Need] = BUILD
 
 _NO_PLATFORMS: Mapping[Platform, str] = MappingProxyType({})
 
-# Turns on a run's desktop rows (Row.desktop) on Windows, which otherwise don't run there: they put windows over the user's own and take input focus. A CI job that runs them must set it to 1.
+# Turns on a run's desktop rows (Row.desktop) on a shared desktop (Platform.shared_desktop), which otherwise don't run there: they put windows over the user's own and take input focus. A CI job that runs them must set it to 1.
 DESKTOP_OPT_IN = "BUCKMINSTER_ALLOW_DESKTOP_INPUT"
-# The hold every desktop row takes on Windows (sections.HOLDS).
+# The hold every desktop row takes on a shared desktop (sections.HOLDS).
 _DESKTOP_HOLD = "desktop"
-# The hold every row running a browser, one needing a browser toolchain, takes on Windows (sections.HOLDS).
+# The hold every row running a browser, one needing a browser toolchain, takes on a shared desktop (sections.HOLDS).
 _BROWSER_HOLD = "browser"
 _BROWSER_NEEDS = frozenset({Need.CHROME, Need.FIREFOX})
 
@@ -84,7 +83,7 @@ class Row(Generic[ContextT]):
     scons_targets: tuple[str, ...] = ()
     # Platforms the row can't run on yet, each with the reason the summary prints: every blocker, so lifting one doesn't leave the row to crash on the next.
     unsupported: Mapping[Platform, str] = _NO_PLATFORMS
-    # Shows a window on the session's own desktop on Windows, where no display is a test's own: such rows hold the desktop one at a time and run only on the user's opt-in (DESKTOP_OPT_IN), both derived here (holds_on, unrunnable).
+    # Shows a window on the session's own desktop on a platform where no display is a test's own (Platform.shared_desktop): such rows hold the desktop one at a time and run only on the user's opt-in (DESKTOP_OPT_IN), both derived here (holds_on, unrunnable).
     desktop: bool = False
 
 
@@ -125,14 +124,14 @@ def target_names(rows: Sequence[Row[ContextT]]) -> list[str]:
 
 
 def holds_on(row: Row[ContextT], platform: Platform) -> tuple[str, ...]:
-    """What the row holds when it runs on `platform`: its own holds, and on Windows the desktop for a desktop row and the browser for a row running one."""
-    windows = platform == Platform.WINDOWS
-    return row.holds + ((_DESKTOP_HOLD,) if row.desktop and windows else ()) + ((_BROWSER_HOLD,) if row.toolchains & _BROWSER_NEEDS and windows else ())
+    """What the row holds when it runs on `platform`: its own holds, and on a shared desktop the desktop for a desktop row and the browser for a row running one."""
+    shared = platform.shared_desktop
+    return row.holds + ((_DESKTOP_HOLD,) if row.desktop and shared else ()) + ((_BROWSER_HOLD,) if row.toolchains & _BROWSER_NEEDS and shared else ())
 
 
 def _reasons(row: Row[ContextT], platform: Platform) -> list[str]:
     reasons = [row.unsupported[platform]] if platform in row.unsupported else []
-    if row.desktop and platform == Platform.WINDOWS and os.environ.get(DESKTOP_OPT_IN) != "1":
+    if row.desktop and platform.shared_desktop and os.environ.get(DESKTOP_OPT_IN) != "1":
         reasons.append(f"it shows windows on your desktop and takes its focus; set {DESKTOP_OPT_IN}=1 to let it")
     return reasons
 

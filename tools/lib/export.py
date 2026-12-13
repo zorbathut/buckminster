@@ -457,7 +457,7 @@ def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], proje
     guarded = [root.path for root in buildguard.output_roots(util.repo_root(), [project_dir], crashed=True, build_dir=build_dir, trybuild_build_dirs=[])]
     export_build_dir = cargodirs.export_build_dir(build_dir, isinstance(target, WebTarget) and target.variant.threads) if build_dir is not None else None
     roots = pathleaks.machine_roots(util.repo_root(), provision.main_checkout(util.repo_root()), rustc.sysroot(cargo), export_build_dir, env)
-    needles, notes = pathleaks.needles(roots, case_insensitive=matrix.Platform.current() == matrix.Platform.WINDOWS)
+    needles, notes = pathleaks.needles(roots, case_insensitive=matrix.Platform.current() in (matrix.Platform.WINDOWS, matrix.Platform.MACOS))
     for note in notes:
         print(f"Leak scan: {note}")
     # Before any build, so a mistyped folder costs nothing; begin checks again when it creates the folder.

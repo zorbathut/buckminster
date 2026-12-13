@@ -150,8 +150,8 @@ class Arguments:
         return self._values[id(argument)]
 
 
-def current_host() -> matrix.Platform | None:
-    return matrix.Platform.here()
+def current_host() -> matrix.Platform:
+    return matrix.Platform.current()
 
 
 def _host_name(host: matrix.Platform | None) -> str:

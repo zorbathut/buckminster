@@ -8,6 +8,7 @@ Sections declare what they share: `needs`, the sections whose output they consum
 
 import ctypes
 import dataclasses
+import functools
 import os
 import signal
 import subprocess
@@ -27,9 +28,9 @@ HOLDS: Mapping[str, int] = {
     "shared-tree": 1,
     # AOT publishes, the memory hogs (about 2.5 GB each at peak), so a small machine doesn't swap.
     "aot": 2,
-    # The session's own desktop, which a row showing a window on Windows uses (no display there is a test's own): one at a time, so no two windows fight over focus (matrix.Row.desktop).
+    # The session's own desktop, which a row showing a window on Windows or macOS uses (no display there is a test's own): one at a time, so no two windows fight over focus (matrix.Row.desktop).
     "desktop": 1,
-    # A browser on Windows (matrix.holds_on): one at a time, since GitHub's 4-CPU Windows runner starves Firefoxes sharing it with each other and the publishes until their BiDi answers come later than the drivers wait.
+    # A browser on Windows or macOS (matrix.holds_on): one at a time, since GitHub's 4-CPU Windows runner starves Firefoxes sharing it with each other and the publishes until their BiDi answers come later than the drivers wait, and its macOS runner has 3 CPUs.
     "browser": 1,
 }
 
@@ -337,7 +338,7 @@ def _restore_termination_handlers(previous: Mapping[int, object]) -> None:
 
 
 def _memory_in_use_mib() -> float:
-    """The machine's memory in use, in MiB: MemTotal less MemAvailable on Linux, the same pair from GlobalMemoryStatusEx on Windows."""
+    """The machine's memory in use, in MiB: MemTotal less MemAvailable on Linux, the same pair from GlobalMemoryStatusEx on Windows, and on macOS its memory less the free and file-cache pages (_memory_mib)."""
     total, available = _memory_mib()
     return total - available
 
@@ -355,6 +356,10 @@ def _memory_mib() -> tuple[float, float]:
         if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
             raise ctypes.WinError()
         return status.ullTotalPhys / 2**20, status.ullAvailPhys / 2**20
+    if sys.platform == "darwin":
+        # Through sysctl rather than vm_stat, since the scheduler samples this five times a second. Available is the free pages and the file cache's, which the kernel reclaims first: an approximation of Linux's MemAvailable, which macOS keeps no figure for.
+        page = _sysctl_uint64("hw.pagesize")
+        return _sysctl_uint64("hw.memsize") / 2**20, (_sysctl_uint64("vm.page_free_count") + _sysctl_uint64("vm.page_pageable_external_count")) * page / 2**20
     fields: dict[str, int] = {}
     with open("/proc/meminfo", encoding="ascii") as meminfo:
         for line in meminfo:
@@ -362,6 +367,21 @@ def _memory_mib() -> tuple[float, float]:
             fields[key] = int(value.split()[0])
     # /proc/meminfo counts in KiB.
     return fields["MemTotal"] / 1024, fields["MemAvailable"] / 1024
+
+
+@functools.cache
+def _libc() -> ctypes.CDLL:
+    return ctypes.CDLL(None, use_errno=True)
+
+
+def _sysctl_uint64(name: str) -> int:
+    """A numeric sysctl on macOS, whatever its width (some are 32-bit, some 64)."""
+    value = ctypes.c_uint64(0)
+    size = ctypes.c_size_t(ctypes.sizeof(value))
+    if _libc().sysctlbyname(name.encode(), ctypes.byref(value), ctypes.byref(size), None, ctypes.c_size_t(0)) != 0:
+        raise OSError(ctypes.get_errno(), f"sysctl {name} failed")
+    # Little-endian, so a 32-bit value fills the low half of the zeroed 64.
+    return value.value
 
 
 # --- Windows: Job objects, through ctypes (the stdlib has no binding).

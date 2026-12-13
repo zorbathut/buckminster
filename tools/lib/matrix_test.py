@@ -140,6 +140,11 @@ def _ci_targets() -> list[str]:
     return [item.strip() for item in listed.split(",") if item.strip()]
 
 
+# The CI jobs as (host, targets), both taking the shared list.
+def _ci_jobs() -> list[tuple[matrix.Platform, list[str]]]:
+    return [(matrix.Platform.LINUX, _ci_targets()), (matrix.Platform.WINDOWS, _ci_targets())]
+
+
 class RealRows(unittest.TestCase):
     def test_names_are_unique_and_needs_name_rows(self) -> None:
         rows = _real_rows()
@@ -174,10 +179,10 @@ class RealRows(unittest.TestCase):
         targets = {row.target.name for row in _real_rows()} - {matrix.GATE.name}
         self.assertEqual(sorted(_ci_targets()), sorted(targets))
         target_lines = [line.strip() for line in _ci_lines() if line.strip().startswith("target:")]
-        self.assertEqual(len(target_lines), len(matrix.Platform))
+        self.assertEqual(len(target_lines), len(_ci_jobs()))
         self.assertTrue(target_lines[0].startswith("target: &targets ["), target_lines[0])
         self.assertEqual(target_lines[1:], ["target: *targets"] * (len(target_lines) - 1))
-        self.assertEqual(len([line for line in _ci_lines() if "matrix.target == 'desktop' && '--target gate'" in line]), len(matrix.Platform))
+        self.assertEqual(len([line for line in _ci_lines() if "matrix.target == 'desktop' && '--target gate'" in line]), 2)
 
     def test_ci_cache_family_follows_the_web_prefix(self) -> None:
         # ci.yml's CACHE_FAMILY takes a target's family from its name: web- for the web family, and the name itself for the others.
@@ -190,8 +195,8 @@ class RealRows(unittest.TestCase):
     def test_every_ci_job_has_a_row_it_can_run(self) -> None:
         # As CI runs: with the desktop opt-in set. A job whose every row is NOT RUN fails ("none of the selected rows can run").
         with unittest.mock.patch.dict(os.environ, {matrix.DESKTOP_OPT_IN: "1"}):
-            for platform in matrix.Platform:
-                for target in _ci_targets():
+            for platform, targets in _ci_jobs():
+                for target in targets:
                     selected = matrix.select(_real_rows(), [target], [])
                     unrunnable = matrix.unrunnable(selected, platform)
                     self.assertTrue([row for row in selected if row.name not in unrunnable], f"{platform.value} can run none of {target}'s rows")
@@ -228,19 +233,22 @@ class DesktopOptIn(unittest.TestCase):
     def _desktop_row(self) -> matrix.Row[None]:
         return matrix.Row("shows", WEB_A, lambda _: True, holds=("cargo",), desktop=True)
 
-    def test_a_desktop_row_needs_the_opt_in_on_windows_only(self) -> None:
+    def test_a_desktop_row_needs_the_opt_in_on_a_shared_desktop_only(self) -> None:
         rows = [self._desktop_row(), _row("needs-it", WEB_A, needs=("shows",))]
-        reasons = matrix.unrunnable(rows, W)
-        self.assertEqual(set(reasons), {"shows", "needs-it"})
-        self.assertIn(matrix.DESKTOP_OPT_IN, reasons["shows"])
+        for shared in (W, matrix.Platform.MACOS):
+            reasons = matrix.unrunnable(rows, shared)
+            self.assertEqual(set(reasons), {"shows", "needs-it"})
+            self.assertIn(matrix.DESKTOP_OPT_IN, reasons["shows"])
         self.assertEqual(matrix.unrunnable(rows, matrix.Platform.LINUX), {})
 
     def test_the_opt_in_lets_it_run(self) -> None:
         os.environ[matrix.DESKTOP_OPT_IN] = "1"
         self.assertEqual(matrix.unrunnable([self._desktop_row()], W), {})
+        self.assertEqual(matrix.unrunnable([self._desktop_row()], matrix.Platform.MACOS), {})
 
-    def test_a_desktop_row_holds_the_desktop_on_windows_only(self) -> None:
+    def test_a_desktop_row_holds_the_desktop_on_a_shared_desktop_only(self) -> None:
         self.assertEqual(matrix.holds_on(self._desktop_row(), W), ("cargo", "desktop"))
+        self.assertEqual(matrix.holds_on(self._desktop_row(), matrix.Platform.MACOS), ("cargo", "desktop"))
         self.assertEqual(matrix.holds_on(self._desktop_row(), matrix.Platform.LINUX), ("cargo",))
 
     def test_the_desktop_hold_exists(self) -> None:
@@ -254,6 +262,7 @@ class DesktopOptIn(unittest.TestCase):
                 self.assertEqual(matrix.holds_on(row, matrix.Platform.LINUX), ("cargo",))
         self.assertEqual(matrix.holds_on(_row("node", WEB_A), W), ())
         self.assertIn("browser", sections.HOLDS)
+
 
 
 if __name__ == "__main__":

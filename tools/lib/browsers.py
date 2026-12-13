@@ -47,7 +47,7 @@ CHROME = Browser(
     needs=frozenset({toolchains.Need.CHROME}),
     executable=_chrome,
     open_page=wasmbrowser.open_page,
-    unsupported=MappingProxyType({matrix.Platform.WINDOWS: "the Chrome driver speaks CDP over fds 3/4, POSIX-only until its Windows channel lands"}),
+    unsupported=MappingProxyType({matrix.Platform.WINDOWS: "the Chrome driver speaks CDP over fds 3/4, POSIX-only until its Windows channel lands", matrix.Platform.MACOS: "the Chrome driver shows headed Chrome only on an X display, and nothing has checked its launch on macOS"}),
     ime=True,
     mouse_back_forward=True,
     trace_opener=functools.partial(wasmbrowser.open_page, trace_exceptions=True),
@@ -60,11 +60,12 @@ FIREFOX = Browser(
     needs=frozenset({toolchains.Need.FIREFOX, toolchains.Need.SOFTWARE_VULKAN}),
     executable=_firefox,
     open_page=wasmbrowserfirefox.open_page,
-    unsupported=MappingProxyType({}),
+    unsupported=MappingProxyType({matrix.Platform.MACOS: "Mozilla publishes Firefox for macOS only as an installer image, which the provisioner can't unpack"}),
     ime=False,
     # Firefox before 162 keeps them for its own back/forward (WAITING.md "Firefox: mouse Back and Forward never reach the page").
     mouse_back_forward=False,
     trace_opener=None,
 )
+
 
 ALL = (CHROME, FIREFOX)
