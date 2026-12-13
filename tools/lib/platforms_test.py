@@ -14,7 +14,10 @@ class Library(unittest.TestCase):
     def test_each_platforms_library_is_what_native_libraries_props_ships(self) -> None:
         root = ElementTree.parse(os.path.join(util.repo_root(), "src", "NativeDesktop.props")).getroot()
         shipped = {(element.text or "").removeprefix("$(BuckminsterNativeDir)") for element in root.iter("BuckminsterNativeLibrary")}
-        self.assertEqual(shipped, {platform.library for platform in platforms.PLATFORMS})
+        exported = {platform.library for platform in platforms.PLATFORMS}
+        self.assertLessEqual(exported, shipped)
+        # macOS builds its library, which nothing exports yet: the mac target isn't a platform of the table.
+        self.assertEqual(shipped - exported, {"libbuckminster.dylib"})
 
     def test_each_platforms_library_is_one_a_wasm_publish_keeps_out(self) -> None:
         for platform in platforms.PLATFORMS:

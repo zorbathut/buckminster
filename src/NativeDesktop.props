@@ -3,14 +3,16 @@
     <PropertyGroup>
         <!-- Where they are: the dev build's cargo output, unless the tool passes another: an export's (tools/lib/export.py), coverage's, or a build type's (tools/lib/buildtype.py), as a global property. -->
         <BuckminsterNativeDir Condition="'$(BuckminsterNativeDir)' == ''">$(MSBuildThisFileDirectory)target/debug/</BuckminsterNativeDir>
-        <!-- The desktop executor cdylib (buckminster-host-desktop, lib name "buckminster"); DllImport("buckminster") resolves both libbuckminster.so and buckminster.dll. macOS waits for the mac target. -->
+        <!-- The desktop executor cdylib (buckminster-host-desktop, lib name "buckminster"); DllImport("buckminster") resolves libbuckminster.so, buckminster.dll and libbuckminster.dylib. macOS builds it but doesn't run it: the desktop host waits for the mac target. -->
         <BuckminsterNativeLibrary>$(BuckminsterNativeDir)libbuckminster.so</BuckminsterNativeLibrary>
         <BuckminsterNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(BuckminsterNativeDir)buckminster.dll</BuckminsterNativeLibrary>
+        <BuckminsterNativeLibrary Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(BuckminsterNativeDir)libbuckminster.dylib</BuckminsterNativeLibrary>
         <!-- Its symbols, which the MSVC linker keeps in a PDB of their own (on Linux they are in the library). Without it beside the library, the native frames of a log record's trace or a panic's resolve to the nearest export. -->
         <BuckminsterNativeSymbols Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(BuckminsterNativeDir)buckminster.pdb</BuckminsterNativeSymbols>
         <!-- The desktop WebGPU provider, dynamically linked because its static archive collides with any Rust consumer. Staged by the tool's build-rust step; the cdylib's $ORIGIN rpath finds it beside libbuckminster.so. -->
         <BuckminsterWgpuNativeLibrary>$(BuckminsterNativeDir)libwgpu_native.so</BuckminsterWgpuNativeLibrary>
         <BuckminsterWgpuNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(BuckminsterNativeDir)wgpu_native.dll</BuckminsterWgpuNativeLibrary>
+        <BuckminsterWgpuNativeLibrary Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(BuckminsterNativeDir)libwgpu_native.dylib</BuckminsterWgpuNativeLibrary>
         <!-- The engine's native half of the license notices (tools/lib/notices.py), written by the tool's build-rust step beside the cdylib; every desktop output carries it as notices/buckminster.txt. -->
         <BuckminsterNativeNotices>$(BuckminsterNativeDir)notices/buckminster.txt</BuckminsterNativeNotices>
     </PropertyGroup>

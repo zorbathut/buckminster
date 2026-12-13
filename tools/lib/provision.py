@@ -287,17 +287,29 @@ class Asset:
 
 
 @dataclasses.dataclass(frozen=True)
+class SourceBuild:
+    """An artifact built from its source on a platform its publisher ships no prebuilt for: a shallow clone of `repository` at the artifact's version (a tag, submodules included), built by `commands`, of which the install keeps `keep`. Slow (DXC takes most of half an hour), so it happens once per version, as a download does."""
+    repository: str
+    # The build's commands, given the checkout and a build dir beside it, each run in order with the checkout as its cwd.
+    commands: Callable[[str, str], list[list[str]]]
+    # What the install keeps of the build dir, under the same relative paths.
+    keep: tuple[str, ...]
+    # Relative to the install dir, as Asset's.
+    probe: str
+
+
+@dataclasses.dataclass(frozen=True)
 class Artifact:
     name: str
     version: str
-    assets: dict[tuple[str, str], Asset]
+    assets: dict[tuple[str, str], Asset | SourceBuild]
     # What to do on a platform the table doesn't cover.
     unsupported: str
     # The expected sha256 hex digest of an asset's download, for artifacts whose publisher lists them.
     sha256: Callable[[Asset], str] | None = None
 
 
-def artifact_asset(artifact: Artifact) -> Asset:
+def artifact_asset(artifact: Artifact) -> Asset | SourceBuild:
     asset = artifact.assets.get(platform_key())
     if asset is None:
         raise Abort(f"no {artifact.name} {artifact.version} download is known for platform {platform_key()}. {artifact.unsupported}")
@@ -364,10 +376,13 @@ def sha256_of(path: str) -> str:
     return digest.hexdigest()
 
 
-def _install_artifact(artifact: Artifact, asset: Asset, dest: str) -> None:
+def _install_artifact(artifact: Artifact, asset: Asset | SourceBuild, dest: str) -> None:
     # Stage beside dest: the rename that keeps an interrupted install from half-existing must stay on one filesystem.
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     staging = tempfile.mkdtemp(prefix=".staging-", dir=os.path.dirname(dest))
+    if isinstance(asset, SourceBuild):
+        _build_artifact(artifact, asset, staging, dest)
+        return
     try:
         archive = os.path.join(staging, os.path.basename(asset.url))
         download(asset.url, archive)
@@ -384,6 +399,37 @@ def _install_artifact(artifact: Artifact, asset: Asset, dest: str) -> None:
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+
+
+def _build_artifact(artifact: Artifact, build: SourceBuild, staging: str, dest: str) -> None:
+    """Builds `artifact` in `staging` and moves what the install keeps to `dest`; the checkout and the build dir go either way."""
+    try:
+        source = os.path.join(staging, "source")
+        tree = os.path.join(staging, "build")
+        kept = os.path.join(staging, "install")
+        print(f"No {artifact.name} prebuilt exists for this platform; building {artifact.name} {artifact.version} from its source, once (it can take half an hour).")
+        for command in [["git", "clone", "--quiet", "--depth", "1", "--branch", artifact.version, "--recurse-submodules", "--shallow-submodules", build.repository, source], *build.commands(source, tree)]:
+            code = util.run(command, check=False, cwd=source if os.path.isdir(source) else staging)
+            if code != 0:
+                raise Abort(f"building {artifact.name} {artifact.version} from {build.repository} failed: `{' '.join(command)}` exited {code}")
+        for path in build.keep:
+            os.makedirs(os.path.dirname(os.path.join(kept, path)), exist_ok=True)
+            os.rename(os.path.join(tree, path), os.path.join(kept, path))
+        if not os.path.exists(os.path.join(kept, build.probe)):
+            raise Abort(f"building {artifact.name} {artifact.version} produced no {build.probe}; its build recipe in tools/lib/toolchains.py is out of date")
+        os.rename(kept, dest)
+    finally:
+        _remove_checkout(staging)
+
+
+def _remove_checkout(path: str) -> None:
+    """Removes a tree holding a git checkout, whose objects git makes read-only, which Windows then refuses to delete."""
+    def writable_then_again(function: Callable[[str], object], failed: str, _error: object) -> None:
+        os.chmod(failed, stat.S_IWRITE)
+        function(failed)
+
+    # onerror, deprecated for onexc, which needs Python 3.12 where the floor is 3.10.
+    shutil.rmtree(path, onerror=writable_then_again)  # pyright: ignore[reportDeprecated]
 
 
 def extract(archive: str, into: str) -> None:
@@ -429,6 +475,8 @@ class Prerequisite:
 def package_manager() -> str | None:
     if util.platformswitch(linux=False, windows=True, mac=False):
         return "winget" if shutil.which("winget") is not None else None
+    if util.platformswitch(linux=False, windows=False, mac=True):
+        return "brew" if shutil.which("brew") is not None else None
     for manager in ("pacman", "apt-get", "dnf"):
         if shutil.which(manager) is not None:
             return manager
@@ -455,6 +503,9 @@ def install_command(prerequisite: Prerequisite, manager: str | None) -> list[str
         return _privileged(["apt-get", "install", "-y"] + packages)
     if manager == "dnf":
         return _privileged(["dnf", "install", "-y"] + packages)
+    if manager == "brew":
+        # Homebrew refuses to run as root, and installs into a prefix the user owns.
+        return ["brew", "install"] + packages
     return None
 
 

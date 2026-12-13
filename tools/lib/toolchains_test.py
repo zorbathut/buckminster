@@ -61,18 +61,21 @@ class DownloadTables(unittest.TestCase):
         for artifact in (toolchains.NODE, toolchains.CHROME, toolchains.EMDAWNWEBGPU):
             self.assertEqual(set(artifact.assets), _PLATFORMS, artifact.name)
             for asset in artifact.assets.values():
+                assert isinstance(asset, provision.Asset), artifact.name
                 self.assertIn(artifact.version, asset.url)
 
     def test_firefox_covers_the_platforms_the_engine_tests_on(self) -> None:
         # Mozilla publishes macOS only as an installer image, which the provisioner can't unpack.
         self.assertLessEqual({("linux", "x86_64"), ("windows", "AMD64")}, set(toolchains.FIREFOX.assets))
         for asset in toolchains.FIREFOX.assets.values():
+            assert isinstance(asset, provision.Asset)
             self.assertIn(toolchains.FIREFOX.version, asset.url)
 
     def test_wgpu_native_urls_carry_the_pin(self) -> None:
         artifact = toolchains.wgpu_native_artifact()
         self.assertEqual(set(artifact.assets), _PLATFORMS)
         for asset in artifact.assets.values():
+            assert isinstance(asset, provision.Asset)
             self.assertIn(f"/download/{artifact.version}/", asset.url)
 
     def test_the_sdk_installs_from_global_jsons_feature_band(self) -> None:

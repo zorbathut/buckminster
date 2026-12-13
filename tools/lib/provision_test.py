@@ -169,6 +169,11 @@ class SystemPrerequisites(_TempCache):
         self.assertIsNone(provision.install_command(prerequisite, "zypper"))
         self.assertIsNone(provision.install_command(prerequisite, None))
 
+    def test_homebrew_installs_without_sudo(self) -> None:
+        prerequisite = _missing("x", {"brew": ("a", "b")}, [False])
+        with mock.patch("os.geteuid", return_value=1000, create=True):
+            self.assertEqual(provision.install_command(prerequisite, "brew"), ["brew", "install", "a", "b"])
+
     def test_install_all_latches_for_the_run(self) -> None:
         runner = _InstallingRunner()
         answers = ["l"]
@@ -266,6 +271,48 @@ class Artifacts(_TempCache):
         archive = os.path.join(self.home, "thing.zip")
         _zip_with_executable(archive, "probe")
         provision.resolve_artifact(_session(self.repo), self._artifact(archive, "probe", digest=provision.sha256_of(archive)))
+
+    def _tagged_repository(self, marker: str) -> str:
+        """A git repository whose tag 1.0 holds `marker`, and whose later commit doesn't, so a build of the tag can tell."""
+        repository = os.path.join(self.home, "upstream")
+        os.makedirs(repository)
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"]
+        subprocess.run([*git, "init", "-q"], cwd=repository, check=True)
+        with open(os.path.join(repository, "marker"), "w", encoding="utf-8") as handle:
+            handle.write(marker)
+        subprocess.run([*git, "add", "marker"], cwd=repository, check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "tagged"], cwd=repository, check=True)
+        subprocess.run([*git, "tag", "1.0"], cwd=repository, check=True)
+        with open(os.path.join(repository, "marker"), "w", encoding="utf-8") as handle:
+            handle.write("after the tag")
+        subprocess.run([*git, "commit", "-q", "-a", "-m", "later"], cwd=repository, check=True)
+        return pathlib.Path(repository).as_uri()
+
+    def _source_build(self, repository: str, script: str) -> provision.Artifact:
+        build = provision.SourceBuild(repository=repository, commands=lambda source, tree: [[sys.executable, "-c", script, tree]], keep=("bin",), probe=os.path.join("bin", "thing"))
+        return provision.Artifact(name="thing", version="1.0", assets={provision.platform_key(): build}, unsupported="[unsupported]")
+
+    def test_a_source_build_builds_the_tag_and_keeps_only_what_it_names(self) -> None:
+        # The build copies the checkout's marker to bin/thing, and leaves scratch beside it that the install must not keep.
+        script = "import os, sys; os.makedirs(os.path.join(sys.argv[1], 'bin')); os.makedirs(os.path.join(sys.argv[1], 'scratch')); open(os.path.join(sys.argv[1], 'bin', 'thing'), 'w').write(open('marker').read())"
+        dest = provision.resolve_artifact(_session(self.repo), self._source_build(self._tagged_repository("at the tag"), script))
+        self.assertEqual(dest, os.path.join(provision.local_root(self.repo), "thing", "1.0"))
+        with open(os.path.join(dest, "bin", "thing"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "at the tag")
+        self.assertEqual(os.listdir(dest), ["bin"])
+        # The checkout and the build dir are gone with the staging.
+        self.assertEqual(os.listdir(os.path.dirname(dest)), ["1.0"])
+
+    def test_a_failed_source_build_is_refused_and_cleaned_up(self) -> None:
+        with self.assertRaises(provision.Abort):
+            provision.resolve_artifact(_session(self.repo), self._source_build(self._tagged_repository("x"), "import sys; sys.exit(3)"))
+        self.assertEqual(os.listdir(os.path.join(provision.local_root(self.repo), "thing")), [])
+
+    def test_a_source_build_without_its_probe_is_refused(self) -> None:
+        script = "import os, sys; os.makedirs(os.path.join(sys.argv[1], 'bin'))"
+        with self.assertRaises(provision.Abort):
+            provision.resolve_artifact(_session(self.repo), self._source_build(self._tagged_repository("x"), script))
+        self.assertEqual(os.listdir(os.path.join(provision.local_root(self.repo), "thing")), [])
 
     def test_an_incomplete_install_is_replaced(self) -> None:
         dest = os.path.join(provision.local_root(self.repo), "thing", "1.0")
