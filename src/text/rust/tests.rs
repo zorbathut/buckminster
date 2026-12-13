@@ -247,8 +247,7 @@ fn bad_arguments_are_refused() {
 
 mod editing {
     use super::super::editing::{
-        TextAffinity, TextCaret, TextMotion, byte_index, caret_box, hit, moved, selection_boxes,
-        utf16_index, word_at,
+        TextAffinity, TextCaret, TextMotion, caret_box, hit, moved, selection_boxes, word_at,
     };
     use super::super::library::{FontLibrary, Placement, TextAlign};
     use super::BODY;
@@ -277,17 +276,6 @@ mod editing {
         moved(layout, text, at(from), motion, preferred_x)
             .expect("moved")
             .index
-    }
-
-    #[buckminster_test_support::test]
-    fn utf16_indices_convert_through_surrogate_pairs() {
-        let text = "a👍b";
-        assert_eq!(byte_index(text, 1), Ok(1));
-        assert_eq!(byte_index(text, 3), Ok(5));
-        assert_eq!(byte_index(text, 4), Ok(6));
-        assert!(byte_index(text, 2).is_err(), "inside the pair");
-        assert!(byte_index(text, 5).is_err(), "past the end");
-        assert_eq!(utf16_index(text, 5), 3);
     }
 
     #[buckminster_test_support::test]
@@ -365,15 +353,5 @@ mod editing {
         let second_line = caret_box(layout, text, at(6)).expect("caret");
         let word = word_at(layout, text, second_line.x, second_line.y + 1.0);
         assert_eq!((word.start, word.end), (5, 9));
-    }
-
-    #[buckminster_test_support::test]
-    fn grapheme_lengths_count_a_cluster_whole() {
-        assert_eq!(crate::editing::grapheme_lengths(""), Vec::<usize>::new());
-        // An accented letter built from two code points, then a flag of two regional indicators.
-        assert_eq!(
-            crate::editing::grapheme_lengths("ae\u{301}🇫🇷"),
-            vec![1, 3, 8]
-        );
     }
 }

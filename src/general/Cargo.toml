@@ -15,3 +15,7 @@ ffi-dump = ["buckminster-core/ffi-dump"]
 
 [dependencies]
 buckminster-core = { path = "../core" }
+
+[dev-dependencies]
+# Every test runs under the strict test logger (#[buckminster_test_support::test]).
+buckminster-test-support = { path = "../test-support" }

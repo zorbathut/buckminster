@@ -511,6 +511,7 @@ name = "buckminster-general"
 version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
+ "buckminster-test-support",
 ]
 
 [[package]]
@@ -530,6 +531,7 @@ dependencies = [
  "buckminster-text",
  "buckminster-webgpu-sys",
  "buckminster-windowing",
+ "icu_segmenter",
  "log",
  "softbuffer",
  "winit",
@@ -598,8 +600,8 @@ name = "buckminster-text"
 version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
+ "buckminster-general",
  "buckminster-test-support",
- "icu_segmenter",
  "log",
  "parley",
  "skrifa",

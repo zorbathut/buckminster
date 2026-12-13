@@ -41,6 +41,8 @@ log = "0.4"
 # Pinned exact: 0.31 is a breaking redesign and the pump-events surface is version-sensitive. Built with an unreleased upstream fix (src/Cargo.toml's [patch.crates-io]). No emscripten gating needed: the wasm executor never links this crate.
 winit = "=0.30.13"
 # The OS clipboard, for text fields' copy and paste (winit has none). Text only. On Wayland it needs the compositor's data-control protocol, and otherwise goes through XWayland.
+# Grapheme clusters, what assistive tech steps a text field's caret by (semantics.rs), from the segmenter the text package's Parley builds with.
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 # Assistive tech (UIA, NSAccessibility, AT-SPI) for winit windows. Its AT-SPI side runs on async-io (zbus).
 accesskit = "0.25"

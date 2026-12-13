@@ -8,9 +8,11 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ### `crate`
 
-> General's Rust half: value types used across modules that aren't kernel machinery, mirrored into the bindings: `Color`, and the vector and rect families (`vector.rs`).
+> General's Rust half: value types used across modules that aren't kernel machinery, mirrored into the bindings: `Color`, and the vector and rect families (`vector.rs`); and the UTF-16 index conversions several modules share (`unicode.rs`).
 
 ```rust
+pub mod unicode;
+
 pub mod vector;
 
 /// A colour: linear RGBA on sRGB (Rec.709) primaries, as four finite floats. Values are unbounded in the scRGB convention: a channel above 1 is brighter than reference white (HDR), and a negative channel is a colour outside the sRGB gamut, so wide-gamut and HDR colours are exact; alpha is unbounded too, for data targets. Whether alpha is straight or premultiplied is up to the API taking the colour, which says which it expects. Bindings build one only through their named constructors, which say which space the numbers are in.
@@ -30,6 +32,18 @@ pub struct Color {
     /// Alpha: coverage from 0 to 1 for colour, anything for data.
     pub a: f32,
 }
+```
+
+### `crate::unicode`
+
+> Unicode utilities for strings that cross to C#, whose indices count UTF-16 code units: here rather than in the text package, which renders text, since the desktop host's assistive-tech bridge needs them whether or not a game uses that package.
+
+```rust
+/// `index` (UTF-16) as a byte index into `text`, or an error naming it when it's past the end or splits a surrogate pair.
+pub fn byte_index(text: &str, index: u32) -> Result<usize, String>;
+
+/// `byte` (a character boundary in `text`) as a UTF-16 index.
+pub fn utf16_index(text: &str, byte: usize) -> u32;
 ```
 
 ### `crate::vector`

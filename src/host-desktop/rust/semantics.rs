@@ -11,10 +11,10 @@ use accesskit::{
     DeactivationHandler, Node, NodeId, Rect, Role, TextPosition, TextSelection, Toggled, TreeId,
     TreeInfo, TreeUpdate,
 };
+use buckminster_general::unicode::byte_index;
 use buckminster_input::semantics::{
     SemanticAction, SemanticNodeDesc, SemanticRole, SemanticToggled, SemanticUpdate,
 };
-use buckminster_text::editing::{byte_index, grapheme_lengths};
 use winit::window::WindowId;
 
 /// A text field's run gets its field's id with this bit set: the engine's ids are minted from 1 upward and never reach it.
@@ -296,6 +296,14 @@ fn translate(desc: &SemanticNodeDesc<'_>, nodes: &mut Vec<(NodeId, Node)>) {
     }
     node.set_children(children);
     nodes.push((NodeId(desc.id), node));
+}
+
+/// The UTF-8 byte length of each grapheme cluster (user-perceived character) of `text`, in order: what assistive tech steps a caret by. Empty text has none.
+fn grapheme_lengths(text: &str) -> Vec<usize> {
+    let breaks: Vec<usize> = icu_segmenter::GraphemeClusterSegmenter::new()
+        .segment_str(text)
+        .collect();
+    breaks.windows(2).map(|pair| pair[1] - pair[0]).collect()
 }
 
 /// A run's characters as AccessKit counts them, grapheme clusters, in UTF-8 bytes; one longer than a byte can count is split at character boundaries.

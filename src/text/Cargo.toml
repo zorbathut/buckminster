@@ -15,6 +15,8 @@ ffi-dump = ["buckminster-core/ffi-dump"]
 
 [dependencies]
 buckminster-core = { path = "../core" }
+# The UTF-16 index conversions (unicode.rs) the editing queries take their indices through.
+buckminster-general = { path = "../general" }
 log = "0.4"
 # Shaping (HarfRust), bidi and line breaking (ICU4X). Default features off: `system` would enumerate the OS's fonts, which makes hosts render differently and doesn't exist on wasm; `complex-scripts` (dictionary breaking for Thai, Lao, Khmer) is left for when a game needs it.
 parley = { version = "0.14", default-features = false, features = ["std"] }
@@ -22,8 +24,6 @@ parley = { version = "0.14", default-features = false, features = ["std"] }
 skrifa = { version = "0.50", default-features = false, features = ["std"] }
 # Rasterizes outlines to coverage masks.
 zeno = { version = "0.3", default-features = false, features = ["eval", "std"] }
-# Grapheme clusters outside a layout (the user-perceived characters assistive tech steps by), from the segmenter Parley already builds with.
-icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 
 [dev-dependencies]
 # Every test runs under the strict test logger (#[buckminster_test_support::test]).

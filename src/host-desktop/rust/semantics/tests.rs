@@ -9,7 +9,7 @@ use buckminster_input::semantics::{
 
 use accesskit::ActivationHandler;
 
-use super::{Handler, Requests, character_index, run_lengths, tree_update};
+use super::{Handler, Requests, character_index, grapheme_lengths, run_lengths, tree_update};
 
 fn node<'a>(
     id: u64,
@@ -171,4 +171,13 @@ fn an_adapter_asking_for_the_tree_gets_it_whole_as_the_pushes_left_it() {
     assert_eq!(initial.focus.0, 3);
     let consumer = Tree::new(initial, true);
     assert_eq!(consumer.state().root().children().count(), 2);
+}
+
+#[buckminster_test_support::test]
+fn grapheme_lengths_count_a_cluster_whole() {
+    assert_eq!(grapheme_lengths(""), Vec::<usize>::new());
+    // An accented letter built from two code points, then a flag of two regional indicators.
+    assert_eq!(grapheme_lengths("ae\u{301}🇫🇷"), vec![1, 3, 8]);
+    // A thumbs-up with a skin tone: two code points, one character.
+    assert_eq!(grapheme_lengths("👍🏽"), vec![8]);
 }

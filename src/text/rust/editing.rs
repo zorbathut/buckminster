@@ -4,6 +4,7 @@ use parley::editing::{Cursor, Selection};
 use parley::{Affinity, Layout};
 
 use buckminster_core::ffi::{buckminster_enum, buckminster_struct};
+use buckminster_general::unicode::{byte_index, utf16_index};
 
 /// Which side of a line break or a direction change a caret sits on when one index has two places: upstream belongs with the text before it (the end of a wrapped line), downstream with the text after it.
 #[buckminster_enum(public)]
@@ -67,31 +68,6 @@ pub enum TextMotion {
     /// The previous or next word boundary in reading order, for deleting a word.
     WordBackward = 10,
     WordForward = 11,
-}
-
-/// `index` (UTF-16) as a byte index into `text`, or an error naming it when it's past the end or splits a surrogate pair.
-pub fn byte_index(text: &str, index: u32) -> Result<usize, String> {
-    let mut units = 0u32;
-    for (byte, character) in text.char_indices() {
-        if units == index {
-            return Ok(byte);
-        }
-        units += character.len_utf16() as u32;
-        if units > index {
-            return Err(format!("UTF-16 index {index} splits a surrogate pair"));
-        }
-    }
-    if units == index {
-        return Ok(text.len());
-    }
-    Err(format!(
-        "UTF-16 index {index} is past the end of a {units}-unit text"
-    ))
-}
-
-/// `byte` (a character boundary in `text`) as a UTF-16 index.
-pub fn utf16_index(text: &str, byte: usize) -> u32 {
-    text[..byte].encode_utf16().count() as u32
 }
 
 fn cursor(layout: &Layout<()>, text: &str, caret: TextCaret) -> Result<Cursor, String> {
@@ -237,12 +213,4 @@ fn span(text: &str, selection: Selection) -> TextSpan {
         start: utf16_index(text, range.start),
         end: utf16_index(text, range.end),
     }
-}
-
-/// The UTF-8 byte length of each grapheme cluster (user-perceived character) of `text`, in order: what assistive tech steps a caret by. Empty text has none.
-pub fn grapheme_lengths(text: &str) -> Vec<usize> {
-    let breaks: Vec<usize> = icu_segmenter::GraphemeClusterSegmenter::new()
-        .segment_str(text)
-        .collect();
-    breaks.windows(2).map(|pair| pair[1] - pair[0]).collect()
 }

@@ -219,12 +219,6 @@ pub enum TextMotion {
     WordForward = 11,
 }
 
-/// `index` (UTF-16) as a byte index into `text`, or an error naming it when it's past the end or splits a surrogate pair.
-pub fn byte_index(text: &str, index: u32) -> Result<usize, String>;
-
-/// `byte` (a character boundary in `text`) as a UTF-16 index.
-pub fn utf16_index(text: &str, byte: usize) -> u32;
-
 /// The caret nearest a point.
 pub fn hit(layout: &Layout<()>, text: &str, x: f32, y: f32) -> TextCaret;
 
@@ -257,9 +251,6 @@ pub fn word_at(layout: &Layout<()>, text: &str, x: f32, y: f32) -> TextSpan;
 
 /// The laid-out line under a point, for a triple click.
 pub fn line_at(layout: &Layout<()>, text: &str, x: f32, y: f32) -> TextSpan;
-
-/// The UTF-8 byte length of each grapheme cluster (user-perceived character) of `text`, in order: what assistive tech steps a caret by. Empty text has none.
-pub fn grapheme_lengths(text: &str) -> Vec<usize>;
 ```
 
 ### `crate::handle`
