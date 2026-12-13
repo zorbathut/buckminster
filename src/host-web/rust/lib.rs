@@ -745,12 +745,11 @@ fn web_event_key(
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web event key", |queue| {
         // Every report the page made, as on desktop.
-        let held = queue.modifier_keys_held.modifiers_for_event(
-            modifiers,
-            code.to_string(),
-            modifier_bit(code, key),
-            pressed,
-        );
+        let bit = modifier_bit(code, key);
+        let held =
+            queue
+                .modifier_keys_held
+                .modifiers_for_event(modifiers, code.to_string(), bit, pressed);
         // A key pressed into a composition is the IME's: it and its release go no further.
         if !queue
             .ime_keys
@@ -766,6 +765,7 @@ fn web_event_key(
             code.to_string(),
             keycode,
             character,
+            bit.is_some(),
             pressed,
             repeat,
             held,
@@ -1400,6 +1400,84 @@ mod tests {
         web_events_destroy(second).expect("destroy");
     }
 
+    // The DOM key records (code, key, pressed, metaKey) of a sequence in window 1, as a macOS browser reports them.
+    fn dom_keys(queue: Rid<handle::WebEvents>, sequence: &[(&str, &str, bool, bool)]) {
+        for &(code, key, pressed, meta) in sequence {
+            let modifiers = if meta {
+                Flags::from(KeyModifiers::Meta)
+            } else {
+                Flags::empty()
+            };
+            web_event_key(
+                queue,
+                Rid::from_raw(1),
+                code,
+                key,
+                pressed,
+                false,
+                false,
+                modifiers,
+            )
+            .expect("key");
+        }
+    }
+
+    // macOS browsers send no keyup for a key let go while Command is down; Command's own keyup comes.
+    #[buckminster_test_support::test]
+    fn commands_release_releases_the_keys_whose_release_it_hid() {
+        let queue = web_events_create().expect("create");
+        // Command+S.
+        dom_keys(
+            queue,
+            &[
+                ("MetaLeft", "Meta", true, true),
+                ("KeyS", "s", true, true),
+                ("MetaLeft", "Meta", false, false),
+            ],
+        );
+        assert_eq!(
+            records(queue),
+            vec![
+                "MetaLeft down 8",
+                "KeyS down 8",
+                "KeyS up 0 cancelled",
+                "MetaLeft up 0"
+            ]
+        );
+        // S pressed first, let go under Command.
+        dom_keys(
+            queue,
+            &[
+                ("KeyS", "s", true, false),
+                ("MetaLeft", "Meta", true, true),
+                ("MetaLeft", "Meta", false, false),
+            ],
+        );
+        assert_eq!(
+            records(queue),
+            vec![
+                "KeyS down 0",
+                "MetaLeft down 8",
+                "KeyS up 0 cancelled",
+                "MetaLeft up 0"
+            ]
+        );
+        // Command held as the window gained focus: the page never saw it go down.
+        web_event_focus_changed(queue, Rid::from_raw(1), true).expect("focus");
+        dom_keys(
+            queue,
+            &[
+                ("KeyS", "s", true, true),
+                ("MetaLeft", "Meta", false, false),
+            ],
+        );
+        assert_eq!(
+            records(queue),
+            vec!["focus true", "KeyS down 8", "KeyS up 0 cancelled"]
+        );
+        web_events_destroy(queue).expect("destroy");
+    }
+
     // Browsers report a modifier per modifier, not per key: releasing one of two held Shifts reads as Shift gone.
     #[buckminster_test_support::test]
     fn held_modifier_keys_correct_the_browsers_flags_until_focus_changes() {
@@ -1633,6 +1711,15 @@ mod tests {
             } else if type_id == EventWindowFocusChanged::TYPE_ID.raw() {
                 let e: EventWindowFocusChanged = payload(record);
                 format!("focus {}", e.focused)
+            } else if type_id == EventKey::TYPE_ID.raw() {
+                let e: EventKey = payload(record);
+                format!(
+                    "{:?} {} {}{}",
+                    e.keycode,
+                    if e.pressed { "down" } else { "up" },
+                    e.modifiers.bits(),
+                    if e.cancelled { " cancelled" } else { "" }
+                )
             } else {
                 panic!("unexpected record type {type_id:#x}")
             });

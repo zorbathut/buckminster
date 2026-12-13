@@ -69,6 +69,13 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** a new session asked for `webSocketUrl: true` returns a `ws://` URL in its capabilities.
 - **Then:** move `tools/lib/wasmbrowsersafari.py` onto BiDi as `wasmbrowserfirefox.py` is (`log.entryAdded` for the console, `script.addPreloadScript`), drop `serve`'s `head_script` if nothing else injects, and see what BiDi gives that unblocks Safari's page smoke.
 
+## macOS browsers: no keyup under Command
+
+- **Since:** 2026-12-13 (the Command key-up fix).
+- **Waiting on:** macOS browsers sending the keyup of a key let go while Command is down. Safari 27.2 sends none (probed through WebDriver Actions: Cmd down, K down, K up, Cmd up gives no keyup for K, nor does K down, Cmd down, K up, Cmd up), and Chrome and Firefox on macOS are reported to behave the same. So `buckminster_windowing::keys::KeyTracker` releases every non-modifier key still held, cancelled, when Meta leaves the modifier set, on every host, which costs a key held across a Command or Super tap its hold.
+- **Check:** in Safari through safaridriver, a page's canvas gets a keyup for K from the actions Cmd down, K down, K up, Cmd up in one call; and the same in Chrome and Firefox on a Mac.
+- **Then:** with the owner, since the rule is in the public key contract (`EventKey`, `KeyEventData`): drop it from `KeyTracker::key` and the contract docs.
+
 ## WebDriver BiDi: no IME composition
 
 - **Since:** 2026-12-10 (Firefox in test-all).

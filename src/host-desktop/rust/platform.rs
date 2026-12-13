@@ -482,10 +482,11 @@ impl ApplicationHandler for App {
                     return;
                 }
                 // Every report the platform made, so a modifier down since before focus still counts once its key is known.
+                let bit = modifier_bit(&event.key_without_modifiers());
                 let modifiers = self.modifier_keys_held.modifiers_for_event(
                     self.modifiers,
                     event.physical_key,
-                    modifier_bit(&event.key_without_modifiers()),
+                    bit,
                     pressed,
                 );
                 // Windows reports a key the IME takes as Process; the other platforms never deliver one.
@@ -508,6 +509,7 @@ impl ApplicationHandler for App {
                         event.physical_key,
                         keycode,
                         character,
+                        bit.is_some(),
                         pressed,
                         event.repeat,
                         modifiers,

@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - `byte_index` and `utf16_index` moved from `buckminster_text::editing` to `buckminster_general::unicode`, and `grapheme_lengths` is gone from the public API.
 - `./tool.bat export` builds an export's native library itself, so the `build-rust-export`, `build-rust-wasm-export` and `build-rust-wasm-export-threads` build targets are gone.
 - The `build-rust-wasm-threads` build target is `build-rust-wasm-threads-release`, since threaded web builds link release-profile Rust.
+- A key held while Meta (Command, the Windows key, Super) goes down and up comes up as Meta does, cancelled (`KeyEventData.Cancelled`), on every platform, and its later repeats and release are dropped.
 
 ### Improved
 
@@ -37,6 +38,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - Keys pressed right after a desktop window gained focus on X11 incorrectly lost, press and release both.
+- Keys released while Command was held in macOS browsers incorrectly stayed held until pressed again.
 - Web windows incorrectly kept their focus, and their held keys and mouse buttons, while the browser window was in the background.
 - Wrong advice in the web page's render-failure notice for browsers without WebGPU, among them Chrome on Linux, Apple systems before iOS 26 and macOS 26, and Android.
 - Web platform calls incorrectly failing for good after one of them panicked.

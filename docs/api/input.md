@@ -670,12 +670,12 @@ public enum KeyCode : uint
     F35 = 194,
 }
 
-/// A physical key going down, repeating or coming up. Every press gets exactly one release, in the window it went down in: a window losing focus releases what's still held, marked Cancelled, in press order and with no modifiers, before its focus change; a release the platform lost goes out, cancelled, before the key's next press; a key already down when focus came is never reported, nor are its repeats and release.
+/// A physical key going down, repeating or coming up. Every press gets exactly one release, in the window it went down in: a window losing focus releases what's still held, marked Cancelled, in press order and with no modifiers, before its focus change; a release the platform lost goes out, cancelled, before the key's next press; when a key event without Meta follows one with it (Meta's own release, usually), every non-modifier key still held goes out cancelled ahead of it, since macOS browsers lose the release of a key let go while Command is down; on every platform alike, a key still held across a Command tap comes up then, and its later repeats and release are dropped; a key already down when focus came is never reported, nor are its repeats and release.
 public readonly struct KeyEventData
 {
     public KeyEventData(KeyCode code, Rune character, bool pressed, bool repeat, bool cancelled, KeyModifiers modifiers);
 
-    /// True for a release the user didn't make: one reported because the window lost focus with the key down. Input that acts on a release should treat it as a cancel.
+    /// True for a release made for the platform, which didn't report one as it happened: the window lost focus with the key down, or the key's release may have been lost (see the event's summary). A release the platform reports later pairs with nothing. Input that acts on a release should treat it as a cancel.
     public bool Cancelled { get; }
 
     /// The character the key types under the active layout with no modifiers held, or U+0000 for a key that types none (Enter, an arrow, a modifier). Match shortcuts through ShortcutCode; game bindings stay on Code. On the web only Shift is undone, so a shifted symbol reads as itself and a character AltGr or Option made reads as U+0000.

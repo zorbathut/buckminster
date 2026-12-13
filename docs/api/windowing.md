@@ -81,7 +81,7 @@ pub struct EventWindowFocusChanged {
     pub focused: bool,
 }
 
-/// A physical key went down or up in the focused window. Every press gets exactly one release, in the window it went down in: a window losing focus releases what's still held, marked `cancelled`, in press order and with no modifiers, before its focus change; a release the platform lost goes out, cancelled, before the key's next press; a key already down when focus came is never reported, nor are its repeats and release.
+/// A physical key went down or up in the focused window. Every press gets exactly one release, in the window it went down in: a window losing focus releases what's still held, marked `cancelled`, in press order and with no modifiers, before its focus change; a release the platform lost goes out, cancelled, before the key's next press; when a key event without Meta follows one with it (Meta's own release, usually), every non-modifier key still held goes out cancelled ahead of it, since macOS browsers lose the release of a key let go while Command is down; on every platform alike, a key still held across a Command tap comes up then, and its later repeats and release are dropped; a key already down when focus came is never reported, nor are its repeats and release.
 #[buckminster_struct(event)]
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -100,7 +100,7 @@ pub struct EventKey {
     /// True for an OS auto-repeat while the key is held (a flag, not a separate event kind), false for a fresh transition.
     pub repeat: bool,
 
-    /// True for a release the user didn't make: one reported because the window lost focus with the key down. Input that acts on a release (a button's click) should treat it as a cancel.
+    /// True for a release made for the platform, which didn't report one as it happened: the window lost focus with the key down, or the key's release may have been lost (see the event's summary). A release the platform reports later pairs with nothing. Input that acts on a release (a button's click) should treat it as a cancel.
     pub cancelled: bool,
 
     /// The modifier keys held once this event has applied: a Shift press carries `Shift`, and its release drops it unless the other Shift is still down. Validated on decode like `keycode`: a bit `KeyModifiers` does not declare is loud at the dispatcher.
@@ -309,7 +309,7 @@ pub struct KeyTracker<K> {
 impl<K> Default for KeyTracker<K>;
 
 impl<K: PartialEq> KeyTracker<K> {
-    /// The platform reported `key` going down (`pressed`), repeating or coming up in `window`, with `modifiers` held once it applied. A repeat or release of a key not held (it went down before focus came, or a focus loss already released it) is dropped. A fresh press of a key already held means its release was lost (macOS browsers send none for a key pressed under Command): that release goes out first, cancelled, since when the user let go is unknown.
+    /// The platform reported `key` going down (`pressed`), repeating or coming up in `window`, with `modifiers` held once it applied; `modifier` says whether the key is itself a modifier key. A repeat or release of a key not held (it went down before focus came, or a focus loss already released it) is dropped. Two releases are made here when the platform's may have been lost, each cancelled, since when the user let go is unknown:
     pub fn key(
         &mut self,
         events: &mut EventQueue,
@@ -317,6 +317,7 @@ impl<K: PartialEq> KeyTracker<K> {
         key: K,
         keycode: KeyCode,
         character: u32,
+        modifier: bool,
         pressed: bool,
         repeat: bool,
         modifiers: Flags<KeyModifiers>,
@@ -583,7 +584,7 @@ The plumbing generated bindings call and the handles and wire types they carry. 
 #### namespace `Buckminster.Os.Ffi`
 
 ```csharp
-/// A physical key went down or up in the focused window. Every press gets exactly one release, in the window it went down in: a window losing focus releases what's still held, marked `cancelled`, in press order and with no modifiers, before its focus change; a release the platform lost goes out, cancelled, before the key's next press; a key already down when focus came is never reported, nor are its repeats and release.
+/// A physical key went down or up in the focused window. Every press gets exactly one release, in the window it went down in: a window losing focus releases what's still held, marked `cancelled`, in press order and with no modifiers, before its focus change; a release the platform lost goes out, cancelled, before the key's next press; when a key event without Meta follows one with it (Meta's own release, usually), every non-modifier key still held goes out cancelled ahead of it, since macOS browsers lose the release of a key let go while Command is down; on every platform alike, a key still held across a Command tap comes up then, and its later repeats and release are dropped; a key already down when focus came is never reported, nor are its repeats and release.
 public struct EventKey : IEventPayload
 {
     /// The character the key types under the active layout with no modifiers held, as a Unicode scalar value, or 0 for a key that types none (Enter, an arrow, a modifier). Shortcuts match on it, so Ctrl+Z follows the Z wherever the layout puts it; game bindings stay on `keycode`. The web undoes only Shift and Caps Lock, so there a shifted symbol reads as itself and a character AltGr or Option made reads as 0.
@@ -598,7 +599,7 @@ public struct EventKey : IEventPayload
     public static bool BuckminsterHasTail { get; }
     public static ulong BuckminsterTypeId { get; }
 
-    /// True for a release the user didn't make: one reported because the window lost focus with the key down. Input that acts on a release (a button's click) should treat it as a cancel.
+    /// True for a release made for the platform, which didn't report one as it happened: the window lost focus with the key down, or the key's release may have been lost (see the event's summary). A release the platform reports later pairs with nothing. Input that acts on a release (a button's click) should treat it as a cancel.
     public bool Cancelled { get; set; }
 
     /// True when the key went down, false when it came up.

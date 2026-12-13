@@ -100,6 +100,12 @@ KEY_STEPS = [
     Step(_down("AltLeft"), ["key AltLeft down modifiers=Shift, Alt"], None),
     Step(_up("AltLeft"), ["key AltLeft up modifiers=Shift"], None),
     Step(_up("ShiftLeft"), ["key ShiftLeft up modifiers=None"], None),
+    # Command (Super on X) held around a key, as Cmd+S saves.
+    Step(_down("MetaLeft"), ["key MetaLeft down modifiers=Meta"], None),
+    Step(_tap("KeyK"), ["key KeyK down char=k modifiers=Meta", "key KeyK up char=k modifiers=Meta"], None),
+    Step(_up("MetaLeft"), ["key MetaLeft up modifiers=None"], None),
+    # A key held across a Command tap is released, cancelled, as Command comes up, since macOS browsers lose the release of a key let go under Command; its real release pairs with nothing. One burst, as a key held across awaited steps would auto-repeat.
+    Step(smokeinput.Burst((_down("KeyK"), _tap("MetaLeft"), _up("KeyK"))), ["key KeyK down char=k modifiers=None", "text Typed 'k'", "key MetaLeft down modifiers=Meta", "key KeyK up (cancelled) char=k modifiers=None", "key MetaLeft up modifiers=None"], None),
 ]
 
 # The mouse steps, shared with the web page smoke like KEY_STEPS. Moves are in the window's device pixels from its client-area corner, which the web smoke translates to the screen (smokeinput.XdotoolTarget.origin), so the hosts must agree on positions too; the first step only enters the window, since the web smoke uses that move to learn where the canvas is on the screen. MOUSE_LEAVE is a screen point outside the desktop demo's window, which the web smoke swaps for one outside the browser's on its own screen.
