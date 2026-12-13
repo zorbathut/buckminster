@@ -659,26 +659,79 @@ def _await_frame(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, re
     reasons = ["no screenshot was taken"]
     while time.monotonic() < deadline:
         if zoomed:
-            window = windowsmoke.capture_window(wid, env)
-            if window.width != size[0]:
-                reasons = [f"the browser window shows {window.width}x{window.height}, not the width of a {size[0]}x{size[1]} canvas filling its width"]
-            elif window.height < size[1]:
-                reasons = [f"the browser window shows {window.width}x{window.height}, too short for a {size[0]}x{size[1]} canvas filling its width"]
-            else:
-                top = window.height - size[1]
-                stride = window.width * 3
-                frame = windowsmoke.Image(size[0], size[1], b"".join(window.rgb[(top + y) * stride:(top + y + 1) * stride] for y in range(size[1])))
+            frame, reasons = _shown_viewport(wid, env, size)
+            if frame is not None:
                 reasons = windowsmoke.pixel_checker_reasons(frame)
         else:
             frame = decode_png(page.screenshot_png(rect[0], rect[1], rect[2], rect[3]))
             reasons = windowsmoke.shot_reasons(frame, size)
         if not reasons:
+            if not zoomed:
+                _report_shown_checker(wid, env, size, name)
             return
         # Polling for a frame: the page renders on the browser's clock.
         time.sleep(0.5)
     if frame is not None:
         reasons.append(f"last screenshot dumped to {windowsmoke.dump_image(frame, dump_dir, f'web-page-smoke-{name}')}")
+    if zoomed:
+        reasons += _resampled_facts(page, env, wid, size)
     raise windowsmoke.StepFailed(f"{name}: after {_TIMEOUT}s of screenshots: " + "; ".join(reasons))
+
+
+def _shown_viewport(wid: str, env: dict[str, str], size: tuple[int, int]) -> tuple[windowsmoke.Image | None, list[str]]:
+    """The bottom `size` of the browser window as the X server shows it, which is the viewport when the canvas fills it at that many device pixels; None with the reason when the window can't hold it."""
+    window = windowsmoke.capture_window(wid, env)
+    if window.width != size[0]:
+        return None, [f"the browser window shows {window.width}x{window.height}, not the width of a {size[0]}x{size[1]} canvas filling its width"]
+    if window.height < size[1]:
+        return None, [f"the browser window shows {window.width}x{window.height}, too short for a {size[0]}x{size[1]} canvas filling its width"]
+    top = window.height - size[1]
+    stride = window.width * 3
+    return windowsmoke.Image(size[0], size[1], b"".join(window.rgb[(top + y) * stride:(top + y + 1) * stride] for y in range(size[1]))), []
+
+
+# Diagnostics for a flake (2 in 581 hunt runs: Firefox, threaded build, zoomed frame stuck showing a frame of the previous size, stretched): whether the X server, which the zoomed check reads, already showed the checker resampled when DevTools' screenshot passed the unzoomed frame.
+def _report_shown_checker(wid: str, env: dict[str, str], size: tuple[int, int], name: str) -> None:
+    try:
+        frame, reasons = _shown_viewport(wid, env, size)
+    except windowsmoke.StepFailed as error:
+        frame, reasons = None, [str(error)]
+    if frame is not None:
+        reasons = windowsmoke.pixel_checker_reasons(frame)
+    print(f"{name}: the X server shows the pixel checker " + ("one texel per pixel" if not reasons else "; ".join(reasons)), flush=True)
+
+
+def _checker_extent(frame: windowsmoke.Image) -> str:
+    """The box, in shown pixels, of what isn't the clear color in the corner the pixel checker sits in: 16 pixels square when shown one texel per pixel, larger when stretched."""
+    clear = windowsmoke.clear_color_srgb()
+    corner = 4 * windowsmoke.PIXEL_CHECKER_ORIGIN + windowsmoke.PIXEL_CHECKER_SIZE
+    found = [(x, y) for y in range(max(0, frame.height - corner), frame.height) for x in range(min(corner, frame.width)) if not windowsmoke.color_matches(frame.pixel(x, y), clear)]
+    if not found:
+        return "nothing but the clear color in the pixel checker's corner"
+    xs, ys = [x for x, _ in found], [y for _, y in found]
+    return f"the pixel checker's corner differs from the clear color over x {min(xs)}..{max(xs)}, y {min(ys)}..{max(ys)} of {frame.width}x{frame.height}"
+
+
+def _resampled_facts(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, size: tuple[int, int]) -> list[str]:
+    """What the page and the X server say when a zoomed frame stays resampled: the page's ratio and the canvas's sizes, whether the shown frame still changes (the demo's cube spins), how big the checker is shown, and whether a resize there and back recovers it."""
+    facts = page.evaluate("(() => { const c = document.querySelector('canvas'); const r = c.getBoundingClientRect(); return `devicePixelRatio ${devicePixelRatio}, canvas attributes ${c.width}x${c.height}, CSS box ${r.width}x${r.height} at ${r.x},${r.y}, viewport ${innerWidth}x${innerHeight}`; })()")
+    lines = [f"the page says: {facts}"]
+    first, _ = _shown_viewport(wid, env, size)
+    time.sleep(1.0)
+    second, _ = _shown_viewport(wid, env, size)
+    if first is not None and second is not None:
+        lines.append("the shown frame " + ("changed" if first.rgb != second.rgb else "didn't change") + " over a second")
+        lines.append(_checker_extent(second))
+    start = len(page.console)
+    windowsmoke.xdotool(["windowsize", "--sync", wid, str(size[0] - 2), str(RESIZED_SIZE[1])], env)
+    time.sleep(2.0)
+    windowsmoke.xdotool(["windowsize", "--sync", wid, str(size[0]), str(RESIZED_SIZE[1])], env)
+    time.sleep(2.0)
+    after, reasons = _shown_viewport(wid, env, size)
+    if after is not None:
+        reasons = windowsmoke.pixel_checker_reasons(after)
+    lines.append("after resizing 2 pixels narrower and back, the pixel checker is " + ("shown one texel per pixel" if not reasons else "still wrong: " + "; ".join(reasons)) + f" (the demo logged {[line for line in _demo_events(_console_text(page.console[start:])) if line.startswith(('resized to ', 'scale '))]})")
+    return lines
 
 
 def _await_events(page: wasmbrowser.LoadedPage, expected: list[str]) -> bool:
