@@ -7,6 +7,7 @@ use buckminster_format_png_read as _;
 use buckminster_general as _;
 use buckminster_input as _;
 use buckminster_rll as _;
+#[cfg(feature = "text")]
 use buckminster_text as _;
 use buckminster_windowing as _;
 

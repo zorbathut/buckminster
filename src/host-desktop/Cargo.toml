@@ -22,7 +22,7 @@ format-png-read = ["dep:buckminster-format-png-read"]
 general = []
 input = []
 rll = []
-text = []
+text = ["dep:buckminster-text"]
 windowing = []
 
 [dependencies]
@@ -30,7 +30,7 @@ buckminster-core = { path = "../core" }
 buckminster-format-png-read = { path = "../format-png-read", optional = true }
 buckminster-general = { path = "../general" }
 buckminster-input = { path = "../input" }
-buckminster-text = { path = "../text" }
+buckminster-text = { path = "../text", optional = true }
 buckminster-windowing = { path = "../windowing" }
 # Its render exports must exist in the cdylib C# loads (lib.rs carries the keep-linked reference).
 buckminster-rll = { path = "../rll" }
