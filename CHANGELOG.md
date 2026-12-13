@@ -36,6 +36,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Keys pressed right after a desktop window gained focus on X11 incorrectly lost, press and release both.
 - Web windows incorrectly kept their focus, and their held keys and mouse buttons, while the browser window was in the background.
 - Wrong advice in the web page's render-failure notice for browsers without WebGPU, among them Chrome on Linux, Apple systems before iOS 26 and macOS 26, and Android.
 - Web platform calls incorrectly failing for good after one of them panicked.

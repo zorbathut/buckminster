@@ -13,7 +13,9 @@ use std::time::Duration;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize, Size};
 use winit::dpi::{PhysicalPosition, PhysicalSize as PhysicalExtent};
-use winit::event::{ElementState, Ime, MouseScrollDelta, WindowEvent};
+use winit::event::{
+    DeviceEvent, DeviceId, ElementState, Ime, MouseScrollDelta, RawKeyEvent, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
@@ -254,6 +256,24 @@ fn modifier_bit(logical: &Key) -> Option<KeyModifiers> {
 }
 
 impl ApplicationHandler for App {
+    /// Device events arrive while no window has focus, on X11, so an arm added here filters by focus itself.
+    ///
+    /// A raw key press is X11's word that a key went down now: it arrives before the window's press, and never for the server's auto-repeat, so a key whose press was synthesized at focus but went down after the focus change is restored before its real press comes, while a key held since before focus raised its raw press before anything was dropped. A client injecting its own repeats as presses (VNC, input sharing such as Barrier) raises raw presses for them too, so there a key held into focus counts as pressed at its next repeat: an accepted limitation. Only keys dropped as unseen are restored; a key the IME took stays the composition's.
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _device: DeviceId,
+        event: DeviceEvent,
+    ) {
+        if let DeviceEvent::Key(RawKeyEvent {
+            physical_key,
+            state: ElementState::Pressed,
+        }) = event
+        {
+            self.unseen_keys.restore(&physical_key);
+        }
+    }
+
     fn resumed(&mut self, _event_loop: &ActiveEventLoop) {
         // Desktop fires this once at startup; windows are created in about_to_wait. Note winit requires RedrawRequested/Suspended/Resumed to be handled synchronously in-callback, not buffered like our event set, so the render surface work must come back here.
     }
@@ -476,7 +496,7 @@ impl ApplicationHandler for App {
                 {
                     return;
                 }
-                // winit synthesizes a press for each key already down when focus comes (X11, Windows), which the window never saw go down, as a page never does; X11 then reports its first auto-repeat as a fresh press.
+                // winit synthesizes a press for each key already down when focus comes (X11, Windows), which the window never saw go down, as a page never does; X11 then reports its first auto-repeat as a fresh press. Its keyboard read can come after the focus change, though, so a key pressed just after it is synthesized too, until its raw press restores it (device_event).
                 if self
                     .unseen_keys
                     .deliver(rid, event.physical_key, pressed, is_synthetic)
@@ -577,6 +597,14 @@ fn with_platform<R>(
                 EventLoopBuilderExtWindows::with_any_thread(&mut builder, true);
             }
             let event_loop = builder.build().map_err(|error| FfiError::new(FfiCode::External, format!("platform event loop creation failed (headless environment / no display server? winit selects Wayland when WAYLAND_DISPLAY is set, else X11 via DISPLAY): {error}")))?;
+            // On X11, raw key presses are what restore a key whose press was synthesized from a keyboard read that came after it went down (App::device_event). Selected only while focused, they would miss the press that raced the focus change. Only X11: on Windows this would sink every process's input in the background, and Wayland and macOS have no raw keys.
+            #[cfg(target_os = "linux")]
+            {
+                use winit::platform::x11::EventLoopExtX11;
+                if event_loop.is_x11() {
+                    event_loop.listen_device_events(winit::event_loop::DeviceEvents::Always);
+                }
+            }
             *slot = Some(PlatformState { event_loop, app: App::new(), exited: false });
         }
         body(slot.as_mut().expect("just initialized above"))

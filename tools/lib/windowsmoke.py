@@ -111,7 +111,14 @@ MOUSE_STEPS = [
 STEPS = [
     Step([], ["mouse inside"], DEMO_SIZE),
     Step(MOUSE_LEAVE, ["mouse outside"], None),
+    # A key held since before focus never counts as pressed, its release included.
+    Step(["keydown", "t"], [], None),
     Step(["windowfocus", "--sync", "{wid}"], ["focus gained"], None),
+    Step(["keyup", "t"], [], None),
+    # Focus goes to the root window and comes back with a press in the same xdotool call, which usually lands before the host has handled the focus change, so X11 reports it among the keys already down; its release is a step of its own, since one that also came first would leave nothing down to report.
+    Step(["search", "--maxdepth", "0", "", "windowfocus", "--sync"], ["focus lost"], None),
+    Step(["windowfocus", "--sync", "{wid}", "keydown", "s"], ["focus gained", "key KeyS down char=s modifiers=None", "text Typed 's'"], None),
+    Step(["keyup", "s"], ["key KeyS up char=s modifiers=None"], None),
     *KEY_STEPS,
     *MOUSE_STEPS,
     Step(["windowsize", "--sync", "{wid}", "800", "450"], ["resized to 800x450"], (800, 450)),
