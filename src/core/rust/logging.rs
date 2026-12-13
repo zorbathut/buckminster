@@ -81,7 +81,7 @@ fn symbol_path(symbol: &str) -> String {
     path
 }
 
-// Prunes a symbolized backtrace to the emitting code's frames; pure over the Display text so format drift breaks a test, not production. Strips capture and logging machinery at the top, and stops at the FFI rails (beyond them is JIT territory the unwinder cannot describe) or the first unresolvable frame.
+// Prunes a symbolized backtrace to the emitting code's frames; pure over the Display text so format drift breaks a test, not production. Strips capture and logging machinery at the top, and stops at the FFI rails (beyond them is JIT territory the unwinder cannot describe), a thread's entry (below it is only std's thread start), or the first unresolvable frame.
 fn prune_trace(formatted: &str, status: std::backtrace::BacktraceStatus) -> String {
     if status != std::backtrace::BacktraceStatus::Captured {
         return String::new();
@@ -127,6 +127,10 @@ fn prune_trace(formatted: &str, status: std::backtrace::BacktraceStatus) -> Stri
     for line in formatted.lines() {
         if let Some(symbol) = frame_symbol(line) {
             let path = symbol_path(symbol);
+            // std's never-inlined marker for the bottom of a thread's own code, which no capture leads with (a panic's leads with __rust_end_short_backtrace), so it ends the walk even before a real frame: a thread whose frames were all machinery has none of its own to show.
+            if path.ends_with("__rust_begin_short_backtrace") {
+                break;
+            }
             // A panic capture leads with std::panicking frames that strip as top noise, while the same symbols at the bottom are the stop, so stops apply only after a real frame.
             if in_top && (is_top_noise(&path, symbol) || path.starts_with("std::panicking")) {
                 keep_continuations = false;
@@ -1017,6 +1021,62 @@ mod tests {
 ";
         let pruned = prune_trace(formatted, std::backtrace::BacktraceStatus::Captured);
         assert_eq!(pruned, "   4: game::simulate");
+    }
+
+    #[buckminster_test_support::test]
+    #[cfg(not(target_os = "emscripten"))]
+    fn prune_stops_a_real_spawned_threads_capture_at_its_entry() {
+        let trace = std::thread::spawn(capture_here)
+            .join()
+            .expect("the capturing thread ran");
+        let pruned = prune_trace(&trace.to_string(), trace.status());
+        assert!(
+            pruned.contains("capture_here"),
+            "the thread's own frame survives: {pruned}"
+        );
+        assert!(
+            !pruned.contains("begin_short_backtrace") && !pruned.contains("spawn_unchecked"),
+            "std's thread start is left out: {pruned}"
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn prune_stops_at_a_threads_entry() {
+        // A spawned thread's capture as each symbolizer names std's entry marker: legacy and v0 mangling (coverage builds use v0), and an MSVC PDB's.
+        for entry in [
+            "std::sys::backtrace::__rust_begin_short_backtrace",
+            "std::sys::backtrace::__rust_begin_short_backtrace::<game::spawn_worker::{closure#0}, ()>",
+            "std::sys::backtrace::__rust_begin_short_backtrace<game::spawn_worker::closure_env$0,tuple$<> >",
+        ] {
+            let formatted = format!(
+                "   0: buckminster_core::logging::emit_record
+   1: game::worker_step
+             at game/src/lib.rs:10:5
+   2: game::spawn_worker::{{{{closure}}}}
+   3: {entry}
+   4: std::thread::lifecycle::spawn_unchecked::{{{{closure}}}}::{{{{closure}}}}
+   5: <alloc::boxed::Box<F,A> as core::ops::function::FnOnce<Args>>::call_once
+"
+            );
+            let pruned = prune_trace(&formatted, std::backtrace::BacktraceStatus::Captured);
+            assert!(
+                pruned.ends_with("   2: game::spawn_worker::{{closure}}"),
+                "the thread's own frames are kept and std's thread start is not, for {entry}: {pruned}"
+            );
+            assert!(
+                pruned.contains("game/src/lib.rs:10:5"),
+                "continuation kept: {pruned}"
+            );
+        }
+        // A thread whose only frames are logging's has nothing of its own to show, rather than std's thread start.
+        let machinery_only = "   0: buckminster_core::logging::emit_record
+   1: std::sys::backtrace::__rust_begin_short_backtrace
+   2: std::thread::lifecycle::spawn_unchecked::{{closure}}::{{closure}}
+";
+        assert_eq!(
+            prune_trace(machinery_only, std::backtrace::BacktraceStatus::Captured),
+            ""
+        );
     }
 
     #[buckminster_test_support::test]
