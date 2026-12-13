@@ -32,6 +32,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Web windows incorrectly kept their focus, and their held keys and mouse buttons, while the browser window was in the background.
 - Wrong advice in the web page's render-failure notice for browsers without WebGPU, among them Chrome on Linux, Apple systems before iOS 26 and macOS 26, and Android.
 - Web platform calls incorrectly failing for good after one of them panicked.
 - Native frames in Windows log and panic traces incorrectly named after the engine library's nearest export, for lack of its symbols beside it.

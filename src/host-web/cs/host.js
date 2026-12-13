@@ -150,10 +150,10 @@ export function attachWindow(platform, id, handle) {
     // The window's accessibility mirror (applySemantics): made on the first update, and always on, since a page can't tell whether a screen reader runs.
     const mirror = { container: null, elements: new Map(), records: new Map(), root: null, focus: null, focusFirst: false, focusLast: false, following: false };
     let focused = false;
-    // The window is focused while its canvas, its textarea or any element of its mirror is.
+    // The window is focused while its canvas, its textarea or any element of its mirror is, and the page has the browser's focus: a page whose browser window is in the background keeps its active element, as a desktop app in the background doesn't keep focus.
     const ownsFocus = () => {
         const active = document.activeElement;
-        return active === canvas || active === agent || (mirror.container !== null && mirror.container.contains(active));
+        return document.hasFocus() && (active === canvas || active === agent || (mirror.container !== null && mirror.container.contains(active)));
     };
     const focusChanged = () => {
         const now = ownsFocus();
@@ -241,6 +241,14 @@ export function attachWindow(platform, id, handle) {
         text.composing = false;
         queue({ kind: 'text', session: text.compositionSession, how: 'commit', text: event.data || '' });
     });
+    // The browser window coming and going: its focused element sees a blur and a focus too, which these back up.
+    const onPageBlur = () => setTimeout(focusChanged, 0);
+    window.addEventListener('focus', focusChanged);
+    window.addEventListener('blur', onPageBlur);
+    const stopPageFocus = () => {
+        window.removeEventListener('focus', focusChanged);
+        window.removeEventListener('blur', onPageBlur);
+    };
     canvas.addEventListener('focus', focusChanged);
     agent.addEventListener('focus', focusChanged);
     // Focus moving between the canvas, the textarea and the mirror passes through none of them, so the change is judged once the move is over.
@@ -352,7 +360,7 @@ export function attachWindow(platform, id, handle) {
     canvas.addEventListener('contextmenu', (event) => {
         event.preventDefault();
     });
-    platform.canvases.set(id, { observer, stopRatio, text, canvas, contentBox, size: () => observed, mirror, attachMirror, focusTarget, ownsFocus });
+    platform.canvases.set(id, { observer, stopRatio, stopPageFocus, text, canvas, contentBox, size: () => observed, mirror, attachMirror, focusTarget, ownsFocus });
     canvas.focus({ preventScroll: true });
     queue({ kind: 'semantics', active: true });
 }
@@ -361,6 +369,7 @@ export function removeCanvas(platform, id) {
     const entry = platform.canvases.get(id);
     entry.observer.disconnect();
     entry.stopRatio();
+    entry.stopPageFocus();
     entry.text.agent.remove();
     if (entry.mirror.container !== null) {
         entry.mirror.container.remove();
