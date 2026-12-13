@@ -264,6 +264,13 @@ impl<K: PartialEq, V> HeldInWindows<K, V> {
 
     /// Releases everything held in `window`, returning it in press order. Everything held elsewhere stays.
     pub fn release_window(&mut self, window: Rid<Window>) -> Vec<(K, V)>;
+
+    /// Releases what is held in `window` and `chosen` by what its press recorded, returning it in press order. The rest stays.
+    pub fn release_where(
+        &mut self,
+        window: Rid<Window>,
+        chosen: impl Fn(&V) -> bool,
+    ) -> Vec<(K, V)>;
 }
 
 /// Key presses a host drops, and the releases that pair with them: one the IME took (a key typed into a composition is the composition's, never the game's), or one the platform synthesized for a key already down when focus came (the window never saw it go down). A dropped press drops the key until its own release or a `restore`, its repeats and further presses included, whatever the key reads as by then; a release whose press was delivered is always delivered, so a game key held into a composition still comes up. Keyed by the platform's own key identity, as `HeldInWindows` is.
@@ -294,7 +301,7 @@ impl<K: PartialEq> DroppedKeys<K> {
 > The keyboard's one path onto the wire: every host feeds its platform's key reports, once its IME has had its say (`held::DroppedKeys`), to a [`KeyTracker`], which keeps the keys held in each window and pushes `EventKey` records, so the hosts agree by construction (ARCHITECTURE "Hosts behave alike").
 
 ```rust
-/// One host's held keys across its windows. `K` is the platform's own key identity, so two keys the vocabulary can't name (both `Unidentified`) still pair their presses and releases apart; each carries the `KeyCode` and character its press reported, for the release a focus loss makes.
+/// One host's held keys across its windows. `K` is the platform's own key identity, so two keys the vocabulary can't name (both `Unidentified`) still pair their presses and releases apart; each carries what its press reported, for the release the tracker makes when the platform's is lost.
 pub struct KeyTracker<K> {
     /* private fields */
 }

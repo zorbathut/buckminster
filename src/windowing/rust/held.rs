@@ -56,9 +56,18 @@ impl<K: PartialEq, V> HeldInWindows<K, V> {
 
     /// Releases everything held in `window`, returning it in press order. Everything held elsewhere stays.
     pub fn release_window(&mut self, window: Rid<Window>) -> Vec<(K, V)> {
+        self.release_where(window, |_| true)
+    }
+
+    /// Releases what is held in `window` and `chosen` by what its press recorded, returning it in press order. The rest stays.
+    pub fn release_where(
+        &mut self,
+        window: Rid<Window>,
+        chosen: impl Fn(&V) -> bool,
+    ) -> Vec<(K, V)> {
         let (released, kept) = std::mem::take(&mut self.0)
             .into_iter()
-            .partition(|held| held.window == window);
+            .partition(|held| held.window == window && chosen(&held.value));
         self.0 = kept;
         released
             .into_iter()

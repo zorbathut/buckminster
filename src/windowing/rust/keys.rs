@@ -10,9 +10,14 @@ use crate::EventKey;
 use crate::handle::Window;
 use crate::held::HeldInWindows;
 
-/// One host's held keys across its windows. `K` is the platform's own key identity, so two keys the vocabulary can't name (both `Unidentified`) still pair their presses and releases apart; each carries the `KeyCode` and character its press reported, for the release a focus loss makes.
+/// One host's held keys across its windows. `K` is the platform's own key identity, so two keys the vocabulary can't name (both `Unidentified`) still pair their presses and releases apart; each carries what its press reported, for the release the tracker makes when the platform's is lost.
 pub struct KeyTracker<K> {
-    held: HeldInWindows<K, (KeyCode, u32)>,
+    held: HeldInWindows<K, HeldKey>,
+}
+
+struct HeldKey {
+    keycode: KeyCode,
+    character: u32,
 }
 
 impl<K> Default for KeyTracker<K> {
@@ -54,19 +59,10 @@ impl<K: PartialEq> KeyTracker<K> {
                 events, window, keycode, character, true, true, false, modifiers,
             );
         } else {
-            if let Some((lost_keycode, lost_character)) = self.held.release(window, &key) {
-                push(
-                    events,
-                    window,
-                    lost_keycode,
-                    lost_character,
-                    false,
-                    false,
-                    true,
-                    Flags::empty(),
-                );
+            if let Some(lost) = self.held.release(window, &key) {
+                push_lost(events, window, &lost);
             }
-            self.held.press(window, key, (keycode, character));
+            self.held.press(window, key, HeldKey { keycode, character });
             push(
                 events, window, keycode, character, true, false, false, modifiers,
             );
@@ -75,17 +71,8 @@ impl<K: PartialEq> KeyTracker<K> {
 
     /// Releases every key still held in `window`, cancelled, in press order and with no modifiers: the window lost focus, and the platform may never report their releases.
     pub fn release_all(&mut self, events: &mut EventQueue, window: Rid<Window>) {
-        for (_, (keycode, character)) in self.held.release_window(window) {
-            push(
-                events,
-                window,
-                keycode,
-                character,
-                false,
-                false,
-                true,
-                Flags::empty(),
-            );
+        for (_, held) in self.held.release_window(window) {
+            push_lost(events, window, &held);
         }
     }
 
@@ -93,6 +80,20 @@ impl<K: PartialEq> KeyTracker<K> {
     pub fn forget(&mut self, window: Rid<Window>) {
         self.held.release_window(window);
     }
+}
+
+// A release the platform never reported (`KeyTracker::key`, `KeyTracker::release_all`).
+fn push_lost(events: &mut EventQueue, window: Rid<Window>, held: &HeldKey) {
+    push(
+        events,
+        window,
+        held.keycode,
+        held.character,
+        false,
+        false,
+        true,
+        Flags::empty(),
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
