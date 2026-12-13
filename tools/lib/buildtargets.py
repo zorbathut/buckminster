@@ -439,11 +439,10 @@ def desktop_targets(build_type: buildtype.BuildType) -> list[str]:
 def executable_targets(variant: webvariant.WebVariant | None, kind: BuildKind) -> list[str]:
     """Every scons target one engine executable's build needs, for the web `variant` or (None) the desktop: what a command building one asks scons for, in place of the full build.
     - ENGINE_LIBRARY_TARGETS.
-    - The native code the executable links or ships: in a dev build, the variant's for the web; in an export, only the bindings gate and the web WebGPU provider, since the export builds its own library afterwards for its project's packages (export_native).
-    - On the web, the dev desktop libraries too (build-rust), only because Buckminster.Core.csproj checks for them in every build, a wasm one included (src/WasmLink.props then drops them)."""
+    - The native code the executable links or ships: in a dev build, the variant's for the web; in an export, only the bindings gate and the web WebGPU provider, since the export builds its own library afterwards for its project's packages (export_native)."""
     if variant is None:
         return desktop_targets(buildtype.DEFAULT) if kind is BuildKind.DEV else [*ENGINE_LIBRARY_TARGETS, _BINDINGS_GATE]
-    return [*ENGINE_LIBRARY_TARGETS, "build-rust", *(variant.native_targets if kind is BuildKind.DEV else [_BINDINGS_GATE, *variant.export_provider_targets])]
+    return [*ENGINE_LIBRARY_TARGETS, *(variant.native_targets if kind is BuildKind.DEV else [_BINDINGS_GATE, *variant.export_provider_targets])]
 
 
 # The full build's targets no executable needs (executable_targets): the engine's test binaries, its whole solution with its tests, the test shaders, and every engine project. buildtargets_test holds every target of the full build to being needed by an executable or listed here.

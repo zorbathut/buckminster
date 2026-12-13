@@ -29,8 +29,8 @@ def run(arguments: cli.Arguments) -> None:
         root = util.repo_root()
         src = os.path.join(root, "src")
         env = toolchains.tool_env(tc)
-        # The dumped C# assemblies need what the desktop executable's do: the native library, the Generated/ bindings and the engine libraries' shaders. A cold run can auto-heal stale webgpu bindings, which is no gate hazard: CI's check step hard-errors on that staleness first.
-        util.run(["scons", *buildtargets.executable_targets(None, buildtargets.BuildKind.DEV)], cwd=root, env=env)
+        # The dumped C# assemblies need what every build of the engine's assemblies does: the Generated/ bindings and the engine libraries' shaders. Not the native library (src/NativeDesktop.props): the dump only reflects over the assemblies. A cold run can auto-heal stale webgpu bindings, which is no gate hazard: CI's check step hard-errors on that staleness first.
+        util.run(["scons", *buildtargets.ENGINE_LIBRARY_TARGETS], cwd=root, env=env)
         # Absolute because the cargo run has cwd=src and the dotnet run has cwd=root.
         rust_json = os.path.join(src, "target", "api-rust.json")
         cs_json = os.path.join(src, "target", "api-cs.json")

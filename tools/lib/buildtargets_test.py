@@ -111,8 +111,14 @@ class Graph(unittest.TestCase):
                 target = export.parse_target(name, matrix.Platform.LINUX)
                 built = self.graph.built(export.scons_targets(target))
                 self.assertIn("check-webgpu-bindings", built)
-                # A web export still builds the dev desktop library, which Buckminster.Core.csproj checks for in every build (executable_targets).
-                self.assertFalse(built & {"build-rust-wasm", "build-rust-wasm-release", "build-rust-wasm-threads-release", "build-rust-coverage"})
+                self.assertFalse(built & {"build-rust", "build-rust-wasm", "build-rust-wasm-release", "build-rust-wasm-threads-release", "build-rust-coverage"})
+
+    # Only desktop executables carry the desktop native library (src/NativeDesktop.props), so a web build never needs it.
+    def test_a_web_executable_builds_no_desktop_native_library(self) -> None:
+        for variant in webvariant.ALL:
+            for kind in buildtargets.BuildKind:
+                with self.subTest(variant=variant.name, kind=kind):
+                    self.assertNotIn("build-rust", self.graph.built(buildtargets.executable_targets(variant, kind)))
 
     def test_the_full_build_builds_the_whole_tree_and_the_dev_executables_needs(self) -> None:
         assert self.graph.default is not None
