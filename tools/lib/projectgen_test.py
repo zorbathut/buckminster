@@ -5,6 +5,7 @@ import re
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ElementTree
 
 from lib import projectgen
 from lib import util
@@ -454,6 +455,43 @@ class Plan(unittest.TestCase):
             os.utime(program, ns=(before - 10_000_000_000, before - 10_000_000_000))
             projectgen.write(layout)
             self.assertEqual(os.stat(program).st_mtime_ns, before - 10_000_000_000, "an unchanged file must not be rewritten")
+
+
+# Only desktop executables carry the desktop native libraries (src/NativeDesktop.props), so no library carries them into a wasm build: in the tree, the test runners' Buckminster.Tests.props alone; among generated projects, the desktop executable, never the web one.
+class NativeDesktop(unittest.TestCase):
+    def test_only_the_test_runners_props_imports_it_in_the_tree(self) -> None:
+        src = os.path.join(util.repo_root(), "src")
+        importers: list[str] = []
+        for directory, subdirs, names in os.walk(src):
+            subdirs[:] = sorted(name for name in subdirs if name not in ("bin", "obj", "target", "node_modules"))
+            for name in sorted(names):
+                if name.endswith((".csproj", ".props", ".targets")):
+                    root = ElementTree.parse(os.path.join(directory, name)).getroot()
+                    if any(item.get("Project", "").replace("\\", "/").endswith("NativeDesktop.props") for item in root.iter("Import")):
+                        importers.append(os.path.relpath(os.path.join(directory, name), src).replace(os.sep, "/"))
+        self.assertEqual(importers, ["Buckminster.Tests.props"])
+
+    def test_a_projects_own_csproj_importing_a_platforms_wiring_is_refused(self) -> None:
+        for csproj, imported in [("Test.Game.csproj", "$(BuckminsterRoot)src/NativeDesktop.props"), (os.path.join("tests", "Unit", "Test.Game.Tests.csproj"), "../../engine/src/WasmLink.props")]:
+            with self.subTest(csproj=csproj), tempfile.TemporaryDirectory() as directory:
+                engine = _engine(directory)
+                project = os.path.join(directory, "testproject")
+                _write(os.path.join(project, "project.xml"), _project_xml(""))
+                _write(os.path.join(project, "Test.Game.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />")
+                _write(os.path.join(project, csproj), f"<Project Sdk=\"Microsoft.NET.Sdk\"><Import Project=\"{imported}\" /></Project>")
+                with self.assertRaises(projectgen.ProjectError) as raised:
+                    projectgen.plan(project, engine)
+                self.assertIn(os.path.basename(imported), str(raised.exception))
+
+    def test_the_generated_desktop_executable_imports_it_and_the_web_one_doesnt(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            project = os.path.join(directory, "testproject")
+            _write(os.path.join(project, "project.xml"), _project_xml(""))
+            layout = projectgen.plan(project, engine)
+            self.assertIn("src/NativeDesktop.props", layout.files[os.path.join("desktop", "Desktop.csproj")])
+            self.assertNotIn("NativeDesktop.props", layout.files[os.path.join("web", "Web.csproj")])
+            self.assertNotIn("NativeDesktop.props", layout.files["Project.props"])
 
 
 class Mirror(unittest.TestCase):

@@ -682,7 +682,7 @@ GAME_NOTICES = "game.txt"
 
 
 def write_output(output_dir: str, extensions_dir: str, title: str, engine: str | None, game: str | None) -> None:
-    """Writes an output's notices under `output_dir`/NOTICES_DIR, the one place every output (a desktop build, a web publish, an export) gets them from: what its .NET build resolved, from the restore in `extensions_dir` (dotnet_notices); when `engine` names the engine's native half, a copy of it (a desktop output passes None: Buckminster.Core.csproj copies that half into it); and the game's own notices, `game` (game_notices), or none, when a stale file from an earlier build goes, since outputs are built incrementally. `title` names the output. Raises NoticesError."""
+    """Writes an output's notices under `output_dir`/NOTICES_DIR, the one place every output (a desktop build, a web publish, an export) gets them from: what its .NET build resolved, from the restore in `extensions_dir` (dotnet_notices); when `engine` names the engine's native half, a copy of it (a desktop output passes None: src/NativeDesktop.props copies that half into it); and the game's own notices, `game` (game_notices), or none, when a stale file from an earlier build goes, since outputs are built incrementally. `title` names the output. Raises NoticesError."""
     dotnet_text = dotnet_notices(extensions_dir, f"{title}: .NET notices")
     target = os.path.join(output_dir, NOTICES_DIR)
     if engine is not None:
@@ -745,7 +745,7 @@ def game_notices(title: str, files: dict[str, dict[str, str]]) -> str | None:
 
 
 def native_notices_path(native_dir: str) -> str:
-    """Beside a native library in `native_dir`: the desktop one, where src/NativeLibraries.props names it for Buckminster.Core.csproj to copy into every desktop output, or the web archive, whose publishes copy it. The dev web build writes it beside the default variant's archive; the threaded build links the same crates and std sources, so every dev web variant's publish copies that one."""
+    """Beside a native library in `native_dir`: the desktop one, where src/NativeDesktop.props names it for every desktop executable to carry, or the web archive, whose publishes copy it. The dev web build writes it beside the default variant's archive; the threaded build links the same crates and std sources, so every dev web variant's publish copies that one."""
     return os.path.join(native_dir, NOTICES_DIR, ENGINE_NOTICES)
 
 

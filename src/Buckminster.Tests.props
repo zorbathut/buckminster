@@ -1,5 +1,7 @@
 <Project>
     <!-- An NUnit test runner over the engine's test harness, imported by the engine's test-project autodetect (Directory.Build.props) and by a project's generated ProjectTests.props (tools/lib/projectgen.py). The importer adds the project under test. -->
+    <!-- A test runner is a desktop executable, which carries the desktop native libraries. -->
+    <Import Project="$(MSBuildThisFileDirectory)NativeDesktop.props" />
     <PropertyGroup>
         <BuckminsterTestProject>true</BuckminsterTestProject>
         <OutputType>Exe</OutputType>

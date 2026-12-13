@@ -292,12 +292,12 @@ def publish_obj_root(csproj: str, flavour: Flavour) -> str:
     return lanes.obj_root(csproj, flavour.lane)
 
 
-# The desktop host's native libraries, which Buckminster.Core ships to everything that references it and src/WasmLink.props keeps out of wasm executables: matched by name, platform prefixes and suffixes aside.
+# The desktop native libraries, which only desktop executables carry (src/NativeDesktop.props): matched by name, platform prefixes and suffixes aside.
 DESKTOP_NATIVE = re.compile(r"^(lib)?(buckminster|wgpu_native)\.(so|dll|dylib)$")
 
 
 def find_desktop_natives(out: str) -> list[str]:
-    """The desktop native libraries, and the desktop license notices, in a wasm publish, which should hold none: src/WasmLink.props removes them from the SDK's private copy lists, and an SDK that renamed those would bring them back without a word. Checked before the publish writes its own notices."""
+    """The desktop native libraries, and the desktop license notices, in a wasm publish, which should hold none: only desktop executables carry them (src/NativeDesktop.props), so finding one means that file's items reached a wasm build, through an import or a reference to a desktop executable. Checked before the publish writes its own notices."""
     return sorted(os.path.join(root, name) for root, _, names in os.walk(out) for name in names if DESKTOP_NATIVE.match(name) or (name == notices.ENGINE_NOTICES and os.path.basename(root) == notices.NOTICES_DIR))
 
 
@@ -342,7 +342,7 @@ def publish(dotnet: str, csproj: str, out: str, cwd: str, variant: webvariant.We
     if problem := find_names_problem(served, names):
         raise PublishError(problem)
     if natives := find_desktop_natives(out):
-        raise PublishError(f"the publish of {csproj} carries the desktop native libraries ({', '.join(natives)}); src/WasmLink.props's BuckminsterDropDesktopNative targets no longer reach the SDK's copy lists, which an SDK bump may have renamed")
+        raise PublishError(f"the publish of {csproj} carries the desktop native libraries ({', '.join(natives)}), which only desktop executables carry: src/NativeDesktop.props reached this wasm build, through an import or a reference to a desktop executable")
     mismatches = find_variant_mismatches(wwwroot, variant, names)
     if mismatches:
         raise PublishError(f"the publish of {csproj} isn't the {variant.name} web variant it was asked for: {'; '.join(mismatches)} (src/WasmLink.props, tools/lib/webvariant.py)")

@@ -25,7 +25,7 @@ class Platform:
     triple: str
     # The only host that builds it.
     host: matrix.Platform
-    # The engine's native library, as cargo names the cdylib and src/NativeLibraries.props ships it (platforms_test pins the two).
+    # The engine's native library, as cargo names the cdylib and src/NativeDesktop.props ships it (platforms_test pins the two).
     library: str
     debug_split: DebugSplit
 

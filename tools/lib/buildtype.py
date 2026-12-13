@@ -57,7 +57,7 @@ class BuildType(enum.Enum):
         return [f"-p:Configuration={self.game_configuration}", *lanes.properties(csproj, lane), *(["-p:BuckminsterEngineOptimized=true"] if self.engine_optimized else []), f"-p:BuckminsterNativeDir={native_dir}/"]
 
     def native_dir(self, repo_root: str) -> str:
-        """Where native_target's library, the wgpu-native beside it and its license notices land, which a build of this type points src/NativeLibraries.props at."""
+        """Where native_target's library, the wgpu-native beside it and its license notices land, which a build of this type points src/NativeDesktop.props at."""
         return cargodirs.profile_dir(repo_root, self.cargo_profile)
 
 

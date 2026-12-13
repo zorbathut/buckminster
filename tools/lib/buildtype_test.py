@@ -29,8 +29,8 @@ class Derivation(unittest.TestCase):
         self.assertIs(buildtype.DEFAULT, BuildType.DEBUG_ENGINE)
         self.assertEqual(buildtype.DEFAULT.native_dir(root), cargodirs.dev_desktop_dir(root))
         self.assertEqual(buildtype.DEFAULT.msbuild_properties("Desktop.csproj", root), [])
-        # src/NativeLibraries.props' own default dir, which a build passing no BuckminsterNativeDir uses.
-        with open(os.path.join(root, "src", "NativeLibraries.props"), encoding="utf-8") as handle:
+        # src/NativeDesktop.props' own default dir, which a build passing no BuckminsterNativeDir uses.
+        with open(os.path.join(root, "src", "NativeDesktop.props"), encoding="utf-8") as handle:
             self.assertIn("$(MSBuildThisFileDirectory)" + os.path.relpath(cargodirs.dev_desktop_dir(root), os.path.join(root, "src")).replace(os.sep, "/") + "/", handle.read())
 
     def test_every_other_type_builds_apart_with_its_own_native_library(self) -> None:

@@ -129,6 +129,22 @@ def _references(csproj: str, properties: dict[str, str], why: str) -> list[str]:
     return references
 
 
+# The engine's per-platform executable wiring, which only the tooling's generated executables import (src/NativeDesktop.props, src/WasmLink.props).
+_PLATFORM_PROPS = ("NativeDesktop.props", "WasmLink.props")
+
+
+def _refuse_platform_imports(csproj: str) -> None:
+    """Refuses a project csproj of the game's own that imports an engine platform's executable wiring: a game names no platform, and the generated executables carry each platform's (owner's rule: a game says what platform it's for when it's built, and the tooling takes care of the details)."""
+    try:
+        root = ElementTree.parse(csproj).getroot()
+    except ElementTree.ParseError as error:
+        raise ProjectError(f"{csproj}: not well-formed XML: {error}") from error
+    for item in root.iter("Import"):
+        imported = item.get("Project", "").replace("\\", "/").rsplit("/", 1)[-1]
+        if imported in _PLATFORM_PROPS:
+            raise ProjectError(f"{csproj} imports {imported}, a platform's executable wiring, which a project never names: the tooling's generated executables (.buckminster/) carry it for each platform it builds for; remove the import")
+
+
 def _refuse_engine_references(library: str, engine_root: str, packages: dict[str, Package], source: str) -> None:
     """Refuses a project whose library reaches an engine package's project by a ProjectReference of its own, directly or through other csprojs outside the engine: project.xml's packages are the one way in, which is what an export's native link follows (tools/lib/linkset.py). Refused for every command, not only an export, so a project that runs also exports. The early, friendly error only: the walk reads csprojs without MSBuild, so it can't see a reference a Directory.Build.props or an import adds, nor one past an engine project that isn't a package (the walk ends there), and the export's own check of what it ships (export.check_link_set) is the guarantee."""
     by_project = {os.path.normcase(package.project): name for name, package in packages.items()}
@@ -319,6 +335,8 @@ def plan(project_dir: str, engine_root: str) -> Layout:
     library = libraries[0] if libraries else None
     if library is not None:
         _refuse_engine_references(library, engine_root, packages, source)
+    for csproj in project_csprojs(project_dir):
+        _refuse_platform_imports(csproj)
     if library is None and project.usergame is not None:
         raise ProjectError(f"{source}: <entry usergame=\"{project.usergame}\"> names code, but the project has no library csproj to hold it")
     # The executable copies every assembly it references into one directory, so a name it shares with one of them is a collision.
@@ -428,6 +446,8 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "<Project Sdk=\"Microsoft.NET.Sdk\">",
         "    " + _HEADER,
         "    <Import Project=\"../Project.props\" />",
+        "    <!-- The desktop native libraries, which every desktop executable carries (src/NativeDesktop.props). -->",
+        "    <Import Project=\"$(BuckminsterRoot)src/NativeDesktop.props\" />",
         "    <PropertyGroup>",
         "        <OutputType>Exe</OutputType>",
         f"        <AssemblyName>{executable}</AssemblyName>",
@@ -639,7 +659,7 @@ def _dotnet_build(layout: Layout, engine_root: str, dotnet: str, target: str, pr
 
 
 def _write_desktop_notices(layout: Layout, engine_root: str, dotnet: str, build_properties: list[str]) -> None:
-    """The desktop output's .NET license notices and the game's own, beside the engine's native half that Buckminster.Core.csproj copies in (tools/lib/notices.py)."""
+    """The desktop output's .NET license notices and the game's own, beside the engine's native half that the executable's src/NativeDesktop.props copies in (tools/lib/notices.py)."""
     properties = _desktop_properties(layout, engine_root, dotnet, build_properties, ["TargetPath", "MSBuildProjectExtensionsPath"])
     try:
         notices.write_output(os.path.dirname(properties["TargetPath"]), properties["MSBuildProjectExtensionsPath"], f"{os.path.splitext(os.path.basename(properties['TargetPath']))[0]} (desktop build)", engine=None, game=layout.notices)

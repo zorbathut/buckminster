@@ -26,7 +26,7 @@ def profile_dir(repo_root: str, profile: str) -> str:
 
 
 def dev_desktop_dir(repo_root: str) -> str:
-    """The dev build's desktop native libraries: the cdylib cargo builds, and what build-rust stages beside it (wgpu-native, the license notices). src/NativeLibraries.props names the same dir as its default."""
+    """The dev build's desktop native libraries: the cdylib cargo builds, and what build-rust stages beside it (wgpu-native, the license notices). src/NativeDesktop.props names the same dir as its default."""
     return profile_dir(repo_root, "dev")
 
 
@@ -56,7 +56,7 @@ EXPORT_PROFILE = "export"
 
 
 def export_dir(repo_root: str, triple: str, threads: bool) -> str:
-    """Where an export build (buildtargets.export_cargo) puts a triple's native library and what is staged beside it (wgpu-native, the license notices), which an export's publish points src/NativeLibraries.props or src/WasmLink.props at."""
+    """Where an export build (buildtargets.export_cargo) puts a triple's native library and what is staged beside it (wgpu-native, the license notices), which an export's publish points src/NativeDesktop.props or src/WasmLink.props at."""
     return os.path.join(separate_target_dir(repo_root, "export-threads" if threads else "export"), triple, EXPORT_PROFILE)
 
 

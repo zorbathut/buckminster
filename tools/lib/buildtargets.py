@@ -86,7 +86,7 @@ def _link_rust_tests() -> int:
     return _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-rll"])
 
 
-# Copies the provisioned wgpu-native shared library beside the cdylib in `dest_dir`, where Buckminster.Core.csproj picks the pair up (src/NativeLibraries.props). Here rather than in webgpu-sys's build script, which can't name target/: cargo gives build scripts only OUT_DIR, and under a configured build.build-dir that lives outside the target dir entirely.
+# Copies the provisioned wgpu-native shared library beside the cdylib in `dest_dir`, where every desktop executable picks the pair up (src/NativeDesktop.props). Here rather than in webgpu-sys's build script, which can't name target/: cargo gives build scripts only OUT_DIR, and under a configured build.build-dir that lives outside the target dir entirely.
 def _stage_wgpu_native(dest_dir: str) -> None:
     lib_dir = os.path.join(toolchains.find_wgpu_native(), "lib")
     os.makedirs(dest_dir, exist_ok=True)
@@ -215,7 +215,7 @@ def _run_encoded_cargo(command: list[str], env: dict[str, str]) -> int:
     return subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env).returncode
 
 
-# An export's desktop native libraries, for the host's triple (nothing is cross-compiled): the cdylib in the export profile, linking the Rust of the packages `features` names (tools/lib/linkset.py), with wgpu-native and the license notices for that link staged beside it as build-rust stages the dev build's, where an export's publish points src/NativeLibraries.props. Another link set's earlier build in the same dirs is no hazard: cargo relinks the library whenever the features change.
+# An export's desktop native libraries, for the host's triple (nothing is cross-compiled): the cdylib in the export profile, linking the Rust of the packages `features` names (tools/lib/linkset.py), with wgpu-native and the license notices for that link staged beside it as build-rust stages the dev build's, where an export's publish points src/NativeDesktop.props. Another link set's earlier build in the same dirs is no hazard: cargo relinks the library whenever the features change.
 def _build_rust_export(features: list[str], tool_env: Mapping[str, str]) -> int:
     cargo = _tool_env_in(tool_env, "BUCKMINSTER_CARGO")
     try:
@@ -288,7 +288,7 @@ def coverage_cargo(env: dict[str, str], cargo: str, triple: str) -> tuple[dict[s
     return env, ["--target", triple, "--target-dir", target_dir], os.path.join(target_dir, triple, "debug")
 
 
-# The coverage build's desktop native libraries: build-rust's cdylib, instrumented, with wgpu-native and the license notices staged beside it as build-rust stages the dev build's, where the coverage lane points src/NativeLibraries.props.
+# The coverage build's desktop native libraries: build-rust's cdylib, instrumented, with wgpu-native and the license notices staged beside it as build-rust stages the dev build's, where the coverage lane points src/NativeDesktop.props.
 def _build_rust_coverage() -> int:
     cargo = _tool_env("BUCKMINSTER_CARGO")
     try:

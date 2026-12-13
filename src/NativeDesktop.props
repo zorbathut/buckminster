@@ -1,0 +1,26 @@
+<Project>
+    <!-- The desktop native libraries and their license notices, which every desktop executable imports this file to carry, as every wasm executable imports WasmLink.props for its archive: the engine's and a project's test runners (Buckminster.Tests.props) and each project's generated desktop executable (tools/lib/projectgen.py). Never a library, which would carry them into wasm builds too; an embedder's own desktop executable imports it the same way. -->
+    <PropertyGroup>
+        <!-- Where they are: the dev build's cargo output, unless the tool passes another: an export's (tools/lib/export.py), coverage's, or a build type's (tools/lib/buildtype.py), as a global property. -->
+        <BuckminsterNativeDir Condition="'$(BuckminsterNativeDir)' == ''">$(MSBuildThisFileDirectory)target/debug/</BuckminsterNativeDir>
+        <!-- The desktop executor cdylib (buckminster-host-desktop, lib name "buckminster"); DllImport("buckminster") resolves both libbuckminster.so and buckminster.dll. macOS waits for the mac target. -->
+        <BuckminsterNativeLibrary>$(BuckminsterNativeDir)libbuckminster.so</BuckminsterNativeLibrary>
+        <BuckminsterNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(BuckminsterNativeDir)buckminster.dll</BuckminsterNativeLibrary>
+        <!-- The desktop WebGPU provider, dynamically linked because its static archive collides with any Rust consumer. Staged by the tool's build-rust step; the cdylib's $ORIGIN rpath finds it beside libbuckminster.so. -->
+        <BuckminsterWgpuNativeLibrary>$(BuckminsterNativeDir)libwgpu_native.so</BuckminsterWgpuNativeLibrary>
+        <BuckminsterWgpuNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(BuckminsterNativeDir)wgpu_native.dll</BuckminsterWgpuNativeLibrary>
+        <!-- The engine's native half of the license notices (tools/lib/notices.py), written by the tool's build-rust step beside the cdylib; every desktop output carries it as notices/buckminster.txt. -->
+        <BuckminsterNativeNotices>$(BuckminsterNativeDir)notices/buckminster.txt</BuckminsterNativeNotices>
+    </PropertyGroup>
+    <ItemGroup>
+        <None Include="$(BuckminsterNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+        <None Include="$(BuckminsterWgpuNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+        <None Include="$(BuckminsterNativeNotices)" Link="notices/buckminster.txt" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    </ItemGroup>
+    <!-- Instructive failure when cargo hasn't run, instead of MSBuild's cryptic copy error. Skipped for design-time builds so IDE load on a clean checkout doesn't half-fail. -->
+    <Target Name="BuckminsterCheckNativeLibrary" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+        <Error Condition="!Exists('$(BuckminsterNativeLibrary)')" Text="Native library not found at $(BuckminsterNativeLibrary) -- run './tool.bat build' before building a desktop executable." />
+        <Error Condition="!Exists('$(BuckminsterNativeNotices)')" Text="The engine's license notices are not at $(BuckminsterNativeNotices) -- run './tool.bat build' (its build-rust step writes them) before building a desktop executable." />
+        <Error Condition="!Exists('$(BuckminsterWgpuNativeLibrary)')" Text="wgpu-native library not found at $(BuckminsterWgpuNativeLibrary) -- run './tool.bat build' (its build-rust step stages it there from the provisioned artifact) before building a desktop executable." />
+    </Target>
+</Project>

@@ -12,7 +12,7 @@ from lib import wasmnative
 
 class Library(unittest.TestCase):
     def test_each_platforms_library_is_what_native_libraries_props_ships(self) -> None:
-        root = ElementTree.parse(os.path.join(util.repo_root(), "src", "NativeLibraries.props")).getroot()
+        root = ElementTree.parse(os.path.join(util.repo_root(), "src", "NativeDesktop.props")).getroot()
         shipped = {(element.text or "").removeprefix("$(BuckminsterNativeDir)") for element in root.iter("BuckminsterNativeLibrary")}
         self.assertEqual(shipped, {platform.library for platform in platforms.PLATFORMS})
 
