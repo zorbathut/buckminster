@@ -14,6 +14,7 @@ from collections.abc import Callable
 from types import MappingProxyType
 
 from lib import browsers
+from lib import smokeinput
 from lib import timing
 from lib import wasmbrowser
 from lib import wasmbrowserfirefox
@@ -237,8 +238,11 @@ def _drive(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[st
     # The window fills the viewport, so its size is the viewport's in device pixels, reported as a resize.
     _resized_and_drawn(page, env, wid, dump_dir, expected, "first-frame", FIRST_SIZE, DEVICE_SCALE, 0)
     windowsmoke.xdotool(["windowfocus", "--sync", wid], env)
+    # Keys go to the focused window, so they need neither a leave point nor an origin.
+    keys = smokeinput.XdotoolTarget(wid, None, None)
     for step in windowsmoke.KEY_STEPS:
-        windowsmoke.xdotool(step.action, env)
+        assert step.action is not None
+        windowsmoke.xdotool(smokeinput.xdotool_args(step.action, keys), env)
         expected += step.expect
         if not _await_events(page, expected):
             return
@@ -314,8 +318,8 @@ def _drive_css_box_fallback(page: wasmbrowser.LoadedPage, env: dict[str, str], w
     _scaled_and_drawn(page, env, wid, dump_dir, DEVICE_SCALE, size, "fallback-unzoomed-frame", start)
 
 
-# The mouse steps' Back and Forward clicks (X buttons 8 and 9), which a browser without browsers.Browser.mouse_back_forward never shows the page.
-_BACK_FORWARD_CLICKS = (["click", "8"], ["click", "9"])
+# The mouse steps' Back and Forward clicks, which a browser without browsers.Browser.mouse_back_forward never shows the page.
+_BACK_FORWARD_CLICKS = (smokeinput.MouseButton(smokeinput.Button.BACK, smokeinput.Motion.TAP), smokeinput.MouseButton(smokeinput.Button.FORWARD, smokeinput.Motion.TAP))
 
 
 def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[str, str], wid: str, dump_dir: str, expected: list[str]) -> bool:
@@ -325,16 +329,15 @@ def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: d
     leave = leave_point(window.x, window.y, (FIRST_SIZE, RESIZED_SIZE), SCREEN)
     if leave is None:
         raise windowsmoke.StepFailed(f"the browser window at ({window.x}, {window.y}) leaves no room below it on the {SCREEN[0]}x{SCREEN[1]} screen for the mouse to leave it")
-    leave_action = ["mousemove", str(leave[0]), str(leave[1])]
-    _mark_pointer(page, leave_action)
-    windowsmoke.xdotool(leave_action, env)
+    around_window = smokeinput.XdotoolTarget(wid, leave, None)
+    _move(page, env, smokeinput.MouseLeave(), around_window)
 
     def outside() -> bool:
         lines = [event for event in windowsmoke.demo_events(_console_text(page.console)) if event.startswith("mouse ")]
         return not lines or lines[-1] == "mouse outside"
 
     if not _await(page, outside):
-        _diagnose_mouse(page, env, wid, dump_dir, (window.width // 2, window.height // 2), leave_action)
+        _diagnose_mouse(page, env, around_window, dump_dir, (window.width // 2, window.height // 2))
         raise windowsmoke.StepFailed("the page never saw the mouse leave its canvas before the mouse steps (mouse diagnosis above)")
     page.evaluate(f"console.log({_MOUSE_STEPS_MARKER!r}); 0")
     page.evaluate("window.addEventListener('pointermove', (event) => { window.smokeMouse = [event.screenX, event.screenY, event.clientX, event.clientY]; }, true); 0")
@@ -344,12 +347,10 @@ def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: d
         raise windowsmoke.StepFailed("the page couldn't say how big its viewport is")
     first, *rest = windowsmoke.MOUSE_STEPS
     entry = (window.width // 2, window.height - round(viewport[1] * DEVICE_SCALE / 2))
-    entry_action = ["mousemove", "--window", wid, str(entry[0]), str(entry[1])]
-    _mark_pointer(page, entry_action)
-    windowsmoke.xdotool(entry_action, env)
+    _move(page, env, smokeinput.MouseMove(*entry), around_window)
     expected += first.expect
     if not _await_events(page, expected):
-        _diagnose_mouse(page, env, wid, dump_dir, entry, leave_action)
+        _diagnose_mouse(page, env, around_window, dump_dir, entry)
         return False
     # Polled, not read once: the demo's "mouse inside" comes from pointerenter, which Firefox dispatches a refresh tick ahead of the coalesced pointermove.
     sample: object = None
@@ -364,22 +365,17 @@ def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: d
     assert isinstance(sample, list)
     sample_screen_x, sample_screen_y, client_x, client_y = (float(value) for value in sample)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
     # The canvas sits at the viewport's corner (_resized_and_drawn checked), so the viewport's screen origin is the canvas's.
-    origin = (round((sample_screen_x - client_x) * DEVICE_SCALE), round((sample_screen_y - client_y) * DEVICE_SCALE))
+    canvas = smokeinput.XdotoolTarget(wid, leave, (round((sample_screen_x - client_x) * DEVICE_SCALE), round((sample_screen_y - client_y) * DEVICE_SCALE)))
     if not browser.mouse_back_forward:
         print(f"Back and Forward clicks not driven under {browser.name}: it doesn't show them to the page (WAITING.md \"Firefox: mouse Back and Forward never reach the page\")")
     for step in rest:
+        assert step.action is not None
         if not browser.mouse_back_forward and step.action in _BACK_FORWARD_CLICKS:
             continue
-        action = step.action
-        if action == windowsmoke.MOUSE_LEAVE:
-            action = leave_action
-        elif action[:3] == ["mousemove", "--window", "{wid}"]:
-            action = ["mousemove", str(origin[0] + int(action[3])), str(origin[1] + int(action[4]))]
-        _mark_pointer(page, action)
-        windowsmoke.xdotool(action, env)
+        _move(page, env, step.action, canvas)
         expected += step.expect
         if not _await_events(page, expected):
-            _diagnose_mouse(page, env, wid, dump_dir, entry, leave_action)
+            _diagnose_mouse(page, env, around_window, dump_dir, entry)
             return False
     return True
 
@@ -409,12 +405,19 @@ _POINTER_PAGE_STATE = "JSON.stringify({ now: Math.round(performance.now()), focu
 _DIAGNOSIS_OFFSETS = ((-40, 0), (-20, -10), (20, 10))
 
 
-def _mark_pointer(page: wasmbrowser.LoadedPage, action: list[str]) -> None:
-    page.evaluate(f"window.smokePointerRecord([Math.round(performance.now()), {json.dumps('smoke: xdotool ' + ' '.join(action))}]); 0")
+def _mark_pointer(page: wasmbrowser.LoadedPage, args: list[str]) -> None:
+    page.evaluate(f"window.smokePointerRecord([Math.round(performance.now()), {json.dumps('smoke: xdotool ' + ' '.join(args))}]); 0")
 
 
-def _diagnose_mouse(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, dump_dir: str, entry: tuple[int, int], leave_action: list[str]) -> None:
-    """Prints what the page and the X server show of the pointer once a mouse step's lines haven't arrived, dumps the screen, then moves the mouse around `entry` (window pixels), out with `leave_action` and back, to see whether later moves reach the page. Their demo lines follow _MOUSE_DIAGNOSIS_MARKER, which keeps them out of the verdict. A step that failed mid-drag leaves its button held through these moves. Each part reports its own failure and the rest still run, since a wedged page or a vanished window is what may be under diagnosis."""
+def _move(page: wasmbrowser.LoadedPage, env: dict[str, str], action: smokeinput.Action, target: smokeinput.XdotoolTarget) -> None:
+    """Performs a mouse step's `action` through xdotool, marked among the page's recorded pointer events first."""
+    args = smokeinput.xdotool_args(action, target)
+    _mark_pointer(page, args)
+    windowsmoke.xdotool(args, env)
+
+
+def _diagnose_mouse(page: wasmbrowser.LoadedPage, env: dict[str, str], window: smokeinput.XdotoolTarget, dump_dir: str, entry: tuple[int, int]) -> None:
+    """Prints what the page and the X server show of the pointer once a mouse step's lines haven't arrived, dumps the screen, then moves the mouse around `entry` (pixels of the browser `window`), out to its leave point and back, to see whether later moves reach the page. Their demo lines follow _MOUSE_DIAGNOSIS_MARKER, which keeps them out of the verdict. A step that failed mid-drag leaves its button held through these moves. Each part reports its own failure and the rest still run, since a wedged page or a vanished window is what may be under diagnosis."""
     def section(produce: Callable[[], str]) -> bool:
         try:
             print(f"mouse diagnosis: {produce()}")
@@ -426,7 +429,7 @@ def _diagnose_mouse(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str,
     section(lambda: f"the page: {page.evaluate(_POINTER_PAGE_STATE)}")
     section(lambda: f"pointer events the page received, by type: {page.evaluate('JSON.stringify(window.smokePointer.counts)')}")
     section(lambda: f"the latest, oldest first, as [page ms, type, pointerType, target, clientX, clientY, screenX, screenY]: {page.evaluate('JSON.stringify(window.smokePointer.trace)')}")
-    section(lambda: f"the X pointer: {windowsmoke.xdotool(['getmouselocation', '--shell'], env).split()}; focused window: {windowsmoke.xdotool(['getwindowfocus'], env).strip()}; the browser window: {wid}")
+    section(lambda: f"the X pointer: {windowsmoke.xdotool(['getmouselocation', '--shell'], env).split()}; focused window: {windowsmoke.xdotool(['getwindowfocus'], env).strip()}; the browser window: {window.wid}")
     visible: list[str] = []
 
     def listed() -> str:
@@ -434,8 +437,8 @@ def _diagnose_mouse(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str,
         return f"visible windows: {visible}"
 
     section(listed)
-    for window in visible:
-        section(lambda window=window: f"visible window {window} {windowsmoke.xdotool(['getwindowname', window], env).strip()!r}: {windowsmoke.xdotool(['getwindowgeometry', '--shell', window], env).split()}")
+    for shown in visible:
+        section(lambda shown=shown: f"visible window {shown} {windowsmoke.xdotool(['getwindowname', shown], env).strip()!r}: {windowsmoke.xdotool(['getwindowgeometry', '--shell', shown], env).split()}")
     section(lambda: f"the screen dumped to {windowsmoke.dump_image(windowsmoke.capture_window('root', env), dump_dir, 'web-page-smoke-mouse-screen')}")
     def marked() -> str:
         page.evaluate(f"console.log({json.dumps(_MOUSE_DIAGNOSIS_MARKER)}); 0")
@@ -444,15 +447,16 @@ def _diagnose_mouse(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str,
     # Unmarked, the moves' lines would count toward the verdict.
     if not section(marked):
         return
-    around = [["mousemove", "--window", wid, str(entry[0] + dx), str(entry[1] + dy)] for dx, dy in _DIAGNOSIS_OFFSETS]
-    for action in [*around, leave_action, around[0]]:
-        def moved(action: list[str] = action) -> str:
+    around: list[smokeinput.Action] = [smokeinput.MouseMove(entry[0] + dx, entry[1] + dy) for dx, dy in _DIAGNOSIS_OFFSETS]
+    for action in [*around, smokeinput.MouseLeave(), around[0]]:
+        def moved(action: smokeinput.Action = action) -> str:
             before = len(page.console)
-            windowsmoke.xdotool(action, env)
+            args = smokeinput.xdotool_args(action, window)
+            windowsmoke.xdotool(args, env)
             time.sleep(1.0)
             counts = page.evaluate("JSON.stringify(window.smokePointer.counts)")
             lines = [event for event in windowsmoke.demo_events(_console_text(page.console[before:])) if event.startswith("mouse ")]
-            return f"after xdotool {' '.join(action)}: the demo logged {lines}; counts {counts}"
+            return f"after xdotool {' '.join(args)}: the demo logged {lines}; counts {counts}"
         section(moved)
 
 

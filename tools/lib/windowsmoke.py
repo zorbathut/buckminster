@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from lib import desktopsmoke
+from lib import smokeinput
 from lib import timing
 from lib import xsession
 
@@ -52,77 +53,95 @@ _EXIT_TIMEOUT = 30.0
 
 @dataclass(frozen=True)
 class Step:
-    """One driver action and what it must produce. `action` is xdotool's argv tail (`{wid}` stands for the demo window), empty for none; `expect` holds structured log tails as fnmatch patterns, in order; `shot`, when set, is the size the window must then show entirely in the clear color."""
-    action: list[str]
+    """One driver action and what it must produce. `action` is None for none; `expect` holds structured log tails as fnmatch patterns, in order; `shot`, when set, is the size the window must then show entirely in the clear color."""
+    action: smokeinput.Action | None
     expect: list[str]
     shot: tuple[int, int] | None
 
 
-# The key steps, shared with the web page smoke (websmoke), which drives the same keys into a browser: the hosts must agree on what a key reports. Keys go through XTEST to the focused window, never `key --window`, which falls back to XSendEvent: synthetic events whose modifier state xdotool makes up.
+def _tap(code: str) -> smokeinput.Key:
+    return smokeinput.Key(code, smokeinput.Motion.TAP)
+
+
+def _down(code: str) -> smokeinput.Key:
+    return smokeinput.Key(code, smokeinput.Motion.DOWN)
+
+
+def _up(code: str) -> smokeinput.Key:
+    return smokeinput.Key(code, smokeinput.Motion.UP)
+
+
+def _click(button: smokeinput.Button) -> smokeinput.MouseButton:
+    return smokeinput.MouseButton(button, smokeinput.Motion.TAP)
+
+
+_LEFT, _MIDDLE, _RIGHT = smokeinput.Button.LEFT, smokeinput.Button.MIDDLE, smokeinput.Button.RIGHT
+
+# The key steps, shared with the web page smoke (websmoke), which drives the same keys into a browser: the hosts must agree on what a key reports.
 KEY_STEPS = [
     # A key's text follows its press; Control makes a shortcut, which types nothing, and the character stays the key's own.
-    Step(["key", "a"], ["key KeyA down char=a modifiers=None", "text Typed 'a'", "key KeyA up char=a modifiers=None"], None),
-    Step(["keydown", "Shift_L"], ["key ShiftLeft down modifiers=Shift"], None),
-    Step(["key", "a"], ["key KeyA down char=a modifiers=Shift", "text Typed 'A'", "key KeyA up char=a modifiers=Shift"], None),
-    Step(["keyup", "Shift_L"], ["key ShiftLeft up modifiers=None"], None),
-    Step(["keydown", "Control_L"], ["key ControlLeft down modifiers=Control"], None),
-    Step(["key", "b"], ["key KeyB down char=b modifiers=Control", "key KeyB up char=b modifiers=Control"], None),
-    Step(["keyup", "Control_L"], ["key ControlLeft up modifiers=None"], None),
-    Step(["keydown", "Shift_L"], ["key ShiftLeft down modifiers=Shift"], None),
-    Step(["keydown", "Shift_R"], ["key ShiftRight down modifiers=Shift"], None),
-    Step(["keyup", "Shift_L"], ["key ShiftLeft up modifiers=Shift"], None),
-    Step(["keyup", "Shift_R"], ["key ShiftRight up modifiers=None"], None),
-    Step(["keydown", "Shift_L"], ["key ShiftLeft down modifiers=Shift"], None),
-    Step(["keydown", "Alt_L"], ["key AltLeft down modifiers=Shift, Alt"], None),
-    Step(["keyup", "Alt_L"], ["key AltLeft up modifiers=Shift"], None),
-    Step(["keyup", "Shift_L"], ["key ShiftLeft up modifiers=None"], None),
+    Step(_tap("KeyA"), ["key KeyA down char=a modifiers=None", "text Typed 'a'", "key KeyA up char=a modifiers=None"], None),
+    Step(_down("ShiftLeft"), ["key ShiftLeft down modifiers=Shift"], None),
+    Step(_tap("KeyA"), ["key KeyA down char=a modifiers=Shift", "text Typed 'A'", "key KeyA up char=a modifiers=Shift"], None),
+    Step(_up("ShiftLeft"), ["key ShiftLeft up modifiers=None"], None),
+    Step(_down("ControlLeft"), ["key ControlLeft down modifiers=Control"], None),
+    Step(_tap("KeyB"), ["key KeyB down char=b modifiers=Control", "key KeyB up char=b modifiers=Control"], None),
+    Step(_up("ControlLeft"), ["key ControlLeft up modifiers=None"], None),
+    Step(_down("ShiftLeft"), ["key ShiftLeft down modifiers=Shift"], None),
+    Step(_down("ShiftRight"), ["key ShiftRight down modifiers=Shift"], None),
+    Step(_up("ShiftLeft"), ["key ShiftLeft up modifiers=Shift"], None),
+    Step(_up("ShiftRight"), ["key ShiftRight up modifiers=None"], None),
+    Step(_down("ShiftLeft"), ["key ShiftLeft down modifiers=Shift"], None),
+    Step(_down("AltLeft"), ["key AltLeft down modifiers=Shift, Alt"], None),
+    Step(_up("AltLeft"), ["key AltLeft up modifiers=Shift"], None),
+    Step(_up("ShiftLeft"), ["key ShiftLeft up modifiers=None"], None),
 ]
 
-# The mouse steps, shared with the web page smoke like KEY_STEPS. Moves are in the window's device pixels from its client-area corner (`--window {wid}`), which the web smoke translates to the screen, so the hosts must agree on positions too; the first step only enters the window, since the web smoke uses that move to learn where the canvas is on the screen. Buttons and the wheel go through XTEST at the pointer: 1 left, 2 middle, 3 right, 4 to 7 the wheel (up, down, left, right), 8 back, 9 forward. MOUSE_LEAVE is a screen point outside the desktop demo's window, which the web smoke swaps for one outside the browser's on its own screen.
-MOUSE_LEAVE = ["mousemove", "1000", "740"]
+# The mouse steps, shared with the web page smoke like KEY_STEPS. Moves are in the window's device pixels from its client-area corner, which the web smoke translates to the screen (smokeinput.XdotoolTarget.origin), so the hosts must agree on positions too; the first step only enters the window, since the web smoke uses that move to learn where the canvas is on the screen. MOUSE_LEAVE is a screen point outside the desktop demo's window, which the web smoke swaps for one outside the browser's on its own screen.
+MOUSE_LEAVE = (1000, 740)
 MOUSE_STEPS = [
-    Step(["mousemove", "--window", "{wid}", "60", "40"], ["mouse inside"], None),
-    Step(["mousemove", "--window", "{wid}", "100", "50"], [], None),
-    Step(["click", "1"], ["mouse Left down at 100,50 modifiers=None", "mouse Left up at 100,50 modifiers=None"], None),
-    Step(["click", "3"], ["mouse Right down at 100,50 modifiers=None", "mouse Right up at 100,50 modifiers=None"], None),
-    Step(["click", "2"], ["mouse Middle down at 100,50 modifiers=None", "mouse Middle up at 100,50 modifiers=None"], None),
-    Step(["click", "8"], ["mouse Back down at 100,50 modifiers=None", "mouse Back up at 100,50 modifiers=None"], None),
-    Step(["click", "9"], ["mouse Forward down at 100,50 modifiers=None", "mouse Forward up at 100,50 modifiers=None"], None),
-    Step(["mousemove", "--window", "{wid}", "201", "123"], [], None),
-    Step(["keydown", "Shift_L"], ["key ShiftLeft down modifiers=Shift"], None),
-    Step(["click", "1"], ["mouse Left down at 201,123 modifiers=Shift", "mouse Left up at 201,123 modifiers=Shift"], None),
-    Step(["keyup", "Shift_L"], ["key ShiftLeft up modifiers=None"], None),
+    Step(smokeinput.MouseMove(60, 40), ["mouse inside"], None),
+    Step(smokeinput.MouseMove(100, 50), [], None),
+    Step(_click(_LEFT), ["mouse Left down at 100,50 modifiers=None", "mouse Left up at 100,50 modifiers=None"], None),
+    Step(_click(_RIGHT), ["mouse Right down at 100,50 modifiers=None", "mouse Right up at 100,50 modifiers=None"], None),
+    Step(_click(_MIDDLE), ["mouse Middle down at 100,50 modifiers=None", "mouse Middle up at 100,50 modifiers=None"], None),
+    Step(_click(smokeinput.Button.BACK), ["mouse Back down at 100,50 modifiers=None", "mouse Back up at 100,50 modifiers=None"], None),
+    Step(_click(smokeinput.Button.FORWARD), ["mouse Forward down at 100,50 modifiers=None", "mouse Forward up at 100,50 modifiers=None"], None),
+    Step(smokeinput.MouseMove(201, 123), [], None),
+    Step(_down("ShiftLeft"), ["key ShiftLeft down modifiers=Shift"], None),
+    Step(_click(_LEFT), ["mouse Left down at 201,123 modifiers=Shift", "mouse Left up at 201,123 modifiers=Shift"], None),
+    Step(_up("ShiftLeft"), ["key ShiftLeft up modifiers=None"], None),
     # A chord: the right button goes down and up while the left is held.
-    Step(["mousedown", "1"], ["mouse Left down at 201,123 modifiers=None"], None),
-    Step(["click", "3"], ["mouse Right down at 201,123 modifiers=None", "mouse Right up at 201,123 modifiers=None"], None),
-    Step(["mouseup", "1"], ["mouse Left up at 201,123 modifiers=None"], None),
-    Step(["click", "4"], ["mouse wheel 0,1 at 201,123 modifiers=None"], None),
-    Step(["click", "5"], ["mouse wheel 0,-1 at 201,123 modifiers=None"], None),
-    Step(["click", "6"], ["mouse wheel -1,0 at 201,123 modifiers=None"], None),
-    Step(["click", "7"], ["mouse wheel 1,0 at 201,123 modifiers=None"], None),
+    Step(smokeinput.MouseButton(_LEFT, smokeinput.Motion.DOWN), ["mouse Left down at 201,123 modifiers=None"], None),
+    Step(_click(_RIGHT), ["mouse Right down at 201,123 modifiers=None", "mouse Right up at 201,123 modifiers=None"], None),
+    Step(smokeinput.MouseButton(_LEFT, smokeinput.Motion.UP), ["mouse Left up at 201,123 modifiers=None"], None),
+    Step(smokeinput.Wheel(0, 1), ["mouse wheel 0,1 at 201,123 modifiers=None"], None),
+    Step(smokeinput.Wheel(0, -1), ["mouse wheel 0,-1 at 201,123 modifiers=None"], None),
+    Step(smokeinput.Wheel(-1, 0), ["mouse wheel -1,0 at 201,123 modifiers=None"], None),
+    Step(smokeinput.Wheel(1, 0), ["mouse wheel 1,0 at 201,123 modifiers=None"], None),
     # A drag out of the window: it keeps the mouse until the release, wherever that is, and only then does the mouse leave.
-    Step(["mousedown", "1"], ["mouse Left down at 201,123 modifiers=None"], None),
-    Step(MOUSE_LEAVE, [], None),
+    Step(smokeinput.MouseButton(_LEFT, smokeinput.Motion.DOWN), ["mouse Left down at 201,123 modifiers=None"], None),
+    Step(smokeinput.MouseLeave(), [], None),
     # The release is where the drag left the mouse, a screen point each host places differently.
-    Step(["mouseup", "1"], ["mouse Left up at * modifiers=None", "mouse outside"], None),
+    Step(smokeinput.MouseButton(_LEFT, smokeinput.Motion.UP), ["mouse Left up at * modifiers=None", "mouse outside"], None),
 ]
 
 # The demo's window is 640x360 logical pixels, shown at DESKTOP_SCALE. It opens under the pointer, which Xvfb starts mid-screen and which ignores moves until a client has a window, so the mouse first leaves it, and the mouse steps start outside as on the web.
 STEPS = [
-    Step([], ["mouse inside"], DEMO_SIZE),
-    Step(MOUSE_LEAVE, ["mouse outside"], None),
+    Step(None, ["mouse inside"], DEMO_SIZE),
+    Step(smokeinput.MouseLeave(), ["mouse outside"], None),
     # A key held since before focus never counts as pressed, its release included.
-    Step(["keydown", "t"], [], None),
-    Step(["windowfocus", "--sync", "{wid}"], ["focus gained"], None),
-    Step(["keyup", "t"], [], None),
+    Step(_down("KeyT"), [], None),
+    Step(smokeinput.WindowFocus(), ["focus gained"], None),
+    Step(_up("KeyT"), [], None),
     # Focus goes to the root window and comes back with a press in the same xdotool call, which usually lands before the host has handled the focus change, so X11 reports it among the keys already down; its release is a step of its own, since one that also came first would leave nothing down to report.
-    Step(["search", "--maxdepth", "0", "", "windowfocus", "--sync"], ["focus lost"], None),
-    Step(["windowfocus", "--sync", "{wid}", "keydown", "s"], ["focus gained", "key KeyS down char=s modifiers=None", "text Typed 's'"], None),
-    Step(["keyup", "s"], ["key KeyS up char=s modifiers=None"], None),
+    Step(smokeinput.WindowUnfocus(), ["focus lost"], None),
+    Step(smokeinput.Burst((smokeinput.WindowFocus(), _down("KeyS"))), ["focus gained", "key KeyS down char=s modifiers=None", "text Typed 's'"], None),
+    Step(_up("KeyS"), ["key KeyS up char=s modifiers=None"], None),
     *KEY_STEPS,
     *MOUSE_STEPS,
-    Step(["windowsize", "--sync", "{wid}", "800", "450"], ["resized to 800x450"], (800, 450)),
-    Step(["key", "Escape"], ["key Escape down modifiers=None"], None),
+    Step(smokeinput.WindowResize(800, 450), ["resized to 800x450"], (800, 450)),
+    Step(_tap("Escape"), ["key Escape down modifiers=None"], None),
 ]
 
 
@@ -414,17 +433,17 @@ def _drive(host: subprocess.Popen[str], stdout: xsession.OutputCollector, env: d
     created = f"created at {DEMO_SIZE[0]}x{DEMO_SIZE[1]} scale {DESKTOP_SCALE}"
     if created not in stdout.text():
         raise StepFailed(f"the demo's window wasn't {created}: {[line for line in stdout.text().splitlines() if f'{_DEMO_MARKER}window ' in line]}")
-    wid = find_demo_window(env)
+    target = smokeinput.XdotoolTarget(find_demo_window(env), MOUSE_LEAVE, None)
     expected: list[str] = []
     for index, step in enumerate(STEPS):
-        if step.action:
-            xdotool([wid if arg == "{wid}" else arg for arg in step.action], env)
+        if step.action is not None:
+            xdotool(smokeinput.xdotool_args(step.action, target), env)
         expected += step.expect
         _await_lines(host, stdout, lambda text: _settled(text, expected))
         if not _met(stdout.text(), expected):
             return
         if step.shot is not None:
-            await_shot(wid, step.shot, env, dump_dir, f"step{index}")
+            await_shot(target.wid, step.shot, env, dump_dir, f"step{index}")
 
 
 def _met(text: str, expected: list[str]) -> bool:
