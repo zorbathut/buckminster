@@ -12,6 +12,7 @@ import sys
 import time
 from collections.abc import Generator, Mapping
 
+from lib import nosync
 from lib import util
 from lib import wasmbrowser
 from lib import websocket
@@ -104,7 +105,7 @@ def console_line(entry: dict[str, object]) -> str:
 
 def _launch_env(screen: wasmbrowser.Screen) -> dict[str, str]:
     # Without the user's MOZ_ variables: they reconfigure Firefox from outside the profile (MOZ_HEADLESS flips the mode, MOZ_ENABLE_WAYLAND the window system, MOZ_LOG and MOZ_CRASHREPORTER_* the output), and the launch configuration must be the driver's alone.
-    env = {name: value for name, value in os.environ.items() if not name.startswith("MOZ_")}
+    env = nosync.preload_env({name: value for name, value in os.environ.items() if not name.startswith("MOZ_")})
     if screen.display is not None:
         # X11 on the given display, explicitly: on a Wayland desktop Firefox otherwise opens on the compositor, on the developer's screen, however DISPLAY is set.
         env["DISPLAY"] = screen.display
@@ -144,6 +145,7 @@ class _Session:
         try:
             with startup.phase("listening"):
                 port = self._await_port(profile_dir, startup.remaining())
+            nosync.require_mapped(self._process.pid)
             with startup.phase("connect"):
                 self._socket = websocket.WebSocket.connect("127.0.0.1", port, "/session", startup.remaining())
             with startup.phase("session.new"):
@@ -152,6 +154,9 @@ class _Session:
                 self.command("session.subscribe", {"events": ["log.entryAdded"]}, startup.remaining())
         except BaseException:
             print(f"--- Firefox's log tail ({self.log_path}) ---\n{self.log_tail()}")
+            # The stall a missing shim brings back shows as the listening phase running out, before the check could say why.
+            if (problem := nosync.preload_report(self._process.pid)) is not None:
+                print(f"--- {problem}; the loader's line is in the log above")
             self.close()
             raise
 

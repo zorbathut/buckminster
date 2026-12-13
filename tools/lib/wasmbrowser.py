@@ -23,6 +23,7 @@ from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager
 from typing import Protocol, cast
 
+from lib import nosync
 from lib import util
 from lib import webvariant
 
@@ -195,7 +196,7 @@ class _ChromePipe:
                 saved.append((target, None))
             os.dup2(source, target)
             os.close(source)
-        env = dict(os.environ)
+        env = nosync.preload_env(dict(os.environ))
         if headed is None:
             mode = ["--headless=new"]
         else:
@@ -225,6 +226,10 @@ class _ChromePipe:
         self.console: list[str] = []
         # Caught JS exceptions, each with its stack, from sessions traced with trace_exceptions (open_page).
         self.caught: list[str] = []
+
+    @property
+    def pid(self) -> int:
+        return self._process.pid
 
     @staticmethod
     def _hoist(fd: int) -> int:
@@ -400,8 +405,15 @@ def open_page(chrome: str, serve_dir: str, page: str, screen: Screen, device_sca
     try:
         with serve(serve_dir, isolated) as origin:
             # Blank first, so the console is being listened to before the page's first line runs.
-            with startup.phase("Target.createTarget"):
-                target = client.command("Target.createTarget", {"url": "about:blank"}, timeout=startup.remaining())
+            try:
+                with startup.phase("Target.createTarget"):
+                    target = client.command("Target.createTarget", {"url": "about:blank"}, timeout=startup.remaining())
+            except BaseException:
+                # The stall a missing shim brings back shows as this timing out, before the check below could say why.
+                if (problem := nosync.preload_report(client.pid)) is not None:
+                    print(f"--- {problem}")
+                raise
+            nosync.require_mapped(client.pid)
             with startup.phase("Target.attachToTarget"):
                 attach = client.command("Target.attachToTarget", {"targetId": target["targetId"], "flatten": True}, timeout=startup.remaining())
             session = attach["sessionId"]

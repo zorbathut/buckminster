@@ -153,6 +153,10 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.FIREFOX] = firefox
             if sys.platform.startswith("linux"):
                 prerequisites.append(_firefox_libraries(firefox))
+        # The browsers' no-sync shim is built from source (lib/nosync.py), with the compiler Rust's linker needs.
+        browsers_here = (Need.CHROME in needs or Need.FIREFOX in needs) and sys.platform.startswith("linux")
+        if browsers_here and _COMPILER not in prerequisites:
+            prerequisites.append(_COMPILER)
         if Need.WINDOWED_SMOKE in needs and sys.platform.startswith("linux"):
             # Imported here: xsession owns the smokes' prerequisites, and nothing else needs its module loaded.
             from lib import xsession
@@ -162,6 +166,9 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             prerequisites.append(xsession.LAVAPIPE)
         if prerequisites:
             provision.require(session, prerequisites, provision.package_manager())
+        if browsers_here:
+            from lib import nosync
+            nosync.ensure(session, c_compiler())
     except provision.Abort as error:
         print("--------")
         print(f"Error: {error}")
@@ -197,8 +204,13 @@ def _read_text(path: str) -> str:
 # --- The C/C++ compiler: Rust's linker on every platform ---
 
 
+def c_compiler() -> str | None:
+    """The C compiler on PATH (gcc, clang or cc), or None."""
+    return next((found for found in (shutil.which(compiler) for compiler in ("gcc", "clang", "cc")) if found is not None), None)
+
+
 def _gcc_family_present() -> bool:
-    return any(shutil.which(compiler) is not None for compiler in ("gcc", "clang", "cc"))
+    return c_compiler() is not None
 
 
 _VSWHERE = os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe")
