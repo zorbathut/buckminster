@@ -73,6 +73,7 @@ fn prune_trace(formatted: &str, status: std::backtrace::BacktraceStatus) -> Stri
         // The ::tests exclusion lets this module's unit tests exercise the pruner on real captures.
         (symbol.contains("buckminster_core::logging") && !symbol.contains("::tests::"))
             || symbol.starts_with("log::")
+            || symbol.starts_with("<log::")
             || symbol.contains("std::backtrace")
             || symbol.starts_with("backtrace::")
             || is_panic_noise(symbol)
@@ -929,6 +930,19 @@ mod tests {
             !pruned.contains("panicking"),
             "unwind plumbing truncated: {pruned}"
         );
+    }
+
+    #[buckminster_test_support::test]
+    fn prune_strips_the_log_crates_trait_impl_frames() {
+        // The log crate's own frames as an unoptimized build leaves them standing, the trait impl in qualified-self form.
+        let formatted = "   0: buckminster_core::logging::emit_record
+   1: <buckminster_core::logging::LoggerBuckminster as log::Log>::log
+   2: <log::__private_api::GlobalLogger as log::Log>::log
+   3: log::__private_api::log_impl
+   4: game::simulate
+";
+        let pruned = prune_trace(formatted, std::backtrace::BacktraceStatus::Captured);
+        assert_eq!(pruned, "   4: game::simulate");
     }
 
     #[buckminster_test_support::test]
