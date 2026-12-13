@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 
 from lib import matrix
+from lib import smokeinput
 from lib import toolchains
 from lib import wasmbrowser
 from lib import wasmbrowserfirefox
@@ -31,8 +32,10 @@ class Browser:
     trace_opener: wasmbrowser.PageOpener | None
     # Whether it can run with no window: a row that would run it headless shows its window instead where it can't (Row.desktop).
     headless: bool
-    # Whether its driver can screenshot the page (LoadedPage.screenshot_png), which the page smoke judges its frames by: it has page-smoke rows only if so.
-    screenshots: bool
+    # How the page smoke puts input into its page: xdotool's, judged by screenshots too, or WebDriver's, judged by log lines alone (websmoke).
+    page_input: smokeinput.Driver
+    # Whether it loses the release of a key let go while Command is down (macOS browsers), which the page smoke's Command step expects (windowsmoke.Step.expect_losing).
+    loses_releases_under_command: bool
 
     def row_name(self, base: str) -> str:
         return base + self.suffix
@@ -61,7 +64,9 @@ CHROME = Browser(
     mouse_back_forward=True,
     trace_opener=functools.partial(wasmbrowser.open_page, trace_exceptions=True),
     headless=True,
-    screenshots=True,
+    page_input=smokeinput.Driver.XDOTOOL,
+    # It runs on Linux and Windows only.
+    loses_releases_under_command=False,
 )
 
 # Its WebGPU runs on lavapipe on Linux (wasmbrowserfirefox), hence the software Vulkan need, which provisions nothing elsewhere.
@@ -77,7 +82,9 @@ FIREFOX = Browser(
     mouse_back_forward=False,
     trace_opener=None,
     headless=True,
-    screenshots=True,
+    page_input=smokeinput.Driver.XDOTOOL,
+    # It runs on Linux and Windows only.
+    loses_releases_under_command=False,
 )
 
 # The system's Safari, driven over WebDriver classic (wasmbrowsersafari). On GitHub's macOS runner its WebGPU needs a setting toolchains.Need.SAFARI provisions.
@@ -93,8 +100,9 @@ SAFARI = Browser(
     mouse_back_forward=False,
     trace_opener=None,
     headless=False,
-    # On GitHub's macOS VM, the one Mac the matrix has, its GPU canvases screenshot blank.
-    screenshots=False,
+    # On GitHub's macOS VM, the one Mac the matrix has, its GPU canvases screenshot blank, so its page smoke can only read the page's log.
+    page_input=smokeinput.Driver.WEBDRIVER,
+    loses_releases_under_command=True,
 )
 
 ALL = (CHROME, FIREFOX, SAFARI)

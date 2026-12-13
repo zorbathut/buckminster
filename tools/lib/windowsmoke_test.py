@@ -191,5 +191,16 @@ class Shot(unittest.TestCase):
         self.assertEqual(len(windowsmoke.shot_reasons(_framed(640, 360, windowsmoke.clear_color_srgb()), (800, 450))), 1)
 
 
+class LostReleases(unittest.TestCase):
+    def test_only_the_command_chord_differs_where_releases_under_command_are_lost(self) -> None:
+        # The one divergence the hosts keep: K's release comes cancelled as Command comes up, in place of its own.
+        losing = [pattern for step in windowsmoke.KEY_STEPS for pattern in step.expected(True)]
+        kept = [pattern for step in windowsmoke.KEY_STEPS for pattern in step.expected(False)]
+        self.assertEqual(kept, windowsmoke.expected_events(windowsmoke.KEY_STEPS))
+        self.assertEqual([line for line in kept if line not in losing], ["key KeyK up char=k modifiers=Meta"])
+        self.assertEqual(len(losing), len(kept))
+        self.assertLess(losing.index("key KeyK up (cancelled) char=k modifiers=None"), losing.index("key MetaLeft up modifiers=None"))
+
+
 if __name__ == "__main__":
     unittest.main()

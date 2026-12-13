@@ -67,14 +67,25 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Since:** 2026-12-13 (Safari in test-all).
 - **Waiting on:** safaridriver speaking WebDriver BiDi. Asked for a session with `webSocketUrl: true`, safaridriver 27.2 answers `true` rather than a URL (its `safari:experimentalWebSocketUrl` is false), so the Safari driver speaks WebDriver classic, which has no log endpoint and no preload script: the page server injects a console hook into each page instead (`wasmbrowsersafari.CONSOLE_HOOK`), which can't see what the browser itself reports (failed loads, CSP refusals, WebGPU errors not routed through the console).
 - **Check:** a new session asked for `webSocketUrl: true` returns a `ws://` URL in its capabilities.
-- **Then:** move `tools/lib/wasmbrowsersafari.py` onto BiDi as `wasmbrowserfirefox.py` is (`log.entryAdded` for the console, `script.addPreloadScript`), drop `serve`'s `head_script` if nothing else injects, and see what BiDi gives that unblocks Safari's page smoke.
+- **Then:** move `tools/lib/wasmbrowsersafari.py` onto BiDi as `wasmbrowserfirefox.py` is (`log.entryAdded` for the console, `script.addPreloadScript`), drop `serve`'s `head_script` if nothing else injects, and see what of the page smoke BiDi lets Safari's run (`websmoke._run_webdriver` names what it leaves out).
 
 ## macOS browsers: no keyup under Command
 
 - **Since:** 2026-12-13 (the Command key-up fix).
 - **Waiting on:** macOS browsers sending the keyup of a key let go while Command is down. Safari 27.2 sends none (probed through WebDriver Actions: Cmd down, K down, K up, Cmd up gives no keyup for K, nor does K down, Cmd down, K up, Cmd up), and Chrome and Firefox on macOS are reported to behave the same. So `buckminster_windowing::keys::KeyTracker` releases every non-modifier key still held, cancelled, when Meta leaves the modifier set, on every host, which costs a key held across a Command or Super tap its hold.
-- **Check:** in Safari through safaridriver, a page's canvas gets a keyup for K from the actions Cmd down, K down, K up, Cmd up in one call; and the same in Chrome and Firefox on a Mac.
-- **Then:** with the owner, since the rule is in the public key contract (`EventKey`, `KeyEventData`): drop it from `KeyTracker::key` and the contract docs.
+- **Check:** the Safari page smoke (`cs-web-page-logs-safari`) logs `key KeyK up char=k modifiers=Meta` for its Command step instead of the cancelled release (`windowsmoke.Step.expect_losing`), and the same holds in Chrome and Firefox on a Mac.
+- **Then:** with the owner, since the rule is in the public key contract (`EventKey`, `KeyEventData`): drop it from `KeyTracker::key` and the contract docs, and `expect_losing` and `Browser.loses_releases_under_command` with it.
+
+## safaridriver: Actions quirks
+
+- **Since:** 2026-12-13 (the Safari page smoke).
+- **Waiting on:** safaridriver (27.2) fixing how it performs WebDriver Actions, which the Safari page smoke works around (`websmoke._run_webdriver`, `smokeinput.WebDriverInput`):
+  - A key held from an earlier Actions call is forgotten once a later call presses another key, and its release never comes, so each run of steps from a press to its last release goes as one call (`smokeinput.WebDriverGroup`).
+  - A second key of a modifier held at once (both Shifts, both Commands) hangs the call, so `windowsmoke.BOTH_SHIFTS_STEPS` is left out.
+  - Each scroll is scrolled back as the next begins, so only the first wheel notch is driven.
+  - Tab from the page's last focusable element keeps focus in the page, so Tab out of the window is left out. Whether this is the driver's or Safari's default Tab (form controls and links only) is unknown.
+- **Check:** in a session, `{keyDown Shift}`, then `{keyDown a, keyUp a}`, then `{keyUp Shift}` as three calls deliver Shift's keyup; one call holding both Shifts returns; two calls each scrolling 40 pixels down give two wheel events of the same sign; Tab from the demo's last semantics field blurs the page.
+- **Then:** send each step as its own call and drop `WebDriverGroup`, drive `BOTH_SHIFTS_STEPS`, every wheel notch, and the Tab step, as each check passes.
 
 ## WebDriver BiDi: no IME composition
 

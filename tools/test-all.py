@@ -37,6 +37,7 @@ from lib import projectsmoke
 from lib import rustc
 from lib import sections
 from lib import shadergen
+from lib import smokeinput
 from lib import suites
 from lib import timing
 from lib import timingrecord
@@ -521,7 +522,7 @@ def _blockers(*reasons: Mapping[matrix.Platform, str]) -> Mapping[matrix.Platfor
     return MappingProxyType(joined)
 
 
-# Why rows can't run on a platform yet, beyond their browser's own reasons (browsers.Browser.unsupported): the reasons the summary prints.
+# Why rows can't run on a platform yet, beyond their browser's own reasons (browsers.Browser.unsupported): the reasons the summary prints. _PAGE_SMOKE is the page smoke's under xdotool input.
 _PAGE_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "it drives the page with xdotool on Xvfb, X11-only until the Win32 input driver lands", matrix.Platform.MACOS: "it drives the page with xdotool on Xvfb, X11-only"})
 _EXPORT_LINUX = MappingProxyType({matrix.Platform.WINDOWS: "exports linux-x64, which builds only on Linux; windows-x64 is checked by hand", matrix.Platform.MACOS: "exports linux-x64, which builds only on Linux"})
 # The rows that run the desktop host, which macOS builds but nothing has run yet.
@@ -531,9 +532,23 @@ _WINDOW_LOST_SMOKE = _blockers(_MACOS_DESKTOP, {matrix.Platform.WINDOWS: "X11-on
 _PROJECT_DESKTOP = _blockers(_MACOS_DESKTOP, {matrix.Platform.WINDOWS: "finds the window with xdotool on Xvfb and asks it to close through libX11, X11-only until a Win32 close request lands", matrix.Platform.MACOS: "finds the window with xdotool on Xvfb, X11-only"})
 
 
-def _page_smoke_browsers() -> list[browsers.Browser]:
-    """The browsers the page smoke has rows for: those whose driver takes the screenshots it judges frames by (browsers.Browser.screenshots)."""
-    return [browser for browser in browsers.ALL if browser.screenshots]
+def _page_smoke_name(browser: browsers.Browser, base: str) -> str:
+    """A page smoke row's name in `browser`: under WebDriver input, whose smoke is judged by log lines alone (websmoke), "-logs" says it checks no pixels."""
+    return browser.row_name(base if browser.page_input is smokeinput.Driver.XDOTOOL else f"{base}-logs")
+
+
+def _page_smoke_needs(browser: browsers.Browser) -> frozenset[toolchains.Need]:
+    """What a page smoke row in `browser` needs: Xvfb and xdotool too under xdotool input."""
+    return browser.needs | {toolchains.Need.WINDOWED_SMOKE} if browser.page_input is smokeinput.Driver.XDOTOOL else browser.needs
+
+
+def _page_smoke_blockers(browser: browsers.Browser) -> Mapping[matrix.Platform, str]:
+    return _blockers(browser.unsupported, _PAGE_SMOKE) if browser.page_input is smokeinput.Driver.XDOTOOL else browser.unsupported
+
+
+def _export_page_browsers() -> list[browsers.Browser]:
+    """The browsers the web export's page is smoked in: not Safari yet, whose row would bring the export onto macOS, which has run none."""
+    return [browser for browser in browsers.ALL if browser is not browsers.SAFARI]
 
 
 def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
@@ -575,8 +590,8 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
     rows.append(matrix.Row(page_publish_name, web, lambda context: _publish_web_page(context.tc.dotnet, _DEMO_DIR, variant), holds=publish_holds, scons_targets=build))
     for browser in browsers.ALL:
         rows.append(matrix.Row(_cell_name(browser.row_name("cs-wasm-browser"), variant), web, browser_cell(browser), needs=(publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=browser.unsupported, desktop=True))
-    for browser in _page_smoke_browsers():
-        rows.append(matrix.Row(_cell_name(browser.row_name("cs-web-page"), variant), web, page_cell(browser), needs=(page_publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=_blockers(browser.unsupported, _PAGE_SMOKE)))
+    for browser in browsers.ALL:
+        rows.append(matrix.Row(_cell_name(_page_smoke_name(browser, "cs-web-page"), variant), web, page_cell(browser), needs=(page_publish_name,), toolchains=_page_smoke_needs(browser), unsupported=_page_smoke_blockers(browser), desktop=not browser.headless))
     firefox = browsers.FIREFOX
     rows.append(matrix.Row(_cell_name(firefox.row_name("cs-web-notice"), variant), web, lambda context: _run_web_page_notice(firefox.executable(context.tc), variant), needs=(page_publish_name,), toolchains=firefox.needs, unsupported=firefox.unsupported))
     return rows
@@ -758,7 +773,7 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         matrix.Row("export-linux-x64", matrix.DESKTOP, _export_linux, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target("linux-x64", matrix.Platform.LINUX))), unsupported=_EXPORT_LINUX),
         # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page rows, one per browser, hold nothing while their browser runs.
         matrix.Row(_EXPORT_WEB_ROW, matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target(_EXPORT_WEB_TARGET, matrix.Platform.LINUX)))),
-        *[matrix.Row(browser.row_name(_EXPORT_WEB_ROW + "-page"), matrix.web_target(webvariant.DEFAULT), _export_web_page(browser), needs=(_EXPORT_WEB_ROW,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=_blockers(browser.unsupported, _PAGE_SMOKE)) for browser in _page_smoke_browsers()],
+        *[matrix.Row(_page_smoke_name(browser, _EXPORT_WEB_ROW + "-page"), matrix.web_target(webvariant.DEFAULT), _export_web_page(browser), needs=(_EXPORT_WEB_ROW,), toolchains=_page_smoke_needs(browser), unsupported=_page_smoke_blockers(browser), desktop=not browser.headless) for browser in _export_page_browsers()],
         # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
         matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
         matrix.Row("api-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),

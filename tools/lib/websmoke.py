@@ -18,6 +18,7 @@ from lib import smokeinput
 from lib import timing
 from lib import wasmbrowser
 from lib import wasmbrowserfirefox
+from lib import wasmbrowsersafari
 from lib import windowsmoke
 from lib import xsession
 
@@ -160,7 +161,9 @@ class Outcome:
 
 @timing.timed_judged("page")
 def run(browser: browsers.Browser, executable: str, page_dir: str, dump_dir: str, isolated: bool) -> Outcome:
-    """Loads the page and drives it: the first passing frame, the key steps, a resize and its passing frame. A step that never completes ends the drive with its reason (the last frame checked is dumped into dump_dir). isolated as wasmbrowser.open_page: a threaded web variant's page needs it."""
+    """Loads the page and drives it through the browser's input driver (browsers.Browser.page_input): the first passing frame, the key steps, a resize and its passing frame. A step that never completes ends the drive with its reason (the last frame checked is dumped into dump_dir). isolated as wasmbrowser.open_page: a threaded web variant's page needs it."""
+    if browser.page_input is smokeinput.Driver.WEBDRIVER:
+        return _run_webdriver(browser, executable, page_dir, isolated)
     missing = xsession.missing([xsession.XVFB, xsession.XDOTOOL])
     if missing:
         return Outcome(console=[], reasons=missing)
@@ -187,6 +190,105 @@ def _event_reasons(console: list[str], expected: list[str]) -> list[str]:
     if matched < len(expected):
         return [f"the demo logged only {matched} of the {len(expected)} expected lines; the next was '{expected[matched]}'"]
     return []
+
+
+# The browser window's sizes under WebDriver, the first frame's then the resize step's, inside the macOS runner's 1024x768 screen.
+WEBDRIVER_FIRST_SIZE = (900, 600)
+WEBDRIVER_RESIZED_SIZE = (1000, 700)
+
+
+def _run_webdriver(browser: browsers.Browser, executable: str, page_dir: str, isolated: bool) -> Outcome:
+    """run() under a WebDriver input driver (Safari), judged by the demo's log lines alone: its driver takes no screenshots, so a frame is the RLL's first-present record, logged once per surface, which a resize reconfigures rather than replaces: what the page draws after the resize goes unjudged. What WebDriver can't do goes undriven: both Shifts at once, more than one wheel notch, Tab out of the window, zoom and a ratio change (the page runs at the browser's own ratio), a reload without devicePixelContentBoxSize (Safari lacks it, so its window sizes take the fallback anyway), the mouse leaving the viewport, a clipboard write, and IME."""
+    with browser.open_page(executable, page_dir, "index.html", wasmbrowser.DESKTOP, None, isolated) as page:
+        if not isinstance(page, wasmbrowsersafari.SafariPage):
+            raise RuntimeError(f"{browser.name}'s page isn't driven over WebDriver, which its page_input says it is")
+        expected: list[str] = []
+        try:
+            _drive_webdriver(page, browser, expected)
+            drive_reasons: list[str] = []
+        except windowsmoke.StepFailed as error:
+            drive_reasons = [str(error)]
+        console = list(page.console)
+    return Outcome(console=console, reasons=console_reasons(console) + drive_reasons + _event_reasons(console, expected))
+
+
+def _drive_webdriver(page: wasmbrowsersafari.SafariPage, browser: browsers.Browser, expected: list[str]) -> None:
+    """_drive's steps under WebDriver, appending each step's expected demo lines to `expected`."""
+    if not _await(page, lambda: WINDOW_LINE in _console_text(page.console)):
+        raise windowsmoke.StepFailed("the page never logged its window")
+    ratio = page.evaluate("devicePixelRatio")
+    if not isinstance(ratio, (int, float)):
+        raise windowsmoke.StepFailed(f"the page's devicePixelRatio isn't a number: {ratio!r}")
+    scale = float(ratio)
+    created = [line for line in _console_text(page.console).splitlines() if WINDOW_LINE in line]
+    if not created[0].endswith(f"created at {round(640 * scale)}x{round(360 * scale)} scale {scale:g}"):
+        raise windowsmoke.StepFailed(f"the demo's 640x360 logical window wasn't created at its device size at scale {scale:g}: {created[0]!r}")
+    actions = smokeinput.WebDriverInput(scale)
+
+    def press(action: smokeinput.Action) -> None:
+        page.perform(actions.sources([action]))
+
+    page.resize(WEBDRIVER_FIRST_SIZE)
+    _resized_and_presented(page, expected, "first-frame", WEBDRIVER_FIRST_SIZE, scale)
+    print("Both Shifts held at once not driven over WebDriver: safaridriver hangs on it")
+    if not _drive_webdriver_steps(page, browser, actions, [step for step in windowsmoke.KEY_STEPS if not any(step is both for both in windowsmoke.BOTH_SHIFTS_STEPS)], expected):
+        return
+    if not _drive_gamepads(page, expected):
+        return
+    # The pointer starts at the viewport's corner, outside nothing but the canvas's first pixel, so the steps start with no move into it.
+    page.evaluate(f"console.log({_MOUSE_STEPS_MARKER!r}); 0")
+    if not browser.mouse_back_forward:
+        print(f"Back and Forward clicks not driven under {browser.name}: WebDriver's pointer stops at the middle button there")
+    print("The mouse steps that leave the window not driven over WebDriver: its pointer can't leave the viewport")
+    # Safaridriver scrolls the last scroll back as the next one begins, so a second notch reads as two.
+    print("Only the first wheel notch driven over WebDriver: safaridriver scrolls each scroll back as the next begins")
+    later_wheels = [step for step in windowsmoke.MOUSE_STEPS if isinstance(step.action, smokeinput.Wheel)][1:]
+    mouse_steps = [step for step in windowsmoke.MOUSE_STEPS if (browser.mouse_back_forward or step.action not in _BACK_FORWARD_CLICKS) and not any(step is wheel for wheel in later_wheels)]
+    if not _drive_webdriver_steps(page, browser, actions, mouse_steps, expected):
+        return
+    if not _drive_text(page, browser, press, expected, pastes=False):
+        return
+    if not _drive_semantics(page, press, expected, tab_leaves=False):
+        return
+    page.resize(WEBDRIVER_RESIZED_SIZE)
+    _resized_and_presented(page, expected, "resized-frame", WEBDRIVER_RESIZED_SIZE, scale)
+
+
+def _drive_webdriver_steps(page: wasmbrowsersafari.SafariPage, browser: browsers.Browser, actions: smokeinput.WebDriverInput, steps: list[windowsmoke.Step], expected: list[str]) -> bool:
+    """Runs `steps` over WebDriver, appending their expected lines; True when every step's lines arrived. Steps from a press to the last release go as one call (smokeinput.WebDriverInput), awaited together."""
+    group = smokeinput.WebDriverGroup()
+    for step in steps:
+        assert step.action is not None
+        expected += step.expected(browser.loses_releases_under_command)
+        if group.add(step.action):
+            page.perform(actions.sources(group.actions))
+            group = smokeinput.WebDriverGroup()
+            if not _await_events(page, expected):
+                return False
+    if group.actions:
+        raise RuntimeError(f"the steps leave something held down: {group.actions}")
+    return True
+
+
+def _resized_and_presented(page: wasmbrowsersafari.SafariPage, expected: list[str], name: str, asked: tuple[int, int], scale: float) -> None:
+    """_resized_and_drawn for a driver without screenshots: waits for the browser window to reach `asked` and the canvas to fill the viewport, its size in device pixels logged by the demo as a resize, with the RLL's first-present record logged (once per surface: after a resize it shows only that a frame came at some point). Raises StepFailed when it never does."""
+    rect: list[float] = []
+    shortfall: str | None = None
+
+    def settled() -> bool:
+        nonlocal rect, shortfall
+        rect = _canvas_rect(page)
+        viewport = _viewport(page)
+        window = page.window_size()
+        shortfall = resize_shortfall(asked, Geometry(0, 0, window[0], window[1]), viewport[0], scale) if viewport else "the page couldn't say how big its viewport is"
+        size = _device_size(rect, scale)
+        return shortfall is None and size is not None and _fills_viewport(rect, viewport) and f"resized to {size[0]}x{size[1]}" in _demo_events(_console_text(page.console)) and presented(page.console)
+
+    if not _await(page, settled):
+        raise windowsmoke.StepFailed(f"{name}: " + (shortfall if shortfall is not None else f"the canvas never settled filling the viewport with its size logged as a resize and a frame presented (canvas {rect}, presented {presented(page.console)}, the demo's resize lines {[line for line in _demo_events(_console_text(page.console)) if line.startswith('resized to ')]})"))
+    size = _device_size(rect, scale)
+    assert size is not None
+    expected.append(f"resized to {size[0]}x{size[1]}")
 
 
 # The notice row: the page in a desktop Firefox with WebGPU turned off, which must show the player the notice for it (src/host-web/cs/host.js) rather than a blank canvas. The one diagnosis a browser can be configured into; the others need hardware or hosting the matrix doesn't have.
@@ -264,16 +366,16 @@ def _drive(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[st
     for step in windowsmoke.KEY_STEPS:
         assert step.action is not None
         press(step.action)
-        expected += step.expect
+        expected += step.expected(browser.loses_releases_under_command)
         if not _await_events(page, expected):
             return
     if not _drive_gamepads(page, expected):
         return
     if not _drive_mouse(page, browser, env, wid, dump_dir, expected):
         return
-    if not _drive_text(page, browser, press, expected):
+    if not _drive_text(page, browser, press, expected, pastes=True):
         return
-    if not _drive_semantics(page, press, expected):
+    if not _drive_semantics(page, press, expected, tab_leaves=True):
         return
     windowsmoke.xdotool(["windowsize", "--sync", wid, str(RESIZED_SIZE[0]), str(RESIZED_SIZE[1])], env)
     resized = _resized_and_drawn(page, env, wid, dump_dir, expected, "resized-frame", RESIZED_SIZE, DEVICE_SCALE, 0)
@@ -518,8 +620,8 @@ def _tap(code: str) -> smokeinput.Key:
     return smokeinput.Key(code, smokeinput.Motion.TAP)
 
 
-def _drive_text(page: wasmbrowser.LoadedPage, browser: browsers.Browser, press: Callable[[smokeinput.Action], None], expected: list[str]) -> bool:
-    """Drives the page's text agent, which only the web has: F2 has the demo say a field is editing, so the hidden textarea takes focus; then typing, an IME composition (through the protocol, as no IME runs under Xvfb), Backspace (a key, not text) and a paste reach the demo as the same records desktop sends, and F3 hands focus back to the canvas. The window counts as focused throughout. True when every step's lines arrived."""
+def _drive_text(page: wasmbrowser.LoadedPage, browser: browsers.Browser, press: Callable[[smokeinput.Action], None], expected: list[str], *, pastes: bool) -> bool:
+    """Drives the page's text agent, which only the web has: F2 has the demo say a field is editing, so the hidden textarea takes focus; then typing, an IME composition (through the protocol, as no IME runs under Xvfb), Backspace (a key, not text) and, where the driver can write the clipboard (`pastes`), a paste reach the demo as the same records desktop sends, and F3 hands focus back to the canvas. The window counts as focused throughout. True when every step's lines arrived."""
     page.evaluate(f"console.log({_TEXT_STEPS_MARKER!r}); 0")
     press(_tap("F2"))
     expected += ["key F2 down modifiers=None", "key F2 up modifiers=None"]
@@ -547,14 +649,17 @@ def _drive_text(page: wasmbrowser.LoadedPage, browser: browsers.Browser, press: 
     expected += ["key Backspace down modifiers=None", "key Backspace up modifiers=None"]
     if not _await_events(page, expected):
         return False
-    page.write_clipboard("pasted")
-    # Control held around the V, as the shared key steps hold modifiers: xdotool's chord form lets Control go first.
-    press(smokeinput.Key("ControlLeft", smokeinput.Motion.DOWN))
-    press(_tap("KeyV"))
-    press(smokeinput.Key("ControlLeft", smokeinput.Motion.UP))
-    expected += ["key ControlLeft down modifiers=Control", "key KeyV down char=v modifiers=Control", "text Pasted 'pasted'", "key KeyV up char=v modifiers=Control", "key ControlLeft up modifiers=None"]
-    if not _await_events(page, expected):
-        return False
+    if pastes:
+        page.write_clipboard("pasted")
+        # Control held around the V, as the shared key steps hold modifiers: xdotool's chord form lets Control go first.
+        press(smokeinput.Key("ControlLeft", smokeinput.Motion.DOWN))
+        press(_tap("KeyV"))
+        press(smokeinput.Key("ControlLeft", smokeinput.Motion.UP))
+        expected += ["key ControlLeft down modifiers=Control", "key KeyV down char=v modifiers=Control", "text Pasted 'pasted'", "key KeyV up char=v modifiers=Control", "key ControlLeft up modifiers=None"]
+        if not _await_events(page, expected):
+            return False
+    else:
+        print(f"Paste not driven under {browser.name}: its driver can't write the clipboard")
     press(_tap("F3"))
     expected += ["key F3 down modifiers=None", "key F3 up modifiers=None"]
     if not _await_events(page, expected):
@@ -573,7 +678,7 @@ _SEMANTICS_STEPS_MARKER = "buckminster-smoke: semantics steps begin"
 _MIRROR = "document.querySelector('.buckminster-semantics')"
 
 
-def _drive_semantics(page: wasmbrowser.LoadedPage, press: Callable[[smokeinput.Action], None], expected: list[str]) -> bool:
+def _drive_semantics(page: wasmbrowser.LoadedPage, press: Callable[[smokeinput.Action], None], expected: list[str], *, tab_leaves: bool) -> bool:
     """Drives the page's accessibility mirror, which only the web has, with the demo's stand-in tree (F4 pushes it, F5 moves its focus on): the mirror shows it with ARIA roles and names and hides the canvas; DOM focus follows the engine's; a click and a focus from assistive tech come back as requests; the textarea moves into the focused field's element while text input is on, and from one field to the next, without the window losing focus; and Tab on the last field leaves the window. True when every step's lines arrived."""
     if "semantics active" not in windowsmoke.demo_events(_console_text(page.console)):
         raise windowsmoke.StepFailed("the page never reported its accessibility mirror active")
@@ -616,6 +721,9 @@ def _drive_semantics(page: wasmbrowser.LoadedPage, press: Callable[[smokeinput.A
     _, _, during = _console_text(page.console).partition(_SEMANTICS_STEPS_MARKER)
     if "focus lost" in during:
         raise windowsmoke.StepFailed("the window lost focus while the mirror and the textarea held it")
+    if not tab_leaves:
+        print("Tab out of the window not driven: the driver's browser keeps focus in the page on it")
+        return True
     # On the last field, Tab is the browser's: focus leaves the window, and the engine sees no key.
     press(_tap("Tab"))
     expected += ["focus lost"]

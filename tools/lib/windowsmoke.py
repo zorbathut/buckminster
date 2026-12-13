@@ -53,10 +53,14 @@ _EXIT_TIMEOUT = 30.0
 
 @dataclass(frozen=True)
 class Step:
-    """One driver action and what it must produce. `action` is None for none; `expect` holds structured log tails as fnmatch patterns, in order; `shot`, when set, is the size the window must then show entirely in the clear color."""
+    """One driver action and what it must produce. `action` is None for none; `expect` holds structured log tails as fnmatch patterns, in order; `shot`, when set, is the size the window must then show entirely in the clear color. `expect_losing` replaces `expect` on a platform that loses the release of a key let go under Command (macOS browsers), where the engine releases it as Command comes up (buckminster_windowing::keys): the one divergence the hosts keep, so it is spelled out rather than wildcarded."""
     action: smokeinput.Action | None
     expect: list[str]
     shot: tuple[int, int] | None
+    expect_losing: list[str] | None = None
+
+    def expected(self, loses_releases_under_command: bool) -> list[str]:
+        return self.expect_losing if loses_releases_under_command and self.expect_losing is not None else self.expect
 
 
 def _tap(code: str) -> smokeinput.Key:
@@ -77,7 +81,7 @@ def _click(button: smokeinput.Button) -> smokeinput.MouseButton:
 
 _LEFT, _MIDDLE, _RIGHT = smokeinput.Button.LEFT, smokeinput.Button.MIDDLE, smokeinput.Button.RIGHT
 
-# Both Shifts held at once: releasing one keeps Shift.
+# Both Shifts held at once: releasing one keeps Shift. Safaridriver hangs on a second key of a modifier held, so the Safari page smoke leaves these out of KEY_STEPS.
 BOTH_SHIFTS_STEPS = [
     Step(_down("ShiftLeft"), ["key ShiftLeft down modifiers=Shift"], None),
     Step(_down("ShiftRight"), ["key ShiftRight down modifiers=Shift"], None),
@@ -102,8 +106,8 @@ KEY_STEPS = [
     Step(_up("ShiftLeft"), ["key ShiftLeft up modifiers=None"], None),
     # Command (Super on X) held around a key, as Cmd+S saves.
     Step(_down("MetaLeft"), ["key MetaLeft down modifiers=Meta"], None),
-    Step(_tap("KeyK"), ["key KeyK down char=k modifiers=Meta", "key KeyK up char=k modifiers=Meta"], None),
-    Step(_up("MetaLeft"), ["key MetaLeft up modifiers=None"], None),
+    Step(_tap("KeyK"), ["key KeyK down char=k modifiers=Meta", "key KeyK up char=k modifiers=Meta"], None, ["key KeyK down char=k modifiers=Meta"]),
+    Step(_up("MetaLeft"), ["key MetaLeft up modifiers=None"], None, ["key KeyK up (cancelled) char=k modifiers=None", "key MetaLeft up modifiers=None"]),
     # A key held across a Command tap is released, cancelled, as Command comes up, since macOS browsers lose the release of a key let go under Command; its real release pairs with nothing. One burst, as a key held across awaited steps would auto-repeat.
     Step(smokeinput.Burst((_down("KeyK"), _tap("MetaLeft"), _up("KeyK"))), ["key KeyK down char=k modifiers=None", "text Typed 'k'", "key MetaLeft down modifiers=Meta", "key KeyK up (cancelled) char=k modifiers=None", "key MetaLeft up modifiers=None"], None),
 ]
@@ -186,7 +190,8 @@ def demo_events(stdout: str) -> list[str]:
 
 
 def expected_events(steps: list[Step]) -> list[str]:
-    return [pattern for step in steps for pattern in step.expect]
+    """The lines `steps` expect where releases under Command arrive, as on every desktop host."""
+    return [pattern for step in steps for pattern in step.expected(False)]
 
 
 def match_events(events: list[str], expected: list[str]) -> tuple[int, str | None]:

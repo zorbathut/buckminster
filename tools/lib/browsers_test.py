@@ -7,6 +7,7 @@ from types import ModuleType
 
 from lib import browsers
 from lib import matrix
+from lib import smokeinput
 from lib import toolchains
 from lib import util
 
@@ -41,11 +42,14 @@ class BrowserRows(unittest.TestCase):
         self.assertTrue(chrome_rows)
         for name in chrome_rows:
             for browser in others:
-                # The page smoke has rows only for the browsers whose driver takes screenshots.
-                if name.startswith("cs-web-page") and not browser.screenshots:
-                    continue
                 base, _, variant = name.partition("-release")
-                twin = browser.row_name(base) + (f"-release{variant}" if variant else "")
+                webdriver_page = name.startswith("cs-web-page") and browser.page_input is smokeinput.Driver.WEBDRIVER
+                twin = browser.row_name(f"{base}-logs" if webdriver_page else base) + (f"-release{variant}" if variant else "")
+                self.assertIn(twin, self.rows, name)
+                if webdriver_page:
+                    # Under WebDriver the smoke needs no X session (test_a_webdriver_browsers_page_smoke_is_named_for_its_logs), but runs like its twin.
+                    self.assertEqual((self.rows[twin].needs, self.rows[twin].holds, self.rows[twin].desktop), (self.rows[name].needs, self.rows[name].holds, self.rows[name].desktop or not browser.headless), twin)
+                    continue
                 self.assertIn(twin, self.rows, name)
                 self.assertLessEqual(browser.needs, self.rows[twin].toolchains, twin)
                 self.assertLessEqual(browsers.CHROME.needs, self.rows[name].toolchains, name)
@@ -53,15 +57,30 @@ class BrowserRows(unittest.TestCase):
                 self.assertEqual(self.rows[twin].toolchains - browser.needs, self.rows[name].toolchains - browsers.CHROME.needs, twin)
                 self.assertEqual((self.rows[twin].needs, self.rows[twin].holds, self.rows[twin].desktop), (self.rows[name].needs, self.rows[name].holds, self.rows[name].desktop or not browser.headless), twin)
 
-    def test_a_browser_without_screenshots_has_no_page_smoke_rows(self) -> None:
+    def test_a_webdriver_browsers_page_smoke_is_named_for_its_logs(self) -> None:
+        # Judged by log lines alone, it says so, needs only its browser, and runs wherever its browser does, in every web variant the matrix runs.
+        variants = len(_test_all().WEB_VARIANTS)
         for browser in browsers.ALL:
-            if not browser.screenshots:
-                self.assertFalse([name for name in self.rows if browser.suffix in name and "page" in name and not name.startswith("project-")], browser.name)
+            if browser.page_input is not smokeinput.Driver.WEBDRIVER:
+                continue
+            pages = [name for name in self.rows if name.startswith("cs-web-page") and "publish" not in name and browser.suffix in name]
+            self.assertEqual(len(pages), variants, browser.name)
+            for name in pages:
+                self.assertTrue(name.startswith(browser.row_name("cs-web-page-logs")), name)
+                self.assertEqual(self.rows[name].toolchains, browser.needs, name)
+                self.assertEqual(self.rows[name].unsupported, browser.unsupported, name)
+
+    def test_safari_has_no_export_page_row(self) -> None:
+        # It would bring the export row onto macOS, which has run none.
+        self.assertFalse([name for name in self.rows if name.startswith("export-") and browsers.SAFARI.suffix in name])
+        for browser in browsers.ALL:
+            if browser is not browsers.SAFARI:
+                self.assertIn(browser.row_name("export-web-release-page"), self.rows, browser.name)
 
     def test_headed_browser_rows_can_start_their_xvfb(self) -> None:
-        # They run headed on an Xvfb of their own on Linux, which the windowed smoke's prerequisites provide.
+        # They run headed on an Xvfb of their own on Linux, which the windowed smoke's prerequisites provide; a page smoke under WebDriver runs no X session.
         for name, row in self.rows.items():
-            if name.startswith(("cs-wasm-browser", "cs-web-page")) and "publish" not in name:
+            if name.startswith("cs-wasm-browser") or (name.startswith("cs-web-page") and "publish" not in name and "-logs" not in name):
                 self.assertIn(toolchains.Need.WINDOWED_SMOKE, row.toolchains, name)
 
     def test_twin_rows_share_their_input_through_a_row_of_its_own(self) -> None:

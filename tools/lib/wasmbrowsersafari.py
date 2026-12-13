@@ -2,7 +2,7 @@
 
 What classic lacks, and what stands in:
 - The console: no log endpoint and no preload script, so the page server injects CONSOLE_HOOK into every HTML page it serves (wasmbrowser.serve), which records console calls, uncaught errors and unhandled rejections in a page global this driver reads. What the browser itself reports there (a failed load, a CSP refusal, a WebGPU error not routed through the console) never reaches it, so "logged errors are failures" is weaker under Safari than under Chrome or Firefox.
-- No caught-exception trace (browsers.Browser.trace_opener), no IME, no preload reload, no clipboard write and no screenshots: the page smoke, which needs them, has no Safari row.
+- No caught-exception trace (browsers.Browser.trace_opener), no IME, no preload reload, no clipboard write and no screenshots: the page smoke runs in Safari without what needs them, judged by the demo's log lines alone (websmoke).
 
 safaridriver serves one session per machine, so Safari rows hold "safari" (matrix.holds_on). Each session starts with empty storage, and ends the Safari it launched (_end_safaris). Safari has no headless mode."""
 
@@ -246,6 +246,21 @@ class SafariPage:
 
     def reload_with_preload(self, source: str) -> None:
         raise RuntimeError("WebDriver classic has no preload script, and Safari has no devicePixelContentBoxSize to take away")
+
+    def perform(self, sources: list[dict[str, object]]) -> None:
+        """Performs WebDriver Actions input sources (smokeinput.WebDriverInput). It never releases the actions, which would end a scroll with one back the other way; a call releases what it presses itself, since safaridriver loses a key held from an earlier call once another is pressed."""
+        self._session.command("POST", "/actions", {"actions": sources})
+
+    def window_size(self) -> tuple[int, int]:
+        """The browser window's outer size in CSS pixels."""
+        rect = self._session.command("GET", "/window/rect")
+        if not isinstance(rect, dict) or not isinstance(rect.get("width"), int) or not isinstance(rect.get("height"), int):  # pyright: ignore[reportUnknownMemberType]
+            raise WebDriverError(f"safaridriver's window rect isn't one: {rect!r}")
+        return (cast(int, rect["width"]), cast(int, rect["height"]))
+
+    def resize(self, size: tuple[int, int]) -> None:
+        """Sets the browser window's outer size in CSS pixels."""
+        self._session.command("POST", "/window/rect", {"width": size[0], "height": size[1]})
 
 
 # What safaridriver answers a new session with until `safaridriver --enable` has run on the machine.
