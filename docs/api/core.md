@@ -778,7 +778,7 @@ crate::buckminster_handle_markers! { /* generated items elided */ }
 
 ### `crate::lock`
 
-> The engine's locks: `Mutex` and `RwLock` over std's, each built with a `LockClass` that places it in a declared lock order. Under `debug_assertions` every acquisition is checked, before it blocks, against the locks its thread already holds, and one the order doesn't allow is reported and panics, whether or not it would have deadlocked on that run. Release builds keep the API and skip the check.
+> The engine's locks: `Mutex` and `RwLock` over std's, each built with a `LockClass` that places it in a declared lock order. Under `debug_assertions` every acquisition is checked, before it blocks, against the locks its thread already holds, and one the order doesn't allow is reported and panics, whether or not it would have deadlocked on that run. A build without debug_assertions keeps the API and skips the check; none of the tool's builds is one, since every cargo profile keeps the engine's own debug-assertions (src/Cargo.toml).
 
 ```rust
 /// A kind of lock and its place in the lock order. Declared with [`lock_class!`], never built by hand.
