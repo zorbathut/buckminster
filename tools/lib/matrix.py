@@ -151,6 +151,16 @@ def unrunnable(rows: Sequence[Row[ContextT]], platform: Platform) -> dict[str, s
     return reasons
 
 
+def partition(rows: Sequence[Row[ContextT]], platform: Platform) -> tuple[list[Row[ContextT]], dict[str, str]]:
+    """The rows `platform` runs, and those it can't with their reasons (unrunnable), which a run reports NOT RUN. Refuses a selection it runs none of, naming each row's reason, since a run that checks nothing would pass with no evidence."""
+    not_run = unrunnable(rows, platform)
+    runnable = [row for row in rows if row.name not in not_run]
+    if not runnable:
+        reasons = "; ".join(f"{name}: {reason}" for name, reason in not_run.items())
+        raise SelectionError(f"none of the selected rows can run on {platform.value} ({reasons})")
+    return runnable, not_run
+
+
 def toolchain_needs(rows: Sequence[Row[ContextT]]) -> frozenset[Need]:
     return BASE_TOOLCHAINS.union(*(row.toolchains for row in rows))
 

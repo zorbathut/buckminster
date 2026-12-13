@@ -779,8 +779,8 @@ def _target_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
 
 
 TARGET = cli.RepeatedOption("--target", "target", "run every row of this target, or of every target of this family", cli.Choices(_target_entries))
-# A row asked for by name that can't run is refused: the user wanted its evidence. A target's unrunnable rows are reported instead, since a target names many rows across platforms.
-ROW = cli.RepeatedOption("--row", "row", "run this row, and the rows it needs", cli.Choices(_row_entries, refuse_unavailable=True))
+# A row asked for by name that can't run here is taken and reported NOT RUN with its reason, as a target's are, while the rest run.
+ROW = cli.RepeatedOption("--row", "row", "run this row, and the rows it needs", cli.Choices(_row_entries))
 # Internal: the scheduler's child for one row, after the parent has provisioned and built (lib/sections.py).
 CHILD = cli.Option("--child", "row", "run one row as the scheduler's child", cli.text, hidden=True)
 CLI = cli.Command(doc=__doc__, arguments=(TARGET, ROW, CHILD), runs_on=tuple(matrix.Platform))
@@ -801,11 +801,14 @@ def run(arguments: cli.Arguments) -> None:
         _run_child(child)
     selected = matrix.select(ROWS, arguments[TARGET], arguments[ROW])
     platform = matrix.Platform.current()
-    not_run = matrix.unrunnable(selected, platform)
-    runnable = [row for row in selected if row.name not in not_run]
-    if not runnable:
-        print(f"Error: none of the selected rows can run on {platform.value}; a run that checks nothing would pass with no evidence")
+    try:
+        runnable, not_run = matrix.partition(selected, platform)
+    except matrix.SelectionError as error:
+        print(f"Error: {error}")
         sys.exit(1)
+    # Up front as well as in the summary, which a failed build or an interrupt never reaches.
+    for name, reason in not_run.items():
+        print(f"NOT RUN on {platform.value}: {name}: {reason}")
     _run_recorded(arguments.argv, selected, runnable, not_run, platform)
 
 

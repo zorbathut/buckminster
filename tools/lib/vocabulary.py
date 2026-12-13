@@ -11,7 +11,7 @@ class Entry(Generic[T]):
     """One value. `name` is what the command line says, always derived from `value` (a target's name, a row's), never written beside it."""
     name: str
     value: T
-    # Why this host can't take it, or None when it can.
+    # Why this host can't take it (or, for a vocabulary whose command takes it anyway, can't run it: lib/cli.py's Choices), or None when it can.
     unavailable: str | None = None
     # What else help says about it on this host, for a value it takes (a target some of whose rows don't run here).
     note: str | None = None

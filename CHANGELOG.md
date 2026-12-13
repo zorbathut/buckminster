@@ -24,6 +24,7 @@ All notable changes to this project will be documented in this file.
 - Exported games have integer overflow checks and the engine's Rust assertions on, lock-order checking included, as development builds do.
 - Release web builds (`./tool.bat serve --release`) run the engine's Rust optimized.
 - Exports link only the native code of the packages a project uses (`project.xml`), and their license notices list only what they ship.
+- `./tool.bat test-all --row` runs the named rows this host can run and reports the rest NOT RUN, rather than refusing the whole run.
 
 ### Fixed
 

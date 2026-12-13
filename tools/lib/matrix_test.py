@@ -76,6 +76,19 @@ class Unrunnable(unittest.TestCase):
         self.assertEqual(matrix.unrunnable(_ROWS, matrix.Platform.LINUX), {})
 
 
+class Partition(unittest.TestCase):
+    def test_named_rows_split_into_those_that_run_and_those_reported_not_run(self) -> None:
+        runnable, not_run = matrix.partition(matrix.select(_ROWS, [], ["node", "after-browser"]), W)
+        self.assertEqual(_names(runnable), ["publish", "node"])
+        self.assertEqual(sorted(not_run), ["after-browser", "browser"])
+        self.assertEqual(not_run["browser"], "no channel")
+
+    def test_a_selection_with_nothing_to_run_is_refused_naming_each_reason(self) -> None:
+        with self.assertRaises(matrix.SelectionError) as refused:
+            matrix.partition([row for row in _ROWS if row.name in ("browser", "after-browser")], W)
+        self.assertIn("browser: no channel", str(refused.exception))
+
+
 class Unions(unittest.TestCase):
     def test_needs_and_build_follow_the_selection(self) -> None:
         web = matrix.select(_ROWS, ["web-debug"], [])

@@ -86,6 +86,13 @@ class TestAllRows(unittest.TestCase):
                 with self.subTest(host=host, row=row.name):
                     self.assertEqual(marked[row.name], matrix.unrunnable(matrix.select(rows, [], [row.name]), host).get(row.name))
 
+    def test_a_row_the_host_cant_run_is_taken_by_name(self) -> None:
+        test_all = util.load_command("test-all")
+        rows: list[matrix.Row[object]] = test_all.ROWS
+        for host in matrix.Platform:
+            for name in sorted(matrix.unrunnable(rows, host)):
+                with self.subTest(host=host, row=name):
+                    self.assertEqual(cli.parse(test_all.CLI, "test-all", ["--row", name], host)[test_all.ROW], [name])
 
 if __name__ == "__main__":
     unittest.main()
