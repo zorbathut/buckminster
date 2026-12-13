@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
@@ -8,11 +9,11 @@ namespace Buckminster.Host.Web;
 /// <summary>The web host's bootstrap: what a project's generated web executable calls. Each window is a canvas the host appends to the page, and the engine iterates once per animation frame.</summary>
 public static partial class HostWeb
 {
-    /// <summary>Starts a project in the page and returns once the engine is running; the browser's animation frames drive it from then on, and it shuts down when a module queues exit. A null usergame is a project with no code: a canvas titled projectName, cleared to black.</summary>
-    public static async Task Start(string projectName, IUsergame? usergame)
+    /// <summary>Starts a project in the page and returns once the engine is running; the browser's animation frames drive it from then on, and it shuts down when a module queues exit. A null usergame is a project with no code: a canvas titled projectName, cleared to black. The package modules are those of the project's closure, constructed by its generated executable (HostBoot.Start).</summary>
+    public static async Task Start(string projectName, IUsergame? usergame, IReadOnlyList<IModule> packageModules)
     {
         await ImportHostScript();
-        HostBoot.Start(projectName, usergame, new HostWebPlatform());
+        HostBoot.Start(projectName, usergame, packageModules, new HostWebPlatform());
         FrameLoopWeb.Start(Frame);
     }
 

@@ -15,7 +15,7 @@ public class UsergameDemoTests
     [Test]
     public void DemoRunsToExactlyOneHundredTicks()
     {
-        using EngineScope scope = new EngineScope(modules: new UsergameDemo().Modules(new UsergameContext("test", Array.Empty<IModule>())).ToArray());
+        using EngineScope scope = new EngineScope(modules: new UsergameDemo().Modules(new UsergameContext("test", Array.Empty<IModule>(), Array.Empty<IModule>())).ToArray());
         // One fixed step per iterate: the first latches Ready (no ticks), each later one runs exactly one. The runaway bound sits well above 100 so "never exited" reads as its own failure, not an off-by-one.
         int iterates = 0;
         while (!Engine.ExitQueued && iterates < 1000)
@@ -31,7 +31,7 @@ public class UsergameDemoTests
     private static (WindowingHarness Harness, ModuleDemoWindowed Demo, IModule[] Modules) WindowedComposition()
     {
         WindowingHarness harness = new WindowingHarness();
-        List<IModule> usergame = new UsergameDemo().Modules(new UsergameContext("test", harness.Modules)).ToList();
+        List<IModule> usergame = new UsergameDemo().Modules(new UsergameContext("test", harness.Modules, Array.Empty<IModule>())).ToList();
         ModuleDemoWindowed demo = usergame.OfType<ModuleDemoWindowed>().Single();
         List<IModule> modules = new List<IModule>(harness.Modules);
         modules.Add(usergame.OfType<ModuleGamepad>().Single());

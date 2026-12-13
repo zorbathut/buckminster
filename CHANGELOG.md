@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 
 - A project whose tree holds a license file that can't ship (empty, not text, or crediting nothing in `content/`) or a text file named almost like one (`MyLicense.txt`) no longer builds.
 - `RootRegistry::new` takes the kind's lock classes.
+- `UsergameContext`'s constructor, `HostBoot.Start`, `HostDesktop.Run` and `HostWeb.Start` take the project's package modules.
 - Referencing `Buckminster.Core` no longer ships the desktop native library: a desktop executable imports `src/NativeDesktop.props` for it.
 - A project's own csproj can't import `src/WasmLink.props` or `src/NativeDesktop.props`: the tooling's generated executables carry each platform's wiring.
 - A project's library can't reference an engine package's csproj itself; it lists the package in `project.xml` (`<package>`).

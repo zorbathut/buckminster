@@ -23,8 +23,8 @@ public static class HostDesktop
     /// The platform modules for a windowed run. The platform layer is a process singleton bound to the first thread that pumps it, so call this once per process, from the thread that will run the loop.
     public static HostDesktopPlatform CreatePlatform();
 
-    /// Runs a project to completion and returns the process exit code. Arguments: none for a windowed run, --headless for one with no platform (the usergame then finds no ModuleWindow). A null usergame is a project with no code: windowed, it opens a window titled projectName that quits on close; headless, it idles until killed.
-    public static int Run(string projectName, IUsergame? usergame, string[] args);
+    /// Runs a project to completion and returns the process exit code. The package modules are those of the project's closure, constructed by its generated executable (HostBoot.Start). Arguments: none for a windowed run, --headless for one with no platform (the usergame then finds no ModuleWindow). A null usergame is a project with no code: windowed, it opens a window titled projectName that quits on close; headless, it idles until killed.
+    public static int Run(string projectName, IUsergame? usergame, IReadOnlyList<IModule> packageModules, string[] args);
 }
 
 /// The desktop platform for HostBoot.Start: the winit platform module, the event dispatcher it feeds, and the ModuleWindow over both, which find each other when the engine boots them.

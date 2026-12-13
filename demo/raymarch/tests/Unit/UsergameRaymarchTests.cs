@@ -31,7 +31,7 @@ public class UsergameRaymarchTests
         ModulePlatformFakeRendering platform = new ModulePlatformFakeRendering { DisplayScale = DisplayScale };
         WindowingHarness harness = new WindowingHarness(platform);
         List<IModule> modules = new List<IModule>(harness.Modules);
-        modules.AddRange(new UsergameRaymarch().Modules(new UsergameContext("test", harness.Modules)));
+        modules.AddRange(new UsergameRaymarch().Modules(new UsergameContext("test", harness.Modules, Array.Empty<IModule>())));
         return new Rig { Harness = harness, Platform = platform, Modules = modules.ToArray() };
     }
 

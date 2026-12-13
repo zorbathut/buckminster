@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Buckminster.Host.Desktop.Ffi;
 
@@ -13,8 +14,8 @@ public static class HostDesktop
         return new HostDesktopPlatform();
     }
 
-    /// <summary>Runs a project to completion and returns the process exit code. Arguments: none for a windowed run, --headless for one with no platform (the usergame then finds no ModuleWindow). A null usergame is a project with no code: windowed, it opens a window titled projectName that quits on close; headless, it idles until killed.</summary>
-    public static int Run(string projectName, IUsergame? usergame, string[] args)
+    /// <summary>Runs a project to completion and returns the process exit code. The package modules are those of the project's closure, constructed by its generated executable (HostBoot.Start). Arguments: none for a windowed run, --headless for one with no platform (the usergame then finds no ModuleWindow). A null usergame is a project with no code: windowed, it opens a window titled projectName that quits on close; headless, it idles until killed.</summary>
+    public static int Run(string projectName, IUsergame? usergame, IReadOnlyList<IModule> packageModules, string[] args)
     {
         // --headless: no platform, so display-less CI can run a usergame's headless composition. Anything else is an error, not a silent windowed run.
         bool headless = false;
@@ -38,7 +39,7 @@ public static class HostDesktop
             return 1;
         }
         HostDesktopPlatform? platform = headless ? null : CreatePlatform();
-        HostBoot.Start(projectName, usergame, platform);
+        HostBoot.Start(projectName, usergame, packageModules, platform);
         // MainLoop never blocks and the platform pump is non-blocking, so an unslept loop is a 100%-CPU spin; the sleep is a placeholder until render pacing/vsync exists. A headless usergame runs unslept, so the headless smoke's 100 ticks take ~1.7s; a headless run with no usergame never exits, so it sleeps rather than spin until killed.
         bool unslept = headless && usergame != null;
         while (!Engine.ExitQueued)

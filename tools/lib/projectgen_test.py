@@ -238,7 +238,7 @@ class Plan(unittest.TestCase):
             self.assertLess(props.index("Test.testcore.csproj"), props.index("Test.testwindow.csproj"))
             self.assertEqual(layout.closure, ("testcore", "testinput", "testwindow"))
             program = layout.files[os.path.join("desktop", "Program.g.cs")]
-            self.assertIn('HostDesktop.Run("Test Game", new global::Test.Game.Entry(), args)', program)
+            self.assertIn('HostDesktop.Run("Test Game", new global::Test.Game.Entry(), global::System.Array.Empty<global::Buckminster.IModule>(), args)', program)
             executor = layout.files[os.path.join("desktop", "Desktop.csproj")]
             self.assertIn("<AssemblyName>TestGame</AssemblyName>", executor)
             self.assertIn("Test.Game.csproj", executor)
@@ -246,7 +246,7 @@ class Plan(unittest.TestCase):
     def test_a_zero_code_project_runs_no_usergame_and_references_no_library(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             layout = projectgen.plan(self._project(directory, "", library=False), _engine(directory))
-            self.assertIn("HostDesktop.Run(\"Test Game\", null, args)", layout.files[os.path.join("desktop", "Program.g.cs")])
+            self.assertIn("HostDesktop.Run(\"Test Game\", null, global::System.Array.Empty<global::Buckminster.IModule>(), args)", layout.files[os.path.join("desktop", "Program.g.cs")])
             self.assertNotIn("Test.Game.csproj", layout.files[os.path.join("desktop", "Desktop.csproj")])
             self.assertIsNone(layout.library)
 
@@ -262,7 +262,7 @@ class Plan(unittest.TestCase):
             self.assertIn("Buckminster.Host.Web.csproj", web)
             self.assertIn("Test.Game.csproj", web)
             self.assertNotIn("Host.Desktop", web)
-            self.assertIn('HostWeb.Start("Test <Game>", new global::Test.Game.Entry())', layout.files[os.path.join("web", "Program.g.cs")])
+            self.assertIn('HostWeb.Start("Test <Game>", new global::Test.Game.Entry(), global::System.Array.Empty<global::Buckminster.IModule>())', layout.files[os.path.join("web", "Program.g.cs")])
             self.assertIn("<title>Test &lt;Game&gt;</title>", layout.files[os.path.join("web", "wwwroot", "index.html")])
             self.assertIn("runMain", layout.files[os.path.join("web", "wwwroot", "main.js")])
             self.assertNotIn("web/", layout.files["Project.slnx"])
@@ -326,7 +326,7 @@ class Plan(unittest.TestCase):
     def test_the_name_is_a_safe_cs_literal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             layout = projectgen.plan(self._project(directory, "", library=False, name='Say &quot;hi&quot; \\o/'), _engine(directory))
-            self.assertIn('Run("Say \\"hi\\" \\\\o/", null, args)', layout.files[os.path.join("desktop", "Program.g.cs")])
+            self.assertIn('Run("Say \\"hi\\" \\\\o/", null, ', layout.files[os.path.join("desktop", "Program.g.cs")])
 
     def test_structural_refusals(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
