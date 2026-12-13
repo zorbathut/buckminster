@@ -864,6 +864,8 @@ def _resampled_facts(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str
     time.sleep(2.0)
     windowsmoke.xdotool(["windowsize", "--sync", wid, str(size[0]), str(RESIZED_SIZE[1])], env)
     time.sleep(2.0)
+    # Console lines arrive only with the driver's protocol traffic.
+    page.evaluate("0")
     after, reasons = _shown_viewport(wid, env, size)
     if after is not None:
         reasons = windowsmoke.pixel_checker_reasons(after)
