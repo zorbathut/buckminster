@@ -55,6 +55,20 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** with the pin at 162, open a page that logs `pointerdown`, `mousedown` and `auxclick` with their `button`, and click Back and Forward. The bug's release note promises `mousedown`, `mouseup` and `auxclick` with `button` 3 and 4, and navigation suppressed by `preventDefault()` on the `mouseup`; it doesn't mention pointer events, which are all `src/host-web/cs/host.js` listens to.
 - **Then:** set `mouse_back_forward=True` on `browsers.FIREFOX` and drop the skip in `websmoke._drive_mouse` if no browser is left without it. If 162 fires only mouse events for those buttons, `host.js` first takes Back and Forward from `mousedown`/`mouseup` and blocks the `mouseup`'s default, a host change of its own.
 
+## Safari: WebGPU off in virtual machines
+
+- **Since:** 2026-12-13 (Safari in test-all).
+- **Waiting on:** a Safari on GitHub's macOS runner image that carries WebKit's [5335173](https://github.com/WebKit/WebKit/commit/53351731e18b3aa983e69f2c607547da9515decd) ("Default WebGPU to enabled on VMs", bug 319261). Until then WebKit gives no WebGPU adapter in a virtual machine (`kern.hv_vmm_present`) unless the global user default `WebKitAllowWebGPUOnVMs` is set, which `toolchains.Need.SAFARI` provisions on a VM. Safari 27.2 on the macos-26 image (20261207) still needs it.
+- **Check:** on the runner, without the default (`defaults delete -g WebKitAllowWebGPUOnVMs`), a page's `navigator.gpu.requestAdapter()` in Safari returns an adapter.
+- **Then:** drop the `WebKitAllowWebGPUOnVMs` prerequisite from `_SAFARI_PREREQUISITES` in `tools/lib/toolchains.py`, and `_in_virtual_machine` with it.
+
+## Safari: no WebDriver BiDi
+
+- **Since:** 2026-12-13 (Safari in test-all).
+- **Waiting on:** safaridriver speaking WebDriver BiDi. Asked for a session with `webSocketUrl: true`, safaridriver 27.2 answers `true` rather than a URL (its `safari:experimentalWebSocketUrl` is false), so the Safari driver speaks WebDriver classic, which has no log endpoint and no preload script: the page server injects a console hook into each page instead (`wasmbrowsersafari.CONSOLE_HOOK`), which can't see what the browser itself reports (failed loads, CSP refusals, WebGPU errors not routed through the console).
+- **Check:** a new session asked for `webSocketUrl: true` returns a `ws://` URL in its capabilities.
+- **Then:** move `tools/lib/wasmbrowsersafari.py` onto BiDi as `wasmbrowserfirefox.py` is (`log.entryAdded` for the console, `script.addPreloadScript`), drop `serve`'s `head_script` if nothing else injects, and see what BiDi gives that unblocks Safari's page smoke.
+
 ## WebDriver BiDi: no IME composition
 
 - **Since:** 2026-12-10 (Firefox in test-all).

@@ -1,4 +1,4 @@
-# CI: the test matrix split by host and target. Each job runs tools/test-all.py's rows for one target (--target), so this file names no rows and a new row runs in CI by being declared; ARCHITECTURE.md "The test matrix" describes the rows and the jobs. The targets are listed once, in the `&targets` line both hosts share, kept a one-line flow sequence so tools/lib/matrix_test.py can read it without a YAML parser and pin it to the targets the rows declare: a new web variant fails check until it's listed here. The steps both hosts run alike are written once too, in the Linux job, and aliased in the Windows one.
+# CI: the test matrix split by host and target. Each job runs tools/test-all.py's rows for one target (--target), so this file names no rows and a new row runs in CI by being declared; ARCHITECTURE.md "The test matrix" describes the rows and the jobs. The targets are listed once, in the `&targets` line Linux and Windows share (macOS lists the subset it can run), kept a one-line flow sequence so tools/lib/matrix_test.py can read it without a YAML parser and pin it to the targets the rows declare: a new web variant fails check until it's listed here. The steps both hosts run alike are written once too, in the Linux job, and aliased in the Windows and macOS ones.
 #
 # Discipline notes:
 # - Do NOT add raw cargo steps here: rustup resolves rust-toolchain.toml from the invocation cwd, so a root-cwd cargo call silently ignores the pin. Cargo runs only inside the tools (cwd=src/).
@@ -104,6 +104,28 @@ jobs:
         run: .\tool.bat check
       - name: Test matrix (${{ matrix.target }})
         run: .\tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
+      - *upload_failures
+
+  # As the Linux job, on the only Mac there is, GitHub's macOS runner, for the targets with a row macOS can run: the web ones, whose Safari rows are why the job exists. Its list is the one besides `&targets`, since the desktop target's rows run the desktop host, which macOS builds but doesn't run yet; tools/lib/matrix_test.py pins it to the rows. Safari is the runner image's own, never pinned, and DXC, which Microsoft publishes no macOS build of, builds from source into the install root, so its cache holds it after the first run (ARCHITECTURE.md "The test matrix").
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [web-debug, web-release-aot, web-release-aot-threads]
+    runs-on: macos-26
+    env:
+      CACHE_FAMILY: web
+      BUCKMINSTER_ALLOW_DESKTOP_INPUT: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Cache keys and paths
+        id: caches
+        run: ./tool.bat provision --github-cache-outputs
+      - *restore_tools
+      - *restore_cargo
+      - *restore_nuget
+      - name: Test matrix (${{ matrix.target }})
+        run: ./tool.bat test-all --target ${{ matrix.target }}
       - *upload_failures
 
   # Code coverage of the native test suites (`./tool.bat coverage`): its own job, since it is a second, instrumented build of everything the desktop job builds. Not a required check: the numbers are a report, and the job fails only when a test fails under coverage or the report can't be made honestly. The tool writes the summary into the job's summary page and names the report's dir in its step outputs (--github-outputs); the report is the artifact. Not a matrix job, so it names its cache keys itself: coverage provisions toolchains no test-all target does (llvm-tools, ReportGenerator), so its caches are its own.

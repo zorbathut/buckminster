@@ -11,6 +11,7 @@ import contextlib
 import dataclasses
 import functools
 import http.server
+import io
 import json
 import os
 import re
@@ -21,29 +22,56 @@ import threading
 import time
 from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
 from lib import nosync
 from lib import util
 from lib import webvariant
 
 
-class _HandlerQuiet(http.server.SimpleHTTPRequestHandler):
+class _Handler(http.server.SimpleHTTPRequestHandler):
+    """The page server's handler: quiet, cross-origin isolated when asked, and with a script injected ahead of each HTML page's own when given one (inject_head)."""
+
+    def __init__(self, *args: Any, isolated: bool, head_script: str | None, **kwargs: Any) -> None:
+        self._isolated = isolated
+        self._head_script = head_script
+        super().__init__(*args, **kwargs)
+
     def log_message(self, format: str, *args: object) -> None:
         # Per-request logging is noise; failures surface through the captured DOM, not the access log.
         pass
 
-
-class _HandlerQuietIsolated(_HandlerQuiet):
     def end_headers(self) -> None:
-        for name, value in webvariant.ISOLATION_HEADERS:
-            self.send_header(name, value)
+        if self._isolated:
+            for name, value in webvariant.ISOLATION_HEADERS:
+                self.send_header(name, value)
         super().end_headers()
+
+    def send_head(self) -> Any:
+        # GET and HEAD both answer through here, so an injected page's headers are right for either.
+        if self._head_script is None:
+            return super().send_head()
+        path = self.translate_path(self.path)
+        if os.path.isdir(path):
+            if not self.path.split("?", 1)[0].endswith("/"):
+                # The base handler's redirect to the slashed URL, which relative URLs in the page need.
+                return super().send_head()
+            path = os.path.join(path, "index.html")
+        if not path.endswith(".html") or not os.path.isfile(path):
+            return super().send_head()
+        with open(path, "r", encoding="utf-8") as handle:
+            body = inject_head(handle.read(), self._head_script).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Last-Modified", self.date_time_string(int(os.path.getmtime(path))))
+        self.end_headers()
+        return io.BytesIO(body)
 
 
 @dataclasses.dataclass(frozen=True)
 class Screen:
-    """Where a browser shows its window: nowhere (headless), on an X display of the caller's (an Xvfb), or on the session's own desktop (Windows, which has no display a test can own)."""
+    """Where a browser shows its window: nowhere (headless), on an X display of the caller's (an Xvfb), or on the session's own desktop (Windows, macOS: no display there is a test's own)."""
     headed: bool
     # The X display a headed browser opens on; None for headless, and for the desktop.
     display: str | None
@@ -102,10 +130,20 @@ class PageOpener(Protocol):
         ...
 
 
+def inject_head(html: str, script: str) -> str:
+    """`html` with `script` as the first thing its head runs: right after the head's opening tag, else the html element's, else at the very start."""
+    tag = f"<script>{script}</script>"
+    for opening in (r"<head\b[^>]*>", r"<html\b[^>]*>"):
+        found = re.search(opening, html, re.IGNORECASE)
+        if found is not None:
+            return html[:found.end()] + tag + html[found.end():]
+    return tag + html
+
+
 @contextlib.contextmanager
-def serve(serve_dir: str, isolated: bool) -> Generator[str, None, None]:
-    """Serves `serve_dir` over local HTTP for the block, yielding its origin; cross-origin isolated (webvariant.ISOLATION_HEADERS) when asked, as a threaded web variant needs."""
-    handler = functools.partial(_HandlerQuietIsolated if isolated else _HandlerQuiet, directory=serve_dir)
+def serve(serve_dir: str, isolated: bool, head_script: str | None = None) -> Generator[str, None, None]:
+    """Serves `serve_dir` over local HTTP for the block, yielding its origin; cross-origin isolated (webvariant.ISOLATION_HEADERS) when asked, as a threaded web variant needs; with `head_script` ahead of each HTML page's own scripts when given, for a driver whose protocol can't add one (Safari's)."""
+    handler = functools.partial(_Handler, directory=serve_dir, isolated=isolated, head_script=head_script)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

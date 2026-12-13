@@ -3,6 +3,7 @@
 The full matrix: both languages on all three run targets (linux native, wasm-desktop/Node, web/browser; lib/matrix.py's Target is the build axis CI splits on, one per web variant), every project's generic desktop and web runs and the demo project's scripted smokes, plus the static gates as their own rows, with a per-row summary. `--target` and `--row` run part of it (lib/matrix.py), provisioning and building only what that part needs. Sections run concurrently (lib/sections.py), each printed whole in the order below once it and those before it finish. Every section runs even after a failure, except one whose input a failed section was meant to produce; the exit code is nonzero if anything failed. `./tool.bat test` is the quick native slice."""
 
 import contextlib
+import dataclasses
 import filecmp
 import functools
 import json
@@ -530,6 +531,11 @@ _WINDOW_LOST_SMOKE = _blockers(_MACOS_DESKTOP, {matrix.Platform.WINDOWS: "X11-on
 _PROJECT_DESKTOP = _blockers(_MACOS_DESKTOP, {matrix.Platform.WINDOWS: "finds the window with xdotool on Xvfb and asks it to close through libX11, X11-only until a Win32 close request lands", matrix.Platform.MACOS: "finds the window with xdotool on Xvfb, X11-only"})
 
 
+def _page_smoke_browsers() -> list[browsers.Browser]:
+    """The browsers the page smoke has rows for: those whose driver takes the screenshots it judges frames by (browsers.Browser.screenshots)."""
+    return [browser for browser in browsers.ALL if browser.screenshots]
+
+
 def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
     """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in each browser, and the demo project's page, published once in a row of its own, smoked in each browser and loaded in a Firefox without WebGPU for its notice. The AOT publishes hold the "aot" budget."""
     publish_holds = ("aot",) if variant.aot else ()
@@ -569,7 +575,7 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
     rows.append(matrix.Row(page_publish_name, web, lambda context: _publish_web_page(context.tc.dotnet, _DEMO_DIR, variant), holds=publish_holds, scons_targets=build))
     for browser in browsers.ALL:
         rows.append(matrix.Row(_cell_name(browser.row_name("cs-wasm-browser"), variant), web, browser_cell(browser), needs=(publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=browser.unsupported, desktop=True))
-    for browser in browsers.ALL:
+    for browser in _page_smoke_browsers():
         rows.append(matrix.Row(_cell_name(browser.row_name("cs-web-page"), variant), web, page_cell(browser), needs=(page_publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=_blockers(browser.unsupported, _PAGE_SMOKE)))
     firefox = browsers.FIREFOX
     rows.append(matrix.Row(_cell_name(firefox.row_name("cs-web-notice"), variant), web, lambda context: _run_web_page_notice(firefox.executable(context.tc), variant), needs=(page_publish_name,), toolchains=firefox.needs, unsupported=firefox.unsupported))
@@ -692,7 +698,7 @@ def _rust_wasm_browser_stage(context: Context) -> bool:
 
 
 def _rust_wasm_browser(browser: browsers.Browser) -> Callable[[Context], bool]:
-    """The staged Rust wasm test binaries, each in its own page, headless: the Rust wasm suite renders nothing."""
+    """The staged Rust wasm test binaries, each in its own page, headless where the browser can be (the Rust wasm suite renders nothing), else headed (browsers.Browser.headless)."""
     def run(context: Context) -> bool:
         root = wasmbrowser.rust_staging_root()
         staged = sorted(os.listdir(root)) if os.path.isdir(root) else []
@@ -702,7 +708,12 @@ def _rust_wasm_browser(browser: browsers.Browser) -> Callable[[Context], bool]:
         ok = True
         for name in staged:
             staging = os.path.join(root, name)
-            ok = _run_browser_page(browser, browser.executable(context.tc), staging, "index.html", name, os.path.join(staging, browser.name, "golden-failures"), wasmbrowser.HEADLESS, False) and ok
+            dump_dir = os.path.join(staging, browser.name, "golden-failures")
+            if browser.headless:
+                ok = _run_browser_page(browser, browser.executable(context.tc), staging, "index.html", name, dump_dir, wasmbrowser.HEADLESS, False) and ok
+                continue
+            with _headed_screen(os.path.join(staging, browser.name, "xvfb.log")) as screen:
+                ok = _run_browser_page(browser, browser.executable(context.tc), staging, "index.html", name, dump_dir, screen, False) and ok
         return ok
     return run
 
@@ -732,7 +743,7 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         matrix.Row("rust-wasm-node-threads", _WEB_RUST_THREADS, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *context.threads_args], cwd=context.src, env=context.threads_env, timeout=900), toolchains=frozenset({toolchains.Need.NODE})),
         # Staged once for every browser's row, which then holds nothing while its browser runs.
         matrix.Row("rust-wasm-browser-stage", _WEB_RUST, _rust_wasm_browser_stage, holds=("cargo",)),
-        *[matrix.Row(browser.row_name("rust-wasm-browser"), _WEB_RUST, _rust_wasm_browser(browser), needs=("rust-wasm-browser-stage",), toolchains=browser.needs, unsupported=browser.unsupported) for browser in browsers.ALL],
+        *[matrix.Row(browser.row_name("rust-wasm-browser"), _WEB_RUST, _rust_wasm_browser(browser), needs=("rust-wasm-browser-stage",), toolchains=browser.needs, unsupported=browser.unsupported, desktop=not browser.headless) for browser in browsers.ALL],
         matrix.Row("cs-native", matrix.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN}), unsupported=_MACOS_DESKTOP),
         matrix.Row("cs-desktop-configurations", matrix.DESKTOP, _check_configurations, scons_targets=tuple(sorted({target for build_type in _CHECKED_CONFIGURATIONS for target in buildtargets.desktop_targets(build_type)}))),
         matrix.Row("cs-desktop-host", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), unsupported=_MACOS_DESKTOP),
@@ -747,14 +758,31 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         matrix.Row("export-linux-x64", matrix.DESKTOP, _export_linux, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target("linux-x64", matrix.Platform.LINUX))), unsupported=_EXPORT_LINUX),
         # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page rows, one per browser, hold nothing while their browser runs.
         matrix.Row(_EXPORT_WEB_ROW, matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target(_EXPORT_WEB_TARGET, matrix.Platform.LINUX)))),
-        *[matrix.Row(browser.row_name(_EXPORT_WEB_ROW + "-page"), matrix.web_target(webvariant.DEFAULT), _export_web_page(browser), needs=(_EXPORT_WEB_ROW,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=_blockers(browser.unsupported, _PAGE_SMOKE)) for browser in browsers.ALL],
+        *[matrix.Row(browser.row_name(_EXPORT_WEB_ROW + "-page"), matrix.web_target(webvariant.DEFAULT), _export_web_page(browser), needs=(_EXPORT_WEB_ROW,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=_blockers(browser.unsupported, _PAGE_SMOKE)) for browser in _page_smoke_browsers()],
         # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
         matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
         matrix.Row("api-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),
     ]
 
 
-ROWS = _rows(projectgen.discover(util.repo_root()))
+# What macOS runs: the Safari rows and the rows they need, since the Mac is in the matrix for Safari, and Linux and Windows run the rest (GitHub's macOS runner is the slowest, with 3 CPUs and 7 GB).
+_MACOS_SCOPE = "Linux runs it, and macOS runs only the Safari rows and the rows they need"
+
+
+def _scoped_to_safari_on_macos(rows: list[matrix.Row[Context]]) -> list[matrix.Row[Context]]:
+    """`rows`, each that no Safari row needs (transitively) also NOT RUN on macOS (_MACOS_SCOPE)."""
+    by_name = {row.name: row for row in rows}
+    kept = {row.name for row in rows if toolchains.Need.SAFARI in row.toolchains}
+    pending = list(kept)
+    while pending:
+        for need in by_name[pending.pop()].needs:
+            if need not in kept:
+                kept.add(need)
+                pending.append(need)
+    return [row if row.name in kept else dataclasses.replace(row, unsupported=_blockers(row.unsupported, {matrix.Platform.MACOS: _MACOS_SCOPE})) for row in rows]
+
+
+ROWS = _scoped_to_safari_on_macos(_rows(projectgen.discover(util.repo_root())))
 
 
 # What `./tool.bat provision --resolve test-all` provisions: every row's needs, whatever a run selects, so a remote worker is ready for any selection. A run itself resolves only its selection's (matrix.toolchain_needs).

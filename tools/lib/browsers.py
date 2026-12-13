@@ -9,6 +9,7 @@ from lib import matrix
 from lib import toolchains
 from lib import wasmbrowser
 from lib import wasmbrowserfirefox
+from lib import wasmbrowsersafari
 
 
 @dataclasses.dataclass(frozen=True)
@@ -28,6 +29,10 @@ class Browser:
     mouse_back_forward: bool
     # An opener that collects every JS exception the page throws, caught ones included (LoadedPage.caught), for the rerun after a hang; None where the driver can't.
     trace_opener: wasmbrowser.PageOpener | None
+    # Whether it can run with no window: a row that would run it headless shows its window instead where it can't (Row.desktop).
+    headless: bool
+    # Whether its driver can screenshot the page (LoadedPage.screenshot_png), which the page smoke judges its frames by: it has page-smoke rows only if so.
+    screenshots: bool
 
     def row_name(self, base: str) -> str:
         return base + self.suffix
@@ -41,6 +46,10 @@ def _firefox(tc: toolchains.Toolchains) -> str:
     return tc.firefox
 
 
+def _safaridriver(tc: toolchains.Toolchains) -> str:
+    return tc.safaridriver
+
+
 CHROME = Browser(
     name="chrome",
     suffix="",
@@ -51,6 +60,8 @@ CHROME = Browser(
     ime=True,
     mouse_back_forward=True,
     trace_opener=functools.partial(wasmbrowser.open_page, trace_exceptions=True),
+    headless=True,
+    screenshots=True,
 )
 
 # Its WebGPU runs on lavapipe on Linux (wasmbrowserfirefox), hence the software Vulkan need, which provisions nothing elsewhere.
@@ -65,7 +76,25 @@ FIREFOX = Browser(
     # Firefox before 162 keeps them for its own back/forward (WAITING.md "Firefox: mouse Back and Forward never reach the page").
     mouse_back_forward=False,
     trace_opener=None,
+    headless=True,
+    screenshots=True,
 )
 
+# The system's Safari, driven over WebDriver classic (wasmbrowsersafari). On GitHub's macOS runner its WebGPU needs a setting toolchains.Need.SAFARI provisions.
+SAFARI = Browser(
+    name="safari",
+    suffix="-safari",
+    needs=frozenset({toolchains.Need.SAFARI}),
+    executable=_safaridriver,
+    open_page=wasmbrowsersafari.open_page,
+    unsupported=MappingProxyType({matrix.Platform.LINUX: "Safari runs only on macOS", matrix.Platform.WINDOWS: "Safari runs only on macOS"}),
+    ime=False,
+    # WebDriver classic's pointer actions stop at the middle button.
+    mouse_back_forward=False,
+    trace_opener=None,
+    headless=False,
+    # On GitHub's macOS VM, the one Mac the matrix has, its GPU canvases screenshot blank.
+    screenshots=False,
+)
 
-ALL = (CHROME, FIREFOX)
+ALL = (CHROME, FIREFOX, SAFARI)

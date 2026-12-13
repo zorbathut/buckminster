@@ -1,11 +1,13 @@
-"""Unit tests for the browser driver's report and event parsing, and its startup budget."""
+"""Unit tests for the browser driver's report and event parsing, its startup budget, and the page server's script injection."""
 
 import base64
 import os
 import tempfile
 import unittest
+import urllib.request
 
 from lib import wasmbrowser
+from lib import webvariant
 
 
 class GoldenFailures(unittest.TestCase):
@@ -98,6 +100,46 @@ class Startup(unittest.TestCase):
         self.assertIn("second", str(raised.exception))
         self.assertIn("first", str(raised.exception))
         self.assertIn("no response", str(raised.exception))
+
+
+class HeadScript(unittest.TestCase):
+    def test_the_script_runs_first_in_the_head(self) -> None:
+        self.assertEqual(wasmbrowser.inject_head('<html><HEAD lang="en"><script src="main.js"></script></head></html>', "hook()"), '<html><HEAD lang="en"><script>hook()</script><script src="main.js"></script></head></html>')
+
+    def test_without_a_head_it_follows_the_html_tag_else_leads(self) -> None:
+        self.assertEqual(wasmbrowser.inject_head("<html><body></body></html>", "hook()"), "<html><script>hook()</script><body></body></html>")
+        self.assertEqual(wasmbrowser.inject_head("<p>bare</p>", "hook()"), "<script>hook()</script><p>bare</p>")
+
+    def test_a_header_element_is_not_the_head(self) -> None:
+        self.assertEqual(wasmbrowser.inject_head("<html><header></header></html>", "hook()"), "<html><script>hook()</script><header></header></html>")
+
+
+class Serve(unittest.TestCase):
+    def _fetch(self, origin: str, path: str) -> str:
+        with urllib.request.urlopen(f"{origin}/{path}", timeout=10) as response:
+            return response.read().decode()
+
+    def test_only_html_gets_the_script_and_only_when_asked(self) -> None:
+        with tempfile.TemporaryDirectory() as site:
+            with open(os.path.join(site, "index.html"), "w", encoding="utf-8") as handle:
+                handle.write("<html><head></head></html>")
+            with open(os.path.join(site, "main.js"), "w", encoding="utf-8") as handle:
+                handle.write("<head>")
+            with wasmbrowser.serve(site, False, head_script="hook()") as origin:
+                self.assertEqual(self._fetch(origin, ""), "<html><head><script>hook()</script></head></html>")
+                self.assertEqual(self._fetch(origin, "index.html"), "<html><head><script>hook()</script></head></html>")
+                self.assertEqual(self._fetch(origin, "main.js"), "<head>")
+            with wasmbrowser.serve(site, False) as origin:
+                self.assertEqual(self._fetch(origin, "index.html"), "<html><head></head></html>")
+
+    def test_an_injected_page_keeps_its_isolation_headers(self) -> None:
+        with tempfile.TemporaryDirectory() as site:
+            with open(os.path.join(site, "index.html"), "w", encoding="utf-8") as handle:
+                handle.write("<html></html>")
+            with wasmbrowser.serve(site, True, head_script="hook()") as origin:
+                with urllib.request.urlopen(f"{origin}/index.html", timeout=10) as response:
+                    for name, value in webvariant.ISOLATION_HEADERS:
+                        self.assertEqual(response.headers[name], value)
 
 
 if __name__ == "__main__":

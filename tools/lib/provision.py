@@ -483,7 +483,7 @@ def package_manager() -> str | None:
     return None
 
 
-def _privileged(command: list[str]) -> list[str]:
+def privileged(command: list[str]) -> list[str]:
     if hasattr(os, "geteuid") and os.geteuid() == 0:  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
         return command
     return ["sudo"] + command
@@ -498,11 +498,11 @@ def install_command(prerequisite: Prerequisite, manager: str | None) -> list[str
     if not packages:
         return None
     if manager == "pacman":
-        return _privileged(["pacman", "-S", "--needed", "--noconfirm"] + packages)
+        return privileged(["pacman", "-S", "--needed", "--noconfirm"] + packages)
     if manager == "apt-get":
-        return _privileged(["apt-get", "install", "-y"] + packages)
+        return privileged(["apt-get", "install", "-y"] + packages)
     if manager == "dnf":
-        return _privileged(["dnf", "install", "-y"] + packages)
+        return privileged(["dnf", "install", "-y"] + packages)
     if manager == "brew":
         # Homebrew refuses to run as root, and installs into a prefix the user owns.
         return ["brew", "install"] + packages

@@ -32,6 +32,8 @@ HOLDS: Mapping[str, int] = {
     "desktop": 1,
     # A browser on Windows or macOS (matrix.holds_on): one at a time, since GitHub's 4-CPU Windows runner starves Firefoxes sharing it with each other and the publishes until their BiDi answers come later than the drivers wait, and its macOS runner has 3 CPUs.
     "browser": 1,
+    # safaridriver, which serves one session per machine (lib/wasmbrowsersafari.py).
+    "safari": 1,
 }
 
 # How many sections run at once.

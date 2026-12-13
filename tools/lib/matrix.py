@@ -41,7 +41,7 @@ def web_target(variant: WebVariant) -> Target:
 class Platform(enum.Enum):
     LINUX = "linux"
     WINDOWS = "windows"
-    # A host for the web targets: its desktop half builds, but nothing runs it yet.
+    # A host for the web targets (and Safari): its desktop half builds, but nothing runs it yet.
     MACOS = "macos"
 
     @staticmethod
@@ -67,7 +67,9 @@ DESKTOP_OPT_IN = "BUCKMINSTER_ALLOW_DESKTOP_INPUT"
 _DESKTOP_HOLD = "desktop"
 # The hold every row running a browser, one needing a browser toolchain, takes on a shared desktop (sections.HOLDS).
 _BROWSER_HOLD = "browser"
-_BROWSER_NEEDS = frozenset({Need.CHROME, Need.FIREFOX})
+BROWSER_NEEDS = frozenset({Need.CHROME, Need.FIREFOX, Need.SAFARI})
+# The hold every Safari row takes, wherever it runs (sections.HOLDS).
+_SAFARI_HOLD = "safari"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -124,9 +126,9 @@ def target_names(rows: Sequence[Row[ContextT]]) -> list[str]:
 
 
 def holds_on(row: Row[ContextT], platform: Platform) -> tuple[str, ...]:
-    """What the row holds when it runs on `platform`: its own holds, and on a shared desktop the desktop for a desktop row and the browser for a row running one."""
+    """What the row holds when it runs on `platform`: its own holds; on a shared desktop, the desktop for a desktop row and the browser for a row running one; and safaridriver's one session for a Safari row."""
     shared = platform.shared_desktop
-    return row.holds + ((_DESKTOP_HOLD,) if row.desktop and shared else ()) + ((_BROWSER_HOLD,) if row.toolchains & _BROWSER_NEEDS and shared else ())
+    return row.holds + ((_DESKTOP_HOLD,) if row.desktop and shared else ()) + ((_BROWSER_HOLD,) if row.toolchains & BROWSER_NEEDS and shared else ()) + ((_SAFARI_HOLD,) if Need.SAFARI in row.toolchains else ())
 
 
 def _reasons(row: Row[ContextT], platform: Platform) -> list[str]:

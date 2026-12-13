@@ -26,6 +26,8 @@ class Need(enum.Enum):
     NODE = "node"
     CHROME = "chrome"
     FIREFOX = "firefox"
+    # The system's Safari and its safaridriver, enabled for automation: never ours (PLAN.md "Install-requirement policy"), and nothing to provision off macOS, where no Safari row runs.
+    SAFARI = "safari"
     WINDOWED_SMOKE = "windowed-smoke"
     # A software Vulkan driver, for native rendering on machines with no GPU: lavapipe on Linux.
     SOFTWARE_VULKAN = "software-vulkan"
@@ -107,6 +109,10 @@ class Toolchains:
         return self._get(Need.FIREFOX)
 
     @property
+    def safaridriver(self) -> str:
+        return self._get(Need.SAFARI)
+
+    @property
     def llvm_tools(self) -> str:
         """The dir holding llvm-profdata and llvm-cov."""
         return self._get(Need.LLVM_TOOLS)
@@ -160,6 +166,9 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.FIREFOX] = firefox
             if sys.platform.startswith("linux"):
                 prerequisites.append(_firefox_libraries(firefox))
+        if Need.SAFARI in needs and sys.platform.startswith("darwin"):
+            resolved[Need.SAFARI] = _ensure_safaridriver()
+            prerequisites += _SAFARI_PREREQUISITES
         # The browsers' no-sync shim is built from source (lib/nosync.py), with the compiler Rust's linker needs.
         browsers_here = (Need.CHROME in needs or Need.FIREFOX in needs) and sys.platform.startswith("linux")
         if browsers_here and _COMPILER not in prerequisites:
@@ -721,6 +730,74 @@ def wgpu_native_notices(triple: str) -> notices.Component:
     if os.environ.get(WGPU_NATIVE_OVERRIDE) is not None:
         print(f"Warning: {WGPU_NATIVE_OVERRIDE} points the build at a wgpu-native of your own; the notices describe the {_wgpu_native_pin()} release, not that build.")
     return notices.wgpu_native_component(_wgpu_native_pin(), triple)
+
+
+# --- Safari (the system's: macOS ships it, and nothing installs or pins another) ---
+
+
+_SAFARIDRIVER = "/usr/bin/safaridriver"
+
+
+def _ensure_safaridriver() -> str:
+    if not os.path.isfile(_SAFARIDRIVER):
+        raise provision.Abort(f"{_SAFARIDRIVER} is missing; it ships with Safari, which macOS includes: reinstall or update Safari")
+    return _SAFARIDRIVER
+
+
+# Set once a run has found safaridriver enabled, so the processes it starts (test-all's row children, which resolve their toolchains again) don't each open Safari to find out.
+_SAFARIDRIVER_ENABLED_ENV = "BUCKMINSTER_SAFARIDRIVER_ENABLED"
+
+
+def _safaridriver_enabled() -> bool:
+    """Whether safaridriver may start sessions, which `safaridriver --enable` grants once per machine: found by opening a session, since the grant leaves nothing to read, once per run."""
+    if os.environ.get(_SAFARIDRIVER_ENABLED_ENV) == "1":
+        return True
+    # Imported here: the driver's module is the browser cells', and nothing else that provisions needs it loaded.
+    from lib import wasmbrowsersafari
+    try:
+        enabled = wasmbrowsersafari.automation_enabled(_SAFARIDRIVER)
+    except (RuntimeError, OSError) as error:
+        raise provision.Abort(f"couldn't tell whether safaridriver is enabled: {error}") from error
+    if enabled:
+        os.environ[_SAFARIDRIVER_ENABLED_ENV] = "1"
+    return enabled
+
+
+def _in_virtual_machine() -> bool:
+    """Whether this Mac is a virtual machine, as WebKit tells (kern.hv_vmm_present), where it turns WebGPU off unless told otherwise."""
+    completed = subprocess.run(["sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True)
+    if completed.returncode != 0 or completed.stdout.strip() not in ("0", "1"):
+        raise provision.Abort(f"couldn't tell whether this Mac is a virtual machine (sysctl kern.hv_vmm_present: {completed.stdout.strip()} {completed.stderr.strip()})")
+    return completed.stdout.strip() == "1"
+
+
+# The user default WebKit reads before giving a page WebGPU in a virtual machine, a global one since Safari's processes read it there (WAITING.md "Safari: WebGPU off in virtual machines").
+_WEBGPU_ON_VMS = "WebKitAllowWebGPUOnVMs"
+
+
+def _webgpu_allowed_on_vms() -> bool:
+    if not _in_virtual_machine():
+        return True
+    completed = subprocess.run(["defaults", "read", "-g", _WEBGPU_ON_VMS], capture_output=True, text=True)
+    return completed.returncode == 0 and completed.stdout.strip() == "1"
+
+
+_SAFARI_PREREQUISITES = [
+    provision.Prerequisite(
+        name="safaridriver's automation",
+        purpose="driving Safari for the Safari browser rows",
+        present=_safaridriver_enabled,
+        command=lambda manager: provision.privileged([_SAFARIDRIVER, "--enable"]),
+        manual=f"run `sudo {_SAFARIDRIVER} --enable`",
+    ),
+    provision.Prerequisite(
+        name=f"the setting {_WEBGPU_ON_VMS} (not an install: a user default, global, that only a virtual machine needs)",
+        purpose="WebGPU in Safari, which WebKit turns off in a virtual machine",
+        present=_webgpu_allowed_on_vms,
+        command=lambda manager: ["defaults", "write", "-g", _WEBGPU_ON_VMS, "-bool", "YES"],
+        manual=f"run `defaults write -g {_WEBGPU_ON_VMS} -bool YES`",
+    ),
+]
 
 
 # --- DXC (the pin is _DXC_TAG) ---
