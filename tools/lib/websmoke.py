@@ -176,9 +176,17 @@ def run(browser: browsers.Browser, executable: str, page_dir: str, dump_dir: str
             except windowsmoke.StepFailed as error:
                 drive_reasons = [str(error)]
             console = list(page.console)
+    return Outcome(console=console, reasons=console_reasons(console) + drive_reasons + _event_reasons(console, expected))
+
+
+def _event_reasons(console: list[str], expected: list[str]) -> list[str]:
+    """Why the demo's lines in the console fail `expected`, or an empty list."""
     matched, broke_off = windowsmoke.match_events(_demo_events(_console_text(console)), expected)
-    event_reasons = [broke_off] if broke_off is not None else [f"the demo logged only {matched} of the {len(expected)} expected lines; the next was '{expected[matched]}'"] if matched < len(expected) else []
-    return Outcome(console=console, reasons=console_reasons(console) + drive_reasons + event_reasons)
+    if broke_off is not None:
+        return [broke_off]
+    if matched < len(expected):
+        return [f"the demo logged only {matched} of the {len(expected)} expected lines; the next was '{expected[matched]}'"]
+    return []
 
 
 # The notice row: the page in a desktop Firefox with WebGPU turned off, which must show the player the notice for it (src/host-web/cs/host.js) rather than a blank canvas. The one diagnosis a browser can be configured into; the others need hardware or hosting the matrix doesn't have.
@@ -249,9 +257,13 @@ def _drive(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[st
     windowsmoke.xdotool(["windowfocus", "--sync", wid], env)
     # Keys go to the focused window, so they need neither a leave point nor an origin.
     keys = smokeinput.XdotoolTarget(wid, None, None)
+
+    def press(action: smokeinput.Action) -> None:
+        windowsmoke.xdotool(smokeinput.xdotool_args(action, keys), env)
+
     for step in windowsmoke.KEY_STEPS:
         assert step.action is not None
-        windowsmoke.xdotool(smokeinput.xdotool_args(step.action, keys), env)
+        press(step.action)
         expected += step.expect
         if not _await_events(page, expected):
             return
@@ -259,9 +271,9 @@ def _drive(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[st
         return
     if not _drive_mouse(page, browser, env, wid, dump_dir, expected):
         return
-    if not _drive_text(page, browser, env, expected):
+    if not _drive_text(page, browser, press, expected):
         return
-    if not _drive_semantics(page, env, expected):
+    if not _drive_semantics(page, press, expected):
         return
     windowsmoke.xdotool(["windowsize", "--sync", wid, str(RESIZED_SIZE[0]), str(RESIZED_SIZE[1])], env)
     resized = _resized_and_drawn(page, env, wid, dump_dir, expected, "resized-frame", RESIZED_SIZE, DEVICE_SCALE, 0)
@@ -377,7 +389,7 @@ def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: d
     canvas = smokeinput.XdotoolTarget(wid, leave, (round((sample_screen_x - client_x) * DEVICE_SCALE), round((sample_screen_y - client_y) * DEVICE_SCALE)))
     if not browser.mouse_back_forward:
         print(f"Back and Forward clicks not driven under {browser.name}: it doesn't show them to the page (WAITING.md \"Firefox: mouse Back and Forward never reach the page\")")
-    for step in rest:
+    for step in [*rest, *windowsmoke.MOUSE_LEAVE_STEPS]:
         assert step.action is not None
         if not browser.mouse_back_forward and step.action in _BACK_FORWARD_CLICKS:
             continue
@@ -502,16 +514,20 @@ def _drive_gamepads(page: wasmbrowser.LoadedPage, expected: list[str]) -> bool:
 _TEXT_STEPS_MARKER = "buckminster-smoke: text steps begin"
 
 
-def _drive_text(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[str, str], expected: list[str]) -> bool:
+def _tap(code: str) -> smokeinput.Key:
+    return smokeinput.Key(code, smokeinput.Motion.TAP)
+
+
+def _drive_text(page: wasmbrowser.LoadedPage, browser: browsers.Browser, press: Callable[[smokeinput.Action], None], expected: list[str]) -> bool:
     """Drives the page's text agent, which only the web has: F2 has the demo say a field is editing, so the hidden textarea takes focus; then typing, an IME composition (through the protocol, as no IME runs under Xvfb), Backspace (a key, not text) and a paste reach the demo as the same records desktop sends, and F3 hands focus back to the canvas. The window counts as focused throughout. True when every step's lines arrived."""
     page.evaluate(f"console.log({_TEXT_STEPS_MARKER!r}); 0")
-    windowsmoke.xdotool(["key", "F2"], env)
+    press(_tap("F2"))
     expected += ["key F2 down modifiers=None", "key F2 up modifiers=None"]
     if not _await_events(page, expected):
         return False
     if not _await(page, lambda: page.evaluate("document.activeElement !== null && document.activeElement.className === 'buckminster-text-agent'") is True):
         raise windowsmoke.StepFailed("the page's text element never took focus after the demo turned text input on")
-    windowsmoke.xdotool(["key", "x"], env)
+    press(_tap("KeyX"))
     expected += ["key KeyX down char=x modifiers=None", "text Typed 'x'", "key KeyX up char=x modifiers=None"]
     if not _await_events(page, expected):
         return False
@@ -527,19 +543,19 @@ def _drive_text(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: di
             return False
     else:
         print(f"IME composition not driven under {browser.name}: its automation protocol can't (WAITING.md \"WebDriver BiDi: no IME composition\")")
-    windowsmoke.xdotool(["key", "BackSpace"], env)
+    press(_tap("Backspace"))
     expected += ["key Backspace down modifiers=None", "key Backspace up modifiers=None"]
     if not _await_events(page, expected):
         return False
     page.write_clipboard("pasted")
     # Control held around the V, as the shared key steps hold modifiers: xdotool's chord form lets Control go first.
-    windowsmoke.xdotool(["keydown", "Control_L"], env)
-    windowsmoke.xdotool(["key", "v"], env)
-    windowsmoke.xdotool(["keyup", "Control_L"], env)
+    press(smokeinput.Key("ControlLeft", smokeinput.Motion.DOWN))
+    press(_tap("KeyV"))
+    press(smokeinput.Key("ControlLeft", smokeinput.Motion.UP))
     expected += ["key ControlLeft down modifiers=Control", "key KeyV down char=v modifiers=Control", "text Pasted 'pasted'", "key KeyV up char=v modifiers=Control", "key ControlLeft up modifiers=None"]
     if not _await_events(page, expected):
         return False
-    windowsmoke.xdotool(["key", "F3"], env)
+    press(_tap("F3"))
     expected += ["key F3 down modifiers=None", "key F3 up modifiers=None"]
     if not _await_events(page, expected):
         return False
@@ -557,12 +573,12 @@ _SEMANTICS_STEPS_MARKER = "buckminster-smoke: semantics steps begin"
 _MIRROR = "document.querySelector('.buckminster-semantics')"
 
 
-def _drive_semantics(page: wasmbrowser.LoadedPage, env: dict[str, str], expected: list[str]) -> bool:
+def _drive_semantics(page: wasmbrowser.LoadedPage, press: Callable[[smokeinput.Action], None], expected: list[str]) -> bool:
     """Drives the page's accessibility mirror, which only the web has, with the demo's stand-in tree (F4 pushes it, F5 moves its focus on): the mirror shows it with ARIA roles and names and hides the canvas; DOM focus follows the engine's; a click and a focus from assistive tech come back as requests; the textarea moves into the focused field's element while text input is on, and from one field to the next, without the window losing focus; and Tab on the last field leaves the window. True when every step's lines arrived."""
     if "semantics active" not in windowsmoke.demo_events(_console_text(page.console)):
         raise windowsmoke.StepFailed("the page never reported its accessibility mirror active")
     page.evaluate(f"console.log({_SEMANTICS_STEPS_MARKER!r}); 0")
-    windowsmoke.xdotool(["key", "F4"], env)
+    press(_tap("F4"))
     expected += ["key F4 down modifiers=None", "key F4 up modifiers=None"]
     if not _await_events(page, expected):
         return False
@@ -579,19 +595,19 @@ def _drive_semantics(page: wasmbrowser.LoadedPage, env: dict[str, str], expected
     expected += ["semantic Focus on 3"]
     if not _await_events(page, expected):
         return False
-    windowsmoke.xdotool(["key", "F5"], env)
-    windowsmoke.xdotool(["key", "F2"], env)
+    press(_tap("F5"))
+    press(_tap("F2"))
     expected += ["key F5 down modifiers=None", "key F5 up modifiers=None", "key F2 down modifiers=None", "key F2 up modifiers=None"]
     if not _await_events(page, expected):
         return False
     hosted = "(node) => document.activeElement?.className === 'buckminster-text-agent' && document.activeElement.parentElement?.dataset.node === node"
     if not _await(page, lambda: page.evaluate(f"({hosted})('3')") is True):
         raise windowsmoke.StepFailed("the textarea never moved into the focused field's element when text input turned on")
-    windowsmoke.xdotool(["key", "x"], env)
+    press(_tap("KeyX"))
     expected += ["key KeyX down char=x modifiers=None", "text Typed 'x'", "key KeyX up char=x modifiers=None"]
     if not _await_events(page, expected):
         return False
-    windowsmoke.xdotool(["key", "F5"], env)
+    press(_tap("F5"))
     expected += ["key F5 down modifiers=None", "key F5 up modifiers=None"]
     if not _await_events(page, expected):
         return False
@@ -601,7 +617,7 @@ def _drive_semantics(page: wasmbrowser.LoadedPage, env: dict[str, str], expected
     if "focus lost" in during:
         raise windowsmoke.StepFailed("the window lost focus while the mirror and the textarea held it")
     # On the last field, Tab is the browser's: focus leaves the window, and the engine sees no key.
-    windowsmoke.xdotool(["key", "Tab"], env)
+    press(_tap("Tab"))
     expected += ["focus lost"]
     return _await_events(page, expected)
 

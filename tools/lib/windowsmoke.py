@@ -77,6 +77,14 @@ def _click(button: smokeinput.Button) -> smokeinput.MouseButton:
 
 _LEFT, _MIDDLE, _RIGHT = smokeinput.Button.LEFT, smokeinput.Button.MIDDLE, smokeinput.Button.RIGHT
 
+# Both Shifts held at once: releasing one keeps Shift.
+BOTH_SHIFTS_STEPS = [
+    Step(_down("ShiftLeft"), ["key ShiftLeft down modifiers=Shift"], None),
+    Step(_down("ShiftRight"), ["key ShiftRight down modifiers=Shift"], None),
+    Step(_up("ShiftLeft"), ["key ShiftLeft up modifiers=Shift"], None),
+    Step(_up("ShiftRight"), ["key ShiftRight up modifiers=None"], None),
+]
+
 # The key steps, shared with the web page smoke (websmoke), which drives the same keys into a browser: the hosts must agree on what a key reports.
 KEY_STEPS = [
     # A key's text follows its press; Control makes a shortcut, which types nothing, and the character stays the key's own.
@@ -87,10 +95,7 @@ KEY_STEPS = [
     Step(_down("ControlLeft"), ["key ControlLeft down modifiers=Control"], None),
     Step(_tap("KeyB"), ["key KeyB down char=b modifiers=Control", "key KeyB up char=b modifiers=Control"], None),
     Step(_up("ControlLeft"), ["key ControlLeft up modifiers=None"], None),
-    Step(_down("ShiftLeft"), ["key ShiftLeft down modifiers=Shift"], None),
-    Step(_down("ShiftRight"), ["key ShiftRight down modifiers=Shift"], None),
-    Step(_up("ShiftLeft"), ["key ShiftLeft up modifiers=Shift"], None),
-    Step(_up("ShiftRight"), ["key ShiftRight up modifiers=None"], None),
+    *BOTH_SHIFTS_STEPS,
     Step(_down("ShiftLeft"), ["key ShiftLeft down modifiers=Shift"], None),
     Step(_down("AltLeft"), ["key AltLeft down modifiers=Shift, Alt"], None),
     Step(_up("AltLeft"), ["key AltLeft up modifiers=Shift"], None),
@@ -119,6 +124,10 @@ MOUSE_STEPS = [
     Step(smokeinput.Wheel(0, -1), ["mouse wheel 0,-1 at 201,123 modifiers=None"], None),
     Step(smokeinput.Wheel(-1, 0), ["mouse wheel -1,0 at 201,123 modifiers=None"], None),
     Step(smokeinput.Wheel(1, 0), ["mouse wheel 1,0 at 201,123 modifiers=None"], None),
+]
+
+# The mouse steps that take the mouse out of the window, after MOUSE_STEPS, for drivers whose mouse can leave it.
+MOUSE_LEAVE_STEPS = [
     # A drag out of the window: it keeps the mouse until the release, wherever that is, and only then does the mouse leave.
     Step(smokeinput.MouseButton(_LEFT, smokeinput.Motion.DOWN), ["mouse Left down at 201,123 modifiers=None"], None),
     Step(smokeinput.MouseLeave(), [], None),
@@ -140,6 +149,7 @@ STEPS = [
     Step(_up("KeyS"), ["key KeyS up char=s modifiers=None"], None),
     *KEY_STEPS,
     *MOUSE_STEPS,
+    *MOUSE_LEAVE_STEPS,
     Step(smokeinput.WindowResize(800, 450), ["resized to 800x450"], (800, 450)),
     Step(_tap("Escape"), ["key Escape down modifiers=None"], None),
 ]
