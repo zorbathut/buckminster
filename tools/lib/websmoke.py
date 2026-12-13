@@ -790,28 +790,37 @@ def _device_size(rect: list[float], scale: float) -> tuple[int, int] | None:
 
 
 def _await_frame(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, rect: list[float], size: tuple[int, int], zoomed: bool, dump_dir: str, name: str) -> None:
-    """Screenshots the canvas at CSS `rect` until a frame passes at `size` device pixels; raises StepFailed with the last frame's reasons, dumping it, when none does. DevTools captures the whole frame, but only at the browser's own device scale: it renders a zoomed page again without the zoom and resamples. So a `zoomed` page is judged by the demo's pixel checker alone, from the X server's pixels: the canvas fills the viewport, which is the bottom of the browser window and its full width, the browser drawing no frame of its own around it, and the checker sits in its bottom-left corner, clear of the shadow the browser's toolbar casts over the viewport's top rows."""
+    """Polls until the canvas at CSS `rect` passes at `size` device pixels, both as DevTools screenshots it and as the screen shows it; raises StepFailed with the last frame's reasons, dumping it, when none does. DevTools' screenshot renders the page again rather than reading the screen, so it passes a frame the screen may not be showing: the demo's pixel checker is also judged from the X server's pixels, where the canvas fills the viewport, which is the bottom of the browser window and its full width, the browser drawing no frame of its own around it, and the checker sits in its bottom-left corner, clear of the shadow the browser's toolbar casts over the viewport's top rows. DevTools captures only at the browser's own device scale (it renders a zoomed page again without the zoom and resamples), so a `zoomed` page is judged by the pixel checker on the screen alone."""
     deadline = time.monotonic() + _TIMEOUT
     frame: windowsmoke.Image | None = None
+    source = "screenshot"
     reasons = ["no screenshot was taken"]
+    # Whether the last poll failed on the screen's pixel checker, which the stuck-frame diagnostics explain.
+    shown_failed = False
     while time.monotonic() < deadline:
-        if zoomed:
-            frame, reasons = _shown_viewport(wid, env, size)
-            if frame is not None:
-                reasons = windowsmoke.pixel_checker_reasons(frame)
-        else:
-            frame = decode_png(page.screenshot_png(rect[0], rect[1], rect[2], rect[3]))
+        shown_failed = False
+        if not zoomed:
+            frame, source = decode_png(page.screenshot_png(rect[0], rect[1], rect[2], rect[3])), "DevTools screenshot"
             reasons = windowsmoke.shot_reasons(frame, size)
+        if zoomed or not reasons:
+            shown, reasons = _shown_viewport(wid, env, size)
+            if shown is not None:
+                frame, source = shown, "screen capture"
+                reasons = windowsmoke.pixel_checker_reasons(shown)
+                shown_failed = bool(reasons)
+            if reasons and not zoomed:
+                reasons = ["DevTools' screenshot of the page passes, but the screen doesn't: " + reasons[0]]
         if not reasons:
-            if not zoomed:
-                _report_shown_checker(wid, env, size, name)
             return
         # Polling for a frame: the page renders on the browser's clock.
         time.sleep(0.5)
     if frame is not None:
-        reasons.append(f"last screenshot dumped to {windowsmoke.dump_image(frame, dump_dir, f'web-page-smoke-{name}')}")
-    if zoomed:
-        reasons += _resampled_facts(page, env, wid, size)
+        reasons.append(f"last {source} dumped to {windowsmoke.dump_image(frame, dump_dir, f'web-page-smoke-{name}')}")
+    if shown_failed:
+        try:
+            reasons += _resampled_facts(page, env, wid, size)
+        except windowsmoke.StepFailed as error:
+            reasons.append(f"gathering what the page and the screen say failed: {error}")
     raise windowsmoke.StepFailed(f"{name}: after {_TIMEOUT}s of screenshots: " + "; ".join(reasons))
 
 
@@ -827,17 +836,6 @@ def _shown_viewport(wid: str, env: dict[str, str], size: tuple[int, int]) -> tup
     return windowsmoke.Image(size[0], size[1], b"".join(window.rgb[(top + y) * stride:(top + y + 1) * stride] for y in range(size[1]))), []
 
 
-# Diagnostics for a flake (2 in 581 hunt runs: Firefox, threaded build, zoomed frame stuck showing a frame of the previous size, stretched): whether the X server, which the zoomed check reads, already showed the checker resampled when DevTools' screenshot passed the unzoomed frame.
-def _report_shown_checker(wid: str, env: dict[str, str], size: tuple[int, int], name: str) -> None:
-    try:
-        frame, reasons = _shown_viewport(wid, env, size)
-    except windowsmoke.StepFailed as error:
-        frame, reasons = None, [str(error)]
-    if frame is not None:
-        reasons = windowsmoke.pixel_checker_reasons(frame)
-    print(f"{name}: the X server shows the pixel checker " + ("one texel per pixel" if not reasons else "; ".join(reasons)), flush=True)
-
-
 def _checker_extent(frame: windowsmoke.Image) -> str:
     """The box, in shown pixels, of what isn't the clear color in the corner the pixel checker sits in: 16 pixels square when shown one texel per pixel, larger when stretched."""
     clear = windowsmoke.clear_color_srgb()
@@ -850,7 +848,7 @@ def _checker_extent(frame: windowsmoke.Image) -> str:
 
 
 def _resampled_facts(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, size: tuple[int, int]) -> list[str]:
-    """What the page and the X server say when a zoomed frame stays resampled: the page's ratio and the canvas's sizes, whether the shown frame still changes (the demo's cube spins), how big the checker is shown, and whether a resize there and back recovers it."""
+    """What the page and the X server say when the shown frame stays resampled: the page's ratio and the canvas's sizes, whether the shown frame still changes (the demo's cube spins), how big the checker is shown, and whether resizing the window 2 pixels narrower and back, which reconfigures the surface, recovers it. Firefox 161 freezes a threaded build's canvas on its last frame of the old size after a resize, now and then (WAITING.md "Firefox 161: a threaded build's canvas can freeze after a resize")."""
     facts = page.evaluate("(() => { const c = document.querySelector('canvas'); const r = c.getBoundingClientRect(); return `devicePixelRatio ${devicePixelRatio}, canvas attributes ${c.width}x${c.height}, CSS box ${r.width}x${r.height} at ${r.x},${r.y}, viewport ${innerWidth}x${innerHeight}`; })()")
     lines = [f"the page says: {facts}"]
     first, _ = _shown_viewport(wid, env, size)
@@ -859,17 +857,19 @@ def _resampled_facts(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str
     if first is not None and second is not None:
         lines.append("the shown frame " + ("changed" if first.rgb != second.rgb else "didn't change") + " over a second")
         lines.append(_checker_extent(second))
+    window = windowsmoke.capture_window(wid, env)
     start = len(page.console)
-    windowsmoke.xdotool(["windowsize", "--sync", wid, str(size[0] - 2), str(RESIZED_SIZE[1])], env)
+    windowsmoke.xdotool(["windowsize", "--sync", wid, str(window.width - 2), str(window.height)], env)
     time.sleep(2.0)
-    windowsmoke.xdotool(["windowsize", "--sync", wid, str(size[0]), str(RESIZED_SIZE[1])], env)
+    windowsmoke.xdotool(["windowsize", "--sync", wid, str(window.width), str(window.height)], env)
     time.sleep(2.0)
     # Console lines arrive only with the driver's protocol traffic.
     page.evaluate("0")
     after, reasons = _shown_viewport(wid, env, size)
     if after is not None:
         reasons = windowsmoke.pixel_checker_reasons(after)
-    lines.append("after resizing 2 pixels narrower and back, the pixel checker is " + ("shown one texel per pixel" if not reasons else "still wrong: " + "; ".join(reasons)) + f" (the demo logged {[line for line in _demo_events(_console_text(page.console[start:])) if line.startswith(('resized to ', 'scale '))]})")
+    extent = f"; {_checker_extent(after)}" if after is not None else ""
+    lines.append("after resizing the window 2 pixels narrower and back, the pixel checker is " + ("shown one texel per pixel" if not reasons else "still wrong: " + "; ".join(reasons)) + f"{extent} (the demo logged {[line for line in _demo_events(_console_text(page.console[start:])) if line.startswith(('resized to ', 'scale '))]})")
     return lines
 
 

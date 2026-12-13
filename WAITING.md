@@ -48,6 +48,24 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** look for a `.zip` under `https://archive.mozilla.org/pub/firefox/releases/<version>/win64/en-US/`, or the candidates zip in that release's `SHA256SUMS`.
 - **Then:** point the Windows asset at the listed file and drop `_FIREFOX_WINDOWS_ZIP_SHA256`, so `_firefox_sha256` checks every platform against Mozilla's listing.
 
+## Firefox 161: a threaded build's canvas can freeze after a resize
+
+A known flake rather than a workaround: what the pin move gives back is a `cs-web-page-firefox-release-aot-threads` row that doesn't fail on its own.
+
+- **Since:** 2026-12-13. The flake hunt saw it twice in 581 runs, while the smoke judged only the zoomed frame by the screen. The smoke now judges every frame by the screen, and catches a freeze at any of its resizes.
+- **Waiting on:** the Firefox pin (`_FIREFOX_VERSION` in `tools/lib/toolchains.py`) reaching 162. 162 shipped 2026-12-08, so the pin rule allows it from 2026-12-22.
+- **What happens:**
+  - In Firefox 161, a canvas transferred to a worker (the threaded web build's) can keep showing its last frame of the old size after the worker resizes it. The frame is stretched over the canvas and frozen, while the page goes on presenting new frames, which DevTools' screenshots show. It stays that way until the next resize, which reconfigures the surface.
+  - Probes on ilmarinen, with one CPU-burning process per core:
+    - Firefox 161, threaded build: about 3% of page runs froze.
+    - Firefox 161, the build that keeps its canvas on the page: 238 runs, none froze.
+    - Firefox 162, threaded build: none froze in 362 runs, in three jobs.
+  - Every freeze was on Firefox's readback present path (lavapipe, with no shared textures).
+  - The smoke's failure says DevTools' screenshot passes but the screen doesn't, that the shown frame didn't change over a second, and that resizing the window 2 pixels narrower and back recovers it (`websmoke._resampled_facts`).
+  - The engine has no workaround. A page-side style change refreshes the screen only once. Unconfiguring the surface before resizing it, which makes Firefox create one swap chain per resize instead of three, still freezes.
+- **Check:** with the pin at 162, run the page smoke at least 200 times in that row's configuration with every CPU busy, and none may freeze (at 3%, 200 clean runs leave a 0.2% chance of a false pass). The probe that measured it wrapped `websmoke.run` in a loop, with one `while True: pass` process per core, for `test-all --row cs-web-page-firefox-release-aot-threads` through `build/test_remote.py`.
+- **Then:** drop this entry. Drop the sentence about Firefox 161 from `websmoke._resampled_facts`'s docstring too, but keep the diagnostics, which describe any frame the screen shows resampled.
+
 ## Firefox: mouse Back and Forward never reach the page
 
 - **Since:** 2026-12-10 (Firefox in test-all).
