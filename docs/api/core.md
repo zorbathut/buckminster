@@ -1179,7 +1179,7 @@ public interface IModuleRender
 /// A game's code entry: the type a project's project.xml names as its usergame. The host constructs it with its parameterless constructor and asks it for the game's modules once, before the engine initializes.
 public interface IUsergame
 {
-    /// The game's modules, appended to the boot list after the host's and the project's package modules. The host's modules the game builds on (windowing's ModuleWindow on a windowed run) are in the context's HostModules, so the game can choose its composition by them; one absent there is a host or mode that doesn't provide it. The package modules it builds on are in its PackageModules.
+    /// The game's modules, appended to the boot list after the host's and the project's package modules. The host's modules the game builds on (windowing's ModuleWindow on a windowed run) are in the context's HostModules, so the game can choose its composition by them; one absent there is a host or mode that doesn't provide it. The package modules it builds on (the gamepad package's ModuleGamepad) are in its PackageModules.
     IEnumerable<IModule> Modules(UsergameContext context);
 }
 
@@ -1258,7 +1258,7 @@ public sealed class UsergameContext
     /// The modules the host's platform contributes, in boot-list order; the package modules, then the game's own, follow them. For choosing the game's modules (a windowed composition when there's a ModuleWindow); once booted, modules find their peers with Engine.Module.
     public IReadOnlyList<IModule> HostModules { get; }
 
-    /// The package modules booted for the project, in boot-list order between the host's and the game's: each module a package in the project's closure declares (its package.xml's module). None on a headless run. The game takes these rather than constructing its own, which would boot a second one.
+    /// The package modules booted for the project, in boot-list order between the host's and the game's: each module a package in the project's closure declares (its package.xml's module), such as the gamepad package's ModuleGamepad. None on a headless run. The game takes these rather than constructing its own, which would boot a second one.
     public IReadOnlyList<IModule> PackageModules { get; }
 
     /// The project's name, from its project.xml.

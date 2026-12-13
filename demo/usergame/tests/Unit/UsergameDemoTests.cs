@@ -31,10 +31,12 @@ public class UsergameDemoTests
     private static (WindowingHarness Harness, ModuleDemoWindowed Demo, IModule[] Modules) WindowedComposition()
     {
         WindowingHarness harness = new WindowingHarness();
-        List<IModule> usergame = new UsergameDemo().Modules(new UsergameContext("test", harness.Modules, Array.Empty<IModule>())).ToList();
+        // The project lists the gamepad package, whose module the host boots between its own and the game's.
+        ModuleGamepad gamepads = new ModuleGamepad();
+        List<IModule> usergame = new UsergameDemo().Modules(new UsergameContext("test", harness.Modules, new IModule[] { gamepads })).ToList();
         ModuleDemoWindowed demo = usergame.OfType<ModuleDemoWindowed>().Single();
         List<IModule> modules = new List<IModule>(harness.Modules);
-        modules.Add(usergame.OfType<ModuleGamepad>().Single());
+        modules.Add(gamepads);
         modules.Add(demo);
         return (harness, demo, modules.ToArray());
     }

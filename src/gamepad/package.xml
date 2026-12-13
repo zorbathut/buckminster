@@ -1,2 +1,2 @@
-<!-- Marks this module as a package a project can list in its project.xml; its dependencies are cs/*.csproj's ProjectReferences (tools/lib/projectgen.py). -->
-<package/>
+<!-- Marks this module as a package a project can list in its project.xml; its dependencies are cs/*.csproj's ProjectReferences, and module names what every project whose closure holds the package boots (tools/lib/projectgen.py). -->
+<package module="Buckminster.Input.ModuleGamepad"/>

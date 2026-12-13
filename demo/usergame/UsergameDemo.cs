@@ -18,8 +18,9 @@ public sealed class UsergameDemo : IUsergame
             ModuleDemoClock clock = new ModuleDemoClock();
             return new IModule[] { clock, new ModuleDemoReporter(clock) };
         }
-        ModuleGamepad gamepads = new ModuleGamepad();
+        // The project lists the gamepad package, so the host boots its module ahead of the game's.
+        ModuleGamepad gamepads = context.PackageModules.OfType<ModuleGamepad>().Single();
         ModuleDemoWindowed windowed = new ModuleDemoWindowed(moduleWindow, gamepads);
-        return new IModule[] { gamepads, windowed, new ModuleDemoSurface(windowed) };
+        return new IModule[] { windowed, new ModuleDemoSurface(windowed) };
     }
 }

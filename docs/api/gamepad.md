@@ -236,7 +236,7 @@ public sealed class Gamepad
     public bool IsButtonHeld(GamepadButton button);
 }
 
-/// The gamepads: a game that wants pads boot-lists this module, which starts the platform's pads at its Initialize and stops them at its Shutdown, and reports each connection as a Gamepad. A pad's input reaches the game only while one of its windows has focus (ARCHITECTURE "Gamepads").
+/// The gamepads: every project that lists the gamepad package boots this module (a usergame finds it in UsergameContext.PackageModules), which starts the platform's pads at its Initialize and stops them at its Shutdown, and reports each connection as a Gamepad. A pad's input reaches the game only while one of its windows has focus (ARCHITECTURE "Gamepads").
 public sealed class ModuleGamepad : IModule
 {
     public ModuleGamepad();

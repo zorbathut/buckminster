@@ -14,7 +14,7 @@ def _package(directory: str, name: str, rust: bool) -> projectgen.Package:
     if rust:
         with open(os.path.join(module, "Cargo.toml"), "w", encoding="utf-8") as handle:
             handle.write("")
-    return projectgen.Package(name=name, project=os.path.join(module, "cs", f"Test.{name}.csproj"), depends=(), auto=False)
+    return projectgen.Package(name=name, project=os.path.join(module, "cs", f"Test.{name}.csproj"), depends=(), auto=False, module=None)
 
 
 class LinkFeatures(unittest.TestCase):

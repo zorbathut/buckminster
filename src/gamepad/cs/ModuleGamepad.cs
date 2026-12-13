@@ -7,7 +7,7 @@ using Buckminster.Host;
 
 namespace Buckminster.Input;
 
-/// <summary>The gamepads: a game that wants pads boot-lists this module, which starts the platform's pads at its Initialize and stops them at its Shutdown, and reports each connection as a <see cref="Gamepad"/>. A pad's input reaches the game only while one of its windows has focus (ARCHITECTURE "Gamepads").</summary>
+/// <summary>The gamepads: every project that lists the gamepad package boots this module (a usergame finds it in UsergameContext.PackageModules), which starts the platform's pads at its Initialize and stops them at its Shutdown, and reports each connection as a <see cref="Gamepad"/>. A pad's input reaches the game only while one of its windows has focus (ARCHITECTURE "Gamepads").</summary>
 public sealed class ModuleGamepad : IModule
 {
     private readonly List<Gamepad> gamepads = new List<Gamepad>();

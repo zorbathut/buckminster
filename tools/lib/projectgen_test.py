@@ -22,8 +22,9 @@ def _csproj(references: list[str]) -> str:
     return f'<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>{items}</ItemGroup></Project>'
 
 
-def _package(engine: str, name: str, depends: list[str], auto: bool = False) -> None:
-    _write(os.path.join(engine, "src", name, "package.xml"), '<package auto="true"/>' if auto else "<package/>")
+def _package(engine: str, name: str, depends: list[str], auto: bool = False, module: str | None = None) -> None:
+    attributes = (' auto="true"' if auto else "") + (f' module="{module}"' if module is not None else "")
+    _write(os.path.join(engine, "src", name, "package.xml"), f"<package{attributes}/>")
     _write(os.path.join(engine, "src", name, "cs", f"Test.{name}.csproj"), _csproj([f"../../{dependency}/cs/Test.{dependency}.csproj" for dependency in depends]))
 
 
@@ -140,6 +141,7 @@ class Packages(unittest.TestCase):
             "content": ("<package><depends/></package>", None),
             "unknown attribute": ('<package glue="true"/>', None),
             "auto not true": ('<package auto="yes"/>', None),
+            "module not a type name": ('<package module="Test.Module Core"/>', None),
             "two projects": ("<package/>", "Test.Extra.csproj"),
         }
         for case, (marker, extra) in cases.items():
@@ -178,6 +180,14 @@ class Packages(unittest.TestCase):
             with self.assertRaises(projectgen.ProjectError) as raised:
                 projectgen.load_packages(engine)
             self.assertIn("testglue", str(raised.exception))
+
+    def test_a_package_declares_its_module(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            _package(engine, "testpad", ["testinput"], module="Test.Pad.ModulePad")
+            packages = projectgen.load_packages(engine)
+            self.assertEqual(packages["testpad"].module, "Test.Pad.ModulePad")
+            self.assertIsNone(packages["testinput"].module)
 
     def test_listing_a_glue_package_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -249,6 +259,19 @@ class Plan(unittest.TestCase):
             self.assertIn("HostDesktop.Run(\"Test Game\", null, global::System.Array.Empty<global::Buckminster.IModule>(), args)", layout.files[os.path.join("desktop", "Program.g.cs")])
             self.assertNotIn("Test.Game.csproj", layout.files[os.path.join("desktop", "Desktop.csproj")])
             self.assertIsNone(layout.library)
+
+    # Every package in the closure that declares a module boots it, a glue package's included, constructed in closure order (dependencies first, ties by name) rather than project.xml's line order, on both executables.
+    def test_the_closures_modules_are_constructed_in_closure_order(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            _package(engine, "testpad", ["testinput"], module="Test.Pad.ModulePad")
+            _package(engine, "testaudio", ["testcore"], module="Test.Audio.ModuleAudio")
+            _package(engine, "testglue", ["testpad", "testgeneral"], auto=True, module="Test.Glue.ModuleGlue")
+            _package(engine, "testinert", ["testcore"], module="Test.Inert.ModuleInert")
+            layout = projectgen.plan(self._project(directory, '<package name="testpad"/><package name="testgeneral"/><package name="testaudio"/>', library=False), engine)
+            modules = "new global::Buckminster.IModule[] { new global::Test.Audio.ModuleAudio(), new global::Test.Pad.ModulePad(), new global::Test.Glue.ModuleGlue() }"
+            self.assertIn(f'HostDesktop.Run("Test Game", null, {modules}, args)', layout.files[os.path.join("desktop", "Program.g.cs")])
+            self.assertIn(f'HostWeb.Start("Test Game", null, {modules})', layout.files[os.path.join("web", "Program.g.cs")])
 
     # The web executable mirrors the desktop one: same assembly name and library, the web host in place of the desktop one, the shared wasm link, and a page whose title is the project's name, escaped. It stays out of the solution, so a desktop build never needs the wasm link's inputs.
     def test_the_web_executable_mirrors_the_desktop_one(self) -> None:
