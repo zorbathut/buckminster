@@ -55,6 +55,32 @@ fn serialize_record(record: &BufferedRecord, splice_managed: bool, trace: &str, 
     push_str(out, &record.message);
 }
 
+// A frame symbol with its generic arguments dropped, which is what the pruner judges a frame's module by. v0 mangling (coverage builds use it) writes a generic's type arguments into the symbol, so a frame generic over another module's type would otherwise read as that module's. A `<` after a name or `::` opens generic arguments; any other opens a qualified self (`<T as Trait>::f`, `<unknown>`), which is kept.
+fn symbol_path(symbol: &str) -> String {
+    let mut path = String::with_capacity(symbol.len());
+    let mut depth = 0usize;
+    let mut previous = ' ';
+    for c in symbol.chars() {
+        if depth > 0 {
+            match c {
+                '<' => depth += 1,
+                // The `>` of a `->` in a fn-pointer or Fn-trait argument closes nothing.
+                '>' if previous != '-' => depth -= 1,
+                _ => {}
+            }
+        } else if c == '<' && (previous.is_alphanumeric() || matches!(previous, '_' | ':')) {
+            depth = 1;
+            if path.ends_with("::") {
+                path.truncate(path.len() - 2);
+            }
+        } else {
+            path.push(c);
+        }
+        previous = c;
+    }
+    path
+}
+
 // Prunes a symbolized backtrace to the emitting code's frames; pure over the Display text so format drift breaks a test, not production. Strips capture and logging machinery at the top, and stops at the FFI rails (beyond them is JIT territory the unwinder cannot describe) or the first unresolvable frame.
 fn prune_trace(formatted: &str, status: std::backtrace::BacktraceStatus) -> String {
     if status != std::backtrace::BacktraceStatus::Captured {
@@ -69,22 +95,22 @@ fn prune_trace(formatted: &str, status: std::backtrace::BacktraceStatus) -> Stri
             None
         }
     }
-    fn is_top_noise(symbol: &str) -> bool {
+    fn is_top_noise(path: &str, symbol: &str) -> bool {
         // The ::tests exclusion lets this module's unit tests exercise the pruner on real captures.
-        (symbol.contains("buckminster_core::logging") && !symbol.contains("::tests::"))
-            || symbol.starts_with("log::")
-            || symbol.starts_with("<log::")
-            || symbol.contains("std::backtrace")
-            || symbol.starts_with("backtrace::")
-            || is_panic_noise(symbol)
+        (path.contains("buckminster_core::logging") && !path.contains("::tests::"))
+            || path.starts_with("log::")
+            || path.starts_with("<log::")
+            || path.contains("std::backtrace")
+            || path.starts_with("backtrace::")
+            || is_panic_noise(path, symbol)
     }
     // Panic-hook captures lead with panic machinery; none of these can be a real first user frame.
-    fn is_panic_noise(symbol: &str) -> bool {
-        // Catches the boxed hook-invocation frame, which inlining sometimes leaves standing.
-        symbol.contains("core::panicking")
-            || symbol.contains("std::sys::backtrace")
-            || symbol == "rust_begin_unwind"
-            || symbol.contains("panic_fmt")
+    fn is_panic_noise(path: &str, symbol: &str) -> bool {
+        path.contains("core::panicking")
+            || path.contains("std::sys::backtrace")
+            || path == "rust_begin_unwind"
+            || path.contains("panic_fmt")
+            // The whole symbol, generic arguments included: they are what name the boxed hook-invocation frame, which inlining sometimes leaves standing.
             || symbol.contains("PanicHookInfo")
     }
     fn is_stop(symbol: &str) -> bool {
@@ -100,12 +126,13 @@ fn prune_trace(formatted: &str, status: std::backtrace::BacktraceStatus) -> Stri
     let mut keep_continuations = false;
     for line in formatted.lines() {
         if let Some(symbol) = frame_symbol(line) {
+            let path = symbol_path(symbol);
             // A panic capture leads with std::panicking frames that strip as top noise, while the same symbols at the bottom are the stop, so stops apply only after a real frame.
-            if in_top && (is_top_noise(symbol) || symbol.starts_with("std::panicking")) {
+            if in_top && (is_top_noise(&path, symbol) || path.starts_with("std::panicking")) {
                 keep_continuations = false;
                 continue;
             }
-            if is_stop(symbol) {
+            if is_stop(&path) {
                 break;
             }
             in_top = false;
@@ -930,6 +957,53 @@ mod tests {
             !pruned.contains("panicking"),
             "unwind plumbing truncated: {pruned}"
         );
+    }
+
+    #[buckminster_test_support::test]
+    fn symbol_path_drops_generic_arguments_and_keeps_qualified_selves() {
+        assert_eq!(
+            symbol_path(
+                "std::thread::lifecycle::spawn_unchecked::<game::run::{closure#0}, ()>::{closure#1}"
+            ),
+            "std::thread::lifecycle::spawn_unchecked::{closure#1}"
+        );
+        assert_eq!(
+            symbol_path(
+                "<core::panic::AssertUnwindSafe<game::Wrapped<u8>> as core::ops::function::FnOnce<()>>::call_once"
+            ),
+            "<core::panic::AssertUnwindSafe as core::ops::function::FnOnce>::call_once"
+        );
+        assert_eq!(
+            symbol_path("game::apply::<fn(u8) -> game::Out, game::Second>"),
+            "game::apply"
+        );
+        assert_eq!(symbol_path("<unknown>"), "<unknown>");
+        assert_eq!(
+            symbol_path("buckminster_log::{{closure}}"),
+            "buckminster_log::{{closure}}"
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn prune_judges_a_frames_module_by_its_path_not_its_generic_arguments() {
+        // v0-mangled frames (coverage builds mangle v0), generic over logging's and panic machinery's types.
+        let formatted = "   0: buckminster_core::logging::emit_record
+   1: game::simulate::<buckminster_core::logging::LogLevel>
+             at game/src/lib.rs:10:5
+   2: game::step::<core::panicking::AssertKind>
+   3: std::panicking::catch_unwind::do_call::<buckminster_core::ffi::guard::Probe>
+   4: __rust_try
+";
+        let pruned = prune_trace(formatted, std::backtrace::BacktraceStatus::Captured);
+        assert!(
+            pruned.starts_with("   1: game::simulate::<"),
+            "a user frame generic over logging's type leads: {pruned}"
+        );
+        assert!(
+            pruned.contains("game::step"),
+            "a user frame generic over a panic type is kept: {pruned}"
+        );
+        assert!(!pruned.contains("do_call"), "rails truncated: {pruned}");
     }
 
     #[buckminster_test_support::test]
