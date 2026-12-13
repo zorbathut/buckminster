@@ -408,6 +408,14 @@ public enum GamepadAxis : uint
     TriggerRight = 5,
 }
 
+/// A gamepad axis moving: its latest value, at most once per engine pump. A stick's runs from -1 to 1, positive right and down; a trigger's from 0 to 1. The value is the platform's, with no deadzone applied.
+public readonly struct GamepadAxisEventData
+{
+    public GamepadAxisEventData(GamepadAxis axis, float value);
+    public GamepadAxis Axis { get; }
+    public float Value { get; }
+}
+
 /// A gamepad button, named by position rather than by label (South is Xbox's A and PlayStation's Cross). Discriminants are the W3C standard layout's button indices.
 public enum GamepadButton : uint
 {
@@ -449,6 +457,17 @@ public enum GamepadButton : uint
 
     /// The centre logo button: Xbox, PS, Home.
     Guide = 16,
+}
+
+/// A gamepad button going down or up. Every press gets exactly one release: the pad disconnecting, or the app losing focus, releases what's still held, marked Cancelled.
+public readonly struct GamepadButtonEventData
+{
+    public GamepadButtonEventData(GamepadButton button, bool pressed, bool cancelled);
+    public GamepadButton Button { get; }
+
+    /// True for a release the user didn't make (a disconnect, a focus loss). Input that acts on a release should treat it as a cancel.
+    public bool Cancelled { get; }
+    public bool Pressed { get; }
 }
 
 /// Physical key code (W3C UI Events `code` semantics): identifies the key's position, not its layout-dependent meaning. `Unidentified = 0` is the loud fallback for anything the platform layer can't name.

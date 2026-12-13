@@ -3,6 +3,8 @@
 use buckminster_core as _;
 #[cfg(feature = "format-png-read")]
 use buckminster_format_png_read as _;
+#[cfg(feature = "gamepad")]
+use buckminster_gamepad as _;
 use buckminster_general as _;
 use buckminster_host_web as _;
 use buckminster_input as _;

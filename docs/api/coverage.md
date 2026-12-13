@@ -35,6 +35,7 @@ Every `src/*/tests/cs/*.csproj` -- test fixtures, which nothing references as AP
 - `Buckminster.Tests.Compat.Godot`
 - `Buckminster.Tests.Core`
 - `Buckminster.Tests.Format.Png.Read`
+- `Buckminster.Tests.Gamepad`
 - `Buckminster.Tests.General`
 - `Buckminster.Tests.Input`
 - `Buckminster.Tests.Rhl`

@@ -1,0 +1,25 @@
+[package]
+name = "buckminster-gamepad"
+version.workspace = true
+edition = "2024"
+license = "MIT"
+
+# Language subdirs inside src/<module>/, so the crate root is rust/, not cargo's default src/.
+[lib]
+path = "rust/lib.rs"
+crate-type = ["rlib"]
+
+[features]
+# The ffi-dump cfg the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch, forwarded to core's, and to input's because the records' dump metadata names input's mirrors.
+ffi-dump = ["buckminster-core/ffi-dump", "buckminster-input/ffi-dump"]
+
+[dependencies]
+buckminster-core = { path = "../core" }
+# The records carry the input vocabulary: GamepadButton and GamepadAxis.
+buckminster-input = { path = "../input" }
+# The tracker reports what it drops through the process-global log pipeline.
+log = "0.4"
+
+[dev-dependencies]
+# Every test runs under the strict test logger (#[buckminster_test_support::test]).
+buckminster-test-support = { path = "../test-support" }

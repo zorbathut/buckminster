@@ -82,6 +82,7 @@ internal static class Program
         ("Buckminster.Core", typeof(Buckminster.Engine)),
         ("Buckminster.General", typeof(Buckminster.RngStream)),
         ("Buckminster.Format.Png.Read", typeof(Buckminster.Format.Png.Read.PngRead)),
+        ("Buckminster.Gamepad", typeof(Buckminster.Input.ModuleGamepad)),
         ("Buckminster.Input", typeof(Buckminster.Input.KeyEventData)),
         ("Buckminster.Rll", typeof(Buckminster.Rll.RenderContext)),
         ("Buckminster.Rhl", typeof(Buckminster.Rhl.Renderer)),
@@ -94,6 +95,7 @@ internal static class Program
         ("Buckminster.Host.Web", typeof(Buckminster.Host.Web.HostWeb)),
         ("Buckminster.Tests.Support", typeof(Buckminster.Tests.EngineScope)),
         ("Buckminster.Tests.Support.Windowing", typeof(Buckminster.Tests.WindowingHarness)),
+        ("Buckminster.Tests.Support.Gamepad", typeof(Buckminster.Tests.GamepadHarness)),
         ("Buckminster.Tests.Support.Rll", typeof(Buckminster.Tests.ModulePlatformFakeRendering)),
         ("Buckminster.Compat.Godot", typeof(Buckminster.Compat.GodotConversions)),
     };

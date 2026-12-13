@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The gamepad test harness, deliberately not at a path ending in tests/cs (that would trip the test-project autodetect in src/Directory.Build.props). Its own assembly because it references the gamepad package, which the windowing harness, whose fake platform it pushes through, doesn't. -->
+
+    <ItemGroup>
+        <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <ProjectReference Include="../../gamepad/cs/Buckminster.Gamepad.csproj" />
+        <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />
+        <ProjectReference Include="../../test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
+    </ItemGroup>
+
+</Project>

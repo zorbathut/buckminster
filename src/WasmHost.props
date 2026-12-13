@@ -16,12 +16,14 @@
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-rll/cs/Buckminster.Tests.Support.Rll.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-text/cs/Buckminster.Tests.Support.Text.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-gamepad/cs/Buckminster.Tests.Support.Gamepad.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)input/cs/Buckminster.Input.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)windowing/cs/Buckminster.Windowing.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)rll/cs/Buckminster.Rll.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)rhl/cs/Buckminster.Rhl.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)text/cs/Buckminster.Text.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)format-png-read/cs/Buckminster.Format.Png.Read.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)gamepad/cs/Buckminster.Gamepad.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)ui/cs/Buckminster.Ui.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)ui-reactive/cs/Buckminster.Ui.Reactive.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)ui-windowing/cs/Buckminster.Ui.Windowing.csproj" />

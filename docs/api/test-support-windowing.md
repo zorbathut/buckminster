@@ -9,7 +9,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster.Tests`
 
 ```csharp
-public class ModulePlatformFake : IModule, IPlatformClipboard, IPlatformEventSource, IPlatformSemantics, IPlatformWindowing
+public class ModulePlatformFake : IModule, IPlatformClipboard, IPlatformEventSource, IPlatformGamepads, IPlatformSemantics, IPlatformWindowing
 {
     public ModulePlatformFake();
 
@@ -22,6 +22,9 @@ public class ModulePlatformFake : IModule, IPlatformClipboard, IPlatformEventSou
 
     /// The display scale windows are created at, as a monitor's would be. A test changing it later pushes the scale change itself.
     public float DisplayScale { get; set; }
+
+    /// Whether the gamepad module has the platform's pads started. Pad records a test pushes go out whatever this says, as a host's tracker would not let them; a test checks it to see the module's start and stop.
+    public bool GamepadsStarted { get; }
     public int LiveWindowCount { get; }
 
     /// Every semantics update the windows were pushed, in order.

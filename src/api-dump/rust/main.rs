@@ -44,6 +44,12 @@ const CRATES: &[(&str, Disposition)] = &[
         },
     ),
     (
+        "gamepad",
+        Disposition::Dump {
+            package: "buckminster-gamepad",
+        },
+    ),
+    (
         "general",
         Disposition::Dump {
             package: "buckminster-general",

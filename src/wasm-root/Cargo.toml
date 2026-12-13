@@ -11,9 +11,10 @@ crate-type = ["rlib"]
 
 [features]
 # One feature per engine package with a Rust half, named as the package: what an export links is the Rust halves of its project's packages (tools/lib/linkset.py), which it asks for with --no-default-features and these. A package the web host needs (the floor) is a plain dependency, linked whatever the project, so its feature is empty. Every other build takes the default, all of them. `./tool.bat check` holds the list to the packages.
-default = ["core", "format-png-read", "general", "input", "rll", "text", "windowing"]
+default = ["core", "format-png-read", "gamepad", "general", "input", "rll", "text", "windowing"]
 core = []
 format-png-read = ["dep:buckminster-format-png-read"]
+gamepad = ["dep:buckminster-gamepad"]
 general = []
 input = []
 rll = []
@@ -24,6 +25,7 @@ windowing = []
 buckminster-core = { path = "../core" }
 buckminster-host-web = { path = "../host-web" }
 buckminster-format-png-read = { path = "../format-png-read", optional = true }
+buckminster-gamepad = { path = "../gamepad", optional = true }
 buckminster-general = { path = "../general" }
 buckminster-input = { path = "../input" }
 buckminster-rll = { path = "../rll" }

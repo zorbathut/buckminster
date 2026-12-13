@@ -473,6 +473,7 @@ version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-format-png-read",
+ "buckminster-gamepad",
  "buckminster-general",
  "buckminster-host-desktop",
  "buckminster-host-web",
@@ -507,6 +508,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "buckminster-gamepad"
+version = "0.0.1-dev"
+dependencies = [
+ "buckminster-core",
+ "buckminster-input",
+ "buckminster-test-support",
+ "log",
+]
+
+[[package]]
 name = "buckminster-general"
 version = "0.0.1-dev"
 dependencies = [
@@ -524,6 +535,7 @@ dependencies = [
  "arboard",
  "buckminster-core",
  "buckminster-format-png-read",
+ "buckminster-gamepad",
  "buckminster-general",
  "buckminster-input",
  "buckminster-rll",
@@ -614,6 +626,7 @@ version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-format-png-read",
+ "buckminster-gamepad",
  "buckminster-general",
  "buckminster-host-web",
  "buckminster-input",

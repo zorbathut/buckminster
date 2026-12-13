@@ -16,6 +16,7 @@
         <ProjectReference Include="../../rhl/cs/Buckminster.Rhl.csproj" />
         <ProjectReference Include="../../text/cs/Buckminster.Text.csproj" />
         <ProjectReference Include="../../format-png-read/cs/Buckminster.Format.Png.Read.csproj" />
+        <ProjectReference Include="../../gamepad/cs/Buckminster.Gamepad.csproj" />
         <ProjectReference Include="../../ui/cs/Buckminster.Ui.csproj" />
         <ProjectReference Include="../../ui-reactive/cs/Buckminster.Ui.Reactive.csproj" />
         <ProjectReference Include="../../ui-windowing/cs/Buckminster.Ui.Windowing.csproj" />
@@ -25,6 +26,7 @@
         <ProjectReference Include="../../host-web/cs/Buckminster.Host.Web.csproj" />
         <ProjectReference Include="../../test-support/cs/Buckminster.Tests.Support.csproj" />
         <ProjectReference Include="../../test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
+        <ProjectReference Include="../../test-support-gamepad/cs/Buckminster.Tests.Support.Gamepad.csproj" />
         <ProjectReference Include="../../test-support-rll/cs/Buckminster.Tests.Support.Rll.csproj" />
     </ItemGroup>
 

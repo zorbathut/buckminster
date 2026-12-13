@@ -9,7 +9,7 @@ using Buckminster.Os.Ffi;
 namespace Buckminster.Tests;
 
 // A fake platform module, shaped like the desktop host's ModulePlatformDesktop (which tests can't reference: it would drag pinvoke code into the wasm publishes): one module implementing both core's IPlatformEventSource and windowing's IPlatformWindowing. Events come from the composed Source; window ops hand out handles and track which are live, so no window ever exists on screen, but they keep the real seam's stale-handle contract: an op on a handle that isn't live throws InvalidOperationException, as the desktop host's does through FfiCall. Boot-listable because ModuleEvents and ModuleWindow depend on the platform interfaces it implements.
-public class ModulePlatformFake : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformClipboard, IPlatformSemantics
+public class ModulePlatformFake : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformClipboard, IPlatformSemantics, IPlatformGamepads
 {
     private ulong nextRid = 1;
     private readonly HashSet<RidWindow> live = new HashSet<RidWindow>();
@@ -52,6 +52,19 @@ public class ModulePlatformFake : IModule, IPlatformEventSource, IPlatformWindow
     (uint Written, uint Remaining) IPlatformEventSource.Poll(Span<byte> buffer)
     {
         return ((IPlatformEventSource)Source).Poll(buffer);
+    }
+
+    /// <summary>Whether the gamepad module has the platform's pads started. Pad records a test pushes go out whatever this says, as a host's tracker would not let them; a test checks it to see the module's start and stop.</summary>
+    public bool GamepadsStarted { get; private set; }
+
+    void IPlatformGamepads.StartGamepads()
+    {
+        GamepadsStarted = true;
+    }
+
+    void IPlatformGamepads.StopGamepads()
+    {
+        GamepadsStarted = false;
     }
 
     /// <summary>The display scale windows are created at, as a monitor's would be. A test changing it later pushes the scale change itself.</summary>
