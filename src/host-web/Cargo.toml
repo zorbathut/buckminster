@@ -11,9 +11,12 @@ path = "rust/lib.rs"
 [features]
 # The #[cfg(feature = "ffi-dump")] the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch, forwarded to the crates whose handles its exports name (Window, Surface) and enums its exports take (KeyModifiers).
 ffi-dump = ["buckminster-core/ffi-dump", "buckminster-input/ffi-dump", "buckminster-rll/ffi-dump", "buckminster-windowing/ffi-dump"]
+# The page's pads, forwarded from the executor root's own gamepad feature, so a web export links the gamepad package only when its project lists it (tools/lib/linkset.py). Without it, starting the pads is refused.
+gamepad = ["dep:buckminster-gamepad"]
 
 [dependencies]
 buckminster-core = { path = "../core" }
+buckminster-gamepad = { path = "../gamepad", optional = true }
 buckminster-input = { path = "../input" }
 buckminster-rll = { path = "../rll" }
 buckminster-windowing = { path = "../windowing" }

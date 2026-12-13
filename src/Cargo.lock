@@ -554,6 +554,7 @@ name = "buckminster-host-web"
 version = "0.0.1-dev"
 dependencies = [
  "buckminster-core",
+ "buckminster-gamepad",
  "buckminster-input",
  "buckminster-rll",
  "buckminster-test-support",

@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Gamepad input (`ModuleGamepad`, `Gamepad`).
 - License notices for a game's own third-party files, from the license files kept beside them (`notices/game.txt`).
 - Build types for running a game, from everything optimized to everything debuggable, with the game or the engine debuggable in between (`./tool.bat run --configuration`).
 - Lock-order checking for Rust locks (`buckminster_core::lock`, `lock_class!`).

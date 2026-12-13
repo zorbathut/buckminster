@@ -15,8 +15,8 @@ using Native = Buckminster.Host.Web.Ffi.Native;
 
 namespace Buckminster.Host.Web;
 
-// The web platform: windows are page canvases (src/host-web/cs/host.js), registered with this assembly's Rust half (src/host-web/rust/lib.rs) so the RLL can make a surface from a canvas's selector. Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, the RLL's IPlatformRenderSurfaces capability, the clipboard, and assistive tech through the page's accessibility mirror (IPlatformSemantics), which is always on. Events: each pump takes what the page queued (resizes, focus changes, keys, text, the mouse) and pushes it onto this instance's Rust event queue, which Poll drains as event-wire records. A canvas has no close request.
-internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces, IPlatformClipboard, IPlatformSemantics
+// The web platform: windows are page canvases (src/host-web/cs/host.js), registered with this assembly's Rust half (src/host-web/rust/lib.rs) so the RLL can make a surface from a canvas's selector. Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, the RLL's IPlatformRenderSurfaces capability, the clipboard, assistive tech through the page's accessibility mirror (IPlatformSemantics), which is always on, and the page's gamepads (IPlatformGamepads), sampled on its animation frames while the gamepad module has them started. Events: each pump takes what the page queued (resizes, focus changes, keys, text, the mouse) and pushes it onto this instance's Rust event queue, which Poll drains as event-wire records. A canvas has no close request.
+internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces, IPlatformClipboard, IPlatformSemantics, IPlatformGamepads
 {
     internal const string JsModule = "buckminster-host";
 
@@ -120,6 +120,18 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
         ApplySemantics(page!, canvases[window], Encoding.UTF8.GetString(buffer, 0, length));
     }
 
+    void IPlatformGamepads.StartGamepads()
+    {
+        Native.WebEventsGamepads(events, true);
+        SetGamepads(page!, true);
+    }
+
+    void IPlatformGamepads.StopGamepads()
+    {
+        SetGamepads(page!, false);
+        Native.WebEventsGamepads(events, false);
+    }
+
     void IPlatformClipboard.WriteClipboard(string text)
     {
         WriteClipboard(text);
@@ -152,6 +164,9 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
 
     [JSImport("removeCanvas", JsModule)]
     private static partial void RemoveCanvas(JSObject platform, string id);
+
+    [JSImport("setGamepads", JsModule)]
+    private static partial void SetGamepads(JSObject platform, bool started);
 
     [JSImport("setTitle", JsModule)]
     private static partial void SetTitle(string title);

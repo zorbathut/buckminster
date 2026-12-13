@@ -43,10 +43,10 @@ export function pageDevicePixelRatio() {
 
 // One platform module's page state: its event queue, in the order events happened across all its canvases, and its canvases' observers.
 export function createPlatform() {
-    return { queue: [], canvases: new Map() };
+    return { queue: [], canvases: new Map(), pads: null };
 }
 
-// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels, every observation, deduped by the Rust half), 'scale' (scale: the page's devicePixelRatio), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel', 'semantics' (active), 'action' (node, a mirrored node's id as a decimal string, action, number, text). A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last observed (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
+// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels, every observation, deduped by the Rust half), 'scale' (scale: the page's devicePixelRatio), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel', 'semantics' (active), 'action' (node, a mirrored node's id as a decimal string, action, number, text), and, with '-' for the window since a pad addresses none, 'pad' (index, id, mapping, buttons and axes: arrays of values) and 'padgone' (index). A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last observed (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
 const recordFields = {
     resized: ['width', 'height'],
     scale: ['scale'],
@@ -61,6 +61,8 @@ const recordFields = {
     cancel: [],
     semantics: ['active'],
     action: ['node', 'action', 'number', 'text'],
+    pad: ['index', 'id', 'mapping', 'buttons', 'axes'],
+    padgone: ['index'],
 };
 
 function encodeField(value) {
@@ -69,6 +71,9 @@ function encodeField(value) {
     }
     if (typeof value === 'string') {
         return encodeURIComponent(value);
+    }
+    if (Array.isArray(value)) {
+        return value.map(String).join(',');
     }
     return String(value);
 }
@@ -677,6 +682,59 @@ export function writeClipboard(text) {
     navigator.clipboard.writeText(text).catch((error) => {
         console.warn(`copying to the clipboard failed: ${error}`);
     });
+}
+
+// Starts or stops sampling the pads (IPlatformGamepads). While started, every animation frame of this page reads navigator.getGamepads() and queues a 'pad' record for each pad whose data changed since the last sample (the browser stamps every change) and a 'padgone' for each index that emptied; the Rust half turns them into pad records at the next pump. Sampling on the page's own frames rather than at each pump keeps taps longer than a frame, whatever the pump's cadence (on a threaded build the engine's frames run in a worker, and the Gamepad API exists only in the page). A browser shows no pad until a button is pressed or a stick moved on it, and updates none in a hidden page.
+export function setGamepads(platform, started) {
+    if (!started) {
+        if (platform.pads !== null) {
+            cancelAnimationFrame(platform.pads.frame);
+            platform.pads = null;
+        }
+        // Samples not yet taken belong to the stopped pads; a later start reports what's present afresh.
+        platform.queue = platform.queue.filter((event) => event.kind !== 'pad' && event.kind !== 'padgone');
+        return;
+    }
+    if (platform.pads !== null) {
+        return;
+    }
+    const pads = { frame: 0, known: new Map() };
+    platform.pads = pads;
+    const sample = () => {
+        if (platform.pads !== pads) {
+            return;
+        }
+        let present;
+        try {
+            // Absent where the browser offers no Gamepad API; refused under a Permissions-Policy without gamepad.
+            present = navigator.getGamepads();
+        } catch (error) {
+            console.error(`buckminster: the page can't read gamepads, so it reports none (${error})`);
+            platform.pads = null;
+            return;
+        }
+        const seen = new Set();
+        for (const pad of present) {
+            if (pad === null || !pad.connected) {
+                continue;
+            }
+            seen.add(pad.index);
+            const last = pads.known.get(pad.index);
+            if (last !== undefined && last.id === pad.id && last.timestamp === pad.timestamp) {
+                continue;
+            }
+            pads.known.set(pad.index, { id: pad.id, timestamp: pad.timestamp });
+            platform.queue.push({ kind: 'pad', window: '-', index: pad.index, id: pad.id, mapping: pad.mapping, buttons: Array.from(pad.buttons, (button) => button.value), axes: Array.from(pad.axes) });
+        }
+        for (const index of Array.from(pads.known.keys())) {
+            if (!seen.has(index)) {
+                pads.known.delete(index);
+                platform.queue.push({ kind: 'padgone', window: '-', index });
+            }
+        }
+        pads.frame = requestAnimationFrame(sample);
+    };
+    pads.frame = requestAnimationFrame(sample);
 }
 
 export function setTitle(title) {

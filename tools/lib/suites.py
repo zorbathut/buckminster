@@ -13,9 +13,14 @@ class CargoTest:
     package: str | None
     # The crate's tests load wgpu-native at run time; windows has no rpath, so its lib dir joins PATH (wgpu_native_env).
     wgpu_native_on_path: bool
+    # Features the crate's own tests need beyond its defaults: an optional package a host's feature links, which only the executor roots turn on.
+    features: tuple[str, ...] = ()
 
     def args(self) -> list[str]:
-        return ["test"] if self.package is None else ["test", "-p", self.package]
+        args = ["test"] if self.package is None else ["test", "-p", self.package]
+        if self.features:
+            args += ["--features", ",".join(self.features)]
+        return args
 
 
 RUST_NATIVE = (
@@ -27,6 +32,8 @@ RUST_NATIVE = (
     CargoTest("buckminster-host-desktop", False),
     CargoTest("buckminster-webgpu-sys", True),
     CargoTest("buckminster-rll", True),
+    CargoTest("buckminster-host-web", True, ("gamepad",)),
+    # Again without: a web export of a project without the gamepad package links host-web so, and its refusals are tested only here.
     CargoTest("buckminster-host-web", True),
 )
 

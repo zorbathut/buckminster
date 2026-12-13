@@ -13,6 +13,8 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ```rust
 pub mod tracker;
 
+pub mod web;
+
 /// A pad connected. The record's tail is its name, UTF-8. Its buttons and axes read released and centred until their own records say otherwise.
 #[buckminster_struct(event, tail)]
 #[repr(C)]
@@ -116,6 +118,42 @@ impl<P: PartialEq> GamepadTracker<P> {
     /// Ends the host's pump: applies everything reported since the last, under `focused` (whether one of the host's windows has focus now), and pushes the records.
     pub fn pump(&mut self, events: &mut EventQueue, focused: bool);
 }
+```
+
+### `crate::web`
+
+> The web host's pads: what the page samples from the browser's Gamepad API (`navigator.getGamepads()`), turned into reports for the shared tracker. Pure parsing over the page's numbers, so it builds and is tested natively; host-web feeds it.
+
+```rust
+/// The pads one web platform instance has heard of.
+#[derive(Default)]
+pub struct WebPads {
+    /* private fields */
+}
+
+impl WebPads {
+    pub fn start(&mut self);
+    pub fn stop(&mut self);
+
+    /// The page saw the pad at `index`: its `id` and `mapping` as the browser gives them, and the value of every button (0 to 1) and axis (-1 to 1, positive right and down) it reports.
+    pub fn snapshot(
+        &mut self,
+        index: u32,
+        id: &str,
+        mapping: &str,
+        buttons: &[f32],
+        axes: &[f32],
+    );
+
+    /// The page saw no pad at `index`, which held one.
+    pub fn gone(&mut self, index: u32);
+
+    /// Ends the host's pump; see [`GamepadTracker::pump`].
+    pub fn pump(&mut self, events: &mut EventQueue, focused: bool);
+}
+
+/// A browser's pad id split into the pad's name and its USB vendor and product ids (0 where the id has none). Chrome writes `Name (STANDARD GAMEPAD Vendor: 045e Product: 028e)`, without `STANDARD GAMEPAD ` for an unmapped pad, and `Name (XInput STANDARD GAMEPAD)` or `Name (STANDARD GAMEPAD)` where it knows no ids; Firefox writes `045e-028e-Name`, unpadded (`54c-5c4-Name`) on macOS. Anything else is all name.
+pub fn parse_id(id: &str) -> (String, u16, u16);
 ```
 
 ## C# -- assembly `Buckminster.Gamepad`

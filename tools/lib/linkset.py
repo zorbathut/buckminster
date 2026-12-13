@@ -83,9 +83,11 @@ def root_problems(root: RootManifest, floor: frozenset[str], package_crates: dic
             elif feature:
                 problems.append(f"{where}: '{package}' is in the floor (linked whatever the features), so its feature must be empty, not {list(feature)}")
         else:
-            wanted = (f"dep:{crate}",)
-            if crate not in root.optional or feature != wanted:
-                problems.append(f"{where}: '{package}' isn't in the floor, so '{crate}' must be an optional dependency and its feature exactly {list(wanted)}, not {list(feature)}")
+            # Beyond enabling the package's crate, the feature may forward to the same-named feature of a crate the host links, for a host whose own code handles the package's input (host-web's pads): `<crate>/<package>`.
+            wanted = f"dep:{crate}"
+            forwards = feature[1:]
+            if crate not in root.optional or feature[:1] != (wanted,) or any(forward.partition("/")[2] != package or not forward.partition("/")[0] for forward in forwards):
+                problems.append(f"{where}: '{package}' isn't in the floor, so '{crate}' must be an optional dependency and its feature {[wanted]}, optionally followed by forwards to the same-named feature of host crates ('<crate>/{package}'), not {list(feature)}")
     return problems
 
 

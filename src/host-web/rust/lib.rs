@@ -182,6 +182,10 @@ struct WebEvents {
     // Keys pressed into a composition, by DOM `code`: the page reports them, marked, and they and their releases go no further, as on desktop.
     ime_keys: DroppedKeys<String>,
     text: TextNormalizer,
+    // The windows the page last said have focus: more than one only between a pump's loss and gain records.
+    focused: Vec<Rid<Window>>,
+    #[cfg(feature = "gamepad")]
+    pads: buckminster_gamepad::web::WebPads,
 }
 
 #[track_caller]
@@ -222,6 +226,9 @@ fn web_events_create() -> Result<Rid<handle::WebEvents>, FfiError> {
             metrics: WindowMetrics::default(),
             ime_keys: DroppedKeys::default(),
             text: TextNormalizer::default(),
+            focused: Vec::new(),
+            #[cfg(feature = "gamepad")]
+            pads: buckminster_gamepad::web::WebPads::default(),
         }))
     })
 }
@@ -249,8 +256,34 @@ fn web_events_window_destroyed(
     with_event_queue(queue, "web events window destroyed", |queue| {
         queue.keys.forget(window);
         queue.ime_keys.forget_window(window);
+        queue.focused.retain(|focused| *focused != window);
         queue.metrics.forget(window)
     })
+}
+
+/// Starts or stops the queue's pads (`IPlatformGamepads`): while started, the page's pad snapshots become pad records. Refused by a build that doesn't link the gamepad package, which a game without the gamepad module never asks for.
+#[buckminster_export]
+fn web_events_gamepads(queue: Rid<handle::WebEvents>, started: bool) -> Result<(), FfiError> {
+    gamepads(queue, started)
+}
+
+#[cfg(feature = "gamepad")]
+fn gamepads(queue: Rid<handle::WebEvents>, started: bool) -> Result<(), FfiError> {
+    with_event_queue(queue, "web events gamepads", |queue| {
+        if started {
+            queue.pads.start();
+        } else {
+            queue.pads.stop();
+        }
+    })
+}
+
+#[cfg(not(feature = "gamepad"))]
+fn gamepads(_queue: Rid<handle::WebEvents>, _started: bool) -> Result<(), FfiError> {
+    Err(FfiError::new(
+        FfiCode::External,
+        "web events gamepads: this build doesn't link the gamepad package",
+    ))
 }
 
 /// Destroys an event queue, dropping any events still on it.
@@ -289,6 +322,8 @@ fn web_events_poll(queue: Rid<handle::WebEvents>, buf: &mut [u8]) -> Result<(u32
 /// - `cancel`: nothing more
 /// - `semantics`: active (the page's accessibility mirror is on; it always is, from a window's start)
 /// - `action`: node (its id, decimal), action (`semantics::action_name`'s), number, text (percent-encoded): assistive tech's request of a mirrored node
+/// - `pad`, with `-` for the window (a pad addresses none): index, id, mapping (both percent-encoded), buttons and axes (each a comma-separated list of values, empty for none): one pad's snapshot, the page's samples taken on its animation frames while the pads are started
+/// - `padgone`, with `-` for the window: index, where a pad was and isn't
 ///
 /// Booleans are `0` or `1`, numbers are JS's own decimal form, `code`, `key` and text are percent-encoded (`encodeURIComponent`), since a key can be any character, a session is the text-input session the page last heard of when the record was queued, and the modifiers are four booleans: shift, control, alt, meta. Each record is translated as the matching `web_event_*` function below describes. The page wrote every record, so a malformed one is an engine bug and fails the push, queueing nothing after it.
 #[buckminster_export]
@@ -296,6 +331,12 @@ fn web_events_push(queue: Rid<handle::WebEvents>, records: &str) -> Result<(), F
     for record in records.split('\n').filter(|record| !record.is_empty()) {
         push_record(queue, record)?;
     }
+    // The pump's end, when the focus it ends with is known.
+    #[cfg(feature = "gamepad")]
+    with_event_queue(queue, "web events push", |queue| {
+        let focused = !queue.focused.is_empty();
+        queue.pads.pump(&mut queue.events, focused);
+    })?;
     Ok(())
 }
 
@@ -305,6 +346,9 @@ fn push_record(queue: Rid<handle::WebEvents>, record: &str) -> Result<(), FfiErr
         parts: record.split('\t'),
     };
     let kind = fields.text_raw("kind")?;
+    if kind == "pad" || kind == "padgone" {
+        return push_pad_record(queue, kind, fields);
+    }
     let window = Rid::<Window>::from_raw(fields.parse::<u64>("window")?);
     match kind {
         "resized" => web_event_resized(
@@ -444,6 +488,76 @@ fn push_record(queue: Rid<handle::WebEvents>, record: &str) -> Result<(), FfiErr
     fields.finish()
 }
 
+// A pad record, read whether or not this build links the gamepad package, so a malformed one fails the push either way.
+fn push_pad_record(
+    queue: Rid<handle::WebEvents>,
+    kind: &str,
+    mut fields: Fields<'_>,
+) -> Result<(), FfiError> {
+    match fields.text_raw("window")? {
+        "-" => {}
+        other => {
+            return Err(fields.error(format!(
+                "field window is {other:?}, not '-': a pad addresses no window"
+            )));
+        }
+    }
+    let index: u32 = fields.parse("index")?;
+    if kind == "padgone" {
+        fields.finish()?;
+        return pad_gone(queue, index);
+    }
+    let id = fields.text("id")?;
+    let mapping = fields.text("mapping")?;
+    let buttons = fields.values("buttons")?;
+    let axes = fields.values("axes")?;
+    fields.finish()?;
+    pad_snapshot(queue, index, &id, &mapping, &buttons, &axes)
+}
+
+#[cfg(feature = "gamepad")]
+fn pad_snapshot(
+    queue: Rid<handle::WebEvents>,
+    index: u32,
+    id: &str,
+    mapping: &str,
+    buttons: &[f32],
+    axes: &[f32],
+) -> Result<(), FfiError> {
+    with_event_queue(queue, "web event pad", |queue| {
+        queue.pads.snapshot(index, id, mapping, buttons, axes)
+    })
+}
+
+#[cfg(feature = "gamepad")]
+fn pad_gone(queue: Rid<handle::WebEvents>, index: u32) -> Result<(), FfiError> {
+    with_event_queue(queue, "web event pad gone", |queue| queue.pads.gone(index))
+}
+
+// The page sends pad records only once started, which this build refuses.
+#[cfg(not(feature = "gamepad"))]
+fn pad_snapshot(
+    _queue: Rid<handle::WebEvents>,
+    _index: u32,
+    _id: &str,
+    _mapping: &str,
+    _buttons: &[f32],
+    _axes: &[f32],
+) -> Result<(), FfiError> {
+    Err(FfiError::new(
+        FfiCode::External,
+        "web event pad: this build doesn't link the gamepad package, so its pads were never started",
+    ))
+}
+
+#[cfg(not(feature = "gamepad"))]
+fn pad_gone(_queue: Rid<handle::WebEvents>, _index: u32) -> Result<(), FfiError> {
+    Err(FfiError::new(
+        FfiCode::External,
+        "web event pad gone: this build doesn't link the gamepad package, so its pads were never started",
+    ))
+}
+
 // One record's fields, read in order, each failure naming the field and the record.
 struct Fields<'a> {
     record: &'a str,
@@ -493,6 +607,23 @@ impl<'a> Fields<'a> {
                 "field {name} is {field:?}, not percent-encoded UTF-8"
             ))
         })
+    }
+
+    // A comma-separated list of finite numbers, empty for none.
+    fn values(&mut self, name: &str) -> Result<Vec<f32>, FfiError> {
+        let field = self.text_raw(name)?;
+        if field.is_empty() {
+            return Ok(Vec::new());
+        }
+        field
+            .split(',')
+            .map(|value| value.parse::<f32>().ok().filter(|value| value.is_finite()))
+            .collect::<Option<Vec<f32>>>()
+            .ok_or_else(|| {
+                self.error(format!(
+                    "field {name} is {field:?}, not a comma-separated list of finite numbers"
+                ))
+            })
     }
 
     fn modifiers(&mut self) -> Result<Flags<KeyModifiers>, FfiError> {
@@ -582,6 +713,10 @@ fn web_event_focus_changed(
     focused: bool,
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web event focus changed", |queue| {
+        queue.focused.retain(|known| *known != window);
+        if focused {
+            queue.focused.push(window);
+        }
         if !focused {
             // Buttons too: under pointer capture their releases still arrive, but desktop's don't, so they are released here as there, and the late ones pair with nothing.
             queue.mouse.release_all(&mut queue.events, window);
@@ -894,6 +1029,15 @@ mod tests {
         unsafe { std::ptr::read_unaligned(record[12..].as_ptr().cast::<T>()) }
     }
 
+    // A record whose struct a tail follows.
+    #[cfg(feature = "gamepad")]
+    fn payload_prefix<T: EventPayload>(record: &[u8]) -> T {
+        let (type_id, size) = header(record);
+        assert_eq!(type_id, T::TYPE_ID.raw());
+        assert!(size >= std::mem::size_of::<T>());
+        unsafe { std::ptr::read_unaligned(record[12..].as_ptr().cast::<T>()) }
+    }
+
     #[buckminster_test_support::test]
     fn pushed_events_poll_as_windowing_records_in_order() {
         let queue = web_events_create().expect("create");
@@ -1134,6 +1278,111 @@ mod tests {
                 error.message
             );
         }
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    #[buckminster_test_support::test]
+    fn a_malformed_pad_record_fails_the_push_whatever_the_build_links() {
+        let queue = web_events_create().expect("create");
+        for (records, says) in [
+            ("pad\t7\t0\tid\tstandard\t\t", "a pad addresses no window"),
+            ("pad\t-\tx\tid\tstandard\t\t", "field index"),
+            (
+                "pad\t-\t0\tid\tstandard\t1,nope\t",
+                "comma-separated list of finite numbers",
+            ),
+            (
+                "pad\t-\t0\tid\tstandard\t1,NaN\t",
+                "comma-separated list of finite numbers",
+            ),
+            ("padgone\t-\t0\t1", "unexpected field"),
+        ] {
+            let error = web_events_push(queue, records).expect_err(records);
+            assert_eq!(error.code, FfiCode::InvalidArgument);
+            assert!(
+                error.message.contains(says),
+                "{records:?}: {}",
+                error.message
+            );
+        }
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    #[cfg(not(feature = "gamepad"))]
+    #[buckminster_test_support::test]
+    fn a_build_without_the_gamepad_package_refuses_pads() {
+        let queue = web_events_create().expect("create");
+        assert_eq!(
+            web_events_gamepads(queue, true).expect_err("start").code,
+            FfiCode::External
+        );
+        assert_eq!(
+            web_events_push(queue, "pad\t-\t0\tid\tstandard\t1\t0")
+                .expect_err("pad")
+                .code,
+            FfiCode::External
+        );
+        assert_eq!(
+            web_events_push(queue, "padgone\t-\t0")
+                .expect_err("gone")
+                .code,
+            FfiCode::External
+        );
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    // The page's pads become pad records while started, their input only while a window has focus as the pump ends.
+    #[cfg(feature = "gamepad")]
+    #[buckminster_test_support::test]
+    fn pad_snapshots_become_pad_records_and_their_input_follows_focus() {
+        use buckminster_gamepad::{
+            EventGamepadButton, EventGamepadConnected, EventGamepadDisconnected,
+        };
+        let queue = web_events_create().expect("create");
+        let pads = |queue| -> Vec<String> {
+            let mut buf = [0u8; 4096];
+            let (written, _) = web_events_poll(queue, &mut buf).expect("poll");
+            let mut lines = Vec::new();
+            let mut at = 0;
+            while at < written as usize {
+                let (type_id, size) = header(&buf[at..]);
+                let record = &buf[at..at + 12 + size];
+                if type_id == EventGamepadConnected::TYPE_ID.raw() {
+                    let e: EventGamepadConnected = payload_prefix(record);
+                    lines.push(format!(
+                        "connected {} {:04x}:{:04x}",
+                        e.pad, e.vendor, e.product
+                    ));
+                } else if type_id == EventGamepadButton::TYPE_ID.raw() {
+                    let e: EventGamepadButton = payload(record);
+                    lines.push(format!(
+                        "{:?} {}{}",
+                        e.button,
+                        if e.pressed { "down" } else { "up" },
+                        if e.cancelled { " cancelled" } else { "" }
+                    ));
+                } else if type_id == EventGamepadDisconnected::TYPE_ID.raw() {
+                    lines.push("disconnected".to_owned());
+                }
+                at += 12 + size;
+            }
+            lines
+        };
+        let press = "pad\t-\t0\t045e-028e-Pad\tstandard\t1,0\t0,0,0,0";
+        let release = "pad\t-\t0\t045e-028e-Pad\tstandard\t0,0\t0,0,0,0";
+        // Not started: the page sends none, and a stray one is dropped.
+        web_events_push(queue, press).expect("push");
+        assert_eq!(pads(queue), Vec::<String>::new());
+        web_events_gamepads(queue, true).expect("start");
+        web_events_push(queue, &format!("focus\t7\t1\n{press}")).expect("push");
+        assert_eq!(pads(queue), vec!["connected 1 045e:028e", "FaceSouth down"]);
+        // Focus moving between two windows within a pump releases nothing.
+        web_events_push(queue, "focus\t7\t0\nfocus\t8\t1").expect("push");
+        assert_eq!(pads(queue), Vec::<String>::new());
+        web_events_push(queue, "focus\t8\t0").expect("push");
+        assert_eq!(pads(queue), vec!["FaceSouth up cancelled"]);
+        web_events_push(queue, &format!("{release}\npadgone\t-\t0")).expect("push");
+        assert_eq!(pads(queue), vec!["disconnected"]);
         web_events_destroy(queue).expect("destroy");
     }
 

@@ -81,6 +81,14 @@ class RootProblems(unittest.TestCase):
 
     def test_an_optional_packages_feature_must_enable_its_dependency(self) -> None:
         self.assertNotEqual(linkset.root_problems(_root({**_GOOD, "testtext": ()}), _FLOOR, _CRATES), [])
+        self.assertNotEqual(linkset.root_problems(_root({**_GOOD, "testtext": ("test-host/testtext",)}), _FLOOR, _CRATES), [])
+
+    def test_an_optional_packages_feature_may_forward_to_the_same_feature_of_a_host_crate(self) -> None:
+        self.assertEqual(linkset.root_problems(_root({**_GOOD, "testtext": ("dep:test-text", "test-host/testtext")}), _FLOOR, _CRATES), [])
+
+    def test_a_forward_to_another_feature_or_no_crate_is_refused(self) -> None:
+        self.assertNotEqual(linkset.root_problems(_root({**_GOOD, "testtext": ("dep:test-text", "test-host/other")}), _FLOOR, _CRATES), [])
+        self.assertNotEqual(linkset.root_problems(_root({**_GOOD, "testtext": ("dep:test-text", "testtext")}), _FLOOR, _CRATES), [])
 
 
 if __name__ == "__main__":
