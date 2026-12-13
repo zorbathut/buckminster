@@ -126,6 +126,15 @@ def decode_png(data: bytes) -> windowsmoke.Image:
     return windowsmoke.Image(width=width, height=height, rgb=bytes(rgb))
 
 
+# What the RLL logs on a surface's first successful present (src/rll/rust/surface.rs FIRST_PRESENT, which projectsmoke_test pins to this): the generic evidence that a project drew, since a project with no code has no log line of its own and draws black, which a page's own background is too. On web it means the frame was submitted, not shown.
+FIRST_PRESENT = "presented its first frame"
+
+
+def presented(lines: list[str]) -> bool:
+    """Whether a run's output holds the RLL's first-present record."""
+    return any(FIRST_PRESENT in line for line in lines)
+
+
 # The console levels that fail a page (wasmbrowser.LoadedPage.console's words): the engine's Warn and Error records reach the console's error stream.
 _FAILING_LEVELS = ("error:", "warning:", "exception:", "assert:")
 

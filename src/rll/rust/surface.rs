@@ -201,7 +201,7 @@ fn canvas_surface(instance: wg::WGPUInstance, selector: &std::ffi::CStr) -> wg::
     unsafe { wg::wgpuInstanceCreateSurface(instance, &descriptor) }
 }
 
-// What a surface's first successful present logs after its handle, once per surface: a sentinel tooling matches as the evidence a project drew (tools/lib/projectsmoke.py FIRST_PRESENT, pinned to this by its test), so changing it means changing that. On web, where Present only ends the frame, it means the first frame was submitted.
+// What a surface's first successful present logs after its handle, once per surface: a sentinel tooling matches as the evidence a project drew (tools/lib/websmoke.py FIRST_PRESENT, pinned to this by projectsmoke_test), so changing it means changing that. On web, where Present only ends the frame, it means the first frame was submitted.
 const FIRST_PRESENT: &str = "presented its first frame";
 
 // What a surface presents through.

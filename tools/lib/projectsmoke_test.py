@@ -5,8 +5,9 @@ import unittest
 
 from lib import projectsmoke
 from lib import util
+from lib import websmoke
 
-_PRESENT = f"[Info] buckminster_rll::surface ./src/rll/rust/surface.rs:1 render_surface_present: surface 0x1 {projectsmoke.FIRST_PRESENT}"
+_PRESENT = f"[Info] buckminster_rll::surface ./src/rll/rust/surface.rs:1 render_surface_present: surface 0x1 {websmoke.FIRST_PRESENT}"
 _CLEAN = f"{_PRESENT}\nBuckminster Test: finished after 12 ticks, shutting down clean\nBUCKMINSTER-EXIT ticks=12\n"
 
 
@@ -23,7 +24,7 @@ class JudgeDesktop(unittest.TestCase):
             "no sentinel": (0, _PRESENT + "\n", ""),
             "a sentinel inside a line": (0, f"{_PRESENT}\nsaid BUCKMINSTER-EXIT ticks=12\n", ""),
             "no ticks": (0, _CLEAN.replace("ticks=12", "ticks=0"), ""),
-            "no first present": (0, _CLEAN.replace(projectsmoke.FIRST_PRESENT, "configured"), ""),
+            "no first present": (0, _CLEAN.replace(websmoke.FIRST_PRESENT, "configured"), ""),
             "anything on stderr": (0, _CLEAN, "[Warn] cs something\n"),
         }
         for name, (returncode, stdout, stderr) in cases.items():
@@ -53,7 +54,7 @@ class FirstPresent(unittest.TestCase):
     def test_the_rll_logs_the_text_the_smokes_wait_for(self) -> None:
         # The two must agree and can't share code; a mismatch would fail every project row only after a full build.
         with open(os.path.join(util.repo_root(), "src", "rll", "rust", "surface.rs"), encoding="utf-8") as source:
-            self.assertIn(f'const FIRST_PRESENT: &str = "{projectsmoke.FIRST_PRESENT}";', source.read())
+            self.assertIn(f'const FIRST_PRESENT: &str = "{websmoke.FIRST_PRESENT}";', source.read())
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""The generic project smokes: the run every project gets from the tooling, whatever its code does, so a project can't go unrun. A desktop run starts the project's executable windowed in an X session of its own (xsession) on lavapipe, waits for its first frame, lets it run DWELL seconds, then asks each of its windows to close, as a window manager's close button does, and requires a clean exit: code 0, the host's exit sentinel after at least one tick, nothing on stderr. A web run loads the project's published page in a headed browser, on whatever screen the caller gives it, waits for its first frame, lets it run DWELL seconds, and requires a console with nothing at warning level or above; a canvas has no close request, so the web run has no shutdown to judge. The evidence of a first frame is the RLL's FIRST_PRESENT record. The pure verdicts are pinned by projectsmoke_test.py."""
+"""The generic project smokes: the run every project gets from the tooling, whatever its code does, so a project can't go unrun. A desktop run starts the project's executable windowed in an X session of its own (xsession) on lavapipe, waits for its first frame, lets it run DWELL seconds, then asks each of its windows to close, as a window manager's close button does, and requires a clean exit: code 0, the host's exit sentinel after at least one tick, nothing on stderr. A web run loads the project's published page in a headed browser, on whatever screen the caller gives it, waits for its first frame, lets it run DWELL seconds, and requires a console with nothing at warning level or above; a canvas has no close request, so the web run has no shutdown to judge. The evidence of a first frame is the RLL's first-present record (websmoke.FIRST_PRESENT). The pure verdicts are pinned by projectsmoke_test.py."""
 
 import os
 import subprocess
@@ -13,8 +13,6 @@ from lib import websmoke
 from lib import windowsmoke
 from lib import xsession
 
-# What the RLL logs on a surface's first successful present (src/rll/rust/surface.rs FIRST_PRESENT, which projectsmoke_test pins to this): the generic evidence that a project drew, since a project with no code has no log line of its own and draws black, which a page's own background is too.
-FIRST_PRESENT = "presented its first frame"
 # How long a run goes on past its first frame before it's judged, so a project that logs a warning or an error, or a desktop one that crashes, after its first frame fails too.
 DWELL = 3.0
 # How long a run may take to show its first frame, and a desktop host to exit once asked to close.
@@ -26,13 +24,8 @@ _DESKTOP_SCALE = 1.0
 _DESKTOP_PREREQUISITES = [xsession.XVFB, xsession.XDOTOOL, xsession.XKBCOMMON, xsession.LIBX11, xsession.LAVAPIPE]
 
 
-def presented(lines: list[str]) -> bool:
-    """Whether the run's output holds the RLL's first-present record."""
-    return any(FIRST_PRESENT in line for line in lines)
-
-
 def _present_reasons(lines: list[str]) -> list[str]:
-    return [] if presented(lines) else [f"the RLL never logged a surface's first present ('{FIRST_PRESENT}'): the project never drew a frame"]
+    return [] if websmoke.presented(lines) else [f"the RLL never logged a surface's first present ('{websmoke.FIRST_PRESENT}'): the project never drew a frame"]
 
 
 def judge_desktop(returncode: int, stdout: str, stderr: str) -> list[str]:
@@ -80,7 +73,7 @@ def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str) -> windowsmoke.Ou
 def _drive_desktop(host: subprocess.Popen[str], stdout: xsession.OutputCollector, display: str, env: dict[str, str]) -> str | None:
     """Waits for the first frame, dwells, asks every window of the host to close, and waits for the host to exit. Returns why the smoke had to end the run, or None once the host exited by itself."""
     deadline = time.monotonic() + _START_TIMEOUT
-    while not presented(stdout.text().splitlines()):
+    while not websmoke.presented(stdout.text().splitlines()):
         remaining = deadline - time.monotonic()
         if host.poll() is not None:
             # Exited before its first frame: the verdict names what's missing.
@@ -118,8 +111,8 @@ def run_web(browser: browsers.Browser, executable: str, page_dir: str, screen: w
     """Loads the published page in `page_dir` in `browser` on `screen`, headed (isolated as wasmbrowser.PageOpener's: a threaded web variant's page needs it), and judges its console once it has drawn and run DWELL seconds more, or once it has had _START_TIMEOUT seconds to draw."""
     with browser.open_page(executable, page_dir, "index.html", screen, None, isolated) as page:
         try:
-            _poll(page, lambda: presented(page.console), _START_TIMEOUT)
-            if presented(page.console):
+            _poll(page, lambda: websmoke.presented(page.console), _START_TIMEOUT)
+            if websmoke.presented(page.console):
                 _poll(page, lambda: False, DWELL)
             broke_off: list[str] = []
         except (RuntimeError, TimeoutError) as error:
