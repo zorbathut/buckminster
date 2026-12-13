@@ -511,7 +511,7 @@ public class LogPipelineTests
     {
         List<LogRecord> received = new List<LogRecord>();
         using EngineScope engine = CreateEngine(record => received.Add(record));
-        engine.Expect(LogLevel.Error, record => record.Category == "buckminster_core::logging");
+        engine.Expect(LogLevel.Error, record => record.Category == "buckminster_core::probe");
         Native.LogTestEmitOffThread("from a worker");
         Assert.That(received, Has.Count.EqualTo(1));
         Assert.That(received[0].Message, Is.EqualTo("from a worker"));
@@ -521,7 +521,7 @@ public class LogPipelineTests
             Assert.That(received[0].Trace, Is.Null);
             return;
         }
-        Assert.That(received[0].Trace, Is.Not.Null);
+        Assert.That(received[0].Trace, Does.Contain("log_error_from_worker"));
         Assert.That(received[0].Trace, Does.Not.Contain("--- managed ---"));
     }
 

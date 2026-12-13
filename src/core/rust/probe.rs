@@ -471,6 +471,12 @@ fn test_descriptor_echo(descriptor: TestDescriptor<'_>, out: &mut [u8]) -> usize
     text.len()
 }
 
+// The off-thread log export's emitting frame (logging::log_test_emit_off_thread). It lives outside the logging module because the trace pruner strips logging's frames as machinery, which would leave the record no frame of its emitter's to show; never inlined, so the frame exists in every build.
+#[inline(never)]
+pub(crate) fn log_error_from_worker(message: &str) {
+    log::error!("{message}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -700,11 +700,9 @@ fn log_js_stack(buf: &mut [u8]) -> u32 {
 #[buckminster_export]
 fn log_test_emit_off_thread(msg: &str) -> Result<(), FfiError> {
     let message = msg.to_string();
-    std::thread::spawn(move || {
-        log::error!("{message}");
-    })
-    .join()
-    .map_err(|_| FfiError::new(FfiCode::Panic, "off-thread log emitter panicked"))?;
+    std::thread::spawn(move || crate::probe::log_error_from_worker(&message))
+        .join()
+        .map_err(|_| FfiError::new(FfiCode::Panic, "off-thread log emitter panicked"))?;
     Ok(())
 }
 
