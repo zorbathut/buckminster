@@ -61,6 +61,8 @@ def layout(repo_root: str) -> Layout:
 EXCLUDED_PREFIXES = (
     # Vendored: someone else's code.
     "src/compat-godot/vendor/",
+    # The dec package is vendored whole: its cs/ is only the project that builds vendor/.
+    "src/dec/",
     # Test code: harnesses and helpers, not what's under test.
     "src/test-macros/",
     "src/test-support/",

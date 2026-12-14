@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- dec: Dec, the serializer, cloner and checksummer PLAN.md names, with its recorder_enumerator extra (delegates, closures and iterators made recordable), vendored in ../vendor (namespaces Dec and Dec.RecorderEnumerator; provenance in its VERSION.txt), built as one assembly. Managed only, no FFI, no module to boot. -->
+
+    <PropertyGroup>
+        <!-- Dec predates nullable annotations. -->
+        <Nullable>disable</Nullable>
+        <!-- Upstream's doc comments name two parameters that no longer exist (Parser.cs, ParserModular.cs); a warning rather than a local patch, since it's doc text only. -->
+        <NoWarn>$(NoWarn);CS1572</NoWarn>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Compile Include="../vendor/dec/*.cs" Link="vendor/dec/%(Filename)%(Extension)" />
+        <Compile Include="../vendor/recorder_enumerator/*.cs" Link="vendor/recorder_enumerator/%(Filename)%(Extension)" />
+        <!-- Upstream's trimmer roots, embedded as upstream's dec.csproj does, so a trimmed web build keeps what Dec reaches by reflection. -->
+        <EmbeddedResource Include="../vendor/dec/ILLink.Descriptors.xml" LogicalName="ILLink.Descriptors.xml" />
+    </ItemGroup>
+
+</Project>

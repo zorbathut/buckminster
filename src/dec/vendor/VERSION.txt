@@ -4,6 +4,8 @@ Why: Dec is PLAN.md's serializer, cloner and checksummer (PLAN.md "Serialization
 
 Upstream's caveats that matter here (extra/recorder_enumerator/README.md): recorder_enumerator reflects into runtime internals and is "not designed for Mono", which every web build runs on, and records moved between runtimes "will break catastrophically". ../tests/cs is what shows it working on Mono (interpreted, AOT and trimmed); a desktop record doesn't load on the web.
 
+Depth: browsers give WebAssembly a stack .NET can't measure, so Dec counts nesting against limits the app chooses (Config.SetEnvironmentLimits), and refuses to work in a browser until one is chosen. The engine chooses browser limits on every platform (../cs/DecLimits.cs, owner call, 2026-12-18), so desktop runs into the limits a browser would.
+
 Build settings standing in for patches (../cs/Buckminster.Dec.csproj): nullable annotations off, as upstream has none; CS1572 suppressed, for two doc comments naming a parameter that no longer exists (Parser.cs, ParserModular.cs).
 
 Not vendored: src/AssemblyInfo.cs, whose InternalsVisibleTo grants name upstream's test and tool assemblies (and ./tool.bat check refuses grants to anything but Buckminster.Tests*); the csproj files; Unity's Dec.asmdef and its .meta; LICENSE-UNLICENSE; the modding extra (extra/modding, which Planefarer uses), the README, docs, examples, benchmarks and tests (Dec's own suite isn't run here: it runs in Dec's own test matrix, wasm included, and ../tests/cs pins what the engine relies on, on every runtime it ships on; owner, 2026-12-14).
