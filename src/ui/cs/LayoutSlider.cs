@@ -310,7 +310,7 @@ public sealed class LayoutSlider : Layout
                 return;
             }
             // A second pointer's press waits out the first's drag rather than starting another.
-            if (dragger == null && pending.TryGetValue(motion.Pointer, out (Vector2F At, float? Grab) press) && MathF.Abs(at.X - press.At.X) >= LayoutScroll.DragSlop)
+            if (dragger == null && pending.TryGetValue(motion.Pointer, out (Vector2F At, float? Grab) press) && MathF.Abs(at.X - press.At.X) >= motion.Node.OwnLength(LayoutScroll.DragSlop))
             {
                 pending.Remove(motion.Pointer);
                 motion.Claim();

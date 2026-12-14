@@ -69,18 +69,18 @@ internal static class UiGeometry
         atlas.BeginFrame();
         foreach (Node top in root.TopsInOrder())
         {
-            Walk(top, target, atlas, batches);
+            Walk(top, target, top.EffectiveScale, atlas, batches);
         }
         return batches;
     }
 
-    private static void Walk(Node node, Rect2F clip, GlyphAtlas atlas, List<UiBatch> batches)
+    // `scale` is the node's effective scale, carried down rather than walked up for every node.
+    private static void Walk(Node node, Rect2F clip, float scale, GlyphAtlas atlas, List<UiBatch> batches)
     {
         if (!node.IsPlacedSelf)
         {
             return;
         }
-        float scale = node.Root.Scale;
         Vector2F size = node.Size;
         Rect2F edges = node.PhysicalEdges();
         Vector2F origin = edges.Min;
@@ -97,7 +97,7 @@ internal static class UiGeometry
         {
             foreach (Node child in node.ChildrenInPaintOrder)
             {
-                Walk(child, childClip, atlas, batches);
+                Walk(child, childClip, scale, atlas, batches);
             }
         }
         // Inside the node's edge, so only its ancestors' clips apply.

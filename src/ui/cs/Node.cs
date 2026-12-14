@@ -1572,6 +1572,21 @@ public sealed class Node
         }
     }
 
+    // Physical pixels per one of this node's own units: what its draw list, text and local positions are measured against.
+    internal float EffectiveScale
+    {
+        get
+        {
+            return root.Scale;
+        }
+    }
+
+    // A distance in the root's logical units (a gesture's slop, which measures the pointer, not content) in this node's own units.
+    internal float OwnLength(float rootLength)
+    {
+        return rootLength * root.Scale / EffectiveScale;
+    }
+
     internal Vector2F AbsolutePosition()
     {
         Vector2F sum = Vector2F.Zero;
@@ -2071,23 +2086,22 @@ public sealed class Node
         }
     }
 
-    // Repaints every placed node in this subtree whose draw list is stale.
-    internal void PaintSubtree()
+    // Repaints every placed node in this subtree whose draw list is stale. `scale` is this node's effective scale, carried down rather than walked up for every node.
+    internal void PaintSubtree(float scale)
     {
         if (!placed)
         {
             return;
         }
-        PaintIfStale();
+        PaintIfStale(scale);
         foreach (Node child in ChildrenInPaintOrder)
         {
-            child.PaintSubtree();
+            child.PaintSubtree(scale);
         }
     }
 
-    private void PaintIfStale()
+    private void PaintIfStale(float scale)
     {
-        float scale = root.Scale;
         if (!paintDirty && paintedSize == size && paintedScale == scale && paintedFailed == failed)
         {
             return;

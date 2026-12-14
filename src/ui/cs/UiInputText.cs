@@ -62,7 +62,7 @@ public sealed partial class UiInput
             if (behavior.EditView(user) is TextEditView view)
             {
                 Rect2F edges = node.PhysicalEdges();
-                float scale = node.Root.Scale;
+                float scale = node.EffectiveScale;
                 Rect2F caret = new Rect2F(edges.Min + view.Caret.Min * scale, edges.Min + view.Caret.Max * scale);
                 return new TextInputState(user.EditSession, view.Value, view.SelectionStart, view.SelectionEnd, caret);
             }

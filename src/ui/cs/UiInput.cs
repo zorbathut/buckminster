@@ -1111,7 +1111,7 @@ public sealed partial class UiInput
     // A surface position in the node's logical coordinates, from the snapped top-left it is drawn and hit at.
     internal static Vector2F Local(Node node, Vector2F surfacePosition)
     {
-        return (surfacePosition - node.PhysicalEdges().Min) / node.Root.Scale;
+        return (surfacePosition - node.PhysicalEdges().Min) / node.EffectiveScale;
     }
 
     // ---------- State

@@ -373,7 +373,7 @@ public sealed class UiRoot
         UpdateLayout();
         foreach (Node top in TopsInOrder())
         {
-            top.PaintSubtree();
+            top.PaintSubtree(top.EffectiveScale);
         }
     }
 

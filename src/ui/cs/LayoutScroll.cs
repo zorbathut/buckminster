@@ -7,7 +7,7 @@ namespace Buckminster.Ui;
 /// <summary>A vertical scroll viewport over at most one child. The content is laid out at the viewport's width; if it is then taller than the viewport, the scroll bar's width (<see cref="BarThickness"/>, else its style's) is reserved at the inline end and the content is laid out again at the narrower width. That decision is made once per arrange, so a bar can't flicker on and off. The content is placed at -<see cref="Offset"/>, clamped to the scrollable range, and clipped to the viewport when drawn. The bar is painted from <see cref="Style"/>: a track, and a thumb as long as the share of the content in view.</summary>
 public sealed class LayoutScroll : Layout
 {
-    // A touch or pen drag scrolls once it has moved this far (logical units), so a tap on content still reaches it.
+    // A touch or pen drag scrolls once it has moved this far (the root's logical units, whatever the node's zoom: it measures the pointer), so a tap on content still reaches it.
     internal const float DragSlop = 8;
 
     private float? barThickness;
@@ -377,7 +377,7 @@ public sealed class LayoutScroll : Layout
             Vector2F at = motion.LocalPosition;
             if (!drag.Dragging)
             {
-                if (MathF.Abs(at.Y - drag.From.Y) < DragSlop)
+                if (MathF.Abs(at.Y - drag.From.Y) < motion.Node.OwnLength(DragSlop))
                 {
                     return;
                 }
