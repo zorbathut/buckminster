@@ -252,7 +252,7 @@ def report_untracked(repo_root: str, display: Display) -> None:
         return
     display.progress(f"snapshot includes {len(paths)} untracked file(s):")
     for path in paths:
-        size = os.lstat(os.path.join(repo_root, path)).st_size
+        size = os.lstat(os.path.join(repo_root, *path.split("/"))).st_size
         display.progress(f"  {path}" + (f" ({size / LARGE_UNTRACKED_BYTES:.1f} MB)" if size >= LARGE_UNTRACKED_BYTES else ""))
 
 

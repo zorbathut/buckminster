@@ -161,7 +161,7 @@ def cache_key(name: str, repo: str, sources: list[str]) -> str:
     digest = hashlib.sha256()
     for relative in sorted(sources):
         digest.update(relative.encode("utf-8") + b"\0")
-        with open(os.path.join(repo, relative), "rb") as handle:
+        with open(os.path.join(repo, *relative.split("/")), "rb") as handle:
             digest.update(hashlib.sha256(handle.read()).digest())
     # GitHub's hosted runners name their image in the environment; elsewhere there is no image to track.
     image = os.environ.get("ImageVersion", "")
