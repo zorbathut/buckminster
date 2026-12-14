@@ -132,7 +132,7 @@ def _run_desktop_smoke(dotnet: str, dll: str) -> bool:
     print("Executing: " + " ".join(command))
     ok = True
     try:
-        completed = subprocess.run(command, cwd=util.repo_root(), capture_output=True, text=True, timeout=120)
+        completed = util.run_console_text(command, cwd=util.repo_root(), timeout=120)
         print(completed.stdout, end="")
         if completed.stderr:
             print("--- host stderr ---")
@@ -683,7 +683,7 @@ def _check_variant_backstop(dotnet: str) -> bool:
     command = [dotnet, "build", os.path.join(host, "Buckminster.Tests.Wasm.csproj"), "-c", "Release", "-p:WasmEnableThreads=true"]
     print("Executing: " + " ".join(command))
     try:
-        completed = subprocess.run(command, cwd=util.repo_root(), capture_output=True, text=True, timeout=600)
+        completed = util.run_console_text(command, cwd=util.repo_root(), timeout=600)
     finally:
         _remove_tree(variant.obj_root(host))
         _remove_tree(os.path.join(host, "bin", os.path.basename(variant.obj_root(host))))

@@ -72,7 +72,7 @@ def link_dir(link: str, target: str) -> None:
     """A directory link: a symlink on POSIX, a junction on Windows (no admin rights or developer mode needed). A concurrent run having made the same link first is success; a link pointing elsewhere is not."""
     try:
         if util.platformswitch(linux=False, windows=True, mac=False):
-            result = subprocess.run(["cmd", "/c", "mklink", "/J", link, target], capture_output=True, text=True)
+            result = util.run_console_text(["cmd", "/c", "mklink", "/J", link, target])
             if result.returncode != 0 and not os.path.lexists(link):
                 raise Abort(f"could not create the junction {link} -> {target}: {result.stdout.strip()} {result.stderr.strip()}")
         else:

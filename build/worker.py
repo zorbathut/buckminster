@@ -109,7 +109,8 @@ def find_uncovered(root: str) -> list[str]:
     """The ignored paths the tested commit's own build guard reports as uncovered (buildguard.uncovered_outputs), the same rule its build-outputs-covered check fails on. A commit from before the build guard has no such check, so nothing ignored needs to go. Only meaningful after `git clean`, whose leftovers would otherwise be listed too."""
     if not os.path.exists(os.path.join(root, "tools", "lib", "buildguard.py")):
         return []
-    result = subprocess.run([sys.executable, "-I", "-c", _UNCOVERED_SCRIPT, root], cwd=root, capture_output=True, text=True)
+    # -X utf8 as the tool runs it (ARCHITECTURE.md "Build tooling"): -I ignores PYTHONUTF8.
+    result = subprocess.run([sys.executable, "-X", "utf8", "-I", "-c", _UNCOVERED_SCRIPT, root], cwd=root, capture_output=True, text=True)
     if result.returncode != 0:
         raise GuardError(f"the tested commit's build guard couldn't list its uncovered outputs:\n{result.stderr}")
     try:

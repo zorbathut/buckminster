@@ -1,4 +1,4 @@
-"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, no file in a Buckminster.* namespace has a file-level `using Godot;`, emscripten JS library functions declare their signatures, and no public static conversion is named result-last (`XToY`). Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
+"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, no file in a Buckminster.* namespace has a file-level `using Godot;`, emscripten JS library functions declare their signatures, no public static conversion is named result-last (`XToY`), and every Python the tools start with -I also passes -X utf8. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
 
 import os
 import re
@@ -324,6 +324,23 @@ def git_ls_files_violations(files: dict[str, str]) -> list[str]:
     return violations
 
 
+# A Python started with -I, which ignores PYTHONUTF8: in a tool's argv list, or after MSBuild's $(BuckminsterPython).
+_ISOLATED_PYTHON = re.compile(r"[\"']-I[\"']|\$\(BuckminsterPython\)&quot;\s+(?:-X\s+utf8\s+)?-I\b")
+_UTF8_FLAG = re.compile(r"[\"']-X[\"'],\s*[\"']utf8[\"']|-X\s+utf8")
+
+
+def isolated_python_violations(files: dict[str, str]) -> list[str]:
+    """Every Python the tools start with -I also passes -X utf8, since -I ignores the PYTHONUTF8 the bootstrap sets (ARCHITECTURE.md "Build tooling")."""
+    violations: list[str] = []
+    for path, text in sorted(files.items()):
+        if not (path.endswith(".py") or path.endswith(_MSBUILD_SUFFIXES)):
+            continue
+        for number, line in enumerate(text.splitlines(), start=1):
+            if _ISOLATED_PYTHON.search(line) and not _UTF8_FLAG.search(line):
+                violations.append(f"{path}:{number}: starts a Python with -I but not -X utf8; -I ignores PYTHONUTF8, so pass -X utf8 too (ARCHITECTURE.md \"Build tooling\")")
+    return violations
+
+
 # The engine, and the engine's own projects, whose tests ride the same harness rules.
 _SOURCE_ROOTS = ("src", "demo")
 
@@ -352,17 +369,19 @@ def _read_api_dumps(root: str) -> dict[str, str]:
 
 
 def _read_tools(root: str) -> dict[str, str]:
+    """The tooling's Python: tools/, and build/'s remote harness."""
     files: dict[str, str] = {}
-    for directory, subdirectories, names in os.walk(os.path.join(root, "tools")):
-        subdirectories[:] = sorted(name for name in subdirectories if not name.startswith(".") and name != "__pycache__")
-        for name in names:
-            if name.endswith(".py"):
-                path = os.path.join(directory, name)
-                with open(path, encoding="utf-8") as handle:
-                    files[os.path.relpath(path, root).replace(os.sep, "/")] = handle.read()
+    for tree in ("tools", "build"):
+        for directory, subdirectories, names in os.walk(os.path.join(root, tree)):
+            subdirectories[:] = sorted(name for name in subdirectories if not name.startswith(".") and name != "__pycache__")
+            for name in names:
+                if name.endswith(".py"):
+                    path = os.path.join(directory, name)
+                    with open(path, encoding="utf-8") as handle:
+                        files[os.path.relpath(path, root).replace(os.sep, "/")] = handle.read()
     return files
 
 
 def violations(root: str) -> list[str]:
     files = _read_sources(root) | _read_api_dumps(root) | _read_tools(root)
-    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files) + conversion_name_violations(files, CONVERSION_NAME_ALLOWED) + git_ls_files_violations(files)
+    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files) + conversion_name_violations(files, CONVERSION_NAME_ALLOWED) + git_ls_files_violations(files) + isolated_python_violations(files)

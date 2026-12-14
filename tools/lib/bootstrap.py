@@ -37,15 +37,23 @@ def verify_venv(venv_python: str) -> bool:
         result = subprocess.run([venv_python, "--version"], capture_output=True, timeout=10)
         if result.returncode != 0:
             return False
-        result = subprocess.run([venv_python, "-I", "-m", "poetry", "--version"], capture_output=True, timeout=30)
+        result = subprocess.run([venv_python, "-X", "utf8", "-I", "-m", "poetry", "--version"], capture_output=True, timeout=30)
         return result.returncode == 0
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return False
 
 
 def execute(token: str | None, args: list[str]) -> None:
+    # The tools run in Python's UTF-8 mode on every OS, so text from git, cargo and files decodes as UTF-8 rather than in Windows' ANSI code page (ARCHITECTURE.md "Build tooling"). tool.bat starts this file with -X utf8; without it, the first git output read here (provision.main_checkout) would decode in the wrong encoding.
+    if not sys.flags.utf8_mode:
+        print("--------")
+        print("Error: the tool's bootstrap runs in Python's UTF-8 mode; start it through ./tool.bat (or with `python3 -X utf8`).")
+        sys.exit(1)
     # Without -u our prints get block-buffered on a pipe while children write straight through, so output arrives out of order. (Dispatched scripts run under `python -u`.)
     sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
+
+    # Every Python this launches inherits UTF-8 mode; one started with -I ignores this, so those calls pass -X utf8 themselves.
+    os.environ["PYTHONUTF8"] = "1"
 
     # Commands that take a path from the user (run's project directory) resolve it against where they were invoked, which the chdir below discards.
     os.environ["BUCKMINSTER_INVOCATION_DIR"] = os.getcwd()
@@ -79,18 +87,18 @@ def execute(token: str | None, args: list[str]) -> None:
         print("Creating tools venv...")
         util.run([sys.executable, "-m", "venv", venv_path])
         print("Installing poetry into the tools venv...")
-        util.run([venv_python, "-I", "-m", "pip", "install", "--quiet", "poetry"])
+        util.run([venv_python, "-X", "utf8", "-I", "-m", "pip", "install", "--quiet", "poetry"])
 
     # Poetry runs under -I: otherwise python puts the cwd on sys.path, where our modules shadow packages poetry imports (PyPA `build`, stdlib `test`). The dispatched script below keeps the normal path, since it needs `from lib import ...`.
     # poetry.toml makes this install into tools/lib/.venv. If Windows hits python-poetry issue #10219 here, the known workaround is `poetry config virtualenvs.use-poetry-python true --local`.
-    util.run([venv_python, "-I", "-m", "poetry", "install", "--no-root", "--quiet"], cwd=os.path.join("tools", "lib"))
+    util.run([venv_python, "-X", "utf8", "-I", "-m", "poetry", "install", "--no-root", "--quiet"], cwd=os.path.join("tools", "lib"))
 
     if token in HELP:
         # The listing imports every command (lib/cli.py), so it runs in the venv like one; tools/ as the cwd puts `lib` on sys.path, as a command's own directory does.
         util.run([venv_python, "-u", "-c", "from lib import cli; cli.print_commands()"], cwd="tools")
         return
     # python puts the script's directory (tools/) on sys.path, which makes `from lib import ...` work. -u keeps child output interleaved under CI log capture.
-    util.run([venv_python, "-I", "-m", "poetry", "run", "python", "-u", os.path.join("..", f"{token}.py")] + args, cwd=os.path.join("tools", "lib"))
+    util.run([venv_python, "-X", "utf8", "-I", "-m", "poetry", "run", "python", "-u", os.path.join("..", f"{token}.py")] + args, cwd=os.path.join("tools", "lib"))
 
 
 if __name__ == "__main__":

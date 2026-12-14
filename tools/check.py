@@ -43,7 +43,7 @@ def run(arguments: cli.Arguments) -> None:
         # -I: build.py/test.py shadow packages other tooling imports (same hazard bootstrap.py documents for poetry). pyright runs on the Node resolved above, the first one on PATH; its own npm package lands in PYRIGHT_PYTHON_CACHE_DIR (bootstrap.py).
         # Once for each host test-all runs on, whatever the host: pyright evaluates sys.platform checks statically and skips the branches that can't run there, so one pass leaves the other platforms' code unchecked.
         for platform_name in ("Linux", "Windows", "Darwin"):
-            util.run([sys.executable, "-I", "-m", "pyright", "--project", os.path.join(util.repo_root(), "tools", "lib"), "--pythonplatform", platform_name])
+            util.run([sys.executable, "-X", "utf8", "-I", "-m", "pyright", "--project", os.path.join(util.repo_root(), "tools", "lib"), "--pythonplatform", platform_name])
         # Never auto-regenerate here: check is the gate CI trusts, and healing in place would let a stale commit pass green. Mutation belongs to the build and ./tool.bat webgpu-bindgen.
         if not webgpubindings.stamp_current():
             print("Error: the committed webgpu-sys bindings are stale (vendored headers, generation flags, or generated files changed -- tools/lib/webgpubindings.py); run ./tool.bat webgpu-bindgen and commit the diff.")

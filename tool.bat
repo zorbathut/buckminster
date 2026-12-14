@@ -10,7 +10,7 @@ if %errorlevel% neq 0 (
     echo Default settings are fine; "py launcher" must be checked if you use custom settings
     exit /b 1
 )
-py -3 "%~dp0\tools\lib\bootstrap.py" %*
+py -3 -X utf8 "%~dp0\tools\lib\bootstrap.py" %*
 set BUCKMINSTER_EXIT=%errorlevel%
 REM The pause is a double-click convenience; CI (which defines CI=true) must not wait on a keypress. BUCKMINSTER_EXIT is defensive: pause and exit /b preserve errorlevel today, but an explicit capture survives future edits that insert commands which clobber it.
 if %BUCKMINSTER_EXIT% neq 0 if not defined CI pause
@@ -25,4 +25,4 @@ if ! command -v python3 >/dev/null 2>&1; then
     echo "  Arch: sudo pacman -S python"
     exit 1
 fi
-exec /usr/bin/env python3 "$(dirname "$0")/tools/lib/bootstrap.py" "$@"
+exec /usr/bin/env python3 -X utf8 "$(dirname "$0")/tools/lib/bootstrap.py" "$@"

@@ -61,6 +61,11 @@ def platformswitch(linux: T, windows: T, mac: T) -> T:
         raise RuntimeError(f"Unidentified OS: {sys.platform}")
 
 
+def run_console_text(command: list[str], cwd: str | None = None, env: dict[str, str] | None = None, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+    """Runs `command` and captures its output as text, for output that only a message or a verdict reads. On Windows, cmd, taskkill, the dotnet CLI, dxc and C# hosts write the console's code page, which UTF-8 mode refuses to decode (ARCHITECTURE.md "Build tooling"), so whatever isn't UTF-8 reads as replacement characters rather than failing the command."""
+    return subprocess.run(command, cwd=cwd, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
+
+
 def run(command: list[str], check: bool = True, cwd: str | None = None, env: dict[str, str] | None = None) -> int:
     """Run a command, echoing it first. With check, a failure prints the exit code and exits the process with it: tool scripts have nothing useful to do past a failed step, and the command has already printed its own error."""
     print("Executing: " + " ".join(command))

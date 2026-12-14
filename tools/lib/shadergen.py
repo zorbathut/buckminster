@@ -17,6 +17,7 @@ from lib import owneddir
 from lib import shaderreflect
 from lib import shaderset
 from lib import strictxml
+from lib import util
 
 # The DXC invocation every shader gets; the stamp covers it. -spirv with a library profile (lib_6_6) compiles every [shader("...")] function of a file into one SPIR-V module. No -fvk-invert-y: HLSL is authored in WebGPU clip space, and naga's SPIR-V frontend runs with its own flip off (src/shader-compile). HLSL 2021 is DXC's default language version, pinned so a DXC bump can't move it silently. -WX: a warning is a build error, as in the engine's C# and Rust. -fvk-use-gl-layout lays cbuffers out by strict std140 and structured buffers by std430, which WGSL's layout rules require; DXC's default relaxed layout (a float3 straight after a float) is refused by naga. The shifts (shaderreflect.REGISTER_SHIFTS) give each register class its own range of bindings within a space, b at 0, t at 16, s at 32 and u at 48, so registers alone place resources; shader-compile refuses two resources on one binding, which is what a register past 15 usually causes, but a lone overflow (t16 sitting at s0's binding) is only caught by a consumer that knows each resource's class. -fspv-preserve-bindings and -fspv-preserve-interface keep resources and vertex inputs no entry point uses, so reflection describes the declared interface and a material parameter doesn't vanish when the code reading it is commented out.
 DXC_FLAGS = ["-spirv", "-T", "lib_6_6", "-fspv-target-env=vulkan1.1", "-HV", "2021", "-WX", "-fvk-use-gl-layout", *[flag for register, shift in sorted(shaderreflect.REGISTER_SHIFTS.items()) for flag in (f"-fvk-{register}-shift", str(shift), "all")], "-fspv-preserve-bindings", "-fspv-preserve-interface"]
@@ -406,7 +407,7 @@ NagaRunner = Callable[[ShaderTools, list[str]], list[shaderreflect.Compiled | st
 def run_dxc(tools: ShaderTools, display_root: str, source_display: str, defines: tuple[str, ...], spv_path: str) -> tuple[int, str]:
     # cwd display_root with a relative source path, so DXC's own file:line diagnostics read as repo- or project-relative.
     define_flags = [flag for define in defines for flag in ("-D", define)]
-    result = subprocess.run([tools.dxc, *DXC_FLAGS, *define_flags, source_display, "-Fo", spv_path], cwd=display_root, capture_output=True, text=True)
+    result = util.run_console_text([tools.dxc, *DXC_FLAGS, *define_flags, source_display, "-Fo", spv_path], cwd=display_root)
     return (result.returncode, result.stdout + result.stderr)
 
 

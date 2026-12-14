@@ -9,12 +9,14 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 
 from lib import notices
 from lib import shadergen
 from lib import strictxml
+from lib import util
 from lib import webvariant
 
 PROJECT_FILE = "project.xml"
@@ -672,15 +674,20 @@ def _write_desktop_notices(layout: Layout, engine_root: str, dotnet: str, build_
 
 def _desktop_properties(layout: Layout, engine_root: str, dotnet: str, build_properties: list[str], names: list[str]) -> dict[str, str]:
     """MSBuild's values of the desktop executable's `names` in the build `build_properties` make, so callers never hand-assemble bin/ and obj/ paths."""
-    result = subprocess.run([dotnet, "msbuild", layout.desktop_project, *build_properties, *[f"-getProperty:{name}" for name in names]], cwd=engine_root, capture_output=True, text=True, timeout=120)
-    # Infrastructure, not a user mistake: the project just built.
-    if result.returncode != 0:
-        raise RuntimeError(f"could not ask MSBuild for {layout.desktop_project}'s {', '.join(names)} (exit {result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
+    # Through a file, which MSBuild writes as UTF-8: on Windows its console output is in the console's code page, which would garble a path outside ASCII (ARCHITECTURE.md "Build tooling").
+    with tempfile.TemporaryDirectory() as scratch:
+        answer_path = os.path.join(scratch, "properties.txt")
+        result = util.run_console_text([dotnet, "msbuild", layout.desktop_project, *build_properties, *[f"-getProperty:{name}" for name in names], f"-getResultOutputFile:{answer_path}"], cwd=engine_root, timeout=120)
+        # Infrastructure, not a user mistake: the project just built.
+        if result.returncode != 0:
+            raise RuntimeError(f"could not ask MSBuild for {layout.desktop_project}'s {', '.join(names)} (exit {result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
+        with open(answer_path, encoding="utf-8-sig") as answer_file:
+            answer = answer_file.read()
     # MSBuild answers one property as its bare value, several as JSON.
     try:
-        values = json.loads(result.stdout)["Properties"] if len(names) > 1 else {names[0]: result.stdout.strip()}
+        values = json.loads(answer)["Properties"] if len(names) > 1 else {names[0]: answer.strip()}
     except (json.JSONDecodeError, KeyError) as error:
-        raise RuntimeError(f"could not read MSBuild's answer for {layout.desktop_project}'s {', '.join(names)}: {error}: {result.stdout.strip()}") from error
+        raise RuntimeError(f"could not read MSBuild's answer for {layout.desktop_project}'s {', '.join(names)}: {error}: {answer.strip()}") from error
     if not all(values.get(name) for name in names):
         raise RuntimeError(f"MSBuild gave {layout.desktop_project} no {', '.join(name for name in names if not values.get(name))}")
     return {name: str(values[name]) for name in names}

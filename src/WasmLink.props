@@ -60,7 +60,7 @@
     <!-- An export that keeps its symbols out of the game (tools/lib/export.py, with symbols kept) moves the module's function names into a names map beside it, here, right after the link and before the SDK hashes, fingerprints and compresses the module: the loader fetches it under its hash (SRI), so a strip after the publish breaks the page. AfterTargets runs after a skipped link too, which tools/lib/wasmnames.py tells from a fresh one. Off unless the export asks, with the tool's Python, so a raw build never runs it. -->
     <Target Name="BuckminsterStripWasmNames" AfterTargets="_BrowserWasmLinkDotNet" Condition="'$(BuckminsterWasmStripNames)' == 'true'">
         <Error Condition="'$(BuckminsterPython)' == ''" Text="BuckminsterWasmStripNames needs BuckminsterPython, the Python that runs tools/lib/wasmnames.py; ./tool.bat export passes both." />
-        <Exec Command="&quot;$(BuckminsterPython)&quot; -I &quot;$(MSBuildThisFileDirectory)../tools/lib/wasmnames.py&quot; strip &quot;$(_WasmIntermediateOutputPath)dotnet.native.wasm&quot; &quot;$(_WasmIntermediateOutputPath)dotnet.native.names&quot;" />
+        <Exec Command="&quot;$(BuckminsterPython)&quot; -X utf8 -I &quot;$(MSBuildThisFileDirectory)../tools/lib/wasmnames.py&quot; strip &quot;$(_WasmIntermediateOutputPath)dotnet.native.wasm&quot; &quot;$(_WasmIntermediateOutputPath)dotnet.native.names&quot;" />
         <ItemGroup>
             <FileWrites Include="$(_WasmIntermediateOutputPath)dotnet.native.names" />
         </ItemGroup>

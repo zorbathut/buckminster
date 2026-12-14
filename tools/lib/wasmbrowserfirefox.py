@@ -223,7 +223,7 @@ class _Session:
         if sys.platform == "win32":
             # The launcher's kill leaves its child, the browser, running (and its window on the desktop): the tree goes.
             try:
-                completed = subprocess.run(["taskkill", "/T", "/F", "/PID", str(self._process.pid)], capture_output=True, text=True, timeout=60)
+                completed = util.run_console_text(["taskkill", "/T", "/F", "/PID", str(self._process.pid)], timeout=60)
             except subprocess.TimeoutExpired:
                 # A starved machine (a GitHub Windows runner) can leave taskkill itself hanging: the launcher is still killed below and the page's verdict stands, at the cost of the browser it started running on.
                 print("warning: taskkill of Firefox's tree hung for 60s; killing the launcher alone")

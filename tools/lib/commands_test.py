@@ -2,6 +2,7 @@
 
 import os
 import re
+import sys
 import unittest
 from types import ModuleType
 
@@ -74,6 +75,19 @@ class Bootstrap(unittest.TestCase):
     def test_the_bootstrap_takes_the_help_options_the_commands_do(self) -> None:
         # The bootstrap runs before the venv, so it can't import cli.
         self.assertEqual(bootstrap.HELP, cli.HELP)
+
+
+class Utf8Mode(unittest.TestCase):
+    # ARCHITECTURE.md "Build tooling": the tools decode text as UTF-8 on every OS. These tests run inside a command, so they see what a command does.
+    def test_commands_run_in_utf8_mode(self) -> None:
+        self.assertEqual(sys.flags.utf8_mode, 1)
+
+    def test_tool_bat_starts_the_bootstrap_in_utf8_mode_from_both_shells(self) -> None:
+        with open(os.path.join(util.repo_root(), "tool.bat"), encoding="utf-8") as handle:
+            launches = [line for line in handle.read().splitlines() if "bootstrap.py" in line]
+        self.assertEqual(len(launches), 2, launches)
+        for line in launches:
+            self.assertIn(" -X utf8 ", line)
 
 
 class TestAllRows(unittest.TestCase):

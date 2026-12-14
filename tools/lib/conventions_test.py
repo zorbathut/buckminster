@@ -264,6 +264,28 @@ class Tree(unittest.TestCase):
         self.assertEqual(conventions.violations(util.repo_root()), [])
 
 
+
+class IsolatedPython(unittest.TestCase):
+    # The flags are spelled in parts, so the check doesn't find them in this file.
+    def test_an_isolated_launch_without_utf8_mode_is_refused(self) -> None:
+        isolated = '"-' + 'I"'
+        files = {
+            "tools/lib/probe.py": f"subprocess.run([sys.executable, {isolated}, \"-m\", \"pip\"])\n",
+            "src/Probe.props": '<Exec Command="&quot;$(BuckminsterPython)&quot; -' + 'I &quot;x.py&quot;" />\n',
+        }
+        found = conventions.isolated_python_violations(files)
+        self.assertEqual(len(found), 2, found)
+        self.assertTrue(found[0].startswith("src/Probe.props:1:"), found[0])
+
+    def test_an_isolated_launch_in_utf8_mode_passes(self) -> None:
+        isolated = '"-' + 'I"'
+        files = {
+            "tools/lib/probe.py": f"subprocess.run([sys.executable, \"-X\", \"utf8\", {isolated}, \"-m\", \"pip\"])\n",
+            "build/probe.py": f"subprocess.run([sys.executable, \"-X\", \"utf8\", {isolated}])\n",
+            "src/Probe.props": '<Exec Command="&quot;$(BuckminsterPython)&quot; -X utf8 -' + 'I &quot;x.py&quot;" />\n',
+        }
+        self.assertEqual(conventions.isolated_python_violations(files), [])
+
+
 if __name__ == "__main__":
     unittest.main()
-

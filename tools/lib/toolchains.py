@@ -239,7 +239,8 @@ def _vs_installs(requires: list[str]) -> list[str]:
     """Installation paths of Visual Studio 2022+ instances having every component in `requires`."""
     if not os.path.exists(_VSWHERE):
         return []
-    command = [_VSWHERE, "-products", "*", "-version", "[17.0,)", "-property", "installationPath", "-format", "json"]
+    # -utf8: otherwise vswhere writes the console's code page, which UTF-8 mode would refuse to decode.
+    command = [_VSWHERE, "-products", "*", "-version", "[17.0,)", "-property", "installationPath", "-format", "json", "-utf8"]
     if requires:
         command += ["-requires"] + requires
     try:
@@ -440,7 +441,7 @@ def _dotnet_satisfies(dotnet: str) -> bool:
 
 def _has_wasm_workload(dotnet: str) -> bool:
     try:
-        result = subprocess.run([dotnet, "workload", "list"], cwd=util.repo_root(), capture_output=True, text=True, timeout=120)
+        result = util.run_console_text([dotnet, "workload", "list"], cwd=util.repo_root(), timeout=120)
     except (subprocess.TimeoutExpired, OSError) as error:
         raise provision.Abort(f"`{dotnet} workload list` failed ({error}); cannot verify the wasm-tools workload")
     if result.returncode != 0:
@@ -593,7 +594,7 @@ def emscripten_notices(dotnet: str) -> notices.Component:
 
 def _dotnet_major(dotnet: str) -> int:
     try:
-        result = subprocess.run([dotnet, "--version"], cwd=util.repo_root(), capture_output=True, text=True, timeout=120)
+        result = util.run_console_text([dotnet, "--version"], cwd=util.repo_root(), timeout=120)
     except (subprocess.TimeoutExpired, OSError):
         result = None
     if result is None or result.returncode != 0:
