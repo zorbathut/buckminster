@@ -129,6 +129,13 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
   4. Drop the notes in ARCHITECTURE (`src/host-desktop`) and PLAN (M12).
 - **The pin until then:** the pinned commit is #4823's single commit on tag `v0.30.13`. If GitHub ever loses it, re-create it by applying #4386's release-event guard to that tag.
 
+## winit: no applicationShouldTerminate hook
+
+- **Since:** 2026-12-14 (macOS desktop).
+- **Waiting on:** winit giving an application a say over macOS's Quit (Cmd+Q, the app menu, the Dock, a quit Apple Event), which today ends the process without the engine's teardown. winit 0.30's application delegate doesn't implement `applicationShouldTerminate:`, and nothing reaches the event loop. No upstream issue exists for it (searched 2026-12-14: winit's issues for "applicationShouldTerminate" and "Cmd+Q").
+- **Check:** search winit's issues and changelog for `applicationShouldTerminate` and macOS quit; whether a winit release delivers a quit request to the `ApplicationHandler`, or implements `applicationShouldTerminate:` itself. If it does, `quit::install` logs an error at startup on macOS, since `class_addMethod` then refuses.
+- **Then:** route winit's request to the same close requests and delete `src/host-desktop/rust/quit.rs`, its `objc2` dependency, and the `crate::quit` calls in `platform.rs`.
+
 ## emdawnwebgpu: the canvas selector is read as a C string
 
 - **Since:** 2026-12-04 (M8).

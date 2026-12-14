@@ -14,6 +14,8 @@ use buckminster_text as _;
 use buckminster_windowing as _;
 
 mod platform;
+#[cfg(target_os = "macos")]
+mod quit;
 mod semantics;
 
 use buckminster_core::ffi::buckminster_export;

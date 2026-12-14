@@ -82,3 +82,8 @@ class Session:
             pid, index = (int(part) for part in window.split("/"))
             if _request(f'click (first button of window {index} whose subrole is "AXCloseButton")', pid) is None:
                 raise RuntimeError(f"the host (pid {pid}) went away before its window {index} could be asked to close")
+
+    def request_quit(self, pid: int) -> None:
+        # The app menu's last item, winit's Quit, which sends the same terminate: Cmd+Q does; clicked in the host's own menu bar rather than typed, since a keystroke goes to whichever app is in front.
+        if _request("click (last menu item of menu 1 of menu bar item 2 of menu bar 1)", pid) is None:
+            raise RuntimeError(f"the host (pid {pid}) went away before it could be asked to quit")

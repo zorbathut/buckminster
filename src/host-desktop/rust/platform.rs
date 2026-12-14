@@ -620,6 +620,8 @@ fn with_platform<R>(
                     event_loop.listen_device_events(winit::event_loop::DeviceEvents::Always);
                 }
             }
+            #[cfg(target_os = "macos")]
+            crate::quit::install();
             *slot = Some(PlatformState { event_loop, app: App::new(), exited: false });
         }
         body(slot.as_mut().expect("just initialized above"))
@@ -648,6 +650,21 @@ fn pump_once(state: &mut PlatformState) {
         .pump_app_events(Some(Duration::ZERO), &mut state.app)
     {
         state.exited = true;
+    }
+    #[cfg(target_os = "macos")]
+    if crate::quit::take_requested() {
+        // Quit asks every window to close, as each one's close button would, in handle order so the order doesn't hang on the map's.
+        let mut windows: Vec<Rid<handle::Window>> =
+            state.app.by_winit_id.values().copied().collect();
+        if windows.is_empty() {
+            log::warn!(
+                "macOS Quit with no window open: nothing to ask to close, so it does nothing"
+            );
+        }
+        windows.sort_by_key(|window| window.raw());
+        for window in windows {
+            state.app.events.push(&EventWindowCloseRequested { window });
+        }
     }
     // The pump's end, when the focus it ends with is known.
     #[cfg(feature = "gamepad")]

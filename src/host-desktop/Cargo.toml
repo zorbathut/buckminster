@@ -55,6 +55,8 @@ softbuffer = "0.4"
 [target.'cfg(target_os = "macos")'.dependencies]
 # The CAMetalLayer a window's render surface presents to (WindowEntry), a sublayer of its view kept in step with the view's size and scale.
 raw-window-metal = "1.1"
+# The Objective-C runtime, to give winit's application delegate the Quit hook it lacks (quit.rs).
+objc2 = "0.6"
 
 [dev-dependencies]
 # Applies translated updates as an assistive tech's adapter would, so the translation's tests check what AccessKit accepts.

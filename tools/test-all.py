@@ -615,7 +615,18 @@ def _project_page_publish_row(project_dir: str) -> str:
 def _run_project_desktop(dotnet: str, project_dir: str) -> bool:
     layout = _project_layout(project_dir)
     dll = _project_executable(dotnet, project_dir)
-    return layout is not None and dll is not None and _report_window_smoke(lambda: projectsmoke.run_desktop(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "project-smoke"), list(layout.modules)))
+    return layout is not None and dll is not None and _report_window_smoke(lambda: projectsmoke.run_desktop(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "project-smoke"), list(layout.modules), projectsmoke.Ending.CLOSE))
+
+
+# The empty project quit through macOS's Quit (its app menu's, where Cmd+Q goes too), which the desktop host turns into a close request on each window, so it must end as cleanly as on its close button.
+_QUIT_PROJECT = os.path.join(util.repo_root(), "demo", "empty")
+_QUIT = MappingProxyType({matrix.Platform.LINUX: "Quit is macOS's, an app-wide request no other desktop has", matrix.Platform.WINDOWS: "Quit is macOS's, an app-wide request no other desktop has"})
+
+
+def _run_project_quit(dotnet: str) -> bool:
+    layout = _project_layout(_QUIT_PROJECT)
+    dll = _project_executable(dotnet, _QUIT_PROJECT)
+    return layout is not None and dll is not None and _report_window_smoke(lambda: projectsmoke.run_desktop(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "project-smoke-quit"), list(layout.modules), projectsmoke.Ending.QUIT))
 
 
 # The generic web run of one project's page, as its publish row left it, in one browser (driver and verdict: projectsmoke).
@@ -770,6 +781,7 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         *[row for variant in WEB_VARIANTS for row in _wasm_rows(variant)],
         # After the wasm rows, since the demo project's web runs take its page from the default variant's page publish.
         *_projects_rows(project_dirs),
+        matrix.Row("cs-desktop-quit", matrix.DESKTOP, lambda context: _run_project_quit(context.tc.dotnet), holds=("shared-tree",), unsupported=_QUIT, desktop=True),
         # The release exports (tools/lib/export.py), each run through the command's own entry point. They hold cargo, since each builds its native library for the demo's packages itself (the parent has built their scons targets already, so the export's scons run finds them current); their MSBuild lanes are their own. The AOT web exports and windows-x64 are checked by hand.
         matrix.Row("export-linux-x64", matrix.DESKTOP, _export_linux, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target("linux-x64", matrix.Platform.LINUX))), unsupported=_EXPORT_LINUX),
         # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page rows, one per browser, hold nothing while their browser runs.

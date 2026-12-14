@@ -182,13 +182,14 @@ class RealRows(unittest.TestCase):
         for row in rows:
             self.assertFalse(all(row.name in reasons for reasons in unrunnable), f"no platform runs {row.name}")
 
-    def test_linux_runs_every_row_but_the_safari_rows(self) -> None:
-        # Linux is the platform the matrix runs on; only a browser it can't run takes rows away from it.
+    def test_linux_runs_every_row_but_the_macos_ones(self) -> None:
+        # Linux is the platform the matrix runs on; only what macOS alone has, its browser and its app-wide Quit, takes rows away from it.
         reasons = matrix.unrunnable(_real_rows(), matrix.Platform.LINUX)
-        by_name = {row.name: row for row in _real_rows()}
+        with unittest.mock.patch.dict(os.environ, {matrix.DESKTOP_OPT_IN: "1"}):
+            macos_reasons = matrix.unrunnable(_real_rows(), matrix.Platform.MACOS)
         self.assertTrue(reasons)
         for name in reasons:
-            self.assertIn(toolchains.Need.SAFARI, by_name[name].toolchains, name)
+            self.assertNotIn(name, macos_reasons, f"{name} runs on neither Linux nor macOS")
 
     def test_every_web_variant_has_a_target(self) -> None:
         variants = getattr(_test_all(), "WEB_VARIANTS")

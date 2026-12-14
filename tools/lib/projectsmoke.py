@@ -1,6 +1,7 @@
 """The generic project smokes: the run every project gets from the tooling, whatever its code does, so a project can't go unrun. A desktop run starts the project's executable windowed, on Linux in an X session of its own (xsession) on lavapipe, on macOS on the session's own desktop (macsession), waits for its first frame, lets it run DWELL seconds, then asks each of its windows to close, as a window manager's close button does, and requires a clean exit: code 0, the host's exit sentinel after at least one tick, nothing on stderr. A web run loads the project's published page in a headed browser, on whatever screen the caller gives it, waits for its first frame, lets it run DWELL seconds, and requires a console with nothing at warning level or above; a canvas has no close request, so the web run has no shutdown to judge. The evidence of a first frame is the RLL's first-present record (websmoke.FIRST_PRESENT). Either run also requires the engine's record of its initialized modules (MODULES_INITIALIZED) to name every package module of the project's closure, which the caller derives from the project (projectgen), so a package listed is a module started, with code or without. The pure verdicts are pinned by projectsmoke_test.py."""
 
 import contextlib
+import enum
 import os
 import subprocess
 import time
@@ -72,6 +73,10 @@ class DesktopSession(Protocol):
         """Asks each of `windows` to close. Raises RuntimeError when the request can't be made."""
         ...
 
+    def request_quit(self, pid: int) -> None:
+        """Asks the host to quit as the platform's user does, where the platform has an app-wide Quit. Raises RuntimeError when the request can't be made."""
+        ...
+
 
 class _XvfbSession:
     """An Xvfb of the run's own, with lavapipe: windows found by the _NET_WM_PID winit sets on them, closed by WM_DELETE_WINDOW as a window manager's close button does."""
@@ -91,6 +96,9 @@ class _XvfbSession:
     def request_close(self, windows: list[str]) -> None:
         xsession.request_close(self.display, [int(window) for window in windows])
 
+    def request_quit(self, pid: int) -> None:
+        raise RuntimeError("X11 has no app-wide Quit")
+
 
 @contextlib.contextmanager
 def _xvfb_session(log_dir: str) -> Generator[DesktopSession, None, None]:
@@ -104,9 +112,18 @@ def _mac_session() -> Generator[DesktopSession, None, None]:
     yield macsession.Session()
 
 
+class Ending(enum.Enum):
+    """How the smoke asks the host to end."""
+
+    # Each window's close button.
+    CLOSE = "close"
+    # The platform's app-wide Quit (macOS's app menu), which the host turns into a close request on each window.
+    QUIT = "quit"
+
+
 @timing.timed_judged("smoke")
-def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str, modules: list[str]) -> windowsmoke.Outcome:
-    """Runs a project's built desktop executable `dll` windowed and judges it, `modules` being its package modules' full type names; its session's logs go into `log_dir`. Raises RuntimeError when the session fails to start."""
+def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str, modules: list[str], ending: Ending) -> windowsmoke.Outcome:
+    """Runs a project's built desktop executable `dll` windowed and judges it, `modules` being its package modules' full type names, asking it to end by `ending`; its session's logs go into `log_dir`. Raises RuntimeError when the session fails to start."""
     on_linux = util.platformswitch(linux=True, windows=None, mac=False)
     if on_linux is None:
         raise RuntimeError("the project smoke has no desktop session on Windows yet: its row is NOT RUN there")
@@ -123,7 +140,7 @@ def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str, modules: list[str
             stdout = xsession.OutputCollector(host.stdout)
             stderr = xsession.OutputCollector(host.stderr)
             try:
-                broke_off = _drive_desktop(host, stdout, session)
+                broke_off = _drive_desktop(host, stdout, session, ending)
             except (RuntimeError, subprocess.TimeoutExpired) as error:
                 broke_off = f"the smoke couldn't drive the host: {error}"
             if broke_off is not None:
@@ -139,8 +156,8 @@ def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str, modules: list[str
             xsession.stop(host)
 
 
-def _drive_desktop(host: subprocess.Popen[str], stdout: xsession.OutputCollector, session: DesktopSession) -> str | None:
-    """Waits for the first frame, dwells, asks every window of the host to close, and waits for the host to exit. Returns why the smoke had to end the run, or None once the host exited by itself."""
+def _drive_desktop(host: subprocess.Popen[str], stdout: xsession.OutputCollector, session: DesktopSession, ending: Ending) -> str | None:
+    """Waits for the first frame, dwells, asks every window of the host to close (or the host to quit), and waits for the host to exit. Returns why the smoke had to end the run, or None once the host exited by itself."""
     deadline = time.monotonic() + _START_TIMEOUT
     while not websmoke.presented(stdout.text().splitlines()):
         remaining = deadline - time.monotonic()
@@ -159,11 +176,15 @@ def _drive_desktop(host: subprocess.Popen[str], stdout: xsession.OutputCollector
     windows = session.windows(host.pid)
     if not windows:
         return "the host has no visible window to ask to close"
-    session.request_close(windows)
+    if ending is Ending.QUIT:
+        session.request_quit(host.pid)
+    else:
+        session.request_close(windows)
     try:
         host.wait(timeout=_EXIT_TIMEOUT)
     except subprocess.TimeoutExpired:
-        return f"the desktop host was still running {_EXIT_TIMEOUT}s after each of its windows was asked to close: it ignores close requests, which the engine's demos must honor, or its loop hung"
+        asked = "it was asked to quit" if ending is Ending.QUIT else "each of its windows was asked to close"
+        return f"the desktop host was still running {_EXIT_TIMEOUT}s after {asked}: it ignores close requests, which the engine's demos must honor, or its loop hung"
     return None
 
 
