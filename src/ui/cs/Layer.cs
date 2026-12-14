@@ -154,6 +154,9 @@ public sealed class Popup
     // A tooltip input shows, which the app's Popups, focus and keys pass over.
     internal bool Transient { get; }
 
+    // How many root units one of the target's own units was when the popup was last placed: the zoom the content starts from. Kept rather than read from the target live, since a target moved under the popup's own content would make that read go round forever; placement then hides the popup, and this keeps its last good value.
+    internal float TargetUnit { get; set; } = 1;
+
     /// <summary>The popup's content node, whose size is measured from its rules and capped by the safe area.</summary>
     public Node Content { get; }
 

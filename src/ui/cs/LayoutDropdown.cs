@@ -327,7 +327,8 @@ public sealed class LayoutDropdown<T> : Layout
         // A press on the list's own padding is inside it, not an outside press that closes it.
         list.Hit = HitMode.Self;
         list.NavEdge = NavEdge.Wrap;
-        list.MinWidth = node.Bounds.Size.X;
+        // In the node's own units, which the list, a popup targeting it, takes.
+        list.MinWidth = node.Size.X;
         list.Behaviors.Add(new ListInput(this));
         BuildItems(list);
         popup = placed.Layer.Open(list, node, new Placement(node, PlacementSide.Bottom, Align.Start, Vector2F.Zero, Flip: true, Clamp: true));

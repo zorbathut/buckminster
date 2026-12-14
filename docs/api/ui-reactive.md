@@ -198,6 +198,9 @@ public static class UiModifiers
 
     /// The width rule (Width); unset, Fit.
     public static T Width<T>(this T target, SizeSpec width) where T : IUiModifiable;
+
+    /// The node's zoom, it and its subtree in units this many times its parent's (Zoom); unset, 1.
+    public static T Zoom<T>(this T target, float zoom) where T : IUiModifiable;
 }
 
 /// A leaf the builder made this run (a label, a slider): takes modifiers (UiModifiers), and gives its node for reading. It lasts only for the run.

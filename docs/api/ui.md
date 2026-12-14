@@ -494,13 +494,13 @@ public sealed class LayoutCheck : Layout
 /// A layout's handle on one child: its layout parameters, its measurements, and, while arranging, where it goes.
 public readonly struct LayoutChild
 {
-    /// The child's height rule.
+    /// The child's height rule, in the child's own units: a fixed value is scaled by its Zoom in what the measures return.
     public SizeSpec Height { get; }
 
     /// The child's id.
     public NodeId Id { get; }
 
-    /// The child's width rule.
+    /// The child's width rule, in the child's own units: a fixed value is scaled by its Zoom in what the measures return.
     public SizeSpec Width { get; }
 
     /// The child's height at outer width width, as an item competing for space.
@@ -1005,7 +1005,7 @@ public enum NavPhase
 /// An element of the retained UI tree. There is one node type: behaviour attaches as a Layout strategy, and widgets are compositions of nodes. Nodes are created by CreateNode and belong to that root for life.
 public sealed class Node
 {
-    /// This node's rectangle relative to the root's top-left corner (its Origin on the surface), as of the last layout. Refused while a layout is measuring.
+    /// This node's rectangle relative to the root's top-left corner (its Origin on the surface), in the root's logical units whatever the zooms between, as of the last layout. Refused while a layout is measuring.
     public Rect2F AbsoluteRect { get; }
 
     /// Where this node sits within the space its parent gives it on the block axis, when it doesn't fill it. Default Start.
@@ -1017,7 +1017,7 @@ public sealed class Node
     /// The input behaviours attached to this node, each its own participant, run in list order after the layout's own (Behavior). Null is refused. Removing a behaviour ends any interaction it is in (Removed).
     public IList<InputBehavior> Behaviors { get; }
 
-    /// This node's rectangle relative to its parent's top-left corner, as of the last layout. Refused while a layout is measuring.
+    /// This node's rectangle relative to its parent's top-left corner, in the parent's units (so its size is this node's own times its Zoom), as of the last layout. Refused while a layout is measuring.
     public Rect2F Bounds { get; }
 
     /// Every child, including any the layout realized: each of the layout's slots in its order (Slots), and each slot's children in theirs. Children paint in this order and are hit in reverse.
@@ -1128,7 +1128,7 @@ public sealed class Node
     /// The slots this node keeps its children in: its layout's (Slots) as read when the layout was set, none without one.
     public IReadOnlyList<NodeSlot> Slots { get; }
 
-    /// AbsoluteRect with each edge rounded to the nearest physical pixel at Scale, so adjacent nodes share edges exactly. Still in logical units.
+    /// AbsoluteRect with each edge rounded to the nearest physical pixel at Scale, so adjacent nodes share edges exactly. Still in the root's logical units.
     public Rect2F SnappedRect { get; }
 
     /// This node's look, or null (the default) for the theme's look its StyleSlot names. A look is never inherited: each node shows its own. It paints beneath Painter, and gives the node's padding unless Padding is set.
@@ -1145,6 +1145,9 @@ public sealed class Node
 
     /// The width rule. Default Fit.
     public SizeSpec Width { get; set; }
+
+    /// How many of its parent's units one of this node's units is, 1 by default: CSS zoom. The node itself (its fixed sizes, min and max, padding, style box, painter and text) and its whole subtree lay out in units this many times the parent's, and are drawn, rasterized and hit at that scale, so text stays crisp at any zoom. Its Bounds are in the parent's units, its size observers hear its own; nested zooms multiply, and a popup takes its target's. Not for animation: each change lays out, and text is rasterized again at the new size. Refused on a layer's root. Finite and positive.
+    public float Zoom { get; set; }
 
     /// Appends child, a detached node of the same tree, to the one slot this node's layout has. Refused if it has none or several: name the slot with Add then.
     public void Add(Node child);
@@ -1680,10 +1683,10 @@ public sealed class Semantics : IEquatable<Semantics>
     public string? Value { get; set; }
 }
 
-/// A node's size as last delivered to its observer (SizeChanged), null on the first delivery, and its size now; both in logical units.
+/// A node's size as last delivered to its observer (SizeChanged), null on the first delivery, and its size now; both in the node's own logical units, before its Zoom.
 public readonly struct SizeChange : IEquatable<SizeChange>
 {
-    /// A node's size as last delivered to its observer (SizeChanged), null on the first delivery, and its size now; both in logical units.
+    /// A node's size as last delivered to its observer (SizeChanged), null on the first delivery, and its size now; both in the node's own logical units, before its Zoom.
     public SizeChange(Vector2F? Previous, Vector2F Current);
     public Vector2F Current { get; set; }
     public Vector2F? Previous { get; set; }

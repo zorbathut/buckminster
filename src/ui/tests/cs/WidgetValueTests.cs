@@ -593,6 +593,28 @@ public class UiDropdownTests : UiInputFixture
     }
 
     [Test]
+    public void Dropdown_UnderAZoom_OpensAListAtItsZoom_AtLeastItsWidth()
+    {
+        UiInputRig rig = UiWidgetLooks.Rig(false);
+        rig.Root.Fonts = fonts;
+        rig.Root.Theme = Theme.CreateDefault();
+        LayoutDropdown<int> dropdown = new LayoutDropdown<int>(1) { Options = Qualities };
+        Node row = UiWidgetLooks.Place(rig, rig.Root.CreateNode(), 10, 10, 180, 40);
+        row.Layout = new LayoutStack(Axis.Horizontal);
+        row.Zoom = 0.5f;
+        Node node = Widgets.Dropdown(rig.Root, dropdown);
+        node.Width = SizeSpec.Fixed(300);
+        row.Add(node);
+        rig.Layout();
+        rig.Input.Update(0);
+        Click(rig, node);
+        Node list = dropdown.Popup!.Content;
+        Assert.That(list.EffectiveScale, Is.EqualTo(node.EffectiveScale));
+        Assert.That(list.AbsoluteRect.Size.X, Is.GreaterThanOrEqualTo(node.AbsoluteRect.Size.X - 0.01f));
+        Assert.That(node.AbsoluteRect.Size.X, Is.EqualTo(150).Within(0.01f));
+    }
+
+    [Test]
     public void Dropdown_OpensItsOptions_AndChoosingSetsTheValueAndCloses()
     {
         (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();

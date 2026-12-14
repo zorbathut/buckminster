@@ -97,7 +97,7 @@ internal static class UiGeometry
         {
             foreach (Node child in node.ChildrenInPaintOrder)
             {
-                Walk(child, childClip, scale, atlas, batches);
+                Walk(child, childClip, scale * child.Zoom, atlas, batches);
             }
         }
         // Inside the node's edge, so only its ancestors' clips apply.

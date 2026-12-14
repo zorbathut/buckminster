@@ -14,11 +14,11 @@ public readonly record struct NodeId(int Value)
     }
 }
 
-/// <summary>A node's size as last delivered to its observer (<see cref="Node.SizeChanged"/>), null on the first delivery, and its size now; both in logical units.</summary>
+/// <summary>A node's size as last delivered to its observer (<see cref="Node.SizeChanged"/>), null on the first delivery, and its size now; both in the node's own logical units, before its <see cref="Node.Zoom"/>.</summary>
 public readonly record struct SizeChange(Vector2F? Previous, Vector2F Current);
 
 /// <summary>An element of the retained UI tree. There is one node type: behaviour attaches as a <see cref="Ui.Layout"/> strategy, and widgets are compositions of nodes. Nodes are created by <see cref="UiRoot.CreateNode"/> and belong to that root for life.</summary>
-/// <remarks>Sizes are in logical units. A node's size on each axis follows its <see cref="Width"/>/<see cref="Height"/> rule, clamped by its min and max: an authored max beats a measured minimum, and a container never gives a child less than its minimum (content overflows instead). Setting a property to its current value does nothing.</remarks>
+/// <remarks>Sizes are in logical units: a node's own, which its <see cref="Zoom"/> and its ancestors' scale to the root's. A node's size on each axis follows its <see cref="Width"/>/<see cref="Height"/> rule, clamped by its min and max: an authored max beats a measured minimum, and a container never gives a child less than its minimum (content overflows instead). Setting a property to its current value does nothing.</remarks>
 public sealed class Node
 {
     private const int HeightCacheSize = 4;
@@ -38,6 +38,7 @@ public sealed class Node
     private Layout? layout;
     private ILayoutParams? layoutParams;
     private SizeSpec width;
+    private float zoom = 1;
     private SizeSpec height;
     private float minWidth;
     private float maxWidth = float.PositiveInfinity;
@@ -297,6 +298,30 @@ public sealed class Node
             root.CheckMutation(this, Invalidation.Measure, nameof(Height));
             CheckNotLayerRoot(nameof(Height));
             height = value;
+            SizingChanged();
+        }
+    }
+
+    /// <summary>How many of its parent's units one of this node's units is, 1 by default: CSS zoom. The node itself (its fixed sizes, min and max, padding, style box, painter and text) and its whole subtree lay out in units this many times the parent's, and are drawn, rasterized and hit at that scale, so text stays crisp at any zoom. Its <see cref="Bounds"/> are in the parent's units, its size observers hear its own; nested zooms multiply, and a popup takes its target's. Not for animation: each change lays out, and text is rasterized again at the new size. Refused on a layer's root. Finite and positive.</summary>
+    public float Zoom
+    {
+        get
+        {
+            return zoom;
+        }
+        set
+        {
+            if (zoom == value)
+            {
+                return;
+            }
+            if (!float.IsFinite(value) || value <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "A zoom must be finite and positive.");
+            }
+            root.CheckMutation(this, Invalidation.Measure, nameof(Zoom));
+            CheckNotLayerRoot(nameof(Zoom));
+            zoom = value;
             SizingChanged();
         }
     }
@@ -675,7 +700,7 @@ public sealed class Node
         }
     }
 
-    // Calls this subtree's size observers whose size changed since they last heard, in tree order; returns whether any was called. Unplaced nodes are skipped with their subtrees: they have no current size.
+    // Calls this subtree's size observers whose size changed since they last heard, in tree order; returns whether any was called. Unplaced nodes are skipped with their subtrees: they have no current size. `scale` is this node's effective scale.
     internal bool DeliverSizes(float scale, List<Node> called)
     {
         if (!placed)
@@ -701,7 +726,7 @@ public sealed class Node
         // By index: an observer may change the children, and the ones it adds are laid out next pass.
         for (int i = 0; i < children.Count; i++)
         {
-            any |= children[i].DeliverSizes(scale, called);
+            any |= children[i].DeliverSizes(scale * children[i].zoom, called);
         }
         return any;
     }
@@ -1520,27 +1545,28 @@ public sealed class Node
 
     // ---------- Geometry
 
-    /// <summary>This node's rectangle relative to its parent's top-left corner, as of the last layout. Refused while a layout is measuring.</summary>
+    /// <summary>This node's rectangle relative to its parent's top-left corner, in the parent's units (so its size is this node's own times its <see cref="Zoom"/>), as of the last layout. Refused while a layout is measuring.</summary>
     public Rect2F Bounds
     {
         get
         {
             root.CheckGeometryRead(this);
-            return Rect2F.FromMinSize(position, size);
+            return Rect2F.FromMinSize(position, size * zoom);
         }
     }
 
-    /// <summary>This node's rectangle relative to the root's top-left corner (its <see cref="UiRoot.Origin"/> on the surface), as of the last layout. Refused while a layout is measuring.</summary>
+    /// <summary>This node's rectangle relative to the root's top-left corner (its <see cref="UiRoot.Origin"/> on the surface), in the root's logical units whatever the zooms between, as of the last layout. Refused while a layout is measuring.</summary>
     public Rect2F AbsoluteRect
     {
         get
         {
             root.CheckGeometryRead(this);
-            return Rect2F.FromMinSize(AbsolutePosition(), size);
+            (Vector2F at, float unit) = Frame();
+            return Rect2F.FromMinSize(at, size * unit);
         }
     }
 
-    /// <summary><see cref="AbsoluteRect"/> with each edge rounded to the nearest physical pixel at <see cref="UiRoot.Scale"/>, so adjacent nodes share edges exactly. Still in logical units.</summary>
+    /// <summary><see cref="AbsoluteRect"/> with each edge rounded to the nearest physical pixel at <see cref="UiRoot.Scale"/>, so adjacent nodes share edges exactly. Still in the root's logical units.</summary>
     public Rect2F SnappedRect
     {
         get
@@ -1577,8 +1603,20 @@ public sealed class Node
     {
         get
         {
-            return root.Scale;
+            return root.Scale * Frame().Unit;
         }
+    }
+
+    // Where this node's top-left is, in the root's units, and how many root units one of its own units is: the zooms down its chain, a popup's content starting from its target's.
+    internal (Vector2F Position, float Unit) Frame()
+    {
+        if (parent == null)
+        {
+            float below = RootInfo?.Popup is Popup popup ? popup.TargetUnit : 1;
+            return (position, below * zoom);
+        }
+        (Vector2F at, float unit) = parent.Frame();
+        return (at + position * unit, unit * zoom);
     }
 
     // A distance in the root's logical units (a gesture's slop, which measures the pointer, not content) in this node's own units.
@@ -1589,12 +1627,7 @@ public sealed class Node
 
     internal Vector2F AbsolutePosition()
     {
-        Vector2F sum = Vector2F.Zero;
-        for (Node? walk = this; walk != null; walk = walk.parent)
-        {
-            sum += walk.position;
-        }
-        return sum;
+        return Frame().Position;
     }
 
     internal Node Top()
@@ -1610,10 +1643,11 @@ public sealed class Node
     // This node's rect in the surface's physical pixels, past the root's origin, each edge rounded to the nearest pixel: what it is drawn and hit at, and what SnappedRect reports in logical units.
     internal Rect2F PhysicalEdges()
     {
-        Vector2F topLeft = AbsolutePosition();
+        (Vector2F topLeft, float unit) = Frame();
+        Vector2F extent = size * unit;
         float scale = root.Scale;
         Vector2F origin = new Vector2F(root.Origin.X, root.Origin.Y);
-        return new Rect2F(origin + new Vector2F(MathF.Floor(topLeft.X * scale + 0.5f), MathF.Floor(topLeft.Y * scale + 0.5f)), origin + new Vector2F(MathF.Floor((topLeft.X + size.X) * scale + 0.5f), MathF.Floor((topLeft.Y + size.Y) * scale + 0.5f)));
+        return new Rect2F(origin + new Vector2F(MathF.Floor(topLeft.X * scale + 0.5f), MathF.Floor(topLeft.Y * scale + 0.5f)), origin + new Vector2F(MathF.Floor((topLeft.X + extent.X) * scale + 0.5f), MathF.Floor((topLeft.Y + extent.Y) * scale + 0.5f)));
     }
 
     // ---------- Invalidation
@@ -1739,7 +1773,24 @@ public sealed class Node
 
     // ---------- Measure
 
+    // The parent-facing measures (outer, WidthIn, HeightIn, EffectiveMax) are in the parent's units, this node's own times its zoom; everything else here is in its own.
     internal Extent MeasureWidthOuter()
+    {
+        Extent own = MeasureWidthOwn();
+        return zoom == 1 ? own : new Extent(own.Min * zoom, own.Natural * zoom);
+    }
+
+    internal ExtentHeight MeasureHeightOuter(float outerWidth)
+    {
+        if (zoom == 1)
+        {
+            return MeasureHeightOwn(outerWidth);
+        }
+        ExtentHeight own = MeasureHeightOwn(outerWidth / zoom);
+        return new ExtentHeight(own.Min * zoom, own.Natural * zoom, own.Baseline * zoom);
+    }
+
+    private Extent MeasureWidthOwn()
     {
         if (widthValid)
         {
@@ -1763,7 +1814,7 @@ public sealed class Node
         return widthCache;
     }
 
-    internal ExtentHeight MeasureHeightOuter(float outerWidth)
+    private ExtentHeight MeasureHeightOwn(float outerWidth)
     {
         for (int i = 0; i < heightCount; i++)
         {
@@ -1816,9 +1867,9 @@ public sealed class Node
         float max = axis == Axis.Horizontal ? maxWidth : maxHeight;
         if (spec.Kind == SizeKind.Fixed)
         {
-            return Math.Min(spec.Value, max);
+            max = Math.Min(spec.Value, max);
         }
-        return max;
+        return max * zoom;
     }
 
     private Extent MeasureWidthContent()
@@ -1916,6 +1967,13 @@ public sealed class Node
         placed = false;
     }
 
+    // An outer size the parent gave, in this node's own units. The round trip through the zoom can leave a length a hair short of what was measured, which the layouts that break lines absorb (Lengths.FitSlack).
+    internal Vector2F OwnSize(Vector2F outer)
+    {
+        return zoom == 1 ? outer : outer / zoom;
+    }
+
+    // Takes this node's own units.
     internal void ArrangeAt(Vector2F newSize)
     {
         bool sizeChanged = !hasSize || newSize != size;
@@ -2015,7 +2073,7 @@ public sealed class Node
             }
             float x = rtl ? physicalStart + content.X - inline - childWidth : physicalStart + inline;
             child.position = new Vector2F(x, EffectivePadding.Top + block);
-            child.ArrangeAt(new Vector2F(childWidth, childHeight));
+            child.ArrangeAt(child.OwnSize(new Vector2F(childWidth, childHeight)));
         }
     }
 
@@ -2096,7 +2154,7 @@ public sealed class Node
         PaintIfStale(scale);
         foreach (Node child in ChildrenInPaintOrder)
         {
-            child.PaintSubtree(scale);
+            child.PaintSubtree(scale * child.zoom);
         }
     }
 

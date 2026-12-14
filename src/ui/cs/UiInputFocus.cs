@@ -658,22 +658,22 @@ public sealed partial class UiInput
     // Asks every layout above the node to bring it into view, each told where it will be after the ones inside it moved their content.
     private static void Reveal(Node node)
     {
-        Reveal(node, new Rect2F(Vector2F.Zero, node.Bounds.Size));
+        Reveal(node, new Rect2F(Vector2F.Zero, node.Size));
     }
 
-    // The same for a rect inside the node (a text field's caret), in its logical coordinates from its top-left.
+    // The same for a rect inside the node (a text field's caret), in its own units from its top-left. The rect is carried in the root's units, and each layout sees it in its own node's.
     internal static void Reveal(Node node, Rect2F local)
     {
-        Vector2F at = node.AbsolutePosition();
-        Rect2F rect = new Rect2F(at + local.Min, at + local.Max);
+        (Vector2F at, float unit) = node.Frame();
+        Rect2F rect = new Rect2F(at + local.Min * unit, at + local.Max * unit);
         for (Node? ancestor = node.Parent; ancestor != null; ancestor = ancestor.Parent)
         {
             if (ancestor.Layout == null)
             {
                 continue;
             }
-            Vector2F origin = ancestor.AbsolutePosition();
-            Vector2F shift = ancestor.Layout.Reveal(new Rect2F(rect.Min - origin, rect.Max - origin));
+            (Vector2F origin, float ancestorUnit) = ancestor.Frame();
+            Vector2F shift = ancestor.Layout.Reveal(new Rect2F((rect.Min - origin) / ancestorUnit, (rect.Max - origin) / ancestorUnit)) * ancestorUnit;
             rect = new Rect2F(rect.Min + shift, rect.Max + shift);
         }
     }

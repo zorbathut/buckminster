@@ -30,6 +30,7 @@ internal enum UiModifier
     Tooltip,
     Enabled,
     ClipChildren,
+    Zoom,
     Direction,
     LayoutParams,
     SizeChanged,
@@ -168,6 +169,13 @@ public static class UiModifiers
         return target;
     }
 
+    /// <summary>The node's zoom, it and its subtree in units this many times its parent's (<see cref="Node.Zoom"/>); unset, 1.</summary>
+    public static T Zoom<T>(this T target, float zoom) where T : IUiModifiable, allows ref struct
+    {
+        target.Mark(UiModifier.Zoom).Node.Zoom = zoom;
+        return target;
+    }
+
     /// <summary>The node's own inline direction (<see cref="Node.Direction"/>); unset, its parent's.</summary>
     public static T Direction<T>(this T target, Direction direction) where T : IUiModifiable, allows ref struct
     {
@@ -237,6 +245,8 @@ public static class UiModifiers
                 return new UiModifierProperty(static node => node.Enabled, static target => target.Node.Enabled = true);
             case UiModifier.ClipChildren:
                 return new UiModifierProperty(static node => !node.ClipChildren, static target => target.Node.ClipChildren = false);
+            case UiModifier.Zoom:
+                return new UiModifierProperty(static node => node.Zoom == 1, static target => target.Node.Zoom = 1);
             case UiModifier.Direction:
                 return new UiModifierProperty(static node => node.Direction == Ui.Direction.Inherit, static target => target.Node.Direction = Ui.Direction.Inherit);
             case UiModifier.LayoutParams:

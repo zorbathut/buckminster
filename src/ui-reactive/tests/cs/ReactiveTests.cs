@@ -69,7 +69,7 @@ public class UiReactiveTests
                 if (modifiers)
                 {
                     // Every modifier but LayoutParams, which the column takes none of.
-                    made.Width(SizeSpec.Fixed(60)).Height(SizeSpec.Fixed(20)).MinWidth(10).MaxWidth(90).MinHeight(5).MaxHeight(30).AlignInline(Align.Center).AlignBlock(Align.End).Padding(new Thickness(1, 1, 1, 1)).Style(RxLook).TextStyle(RxText).Tooltip("[Tip]").Enabled(false).ClipChildren(true).Direction(Direction.Rtl).SizeChanged(static change => { });
+                    made.Width(SizeSpec.Fixed(60)).Height(SizeSpec.Fixed(20)).MinWidth(10).MaxWidth(90).MinHeight(5).MaxHeight(30).AlignInline(Align.Center).AlignBlock(Align.End).Padding(new Thickness(1, 1, 1, 1)).Style(RxLook).TextStyle(RxText).Tooltip("[Tip]").Enabled(false).ClipChildren(true).Zoom(2).Direction(Direction.Rtl).SizeChanged(static change => { });
                 }
                 using (UiScope stack = ui.Stack(Axis.Horizontal, 2))
                 {
@@ -784,6 +784,9 @@ public class UiReactiveTests
                 break;
             case "ClipChildren":
                 node.ClipChildren(true);
+                break;
+            case "Zoom":
+                node.Zoom(2);
                 break;
             case "Direction":
                 node.Direction(Direction.Rtl);

@@ -252,7 +252,7 @@ public readonly struct LayoutChild
         return Params<T>();
     }
 
-    /// <summary>The child's width rule.</summary>
+    /// <summary>The child's width rule, in the child's own units: a fixed value is scaled by its <see cref="Node.Zoom"/> in what the measures return.</summary>
     public SizeSpec Width
     {
         get
@@ -261,7 +261,7 @@ public readonly struct LayoutChild
         }
     }
 
-    /// <summary>The child's height rule.</summary>
+    /// <summary>The child's height rule, in the child's own units: a fixed value is scaled by its <see cref="Node.Zoom"/> in what the measures return.</summary>
     public SizeSpec Height
     {
         get

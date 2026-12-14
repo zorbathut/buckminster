@@ -328,7 +328,7 @@ public sealed class UiRoot
                 bool delivered = false;
                 foreach (Node top in updateTops)
                 {
-                    delivered |= top.DeliverSizes(scale, called);
+                    delivered |= top.DeliverSizes(top.EffectiveScale, called);
                 }
                 if (!delivered && !rebuildRequested)
                 {
@@ -413,12 +413,15 @@ public sealed class UiRoot
         Rect2F anchor = target.AbsoluteRect;
         Vector2F safeSize = new Vector2F(Math.Max(0, surfaceSize.X - safeArea.Inline), Math.Max(0, surfaceSize.Y - safeArea.Block));
         Rect2F safe = Rect2F.FromMinSize(new Vector2F(safeArea.Start, safeArea.Top), safeSize);
-        float width = content.WidthIn(safeSize.X);
-        float height = content.HeightIn(width, safeSize.Y);
+        // The content measures in its target's units (it takes the target's zoom), and is placed in the root's.
+        float below = target.Frame().Unit;
+        popup.TargetUnit = below;
+        float width = content.WidthIn(safeSize.X / below);
+        float height = content.HeightIn(width, safeSize.Y / below);
         bool rtl = target.EffectiveDirection == Direction.Rtl;
-        Vector2F at = PlacementGeometry.Place(anchor, new Vector2F(width, height), placement, rtl, safe);
+        Vector2F at = PlacementGeometry.Place(anchor, new Vector2F(width, height) * below, placement, rtl, safe);
         content.SetPosition(at);
-        content.ArrangeAt(new Vector2F(width, height));
+        content.ArrangeAt(content.OwnSize(new Vector2F(width, height)));
     }
 
     internal static bool IsEarlier(RootInfo info, Popup popup)

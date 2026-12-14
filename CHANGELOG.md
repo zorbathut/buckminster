@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 - Lock-order checking for Rust locks (`buckminster_core::lock`, `lock_class!`).
 - Design-resolution fits for any surface (`FitResult`), and for a window's UI, with a player-set UI size (`UiWindowFit.Policy`, `UiWindowFit.UserScale`).
 - UI roots placed anywhere on their surface, such as letterboxed (`UiRoot.Origin`).
+- Zoom for any part of a UI (`Node.Zoom`).
 - Testing: offscreen render surfaces for a project's own tests (`ModulePlatformFakeRendering`).
 - Tooling: building on macOS, and the web build tested in Safari (`-safari` rows).
 
