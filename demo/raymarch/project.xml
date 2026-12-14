@@ -5,6 +5,7 @@
         <li>windowing</li>
         <li>rll</li>
         <li>rhl</li>
+        <li>stage</li>
     </packages>
     <entry>
         <usergame>Buckminster.Usergame.Raymarch.UsergameRaymarch</usergame>

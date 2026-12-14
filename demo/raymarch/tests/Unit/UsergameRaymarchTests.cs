@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Buckminster.Input;
 using Buckminster.Os;
+using Buckminster.Stage;
 using Buckminster.Usergame.Raymarch;
 using NUnit.Framework;
 
@@ -30,8 +31,11 @@ public class UsergameRaymarchTests
     {
         ModulePlatformFakeRendering platform = new ModulePlatformFakeRendering { DisplayScale = DisplayScale };
         WindowingHarness harness = new WindowingHarness(platform);
+        // The project lists the stage, whose module the host boots between its own and the game's.
+        IModule[] packageModules = { new ModuleStage() };
         List<IModule> modules = new List<IModule>(harness.Modules);
-        modules.AddRange(new UsergameRaymarch().Modules(new UsergameContext("test", harness.Modules, Array.Empty<IModule>())));
+        modules.AddRange(packageModules);
+        modules.AddRange(new UsergameRaymarch().Modules(new UsergameContext("test", harness.Modules, packageModules)));
         return new Rig { Harness = harness, Platform = platform, Modules = modules.ToArray() };
     }
 
