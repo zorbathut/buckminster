@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- scene: the engine's scenegraph, one hierarchical node concept for every tree, whose trees are sim state that clones, saves and checksums through Dec. Managed only, no FFI, no module to boot yet. -->
+
+    <ItemGroup>
+        <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <ProjectReference Include="../../general/cs/Buckminster.General.csproj" />
+        <ProjectReference Include="../../dec/cs/Buckminster.Dec.csproj" />
+    </ItemGroup>
+
+</Project>
