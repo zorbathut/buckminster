@@ -439,6 +439,18 @@ public class UiPaintTests
     }
 
     [Test]
+    public void Clip_ARootDrawsOnlyInsideItsOwnRect_InATargetBiggerThanIt()
+    {
+        UiRoot root = UiTest.Root(100, 100);
+        Node column = UiTest.Layer(root, Axis.Vertical);
+        Probe(column, 150, 150, 7);
+        root.UpdateLayout();
+        root.Paint();
+        List<UiBatch> batches = UiGeometry.Build(root, new Vector2F(300, 300), new GlyphAtlas());
+        Assert.That(QuadOf(batches, 7).Clip, Is.EqualTo(new Rect2F(new Vector2F(0, 0), new Vector2F(100, 100))));
+    }
+
+    [Test]
     public void Clip_APopupOpenedFromInsideAScroll_IsNotClipped()
     {
         UiRoot root = UiTest.Root(200, 200);

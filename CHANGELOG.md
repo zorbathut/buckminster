@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- A UI root's content beyond its size (`UiRoot.SurfaceSize`), such as an unclamped popup, is cut off: it no longer draws or takes input. A root smaller than its target draws without a warning.
 - A project whose tree holds a license file that can't ship (empty, not text, or crediting nothing in `content/`) or a text file named almost like one (`MyLicense.txt`) no longer builds.
 - Project files, shader sets and shader modes are format 2, with every value a child element (`project.xml`, `.shaderset`, `shadermodes.xml`); format-1 files are refused.
 - `RootRegistry::new` takes the kind's lock classes.

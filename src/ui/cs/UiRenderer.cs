@@ -30,7 +30,7 @@ public sealed class UiRenderer : IDisposable
         whiteMaterial = MaterialFor(white);
     }
 
-    /// <summary>Brings <paramref name="root"/>'s layout and paint up to date (<see cref="UiRoot.Paint"/>), then draws it over <paramref name="target"/>, a view in <paramref name="format"/> of a surface <paramref name="width"/> by <paramref name="height"/> pixels, recorded into <paramref name="encoder"/> as a pass of its own; the caller submits the encoder. The surface should be the root's: <see cref="UiRoot.SurfaceSize"/> times <see cref="UiRoot.Scale"/>. A mismatch is warned about once per root and size, since it means a resize the root wasn't told about.</summary>
+    /// <summary>Brings <paramref name="root"/>'s layout and paint up to date (<see cref="UiRoot.Paint"/>), then draws it over <paramref name="target"/>, a view in <paramref name="format"/> of a surface <paramref name="width"/> by <paramref name="height"/> pixels, recorded into <paramref name="encoder"/> as a pass of its own; the caller submits the encoder. The root draws only inside its own rect, <see cref="UiRoot.SurfaceSize"/> times <see cref="UiRoot.Scale"/>, which must fit the surface: one reaching past it is warned about once per root and size, since it means a resize the root wasn't told about.</summary>
     public void Draw(UiRoot root, RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, uint width, uint height)
     {
         if (disposed)
@@ -116,8 +116,9 @@ public sealed class UiRenderer : IDisposable
 
     private void CheckSize(UiRoot root, Vector2F pixels)
     {
-        Vector2F expected = root.SurfaceSize * root.Scale;
-        if (MathF.Abs(expected.X - pixels.X) < 1 && MathF.Abs(expected.Y - pixels.Y) < 1)
+        // A root smaller than its target is fine (one letterboxed or placed in part of it); one bigger means a resize it wasn't told about.
+        Vector2F expected = root.PixelRect.Max;
+        if (expected.X - pixels.X < 1 && expected.Y - pixels.Y < 1)
         {
             root.DrawSizeWarned = null;
             return;
@@ -128,6 +129,6 @@ public sealed class UiRenderer : IDisposable
             return;
         }
         root.DrawSizeWarned = (expected, pixels);
-        Log.Warn($"UI: drawing a root whose surface is {root.SurfaceSize} at scale {root.Scale} ({expected} pixels) into a {pixels.X}x{pixels.Y} target; set UiRoot.SurfaceSize when the surface resizes.", "ui");
+        Log.Warn($"UI: drawing a root whose surface is {root.SurfaceSize} at scale {root.Scale} (reaching {expected} pixels) into a smaller {pixels.X}x{pixels.Y} target; set UiRoot.SurfaceSize when the surface resizes.", "ui");
     }
 }

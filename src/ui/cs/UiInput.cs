@@ -810,11 +810,13 @@ public sealed partial class UiInput
         Node? target = null;
         for (int rootIndex = surface.RootList.Count - 1; rootIndex >= 0 && target == null; rootIndex--)
         {
-            List<Node> tops = new List<Node>(surface.RootList[rootIndex].TopsInOrder());
-            Rect2F everything = new Rect2F(new Vector2F(float.NegativeInfinity, float.NegativeInfinity), new Vector2F(float.PositiveInfinity, float.PositiveInfinity));
+            UiRoot root = surface.RootList[rootIndex];
+            List<Node> tops = new List<Node>(root.TopsInOrder());
+            // Hit only inside the root's rect, where it draws.
+            Rect2F rootRect = root.PixelRect;
             for (int topIndex = tops.Count - 1; topIndex >= 0 && target == null; topIndex--)
             {
-                target = HitNode(tops[topIndex], position, everything);
+                target = HitNode(tops[topIndex], position, rootRect);
             }
         }
         Modality modality = ModalityOf(surface);

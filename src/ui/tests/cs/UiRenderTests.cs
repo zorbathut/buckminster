@@ -435,9 +435,9 @@ public class UiRenderTests
         await RenderTest.Settle(context, demesne);
     }
 
-    // One renderer, two roots: one drawn at the wrong size, one at the right size, every frame. The mismatched root warns once, not every frame; once it is drawn at the right size, a new mismatch warns again.
+    // One renderer, three roots: one bigger than the target, one smaller (a letterboxed root, legitimately), one the target's size, every frame. Only the bigger one warns, and once, not every frame; once it fits, growing it again warns again.
     [Test]
-    public async Task Draw_IntoATargetOfTheWrongSize_WarnsOncePerRootAndMismatch()
+    public async Task Draw_ARootBiggerThanItsTarget_WarnsOncePerRootAndSize()
     {
         using EngineScope scope = new EngineScope();
         using Demesne demesne = new Demesne();
@@ -446,14 +446,17 @@ public class UiRenderTests
             using Renderer renderer = new Renderer(context);
             using Target target = new Target(context.Device, 20, 20);
             using UiRenderer ui = new UiRenderer(renderer);
-            UiRoot wrong = UiTest.Root(10, 10);
-            wrong.AddLayer("main");
+            UiRoot bigger = UiTest.Root(30, 30);
+            bigger.AddLayer("main");
+            UiRoot smaller = UiTest.Root(10, 10);
+            smaller.AddLayer("main");
             UiRoot right = UiTest.Root(20, 20);
             right.AddLayer("main");
             void Frame()
             {
                 using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
-                ui.Draw(wrong, encoder, target.View, TargetFormat, 20, 20);
+                ui.Draw(bigger, encoder, target.View, TargetFormat, 20, 20);
+                ui.Draw(smaller, encoder, target.View, TargetFormat, 20, 20);
                 ui.Draw(right, encoder, target.View, TargetFormat, 20, 20);
                 context.Device.Queue.Submit([encoder.Finish()]);
             }
@@ -462,9 +465,9 @@ public class UiRenderTests
             {
                 Frame();
             }
-            wrong.SurfaceSize = new Vector2F(20, 20);
+            bigger.SurfaceSize = new Vector2F(20, 20);
             Frame();
-            wrong.SurfaceSize = new Vector2F(10, 10);
+            bigger.SurfaceSize = new Vector2F(30, 30);
             scope.Expect(LogLevel.Warn, record => record.Category == "ui" && record.Message.Contains("set UiRoot.SurfaceSize"));
             Frame();
             Frame();

@@ -63,7 +63,9 @@ internal static class UiGeometry
     public static List<UiBatch> Build(UiRoot root, Vector2F targetPixels, GlyphAtlas atlas)
     {
         List<UiBatch> batches = new List<UiBatch>();
-        Rect2F target = new Rect2F(Vector2F.Zero, targetPixels);
+        // A root draws only inside its own rect, whatever the target holds beyond it.
+        Rect2F rootRect = root.PixelRect;
+        Rect2F target = new Rect2F(Vector2F.Max(Vector2F.Zero, rootRect.Min), Vector2F.Min(targetPixels, rootRect.Max));
         atlas.BeginFrame();
         foreach (Node top in root.TopsInOrder())
         {

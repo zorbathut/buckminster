@@ -243,6 +243,16 @@ public class UiInputHitTests : UiInputFixture
     }
 
     [Test]
+    public void HitTesting_StopsAtTheRootsRect()
+    {
+        UiInputRig rig = new UiInputRig();
+        Node spill = rig.Box(rig.Page, 150, 150, 100, 100);
+        rig.Layout();
+        Assert.That(rig.Input.HitTest(rig.Surface, new Vector2F(190, 190)).Target, Is.SameAs(spill));
+        Assert.That(rig.Input.HitTest(rig.Surface, new Vector2F(210, 210)).Result, Is.EqualTo(InputResult.Unused), "drawn clipped away, so not hit");
+    }
+
+    [Test]
     public void HitTesting_FollowsTheScrollOffset()
     {
         UiInputRig rig = new UiInputRig();

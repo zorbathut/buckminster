@@ -141,7 +141,7 @@ public sealed class UiRoot
         }
     }
 
-    /// <summary>The surface's size in logical units; every layer's root takes it.</summary>
+    /// <summary>The root's size in logical units; every layer's root takes it. The root draws and is hit only inside it, at <see cref="Scale"/>, so content beyond it (an unclamped popup, overflow) is cut off.</summary>
     public Vector2F SurfaceSize
     {
         get
@@ -157,6 +157,15 @@ public sealed class UiRoot
             CheckIdle(nameof(SurfaceSize));
             CheckSurface(value);
             surfaceSize = value;
+        }
+    }
+
+    // The surface pixels the root covers, which it draws and is hit only inside: [0, SurfaceSize × Scale).
+    internal Rect2F PixelRect
+    {
+        get
+        {
+            return new Rect2F(Vector2F.Zero, surfaceSize * scale);
         }
     }
 

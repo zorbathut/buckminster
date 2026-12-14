@@ -2190,7 +2190,7 @@ public sealed class UiRenderer : IDisposable
     /// Releases the UI renderer's GPU objects: its own, and the material it made for each image texture.
     public void Dispose();
 
-    /// Brings root's layout and paint up to date (Paint), then draws it over target, a view in format of a surface width by height pixels, recorded into encoder as a pass of its own; the caller submits the encoder. The surface should be the root's: SurfaceSize times Scale. A mismatch is warned about once per root and size, since it means a resize the root wasn't told about.
+    /// Brings root's layout and paint up to date (Paint), then draws it over target, a view in format of a surface width by height pixels, recorded into encoder as a pass of its own; the caller submits the encoder. The root draws only inside its own rect, SurfaceSize times Scale, which must fit the surface: one reaching past it is warned about once per root and size, since it means a resize the root wasn't told about.
     public void Draw(UiRoot root, RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, uint width, uint height);
 }
 
@@ -2218,7 +2218,7 @@ public sealed class UiRoot
     /// Physical pixels per logical unit, used by SnappedRect and when drawing. Layout itself doesn't depend on it; a change repaints every node at the next Paint.
     public float Scale { get; set; }
 
-    /// The surface's size in logical units; every layer's root takes it.
+    /// The root's size in logical units; every layer's root takes it. The root draws and is hit only inside it, at Scale, so content beyond it (an unclamped popup, overflow) is cut off.
     public Vector2F SurfaceSize { get; set; }
 
     /// The looks nodes take when they name none of their own (StyleSlot), and the text style at the top of every chain. Assigning a theme checks every style it holds, refusing one that fails; a different theme lays out and repaints the whole tree.
