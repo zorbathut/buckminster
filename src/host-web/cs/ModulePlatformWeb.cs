@@ -77,7 +77,7 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
             WindowSizeUnit.Physical => (width, height, width / ratio, height / ratio),
             _ => throw new ArgumentOutOfRangeException(nameof(unit), unit, "not a window size unit"),
         };
-        string id = CreateCanvas((int)deviceWidth, (int)deviceHeight, cssWidth, cssHeight, thread);
+        string id = CreateCanvas(page!, (int)deviceWidth, (int)deviceHeight, cssWidth, cssHeight, thread);
         SetTitle(title);
         RidWindow window = Native.WebWindowCreate(id);
         canvases.Add(window, id);
@@ -154,7 +154,7 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
     private static partial string TakeEvents(JSObject platform);
 
     [JSImport("createCanvas", JsModule)]
-    private static partial string CreateCanvas(int width, int height, double cssWidth, double cssHeight, double thread);
+    private static partial string CreateCanvas(JSObject platform, int width, int height, double cssWidth, double cssHeight, double thread);
 
     [JSImport("pageDevicePixelRatio", JsModule)]
     private static partial double DevicePixelRatio();

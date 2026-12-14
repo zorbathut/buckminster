@@ -112,6 +112,14 @@ class Geometry(unittest.TestCase):
     def test_a_window_reaching_the_screens_bottom_leaves_no_point(self) -> None:
         self.assertIsNone(websmoke.leave_point(0, 324, ((1100, 600), (1200, 700)), (1280, 1024)))
 
+    def test_the_viewport_is_the_windows_bottom_below_its_toolbars_across_its_width(self) -> None:
+        window = websmoke.Geometry(10, 20, 1100, 600)
+        # A 157 CSS pixel viewport at scale 2 is the window's bottom 314 pixels: y 306 to 620, x 10 to 1110, half-open.
+        for point in ((10, 306), (1109, 619), (560, 500)):
+            self.assertTrue(websmoke.viewport_contains(window, 157.0, 2.0, point), point)
+        for point in ((560, 305), (560, 620), (9, 500), (1110, 500)):
+            self.assertFalse(websmoke.viewport_contains(window, 157.0, 2.0, point), point)
+
 
 if __name__ == "__main__":
     unittest.main()

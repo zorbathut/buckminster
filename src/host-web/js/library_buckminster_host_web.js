@@ -19,17 +19,17 @@ addToLibrary({
 
     install() {
       globalThis.buckminsterHostWeb = {
-        // Hands the page's canvas `id` to emscripten thread `thread`, a worker, as an OffscreenCanvas; from then on only that worker draws it, while the element stays in the page for layout and events.
-        transferCanvas(id, thread) {
+        // Hands a window's `canvas`, made but maybe not yet in the page, to emscripten thread `thread`, a worker, as an OffscreenCanvas known by the canvas's id; from then on only that worker draws it, while the element, once in the page, keeps its layout and events.
+        transferCanvas(canvas, thread) {
 #if PTHREADS
           const worker = PThread.pthreads[thread];
           if (!worker) {
-            throw new Error(`buckminster: no worker for thread ${thread} to hand canvas ${id} to`);
+            throw new Error(`buckminster: no worker for thread ${thread} to hand canvas ${canvas.id} to`);
           }
-          const offscreen = document.getElementById(id).transferControlToOffscreen();
-          worker.postMessage({ buckminsterCanvas: { id, canvas: offscreen } }, [offscreen]);
+          const offscreen = canvas.transferControlToOffscreen();
+          worker.postMessage({ buckminsterCanvas: { id: canvas.id, canvas: offscreen } }, [offscreen]);
 #else
-          throw new Error(`buckminster: canvas ${id} was to be handed to thread ${thread}, but this build has no threads`);
+          throw new Error(`buckminster: canvas ${canvas.id} was to be handed to thread ${thread}, but this build has no threads`);
 #endif
         },
       };

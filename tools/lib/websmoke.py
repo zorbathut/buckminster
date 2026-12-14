@@ -65,6 +65,12 @@ def resize_shortfall(asked: tuple[int, int], window: Geometry, viewport_width: f
     return None
 
 
+def viewport_contains(window: Geometry, viewport_height: float, scale: float, point: tuple[int, int]) -> bool:
+    """Whether the screen `point` is in the browser window's viewport: the window's bottom `viewport_height` CSS pixels at `scale`, below its toolbars, across its whole width."""
+    top = window.y + window.height - round(viewport_height * scale)
+    return window.x <= point[0] < window.x + window.width and top <= point[1] < window.y + window.height
+
+
 def leave_point(x: int, y: int, sizes: tuple[tuple[int, int], ...], screen: tuple[int, int]) -> tuple[int, int] | None:
     """A screen point clear of a browser window at (x, y) at every one of its `sizes`, the web side of the shared steps' MOUSE_LEAVE (a point on the desktop smoke's screen): the mouse is left there from the mouse steps through the resize step. Midway between the tallest size's bottom edge and the screen's, below the narrowest's middle, since the screen has more room below the window than beside it. None when there is no room below."""
     bottom = y + max(height for _, height in sizes)
@@ -453,10 +459,28 @@ def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: d
     if leave is None:
         raise windowsmoke.StepFailed(f"the browser window at ({window.x}, {window.y}) leaves no room below it on the {SCREEN[0]}x{SCREEN[1]} screen for the mouse to leave it")
     around_window = smokeinput.XdotoolTarget(wid, leave, None)
+    viewport = _viewport(page)
+    if not viewport:
+        raise windowsmoke.StepFailed("the page couldn't say how big its viewport is")
+
+    def mouse_lines() -> list[str]:
+        return [event for event in windowsmoke.demo_events(_console_text(page.console)) if event.startswith("mouse ")]
+
+    # Xvfb leaves the pointer mid-screen, still, and the browser opens under it. Where that is over the canvas, which fills the viewport, the page must have seen the mouse enter, as a desktop window opening under a still pointer reports it: an enter the host missed leaves the engine treating the mouse as outside until it leaves and comes back.
+    # A tripwire rather than a test: the lost enter it guards against came from a race, so a regression trips it only sometimes.
+    location = dict(field.split("=", 1) for field in windowsmoke.xdotool(["getmouselocation", "--shell"], env).split() if "=" in field)
+    if "X" not in location or "Y" not in location:
+        raise windowsmoke.StepFailed(f"xdotool getmouselocation gave no position: {location!r}")
+    pointer = (int(location["X"]), int(location["Y"]))
+    if not viewport_contains(window, viewport[1], DEVICE_SCALE, pointer):
+        print(f"The enter under a still pointer not checked: the pointer starts at {pointer}, outside the viewport of the browser window at {window}")
+    elif not _await(page, lambda: "mouse inside" in mouse_lines()):
+        _diagnose_mouse(page, env, around_window, dump_dir, (window.width // 2, window.height // 2))
+        raise windowsmoke.StepFailed("the page never saw the mouse it opened under enter its canvas (mouse diagnosis above)")
     _move(page, env, smokeinput.MouseLeave(), around_window)
 
     def outside() -> bool:
-        lines = [event for event in windowsmoke.demo_events(_console_text(page.console)) if event.startswith("mouse ")]
+        lines = mouse_lines()
         return not lines or lines[-1] == "mouse outside"
 
     if not _await(page, outside):
@@ -465,9 +489,6 @@ def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: d
     page.evaluate(f"console.log({_MOUSE_STEPS_MARKER!r}); 0")
     page.evaluate("window.addEventListener('pointermove', (event) => { window.smokeMouse = [event.screenX, event.screenY, event.clientX, event.clientY]; }, true); 0")
     # The middle of the viewport, which the canvas fills: the viewport is the bottom of the browser window, below its toolbars, and spans its width. The window's size comes from X, the authority on it, not the page's outerWidth and outerHeight, which Chrome reports wrong for a narrow window.
-    viewport = _viewport(page)
-    if not viewport:
-        raise windowsmoke.StepFailed("the page couldn't say how big its viewport is")
     first, *rest = windowsmoke.MOUSE_STEPS
     entry = (window.width // 2, window.height - round(viewport[1] * DEVICE_SCALE / 2))
     _move(page, env, smokeinput.MouseMove(*entry), around_window)

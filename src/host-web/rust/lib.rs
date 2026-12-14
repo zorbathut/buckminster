@@ -78,7 +78,7 @@ fn web_platform_canvas_thread() -> Result<u64, FfiError> {
     Ok(page::canvas_thread())
 }
 
-/// Registers the page element `element_id` (a canvas the caller already put in the page, and handed to this thread if `web_platform_canvas_thread` said so) as a window and returns its handle.
+/// Registers the page element `element_id` (a canvas the caller made, handed to this thread if `web_platform_canvas_thread` said so, which may join the page only after this) as a window and returns its handle.
 #[buckminster_export(ret_names(window))]
 fn web_window_create(element_id: &str) -> Result<Rid<Window>, FfiError> {
     if element_id.is_empty()
