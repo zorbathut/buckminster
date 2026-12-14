@@ -620,8 +620,9 @@ def _project_page_publish_row(project_dir: str) -> str:
 
 # The generic desktop run of one project's executable (driver and verdict: projectsmoke). The Xvfb's log goes beside the executable.
 def _run_project_desktop(dotnet: str, project_dir: str) -> bool:
+    layout = _project_layout(project_dir)
     dll = _project_executable(dotnet, project_dir)
-    return dll is not None and _report_window_smoke(lambda: projectsmoke.run_desktop(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "project-smoke")))
+    return layout is not None and dll is not None and _report_window_smoke(lambda: projectsmoke.run_desktop(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "project-smoke"), list(layout.modules)))
 
 
 # The generic web run of one project's page, as its publish row left it, in one browser (driver and verdict: projectsmoke).
@@ -633,7 +634,7 @@ def _run_project_web(browser: browsers.Browser, executable: str, project_dir: st
 
     def drive() -> websmoke.Outcome:
         with _headed_screen(os.path.join(out, browser.name, "project-smoke", "xvfb.log")) as screen:
-            return projectsmoke.run_web(browser, executable, wasmnative.served_dir(out), screen, _PROJECT_WEB_VARIANT.isolated)
+            return projectsmoke.run_web(browser, executable, wasmnative.served_dir(out), screen, _PROJECT_WEB_VARIANT.isolated, list(layout.modules))
     return _report_page(drive)
 
 

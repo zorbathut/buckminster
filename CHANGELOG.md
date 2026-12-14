@@ -43,6 +43,7 @@ All notable changes to this project will be documented in this file.
 - Exports link only the native code of the packages a project uses (`project.xml`), and their license notices list only what they ship.
 - Native stack traces end at their thread's own code, without std's thread start.
 - `./tool.bat test-all --row` runs the named rows this host can run and reports the rest NOT RUN, rather than refusing the whole run.
+- Testing: every project's smoke test checks that each module its packages declare started.
 
 ### Fixed
 

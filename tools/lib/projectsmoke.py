@@ -1,4 +1,4 @@
-"""The generic project smokes: the run every project gets from the tooling, whatever its code does, so a project can't go unrun. A desktop run starts the project's executable windowed in an X session of its own (xsession) on lavapipe, waits for its first frame, lets it run DWELL seconds, then asks each of its windows to close, as a window manager's close button does, and requires a clean exit: code 0, the host's exit sentinel after at least one tick, nothing on stderr. A web run loads the project's published page in a headed browser, on whatever screen the caller gives it, waits for its first frame, lets it run DWELL seconds, and requires a console with nothing at warning level or above; a canvas has no close request, so the web run has no shutdown to judge. The evidence of a first frame is the RLL's first-present record (websmoke.FIRST_PRESENT). The pure verdicts are pinned by projectsmoke_test.py."""
+"""The generic project smokes: the run every project gets from the tooling, whatever its code does, so a project can't go unrun. A desktop run starts the project's executable windowed in an X session of its own (xsession) on lavapipe, waits for its first frame, lets it run DWELL seconds, then asks each of its windows to close, as a window manager's close button does, and requires a clean exit: code 0, the host's exit sentinel after at least one tick, nothing on stderr. A web run loads the project's published page in a headed browser, on whatever screen the caller gives it, waits for its first frame, lets it run DWELL seconds, and requires a console with nothing at warning level or above; a canvas has no close request, so the web run has no shutdown to judge. The evidence of a first frame is the RLL's first-present record (websmoke.FIRST_PRESENT). Either run also requires the engine's record of its initialized modules (MODULES_INITIALIZED) to name every package module of the project's closure, which the caller derives from the project (projectgen), so a package listed is a module started, with code or without. The pure verdicts are pinned by projectsmoke_test.py."""
 
 import os
 import subprocess
@@ -24,23 +24,38 @@ _DESKTOP_SCALE = 1.0
 _DESKTOP_PREREQUISITES = [xsession.XVFB, xsession.XDOTOOL, xsession.XKBCOMMON, xsession.LIBX11, xsession.LAVAPIPE]
 
 
+# The start of the engine's record of its initialized modules (src/core/cs/Engine.cs ModulesInitialized, which projectsmoke_test pins to this).
+MODULES_INITIALIZED = "modules initialized:"
+
+
 def _present_reasons(lines: list[str]) -> list[str]:
     return [] if websmoke.presented(lines) else [f"the RLL never logged a surface's first present ('{websmoke.FIRST_PRESENT}'): the project never drew a frame"]
 
 
-def judge_desktop(returncode: int, stdout: str, stderr: str) -> list[str]:
-    """Why a desktop run that exited failed, or an empty list for a pass."""
-    return desktopsmoke.returncode_reasons(returncode) + desktopsmoke.sentinel_reasons(stdout, 1) + _present_reasons(stdout.splitlines()) + desktopsmoke.stderr_reasons(stderr)
+def _modules_reasons(lines: list[str], modules: list[str]) -> list[str]:
+    """Why the run's record of its initialized modules lacks any of `modules` (full type names), or an empty list when it names them all."""
+    records = [line.split(MODULES_INITIALIZED, 1)[1] for line in lines if MODULES_INITIALIZED in line]
+    if not records:
+        return [f"the engine never logged its initialized modules ('{MODULES_INITIALIZED}'): the modules never all initialized"]
+    initialized = {name.strip() for name in records[0].split(",")}
+    missing = [module for module in modules if module not in initialized]
+    return [f"the project's packages declare {', '.join(missing)}, which never initialized (initialized:{records[0]})"] if missing else []
 
 
-def judge_web(console: list[str]) -> list[str]:
-    """Why a web run's console fails it, or an empty list for a pass."""
-    return websmoke.console_errors(console) + _present_reasons(console)
+def judge_desktop(returncode: int, stdout: str, stderr: str, modules: list[str]) -> list[str]:
+    """Why a desktop run that exited failed, or an empty list for a pass. `modules` are the full type names of the project's package modules."""
+    lines = stdout.splitlines()
+    return desktopsmoke.returncode_reasons(returncode) + desktopsmoke.sentinel_reasons(stdout, 1) + _present_reasons(lines) + _modules_reasons(lines, modules) + desktopsmoke.stderr_reasons(stderr)
+
+
+def judge_web(console: list[str], modules: list[str]) -> list[str]:
+    """Why a web run's console fails it, or an empty list for a pass. `modules` are the full type names of the project's package modules."""
+    return websmoke.console_errors(console) + _present_reasons(console) + _modules_reasons(console, modules)
 
 
 @timing.timed_judged("smoke")
-def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str) -> windowsmoke.Outcome:
-    """Runs a project's built desktop executable `dll` windowed and judges it; the Xvfb's log goes into `log_dir`. Raises RuntimeError when Xvfb fails to start."""
+def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str, modules: list[str]) -> windowsmoke.Outcome:
+    """Runs a project's built desktop executable `dll` windowed and judges it, `modules` being its package modules' full type names; the Xvfb's log goes into `log_dir`. Raises RuntimeError when Xvfb fails to start."""
     missing = xsession.missing(_DESKTOP_PREREQUISITES)
     if missing:
         return windowsmoke.Outcome("", "", missing)
@@ -65,7 +80,7 @@ def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str) -> windowsmoke.Ou
             if broke_off is not None:
                 return windowsmoke.Outcome(stdout.text(), stderr.text(), [broke_off, *desktopsmoke.stderr_reasons(stderr.text())])
             assert host.returncode is not None
-            return windowsmoke.Outcome(stdout.text(), stderr.text(), judge_desktop(host.returncode, stdout.text(), stderr.text()))
+            return windowsmoke.Outcome(stdout.text(), stderr.text(), judge_desktop(host.returncode, stdout.text(), stderr.text(), modules))
         finally:
             xsession.stop(host)
 
@@ -107,8 +122,8 @@ def _host_windows(pid: int, env: dict[str, str]) -> list[int]:
 
 
 @timing.timed_judged("page")
-def run_web(browser: browsers.Browser, executable: str, page_dir: str, screen: wasmbrowser.Screen, isolated: bool) -> websmoke.Outcome:
-    """Loads the published page in `page_dir` in `browser` on `screen`, headed (isolated as wasmbrowser.PageOpener's: a threaded web variant's page needs it), and judges its console once it has drawn and run DWELL seconds more, or once it has had _START_TIMEOUT seconds to draw."""
+def run_web(browser: browsers.Browser, executable: str, page_dir: str, screen: wasmbrowser.Screen, isolated: bool, modules: list[str]) -> websmoke.Outcome:
+    """Loads the published page in `page_dir` in `browser` on `screen`, headed (isolated as wasmbrowser.PageOpener's: a threaded web variant's page needs it), and judges its console, `modules` being the project's package modules' full type names, once it has drawn and run DWELL seconds more, or once it has had _START_TIMEOUT seconds to draw."""
     with browser.open_page(executable, page_dir, "index.html", screen, None, isolated) as page:
         try:
             _poll(page, lambda: websmoke.presented(page.console), _START_TIMEOUT)
@@ -119,7 +134,7 @@ def run_web(browser: browsers.Browser, executable: str, page_dir: str, screen: w
             # The page or the browser broke under the driver; the console so far is what explains it.
             broke_off = [f"the smoke couldn't drive the page: {error}"]
         console = list(page.console)
-    return websmoke.Outcome(console, broke_off + judge_web(console))
+    return websmoke.Outcome(console, broke_off + judge_web(console, modules))
 
 
 def _poll(page: wasmbrowser.LoadedPage, done: Callable[[], bool], seconds: float) -> None:
