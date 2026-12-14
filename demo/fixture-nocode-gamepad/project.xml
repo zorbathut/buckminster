@@ -1,0 +1,8 @@
+<!-- Test-only (the fixture- prefix): a project with no code listing a package with a module besides the stage's, so the generic project smokes, which require every package module to have initialized, check that listing a package turns its module on without code. -->
+<project format="2">
+    <name>Fixture No-Code Gamepad</name>
+    <packages>
+        <li>stage</li>
+        <li>gamepad</li>
+    </packages>
+</project>
