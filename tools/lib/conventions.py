@@ -1,7 +1,9 @@
-"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, no file in a Buckminster.* namespace has a file-level `using Godot;`, emscripten JS library functions declare their signatures, no public static conversion is named result-last (`XToY`), and every Python the tools start with -I also passes -X utf8. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
+"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, no file in a Buckminster.* namespace has a file-level `using Godot;`, emscripten JS library functions declare their signatures, no public static conversion is named result-last (`XToY`), every Python the tools start with -I also passes -X utf8, and emcc's extra flags quote what they splice in. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
 
+import html
 import os
 import re
+import shlex
 
 # The one file in C# test code that may call Engine.Initialize: EngineScope is the only way tests run an engine cycle.
 _ENGINE_INITIALIZE_HOME = "src/test-support/cs/EngineScope.cs"
@@ -182,6 +184,45 @@ def js_library_signature_violations(files: dict[str, str]) -> list[str]:
         for name in functions:
             if f"{name}__sig" not in settings:
                 violations.append(f"{path}: {name} has no {name}__sig; declare one so emscripten reads its pointer arguments unsigned, as a heap past 2 GB needs (docs/wasm-toolchain.md \"Pointers past 2 GB\")")
+    return violations
+
+
+_EMCC_FLAGS = re.compile(r"<(EmccExtra(?:LD|C)Flags)>(.*?)</\1>", re.S)
+
+
+def _spliced(text: str, value: str) -> str:
+    """text with every MSBuild $(...) expression, nested parentheses included, replaced by value."""
+    out: list[str] = []
+    index = 0
+    while (start := text.find("$(", index)) != -1:
+        out.append(text[index:start])
+        depth = 0
+        end = start + 1
+        while True:
+            depth += {"(": 1, ")": -1}.get(text[end], 0)
+            if depth == 0:
+                break
+            end += 1
+        out.append(value)
+        index = end + 1
+    out.append(text[index:])
+    return "".join(out)
+
+
+def emcc_flag_quoting_violations(files: dict[str, str]) -> list[str]:
+    """Every property spliced into emcc's extra flags (EmccExtraLDFlags, EmccExtraCFlags) is quoted, since it may be a path: the SDK writes the flags into a response file that emcc splits as a shell would (shlex), so an unquoted path splits at a space, as under C:\\Users\\John Smith. Checked by splicing each $(...) with a spaced path and splitting as emcc does."""
+    violations: list[str] = []
+    for path, text in sorted(files.items()):
+        if not path.endswith(_MSBUILD_SUFFIXES):
+            continue
+        for match in _EMCC_FLAGS.finditer(text):
+            name = match.group(1)
+            # The property's own earlier value is flags, not a path.
+            flags = html.unescape(match.group(2)).replace(f"$({name})", "")
+            split = [argument for argument in shlex.split(_spliced(flags, "/John Smith/")) if argument.endswith("/John") or argument.startswith("Smith/")]
+            if split:
+                number = text.count("\n", 0, match.start()) + 1
+                violations.append(f"{path}:{number}: {name} splices a property unquoted, which emcc splits at a space in a path ({' '.join(split)}); wrap each argument holding one in &quot; (tools/lib/conventions.py)")
     return violations
 
 
@@ -384,4 +425,4 @@ def _read_tools(root: str) -> dict[str, str]:
 
 def violations(root: str) -> list[str]:
     files = _read_sources(root) | _read_api_dumps(root) | _read_tools(root)
-    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files) + conversion_name_violations(files, CONVERSION_NAME_ALLOWED) + git_ls_files_violations(files) + isolated_python_violations(files)
+    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files) + conversion_name_violations(files, CONVERSION_NAME_ALLOWED) + git_ls_files_violations(files) + emcc_flag_quoting_violations(files) + isolated_python_violations(files)

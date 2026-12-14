@@ -181,6 +181,16 @@ class GodotUsing(unittest.TestCase):
         self.assertEqual(conventions.godot_using_violations(files), [])
 
 
+class EmccFlagQuoting(unittest.TestCase):
+    def test_an_unquoted_spliced_path_is_refused_and_a_quoted_one_passes(self) -> None:
+        unquoted = "<Project>\n<PropertyGroup>\n<EmccExtraLDFlags>$(EmccExtraLDFlags) -sX=1 --js-library=$(Dir)lib.js</EmccExtraLDFlags>\n</PropertyGroup>\n</Project>\n"
+        found = conventions.emcc_flag_quoting_violations({"src/Probe.props": unquoted})
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith("src/Probe.props:3:"), found[0])
+        quoted = "<EmccExtraCFlags>$(EmccExtraCFlags) &quot;-ffile-prefix-map=$(Root.Replace('\\', '/').TrimEnd('/'))=/x&quot;</EmccExtraCFlags>\n"
+        self.assertEqual(conventions.emcc_flag_quoting_violations({"src/Probe.props": unquoted.replace("--js-library=$(Dir)lib.js", "&quot;--js-library=$(Dir)lib.js&quot;"), "src/Probe.targets": quoted}), [])
+
+
 class GitLsFiles(unittest.TestCase):
     def test_a_direct_call_outside_the_helper_is_refused(self) -> None:
         # Spelled in two parts, so the check doesn't find the call in this file.

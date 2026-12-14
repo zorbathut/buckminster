@@ -59,6 +59,7 @@ All notable changes to this project will be documented in this file.
 - Intermittent crash on Windows with some AMD graphics drivers when several demesnes started rendering at once.
 - Mixed path separators on Windows in the list of outputs a tool run deletes after an earlier run died.
 - Tool runs on Windows crashing, or recovering the wrong outputs after a dead run, in a checkout with non-ASCII file names.
+- Web builds failing to link when the engine's path has a space in it (`library_webgpu_enum_tables.js: No such file or directory`).
 
 ## [0.0.1-dev] - 2026-12-12
 
