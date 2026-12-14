@@ -553,11 +553,6 @@ def _page_smoke_blockers(browser: browsers.Browser) -> Mapping[matrix.Platform, 
     return _blockers(browser.unsupported, _PAGE_SMOKE) if browser.page_input is smokeinput.Driver.XDOTOOL else browser.unsupported
 
 
-def _export_page_browsers() -> list[browsers.Browser]:
-    """The browsers the web export's page is smoked in: not Safari yet, whose row would bring the export onto macOS, which has run none."""
-    return [browser for browser in browsers.ALL if browser is not browsers.SAFARI]
-
-
 def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
     """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in each browser, and the demo project's page, published once in a row of its own, smoked in each browser and loaded in a Firefox without WebGPU for its notice. The AOT publishes hold the "aot" budget."""
     publish_holds = ("aot",) if variant.aot else ()
@@ -781,7 +776,7 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         matrix.Row("export-linux-x64", matrix.DESKTOP, _export_linux, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target("linux-x64", matrix.Platform.LINUX))), unsupported=_EXPORT_LINUX),
         # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page rows, one per browser, hold nothing while their browser runs.
         matrix.Row(_EXPORT_WEB_ROW, matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target(_EXPORT_WEB_TARGET, matrix.Platform.LINUX)))),
-        *[matrix.Row(_page_smoke_name(browser, _EXPORT_WEB_ROW + "-page"), matrix.web_target(webvariant.DEFAULT), _export_web_page(browser), needs=(_EXPORT_WEB_ROW,), toolchains=_page_smoke_needs(browser), unsupported=_page_smoke_blockers(browser), desktop=not browser.headless) for browser in _export_page_browsers()],
+        *[matrix.Row(_page_smoke_name(browser, _EXPORT_WEB_ROW + "-page"), matrix.web_target(webvariant.DEFAULT), _export_web_page(browser), needs=(_EXPORT_WEB_ROW,), toolchains=_page_smoke_needs(browser), unsupported=_page_smoke_blockers(browser), desktop=not browser.headless) for browser in browsers.ALL],
         # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
         matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
         matrix.Row("api-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),

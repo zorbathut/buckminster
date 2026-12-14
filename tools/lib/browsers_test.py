@@ -70,12 +70,12 @@ class BrowserRows(unittest.TestCase):
                 self.assertEqual(self.rows[name].toolchains, browser.needs, name)
                 self.assertEqual(self.rows[name].unsupported, browser.unsupported, name)
 
-    def test_safari_has_no_export_page_row(self) -> None:
-        # It would bring the export row onto macOS, which has run none.
-        self.assertFalse([name for name in self.rows if name.startswith("export-") and browsers.SAFARI.suffix in name])
+    def test_every_browser_smokes_the_export_page(self) -> None:
+        # Under WebDriver input the smoke is judged by log lines alone, so Safari's row is the -logs one.
         for browser in browsers.ALL:
-            if browser is not browsers.SAFARI:
-                self.assertIn(browser.row_name("export-web-release-page"), self.rows, browser.name)
+            with self.subTest(browser.name):
+                logs_only = browser.page_input is not smokeinput.Driver.XDOTOOL
+                self.assertIn(browser.row_name("export-web-release-page" + ("-logs" if logs_only else "")), self.rows)
 
     def test_headed_browser_rows_can_start_their_xvfb(self) -> None:
         # They run headed on an Xvfb of their own on Linux, which the windowed smoke's prerequisites provide; a page smoke under WebDriver runs no X session.

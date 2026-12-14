@@ -68,9 +68,9 @@ I cannot emphasize "this is a marathon, not a sprint" enough.
 |---|---|---|
 | `linux-x64` | Linux | Native desktop, self-contained: no .NET install needed to run it |
 | `windows-x64` | Windows | Native desktop, self-contained |
-| `web-release` | Linux, Windows | Browser, interpreted .NET; a folder of static files to upload |
-| `web-release-aot` | Linux, Windows | Browser, .NET compiled ahead of time to wasm: bigger download, faster game code |
-| `web-release-aot-threads` | Linux, Windows | Browser, AOT with threads; the host must send cross-origin isolation headers, which the export prints |
+| `web-release` | Linux, Windows, macOS | Browser, interpreted .NET; a folder of static files to upload |
+| `web-release-aot` | Linux, Windows, macOS | Browser, .NET compiled ahead of time to wasm: bigger download, faster game code |
+| `web-release-aot-threads` | Linux, Windows, macOS | Browser, AOT with threads; the host must send cross-origin isolation headers, which the export prints |
 
 ## Getting started
 
