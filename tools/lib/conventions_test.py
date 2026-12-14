@@ -181,6 +181,14 @@ class GodotUsing(unittest.TestCase):
         self.assertEqual(conventions.godot_using_violations(files), [])
 
 
+class ManifestDir(unittest.TestCase):
+    def test_a_baked_in_crate_dir_is_refused_and_one_read_at_run_time_passes(self) -> None:
+        baked = 'let tag = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/pin"));\n'
+        found = conventions.manifest_dir_violations({"src/probe/build.rs": "fn main() {\n" + baked + "}\n", "src/probe/rust/main.rs": baked})
+        self.assertEqual([violation.split(": ", 1)[0] for violation in found], ["src/probe/build.rs:2", "src/probe/rust/main.rs:1"])
+        self.assertEqual(conventions.manifest_dir_violations({"src/probe/build.rs": 'let dir = std::env::var_os("CARGO_MANIFEST_DIR");\n'}), [])
+
+
 class EmccFlagQuoting(unittest.TestCase):
     def test_an_unquoted_spliced_path_is_refused_and_a_quoted_one_passes(self) -> None:
         unquoted = "<Project>\n<PropertyGroup>\n<EmccExtraLDFlags>$(EmccExtraLDFlags) -sX=1 --js-library=$(Dir)lib.js</EmccExtraLDFlags>\n</PropertyGroup>\n</Project>\n"

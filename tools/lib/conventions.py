@@ -1,4 +1,4 @@
-"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, no file in a Buckminster.* namespace has a file-level `using Godot;`, emscripten JS library functions declare their signatures, no public static conversion is named result-last (`XToY`), every Python the tools start with -I also passes -X utf8, and emcc's extra flags quote what they splice in. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
+"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, no file in a Buckminster.* namespace has a file-level `using Godot;`, emscripten JS library functions declare their signatures, no public static conversion is named result-last (`XToY`), every Python the tools start with -I also passes -X utf8, emcc's extra flags quote what they splice in, and Rust never bakes in its crate's dir. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
 
 import html
 import os
@@ -226,6 +226,21 @@ def emcc_flag_quoting_violations(files: dict[str, str]) -> list[str]:
     return violations
 
 
+_MANIFEST_DIR_BAKED = re.compile(r"\b(?:option_)?env!\(\s*\"CARGO_MANIFEST_DIR\"")
+
+
+def manifest_dir_violations(files: dict[str, str]) -> list[str]:
+    """Rust reads its crate's dir from the environment when it runs (std::env::var_os("CARGO_MANIFEST_DIR"), which cargo sets for build scripts, `cargo run` and `cargo test`), never with env!, which bakes in the dir it was compiled in: after the checkout moves, cargo runs the build scripts and binaries it already built, which then look in the old place, and a shipped library would carry the build machine's path."""
+    violations: list[str] = []
+    for path, text in sorted(files.items()):
+        if not path.endswith(".rs"):
+            continue
+        for match in _MANIFEST_DIR_BAKED.finditer(text):
+            number = text.count("\n", 0, match.start()) + 1
+            violations.append(f"{path}:{number}: env!(\"CARGO_MANIFEST_DIR\") bakes in the dir the crate was compiled in, which a moved checkout leaves behind; read std::env::var_os(\"CARGO_MANIFEST_DIR\") when it runs (tools/lib/conventions.py)")
+    return violations
+
+
 _FORMAT_MODULE_RUST = re.compile(r"^src/format-[^/]+/rust/.+\.rs$")
 # What an engine-free export would have to name to keep state, log, or reach the engine: handles, demesnes, registries, native objects and traits, logging, and statics.
 _FORMAT_MODULE_FORBIDDEN = re.compile(r"\b(?:Rid|Demesne|RootRegistry|buckminster_object|buckminster_trait|static)\b|\blog::|\blogging::")
@@ -425,4 +440,4 @@ def _read_tools(root: str) -> dict[str, str]:
 
 def violations(root: str) -> list[str]:
     files = _read_sources(root) | _read_api_dumps(root) | _read_tools(root)
-    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files) + conversion_name_violations(files, CONVERSION_NAME_ALLOWED) + git_ls_files_violations(files) + emcc_flag_quoting_violations(files) + isolated_python_violations(files)
+    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files) + conversion_name_violations(files, CONVERSION_NAME_ALLOWED) + git_ls_files_violations(files) + manifest_dir_violations(files) + emcc_flag_quoting_violations(files) + isolated_python_violations(files)

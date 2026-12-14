@@ -5,6 +5,7 @@ mod render;
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::path::PathBuf;
 
 enum Disposition {
     Dump { package: &'static str },
@@ -182,11 +183,17 @@ fn crate_dependencies(src_dir: &Path, member: &str) -> Result<BTreeSet<String>, 
     Ok(dependencies)
 }
 
-fn run(output_path: &str) -> Result<(), String> {
-    let src_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+/// The workspace's src dir, as cargo names it to the running dump (`cargo run`, `cargo test`); env! would keep the dir it was compiled in, which a moved checkout leaves behind.
+fn src_dir() -> Result<PathBuf, String> {
+    let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR").ok_or("run it with `cargo run -p buckminster-api-dump`, which names its crate's dir in CARGO_MANIFEST_DIR")?;
+    Ok(Path::new(&manifest_dir)
         .parent()
         .expect("the api-dump crate always lives one level under the workspace root")
-        .to_path_buf();
+        .to_path_buf())
+}
+
+fn run(output_path: &str) -> Result<(), String> {
+    let src_dir = src_dir()?;
     let members = workspace_members(&src_dir)?;
     let table: BTreeSet<String> = CRATES
         .iter()
@@ -248,7 +255,7 @@ mod tests {
     // extract.rs generated_items restates what these macros declare and can't share their code, so their definitions are pinned here: a changed definition fails until the restatement is checked against it and the fingerprint updated.
     #[buckminster_test_support::test]
     fn generator_macros_are_the_ones_the_dump_restates() {
-        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let src_dir = &src_dir().unwrap();
         for (file, name, pinned) in [
             ("core/rust/lock.rs", "lock_class", 298170351521995954),
             (
@@ -284,7 +291,7 @@ mod tests {
 
     #[buckminster_test_support::test]
     fn real_workspace_extraction_holds_the_load_bearing_facts() {
-        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let src_dir = &src_dir().unwrap();
         let members = workspace_members(src_dir).expect("workspace members must parse");
         assert!(members.contains("api-dump"));
 

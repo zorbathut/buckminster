@@ -13,7 +13,12 @@ fn main() {
 
     println!("cargo:rerun-if-env-changed=BUCKMINSTER_WGPU_NATIVE");
     println!("cargo:rerun-if-changed=wgpu-native-version");
-    let tag = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/wgpu-native-version"))
+    // Read when the script runs; env! would keep the dir it was compiled in, which a moved checkout leaves behind.
+    let manifest_dir = PathBuf::from(
+        env::var_os("CARGO_MANIFEST_DIR")
+            .expect("cargo always sets CARGO_MANIFEST_DIR for build scripts"),
+    );
+    let tag = std::fs::read_to_string(manifest_dir.join("wgpu-native-version"))
         .expect("wgpu-native-version must exist next to Cargo.toml (it is the wgpu-native pin)")
         .trim()
         .to_string();
@@ -27,7 +32,7 @@ fn main() {
     let candidates: Vec<PathBuf> = match env::var_os("BUCKMINSTER_WGPU_NATIVE") {
         Some(dir) => vec![PathBuf::from(dir)],
         None => vec![
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            manifest_dir
                 .join("..")
                 .join("..")
                 .join(LOCAL_DIRNAME)
