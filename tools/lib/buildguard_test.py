@@ -4,14 +4,17 @@ import contextlib
 import glob
 import io
 import json
+import ntpath
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from collections.abc import Generator
+from unittest import mock
 
 from lib import buildguard
 from lib import cargodirs
@@ -205,6 +208,13 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(glob.glob(os.path.join(cache, "**", "x"), recursive=True), [])
             self._assert_spared_user_files(tree)
             self.assertIn("went down", out.getvalue())
+
+    def test_tree_csprojs_use_the_platforms_separator(self) -> None:
+        # Under Windows' path rules on any host: git lists paths with '/', and a root built by gluing one onto the tree prints with mixed separators in the recovery list.
+        with _fixture() as tree:
+            with mock.patch.object(buildguard, "os", types.SimpleNamespace(path=ntpath)):
+                csprojs = buildguard._tree_csprojs(tree)  # pyright: ignore[reportPrivateUsage]
+            self.assertEqual(csprojs, [ntpath.join(tree, "src", "core", "cs", "Buckminster.Core.csproj")])
 
     def test_a_torn_marker_counts_as_a_crash(self) -> None:
         with _fixture() as tree:

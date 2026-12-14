@@ -184,7 +184,7 @@ def _project_roots(project_dir: str) -> list[Root]:
 def _tree_csprojs(tree: str) -> list[str]:
     """The tree's csprojs, tracked or not yet added, but not ignored ones (the generated executable projects, under their project's own root)."""
     listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.csproj"], cwd=tree, capture_output=True, text=True, check=True).stdout
-    return sorted(os.path.join(tree, path) for path in listed.split("\0") if path)
+    return sorted(os.path.join(tree, *path.split("/")) for path in listed.split("\0") if path)
 
 
 def output_roots(tree: str, projects: list[str], crashed: bool, build_dir: str | None, trybuild_build_dirs: list[str]) -> list[Root]:
