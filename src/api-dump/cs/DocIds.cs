@@ -141,12 +141,6 @@ internal static class DocIds
         }
         if (type.IsConstructedGenericType)
         {
-            string definition = (type.GetGenericTypeDefinition().FullName ?? "").Replace('+', '.');
-            int backtick = definition.IndexOf('`');
-            if (backtick < 0)
-            {
-                return null;
-            }
             List<string> arguments = new List<string>();
             foreach (Type argument in type.GenericTypeArguments)
             {
@@ -157,7 +151,26 @@ internal static class DocIds
                 }
                 arguments.Add(id);
             }
-            return definition.Substring(0, backtick) + "{" + string.Join(",", arguments) + "}";
+            // A nested type's arguments run outermost first, and each level of the nesting (Outer`1+Inner`1) takes as many as its arity: Outer{`0}.Inner{System.Int32}.
+            List<string> segments = new List<string>();
+            int taken = 0;
+            foreach (string segment in (type.GetGenericTypeDefinition().FullName ?? "").Split('+'))
+            {
+                int backtick = segment.IndexOf('`');
+                if (backtick < 0)
+                {
+                    segments.Add(segment);
+                    continue;
+                }
+                int arity = int.Parse(segment.Substring(backtick + 1), CultureInfo.InvariantCulture);
+                segments.Add(segment.Substring(0, backtick) + "{" + string.Join(",", arguments.Skip(taken).Take(arity)) + "}");
+                taken += arity;
+            }
+            if (taken != arguments.Count)
+            {
+                return null;
+            }
+            return string.Join(".", segments);
         }
         string? full = type.FullName;
         return full?.Replace('+', '.');

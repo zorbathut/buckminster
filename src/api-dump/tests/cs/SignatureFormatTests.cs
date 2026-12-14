@@ -47,6 +47,23 @@ internal sealed class ApiDumpFixture
     }
 }
 
+internal static class ApiDumpFixtureOuter<T>
+{
+    public struct Inner
+    {
+    }
+
+    public struct Pair<TSecond>
+    {
+    }
+
+    public static void Take(List<Inner> items, Pair<int> pair)
+    {
+        _ = items;
+        _ = pair;
+    }
+}
+
 internal readonly struct ApiDumpFixtureValue : IEquatable<ApiDumpFixtureValue>
 {
     public static bool operator ==(ApiDumpFixtureValue left, ApiDumpFixtureValue right)
@@ -169,5 +186,7 @@ public class SignatureFormatTests
         Assert.That(DocIds.MemberId(typeof(ApiDumpFixture).GetConstructor(Type.EmptyTypes)!), Is.EqualTo("M:Buckminster.Tests.ApiDumpFixture.#ctor"));
         Assert.That(DocIds.MemberId(typeof(ApiDumpFixture).GetMethod("Generic")!), Is.EqualTo("M:Buckminster.Tests.ApiDumpFixture.Generic``2(``0)"));
         Assert.That(DocIds.MemberId(typeof(ApiDumpFixture).GetMethod("TupleReturn")!), Is.EqualTo("M:Buckminster.Tests.ApiDumpFixture.TupleReturn(System.Collections.Generic.IReadOnlyList{System.String})"));
+        // A type nested in a generic one takes its share of the type arguments at each level of the nesting.
+        Assert.That(DocIds.MemberId(typeof(ApiDumpFixtureOuter<>).GetMethod("Take")!), Is.EqualTo("M:Buckminster.Tests.ApiDumpFixtureOuter`1.Take(System.Collections.Generic.List{Buckminster.Tests.ApiDumpFixtureOuter{`0}.Inner},Buckminster.Tests.ApiDumpFixtureOuter{`0}.Pair{System.Int32})"));
     }
 }
