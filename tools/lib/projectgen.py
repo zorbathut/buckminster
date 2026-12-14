@@ -334,6 +334,8 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         _refuse_platform_imports(csproj)
     if library is None and project.usergame is not None:
         raise ProjectError(f"{source}: <entry>'s <usergame>{project.usergame}</usergame> names code, but the project has no library csproj to hold it")
+    if project.usergame is None and not project.packages:
+        raise ProjectError(f"{source}: the project has no <entry> and no <packages>, so it would run nothing; list the packages it uses (the stage package gives it a window)")
     # The executable copies every assembly it references into one directory, so a name it shares with one of them is a collision.
     taken = {os.path.splitext(os.path.basename(packages[name].project))[0].lower() for name in packages}
     taken.add(os.path.splitext(os.path.basename(_HOST_DESKTOP_PROJECT))[0].lower())

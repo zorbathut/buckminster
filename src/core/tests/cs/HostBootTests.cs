@@ -6,7 +6,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// HostBoot's composition: what a host's platform contributes, what the usergame adds, and the no-code and headless cases.
+// HostBoot's composition: what a host's platform contributes, the package modules, what the usergame adds, and the no-code and headless cases.
 [TestFixture]
 public class HostBootTests
 {
@@ -44,11 +44,6 @@ public class HostBootTests
     private sealed class PlatformFake : IHostPlatform
     {
         public IReadOnlyList<IModule> Modules { get; } = new IModule[] { new ModuleNamed("platform-a"), new ModuleNamed("platform-b") };
-
-        public IModule NoCodeModule(string projectName)
-        {
-            return new ModuleNamed($"no-code:{projectName}");
-        }
     }
 
     private sealed class UsergameFake : IUsergame
@@ -82,12 +77,12 @@ public class HostBootTests
     }
 
     [Test]
-    public void BootList_NoCode_RunsThePackagesThenThePlatformsNoCodeModule()
+    public void BootList_NoCode_RunsThePlatformAndThePackages()
     {
-        Assert.That(Names(HostBoot.BootList("proj", null, PackageModules, new PlatformFake())), Is.EqualTo(new[] { "platform-a", "platform-b", "package-a", "package-b", "no-code:proj" }));
+        Assert.That(Names(HostBoot.BootList("proj", null, PackageModules, new PlatformFake())), Is.EqualTo(new[] { "platform-a", "platform-b", "package-a", "package-b" }));
     }
 
-    // Headless has no platform, and so none of the platform seams package modules build on (a gamepad needs IPlatformGamepads): it boots none of them, as it boots no no-code module.
+    // Headless has no platform, and so none of the platform seams package modules build on (a gamepad needs IPlatformGamepads): it boots none of them.
     [Test]
     public void BootList_Headless_HasOnlyTheUsergamesModules()
     {

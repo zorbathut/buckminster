@@ -8,9 +8,4 @@ namespace Buckminster.Host.Web;
 internal sealed class HostWebPlatform : IHostPlatform
 {
     public IReadOnlyList<IModule> Modules { get; } = new IModule[] { new ModulePlatformWeb(), new ModuleEvents(), new ModuleWindow() };
-
-    public IModule NoCodeModule(string projectName)
-    {
-        return NoCode.Window(projectName);
-    }
 }

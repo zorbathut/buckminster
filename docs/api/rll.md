@@ -2115,11 +2115,4 @@ public interface IPlatformRenderSurfaces
     /// A surface for `window` in `demesne`; a null RidSurface, with the reason logged by the provider, when the window's handles can't be presented to.
     RidSurface CreateRenderSurface(RidWindow window, RidDemesne demesne);
 }
-
-/// What a project with no code runs, for IHostPlatform.NoCodeModule to hand out. A stand-in until project.xml's runtime sections configure it.
-public static class NoCode
-{
-    /// For a windowed platform: one window titled with the project's name, cleared to black, quitting on close. Needs the boot list's ModuleWindow.
-    public static IModule Window(string projectName);
-}
 ```

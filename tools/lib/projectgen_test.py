@@ -38,6 +38,10 @@ def _engine(directory: str) -> str:
     return engine
 
 
+# A project needs code or packages to run anything; a fixture about something else lists one package of _engine's.
+_ANY_PACKAGES = "<packages><li>testgeneral</li></packages>"
+
+
 def _project_xml(body: str, name: str = "Test Game") -> str:
     return f'<project format="2"><name>{name}</name>{body}</project>'
 
@@ -261,7 +265,7 @@ class Plan(unittest.TestCase):
 
     def test_a_zero_code_project_runs_no_usergame_and_references_no_library(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            layout = projectgen.plan(self._project(directory, "", library=False), _engine(directory))
+            layout = projectgen.plan(self._project(directory, _ANY_PACKAGES, library=False), _engine(directory))
             self.assertIn("HostDesktop.Run(\"Test Game\", null, global::System.Array.Empty<global::Buckminster.IModule>(), args)", layout.files[os.path.join("desktop", "Program.g.cs")])
             self.assertNotIn("Test.Game.csproj", layout.files[os.path.join("desktop", "Desktop.csproj")])
             self.assertIsNone(layout.library)
@@ -327,7 +331,7 @@ class Plan(unittest.TestCase):
     # A web build variant's directories (src/WasmVariant.props) can only be set ahead of the SDK's props, and Project.props defines what the rest of the file names, so the generated project imports them in exactly this order.
     def test_the_web_executable_imports_the_variant_dirs_before_the_sdk(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            layout = projectgen.plan(self._project(directory, "", library=False), _engine(directory))
+            layout = projectgen.plan(self._project(directory, _ANY_PACKAGES, library=False), _engine(directory))
             web = layout.files[os.path.join("web", "Web.csproj")]
             order = [web.index(marker) for marker in ("WasmVariant.props", 'Project="Sdk.props"', "../Project.props", "src/WasmLink.props", 'Project="Sdk.targets"')]
             self.assertEqual(order, sorted(order))
@@ -336,7 +340,7 @@ class Plan(unittest.TestCase):
     # An export stamps each assembly with its own repository's commit (src/Buckminster.Common.props sets SourceRevisionId from BuckminsterRevision): a project's generated props pick the project's revision, before the shared props read it, and the engine's own props the engine's. The engine's demos share the engine's repository, so an export of one can't tell the two apart; this pins the wiring instead.
     def test_each_side_stamps_its_own_repositorys_revision(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            layout = projectgen.plan(self._project(directory, "", library=True), _engine(directory))
+            layout = projectgen.plan(self._project(directory, _ANY_PACKAGES, library=True), _engine(directory))
             for name in ("Project.props", "ProjectTests.props"):
                 with self.subTest(props=name):
                     props = layout.files[name]
@@ -352,10 +356,16 @@ class Plan(unittest.TestCase):
             common = handle.read()
         self.assertIn("<SourceRevisionId Condition=\"'$(BuckminsterRevision)' != ''\">$(BuckminsterRevision)</SourceRevisionId>", common)
 
+    def test_a_project_with_no_entry_and_no_packages_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(projectgen.ProjectError) as raised:
+                projectgen.plan(self._project(directory, "", library=False), _engine(directory))
+            self.assertIn("project.xml", str(raised.exception))
+
     # The project's name reaches the running game as a runtime option (the stage's default title), set where every executable and the game's tests import it, as an MSBuild literal.
     def test_the_name_is_a_runtime_option_everywhere(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            layout = projectgen.plan(self._project(directory, "", library=True, name="Game: 50% of $(It); &amp; more"), _engine(directory))
+            layout = projectgen.plan(self._project(directory, _ANY_PACKAGES, library=True, name="Game: 50% of $(It); &amp; more"), _engine(directory))
             option = '<RuntimeHostConfigurationOption Include="Buckminster.ProjectName" Value="Game: 50%25 of %24(It)%3B &amp; more" />'
             self.assertIn(option, layout.files["Project.props"])
             self.assertIn(option, layout.files["ProjectTests.props"])
@@ -364,7 +374,7 @@ class Plan(unittest.TestCase):
 
     def test_the_name_is_a_safe_cs_literal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            layout = projectgen.plan(self._project(directory, "", library=False, name='Say &quot;hi&quot; \\o/'), _engine(directory))
+            layout = projectgen.plan(self._project(directory, _ANY_PACKAGES, library=False, name='Say &quot;hi&quot; \\o/'), _engine(directory))
             self.assertIn('Run("Say \\"hi\\" \\\\o/", null, ', layout.files[os.path.join("desktop", "Program.g.cs")])
 
     def test_structural_refusals(self) -> None:
@@ -375,7 +385,7 @@ class Plan(unittest.TestCase):
                 projectgen.plan(entry_without_code, engine)
         with tempfile.TemporaryDirectory() as directory:
             engine = _engine(directory)
-            two_libraries = self._project(directory, "", library=True)
+            two_libraries = self._project(directory, _ANY_PACKAGES, library=True)
             _write(os.path.join(two_libraries, "Test.Other.csproj"), "<Project/>")
             with self.assertRaises(projectgen.ProjectError) as raised:
                 projectgen.plan(two_libraries, engine)
@@ -400,7 +410,7 @@ class Plan(unittest.TestCase):
     def test_an_engine_package_reached_through_the_projects_own_csproj_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             engine = _engine(directory)
-            project = self._project(directory, "", library=False)
+            project = self._project(directory, _ANY_PACKAGES, library=False)
             _write(os.path.join(project, "Test.Game.csproj"), _csproj(["../shared/Test.Shared.csproj"]))
             _write(os.path.join(directory, "shared", "Test.Shared.csproj"), _csproj(["$(MSBuildThisFileDirectory)../engine/src/testcore/cs/Test.testcore.csproj"]))
             with self.assertRaises(projectgen.ProjectError) as raised:
@@ -420,14 +430,14 @@ class Plan(unittest.TestCase):
     def test_a_library_reference_the_tool_cant_resolve_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             engine = _engine(directory)
-            project = self._project(directory, "", library=False)
+            project = self._project(directory, _ANY_PACKAGES, library=False)
             _write(os.path.join(project, "Test.Game.csproj"), _csproj(["$(SomewhereElse)Test.Shared.csproj"]))
             with self.assertRaises(projectgen.ProjectError):
                 projectgen.plan(project, engine)
 
     def test_an_executable_named_like_its_library_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            project = self._project(directory, "", library=False, name="Test Game")
+            project = self._project(directory, _ANY_PACKAGES, library=False, name="Test Game")
             _write(os.path.join(project, "TestGame.csproj"), "<Project/>")
             with self.assertRaises(projectgen.ProjectError) as raised:
                 projectgen.plan(project, _engine(directory))
@@ -438,7 +448,7 @@ class Plan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             engine = _engine(directory)
             _package(engine, "rhl", ["testcore"])
-            without = self._project(directory, "", library=True)
+            without = self._project(directory, _ANY_PACKAGES, library=True)
             _write(os.path.join(without, "quad.shaderset"), "")
             with self.assertRaises(projectgen.ProjectError) as raised:
                 projectgen.plan(without, engine)
@@ -448,7 +458,7 @@ class Plan(unittest.TestCase):
 
     def test_tests_without_a_library_are_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            project = self._project(directory, "", library=False)
+            project = self._project(directory, _ANY_PACKAGES, library=False)
             _write(os.path.join(project, "tests", "Unit", "Test.Game.Tests.csproj"), "<Project/>")
             with self.assertRaises(projectgen.ProjectError) as raised:
                 projectgen.plan(project, _engine(directory))
@@ -456,7 +466,7 @@ class Plan(unittest.TestCase):
 
     def test_tests_are_found_and_solved(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            project = self._project(directory, "", library=True)
+            project = self._project(directory, _ANY_PACKAGES, library=True)
             _write(os.path.join(project, "tests", "Unit", "Test.Game.Tests.csproj"), "<Project/>")
             layout = projectgen.plan(project, _engine(directory))
             self.assertEqual(len(layout.tests), 1)
@@ -465,7 +475,7 @@ class Plan(unittest.TestCase):
 
     def test_shaders_compile_into_the_library_alone(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            project = self._project(directory, "", library=True)
+            project = self._project(directory, _ANY_PACKAGES, library=True)
             _write(os.path.join(project, "shaders", "tri.hlsl"), "")
             layout = projectgen.plan(project, _engine(directory))
             assert layout.shaders is not None
@@ -479,7 +489,7 @@ class Plan(unittest.TestCase):
 
     def test_shaders_without_a_library_are_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            project = self._project(directory, "", library=False)
+            project = self._project(directory, _ANY_PACKAGES, library=False)
             _write(os.path.join(project, "tri.hlsl"), "")
             with self.assertRaises(projectgen.ProjectError) as raised:
                 projectgen.plan(project, _engine(directory))
@@ -487,7 +497,7 @@ class Plan(unittest.TestCase):
 
     def test_write_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            layout = projectgen.plan(self._project(directory, "", library=False), _engine(directory))
+            layout = projectgen.plan(self._project(directory, _ANY_PACKAGES, library=False), _engine(directory))
             projectgen.write(layout)
             program = os.path.join(layout.project_dir, projectgen.GENERATED_DIR, "desktop", "Program.g.cs")
             before = os.stat(program).st_mtime_ns
@@ -515,7 +525,7 @@ class NativeDesktop(unittest.TestCase):
             with self.subTest(csproj=csproj), tempfile.TemporaryDirectory() as directory:
                 engine = _engine(directory)
                 project = os.path.join(directory, "testproject")
-                _write(os.path.join(project, "project.xml"), _project_xml(""))
+                _write(os.path.join(project, "project.xml"), _project_xml(_ANY_PACKAGES))
                 _write(os.path.join(project, "Test.Game.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />")
                 _write(os.path.join(project, csproj), f"<Project Sdk=\"Microsoft.NET.Sdk\"><Import Project=\"{imported}\" /></Project>")
                 with self.assertRaises(projectgen.ProjectError) as raised:
@@ -526,7 +536,7 @@ class NativeDesktop(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             engine = _engine(directory)
             project = os.path.join(directory, "testproject")
-            _write(os.path.join(project, "project.xml"), _project_xml(""))
+            _write(os.path.join(project, "project.xml"), _project_xml(_ANY_PACKAGES))
             layout = projectgen.plan(project, engine)
             self.assertIn("src/NativeDesktop.props", layout.files[os.path.join("desktop", "Desktop.csproj")])
             self.assertNotIn("NativeDesktop.props", layout.files[os.path.join("web", "Web.csproj")])
@@ -566,7 +576,7 @@ def _link_folder(target: str, link: str) -> None:
 class GameLicenses(unittest.TestCase):
     def _notices(self, directory: str, files: dict[str, str]) -> str | None:
         project = os.path.join(directory, "testproject")
-        _write(os.path.join(project, "project.xml"), _project_xml(""))
+        _write(os.path.join(project, "project.xml"), _project_xml(_ANY_PACKAGES))
         for path, text in files.items():
             _write(os.path.join(project, *path.split("/")), text)
         return projectgen.plan(project, _engine(directory)).notices

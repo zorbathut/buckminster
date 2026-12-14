@@ -14,7 +14,7 @@ public static class HostDesktop
         return new HostDesktopPlatform();
     }
 
-    /// <summary>Runs a project to completion and returns the process exit code. The package modules are those of the project's closure, constructed by its generated executable (HostBoot.Start). Arguments: none for a windowed run, --headless for one with no platform (the usergame then finds no ModuleWindow). A null usergame is a project with no code: windowed, it opens a window titled projectName that quits on close; headless, it idles until killed.</summary>
+    /// <summary>Runs a project to completion and returns the process exit code. The package modules are those of the project's closure, constructed by its generated executable (HostBoot.Start). Arguments: none for a windowed run, --headless for one with no platform (the usergame then finds no ModuleWindow). A null usergame is a project with no code, which runs on its package modules alone (the stage package's window, windowed); headless, with no package modules booted, it idles until killed.</summary>
     public static int Run(string projectName, IUsergame? usergame, IReadOnlyList<IModule> packageModules, string[] args)
     {
         // --headless: no platform, so display-less CI can run a usergame's headless composition. Anything else is an error, not a silent windowed run.

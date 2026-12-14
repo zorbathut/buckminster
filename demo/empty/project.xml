@@ -1,4 +1,7 @@
-<!-- A project with no code at all: run windowed, it opens a window titled with its name that quits on close. -->
+<!-- A project with no code at all: it lists the stage, so run windowed it opens a window titled with its name that quits on close. -->
 <project format="2">
     <name>Buckminster Empty</name>
+    <packages>
+        <li>stage</li>
+    </packages>
 </project>

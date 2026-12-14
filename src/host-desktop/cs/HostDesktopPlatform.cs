@@ -13,10 +13,4 @@ public sealed class HostDesktopPlatform : IHostPlatform
     internal HostDesktopPlatform()
     {
     }
-
-    /// <summary>A window titled with the project's name.</summary>
-    public IModule NoCodeModule(string projectName)
-    {
-        return NoCode.Window(projectName);
-    }
 }

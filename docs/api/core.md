@@ -1536,18 +1536,15 @@ What a host implements and calls to run the engine on a platform. Not meant for 
 /// Core's half of starting a project: what a host calls once its platform is up. The host then drives the loop (MainLoop.Iterate at its platform's cadence until Engine.ExitQueued, then Engine.Shutdown).
 public static class HostBoot
 {
-    /// Initializes the engine for a project: the platform's modules, then the package modules (each module a package in the project's closure declares, which the project's generated executable constructs, in closure order), then the usergame's (or, for a project with no code, the platform's no-code module), with the engine configuration and console log sink every host runs with. A null platform is a headless run, which boots no package modules, since they build on the platform's seams, and where a project with no code boots no modules at all. Usergame loading is not here yet: the host hands over a usergame it was built with (PLAN "Usergame loading and the shippable host").
+    /// Initializes the engine for a project: the platform's modules, then the package modules (each module a package in the project's closure declares, which the project's generated executable constructs, in closure order), then the usergame's, if the project has code, with the engine configuration and console log sink every host runs with. A project with no code runs on its package modules alone, one of which may open a window. A null platform is a headless run, which boots no package modules, since they build on the platform's seams, so a project with no code boots no modules there at all. Usergame loading is not here yet: the host hands over a usergame it was built with (PLAN "Usergame loading and the shippable host").
     public static void Start(string projectName, IUsergame? usergame, IReadOnlyList<IModule> packageModules, IHostPlatform? platform);
 }
 
-/// A host's platform as HostBoot.Start takes it: the modules the host constructed for it, and what a project with no code runs on it.
+/// A host's platform as HostBoot.Start takes it: the modules the host constructed for it.
 public interface IHostPlatform
 {
     /// The platform's modules in boot-list order, dependencies first; the project's package modules and the game's follow them. A usergame sees them in its UsergameContext when choosing its modules, and modules find their peers with Engine.Module.
     IReadOnlyList<IModule> Modules { get; }
-
-    /// The module a project with no code runs on this platform, given the project's name.
-    IModule NoCodeModule(string projectName);
 }
 
 /// A platform's event feed, which the boot list's ModuleEvents drains: one pump, then bulk polls of whole event-wire records (format on src/core/rust/event.rs). A host's platform module implements it.

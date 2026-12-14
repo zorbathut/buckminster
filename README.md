@@ -102,7 +102,7 @@ The demo games live outside the engine's source as Buckminster projects.
 |---|---|
 | `demo/usergame` | Simple "demo game": a window drawing shaded quads and a cube, plus a checker texture loaded from its `content/`; it logs every input event, and `--headless` runs 100 ticks without a window for the test matrix |
 | `demo/raymarch` | A small GPU tech demo: a raymarched signed-distance scene in one full-screen pixel shader. Drag to orbit, wheel to zoom, click to send a pulse, Space to change scene |
-| `demo/empty` | A project with no code at all: it opens a window titled with its name that quits on close |
+| `demo/empty` | A project with no code at all: it lists the stage, so it opens a window titled with its name that quits on close |
 
 To run natively:
 
