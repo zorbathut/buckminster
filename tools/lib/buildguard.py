@@ -183,8 +183,7 @@ def _project_roots(project_dir: str) -> list[Root]:
 
 def _tree_csprojs(tree: str) -> list[str]:
     """The tree's csprojs, tracked or not yet added, but not ignored ones (the generated executable projects, under their project's own root)."""
-    listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.csproj"], cwd=tree, capture_output=True, text=True, check=True).stdout
-    return sorted(os.path.join(tree, *path.split("/")) for path in listed.split("\0") if path)
+    return sorted(os.path.join(tree, *path.split("/")) for path in util.git_ls_files(tree, ["--cached", "--others", "--exclude-standard", "--", "*.csproj"]))
 
 
 def output_roots(tree: str, projects: list[str], crashed: bool, build_dir: str | None, trybuild_build_dirs: list[str]) -> list[Root]:
@@ -225,10 +224,10 @@ def uncovered_outputs(tree: str) -> list[str]:
     """The ignored paths in the tree that neither lie under a recovery root nor are declared not to be outputs: what a producer wrote without registering where (output_roots). A path that only holds roots (src/core/cs/Ffi/, holding the generated dir) is covered.
 
     The remote worker (build/worker.py find_uncovered) calls this from any commit's tree, with the test image's bare python3 before provisioning, to clear what other branches' runs left behind: so this module and everything it imports stay stdlib only and print nothing, and this keeps its name, its one argument and its answer of '/'-separated paths relative to the tree. build/test_remote_test.py runs it that way against this tree."""
-    listed = subprocess.run(["git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"], cwd=tree, capture_output=True, text=True, check=True).stdout
+    listed = util.git_ls_files(tree, ["--others", "--ignored", "--exclude-standard", "--directory"])
     roots = [os.path.relpath(root.path, tree).replace(os.sep, "/") for root in output_roots(tree, [], crashed=True, build_dir=None, trybuild_build_dirs=[])]
     uncovered: list[str] = []
-    for entry in sorted(path for path in listed.split("\0") if path):
+    for entry in sorted(listed):
         path = entry.rstrip("/")
         if any(_under(path, root) or _under(root, path) for root in roots):
             continue
@@ -301,8 +300,7 @@ def _refuse_tracked(tree: str, roots: list[Root]) -> None:
     inside = [os.path.relpath(root.path, tree) for root in roots if _under(os.path.normcase(os.path.realpath(root.path)).replace(os.sep, "/"), tree_real)]
     if not inside:
         return
-    listed = subprocess.run(["git", "ls-files", "-z", "--", *inside], cwd=tree, capture_output=True, text=True, check=True).stdout
-    tracked = sorted(path for path in listed.split("\0") if path)
+    tracked = sorted(util.git_ls_files(tree, ["--", *inside]))
     if tracked:
         raise GuardError(f"recovery would delete tracked files, {', '.join(tracked[:5])}{' and more' if len(tracked) > 5 else ''}, which an output directory shouldn't hold. Move them out of it (or untrack them), then rerun.")
 

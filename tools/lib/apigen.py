@@ -3,11 +3,11 @@
 import difflib
 import json
 import os
-import subprocess
 from dataclasses import dataclass
 
 from lib import dumpjson
 from lib import owneddir
+from lib import util
 
 
 class ApiError(Exception):
@@ -159,10 +159,7 @@ def _parse_cs(path: str) -> tuple[dict[str, _CsAssembly], list[_SkippedNamespace
 
 def _csproj_names(repo_root: str, pattern: str) -> list[str]:
     """The assembly names of the tracked csprojs matching the repo-relative glob, sorted; AssemblyName is the csproj filename by repo convention. Tracked files only, so an untracked local project cannot change the committed output. An empty match is a loud error, since it means the layout drifted out from under the caller's check."""
-    result = subprocess.run(["git", "ls-files", "-z", "--", f":(glob){pattern}"], cwd=repo_root, capture_output=True, text=True, timeout=60)
-    if result.returncode != 0:
-        raise ApiError(f"git ls-files failed listing {pattern} (exit {result.returncode}): {result.stderr.strip()}")
-    names = sorted(os.path.splitext(os.path.basename(path))[0] for path in result.stdout.split("\0") if path)
+    names = sorted(os.path.splitext(os.path.basename(path))[0] for path in util.git_ls_files(repo_root, ["--", f":(glob){pattern}"]))
     if not names:
         raise ApiError(f"found no tracked csprojs matching {pattern}; the project layout has drifted out from under this check")
     return names
@@ -327,6 +324,6 @@ def generate(rust_json_path: str, cs_json_path: str, repo_root: str, check: bool
         owneddir.write(directory, files, "apigen")
         print(f"apigen: wrote {len(files)} files to {directory}")
         return 0
-    except (ApiError, dumpjson.SchemaError, owneddir.OwnedDirError) as error:
+    except (ApiError, dumpjson.SchemaError, owneddir.OwnedDirError, util.GitError) as error:
         print(f"Error: apigen: {error}")
         return 1
