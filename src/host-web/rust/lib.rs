@@ -316,7 +316,7 @@ fn web_events_poll(queue: Rid<handle::WebEvents>, buf: &mut [u8]) -> Result<(u32
 /// - `text`: session, how (`typed`, `commit` or `paste`), text
 /// - `preedit`: session, text, has_cursor, cursor_start, cursor_end (UTF-16 offsets into the text, as the page counts)
 /// - `delete`: backward
-/// - `mouse`: x, y, css_width, css_height, device_width, device_height, button, buttons, then the modifiers
+/// - `mouse`: x, y, css_width, css_height, device_width, device_height, pointer (the pointer event it comes from: `down`, `up` or `move`, `PointerEvent`), button, buttons, then the modifiers
 /// - `crossed`: over
 /// - `wheel`: x, y, css_width, css_height, device_width, device_height, wheel_delta_x, wheel_delta_y (the event's legacy `wheelDeltaX`, `wheelDeltaY`), then the modifiers
 /// - `cancel`: nothing more
@@ -438,6 +438,7 @@ fn push_record(queue: Rid<handle::WebEvents>, record: &str) -> Result<(), FfiErr
             fields.parse("css_height")?,
             fields.parse("device_width")?,
             fields.parse("device_height")?,
+            fields.parse("pointer")?,
             fields.parse("button")?,
             fields.parse("buttons")?,
             fields.modifiers()?,
@@ -825,6 +826,27 @@ fn mouse_button_from_dom(button: i32) -> MouseButton {
     }
 }
 
+/// The pointer event a page mouse report comes from (`pointerdown`, `pointerup`, `pointermove`), which says which way its `button` went: a pointerdown is its button's press and a pointerup its release (Pointer Events fires them only for the first button down and the last one up), while a pointermove carries a chorded button's change, which only the `buttons` mask tells the direction of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PointerEvent {
+    Down,
+    Up,
+    Move,
+}
+
+impl std::str::FromStr for PointerEvent {
+    type Err = ();
+
+    fn from_str(name: &str) -> Result<PointerEvent, ()> {
+        match name {
+            "down" => Ok(PointerEvent::Down),
+            "up" => Ok(PointerEvent::Up),
+            "move" => Ok(PointerEvent::Move),
+            _ => Err(()),
+        }
+    }
+}
+
 /// A DOM `button` number's bit in the `buttons` mask, which orders the auxiliary and secondary buttons the other way round.
 fn dom_button_bit(button: i32) -> u32 {
     match button {
@@ -846,7 +868,7 @@ fn wheel_notches(wheel_delta_x: f64, wheel_delta_y: f64) -> (f32, f32) {
     )
 }
 
-/// Queues a page mouse report in a window: the mouse at (`x`, `y`), positioned as `device_position` describes, and `button` (the DOM's: the button whose press or release this is, -1 for none) changed to whether `buttons` (the DOM mask of buttons down) holds it. A button pressed or released while another is held arrives on a pointermove, which is why every report can carry a change. The mask says nothing more: a button already down when the mouse came in, or still down after its window let it go, is no press. `modifiers` are the event's own flags, reported as they are.
+/// Queues a page mouse report in a window: the mouse at (`x`, `y`), positioned as `device_position` describes, and `button` (the DOM's: the button whose press or release this is, -1 for none) changed the way its `pointer` event says, or, on a pointermove, to whether `buttons` (the DOM mask of buttons down) holds it. A button pressed or released while another is held arrives on a pointermove, which is why every report can carry a change. The mask says nothing more: a button already down when the mouse came in, or still down after its window let it go, is no press. `modifiers` are the event's own flags, reported as they are.
 // The page's raw report, field for field: a struct for it would be a mirrored type with one producer.
 #[allow(clippy::too_many_arguments)]
 fn web_event_mouse(
@@ -858,6 +880,7 @@ fn web_event_mouse(
     css_height: f64,
     device_width: u32,
     device_height: u32,
+    pointer: PointerEvent,
     button: i32,
     buttons: u32,
     modifiers: Flags<KeyModifiers>,
@@ -868,7 +891,12 @@ fn web_event_mouse(
             .mouse
             .moved(&mut queue.events, window, x, y, modifiers);
         if button >= 0 {
-            let pressed = buttons & dom_button_bit(button) != 0;
+            // The event over the mask where they disagree: Firefox on Linux leaves the back and forward buttons out of the mask (WAITING.md "Firefox on Linux: Back and Forward missing from `buttons`").
+            let pressed = match pointer {
+                PointerEvent::Down => true,
+                PointerEvent::Up => false,
+                PointerEvent::Move => buttons & dom_button_bit(button) != 0,
+            };
             queue.mouse.button(
                 &mut queue.events,
                 window,
@@ -1234,12 +1262,23 @@ mod tests {
         let pushed = web_events_create().expect("create");
         web_events_push(
             pushed,
-            "mouse\t7\t10.5\t20\t100\t50\t200\t100\t2\t2\t1\t0\t0\t1\ncrossed\t7\t1\nwheel\t7\t10.5\t20\t100\t50\t200\t100\t-120\t240\t1\t0\t0\t1\nmouse\t7\t11\t21\t100\t50\t200\t100\t2\t0\t1\t0\t0\t1\ncancel\t7\n",
+            "mouse\t7\t10.5\t20\t100\t50\t200\t100\tdown\t2\t2\t1\t0\t0\t1\ncrossed\t7\t1\nwheel\t7\t10.5\t20\t100\t50\t200\t100\t-120\t240\t1\t0\t0\t1\nmouse\t7\t11\t21\t100\t50\t200\t100\tup\t2\t0\t1\t0\t0\t1\nmouse\t7\t12\t21\t100\t50\t200\t100\tmove\t2\t3\t1\t0\t0\t1\ncancel\t7\n",
         )
         .expect("push");
         let called = web_events_create().expect("create");
         web_event_mouse(
-            called, window, 10.5, 20.0, 100.0, 50.0, 200, 100, 2, 2, modifiers,
+            called,
+            window,
+            10.5,
+            20.0,
+            100.0,
+            50.0,
+            200,
+            100,
+            PointerEvent::Down,
+            2,
+            2,
+            modifiers,
         )
         .expect("mouse");
         web_event_mouse_crossed(called, window, true).expect("crossed");
@@ -1248,7 +1287,33 @@ mod tests {
         )
         .expect("wheel");
         web_event_mouse(
-            called, window, 11.0, 21.0, 100.0, 50.0, 200, 100, 2, 0, modifiers,
+            called,
+            window,
+            11.0,
+            21.0,
+            100.0,
+            50.0,
+            200,
+            100,
+            PointerEvent::Up,
+            2,
+            0,
+            modifiers,
+        )
+        .expect("mouse");
+        web_event_mouse(
+            called,
+            window,
+            12.0,
+            21.0,
+            100.0,
+            50.0,
+            200,
+            100,
+            PointerEvent::Move,
+            2,
+            3,
+            modifiers,
         )
         .expect("mouse");
         web_event_mouse_cancel(called, window).expect("cancel");
@@ -1269,6 +1334,10 @@ mod tests {
             ("focus\t7\t1\t1", "unexpected field"),
             ("resized\t7\t-1\t1", "field width"),
             ("key\t7\tKeyA\t%ZZ\t1\t0\t0\t0\t0\t0", "not percent-encoded"),
+            (
+                "mouse\t7\t5\t5\t320\t180\t640\t360\thover\t0\t1\t0\t0\t0\t0",
+                "field pointer is \"hover\"",
+            ),
         ] {
             let error = web_events_push(queue, records).expect_err(records);
             assert_eq!(error.code, FfiCode::InvalidArgument);
@@ -1695,12 +1764,13 @@ mod tests {
             } else if type_id == EventMouseButton::TYPE_ID.raw() {
                 let e: EventMouseButton = payload(record);
                 format!(
-                    "{:?} {} {} {} {}",
+                    "{:?} {} {} {} {}{}",
                     e.button,
                     if e.pressed { "down" } else { "up" },
                     e.x,
                     e.y,
-                    e.modifiers.bits()
+                    e.modifiers.bits(),
+                    if e.cancelled { " cancelled" } else { "" }
                 )
             } else if type_id == EventMouseWheel::TYPE_ID.raw() {
                 let e: EventMouseWheel = payload(record);
@@ -1728,8 +1798,15 @@ mod tests {
         lines
     }
 
-    // A report at CSS position (x, y) in a 320 x 180 CSS canvas of 640 x 360 device pixels (a device pixel ratio of 2), `button` changed (-1: none) and `buttons` down.
-    fn mouse(queue: Rid<handle::WebEvents>, x: f64, y: f64, button: i32, buttons: u32) {
+    // A report at CSS position (x, y) in a 320 x 180 CSS canvas of 640 x 360 device pixels (a device pixel ratio of 2), from `pointer`, `button` changed (-1: none) and `buttons` down.
+    fn mouse(
+        queue: Rid<handle::WebEvents>,
+        x: f64,
+        y: f64,
+        pointer: PointerEvent,
+        button: i32,
+        buttons: u32,
+    ) {
         web_event_mouse(
             queue,
             Rid::from_raw(1),
@@ -1739,6 +1816,7 @@ mod tests {
             180.0,
             640,
             360,
+            pointer,
             button,
             buttons,
             Flags::empty(),
@@ -1751,17 +1829,17 @@ mod tests {
         let queue = web_events_create().expect("create");
         let window = Rid::<Window>::from_raw(1);
         web_event_mouse_crossed(queue, window, true).expect("crossed");
-        mouse(queue, 50.25, 10.0, -1, 0);
-        mouse(queue, 50.25, 10.0, 0, 1);
+        mouse(queue, 50.25, 10.0, PointerEvent::Move, -1, 0);
+        mouse(queue, 50.25, 10.0, PointerEvent::Down, 0, 1);
         // A chord: the secondary button goes down and up on pointermoves while the main one is held.
-        mouse(queue, 50.25, 10.0, 2, 3);
-        mouse(queue, 50.25, 10.0, 2, 1);
-        mouse(queue, 60.0, 10.0, -1, 1);
-        mouse(queue, 60.0, 10.0, 0, 0);
+        mouse(queue, 50.25, 10.0, PointerEvent::Move, 2, 3);
+        mouse(queue, 50.25, 10.0, PointerEvent::Move, 2, 1);
+        mouse(queue, 60.0, 10.0, PointerEvent::Move, -1, 1);
+        mouse(queue, 60.0, 10.0, PointerEvent::Up, 0, 0);
         // The auxiliary, back and forward buttons, and a pen's eraser.
         for (button, bit) in [(1, 4), (3, 8), (4, 16), (5, 32)] {
-            mouse(queue, 60.0, 10.0, button, bit);
-            mouse(queue, 60.0, 10.0, button, 0);
+            mouse(queue, 60.0, 10.0, PointerEvent::Down, button, bit);
+            mouse(queue, 60.0, 10.0, PointerEvent::Up, button, 0);
         }
         assert_eq!(
             records(queue),
@@ -1792,9 +1870,9 @@ mod tests {
         let window = Rid::<Window>::from_raw(1);
         // Dragged in from elsewhere on the page with the main button down, then released over the canvas.
         web_event_mouse_crossed(queue, window, true).expect("crossed");
-        mouse(queue, 5.0, 5.0, -1, 1);
-        mouse(queue, 6.0, 5.0, -1, 1);
-        mouse(queue, 6.0, 5.0, 0, 0);
+        mouse(queue, 5.0, 5.0, PointerEvent::Move, -1, 1);
+        mouse(queue, 6.0, 5.0, PointerEvent::Move, -1, 1);
+        mouse(queue, 6.0, 5.0, PointerEvent::Up, 0, 0);
         web_event_mouse_crossed(queue, window, false).expect("crossed");
         assert_eq!(
             records(queue),
@@ -1803,6 +1881,124 @@ mod tests {
                 "move 10 10 0",
                 "move 12 10 0",
                 "inside false"
+            ]
+        );
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    #[buckminster_test_support::test]
+    fn a_pointerdown_presses_and_a_pointerup_releases_whatever_the_mask_says() {
+        let queue = web_events_create().expect("create");
+        let window = Rid::<Window>::from_raw(1);
+        web_event_mouse_crossed(queue, window, true).expect("crossed");
+        // Firefox on Linux: the back and forward buttons missing from the mask (WAITING.md "Firefox on Linux: Back and Forward missing from `buttons`").
+        mouse(queue, 5.0, 5.0, PointerEvent::Down, 3, 0);
+        mouse(queue, 5.0, 5.0, PointerEvent::Up, 3, 0);
+        mouse(queue, 5.0, 5.0, PointerEvent::Down, 4, 0);
+        mouse(queue, 5.0, 5.0, PointerEvent::Up, 4, 0);
+        // A release whose mask still holds its bit is a release.
+        mouse(queue, 5.0, 5.0, PointerEvent::Down, 0, 1);
+        mouse(queue, 5.0, 5.0, PointerEvent::Up, 0, 1);
+        assert_eq!(
+            records(queue),
+            vec![
+                "inside true",
+                "move 10 10 0",
+                "Back down 10 10 0",
+                "Back up 10 10 0",
+                "Forward down 10 10 0",
+                "Forward up 10 10 0",
+                "Left down 10 10 0",
+                "Left up 10 10 0",
+            ]
+        );
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    #[buckminster_test_support::test]
+    fn a_pointermoves_change_reads_the_mask_and_repeated_presses_are_one() {
+        let queue = web_events_create().expect("create");
+        let window = Rid::<Window>::from_raw(1);
+        web_event_mouse_crossed(queue, window, true).expect("crossed");
+        // As Chrome reports it: back pressed and released on pointermoves while the main button is held.
+        mouse(queue, 5.0, 5.0, PointerEvent::Down, 0, 1);
+        mouse(queue, 5.0, 5.0, PointerEvent::Move, 3, 9);
+        mouse(queue, 5.0, 5.0, PointerEvent::Move, 3, 1);
+        mouse(queue, 5.0, 5.0, PointerEvent::Up, 0, 0);
+        // As Firefox on Linux reports back held through a main-button click: back's pointerdown carries no bit, so the main button's press is a second pointerdown, and back's release a pointermove.
+        mouse(queue, 5.0, 5.0, PointerEvent::Down, 3, 0);
+        mouse(queue, 5.0, 5.0, PointerEvent::Down, 0, 1);
+        mouse(queue, 5.0, 5.0, PointerEvent::Move, 3, 1);
+        mouse(queue, 5.0, 5.0, PointerEvent::Up, 0, 0);
+        // A press of a button already held is no second press.
+        mouse(queue, 5.0, 5.0, PointerEvent::Down, 2, 2);
+        mouse(queue, 5.0, 5.0, PointerEvent::Down, 2, 2);
+        mouse(queue, 5.0, 5.0, PointerEvent::Up, 2, 0);
+        // No change, whatever the event: only the move.
+        mouse(queue, 6.0, 5.0, PointerEvent::Down, -1, 0);
+        assert_eq!(
+            records(queue),
+            vec![
+                "inside true",
+                "move 10 10 0",
+                "Left down 10 10 0",
+                "Back down 10 10 0",
+                "Back up 10 10 0",
+                "Left up 10 10 0",
+                "Back down 10 10 0",
+                "Left down 10 10 0",
+                "Back up 10 10 0",
+                "Left up 10 10 0",
+                "Right down 10 10 0",
+                "Right up 10 10 0",
+                "move 12 10 0",
+            ]
+        );
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    #[buckminster_test_support::test]
+    fn a_held_back_button_ends_at_firefoxs_capture_loss_on_linux() {
+        // Accepted (WAITING.md "Firefox on Linux: Back and Forward missing from `buttons`"): with back held, Firefox counts no button down, so releasing a main-button click loses the pointer capture, whose cancel releases back early; back's own pointerup later is a release of nothing held.
+        let queue = web_events_create().expect("create");
+        let window = Rid::<Window>::from_raw(1);
+        web_event_mouse_crossed(queue, window, true).expect("crossed");
+        mouse(queue, 5.0, 5.0, PointerEvent::Down, 3, 0);
+        mouse(queue, 5.0, 5.0, PointerEvent::Down, 0, 1);
+        mouse(queue, 5.0, 5.0, PointerEvent::Up, 0, 0);
+        web_event_mouse_cancel(queue, window).expect("cancel");
+        mouse(queue, 5.0, 5.0, PointerEvent::Up, 3, 0);
+        assert_eq!(
+            records(queue),
+            vec![
+                "inside true",
+                "move 10 10 0",
+                "Back down 10 10 0",
+                "Left down 10 10 0",
+                "Left up 10 10 0",
+                "Back up 10 10 0 cancelled",
+            ]
+        );
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    #[buckminster_test_support::test]
+    fn a_back_press_under_a_held_button_is_lost_in_firefox_on_linux() {
+        // Accepted (WAITING.md "Firefox on Linux: Back and Forward missing from `buttons`"): back pressed and released while the main button is held arrive as two pointermoves with button 3 and buttons 1, the same event, so neither is a press.
+        let queue = web_events_create().expect("create");
+        let window = Rid::<Window>::from_raw(1);
+        web_event_mouse_crossed(queue, window, true).expect("crossed");
+        mouse(queue, 5.0, 5.0, PointerEvent::Down, 0, 1);
+        mouse(queue, 5.0, 5.0, PointerEvent::Move, 3, 1);
+        mouse(queue, 5.0, 5.0, PointerEvent::Move, 3, 1);
+        mouse(queue, 5.0, 5.0, PointerEvent::Up, 0, 0);
+        assert_eq!(
+            records(queue),
+            vec![
+                "inside true",
+                "move 10 10 0",
+                "Left down 10 10 0",
+                "Left up 10 10 0",
             ]
         );
         web_events_destroy(queue).expect("destroy");
@@ -1822,22 +2018,22 @@ mod tests {
         let queue = web_events_create().expect("create");
         let window = Rid::<Window>::from_raw(1);
         web_event_mouse_crossed(queue, window, true).expect("crossed");
-        mouse(queue, 5.0, 5.0, 0, 1);
+        mouse(queue, 5.0, 5.0, PointerEvent::Down, 0, 1);
         web_event_mouse_cancel(queue, window).expect("cancel");
-        mouse(queue, 5.0, 5.0, 2, 2);
+        mouse(queue, 5.0, 5.0, PointerEvent::Down, 2, 2);
         web_event_focus_changed(queue, window, false).expect("focus");
         // Still captured: the drag's moves go on with the button down, and its release comes last; neither is a press or a second release.
-        mouse(queue, 7.0, 5.0, -1, 2);
-        mouse(queue, 7.0, 5.0, 2, 0);
+        mouse(queue, 7.0, 5.0, PointerEvent::Move, -1, 2);
+        mouse(queue, 7.0, 5.0, PointerEvent::Up, 2, 0);
         assert_eq!(
             records(queue),
             vec![
                 "inside true",
                 "move 10 10 0",
                 "Left down 10 10 0",
-                "Left up 10 10 0",
+                "Left up 10 10 0 cancelled",
                 "Right down 10 10 0",
-                "Right up 10 10 0",
+                "Right up 10 10 0 cancelled",
                 "focus false",
                 "move 14 10 0",
             ]
@@ -1884,7 +2080,7 @@ mod tests {
         web_event_mouse_crossed(queue, window, true).expect("crossed");
         // Before any pointer event: the wheel event's own position.
         wheel(4.0, 5.0);
-        mouse(queue, 7.5, 8.0, -1, 0);
+        mouse(queue, 7.5, 8.0, PointerEvent::Move, -1, 0);
         wheel(7.0, 8.0);
         assert_eq!(
             records(queue),

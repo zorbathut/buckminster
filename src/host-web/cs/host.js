@@ -47,7 +47,7 @@ export function createPlatform() {
     return { queue: [], canvases: new Map(), unattached: new Map(), pads: null };
 }
 
-// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels, every observation, deduped by the Rust half), 'scale' (scale: the page's devicePixelRatio), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel', 'semantics' (active), 'action' (node, a mirrored node's id as a decimal string, action, number, text), and, with '-' for the window since a pad addresses none, 'pad' (index, id, mapping, buttons and axes: arrays of values) and 'padgone' (index). A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last observed (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
+// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels, every observation, deduped by the Rust half), 'scale' (scale: the page's devicePixelRatio), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, pointer: the pointer event it came from, 'down', 'up' or 'move', button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel', 'semantics' (active), 'action' (node, a mirrored node's id as a decimal string, action, number, text), and, with '-' for the window since a pad addresses none, 'pad' (index, id, mapping, buttons and axes: arrays of values) and 'padgone' (index). A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last observed (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
 const recordFields = {
     resized: ['width', 'height'],
     scale: ['scale'],
@@ -56,7 +56,7 @@ const recordFields = {
     text: ['session', 'how', 'text'],
     preedit: ['session', 'text', 'hasCursor', 'cursorStart', 'cursorEnd'],
     delete: ['backward'],
-    mouse: ['x', 'y', 'cssWidth', 'cssHeight', 'deviceWidth', 'deviceHeight', 'button', 'buttons', 'shift', 'control', 'alt', 'meta'],
+    mouse: ['x', 'y', 'cssWidth', 'cssHeight', 'deviceWidth', 'deviceHeight', 'pointer', 'button', 'buttons', 'shift', 'control', 'alt', 'meta'],
     crossed: ['over'],
     wheel: ['x', 'y', 'cssWidth', 'cssHeight', 'deviceWidth', 'deviceHeight', 'wheelDeltaX', 'wheelDeltaY', 'shift', 'control', 'alt', 'meta'],
     cancel: [],
@@ -311,7 +311,8 @@ export function attachWindow(platform, id, handle) {
     const isMouse = (event) => {
         return event.pointerType === 'mouse' || event.pointerType === 'pen';
     };
-    const onMouse = (event) => {
+    // `pointer` names the pointer event, 'down', 'up' or 'move', since the Rust half takes which way a button went from it (its PointerEvent).
+    const onMouse = (event, pointer) => {
         if (!isMouse(event)) {
             return;
         }
@@ -319,10 +320,10 @@ export function attachWindow(platform, id, handle) {
         // Chrome sends one pointermove per frame; the samples it merged into it are every motion the device reported, as desktop gets them. A button change (a chord's, on a pointermove) is the event's own, after its samples.
         const samples = event.type === 'pointermove' && event.getCoalescedEvents ? event.getCoalescedEvents() : [];
         for (const sample of samples) {
-            queue({ kind: 'mouse', ...position(box, sample), button: -1, buttons: sample.buttons, ...modifiers(sample) });
+            queue({ kind: 'mouse', ...position(box, sample), pointer: 'move', button: -1, buttons: sample.buttons, ...modifiers(sample) });
         }
         if (samples.length === 0 || event.button !== -1) {
-            queue({ kind: 'mouse', ...position(box, event), button: event.button, buttons: event.buttons, ...modifiers(event) });
+            queue({ kind: 'mouse', ...position(box, event), pointer, button: event.button, buttons: event.buttons, ...modifiers(event) });
         }
     };
     canvas.addEventListener('pointerdown', (event) => {
@@ -333,7 +334,7 @@ export function attachWindow(platform, id, handle) {
         // Blocking the default blocks the focus a press gives, so it is given here (to the textarea while a field is editing, so the press doesn't end the IME's session, and to the mirror's element for the engine's focus, so assistive tech doesn't lose its place); and the canvas keeps the pointer until the last button is up, as a desktop window does.
         focusTarget().focus({ preventScroll: true });
         canvas.setPointerCapture(event.pointerId);
-        onMouse(event);
+        onMouse(event, 'down');
     });
     // Blocked on release too: that's when Chrome takes the back and forward buttons as history navigation.
     canvas.addEventListener('pointerup', (event) => {
@@ -341,9 +342,11 @@ export function attachWindow(platform, id, handle) {
             return;
         }
         event.preventDefault();
-        onMouse(event);
+        onMouse(event, 'up');
     });
-    canvas.addEventListener('pointermove', onMouse);
+    canvas.addEventListener('pointermove', (event) => {
+        onMouse(event, 'move');
+    });
     const onCancel = (event) => {
         if (isMouse(event)) {
             queue({ kind: 'cancel' });

@@ -26,8 +26,6 @@ class Browser:
     unsupported: Mapping[matrix.Platform, str]
     # Whether its protocol can drive a real IME composition (LoadedPage.ime_compose).
     ime: bool
-    # Whether the page gets presses of the mouse's Back and Forward buttons (the page smoke's X buttons 8 and 9).
-    mouse_back_forward: bool
     # An opener that collects every JS exception the page throws, caught ones included (LoadedPage.caught), for the rerun after a hang; None where the driver can't.
     trace_opener: wasmbrowser.PageOpener | None
     # Whether it can run with no window: a row that would run it headless shows its window instead where it can't (Row.desktop).
@@ -61,7 +59,6 @@ CHROME = Browser(
     open_page=wasmbrowser.open_page,
     unsupported=MappingProxyType({matrix.Platform.WINDOWS: "the Chrome driver speaks CDP over fds 3/4, POSIX-only until its Windows channel lands", matrix.Platform.MACOS: "the Chrome driver shows headed Chrome only on an X display, and nothing has checked its launch on macOS"}),
     ime=True,
-    mouse_back_forward=True,
     trace_opener=functools.partial(wasmbrowser.open_page, trace_exceptions=True),
     headless=True,
     page_input=smokeinput.Driver.XDOTOOL,
@@ -78,8 +75,6 @@ FIREFOX = Browser(
     open_page=wasmbrowserfirefox.open_page,
     unsupported=MappingProxyType({matrix.Platform.MACOS: "Mozilla publishes Firefox for macOS only as an installer image, which the provisioner can't unpack"}),
     ime=False,
-    # Its pointer events for them carry no bit in `buttons` (WAITING.md "Firefox: mouse Back and Forward never press").
-    mouse_back_forward=False,
     trace_opener=None,
     headless=True,
     page_input=smokeinput.Driver.XDOTOOL,
@@ -96,8 +91,6 @@ SAFARI = Browser(
     open_page=wasmbrowsersafari.open_page,
     unsupported=MappingProxyType({matrix.Platform.LINUX: "Safari runs only on macOS", matrix.Platform.WINDOWS: "Safari runs only on macOS"}),
     ime=False,
-    # WebDriver classic's pointer actions stop at the middle button.
-    mouse_back_forward=False,
     trace_opener=None,
     headless=False,
     # On GitHub's macOS VM, the one Mac the matrix has, its GPU canvases screenshot blank, so its page smoke can only read the page's log.

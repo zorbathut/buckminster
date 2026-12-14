@@ -2,7 +2,7 @@
 
 Headed because headless Chrome both loses the WebGPU device when a canvas frame is acquired and leaves canvases blank in screenshots (wasmbrowser._ChromePipe), and headless Firefox's WebGPU canvases screenshot blank too (wasmbrowserfirefox).
 
-Under a browser whose protocol can't drive an IME (browsers.Browser.ime: Firefox), the text steps skip the composition and check the rest; see WAITING.md "WebDriver BiDi: no IME composition". Under one whose page gets no presses of the mouse's Back and Forward buttons (browsers.Browser.mouse_back_forward: Firefox and Safari), the mouse steps skip those two clicks."""
+Under a browser whose protocol can't drive an IME (browsers.Browser.ime: Firefox), the text steps skip the composition and check the rest; see WAITING.md "WebDriver BiDi: no IME composition"."""
 
 import dataclasses
 import json
@@ -243,13 +243,13 @@ def _drive_webdriver(page: wasmbrowsersafari.SafariPage, browser: browsers.Brows
         return
     # The pointer starts at the viewport's corner, outside nothing but the canvas's first pixel, so the steps start with no move into it.
     page.evaluate(f"console.log({_MOUSE_STEPS_MARKER!r}); 0")
-    if not browser.mouse_back_forward:
-        print(f"Back and Forward clicks not driven under {browser.name}: WebDriver's pointer stops at the middle button there")
+    # Safari itself shows the page both buttons (seen with native CGEvents on GitHub's macOS runner, 2026-12-14).
+    print("Back and Forward clicks not driven over WebDriver: safaridriver refuses pointer actions with buttons 3 and 4")
     print("The mouse steps that leave the window not driven over WebDriver: its pointer can't leave the viewport")
     # Safaridriver scrolls the last scroll back as the next one begins, so a second notch reads as two.
     print("Only the first wheel notch driven over WebDriver: safaridriver scrolls each scroll back as the next begins")
     later_wheels = [step for step in windowsmoke.MOUSE_STEPS if isinstance(step.action, smokeinput.Wheel)][1:]
-    mouse_steps = [step for step in windowsmoke.MOUSE_STEPS if (browser.mouse_back_forward or step.action not in _BACK_FORWARD_CLICKS) and not any(step is wheel for wheel in later_wheels)]
+    mouse_steps = [step for step in windowsmoke.MOUSE_STEPS if step.action not in _BACK_FORWARD_CLICKS and not any(step is wheel for wheel in later_wheels)]
     if not _drive_webdriver_steps(page, browser, actions, mouse_steps, expected):
         return
     if not _drive_text(page, browser, press, expected, pastes=False):
@@ -447,7 +447,7 @@ def _drive_css_box_fallback(page: wasmbrowser.LoadedPage, env: dict[str, str], w
     _scaled_and_drawn(page, env, wid, dump_dir, DEVICE_SCALE, size, "fallback-unzoomed-frame", start)
 
 
-# The mouse steps' Back and Forward clicks, which a browser without browsers.Browser.mouse_back_forward never shows the page as presses.
+# The mouse steps' Back and Forward clicks, which safaridriver can't make.
 _BACK_FORWARD_CLICKS = (smokeinput.MouseButton(smokeinput.Button.BACK, smokeinput.Motion.TAP), smokeinput.MouseButton(smokeinput.Button.FORWARD, smokeinput.Motion.TAP))
 
 
@@ -510,12 +510,8 @@ def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: d
     sample_screen_x, sample_screen_y, client_x, client_y = (float(value) for value in sample)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
     # The canvas sits at the viewport's corner (_resized_and_drawn checked), so the viewport's screen origin is the canvas's.
     canvas = smokeinput.XdotoolTarget(wid, leave, (round((sample_screen_x - client_x) * DEVICE_SCALE), round((sample_screen_y - client_y) * DEVICE_SCALE)))
-    if not browser.mouse_back_forward:
-        print(f"Back and Forward clicks not driven under {browser.name}: they never press there (WAITING.md \"Firefox: mouse Back and Forward never press\")")
     for step in [*rest, *windowsmoke.MOUSE_LEAVE_STEPS]:
         assert step.action is not None
-        if not browser.mouse_back_forward and step.action in _BACK_FORWARD_CLICKS:
-            continue
         _move(page, env, step.action, canvas)
         expected += step.expect
         if not _await_events(page, expected):
