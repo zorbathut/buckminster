@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Buckminster.Input;
 using Buckminster.Os;
+using Buckminster.Stage;
 using Buckminster.Usergame.Demo;
 using NUnit.Framework;
 
@@ -27,27 +28,24 @@ public class UsergameDemoTests
         Assert.That(Engine.TickCount, Is.EqualTo(100));
     }
 
-    // The host's half faked by the shared harness, so the usergame sees a ModuleWindow and composes its windowed half; events reach the demo the way live ones do. The render half is dropped: the harness's platform can't present, and the windowed smoke covers rendering.
-    private static (WindowingHarness Harness, ModuleDemoWindowed Demo, IModule[] Modules) WindowedComposition()
+    // The host's half faked by the shared harness, its windows rendering offscreen, so the usergame finds the stage and composes its windowed half; events reach the demo the way live ones do.
+    private static (WindowingHarness Harness, ModuleStage Stage, IModule[] Modules) WindowedComposition()
     {
-        WindowingHarness harness = new WindowingHarness();
-        // The project lists the gamepad package, whose module the host boots between its own and the game's.
-        ModuleGamepad gamepads = new ModuleGamepad();
-        List<IModule> usergame = new UsergameDemo().Modules(new UsergameContext("test", harness.Modules, new IModule[] { gamepads })).ToList();
-        ModuleDemoWindowed demo = usergame.OfType<ModuleDemoWindowed>().Single();
-        List<IModule> modules = new List<IModule>(harness.Modules);
-        modules.Add(gamepads);
-        modules.Add(demo);
-        return (harness, demo, modules.ToArray());
+        WindowingHarness harness = new WindowingHarness(new ModulePlatformFakeRendering());
+        // The project lists the stage and gamepad packages, whose modules the host boots between its own and the game's.
+        IModule[] packageModules = { new ModuleGamepad(), new ModuleStage() };
+        IEnumerable<IModule> usergame = new UsergameDemo().Modules(new UsergameContext("test", harness.Modules, packageModules));
+        return (harness, packageModules.OfType<ModuleStage>().Single(), harness.Modules.Concat(packageModules).Concat(usergame).ToArray());
     }
 
     [Test]
+    [RequiresGpu]
     public void EscapeQuitsTheWindowedDemo()
     {
-        (WindowingHarness harness, ModuleDemoWindowed demo, IModule[] modules) = WindowedComposition();
+        (WindowingHarness harness, ModuleStage stage, IModule[] modules) = WindowedComposition();
         using EngineScope scope = new EngineScope(modules: modules);
         scope.IterateWithElapsed(MainLoop.FixedStep);
-        Window window = demo.Window!;
+        Window window = stage.Window!;
         Assert.That(Engine.ExitQueued, Is.False);
 
         harness.PushKey(window, new KeyEventData(KeyCode.Escape, default, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
@@ -57,12 +55,13 @@ public class UsergameDemoTests
     }
 
     [Test]
+    [RequiresGpu]
     public void CloseButtonQuitsTheWindowedDemo()
     {
-        (WindowingHarness harness, ModuleDemoWindowed demo, IModule[] modules) = WindowedComposition();
+        (WindowingHarness harness, ModuleStage stage, IModule[] modules) = WindowedComposition();
         using EngineScope scope = new EngineScope(modules: modules);
         scope.IterateWithElapsed(MainLoop.FixedStep);
-        Window window = demo.Window!;
+        Window window = stage.Window!;
 
         harness.PushCloseRequested(window);
         scope.IterateWithElapsed(MainLoop.FixedStep);
@@ -71,12 +70,13 @@ public class UsergameDemoTests
     }
 
     [Test]
+    [RequiresGpu]
     public void OtherKeysAndEscapeReleaseDoNotQuit()
     {
-        (WindowingHarness harness, ModuleDemoWindowed demo, IModule[] modules) = WindowedComposition();
+        (WindowingHarness harness, ModuleStage stage, IModule[] modules) = WindowedComposition();
         using EngineScope scope = new EngineScope(modules: modules);
         scope.IterateWithElapsed(MainLoop.FixedStep);
-        Window window = demo.Window!;
+        Window window = stage.Window!;
         // The test's own handler, so "did not quit" cannot pass by the keys never having arrived.
         int keysDelivered = 0;
         window.Key += (w, key) => keysDelivered += 1;

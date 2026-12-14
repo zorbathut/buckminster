@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Buckminster.Input;
-using Buckminster.Os;
+using Buckminster.Stage;
 
 namespace Buckminster.Usergame.Demo;
 
@@ -10,9 +10,9 @@ public sealed class UsergameDemo : IUsergame
 {
     public IEnumerable<IModule> Modules(UsergameContext context)
     {
-        // A windowed host boot-lists a ModuleWindow; its absence is the headless run.
-        ModuleWindow? moduleWindow = context.HostModules.OfType<ModuleWindow>().SingleOrDefault();
-        if (moduleWindow == null)
+        // The project lists the stage, which a windowed run boots; its absence is the headless run.
+        ModuleStage? stage = context.PackageModules.OfType<ModuleStage>().SingleOrDefault();
+        if (stage == null)
         {
             // Clock first: Reporter depends on it and follows it in tick order, so both registry orderings (init topo-sort, tick list-order) are exercised.
             ModuleDemoClock clock = new ModuleDemoClock();
@@ -20,7 +20,9 @@ public sealed class UsergameDemo : IUsergame
         }
         // The project lists the gamepad package, so the host boots its module ahead of the game's.
         ModuleGamepad gamepads = context.PackageModules.OfType<ModuleGamepad>().Single();
-        ModuleDemoWindowed windowed = new ModuleDemoWindowed(moduleWindow, gamepads);
-        return new IModule[] { windowed, new ModuleDemoSurface(windowed) };
+        stage.Settings.Title = "Buckminster demo -- Escape or close button quits";
+        stage.Settings.Width = 640;
+        stage.Settings.Height = 360;
+        return new IModule[] { new ModuleDemoWindowed(stage, gamepads), new ModuleDemoSurface(stage) };
     }
 }

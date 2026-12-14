@@ -4,6 +4,7 @@
         <li>windowing</li>
         <li>rll</li>
         <li>rhl</li>
+        <li>stage</li>
         <li>format-png-read</li>
         <li>gamepad</li>
     </packages>

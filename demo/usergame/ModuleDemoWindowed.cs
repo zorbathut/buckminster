@@ -5,36 +5,33 @@ using Buckminster.Host;
 using Buckminster.Input;
 using Buckminster.Input.Ffi;
 using Buckminster.Os;
+using Buckminster.Stage;
 
 namespace Buckminster.Usergame.Demo;
 
-// The windowed demo: creates one window (ModuleDemoSurface renders into it), logs every event kind it receives, the gamepads' included, and on Escape or the close button destroys the window, then queues exit. Windows still live at Engine.Shutdown are destroyed by ModuleWindow's IModule.Shutdown (ARCHITECTURE's shutdown contract); the demo models the cooperative path.
+// The windowed demo: logs every event kind the stage's main window receives (ModuleDemoSurface draws into it), the gamepads' included, and on Escape destroys the window, which the stage takes as the quit it also makes of the close button.
 public sealed class ModuleDemoWindowed : IModule
 {
-    private readonly ModuleWindow moduleWindow;
+    private readonly ModuleStage stage;
     private readonly ModuleGamepad gamepads;
     private ulong textSession;
     // The node F5 last moved the stand-in semantics tree's focus to (2, 3, then 4).
     private ulong semanticFocus = 2;
 
-    public ModuleDemoWindowed(ModuleWindow moduleWindow, ModuleGamepad gamepads)
+    public ModuleDemoWindowed(ModuleStage stage, ModuleGamepad gamepads)
     {
-        this.moduleWindow = moduleWindow;
+        this.stage = stage;
         this.gamepads = gamepads;
     }
 
     public Type[] Dependencies
     {
-        get { return new[] { typeof(ModuleWindow), typeof(ModuleGamepad) }; }
+        get { return new[] { typeof(ModuleStage), typeof(ModuleGamepad) }; }
     }
-
-    // For modules that hang state on the demo's window. Null until Initialize runs; stays set after destroy.
-    public Window? Window { get; private set; }
 
     public void Initialize()
     {
-        Window window = moduleWindow.CreateWindow("Buckminster demo -- Escape or close button quits", 640, 360, WindowSizeUnit.Logical);
-        Window = window;
+        Window window = stage.Window!;
         // The windowed smoke (tools/lib/windowsmoke.py) parses these lines: the window creation, and the tails of the key, text, mouse, focus, resize and scale lines. Mouse moves aren't logged: they would flood an interactive run. Rewording them means updating its step table.
         Log.Info($"ModuleDemoWindowed: window {window.Id} created at {window.Width}x{window.Height} scale {window.Scale.ToString(CultureInfo.InvariantCulture)}");
         window.Resized += w => Log.Info($"ModuleDemoWindowed: resized to {w.Width}x{w.Height}");
@@ -150,6 +147,5 @@ public sealed class ModuleDemoWindowed : IModule
     {
         Log.Info("ModuleDemoWindowed: shutting down");
         window.Destroy();
-        Engine.QueueExit();
     }
 }

@@ -6,11 +6,12 @@ using Buckminster.Format.Png.Read;
 using Buckminster.Os;
 using Buckminster.Rhl;
 using Buckminster.Rll;
+using Buckminster.Stage;
 
 namespace Buckminster.Usergame.Demo;
 
-// The windowed demo's render half: every frame, through the RHL, a spinning cube and a ring of tinted, alpha-blended quads over a fixed clear color in ModuleDemoWindowed's window, and a checker of single device pixels in its bottom-left margin. Owns the windowed composition's demesne and publishes Demesne.Current.
-internal sealed class ModuleDemoSurface : IModule, IModuleRender
+// The windowed demo's render half, a layer on the stage: every frame, through the RHL, a spinning cube and a ring of tinted, alpha-blended quads over a fixed clear color in the stage's main window, and a checker of single device pixels in its bottom-left margin.
+internal sealed class ModuleDemoSurface : IModule, IStageLayer
 {
     // tools/lib/windowsmoke.py's CLEAR_COLOR_LINEAR repeats this color, and the windowed smoke fails when the two disagree.
     private const float ClearRed = 0.25f;
@@ -41,10 +42,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         public uint Color;
     }
 
-    private readonly ModuleDemoWindowed windowed;
-    private Demesne? demesne;
-    private RenderContext? context;
-    private RenderSurface? surface;
+    private readonly ModuleStage stage;
     private Renderer? renderer;
     private DepthTarget? depth;
     private Texture? checker;
@@ -58,76 +56,50 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
     private Mesh? cube;
     private Drawable? quads;
     private Drawable? cubeDrawable;
-    // A null from CreateSurface (already logged) must not retry per frame.
-    private bool surfaceAttempted;
-    // Advanced by simulated time in Tick, read by Render; kept within one turn.
+    // Advanced by simulated time in Tick, read by Draw; kept within one turn.
     private float angle;
 
-    public ModuleDemoSurface(ModuleDemoWindowed windowed)
+    public ModuleDemoSurface(ModuleStage stage)
     {
-        this.windowed = windowed;
+        this.stage = stage;
     }
 
     public Type[] Dependencies
     {
-        get { return new[] { typeof(ModuleDemoWindowed) }; }
+        get { return new[] { typeof(ModuleStage) }; }
     }
 
     public void Initialize()
     {
-        demesne = new Demesne();
-        Demesne.Current = demesne;
-        context = new RenderContext(demesne);
-        Window window = windowed.Window ?? throw new InvalidOperationException("ModuleDemoWindowed initialized without a window");
-        window.Resized += Configure;
-        // Cooperative close destroys the window from inside its own handlers; releasing the surface here keeps teardown surface-then-window.
-        window.Destroyed += w =>
-        {
-            surface?.Destroy();
-            surface = null;
-        };
+        stage.AddLayer(this, 0);
     }
 
     public void PumpEvents()
     {
-        if (context == null || context.Status == RenderInitStatus.Failed)
-        {
-            return;
-        }
-        context.Pump();
-        if (context.Status == RenderInitStatus.Ready && !surfaceAttempted)
-        {
-            surfaceAttempted = true;
-            AttachSurface();
-        }
     }
 
-    public void Render()
+    public void Draw(in StageFrame frame)
     {
-        if (surface == null || context == null || renderer == null || quads == null || cubeDrawable == null || pixels == null)
+        // The resources are made with the stage's renderer the first time it hands one over.
+        if (renderer == null)
+        {
+            renderer = frame.Renderer;
+            Build(renderer);
+        }
+        if (quads == null || cubeDrawable == null || pixels == null)
         {
             return;
         }
-        renderer.Pump();
-        using RenderFrame? frame = RenderFrame.Acquire(surface);
-        if (frame == null)
-        {
-            // No frame to render (minimized, occluded, mid-resize).
-            return;
-        }
-        RenderDevice device = context.Device;
         // The depth target matches the frame it's drawn with, whatever resized the surface.
-        if (depth == null || depth.Width != frame.Texture.Width || depth.Height != frame.Texture.Height)
+        if (depth == null || depth.Width != frame.Width || depth.Height != frame.Height)
         {
             depth?.Dispose();
-            depth = renderer.CreateDepthTarget(frame.Texture.Width, frame.Texture.Height);
+            depth = renderer.CreateDepthTarget(frame.Width, frame.Height);
         }
-        float aspect = (float)frame.Texture.Width / frame.Texture.Height;
+        float aspect = (float)frame.Width / frame.Height;
         // On a portrait window everything shrinks with the width, so it stays inside the extent horizontally.
         float fit = MathF.Min(1f, aspect);
-        // Every frame object in a using, so an exception mid-frame releases them all; each Dispose is a no-op once its normal end (End, Finish, Present) ran.
-        using RenderCommandEncoder encoder = device.CreateCommandEncoder();
-        using (Pass pass = renderer.BeginPass(encoder, frame.View, frame.Format, Color.Linear(ClearRed, ClearGreen, ClearBlue, 1.0f), depth, ModeRequest.None))
+        using (Pass pass = renderer.BeginPass(frame.Encoder, frame.View, frame.Format, Color.Linear(ClearRed, ClearGreen, ClearBlue, 1.0f), depth, ModeRequest.None))
         {
             Matrix4x4 model = Matrix4x4.CreateScale(0.7f * fit) * Matrix4x4.CreateRotationY(angle) * Matrix4x4.CreateRotationX(angle * 0.6f);
             Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(0f, 0f, 3f), Vector3.Zero, Vector3.UnitY);
@@ -145,14 +117,12 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
                 quads.Draw(pass, new ShaderSetQuad.DrawParameters { Transform = transform, DrawTint = tint });
             }
             // Device pixels to normalized device coordinates: the quad's unit square becomes the checker's pixel-aligned box, up from the bottom edge.
-            float width = frame.Texture.Width;
-            float height = frame.Texture.Height;
+            float width = frame.Width;
+            float height = frame.Height;
             Matrix4x4 patch = Matrix4x4.CreateScale(2f * PixelCheckerSize / width, 2f * PixelCheckerSize / height, 1f) * Matrix4x4.CreateTranslation(-1f + 2f * PixelCheckerOrigin / width, -1f + 2f * PixelCheckerOrigin / height, 0f);
             pixels.Draw(pass, new ShaderSetQuad.DrawParameters { Transform = patch, DrawTint = Vector4.One });
             pass.End();
         }
-        device.Queue.Submit([encoder.Finish()]);
-        frame.Present();
     }
 
     public void Tick(double dt)
@@ -162,8 +132,7 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
 
     public void Shutdown()
     {
-        surface?.Destroy();
-        surface = null;
+        stage.RemoveLayer(this);
         // The RHL objects before their renderer, which releases what they hand it.
         quads = null;
         cubeDrawable = null;
@@ -186,28 +155,12 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         sampler = null;
         depth?.Dispose();
         depth = null;
-        renderer?.Dispose();
+        // The stage's, which it disposes after this module's Shutdown.
         renderer = null;
-        Demesne.Current = null;
-        demesne?.Dispose();
-        demesne = null;
-        context = null;
     }
 
-    private void AttachSurface()
+    private void Build(Renderer renderer)
     {
-        Window window = windowed.Window!;
-        if (window.IsDestroyed)
-        {
-            return;
-        }
-        surface = context!.CreateSurface(window);
-        if (surface == null)
-        {
-            return;
-        }
-        renderer = new Renderer(context);
-        Configure(window);
         // A 2x2 checker, white and a light gray, from the project's content: every host reads it there with plain file IO. A file holds straight colour, premultiplied before upload.
         Image<Rgba8> checkerImage = PngRead.Decode(File.ReadAllBytes(Path.Combine(Content.Directory, "checker.png")));
         Texels.PremultiplyRgba8Srgb(checkerImage.Pixels);
@@ -270,10 +223,5 @@ internal sealed class ModuleDemoSurface : IModule, IModuleRender
         }
         VertexLayout layout = new VertexLayout(16, [new VertexElement("POSITION", 0, RenderVertexFormat.Float32x3, 0), new VertexElement("COLOR", 0, RenderVertexFormat.Unorm8x4, 12)]);
         return renderer.CreateMesh<CubeVertex>(vertices, layout, indices);
-    }
-
-    private void Configure(Window window)
-    {
-        surface?.Configure(new RenderSurfaceConfiguration { Format = surface.PreferredFormat, Usage = RenderTextureUsage.RenderAttachment, Width = window.Width, Height = window.Height });
     }
 }
