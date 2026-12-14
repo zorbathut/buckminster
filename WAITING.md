@@ -64,6 +64,13 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** on the runner, without the default (`defaults delete -g WebKitAllowWebGPUOnVMs`), a page's `navigator.gpu.requestAdapter()` in Safari returns an adapter.
 - **Then:** drop the `WebKitAllowWebGPUOnVMs` prerequisite from `_SAFARI_PREREQUISITES` in `tools/lib/toolchains.py`, and `_in_virtual_machine` with it.
 
+## Safari: lost wakeups in workers
+
+- **Since:** 2026-12-14.
+- **Waiting on:** WebKit [bug 325822](https://bugs.webkit.org/show_bug.cgi?id=325822) (fix proposed in [WebKit#77821](https://github.com/WebKit/WebKit/pull/77821)) shipping in every Safari the web builds support. When `Atomics.notify` wakes an `Atomics.waitAsync` in a dedicated worker, WebKit's worker run loop can miss the timer that settles it and sleep until something unrelated arrives; emscripten wakes each thread's proxying mailbox that way, so a threaded build hung with a proxied call unrun (2 of 26 runs of `cs-wasm-browser-safari-release-aot-threads` under Safari 27.2 on the runner, a spindump showing two workers parked in `memory.atomic.wait32`). So every worker of a threaded build keeps a no-op 50 ms timer pending (`install` in `src/host-web/js/library_buckminster_host_web.js`), which gives the run loop a deadline.
+- **Check:** the bug is fixed in the oldest Safari the web builds support; then, with the timer removed, `cs-wasm-browser-safari-release-aot-threads` passes 60 runs in a row on the runner (a loop over `./tool.bat test-all --row cs-wasm-browser-safari-release-aot-threads`).
+- **Then:** remove the timer and its comment from `install`.
+
 ## Safari: no WebDriver BiDi
 
 - **Since:** 2026-12-13 (Safari in test-all).

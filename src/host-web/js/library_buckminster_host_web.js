@@ -35,6 +35,8 @@ addToLibrary({
       };
 #if PTHREADS
       if (ENVIRONMENT_IS_PTHREAD) {
+        // A timer always pending in every worker, a workaround for WebKit bug 325822 (WAITING.md "Safari: lost wakeups in workers"): when Atomics.notify wakes an Atomics.waitAsync in a dedicated worker, WebKit's worker run loop can miss the timer that settles it and sleep with no deadline until something unrelated arrives. Emscripten wakes each thread's proxying mailbox that way, so a lost wake left a proxied call unrun and its caller blocked for good (the threaded test suite hung in Safari about once in 13 runs), and any other deferred work settled in a worker from elsewhere could be lost the same way. With a timer pending the run loop always has a deadline, so a lost wake costs at most this period. Every browser runs it, since no feature test tells WebKit apart; its cost is an idle wakeup per worker per period.
+        setInterval(() => {}, 50);
         // Beside emscripten's own handler, which ignores a message with no cmd, as this one does every message but its own.
         self.addEventListener('message', (event) => {
           const arrived = event.data && event.data.buckminsterCanvas;

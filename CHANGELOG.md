@@ -47,6 +47,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Threaded web builds (`--threads`) intermittently hanging in Safari.
 - Tool commands on Windows incorrectly reading git's, cargo's and files' text in the system code page, which garbled or refused paths outside it (`C:\Users\José`).
 - Mouse Back and Forward buttons in web builds incorrectly never pressing in Firefox on Linux when pressed alone.
 - Web windows of threaded builds (`--threads`) opened under a still mouse pointer sometimes incorrectly treating the mouse as outside, dropping its moves, until it left and came back.
