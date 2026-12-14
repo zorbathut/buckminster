@@ -580,12 +580,20 @@ impl ApplicationHandler for App {
 fn with_platform<R>(
     body: impl FnOnce(&mut PlatformState) -> Result<R, FfiError>,
 ) -> Result<R, FfiError> {
+    // Before the claim, so a refused thread doesn't take the platform from the main thread. winit would panic instead.
+    #[cfg(target_os = "macos")]
+    if !on_main_thread() {
+        return Err(FfiError::new(
+            FfiCode::InvalidArgument,
+            "platform windowing (buckminster_platform_*, buckminster_window_*) is called off the process's main thread: on macOS its calls must all come from the main thread, which the generated Program.Main runs on",
+        ));
+    }
     OWNER.claim_or_verify("platform windowing (buckminster_platform_*, buckminster_window_*)")?;
     PLATFORM.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
             let mut builder = EventLoop::builder();
-            // The owner token is the real guard; winit's main-thread assertion would otherwise panic on a legal off-main-thread first call. macOS has no such override and requires the main thread.
+            // The owner token is the real guard; winit's main-thread assertion would otherwise panic on a legal off-main-thread first call. macOS has no such override: there the main-thread check above refuses other threads first.
             #[cfg(target_os = "linux")]
             {
                 use winit::platform::wayland::EventLoopBuilderExtWayland;
@@ -611,6 +619,16 @@ fn with_platform<R>(
         }
         body(slot.as_mut().expect("just initialized above"))
     })
+}
+
+#[cfg(target_os = "macos")]
+fn on_main_thread() -> bool {
+    unsafe extern "C" {
+        // libSystem's: whether the calling thread is the process's main thread.
+        fn pthread_main_np() -> std::ffi::c_int;
+    }
+    // SAFETY: no arguments, no preconditions.
+    unsafe { pthread_main_np() != 0 }
 }
 
 fn pump_once(state: &mut PlatformState) {
@@ -953,6 +971,19 @@ fn window_render_surface_create(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // libtest runs tests off the main thread, so any platform call is one from the wrong thread.
+    #[cfg(target_os = "macos")]
+    #[buckminster_test_support::test]
+    fn off_the_main_thread_on_macos_platform_calls_are_refused() {
+        let error = with_platform(|_| Ok(())).expect_err("a test thread isn't the main thread");
+        // A refusal, where winit's own check would have panicked (FfiCode::Panic).
+        assert!(
+            matches!(error.code, FfiCode::InvalidArgument),
+            "{}",
+            error.message
+        );
+    }
 
     #[buckminster_test_support::test]
     fn key_characters_are_one_printable_character_or_none() {
