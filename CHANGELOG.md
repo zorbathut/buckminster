@@ -28,6 +28,7 @@ All notable changes to this project will be documented in this file.
 - A project's own csproj can't import `src/WasmLink.props` or `src/NativeDesktop.props`: the tooling's generated executables carry each platform's wiring.
 - A project's library can't reference an engine package's csproj itself; it lists the package in `project.xml` (`<packages>`).
 - `byte_index` and `utf16_index` moved from `buckminster_text::editing` to `buckminster_general::unicode`, and `grapheme_lengths` is gone from the public API.
+- Linux rendering needs a Vulkan driver, since OpenGL is never used: a machine without one fails render initialization, and one whose only Vulkan driver is software renders on the CPU.
 - `./tool.bat export` builds an export's native library itself, so the `build-rust-export`, `build-rust-wasm-export` and `build-rust-wasm-export-threads` build targets are gone.
 - The `build-rust-wasm-threads` build target is `build-rust-wasm-threads-release`, since threaded web builds link release-profile Rust.
 - A key held while Meta (Command, the Windows key, Super) goes down and up comes up as Meta does, cancelled (`KeyEventData.Cancelled`), on every platform, and its later repeats and release are dropped.
@@ -51,6 +52,7 @@ All notable changes to this project will be documented in this file.
 - Wrong advice in the web page's render-failure notice for browsers without WebGPU, among them Chrome on Linux, Apple systems before iOS 26 and macOS 26, and Android.
 - Web platform calls incorrectly failing for good after one of them panicked.
 - Native frames in Windows log and panic traces incorrectly named after the engine library's nearest export, for lack of its symbols beside it.
+- Intermittent crash on Windows with some AMD graphics drivers when several demesnes started rendering at once.
 
 ## [0.0.1-dev] - 2026-12-12
 
