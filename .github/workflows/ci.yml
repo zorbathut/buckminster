@@ -61,7 +61,7 @@ jobs:
         run: ./tool.bat check
       - name: Test matrix (${{ matrix.target }})
         run: ./tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
-      # A failed golden test dumps the actual image and a diff mask next to the test binary, a failed windowed smoke its last screenshot next to the demo's executable, and a failed page smoke its screenshots under the web publish, or beside the export in .test-exports/; this upload is the only way to see them in CI.
+      # A failed golden test dumps the actual image and a diff mask next to the test binary, a failed windowed smoke its last screenshot next to the demo's executable, and a failed page smoke its screenshots under the web publish, or beside the export in .test-exports/, and a failed or stalled Safari page the Mac's diagnostics under src/target/browser-profiles/safari-diagnostics (tools/lib/safaridiag.py); this upload is the only way to see them in CI.
       - &upload_failures
         name: Upload failure dumps
         if: failure()
@@ -74,6 +74,7 @@ jobs:
             demo/*/.buckminster/desktop/bin/**/golden-failures/**
             demo/*/.buckminster/**/smoke-failures/**
             .test-exports/**/smoke-failures/**
+            src/target/browser-profiles/safari-diagnostics/**
           if-no-files-found: ignore
           # The smokes' dumps sit under a project's .buckminster/ or in .test-exports/, which upload-artifact skips as hidden unless told otherwise.
           include-hidden-files: true

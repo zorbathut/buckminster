@@ -1,10 +1,13 @@
-"""Unit tests for the browser driver's report and event parsing, its startup budget, and the page server's script injection."""
+"""Unit tests for the browser driver's report and event parsing, its startup budget, the page run's stall diagnosis, and the page server's script injection."""
 
 import base64
+import contextlib
 import os
 import tempfile
 import unittest
 import urllib.request
+
+from collections.abc import Generator
 
 from lib import wasmbrowser
 from lib import webvariant
@@ -100,6 +103,67 @@ class Startup(unittest.TestCase):
         self.assertIn("second", str(raised.exception))
         self.assertIn("first", str(raised.exception))
         self.assertIn("no response", str(raised.exception))
+
+
+class _Page:
+    """A LoadedPage whose console grows by `lines_per_poll` lines each poll, and whose report gives the sentinel at poll `exit_at`, if ever."""
+
+    def __init__(self, clock: _Clock, lines_per_poll: int, exit_at: int | None) -> None:
+        self._clock = clock
+        self._lines_per_poll = lines_per_poll
+        self._exit_at = exit_at
+        self.polls = 0
+        self.console: list[str] = []
+        self.caught: list[str] = []
+        self.diagnosed: list[tuple[float, str]] = []
+
+    def evaluate(self, expression: str, timeout: float | None = None) -> object:
+        self.polls += 1
+        self.console += ["log: a test"] * self._lines_per_poll
+        return "BUCKMINSTER-TEST-EXIT:0" if self.polls == self._exit_at else ""
+
+    def diagnose(self, reason: str) -> None:
+        self.diagnosed.append((self._clock.now, reason))
+        # A diagnosis takes time of its own, which comes out of the page's deadline.
+        self._clock.now += 30
+
+
+def _run(page: _Page, clock: _Clock, timeout: float) -> wasmbrowser.PageRun:
+    @contextlib.contextmanager
+    def opener() -> Generator[_Page, None, None]:
+        yield page
+
+    def sleep(seconds: float) -> None:
+        clock.now += seconds
+
+    return wasmbrowser.run_page(opener, timeout, clock, sleep)  # type: ignore[arg-type]
+
+
+class RunPageStall(unittest.TestCase):
+    def test_a_silent_page_is_diagnosed_once_and_the_diagnosis_extends_its_deadline(self) -> None:
+        clock = _Clock()
+        start = clock.now
+        page = _Page(clock, lines_per_poll=0, exit_at=None)
+        run = _run(page, clock, 300)
+        self.assertIsNone(run.code)
+        self.assertEqual(len(page.diagnosed), 1)
+        self.assertGreaterEqual(page.diagnosed[0][0] - start, wasmbrowser.STALL_SECONDS)
+        # The 30s the fake diagnosis took went onto the deadline.
+        self.assertGreaterEqual(clock.now - start, 330)
+        self.assertLess(clock.now - start, 331)
+
+    def test_a_page_that_keeps_logging_is_diagnosed_only_when_the_sentinel_never_comes(self) -> None:
+        clock = _Clock()
+        page = _Page(clock, lines_per_poll=1, exit_at=None)
+        _run(page, clock, 300)
+        self.assertEqual([reason for _, reason in page.diagnosed], ["the sentinel never came"])
+
+    def test_a_page_that_exits_in_time_is_never_diagnosed(self) -> None:
+        clock = _Clock()
+        page = _Page(clock, lines_per_poll=1, exit_at=500)
+        run = _run(page, clock, 300)
+        self.assertEqual(run.code, 0)
+        self.assertEqual(page.diagnosed, [])
 
 
 class HeadScript(unittest.TestCase):

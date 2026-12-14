@@ -122,6 +122,10 @@ class LoadedPage(Protocol):
         """Reloads the page with the script `source` evaluated in it before any of the page's own, as on every later load; returns once the reload is asked for, not once it is done."""
         ...
 
+    def diagnose(self, reason: str) -> None:
+        """Prints what the page and the machine show of a page that stalled or failed (`reason`), saving what's too long to print, for a failure to name its cause; a driver with nothing to gather does nothing."""
+        ...
+
 
 class PageOpener(Protocol):
     """A browser's driver: serves `serve_dir` and loads `page` in that browser, on `screen`, for the block. device_scale, when set, is the device pixel ratio the browser renders at; isolated serves the page cross-origin isolated (webvariant.ISOLATION_HEADERS)."""
@@ -395,6 +399,10 @@ class Page:
         self._client.command("Page.addScriptToEvaluateOnNewDocument", {"source": source}, session=self._session)
         self._client.command("Page.reload", {}, session=self._session)
 
+    def diagnose(self, reason: str) -> None:
+        # Nothing gathered yet: a Chrome hang gets its traced rerun instead (test-all's _trace_rerun).
+        pass
+
     def evaluate(self, expression: str, timeout: float | None = None) -> object:
         """The expression's value, by value (JSON-shaped), or None when it has none. `timeout` overrides the client's per-command wait, for a caller with a deadline of its own."""
         params: dict[str, object] = {"expression": expression, "returnByValue": True}
@@ -472,21 +480,40 @@ def open_page(chrome: str, serve_dir: str, page: str, screen: Screen, device_sca
             shutil.rmtree(profile_dir, ignore_errors=True)
 
 
-def run_page(open_loaded: Callable[[], AbstractContextManager[LoadedPage]], timeout: float = 300) -> PageRun:
-    """Loads a page of the DOM-sentinel protocol (module doc) through `open_loaded`, a PageOpener with its arguments bound, and polls until the sentinel appears or `timeout` real seconds pass."""
+# How long a page may go without a new console line before it is diagnosed as stalled, once: a suite logs each test it starts, so a minute of silence is a hang, not a slow test.
+STALL_SECONDS = 60
+
+
+def run_page(open_loaded: Callable[[], AbstractContextManager[LoadedPage]], timeout: float = 300, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> PageRun:
+    """Loads a page of the DOM-sentinel protocol (module doc) through `open_loaded`, a PageOpener with its arguments bound, and polls until the sentinel appears or `timeout` real seconds pass. A page whose console stays silent for STALL_SECONDS, or that never gives the sentinel, is diagnosed (LoadedPage.diagnose) while it is still in that state; the diagnosis's own time is added to the deadline, so it never fails a page that was merely slow."""
     text = ""
     code: int | None = None
     with open_loaded() as loaded:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+        deadline = clock() + timeout
+        lines = len(loaded.console)
+        moved = clock()
+        diagnosed = False
+        while clock() < deadline:
             # The page answers only between the suite's synchronous stretches, which a loaded machine (test-all's concurrent sections) can stretch past the driver's usual wait; the run's own deadline is the bound that matters.
-            raw = loaded.evaluate("(document.getElementById('out') || {}).textContent || ''", timeout=max(1.0, deadline - time.monotonic()))
+            raw = loaded.evaluate("(document.getElementById('out') || {}).textContent || ''", timeout=max(1.0, deadline - clock()))
             text = raw if isinstance(raw, str) else ""
             sentinel = re.search(r"BUCKMINSTER-TEST-EXIT:(-?\d+)\s*$", text.strip())
             if sentinel is not None:
                 code = int(sentinel.group(1))
                 break
-            time.sleep(0.25)
+            # Read straight after the page answered, so a driver that reads the console from the page (Safari's) asks while it's between synchronous stretches.
+            now_lines = len(loaded.console)
+            if now_lines != lines:
+                lines = now_lines
+                moved = clock()
+            elif not diagnosed and clock() - moved >= STALL_SECONDS:
+                diagnosed = True
+                began = clock()
+                loaded.diagnose(f"no console line in {began - moved:.0f}s")
+                deadline += clock() - began
+            sleep(0.25)
+        if code is None and not diagnosed:
+            loaded.diagnose("the sentinel never came")
         console = list(loaded.console)
         caught = list(loaded.caught)
     return PageRun(code=code, text=text, console=console, caught=caught)

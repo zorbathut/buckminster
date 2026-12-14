@@ -18,12 +18,15 @@ import urllib.request
 from collections.abc import Generator
 from typing import cast
 
+from lib import safaridiag
 from lib import util
 from lib import wasmbrowser
 
 # The page global CONSOLE_HOOK fills, one line per entry in LoadedPage.console's level words.
 _CONSOLE_GLOBAL = "__buckminsterConsole"
-# Installed before any of the page's own scripts (wasmbrowser.inject_head). Chrome's level words: console.warn is "warning"; uncaught errors and rejections are "exception:" lines, as CDP's are.
+# The page global CONSOLE_HOOK's heartbeat keeps (_HEARTBEAT).
+_BEAT_GLOBAL = "__buckminsterBeat"
+# Installed before any of the page's own scripts (wasmbrowser.inject_head). Besides the console it keeps a heartbeat (a 200 ms timer and an animation-frame loop on the page's thread), which every Safari page then carries, under test or not. Chrome's level words: console.warn is "warning"; uncaught errors and rejections are "exception:" lines, as CDP's are.
 CONSOLE_HOOK = f"""(() => {{
   const lines = window.{_CONSOLE_GLOBAL} = [];
   const text = (values) => values.map((value) => {{
@@ -39,7 +42,20 @@ CONSOLE_HOOK = f"""(() => {{
   console.assert = (condition, ...values) => {{ if (!condition) {{ lines.push('assert: ' + text(values)); }} assert(condition, ...values); }};
   addEventListener('error', (event) => {{ lines.push('exception: ' + (event.error && event.error.stack ? event.error.stack : event.message)); }});
   addEventListener('unhandledrejection', (event) => {{ lines.push('exception: Uncaught (in promise) ' + (event.reason && event.reason.stack ? event.reason.stack : String(event.reason))); }});
+  // The heartbeat a stalled page's diagnosis reads (_HEARTBEAT): whether the page's own thread still runs its timers and animation frames, and what the page went through.
+  const beat = window.{_BEAT_GLOBAL} = {{ timer: 0, frame: 0, events: [] }};
+  setInterval(() => {{ beat.timer = performance.now(); }}, 200);
+  const frame = () => {{ beat.frame = performance.now(); requestAnimationFrame(frame); }};
+  requestAnimationFrame(frame);
+  for (const name of ['visibilitychange', 'pagehide', 'pageshow', 'freeze', 'resume']) {{
+    document.addEventListener(name, () => {{ beat.events.push([performance.now(), name, document.visibilityState]); }});
+  }}
+  for (const name of ['blur', 'focus']) {{
+    addEventListener(name, () => {{ beat.events.push([performance.now(), name]); }});
+  }}
 }})();"""
+# CONSOLE_HOOK's heartbeat as JSON: seconds since the page loaded, since its last timer tick and its last animation frame, its visibility and focus, and its last lifecycle events, each with how long ago.
+_HEARTBEAT = f"const beat = window.{_BEAT_GLOBAL}; const now = performance.now(); return beat === undefined ? null : JSON.stringify({{loaded: now / 1000, timer: (now - beat.timer) / 1000, frame: (now - beat.frame) / 1000, visibility: document.visibilityState, focus: document.hasFocus(), events: beat.events.slice(-10).map((event) => [(now - event[0]) / 1000].concat(event.slice(1)))}});"
 # Evaluates its first argument as a script, awaiting a promise, and reports the value or what it threw (wasmbrowser.LoadedPage.evaluate): an indirect eval, so a statement list's last value is the result, as CDP's Runtime.evaluate gives it.
 _EVALUATE = "const [source, done] = arguments; Promise.resolve().then(() => (0, eval)(source)).then((value) => done({value: value === undefined ? null : value}), (error) => done({thrown: String(error && error.stack || error)}));"
 # GPUAdapterInfo's fields are getters on its prototype, which JSON.stringify doesn't see, so they're named.
@@ -124,6 +140,8 @@ class _Session:
         self._safaridriver = safaridriver
         # The Safaris already running, which the session's end leaves alone (close).
         self._safaris_before = _safari_processes()
+        # When the session began (wall clock), bounding what a diagnosis reads (safaridiag.collect).
+        self.began = time.time()
         try:
             self._start()
         except BaseException:
@@ -139,7 +157,13 @@ class _Session:
                 capabilities = cast(dict[str, object], value.get("capabilities") or {})
                 print(f"Safari {capabilities.get('browserVersion')} on macOS {capabilities.get('safari:platformVersion')}")
                 self.command("POST", "/timeouts", {"script": _SCRIPT_TIMEOUT_MS})
+        except Exception as error:
+            print(f"--- safaridriver's log ({log_path}) ---\n{self.log_tail()}")
+            safaridiag.collect(f"the session didn't start: {error}", self.began)
+            self.close()
+            raise
         except BaseException:
+            # Interrupted (Ctrl-C): nothing to diagnose, only the session to end.
             print(f"--- safaridriver's log ({log_path}) ---\n{self.log_tail()}")
             self.close()
             raise
@@ -227,6 +251,14 @@ class SafariPage:
     def caught(self) -> list[str]:
         # WebDriver classic can't pause on caught exceptions (browsers.Browser.trace_opener).
         return []
+
+    def diagnose(self, reason: str) -> None:
+        try:
+            heartbeat = str(self._session.command("POST", "/execute/sync", {"script": _HEARTBEAT, "args": []}, 10))
+        except (WebDriverError, OSError) as error:
+            heartbeat = f"unreadable ({type(error).__name__}: {error})"
+        print(f"page heartbeat: {heartbeat}")
+        safaridiag.collect(reason, self._session.began)
 
     def evaluate(self, expression: str, timeout: float | None = None) -> object:
         result = self._session.command("POST", "/execute/async", {"script": _EVALUATE, "args": [expression]}, _COMMAND_TIMEOUT if timeout is None else timeout)
@@ -338,7 +370,7 @@ def _open_focused(safaridriver: str, log_path: str, startup: wasmbrowser.Startup
 
 @contextlib.contextmanager
 def open_page(safaridriver: str, serve_dir: str, page: str, screen: wasmbrowser.Screen, device_scale: float | None, isolated: bool) -> Generator[SafariPage, None, None]:
-    """Safari's PageOpener, on the session's own desktop: Safari has no headless mode (a headless or X screen is refused, browsers.Browser.headless), and renders at the display's own pixel ratio (a device_scale is refused). On a failure in the block, safaridriver's log tail is printed."""
+    """Safari's PageOpener, on the session's own desktop: Safari has no headless mode (a headless or X screen is refused, browsers.Browser.headless), and renders at the display's own pixel ratio (a device_scale is refused). On a failure in the block, safaridriver's log tail is printed and the Mac's evidence gathered (safaridiag)."""
     if screen != wasmbrowser.DESKTOP:
         raise RuntimeError(f"Safari shows its window on the session's own desktop, not on {screen}")
     if device_scale is not None:
@@ -349,17 +381,21 @@ def open_page(safaridriver: str, serve_dir: str, page: str, screen: wasmbrowser.
     startup = wasmbrowser.Startup("Safari")
     with wasmbrowser.serve(serve_dir, isolated, head_script=CONSOLE_HOOK) as origin:
         session = _open_focused(safaridriver, log_path, startup, f"{origin}/{page}")
-        failed = True
         try:
             print(startup.summary())
             loaded = SafariPage(session)
             # The adapter a runner-image update can change under the rows (Safari is the system's), named where a failure's log shows it.
             print(f"Safari's WebGPU adapter: {loaded.evaluate(_ADAPTER_INFO)}")
             yield loaded
-            failed = False
+        except Exception as error:
+            print(f"--- safaridriver's log ({log_path}) ---\n{session.log_tail()}")
+            safaridiag.collect(f"the page failed: {error}", session.began)
+            raise
+        except BaseException:
+            # Interrupted (Ctrl-C), or the block abandoned: nothing to diagnose.
+            print(f"--- safaridriver's log ({log_path}) ---\n{session.log_tail()}")
+            raise
         finally:
-            if failed:
-                print(f"--- safaridriver's log ({log_path}) ---\n{session.log_tail()}")
             session.close()
             try:
                 os.remove(log_path)

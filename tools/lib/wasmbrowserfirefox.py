@@ -250,6 +250,10 @@ class FirefoxPage:
         # BiDi can't pause on caught exceptions (browsers.Browser.trace_opener).
         return []
 
+    def diagnose(self, reason: str) -> None:
+        # Nothing gathered yet for Firefox.
+        pass
+
     def evaluate(self, expression: str, timeout: float | None = None) -> object:
         return self._evaluate(expression, False, timeout)
 
