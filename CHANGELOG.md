@@ -14,7 +14,7 @@ All notable changes to this project will be documented in this file.
 - UI roots placed anywhere on their surface, such as letterboxed (`UiRoot.Origin`).
 - Zoom for any part of a UI (`Node.Zoom`).
 - Testing: offscreen render surfaces for a project's own tests (`ModulePlatformFakeRendering`).
-- Tooling: building on macOS, and the web build tested in Safari (`-safari` rows).
+- Tooling: building and testing on macOS, the web build in Safari (`-safari` rows).
 
 ### Breaking
 

@@ -532,11 +532,11 @@ def _blockers(*reasons: Mapping[matrix.Platform, str]) -> Mapping[matrix.Platfor
 # Why rows can't run on a platform yet, beyond their browser's own reasons (browsers.Browser.unsupported): the reasons the summary prints. _PAGE_SMOKE is the page smoke's under xdotool input.
 _PAGE_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "it drives the page with xdotool on Xvfb, X11-only until the Win32 input driver lands", matrix.Platform.MACOS: "it drives the page with xdotool on Xvfb, X11-only"})
 _EXPORT_LINUX = MappingProxyType({matrix.Platform.WINDOWS: "exports linux-x64, which builds only on Linux; windows-x64 is checked by hand", matrix.Platform.MACOS: "exports linux-x64, which builds only on Linux"})
-# The rows that run the desktop host, which macOS builds but nothing has run yet.
-_MACOS_DESKTOP = MappingProxyType({matrix.Platform.MACOS: "it runs the engine natively, which macOS builds but nothing has run there yet (the mac target)"})
-_WINDOWED_SMOKE = _blockers(_MACOS_DESKTOP, {matrix.Platform.WINDOWS: "drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until the Win32 input driver lands", matrix.Platform.MACOS: "it drives the window with xdotool on Xvfb, X11-only"})
-_WINDOW_LOST_SMOKE = _blockers(_MACOS_DESKTOP, {matrix.Platform.WINDOWS: "X11-only by nature: no other platform lets another process destroy a window", matrix.Platform.MACOS: "X11-only by nature: no other platform lets another process destroy a window"})
-_PROJECT_DESKTOP = _blockers(_MACOS_DESKTOP, {matrix.Platform.WINDOWS: "finds the window with xdotool on Xvfb and asks it to close through libX11, X11-only until a Win32 close request lands", matrix.Platform.MACOS: "finds the window with xdotool on Xvfb, X11-only"})
+# The rows that draw in a window: macOS's windows are AppKit ones, which the RLL has no surface for yet.
+_MACOS_WINDOW = MappingProxyType({matrix.Platform.MACOS: "it draws in a window, and the RLL has no surface for AppKit windows yet"})
+_WINDOWED_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until the Win32 input driver lands", matrix.Platform.MACOS: "it drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until a macOS input driver lands (System Events can't hold a key down)"})
+_WINDOW_LOST_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "X11-only by nature: no other platform lets another process destroy a window", matrix.Platform.MACOS: "X11-only by nature: no other platform lets another process destroy a window"})
+_PROJECT_DESKTOP = _blockers(_MACOS_WINDOW, {matrix.Platform.WINDOWS: "finds the window with xdotool on Xvfb and asks it to close through libX11, X11-only until a Win32 close request lands", matrix.Platform.MACOS: "finds the window with xdotool on Xvfb, X11-only"})
 
 
 def _page_smoke_name(browser: browsers.Browser, base: str) -> str:
@@ -754,7 +754,7 @@ def _check_outputs_covered() -> bool:
 def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
     """The matrix, given the engine's projects (projectgen.discover), in the order the logs and the summary list them. What each holds: see lib/sections.py HOLDS."""
     return [
-        matrix.Row("rust-native", matrix.DESKTOP, _rust_native, holds=("cargo",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN}), unsupported=_MACOS_DESKTOP),
+        matrix.Row("rust-native", matrix.DESKTOP, _rust_native, holds=("cargo",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
         # Node cells get timeouts because a hung wasm runtime would stall the matrix (and CI) forever; the browser cells are bounded by their drivers' own timeouts. Default-members only: the dump bin never builds for wasm.
         matrix.Row("rust-wasm-node", _WEB_RUST, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=context.src, env=context.emsdk, timeout=600), holds=("cargo",), toolchains=frozenset({toolchains.Need.NODE})),
         # Its own target and build dirs (buildtargets.threads_cargo), so no cargo hold.
@@ -762,9 +762,9 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         # Staged once for every browser's row, which then holds nothing while its browser runs.
         matrix.Row("rust-wasm-browser-stage", _WEB_RUST, _rust_wasm_browser_stage, holds=("cargo",)),
         *[matrix.Row(browser.row_name("rust-wasm-browser"), _WEB_RUST, _rust_wasm_browser(browser), needs=("rust-wasm-browser-stage",), toolchains=browser.needs, unsupported=browser.unsupported, desktop=not browser.headless) for browser in browsers.ALL],
-        matrix.Row("cs-native", matrix.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN}), unsupported=_MACOS_DESKTOP),
+        matrix.Row("cs-native", matrix.DESKTOP, _cs_native, holds=("shared-tree",), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN})),
         matrix.Row("cs-desktop-configurations", matrix.DESKTOP, _check_configurations, scons_targets=tuple(sorted({target for build_type in _CHECKED_CONFIGURATIONS for target in buildtargets.desktop_targets(build_type)}))),
-        matrix.Row("cs-desktop-host", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), unsupported=_MACOS_DESKTOP),
+        matrix.Row("cs-desktop-host", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
         matrix.Row("cs-desktop-windowed", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOWED_SMOKE),
         matrix.Row("cs-desktop-window-lost", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_window_lost_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOW_LOST_SMOKE),
         # A raw Release build, outside any publish lane: it restores into the libraries' shared obj/.
@@ -783,14 +783,14 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
     ]
 
 
-# What macOS runs: the Safari rows and the rows they need, since the Mac is in the matrix for Safari, and Linux and Windows run the rest (GitHub's macOS runner is the slowest, with 3 CPUs and 7 GB).
-_MACOS_SCOPE = "Linux runs it, and macOS runs only the Safari rows and the rows they need"
+# What macOS runs: what only a Mac can check, Safari and the native engine on macOS, and the rows those need; Linux and Windows run the rest (GitHub's macOS runner is the slowest, with 3 CPUs and 7 GB). Not the gates, whose own tooling tests fail and hang there (ARCHITECTURE.md "The test matrix").
+_MACOS_SCOPE = "Linux runs it, and macOS runs only the Safari rows, the desktop target's rows, and the rows they need"
 
 
-def _scoped_to_safari_on_macos(rows: list[matrix.Row[Context]]) -> list[matrix.Row[Context]]:
-    """`rows`, each that no Safari row needs (transitively) also NOT RUN on macOS (_MACOS_SCOPE)."""
+def _scoped_on_macos(rows: list[matrix.Row[Context]]) -> list[matrix.Row[Context]]:
+    """`rows`, each that is neither a Safari row, nor in the desktop target, nor needed (transitively) by one also NOT RUN on macOS (_MACOS_SCOPE)."""
     by_name = {row.name: row for row in rows}
-    kept = {row.name for row in rows if toolchains.Need.SAFARI in row.toolchains}
+    kept = {row.name for row in rows if toolchains.Need.SAFARI in row.toolchains or row.target == matrix.DESKTOP}
     pending = list(kept)
     while pending:
         for need in by_name[pending.pop()].needs:
@@ -800,7 +800,7 @@ def _scoped_to_safari_on_macos(rows: list[matrix.Row[Context]]) -> list[matrix.R
     return [row if row.name in kept else dataclasses.replace(row, unsupported=_blockers(row.unsupported, {matrix.Platform.MACOS: _MACOS_SCOPE})) for row in rows]
 
 
-ROWS = _scoped_to_safari_on_macos(_rows(projectgen.discover(util.repo_root())))
+ROWS = _scoped_on_macos(_rows(projectgen.discover(util.repo_root())))
 
 
 # What `./tool.bat provision --resolve test-all` provisions: every row's needs, whatever a run selects, so a remote worker is ready for any selection. A run itself resolves only its selection's (matrix.toolchain_needs).

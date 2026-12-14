@@ -3,7 +3,7 @@
     <PropertyGroup>
         <!-- Where they are: the dev build's cargo output, unless the tool passes another: an export's (tools/lib/export.py), coverage's, or a build type's (tools/lib/buildtype.py), as a global property. -->
         <BuckminsterNativeDir Condition="'$(BuckminsterNativeDir)' == ''">$(MSBuildThisFileDirectory)target/debug/</BuckminsterNativeDir>
-        <!-- The desktop executor cdylib (buckminster-host-desktop, lib name "buckminster"); DllImport("buckminster") resolves libbuckminster.so, buckminster.dll and libbuckminster.dylib. macOS builds it but doesn't run it: the desktop host waits for the mac target. -->
+        <!-- The desktop executor cdylib (buckminster-host-desktop, lib name "buckminster"); DllImport("buckminster") resolves libbuckminster.so, buckminster.dll and libbuckminster.dylib. Nothing exports it for macOS yet. -->
         <BuckminsterNativeLibrary>$(BuckminsterNativeDir)libbuckminster.so</BuckminsterNativeLibrary>
         <BuckminsterNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(BuckminsterNativeDir)buckminster.dll</BuckminsterNativeLibrary>
         <BuckminsterNativeLibrary Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(BuckminsterNativeDir)libbuckminster.dylib</BuckminsterNativeLibrary>

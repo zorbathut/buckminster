@@ -41,7 +41,7 @@ def web_target(variant: WebVariant) -> Target:
 class Platform(enum.Enum):
     LINUX = "linux"
     WINDOWS = "windows"
-    # A host for the web targets (and Safari): its desktop half builds, but nothing runs it yet.
+    # A host for the desktop target, whose rows run the engine on Metal, and the web ones (and Safari); nothing exports a macOS desktop game yet.
     MACOS = "macos"
 
     @staticmethod
