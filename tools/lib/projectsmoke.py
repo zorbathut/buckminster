@@ -1,9 +1,11 @@
 """The generic project smokes: the run every project gets from the tooling, whatever its code does, so a project can't go unrun. A desktop run starts the project's executable windowed in an X session of its own (xsession) on lavapipe, waits for its first frame, lets it run DWELL seconds, then asks each of its windows to close, as a window manager's close button does, and requires a clean exit: code 0, the host's exit sentinel after at least one tick, nothing on stderr. A web run loads the project's published page in a headed browser, on whatever screen the caller gives it, waits for its first frame, lets it run DWELL seconds, and requires a console with nothing at warning level or above; a canvas has no close request, so the web run has no shutdown to judge. The evidence of a first frame is the RLL's first-present record (websmoke.FIRST_PRESENT). Either run also requires the engine's record of its initialized modules (MODULES_INITIALIZED) to name every package module of the project's closure, which the caller derives from the project (projectgen), so a package listed is a module started, with code or without. The pure verdicts are pinned by projectsmoke_test.py."""
 
+import contextlib
 import os
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from typing import Protocol
 
 from lib import browsers
 from lib import desktopsmoke
@@ -53,23 +55,64 @@ def judge_web(console: list[str], modules: list[str]) -> list[str]:
     return websmoke.console_errors(console) + _present_reasons(console) + _modules_reasons(console, modules)
 
 
+class DesktopSession(Protocol):
+    """Where a desktop run's windows show, and the platform's verbs for them: the environment the host runs in, its windows found by its pid, and a close request to each, as the window's close button makes."""
+
+    env: dict[str, str]
+    # Where the host runs, for the log.
+    where: str
+
+    def windows(self, pid: int) -> list[str]:
+        """The host's visible windows, as ids request_close takes; empty when it has none."""
+        ...
+
+    def request_close(self, windows: list[str]) -> None:
+        """Asks each of `windows` to close. Raises RuntimeError when the request can't be made."""
+        ...
+
+
+class _XvfbSession:
+    """An Xvfb of the run's own, with lavapipe: windows found by the _NET_WM_PID winit sets on them, closed by WM_DELETE_WINDOW as a window manager's close button does."""
+
+    def __init__(self, display: str, env: dict[str, str]) -> None:
+        self.display = display
+        self.env = env
+        self.where = f"{display} with {env['VK_DRIVER_FILES']}"
+
+    def windows(self, pid: int) -> list[str]:
+        # xdotool exits 1 when it finds none, which is an answer here, not a failure.
+        completed = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(pid)], env=self.env, capture_output=True, text=True, timeout=_EXIT_TIMEOUT)
+        if completed.returncode not in (0, 1):
+            raise RuntimeError(f"xdotool search failed with exit code {completed.returncode}: {completed.stderr.strip()}")
+        return completed.stdout.split()
+
+    def request_close(self, windows: list[str]) -> None:
+        xsession.request_close(self.display, [int(window) for window in windows])
+
+
+@contextlib.contextmanager
+def _xvfb_session(log_dir: str) -> Generator[_XvfbSession, None, None]:
+    """The Linux session; the Xvfb's log goes into `log_dir`. Raises RuntimeError when Xvfb fails to start."""
+    with xsession.xvfb(os.path.join(log_dir, "xvfb.log"), xsession.SCREEN) as display:
+        yield _XvfbSession(display, xsession.host_env(display, _DESKTOP_SCALE))
+
+
 @timing.timed_judged("smoke")
 def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str, modules: list[str]) -> windowsmoke.Outcome:
-    """Runs a project's built desktop executable `dll` windowed and judges it, `modules` being its package modules' full type names; the Xvfb's log goes into `log_dir`. Raises RuntimeError when Xvfb fails to start."""
+    """Runs a project's built desktop executable `dll` windowed and judges it, `modules` being its package modules' full type names; its session's logs go into `log_dir`. Raises RuntimeError when the session fails to start."""
     missing = xsession.missing(_DESKTOP_PREREQUISITES)
     if missing:
         return windowsmoke.Outcome("", "", missing)
     os.makedirs(log_dir, exist_ok=True)
-    with xsession.xvfb(os.path.join(log_dir, "xvfb.log"), xsession.SCREEN) as display:
-        env = xsession.host_env(display, _DESKTOP_SCALE)
-        print(f"Executing on {display} with {env['VK_DRIVER_FILES']}: {dotnet} {dll}")
-        host = subprocess.Popen([dotnet, dll], cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+    with _xvfb_session(log_dir) as session:
+        print(f"Executing on {session.where}: {dotnet} {dll}")
+        host = subprocess.Popen([dotnet, dll], cwd=cwd, env=session.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
         try:
             assert host.stdout is not None and host.stderr is not None
             stdout = xsession.OutputCollector(host.stdout)
             stderr = xsession.OutputCollector(host.stderr)
             try:
-                broke_off = _drive_desktop(host, stdout, display, env)
+                broke_off = _drive_desktop(host, stdout, session)
             except (RuntimeError, subprocess.TimeoutExpired) as error:
                 broke_off = f"the smoke couldn't drive the host: {error}"
             if broke_off is not None:
@@ -85,7 +128,7 @@ def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str, modules: list[str
             xsession.stop(host)
 
 
-def _drive_desktop(host: subprocess.Popen[str], stdout: xsession.OutputCollector, display: str, env: dict[str, str]) -> str | None:
+def _drive_desktop(host: subprocess.Popen[str], stdout: xsession.OutputCollector, session: DesktopSession) -> str | None:
     """Waits for the first frame, dwells, asks every window of the host to close, and waits for the host to exit. Returns why the smoke had to end the run, or None once the host exited by itself."""
     deadline = time.monotonic() + _START_TIMEOUT
     while not websmoke.presented(stdout.text().splitlines()):
@@ -102,23 +145,15 @@ def _drive_desktop(host: subprocess.Popen[str], stdout: xsession.OutputCollector
         return None
     except subprocess.TimeoutExpired:
         pass
-    windows = _host_windows(host.pid, env)
+    windows = session.windows(host.pid)
     if not windows:
         return "the host has no visible window to ask to close"
-    xsession.request_close(display, windows)
+    session.request_close(windows)
     try:
         host.wait(timeout=_EXIT_TIMEOUT)
     except subprocess.TimeoutExpired:
         return f"the desktop host was still running {_EXIT_TIMEOUT}s after each of its windows was asked to close: it ignores close requests, which the engine's demos must honor, or its loop hung"
     return None
-
-
-def _host_windows(pid: int, env: dict[str, str]) -> list[int]:
-    """The host's visible X windows, found by the _NET_WM_PID winit sets on them. xdotool exits 1 when it finds none, which is an answer here, not a failure."""
-    completed = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(pid)], env=env, capture_output=True, text=True, timeout=_EXIT_TIMEOUT)
-    if completed.returncode not in (0, 1):
-        raise RuntimeError(f"xdotool search failed with exit code {completed.returncode}: {completed.stderr.strip()}")
-    return [int(window) for window in completed.stdout.split()]
 
 
 @timing.timed_judged("page")
