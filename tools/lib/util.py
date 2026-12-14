@@ -40,7 +40,7 @@ class GitError(Exception):
 
 
 def git_ls_files(tree: str, args: list[str]) -> list[str]:
-    """The paths `git ls-files <args>` lists in tree, relative to it and '/'-separated, in git's order. NUL-separated, so a path with spaces or one git would quote comes through whole, and decoded as file names are (os.fsdecode), not in the locale's encoding, which is cp1252 on Windows where git writes UTF-8."""
+    """The paths `git ls-files <args>` lists in tree, relative to it and '/'-separated, in git's order. Every tool lists files through here (tools/lib/conventions.py refuses a direct call): NUL-separated, so a path with spaces or one git would quote comes through whole, and decoded as file names are (os.fsdecode), not in the locale's encoding, which is cp1252 on Windows where git writes UTF-8."""
     try:
         result = subprocess.run(["git", "ls-files", "-z", *args], cwd=tree, capture_output=True)
     except FileNotFoundError as error:

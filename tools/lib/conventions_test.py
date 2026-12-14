@@ -181,6 +181,19 @@ class GodotUsing(unittest.TestCase):
         self.assertEqual(conventions.godot_using_violations(files), [])
 
 
+class GitLsFiles(unittest.TestCase):
+    def test_a_direct_call_outside_the_helper_is_refused(self) -> None:
+        # Spelled in two parts, so the check doesn't find the call in this file.
+        text = 'import subprocess\nlisted = subprocess.run(["git", "ls' + '-files", "-z"], cwd=".")\n'
+        found = conventions.git_ls_files_violations({"tools/lib/probe.py": text})
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith("tools/lib/probe.py:2:"), found[0])
+
+    def test_the_helper_prose_and_build_pass(self) -> None:
+        call = 'subprocess.run(["git", "ls' + '-files", "-z"])\n'
+        self.assertEqual(conventions.git_ls_files_violations({"tools/lib/util.py": call, "tools/lib/probe.py": "# lists files as `git ls-files` would\n", "build/probe.py": call}), [])
+
+
 _JS_LIBRARY = "src/rll/js/library_buckminster_rll.js"
 
 

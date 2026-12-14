@@ -308,6 +308,22 @@ def conversion_name_violations(files: dict[str, str], allowed: frozenset[tuple[s
     return violations
 
 
+_GIT_LS_FILES = re.compile(r"[\"']ls-files[\"']")
+_GIT_LS_FILES_HOME = "tools/lib/util.py"
+
+
+def git_ls_files_violations(files: dict[str, str]) -> list[str]:
+    """The tools list git's files only through util.git_ls_files, which keeps paths with spaces or non-ASCII names whole on every platform; a direct `git ls-files` splits or garbles them."""
+    violations: list[str] = []
+    for path, text in sorted(files.items()):
+        if not (path.startswith("tools/") and path.endswith(".py")) or path == _GIT_LS_FILES_HOME:
+            continue
+        for match in _GIT_LS_FILES.finditer(text):
+            number = text.count("\n", 0, match.start()) + 1
+            violations.append(f"{path}:{number}: runs `git ls-files` directly; list files through util.git_ls_files, which reads its output NUL-separated and as UTF-8 ({_GIT_LS_FILES_HOME})")
+    return violations
+
+
 # The engine, and the engine's own projects, whose tests ride the same harness rules.
 _SOURCE_ROOTS = ("src", "demo")
 
@@ -335,6 +351,18 @@ def _read_api_dumps(root: str) -> dict[str, str]:
     return files
 
 
+def _read_tools(root: str) -> dict[str, str]:
+    files: dict[str, str] = {}
+    for directory, subdirectories, names in os.walk(os.path.join(root, "tools")):
+        subdirectories[:] = sorted(name for name in subdirectories if not name.startswith(".") and name != "__pycache__")
+        for name in names:
+            if name.endswith(".py"):
+                path = os.path.join(directory, name)
+                with open(path, encoding="utf-8") as handle:
+                    files[os.path.relpath(path, root).replace(os.sep, "/")] = handle.read()
+    return files
+
+
 def violations(root: str) -> list[str]:
-    files = _read_sources(root) | _read_api_dumps(root)
-    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files) + conversion_name_violations(files, CONVERSION_NAME_ALLOWED)
+    files = _read_sources(root) | _read_api_dumps(root) | _read_tools(root)
+    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files) + conversion_name_violations(files, CONVERSION_NAME_ALLOWED) + git_ls_files_violations(files)
