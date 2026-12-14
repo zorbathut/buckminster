@@ -89,7 +89,7 @@ lock_class! {
 static DEMESNES: RootRegistry<handle::Demesne, Demesne> = RootRegistry::new(
     "demesne",
     Affinity::Pinned {
-        why: "since on the web its render device can't leave that thread. [PLACEHOLDER-COPY: On desktop this rule could be relaxed; if you need that, contact the Buckminster developers.]",
+        why: "since on the web its render device can't leave that thread. On desktop this rule could be relaxed; if you need that, contact the Buckminster developers.",
     },
     "core::demesnes",
     &LOCK_DEMESNE_REGISTRY,
