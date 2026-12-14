@@ -376,6 +376,21 @@ class CacheKeys(unittest.TestCase):
             self.assertNotEqual(provision.cache_key("tools", repo, sources), first)
             self.assertNotEqual(provision.cache_key("cargo", repo, sources), provision.cache_key("tools", repo, sources))
 
+    def test_the_nuget_cache_hashes_the_tracked_msbuild_files_whatever_their_names(self) -> None:
+        with tempfile.TemporaryDirectory() as repo:
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            tracked = ["My Game/My Game.csproj", "Jeu \u00e9t\u00e9/Directory.Build.props", "global.json", "src/Engine.targets"]
+            for relative in [*tracked, "notes.txt", "Untracked Game/Untracked.csproj"]:
+                path = os.path.join(repo, *relative.split("/"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(relative)
+            subprocess.run(["git", "add", "--", *tracked, "notes.txt"], cwd=repo, check=True)
+            sources = provision.cache_sources("nuget", repo)
+            self.assertEqual(sources, sorted(tracked))
+            # Every source opens under the name listed.
+            self.assertTrue(provision.cache_key("nuget", repo, sources).startswith("nuget-"))
+
     def test_every_cache_names_sources_that_exist(self) -> None:
         repo = util.repo_root()
         for name in provision.CACHE_NAMES:
