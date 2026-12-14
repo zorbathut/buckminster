@@ -532,8 +532,8 @@ def _blockers(*reasons: Mapping[matrix.Platform, str]) -> Mapping[matrix.Platfor
 # Why rows can't run on a platform yet, beyond their browser's own reasons (browsers.Browser.unsupported): the reasons the summary prints. _PAGE_SMOKE is the page smoke's under xdotool input.
 _PAGE_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "it drives the page with xdotool on Xvfb, X11-only until the Win32 input driver lands", matrix.Platform.MACOS: "it drives the page with xdotool on Xvfb, X11-only"})
 _EXPORT_LINUX = MappingProxyType({matrix.Platform.WINDOWS: "exports linux-x64, which builds only on Linux; windows-x64 is checked by hand", matrix.Platform.MACOS: "exports linux-x64, which builds only on Linux"})
-# The rows that draw in a window: macOS's windows are AppKit ones, which the RLL has no surface for yet.
-_MACOS_WINDOW = MappingProxyType({matrix.Platform.MACOS: "it draws in a window, and the RLL has no surface for AppKit windows yet"})
+# The rows that show a window, which the project smoke can't find or close on macOS yet.
+_MACOS_WINDOW = MappingProxyType({matrix.Platform.MACOS: "it shows a window, which the project smoke has no macOS session to find and close yet"})
 _WINDOWED_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until the Win32 input driver lands", matrix.Platform.MACOS: "it drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until a macOS input driver lands (System Events can't hold a key down)"})
 _WINDOW_LOST_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "X11-only by nature: no other platform lets another process destroy a window", matrix.Platform.MACOS: "X11-only by nature: no other platform lets another process destroy a window"})
 _PROJECT_DESKTOP = _blockers(_MACOS_WINDOW, {matrix.Platform.WINDOWS: "finds the window with xdotool on Xvfb and asks it to close through libX11, X11-only until a Win32 close request lands", matrix.Platform.MACOS: "finds the window with xdotool on Xvfb, X11-only"})

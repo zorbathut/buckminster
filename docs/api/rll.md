@@ -52,7 +52,7 @@ pub struct Sampler;
 
 ### `crate::surface`
 
-> The window surface path: create a WGPUSurface from a host's window, configure it, and hand out each frame's texture to render into and present. Surface creation is the RLL's one platform-specific seam: the host hands over its window as anything implementing raw-window-handle's traits, in a `SurfaceSource` through a plain Rust API, and the RLL maps its handles onto webgpu.h privately, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch the surface offers no capabilities, and configuring it fails External.
+> The window surface path: create a WGPUSurface from a host's window, configure it, and hand out each frame's texture to render into and present. Surface creation is the RLL's one platform-specific seam: the host hands over its window as anything implementing raw-window-handle's traits (on macOS with the CAMetalLayer it made for it, since AppKit's handles name only a view), in a `SurfaceSource` through a plain Rust API, and the RLL maps its handles onto webgpu.h privately, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch the surface offers no capabilities, and configuring it fails External.
 
 ```rust
 /// A host window for [`render_surface_create`]: a native window, owned for the render surface's lifetime, or on web a page canvas. Its handles are read and translated once, at construction, onto webgpu.h's WGPUSurfaceSource* chain structs. A native window drops after the render surface releases, or with the source if creation fails.
@@ -65,6 +65,13 @@ impl SurfaceSource {
     pub fn window(
         window: impl HasWindowHandle + HasDisplayHandle + Send + 'static,
     ) -> Option<SurfaceSource>;
+
+    /// A macOS window's CAMetalLayer, which webgpu.h takes where AppKit's handles name only a view, made by the host on the main thread: `window` is pinned for the surface's lifetime as [`SurfaceSource::window`] pins it.
+    #[cfg(target_os = "macos")]
+    pub fn metal_layer(
+        layer: raw_window_metal::Layer,
+        window: impl HasWindowHandle + HasDisplayHandle + Send + 'static,
+    ) -> SurfaceSource;
 
     /// No window: the surface renders into a texture of its own, made at each Configure, which test support reads back (`render_surface_capture_start`). For a test platform that has no display; a product host presents to a window.
     pub fn offscreen() -> SurfaceSource;

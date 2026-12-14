@@ -17,7 +17,7 @@ Currently working on fundamental foundation pieces. Next milestones:
 * UI-heavy recognizably-gamelike projects
 * Simple platformer
 * Port my own game over to it
-* Add support for other major platforms (mac, android, iphone, ARM linux/windows)
+* Add support for other major platforms (mac exports, android, iphone, ARM linux/windows)
 * Declare the game engine "ready for basic user-interface games that can be written by a programmer"
 
 Things that are implemented in a prototype state:
@@ -28,7 +28,7 @@ Things that are implemented in a prototype state:
 * User interface widgets (including text)
 * Proper "game module" concept
 * Release exporting
-* Support for Linux, Windows, and web browsers
+* Support for Linux, Windows, macOS, and web browsers
 * Runtime texture loading
 
 Things that are planned so long-term that I'm ordering them alphabetically instead of chronologically:
@@ -72,9 +72,11 @@ I cannot emphasize "this is a marathon, not a sprint" enough.
 | `web-release-aot` | Linux, Windows, macOS | Browser, .NET compiled ahead of time to wasm: bigger download, faster game code |
 | `web-release-aot-threads` | Linux, Windows, macOS | Browser, AOT with threads; the host must send cross-origin isolation headers, which the export prints |
 
+There's no macOS desktop export yet: a game runs on a Mac from the dev tools, but packaging it as an app, signing it and notarizing it really needs someone willing to spearhead it (or fund it).
+
 ## Getting started
 
-Currently runs on Linux and Windows, x64 in both cases. Come pester me on Discord if you want to run this on something else.
+Currently runs on Linux and Windows, x64 in both cases, and on macOS on Apple silicon. Come pester me on Discord if you want to run this on something else.
 
 Install Git plus Python 3.10 or newer. Run `./tool.bat provision` and it'll do its best to sort things out; it won't install anything outside its local directories without permission. If you want things installed user-wide, which is a lot more space-efficient if you have more than one git checkout, `./tool.bat provision user-wide` does that. Anything that needs admin rights to install (a C++ compiler, the test display tools) is offered as the exact command, which runs only if you say so. (Please report any errors!)
 

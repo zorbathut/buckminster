@@ -1,4 +1,4 @@
-//! The window surface path: create a WGPUSurface from a host's window, configure it, and hand out each frame's texture to render into and present. Surface creation is the RLL's one platform-specific seam: the host hands over its window as anything implementing raw-window-handle's traits, in a `SurfaceSource` through a plain Rust API, and the RLL maps its handles onto webgpu.h privately, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch the surface offers no capabilities, and configuring it fails External.
+//! The window surface path: create a WGPUSurface from a host's window, configure it, and hand out each frame's texture to render into and present. Surface creation is the RLL's one platform-specific seam: the host hands over its window as anything implementing raw-window-handle's traits (on macOS with the CAMetalLayer it made for it, since AppKit's handles name only a view), in a `SurfaceSource` through a plain Rust API, and the RLL maps its handles onto webgpu.h privately, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch the surface offers no capabilities, and configuring it fails External.
 //!
 //! Same storage, wrapper and Drop discipline as resource.rs. The frame protocol is webgpu.h's: GetCurrentTexture, render, Present, then release (Destroy) the frame texture.
 
@@ -44,6 +44,11 @@ enum SurfaceSourceKind {
         hwnd: *mut c_void,
     },
     Offscreen,
+    // The CAMetalLayer the host made for its window, held until the surface is created from it: AppKit's handles name a view, which webgpu.h can't take.
+    #[cfg(target_os = "macos")]
+    MetalLayer {
+        layer: raw_window_metal::Layer,
+    },
     #[cfg(target_os = "emscripten")]
     Canvas {
         // NUL-terminated as well as length-bounded: emdawnwebgpu ignores the string view's length and reads the selector as a C string, so without the NUL its canvas lookup reads past the end into whatever the heap holds, and finds the canvas only when the next byte happens to be zero.
@@ -65,6 +70,18 @@ impl SurfaceSource {
             kind,
             window: Some(window),
         })
+    }
+
+    /// A macOS window's CAMetalLayer, which webgpu.h takes where AppKit's handles name only a view, made by the host on the main thread: `window` is pinned for the surface's lifetime as [`SurfaceSource::window`] pins it.
+    #[cfg(target_os = "macos")]
+    pub fn metal_layer(
+        layer: raw_window_metal::Layer,
+        window: impl HasWindowHandle + HasDisplayHandle + Send + 'static,
+    ) -> SurfaceSource {
+        SurfaceSource {
+            kind: SurfaceSourceKind::MetalLayer { layer },
+            window: Some(Box::new(window)),
+        }
     }
 
     /// No window: the surface renders into a texture of its own, made at each Configure, which test support reads back (`render_surface_capture_start`). For a test platform that has no display; a product host presents to a window.
@@ -135,6 +152,13 @@ fn surface_source_kind(window: &dyn SurfaceWindow) -> Option<SurfaceSourceKind> 
                     .map_or(ptr::null_mut(), |value| value.get() as *mut c_void),
                 hwnd: win32.hwnd.get() as *mut c_void,
             })
+        }
+        #[cfg(target_os = "macos")]
+        (RawDisplayHandle::AppKit(_), RawWindowHandle::AppKit(_)) => {
+            log::error!(
+                "SurfaceSource::window: an AppKit window names only a view, which webgpu.h can't take; make its CAMetalLayer on the main thread and pass it with SurfaceSource::metal_layer"
+            );
+            None
         }
         (display, window_handle) => {
             log::error!(
@@ -758,6 +782,22 @@ impl SurfaceEntry {
                         },
                         hinstance,
                         hwnd,
+                    };
+                    let descriptor = wg::WGPUSurfaceDescriptor {
+                        nextInChain: &raw mut chained.chain,
+                        label: descriptor_label,
+                    };
+                    wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
+                }
+                #[cfg(target_os = "macos")]
+                SurfaceSourceKind::MetalLayer { layer } => {
+                    let mut chained = wg::WGPUSurfaceSourceMetalLayer {
+                        chain: wg::WGPUChainedStruct {
+                            next: ptr::null_mut(),
+                            sType: wg::WGPUSType_WGPUSType_SurfaceSourceMetalLayer,
+                        },
+                        // The layer value lives through the create call, which retains the layer.
+                        layer: layer.as_ptr().as_ptr(),
                     };
                     let descriptor = wg::WGPUSurfaceDescriptor {
                         nextInChain: &raw mut chained.chain,

@@ -95,9 +95,12 @@ struct Presenter {
     _context: softbuffer::Context<Arc<Window>>,
 }
 
-// The window is an Arc because a render surface owns a clone of it; a demesne destroyed off the platform thread then drops the Window there, sound by winit's Send+Sync contract (Windows' thread-affine HWND destruction is untested by the build-only Windows CI). The presenter is None once a render surface owns presentation and is never restored, so it doubles as a one-attach-per-window guard: two swapchains on one native window break the compositor, and surface re-creation (device-loss recovery) is unbuilt.
+// The window is an Arc because a render surface owns a clone of it. That clone is let go of on the platform thread too, which macOS needs (a winit window dropped off the main thread waits on it): a render surface is made by a platform call on its demesne's thread (window_render_surface_create), and a demesne is pinned to the thread that made it. The presenter is None once a render surface owns presentation and is never restored, so it doubles as a one-attach-per-window guard: two swapchains on one native window break the compositor, and surface re-creation (device-loss recovery) is unbuilt.
 struct WindowEntry {
     presenter: Option<Presenter>,
+    // The CAMetalLayer a render surface presents to, made at the first one, a sublayer of the window's view that follows its size and scale. Before `window`, so it goes first; the provider holds its own retain while a surface uses it.
+    #[cfg(target_os = "macos")]
+    metal_layer: Option<raw_window_metal::Layer>,
     window: Arc<Window>,
     // The caret rect last given to the IME, so an unchanged one isn't resent every pump.
     ime_caret: Option<[f32; 4]>,
@@ -349,6 +352,8 @@ impl ApplicationHandler for App {
                                     surface,
                                     _context: context,
                                 }),
+                                #[cfg(target_os = "macos")]
+                                metal_layer: None,
                                 window,
                             });
                             self.by_winit_id.insert(winit_id, rid);
@@ -931,7 +936,7 @@ fn window_render_surface_create(
     use buckminster_rll::surface::SurfaceSource;
     // Phase 1, under the platform borrow: hand the RLL a clone of the window's Arc, whose handles it reads here. The borrow is released before the RLL takes the demesne lock so no cross-module lock edge exists; the platform is thread-bound, so nothing races the entry meanwhile.
     let resolved = with_platform(|state| {
-        let entry = match state.app.windows.try_get(window) {
+        let entry = match state.app.windows.try_get_mut(window) {
             Ok(entry) => entry,
             Err(why) => {
                 let raw = window.raw();
@@ -948,6 +953,31 @@ fn window_render_surface_create(
             );
             return Ok(None);
         }
+        #[cfg(target_os = "macos")]
+        {
+            let layer = match &entry.metal_layer {
+                Some(layer) => layer.clone(),
+                None => {
+                    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                    let handle = entry.window.window_handle().map(|handle| handle.as_raw());
+                    let Ok(RawWindowHandle::AppKit(appkit)) = handle else {
+                        log::error!(
+                            "window render surface create: window {:#x} has no AppKit view ({handle:?}); returning the null handle",
+                            window.raw()
+                        );
+                        return Ok(None);
+                    };
+                    // SAFETY: the view is the window's, alive while the entry holds the window, and this is the main thread (with_platform refuses any other on macOS), which AppKit requires.
+                    let layer = unsafe { raw_window_metal::Layer::from_ns_view(appkit.ns_view) };
+                    entry.metal_layer.insert(layer).clone()
+                }
+            };
+            Ok(Some(SurfaceSource::metal_layer(
+                layer,
+                entry.window.clone(),
+            )))
+        }
+        #[cfg(not(target_os = "macos"))]
         Ok(SurfaceSource::window(entry.window.clone()))
     })?;
     let Some(source) = resolved else {
