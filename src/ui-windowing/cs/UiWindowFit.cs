@@ -3,10 +3,12 @@ using Buckminster.Os;
 
 namespace Buckminster.Ui;
 
-/// <summary>Keeps a UI root fitted to a window: its <see cref="UiRoot.Scale"/> is the window's display scale and its <see cref="UiRoot.SurfaceSize"/> the window's size in logical units, set when the fit is made and again whenever the window's size or scale changes, so the UI stays the same size on screen wherever the window is shown and draws one texel per physical pixel. While it lives, the fit is the root's one writer of both: a game with its own scale policy (a pixel-art HUD at a whole scale, a UI-size setting) sets them itself and makes no fit.</summary>
+/// <summary>Keeps a UI root fitted to a window, refitting when the fit is made, when the window's size or scale changes, and when <see cref="Policy"/> or <see cref="UserScale"/> is set. With no policy the root's <see cref="UiRoot.Scale"/> is the window's display scale times the user scale and it covers the whole window, so the UI stays the same size on screen wherever the window is shown and draws one texel per physical pixel. With a policy the root is a design of that size fitted to the window, and placed in it (<see cref="UiRoot.Origin"/>). While it lives, the fit is the root's one writer of its scale, size and origin: a game with a scale policy of its own sets them itself and makes no fit.</summary>
 public sealed class UiWindowFit : IDisposable
 {
     private bool disposed;
+    private FitPolicy? policy;
+    private float userScale = 1;
 
     /// <summary>Fits <paramref name="root"/> to <paramref name="window"/> now, and keeps it fitted until disposed.</summary>
     public UiWindowFit(UiRoot root, Window window)
@@ -15,12 +17,51 @@ public sealed class UiWindowFit : IDisposable
         Window = window;
         window.Resized += OnChanged;
         window.ScaleChanged += OnChanged;
-        Fit();
+        Fit(policy, userScale);
     }
 
     public UiRoot Root { get; }
 
     public Window Window { get; }
+
+    /// <summary>The design the root is fitted as, in logical units, or null to follow the window's display scale. A design fit ignores the display scale: it fills what it can of the window, whatever the window's DPI. A policy that can hang off a small window (<see cref="FitScale.Whole"/>) is refused, since a UI cut off at the window's edge can't be used; <see cref="FitScale.WholeOrShrink"/> keeps whole steps without that.</summary>
+    public FitPolicy? Policy
+    {
+        get
+        {
+            return policy;
+        }
+        set
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (value is FitPolicy given && given.Scale == FitScale.Whole)
+            {
+                throw new ArgumentException("A UI window fit can't use FitScale.Whole, which hangs the UI off a window smaller than the design; use FitScale.WholeOrShrink for whole steps that shrink below 1.", nameof(value));
+            }
+            // Fitted before it's kept, so a policy the fit refuses (a design size that isn't finite and positive) leaves the fit as it was rather than throwing at every resize.
+            Fit(value, userScale);
+            policy = value;
+        }
+    }
+
+    /// <summary>The player's UI size, 1 by default: larger makes the whole UI larger. It multiplies the display scale, or, with a <see cref="Policy"/>, divides the design size, so whole steps stay whole. Finite and positive.</summary>
+    public float UserScale
+    {
+        get
+        {
+            return userScale;
+        }
+        set
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (!float.IsFinite(value) || value <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "A UI's user scale must be finite and positive.");
+            }
+            Fit(policy, value);
+            userScale = value;
+        }
+    }
 
     /// <summary>Stops following the window, leaving the root as last fitted.</summary>
     public void Dispose()
@@ -36,12 +77,23 @@ public sealed class UiWindowFit : IDisposable
 
     private void OnChanged(Window window)
     {
-        Fit();
+        Fit(policy, userScale);
     }
 
-    private void Fit()
+    private void Fit(FitPolicy? policy, float userScale)
     {
-        Root.Scale = Window.Scale;
-        Root.SurfaceSize = new Vector2F(Window.Width / Window.Scale, Window.Height / Window.Scale);
+        if (policy is not FitPolicy given)
+        {
+            float scale = Window.Scale * userScale;
+            Root.Scale = scale;
+            Root.SurfaceSize = new Vector2F(Window.Width / scale, Window.Height / scale);
+            Root.Origin = new Vector2I(0, 0);
+            return;
+        }
+        FitResult fit = FitResult.FromSurface(given with { DesignSize = given.DesignSize / userScale }, new Vector2I((int)Window.Width, (int)Window.Height));
+        Root.Scale = fit.Scale;
+        // The viewport in design units, not the pixels it rounds to, so a panel the design's size fits it exactly. A window with no area shows nothing.
+        Root.SurfaceSize = fit.Pixels.Size == new Vector2I(0, 0) ? Vector2F.Zero : fit.Viewport;
+        Root.Origin = fit.Pixels.Min;
     }
 }

@@ -9,7 +9,7 @@ All notable changes to this project will be documented in this file.
 - License notices for a game's own third-party files, from the license files kept beside them (`notices/game.txt`).
 - Build types for running a game, from everything optimized to everything debuggable, with the game or the engine debuggable in between (`./tool.bat run --configuration`).
 - Lock-order checking for Rust locks (`buckminster_core::lock`, `lock_class!`).
-- Design-resolution fits for any surface (`FitResult`).
+- Design-resolution fits for any surface (`FitResult`), and for a window's UI, with a player-set UI size (`UiWindowFit.Policy`, `UiWindowFit.UserScale`).
 - UI roots placed anywhere on their surface, such as letterboxed (`UiRoot.Origin`).
 - Testing: offscreen render surfaces for a project's own tests (`ModulePlatformFakeRendering`).
 - Tooling: building on macOS, and the web build tested in Safari (`-safari` rows).

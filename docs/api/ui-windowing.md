@@ -9,12 +9,18 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster.Ui`
 
 ```csharp
-/// Keeps a UI root fitted to a window: its Scale is the window's display scale and its SurfaceSize the window's size in logical units, set when the fit is made and again whenever the window's size or scale changes, so the UI stays the same size on screen wherever the window is shown and draws one texel per physical pixel. While it lives, the fit is the root's one writer of both: a game with its own scale policy (a pixel-art HUD at a whole scale, a UI-size setting) sets them itself and makes no fit.
+/// Keeps a UI root fitted to a window, refitting when the fit is made, when the window's size or scale changes, and when Policy or UserScale is set. With no policy the root's Scale is the window's display scale times the user scale and it covers the whole window, so the UI stays the same size on screen wherever the window is shown and draws one texel per physical pixel. With a policy the root is a design of that size fitted to the window, and placed in it (Origin). While it lives, the fit is the root's one writer of its scale, size and origin: a game with a scale policy of its own sets them itself and makes no fit.
 public sealed class UiWindowFit : IDisposable
 {
     /// Fits root to window now, and keeps it fitted until disposed.
     public UiWindowFit(UiRoot root, Window window);
+
+    /// The design the root is fitted as, in logical units, or null to follow the window's display scale. A design fit ignores the display scale: it fills what it can of the window, whatever the window's DPI. A policy that can hang off a small window (Whole) is refused, since a UI cut off at the window's edge can't be used; WholeOrShrink keeps whole steps without that.
+    public FitPolicy? Policy { get; set; }
     public UiRoot Root { get; }
+
+    /// The player's UI size, 1 by default: larger makes the whole UI larger. It multiplies the display scale, or, with a Policy, divides the design size, so whole steps stay whole. Finite and positive.
+    public float UserScale { get; set; }
     public Window Window { get; }
 
     /// Stops following the window, leaving the root as last fitted.
