@@ -224,8 +224,8 @@ class BuildTests(unittest.TestCase):
                 self.assertIn('Main1 = "main_1"', handle.read())
 
 
-_SET = '<shaderset format="1"><shader vertex="tri.hlsl:vs_main" fragment="tri.hlsl:ps_main" blend="none" depth="none"/><shader modes="low" vertex="tri.hlsl:vs_main" fragment="tri.hlsl:ps_main" fragment-defines="LOW" blend="none" depth="none"/></shaderset>'
-_MODES = '<shadermodes format="1"><mode name="low"/></shadermodes>'
+_SET = '<shaderset format="2"><shader><vertex><file>tri.hlsl</file><entry>vs_main</entry></vertex><fragment><file>tri.hlsl</file><entry>ps_main</entry></fragment><blend>none</blend><depth>none</depth></shader><shader><modes><li>low</li></modes><vertex><file>tri.hlsl</file><entry>vs_main</entry></vertex><fragment><file>tri.hlsl</file><entry>ps_main</entry><defines><LOW/></defines></fragment><blend>none</blend><depth>none</depth></shader></shaderset>'
+_MODES = '<shadermodes format="2"><li>low</li></shadermodes>'
 
 
 class StampTests(unittest.TestCase):
@@ -269,9 +269,9 @@ class ShaderSetBuildTests(unittest.TestCase):
             fakes = _Fakes()
             fixture.build(fakes)
             self.assertFalse(fixture.build(fakes))
-            _write(os.path.join(fixture.project, "tri.shaderset"), _SET.replace('blend="none" depth="none"/></shaderset>', 'blend="straight" depth="none"/></shaderset>'))
+            _write(os.path.join(fixture.project, "tri.shaderset"), _SET.replace("<blend>none</blend><depth>none</depth></shader></shaderset>", "<blend>straight</blend><depth>none</depth></shader></shaderset>"))
             self.assertTrue(fixture.build(fakes), "editing a shader set must rebuild")
-            _write(os.path.join(fixture.project, "shadermodes.xml"), _MODES.replace("</shadermodes>", '<mode name="shadow"/></shadermodes>'))
+            _write(os.path.join(fixture.project, "shadermodes.xml"), _MODES.replace("</shadermodes>", "<li>shadow</li></shadermodes>"))
             self.assertTrue(fixture.build(fakes), "editing shadermodes.xml must rebuild")
 
     def test_set_errors_are_shader_errors_naming_the_set(self) -> None:

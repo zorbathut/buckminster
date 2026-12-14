@@ -3,22 +3,22 @@
 import json
 import os
 import re
-from collections.abc import Callable
+import xml.etree.ElementTree as ElementTree
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from lib import shaderreflect
 from lib import strictxml
 
-SHADERSET_FORMAT = "1"
-MODES_FORMAT = "1"
+SHADERSET_FORMAT = "2"
+MODES_FORMAT = "2"
 MODES_FILE = "shadermodes.xml"
 SHADERSET_SUFFIX = ".shaderset"
 BLENDS = ("none", "premultiplied", "straight")
 DEPTHS = ("none", "test", "test-write")
 
 _MODE_NAME = re.compile(r"[a-z][a-z0-9_]*")
-_DEFINE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(=\S+)?")
-_STAGE = re.compile(r"(.+):([A-Za-z_][A-Za-z0-9_]*)")
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 # The RHL's binding convention: a register space is a parameter frequency, and a set takes these kinds of resource, each in its register class's range of bindings (shaderreflect.REGISTER_SHIFTS).
 _GROUP_MATERIAL = 0
@@ -32,6 +32,11 @@ Unit = tuple[str, tuple[str, ...]]
 
 class ShaderSetError(Exception):
     """A shader set or modes file that is malformed or disagrees with its shaders; the message is complete and names the file."""
+
+
+def _label(position: int, modes: Sequence[str]) -> str:
+    """How messages name a set's shader: its position and its modes, sorted."""
+    return f"shader {position} (modes: {' '.join(modes) or 'none'})"
 
 
 @dataclass(frozen=True)
@@ -61,7 +66,7 @@ class Shader:
         return (("vertex", self.vertex), ("fragment", self.fragment))
 
     def label(self, position: int) -> str:
-        return f"shader {position} (modes: {' '.join(self.modes) or 'none'})"
+        return _label(position, self.modes)
 
 
 @dataclass(frozen=True)
@@ -77,83 +82,63 @@ class ShaderSet:
 def parse_modes(text: str, source: str) -> tuple[str, ...]:
     """The modes a shadermodes.xml declares, sorted."""
     reader = strictxml.Reader(source, ShaderSetError)
-    root = reader.parse(text, "shadermodes")
-    reader.refuse_unknown_attributes(root, {"format"})
-    reader.refuse_text(root)
-    reader.require_format(root, MODES_FORMAT)
-    modes: list[str] = []
-    for child in root:
-        if child.tag != "mode":
-            raise reader.fail(f"unknown element <{child.tag}> (known: <mode>)")
-        reader.refuse_unknown_attributes(child, {"name"})
-        reader.refuse_text(child)
-        reader.refuse_children(child)
-        name = reader.required_attribute(child, "name")
+    root = reader.parse(text, "shadermodes", MODES_FORMAT)
+    if not len(root):
+        raise reader.fail(f"declares no modes; a tree whose sets use none needs no {MODES_FILE}")
+    modes = reader.items(root, "")
+    for name in modes:
         if not _MODE_NAME.fullmatch(name):
             raise reader.fail(f"mode '{name}' must be lowercase letters, digits and underscores, starting with a letter")
-        if name in modes:
-            raise reader.fail(f"mode '{name}' is declared twice")
-        modes.append(name)
     return tuple(sorted(modes))
 
 
-def _defines(reader: strictxml.Reader, text: str | None, what: str) -> tuple[str, ...]:
-    defines: dict[str, str] = {}
-    for define in (text or "").split():
-        match = _DEFINE.fullmatch(define)
-        if match is None:
-            raise reader.fail(f"{what} '{define}' must be NAME or NAME=VALUE")
-        if match.group(1) in defines:
-            raise reader.fail(f"{what} defines '{match.group(1)}' twice")
-        defines[match.group(1)] = define
-    return tuple(defines[name] for name in sorted(defines))
-
-
-def _stage(reader: strictxml.Reader, element_text: str, defines_text: str | None, attribute: str, set_dir: str, sources: tuple[str, ...]) -> Stage:
-    match = _STAGE.fullmatch(element_text)
-    if match is None:
-        raise reader.fail(f"{attribute}=\"{element_text}\" must be file.hlsl:entry_point")
+def _stage(reader: strictxml.Reader, element: ElementTree.Element, where: str, set_dir: str, sources: tuple[str, ...]) -> Stage:
+    fields = reader.fields(element, {"file", "entry"}, {"defines"}, where)
+    relative = reader.text(fields["file"], where)
     # One spelling on every OS: a backslash is a separator only on Windows, and an absolute path ties the file to one machine.
-    relative = match.group(1)
     if "\\" in relative or os.path.isabs(relative) or relative.startswith("/"):
-        raise reader.fail(f"{attribute}=\"{element_text}\": write the file as a path relative to the shader set, with forward slashes")
+        raise reader.fail_at(where, f"<file>{relative}</file>: write the file as a path relative to the shader set, with forward slashes")
     source = os.path.normpath(os.path.join(set_dir, relative))
     if source not in sources:
-        raise reader.fail(f"{attribute}=\"{element_text}\" names {relative}, which is not a .hlsl source of this shader tree (paths are case-sensitive)")
-    return Stage(source=source, entry=match.group(2), defines=_defines(reader, defines_text, f"{attribute}-defines"))
+        raise reader.fail_at(where, f"<file>{relative}</file> is not a .hlsl source of this shader tree (paths are case-sensitive)")
+    entry = reader.text(fields["entry"], where)
+    if not _IDENTIFIER.fullmatch(entry):
+        raise reader.fail_at(where, f"<entry>{entry}</entry> must be an HLSL function name")
+    defines: dict[str, str] = {}
+    if "defines" in fields:
+        for name, value in reader.mapping(fields["defines"], where).items():
+            if not _IDENTIFIER.fullmatch(name):
+                raise reader.fail_at(where, f"define <{name}> must be an HLSL identifier")
+            # Whitespace would make the defines lists in messages ambiguous.
+            if any(character.isspace() for character in value):
+                raise reader.fail_at(where, f"define <{name}>{value}</{name}> holds whitespace")
+            defines[name] = f"{name}={value}" if value else name
+    return Stage(source=source, entry=entry, defines=tuple(defines[name] for name in sorted(defines)))
 
 
 def parse_shaderset(text: str, path: str, source_display: str, modes: tuple[str, ...], sources: tuple[str, ...]) -> ShaderSet:
     """The shaders of the .shaderset at `path` (absolute), with stage files resolved against its directory and checked against `sources` (absolute, normalized), and modes against `modes`."""
     reader = strictxml.Reader(source_display, ShaderSetError)
-    root = reader.parse(text, "shaderset")
-    reader.refuse_unknown_attributes(root, {"format"})
-    reader.refuse_text(root)
-    reader.require_format(root, SHADERSET_FORMAT)
+    root = reader.parse(text, "shaderset", SHADERSET_FORMAT)
     set_dir = os.path.dirname(path)
     shaders: list[Shader] = []
-    for position, child in enumerate(root, start=1):
-        if child.tag != "shader":
-            raise reader.fail(f"unknown element <{child.tag}> (known: <shader>)")
-        reader.refuse_unknown_attributes(child, {"modes", "vertex", "vertex-defines", "fragment", "fragment-defines", "blend", "depth"})
-        reader.refuse_text(child)
-        reader.refuse_children(child)
-        shader_modes = (child.get("modes") or "").split()
+    for position, element in enumerate(reader.records(root, "shader", ""), start=1):
+        fields = reader.fields(element, {"vertex", "fragment", "blend", "depth"}, {"modes"}, f"shader {position}")
+        shader_modes = sorted(reader.items(fields["modes"], f"shader {position}")) if "modes" in fields else []
+        label = _label(position, shader_modes)
         for mode in shader_modes:
             if mode not in modes:
                 raise reader.fail(f"shader {position} uses mode '{mode}', which {MODES_FILE} doesn't declare (declared: {', '.join(modes) or 'none'})")
-        if len(set(shader_modes)) != len(shader_modes):
-            raise reader.fail(f"shader {position} lists a mode twice")
-        blend = reader.required_attribute(child, "blend")
+        blend = reader.text(fields["blend"], label)
         if blend not in BLENDS:
-            raise reader.fail(f"shader {position}: blend \"{blend}\" is not one of {', '.join(BLENDS)}")
-        depth = reader.required_attribute(child, "depth")
+            raise reader.fail_at(label, f"blend \"{blend}\" is not one of {', '.join(BLENDS)}")
+        depth = reader.text(fields["depth"], label)
         if depth not in DEPTHS:
-            raise reader.fail(f"shader {position}: depth \"{depth}\" is not one of {', '.join(DEPTHS)}")
+            raise reader.fail_at(label, f"depth \"{depth}\" is not one of {', '.join(DEPTHS)}")
         shader = Shader(
-            modes=tuple(sorted(shader_modes)),
-            vertex=_stage(reader, reader.required_attribute(child, "vertex"), child.get("vertex-defines"), "vertex", set_dir, sources),
-            fragment=_stage(reader, reader.required_attribute(child, "fragment"), child.get("fragment-defines"), "fragment", set_dir, sources),
+            modes=tuple(shader_modes),
+            vertex=_stage(reader, fields["vertex"], f"{label}, vertex", set_dir, sources),
+            fragment=_stage(reader, fields["fragment"], f"{label}, fragment", set_dir, sources),
             blend=blend,
             depth=depth,
         )

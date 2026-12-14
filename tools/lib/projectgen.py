@@ -74,10 +74,9 @@ class Project:
 
 def parse_project(text: str, source: str) -> Project:
     reader = strictxml.Reader(source, ProjectError)
-    root = reader.parse(text, "project")
+    root = reader.parse(text, "project", PROJECT_FORMAT)
     reader.refuse_unknown_attributes(root, {"format", "name"})
     reader.refuse_text(root)
-    reader.require_format(root, PROJECT_FORMAT)
     name = reader.required_attribute(root, "name")
     packages: list[str] = []
     usergame: str | None = None
@@ -178,7 +177,7 @@ def load_packages(engine_root: str) -> dict[str, Package]:
         name = os.path.basename(module_dir)
         reader = strictxml.Reader(marker, ProjectError)
         with open(marker, encoding="utf-8") as handle:
-            root = reader.parse(handle.read(), "package")
+            root = reader.parse(handle.read(), "package", None)
         reader.refuse_unknown_attributes(root, {"auto", "module"})
         reader.refuse_text(root)
         reader.refuse_children(root)

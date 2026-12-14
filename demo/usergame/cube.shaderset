@@ -1,4 +1,15 @@
 <!-- The demo's spinning cube: opaque, depth tested and written. -->
-<shaderset format="1">
-    <shader vertex="cube.hlsl:vs_main" fragment="cube.hlsl:fs_main" blend="none" depth="test-write"/>
+<shaderset format="2">
+    <shader>
+        <vertex>
+            <file>cube.hlsl</file>
+            <entry>vs_main</entry>
+        </vertex>
+        <fragment>
+            <file>cube.hlsl</file>
+            <entry>fs_main</entry>
+        </fragment>
+        <blend>none</blend>
+        <depth>test-write</depth>
+    </shader>
 </shaderset>

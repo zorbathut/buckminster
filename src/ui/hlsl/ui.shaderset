@@ -1,4 +1,15 @@
 <!-- The UI's one shader: rounded, bordered boxes, images and glyphs, premultiplied-alpha blended over what the target holds. -->
-<shaderset format="1">
-    <shader vertex="ui.hlsl:vs_main" fragment="ui.hlsl:fs_main" blend="premultiplied" depth="none"/>
+<shaderset format="2">
+    <shader>
+        <vertex>
+            <file>ui.hlsl</file>
+            <entry>vs_main</entry>
+        </vertex>
+        <fragment>
+            <file>ui.hlsl</file>
+            <entry>fs_main</entry>
+        </fragment>
+        <blend>premultiplied</blend>
+        <depth>none</depth>
+    </shader>
 </shaderset>

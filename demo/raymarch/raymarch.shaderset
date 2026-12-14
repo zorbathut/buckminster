@@ -1,4 +1,15 @@
 <!-- The whole scene: one full-screen triangle, opaque, no depth. -->
-<shaderset format="1">
-    <shader vertex="raymarch.hlsl:vs_main" fragment="raymarch.hlsl:fs_main" blend="none" depth="none"/>
+<shaderset format="2">
+    <shader>
+        <vertex>
+            <file>raymarch.hlsl</file>
+            <entry>vs_main</entry>
+        </vertex>
+        <fragment>
+            <file>raymarch.hlsl</file>
+            <entry>fs_main</entry>
+        </fragment>
+        <blend>none</blend>
+        <depth>none</depth>
+    </shader>
 </shaderset>
