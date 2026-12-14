@@ -727,6 +727,8 @@ public class LogPipelineTests
         using (EngineScope engine = new EngineScope(modules: new IModule[] { new ModuleLogsAtShutdown() }, observe: record => received.Add(record.Message)))
         {
             Engine.PumpEvents();
+            // The pump's own record of the initialized modules isn't what this test is about.
+            received.Clear();
         }
         Assert.That(received, Is.EqualTo(new[] { "from module shutdown" }));
     }

@@ -35,6 +35,7 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- The log names the modules a game started with, once they have all started.
 - Third-party Rust libraries run optimized in development builds, many times faster.
 - Exported games have integer overflow checks and the engine's Rust assertions on, lock-order checking included, as development builds do.
 - Release web builds (`./tool.bat serve --release`) run the engine's Rust optimized.

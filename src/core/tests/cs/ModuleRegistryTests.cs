@@ -397,4 +397,37 @@ public class ModuleRegistryTests
         Engine.Tick(0.016);
         Assert.That(Engine.TickCount, Is.EqualTo(3));
     }
+
+    // The records announcing that every module initialized, as the project smokes read them.
+    private static List<string> ModulesInitializedRecords(List<string> messages)
+    {
+        return messages.FindAll(message => message.StartsWith(Engine.ModulesInitialized, StringComparison.Ordinal));
+    }
+
+    [Test]
+    public void ModulesInitialized_ListsFullNamesInInitOrder_OncePerCycle()
+    {
+        List<string> journal = new List<string>();
+        for (int cycle = 0; cycle < 2; cycle++)
+        {
+            List<string> messages = new List<string>();
+            using (EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleCharlie(journal), new ModuleAlpha(journal), new ModuleBravo(journal) }, observe: record => messages.Add(record.Message)))
+            {
+                Engine.PumpEvents();
+                Engine.PumpEvents();
+            }
+            string expected = $"{Engine.ModulesInitialized} {typeof(ModuleAlpha).FullName}, {typeof(ModuleBravo).FullName}, {typeof(ModuleCharlie).FullName}";
+            Assert.That(ModulesInitializedRecords(messages), Is.EqualTo(new[] { expected }), $"cycle {cycle}");
+        }
+    }
+
+    [Test]
+    public void ModulesInitialized_NotLoggedWhenInitializationFails()
+    {
+        List<string> journal = new List<string>();
+        List<string> messages = new List<string>();
+        using EngineScope scope = new EngineScope(modules: new IModule[] { new ModuleAlpha(journal), new ModuleNeedingService(journal) }, observe: record => messages.Add(record.Message));
+        Assert.Throws<InvalidOperationException>(Engine.PumpEvents);
+        Assert.That(ModulesInitializedRecords(messages), Is.Empty);
+    }
 }

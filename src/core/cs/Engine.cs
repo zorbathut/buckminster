@@ -17,6 +17,9 @@ public static class Engine
     // Actual init order (topo order isn't unique); Shutdown walks it in reverse.
     private static readonly List<IModule> initOrder = new List<IModule>();
 
+    // What the Info record logged once every module has initialized starts with, before the modules' full type names in init order, joined by ", ". The project smokes (tools/lib/projectsmoke.py MODULES_INITIALIZED, which a test pins to this) read it to check each of a project's package modules started.
+    internal const string ModulesInitialized = "modules initialized:";
+
     public static bool IsReady { get; private set; }
 
     // Deferred because the caller is usually a module mid-Tick, where synchronous teardown is impossible; the host loop honors it. The engine itself never acts on it, and ticking past it is legal.
@@ -141,6 +144,7 @@ public static class Engine
             {
                 throw new UnreachableException();
             }
+            Log.Info($"{ModulesInitialized} {string.Join(", ", initOrder.ConvertAll(module => module.GetType().FullName))}");
             IsReady = true;
         }
         else
