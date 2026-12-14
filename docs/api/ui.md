@@ -1005,7 +1005,7 @@ public enum NavPhase
 /// An element of the retained UI tree. There is one node type: behaviour attaches as a Layout strategy, and widgets are compositions of nodes. Nodes are created by CreateNode and belong to that root for life.
 public sealed class Node
 {
-    /// This node's rectangle relative to the surface, as of the last layout. Refused while a layout is measuring.
+    /// This node's rectangle relative to the root's top-left corner (its Origin on the surface), as of the last layout. Refused while a layout is measuring.
     public Rect2F AbsoluteRect { get; }
 
     /// Where this node sits within the space its parent gives it on the block axis, when it doesn't fill it. Default Start.
@@ -2209,10 +2209,13 @@ public sealed class UiRoot
     /// The layers, bottom first.
     public IReadOnlyList<Layer> Layers { get; }
 
+    /// The surface pixel where the root's top-left lands, zero by default: a root can sit anywhere in its surface, such as letterboxed in a window. The root's own geometry (AbsoluteRect, SafeArea) is measured from it; what crosses to the surface (drawing, hits, the text input's caret, assistive tech's bounds) lands past it.
+    public Vector2I Origin { get; set; }
+
     /// The reactive layer's rebuild, run by Update when one was requested (RequestRebuild): the one slot through which a layer that builds this tree from app state takes part in the frame. Null, the default, for a tree built by hand.
     public Action? Rebuild { get; set; }
 
-    /// Insets from the surface's edges that popups are kept within when clamped (notches, TV overscan). Unlike layout thicknesses these are physical: Start is the left edge and End the right, whatever the content's direction. Each side must be finite and non-negative.
+    /// Insets from the root's edges that popups are kept within when clamped (notches, TV overscan). Unlike layout thicknesses these are physical: Start is the left edge and End the right, whatever the content's direction. Each side must be finite and non-negative.
     public Thickness SafeArea { get; set; }
 
     /// Physical pixels per logical unit, used by SnappedRect and when drawing. Layout itself doesn't depend on it; a change repaints every node at the next Paint.
@@ -2243,7 +2246,7 @@ public sealed class UiRoot
     public void UpdateLayout();
 }
 
-/// Something input arrives on in pixels: a window, or a render target. Roots attached to it are hit in reverse attach order (the last attached is topmost), each drawn from the surface's top-left.
+/// Something input arrives on in pixels: a window, or a render target. Roots attached to it are hit in reverse attach order (the last attached is topmost), each drawn at its own origin (Origin).
 public sealed class UiSurface
 {
     public UiSurface();

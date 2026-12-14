@@ -20,6 +20,7 @@ public sealed class UiRoot
     private readonly List<Node> updateCalled = new List<Node>();
     private Vector2F surfaceSize;
     private float scale;
+    private Vector2I origin;
     private Thickness safeArea;
     private Theme theme;
     private FontLibrary? fonts;
@@ -160,12 +161,31 @@ public sealed class UiRoot
         }
     }
 
-    // The surface pixels the root covers, which it draws and is hit only inside: [0, SurfaceSize × Scale).
+    /// <summary>The surface pixel where the root's top-left lands, zero by default: a root can sit anywhere in its surface, such as letterboxed in a window. The root's own geometry (<see cref="Node.AbsoluteRect"/>, <see cref="SafeArea"/>) is measured from it; what crosses to the surface (drawing, hits, the text input's caret, assistive tech's bounds) lands past it.</summary>
+    public Vector2I Origin
+    {
+        get
+        {
+            return origin;
+        }
+        set
+        {
+            if (origin == value)
+            {
+                return;
+            }
+            CheckIdle(nameof(Origin));
+            origin = value;
+        }
+    }
+
+    // The surface pixels the root covers, which it draws and is hit only inside: [Origin, Origin + SurfaceSize × Scale).
     internal Rect2F PixelRect
     {
         get
         {
-            return new Rect2F(Vector2F.Zero, surfaceSize * scale);
+            Vector2F min = new Vector2F(origin.X, origin.Y);
+            return new Rect2F(min, min + surfaceSize * scale);
         }
     }
 
@@ -188,7 +208,7 @@ public sealed class UiRoot
         }
     }
 
-    /// <summary>Insets from the surface's edges that popups are kept within when clamped (notches, TV overscan). Unlike layout thicknesses these are physical: Start is the left edge and End the right, whatever the content's direction. Each side must be finite and non-negative.</summary>
+    /// <summary>Insets from the root's edges that popups are kept within when clamped (notches, TV overscan). Unlike layout thicknesses these are physical: Start is the left edge and End the right, whatever the content's direction. Each side must be finite and non-negative.</summary>
     public Thickness SafeArea
     {
         get

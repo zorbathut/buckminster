@@ -253,6 +253,23 @@ public class UiInputHitTests : UiInputFixture
     }
 
     [Test]
+    public void HitTesting_FollowsTheRootsOrigin_AndTheBarsAroundItAreTheGames_UnlessAModalIsOpen()
+    {
+        UiInputRig rig = new UiInputRig();
+        rig.Root.Origin = new Vector2I(50, 30);
+        Node box = rig.Box(rig.Page, 0, 0, 20, 20);
+        Node dialog = rig.Box(rig.Page, 100, 100, 50, 50);
+        rig.Layout();
+        Assert.That(rig.Input.HitTest(rig.Surface, new Vector2F(55, 35)).Target, Is.SameAs(box));
+        Assert.That(rig.Input.HitTest(rig.Surface, new Vector2F(10, 10)).Result, Is.EqualTo(InputResult.Unused), "the bars left of and above the root");
+        Assert.That(rig.Input.HitTest(rig.Surface, new Vector2F(255, 235)).Result, Is.EqualTo(InputResult.Unused), "the bars right of and below it");
+        Assert.That(box.AbsoluteRect, Is.EqualTo(UiTest.R(0, 0, 20, 20)), "geometry stays the root's own");
+        Assert.That(box.SnappedRect, Is.EqualTo(UiTest.R(0, 0, 20, 20)));
+        dialog.Modal = true;
+        Assert.That(rig.Input.HitTest(rig.Surface, new Vector2F(10, 10)).Result, Is.EqualTo(InputResult.Blocked), "a modal blocks the game everywhere on its surface");
+    }
+
+    [Test]
     public void HitTesting_FollowsTheScrollOffset()
     {
         UiInputRig rig = new UiInputRig();

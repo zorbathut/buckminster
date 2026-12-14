@@ -451,6 +451,20 @@ public class UiPaintTests
     }
 
     [Test]
+    public void Origin_MovesTheRootsDrawing_AndItsClip()
+    {
+        UiRoot root = UiTest.Root(100, 100);
+        root.Origin = new Vector2I(50, 30);
+        Node column = UiTest.Layer(root, Axis.Vertical);
+        Probe(column, 150, 150, 7);
+        root.UpdateLayout();
+        root.Paint();
+        VertexUi quad = QuadOf(UiGeometry.Build(root, new Vector2F(300, 300), new GlyphAtlas()), 7);
+        Assert.That(Edges(quad).Min, Is.EqualTo(new Vector2F(50, 30)));
+        Assert.That(quad.Clip, Is.EqualTo(new Rect2F(new Vector2F(50, 30), new Vector2F(150, 130))));
+    }
+
+    [Test]
     public void Clip_APopupOpenedFromInsideAScroll_IsNotClipped()
     {
         UiRoot root = UiTest.Root(200, 200);

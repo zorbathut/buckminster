@@ -120,7 +120,7 @@ public sealed class UiUser
     internal List<(Node Place, bool Opener)> FocusTrail { get; } = new List<(Node, bool)>();
 }
 
-/// <summary>Something input arrives on in pixels: a window, or a render target. Roots attached to it are hit in reverse attach order (the last attached is topmost), each drawn from the surface's top-left.</summary>
+/// <summary>Something input arrives on in pixels: a window, or a render target. Roots attached to it are hit in reverse attach order (the last attached is topmost), each drawn at its own origin (<see cref="UiRoot.Origin"/>).</summary>
 public sealed class UiSurface
 {
     internal List<UiRoot> RootList { get; } = new List<UiRoot>();

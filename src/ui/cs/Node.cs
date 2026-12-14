@@ -1530,7 +1530,7 @@ public sealed class Node
         }
     }
 
-    /// <summary>This node's rectangle relative to the surface, as of the last layout. Refused while a layout is measuring.</summary>
+    /// <summary>This node's rectangle relative to the root's top-left corner (its <see cref="UiRoot.Origin"/> on the surface), as of the last layout. Refused while a layout is measuring.</summary>
     public Rect2F AbsoluteRect
     {
         get
@@ -1548,7 +1548,8 @@ public sealed class Node
             root.CheckGeometryRead(this);
             float scale = root.Scale;
             Rect2F edges = PhysicalEdges();
-            return new Rect2F(edges.Min / scale, edges.Max / scale);
+            Vector2F origin = new Vector2F(root.Origin.X, root.Origin.Y);
+            return new Rect2F((edges.Min - origin) / scale, (edges.Max - origin) / scale);
         }
     }
 
@@ -1591,12 +1592,13 @@ public sealed class Node
         return walk;
     }
 
-    // This node's rect in physical pixels, each edge rounded to the nearest pixel: what it is drawn at, and what SnappedRect reports in logical units.
+    // This node's rect in the surface's physical pixels, past the root's origin, each edge rounded to the nearest pixel: what it is drawn and hit at, and what SnappedRect reports in logical units.
     internal Rect2F PhysicalEdges()
     {
         Vector2F topLeft = AbsolutePosition();
         float scale = root.Scale;
-        return new Rect2F(new Vector2F(MathF.Floor(topLeft.X * scale + 0.5f), MathF.Floor(topLeft.Y * scale + 0.5f)), new Vector2F(MathF.Floor((topLeft.X + size.X) * scale + 0.5f), MathF.Floor((topLeft.Y + size.Y) * scale + 0.5f)));
+        Vector2F origin = new Vector2F(root.Origin.X, root.Origin.Y);
+        return new Rect2F(origin + new Vector2F(MathF.Floor(topLeft.X * scale + 0.5f), MathF.Floor(topLeft.Y * scale + 0.5f)), origin + new Vector2F(MathF.Floor((topLeft.X + size.X) * scale + 0.5f), MathF.Floor((topLeft.Y + size.Y) * scale + 0.5f)));
     }
 
     // ---------- Invalidation

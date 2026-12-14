@@ -338,6 +338,18 @@ public class UiTextFieldTests : UiInputFixture
     }
 
     [Test]
+    public void TheTextInputsCaret_IsInSurfacePixels_PastTheRootsOrigin()
+    {
+        using UiFieldRig rig = new UiFieldRig();
+        rig.Rig.Root.Origin = new Vector2I(300, 200);
+        rig.Rig.Layout();
+        rig.Click(440, 210);
+        TextInputState input = rig.Input.TextInputOf(rig.User)!.Value;
+        Assert.That(input.Caret.Min.X, Is.GreaterThanOrEqualTo(300).And.LessThan(450));
+        Assert.That(input.Caret.Min.Y, Is.GreaterThanOrEqualTo(200).And.LessThan(230));
+    }
+
+    [Test]
     public void OnlyAUserWithATextSourceEdits_AndOneUserAtATime()
     {
         using UiFieldRig rig = new UiFieldRig(navigation: true);
