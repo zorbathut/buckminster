@@ -117,8 +117,7 @@ def cache_sources(name: str, repo: str) -> list[str]:
         return ["src/Cargo.lock", "src/rust-toolchain.toml"]
     if name == "nuget":
         # Tracked files only: build outputs under obj/ carry generated .props of their own.
-        listed = subprocess.run(["git", "ls-files", "-z", "--", "*.csproj", "*.props", "*.targets", "global.json"], cwd=repo, capture_output=True, encoding="utf-8", check=True).stdout
-        return sorted(path for path in listed.split("\0") if path)
+        return sorted(util.git_ls_files(repo, ["--", "*.csproj", "*.props", "*.targets", "global.json"]))
     raise ValueError(f"unknown cache {name!r} (caches: {', '.join(CACHE_NAMES)})")
 
 

@@ -35,6 +35,21 @@ def load_command(command: str) -> ModuleType:
     return module
 
 
+class GitError(Exception):
+    """git failed to list a tree's files: no git, or a tree without git metadata (an extracted archive)."""
+
+
+def git_ls_files(tree: str, args: list[str]) -> list[str]:
+    """The paths `git ls-files <args>` lists in tree, relative to it and '/'-separated, in git's order. NUL-separated, so a path with spaces or one git would quote comes through whole, and decoded as file names are (os.fsdecode), not in the locale's encoding, which is cp1252 on Windows where git writes UTF-8."""
+    try:
+        result = subprocess.run(["git", "ls-files", "-z", *args], cwd=tree, capture_output=True)
+    except FileNotFoundError as error:
+        raise GitError("git isn't installed; install it") from error
+    if result.returncode != 0:
+        raise GitError(f"git ls-files {' '.join(args)} failed in {tree} (exit {result.returncode}): {os.fsdecode(result.stderr).strip()}")
+    return [os.fsdecode(path) for path in result.stdout.split(b"\0") if path]
+
+
 def platformswitch(linux: T, windows: T, mac: T) -> T:
     if sys.platform.startswith("linux"):
         return linux
