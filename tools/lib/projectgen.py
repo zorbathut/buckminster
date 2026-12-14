@@ -57,9 +57,9 @@ class Package:
     project: str
     # Names of the packages its project references, sorted.
     depends: tuple[str, ...]
-    # A glue package (marker `<package auto="true"/>`): never listed, it joins any closure that holds every package it references.
+    # A glue package (marker `<package><auto>true</auto></package>`): never listed, it joins any closure that holds every package it references.
     auto: bool
-    # The full name of the module every project whose closure holds this package boots (marker `<package module="Full.Type"/>`), constructed by the generated executables with its public parameterless constructor; None for a package with no module.
+    # The full name of the module every project whose closure holds this package boots (marker `<package><module>Full.Type</module></package>`), constructed by the generated executables with its public parameterless constructor; None for a package with no module.
     module: str | None
 
 
@@ -161,18 +161,16 @@ def load_packages(engine_root: str) -> dict[str, Package]:
         reader = strictxml.Reader(marker, ProjectError)
         with open(marker, encoding="utf-8") as handle:
             root = reader.parse(handle.read(), "package", None)
-        reader.refuse_unknown_attributes(root, {"auto", "module"})
-        reader.refuse_text(root)
-        reader.refuse_children(root)
-        auto = root.get("auto")
-        if auto is not None:
+        fields = reader.fields(root, set(), {"auto", "module"}, "")
+        if "auto" in fields:
+            auto = reader.text(fields["auto"], "")
             if auto != "true":
-                raise ProjectError(f"{marker}: auto=\"{auto}\" isn't a value; a glue package says auto=\"true\", and any other package leaves it out")
+                raise ProjectError(f"{marker}: <auto>{auto}</auto> isn't a value; a glue package says <auto>true</auto>, and any other package leaves it out")
             autos.add(name)
-        module = root.get("module")
-        if module is not None:
+        if "module" in fields:
+            module = reader.text(fields["module"], "")
             if not _DOTTED_IDENTIFIER.fullmatch(module):
-                raise ProjectError(f"{marker}: module=\"{module}\" must be a type's full name, like Buckminster.Input.ModuleGamepad")
+                raise ProjectError(f"{marker}: <module>{module}</module> must be a type's full name, like Buckminster.Input.ModuleGamepad")
             modules[name] = module
         csprojs = sorted(glob.glob(os.path.join(module_dir, "cs", "*.csproj")))
         if len(csprojs) != 1:

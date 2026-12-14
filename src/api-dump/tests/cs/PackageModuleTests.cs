@@ -9,7 +9,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// A package's module, as its package.xml declares it (module="Full.Type"), is constructed by every project's generated executable whose closure holds the package (tools/lib/projectgen.py), so a bad declaration would surface only as a compile error in a game's generated code. Checked here, where every engine assembly is loaded: the type is in the package's own assembly, is a module, and has the public parameterless constructor the generated code calls.
+// A package's module, as its package.xml declares it (<module>Full.Type</module>), is constructed by every project's generated executable whose closure holds the package (tools/lib/projectgen.py), so a bad declaration would surface only as a compile error in a game's generated code. Checked here, where every engine assembly is loaded: the type is in the package's own assembly, is a module, and has the public parameterless constructor the generated code calls.
 [TestFixture]
 public class PackageModuleTests
 {
@@ -28,7 +28,7 @@ public class PackageModuleTests
         // src/<module>/package.xml, as projectgen.load_packages finds them.
         foreach (string marker in Directory.GetDirectories(SourceRoot()).Select(dir => Path.Combine(dir, "package.xml")).Where(File.Exists).OrderBy(path => path, StringComparer.Ordinal))
         {
-            string? module = XDocument.Load(marker).Root!.Attribute("module")?.Value;
+            string? module = XDocument.Load(marker).Root!.Element("module")?.Value.Trim();
             if (module == null)
             {
                 continue;
@@ -56,7 +56,7 @@ public class PackageModuleTests
             Type? type = dumped.Anchor.Assembly.GetType(module);
             if (type == null || !type.IsPublic)
             {
-                problems.Add($"{package}: module=\"{module}\" names no public type in {assemblyName}");
+                problems.Add($"{package}: <module>{module}</module> names no public type in {assemblyName}");
                 continue;
             }
             if (!typeof(IModule).IsAssignableFrom(type) || type.IsAbstract)

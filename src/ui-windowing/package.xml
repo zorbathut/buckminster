@@ -1,2 +1,4 @@
 <!-- Glue: a project never lists this package; it joins any project that has both ui and windowing (auto, tools/lib/projectgen.py). Its dependencies are cs/*.csproj's ProjectReferences. -->
-<package auto="true"/>
+<package>
+    <auto>true</auto>
+</package>

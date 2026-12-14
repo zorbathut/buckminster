@@ -122,23 +122,3 @@ class Reader:
         if not entries:
             raise self.fail_at(where, f"<{element.tag}> is an empty map; leave it out instead")
         return entries
-
-    # Attribute-style checks, for the files not yet read as elements.
-    def refuse_unknown_attributes(self, element: ElementTree.Element, allowed: set[str]) -> None:
-        for attribute in sorted(element.attrib):
-            if attribute not in allowed:
-                raise self.fail(f"<{element.tag}> has unknown attribute '{attribute}' (known: {', '.join(sorted(allowed)) or 'none'})")
-
-    def refuse_text(self, element: ElementTree.Element) -> None:
-        if (element.text or "").strip() or any((child.tail or "").strip() for child in element):
-            raise self.fail(f"<{element.tag}> holds text; these files carry data only in elements and attributes")
-
-    def refuse_children(self, element: ElementTree.Element) -> None:
-        if len(element):
-            raise self.fail(f"<{element.tag}> takes no child elements")
-
-    def required_attribute(self, element: ElementTree.Element, attribute: str) -> str:
-        value = element.get(attribute)
-        if value is None or not value.strip():
-            raise self.fail(f"<{element.tag}> needs a non-empty '{attribute}' attribute")
-        return value

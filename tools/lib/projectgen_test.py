@@ -23,8 +23,8 @@ def _csproj(references: list[str]) -> str:
 
 
 def _package(engine: str, name: str, depends: list[str], auto: bool = False, module: str | None = None) -> None:
-    attributes = (' auto="true"' if auto else "") + (f' module="{module}"' if module is not None else "")
-    _write(os.path.join(engine, "src", name, "package.xml"), f"<package{attributes}/>")
+    fields = ("<auto>true</auto>" if auto else "") + (f"<module>{module}</module>" if module is not None else "")
+    _write(os.path.join(engine, "src", name, "package.xml"), f"<package>{fields}</package>")
     _write(os.path.join(engine, "src", name, "cs", f"Test.{name}.csproj"), _csproj([f"../../{dependency}/cs/Test.{dependency}.csproj" for dependency in depends]))
 
 
@@ -138,15 +138,18 @@ class Packages(unittest.TestCase):
 
     def test_malformed_markers_are_refused(self) -> None:
         cases = {
-            "not xml": ("<package", None),
-            "wrong root": ("<module/>", None),
-            "content": ("<package><depends/></package>", None),
-            "unknown attribute": ('<package glue="true"/>', None),
-            "auto not true": ('<package auto="yes"/>', None),
-            "module not a type name": ('<package module="Test.Module Core"/>', None),
-            "two projects": ("<package/>", "Test.Extra.csproj"),
+            "not xml": ("<package", None, "well-formed"),
+            "wrong root": ("<module/>", None, "<module>"),
+            "unknown field": ("<package><depends/></package>", None, "<depends>"),
+            "an attribute": ('<package auto="true"/>', None, "'auto'"),
+            "a format": ('<package format="2"/>', None, "'format'"),
+            "text": ("<package>glue</package>", None, "text"),
+            "auto not true": ("<package><auto>yes</auto></package>", None, "yes"),
+            "module twice": ("<package><module>A.B</module><module>A.C</module></package>", None, "twice"),
+            "module not a type name": ("<package><module>Test.Module Core</module></package>", None, "full name"),
+            "two projects": ("<package/>", "Test.Extra.csproj", "exactly one"),
         }
-        for case, (marker, extra) in cases.items():
+        for case, (marker, extra, fragment) in cases.items():
             with self.subTest(case=case):
                 with tempfile.TemporaryDirectory() as directory:
                     engine = _engine(directory)
@@ -156,6 +159,7 @@ class Packages(unittest.TestCase):
                     with self.assertRaises(projectgen.ProjectError) as raised:
                         projectgen.load_packages(engine)
                     self.assertIn("package.xml", str(raised.exception))
+                    self.assertIn(fragment, str(raised.exception))
 
     def test_the_real_engines_packages_resolve(self) -> None:
         # The engine's own graph: every marker has its one project, every edge lands on a package, and no cycle exists. Glue packages can't be listed, so every other package is, which brings every glue package in.
