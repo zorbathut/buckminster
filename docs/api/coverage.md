@@ -26,6 +26,8 @@ Every project is either dumped into a sibling per-module file or listed here:
 Namespaces of a dumped assembly left out of its file:
 
 - `Godot` in `Buckminster.Compat.Godot` -- Godot's value types and Mathf, vendored from GodotSharp (src/compat-godot/vendor/VERSION.txt); Godot's documentation is their reference, and dumping ~1100 upstream members would drown the reviewable files
+- `Dec` in `Buckminster.Dec` -- Dec, vendored (src/dec/vendor/VERSION.txt); Dec's own documentation is its reference
+- `Dec.RecorderEnumerator` in `Buckminster.Dec` -- Dec's recorder_enumerator extra, vendored (src/dec/vendor/VERSION.txt); Dec's own documentation is its reference
 
 ## C# test projects
 
@@ -34,6 +36,7 @@ Every `src/*/tests/cs/*.csproj` -- test fixtures, which nothing references as AP
 - `Buckminster.Tests.ApiDump`
 - `Buckminster.Tests.Compat.Godot`
 - `Buckminster.Tests.Core`
+- `Buckminster.Tests.Dec`
 - `Buckminster.Tests.Format.Png.Read`
 - `Buckminster.Tests.Gamepad`
 - `Buckminster.Tests.General`

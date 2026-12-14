@@ -26,6 +26,7 @@ class _ModuleInfo:
 _MODULES: dict[str, _ModuleInfo] = {
     "compat-godot": _ModuleInfo(crate=None, assemblies=("Buckminster.Compat.Godot",)),
     "core": _ModuleInfo(crate="buckminster-core", assemblies=("Buckminster.Core",)),
+    "dec": _ModuleInfo(crate=None, assemblies=("Buckminster.Dec",)),
     "ffi-macros": _ModuleInfo(crate="buckminster-ffi-macros", assemblies=()),
     "format-png-read": _ModuleInfo(crate="buckminster-format-png-read", assemblies=("Buckminster.Format.Png.Read",)),
     "gamepad": _ModuleInfo(crate="buckminster-gamepad", assemblies=("Buckminster.Gamepad",)),

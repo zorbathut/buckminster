@@ -99,12 +99,15 @@ internal static class Program
         ("Buckminster.Tests.Support.Gamepad", typeof(Buckminster.Tests.GamepadHarness)),
         ("Buckminster.Tests.Support.Rll", typeof(Buckminster.Tests.ModulePlatformFakeRendering)),
         ("Buckminster.Compat.Godot", typeof(Buckminster.Compat.GodotConversions)),
+        ("Buckminster.Dec", typeof(Dec.Recorder)),
     };
 
     // Namespaces of a dumped assembly the dump leaves out, each with its reason, which coverage.md lists. A skip whose namespace the assembly doesn't export fails the dump, so none goes stale.
     internal static readonly (string Assembly, string Namespace, string Reason)[] SkippedNamespaces = new (string, string, string)[]
     {
         ("Buckminster.Compat.Godot", "Godot", "Godot's value types and Mathf, vendored from GodotSharp (src/compat-godot/vendor/VERSION.txt); Godot's documentation is their reference, and dumping ~1100 upstream members would drown the reviewable files"),
+        ("Buckminster.Dec", "Dec", "Dec, vendored (src/dec/vendor/VERSION.txt); Dec's own documentation is its reference"),
+        ("Buckminster.Dec", "Dec.RecorderEnumerator", "Dec's recorder_enumerator extra, vendored (src/dec/vendor/VERSION.txt); Dec's own documentation is its reference"),
     };
 
     internal static bool IsSkipped(string assembly, string? ns)
