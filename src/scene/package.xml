@@ -1,0 +1,2 @@
+<!-- Marks this module as a package a project can list in its project.xml; its dependencies are cs/*.csproj's ProjectReferences (tools/lib/projectgen.py). -->
+<package/>
