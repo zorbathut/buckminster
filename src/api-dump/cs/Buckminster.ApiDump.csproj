@@ -18,6 +18,7 @@
         <ProjectReference Include="../../format-png-read/cs/Buckminster.Format.Png.Read.csproj" />
         <ProjectReference Include="../../gamepad/cs/Buckminster.Gamepad.csproj" />
         <ProjectReference Include="../../ui/cs/Buckminster.Ui.csproj" />
+        <ProjectReference Include="../../stage/cs/Buckminster.Stage.csproj" />
         <ProjectReference Include="../../ui-reactive/cs/Buckminster.Ui.Reactive.csproj" />
         <ProjectReference Include="../../ui-windowing/cs/Buckminster.Ui.Windowing.csproj" />
         <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />

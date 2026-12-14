@@ -318,9 +318,16 @@ def _export_linux(context: "Context") -> bool:
     problems += _link_set_notice_problems(context.tc.cargo, game, notices.DESKTOP_ROOT, None)
     # The headless run never reads content, so the option that finds it beside the executable is checked where it lands.
     with open(os.path.join(game, "BuckminsterDemo.runtimeconfig.json"), encoding="utf-8") as handle:
-        content_option = json.load(handle).get("runtimeOptions", {}).get("configProperties", {}).get("Buckminster.ContentDirectory")
+        options = json.load(handle).get("runtimeOptions", {}).get("configProperties", {})
+    content_option = options.get("Buckminster.ContentDirectory")
     if content_option != projectgen.CONTENT_DIR:
         problems.append(f"the export's content directory option is {content_option!r}, not {projectgen.CONTENT_DIR!r}, beside the executable")
+    # The stage titles the demo's window in code, so its project-name option is checked where it lands too.
+    project_xml = os.path.join(_DEMO_DIR, projectgen.PROJECT_FILE)
+    with open(project_xml, encoding="utf-8") as handle:
+        name = projectgen.parse_project(handle.read(), project_xml).name
+    if options.get("Buckminster.ProjectName") != name:
+        problems.append(f"the export's project name option is {options.get('Buckminster.ProjectName')!r}, not {name!r}")
     for binary in record["binaries"]:
         problems += [f"{binary['path']}'s debug file {debug} isn't beside it in game/" for debug in binary["debug_files"] if not os.path.isfile(os.path.join(game, debug))]
         if "elf_build_id" in binary:

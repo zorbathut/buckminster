@@ -1,0 +1,223 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Buckminster.Os;
+using Buckminster.Rhl;
+using Buckminster.Rll;
+
+namespace Buckminster.Stage;
+
+/// <summary>The stage: a project's main window and what presents to it, so a game writes only its drawing. Every project that lists the stage package boots it on a windowed run (none on a headless one); a game finds it with <see cref="From"/>. It owns the render residency (a <see cref="Demesne"/>, published as <see cref="Demesne.Current"/>, and its <see cref="RenderContext"/>), the one <see cref="Rhl.Renderer"/> every layer shares, the main window with its close policy (<see cref="StageSettings"/>), and the main window's frame: each frame it clears to black, then calls its layers in order. Destroying the main window, however it happens, quits.</summary>
+public sealed class ModuleStage : IModule, IModuleRender
+{
+    // The runtime option the generated project glue sets (tools/lib/projectgen.py).
+    private const string ProjectNameOption = "Buckminster.ProjectName";
+
+    // In the order added, which the stable sort in Reorder keeps among equal orders.
+    private readonly List<(IStageLayer Layer, int Order)> layers = new List<(IStageLayer, int)>();
+    // The layers in draw order, rebuilt when they change, so a layer added or removed mid-frame takes effect next frame.
+    private IStageLayer[] drawOrder = Array.Empty<IStageLayer>();
+    private Demesne? demesne;
+    private RenderSurface? surface;
+    private Renderer? renderer;
+    // A null from CreateSurface (already logged) must not retry per frame.
+    private bool surfaceAttempted;
+    // A close request the stage's policy acts on once every handler has seen it.
+    private bool closeRequested;
+    // Set while the layers draw, when the main window can't go: its frame is out, and must be presented before its surface goes.
+    private bool drawing;
+
+    /// <summary>The main window's settings, set before boot.</summary>
+    public StageSettings Settings { get; } = new StageSettings();
+
+    /// <summary>The main window; null before the stage initializes. Stays set once destroyed.</summary>
+    public Window? Window { get; private set; }
+
+    /// <summary>The stage's render context; null before the stage initializes. Its <see cref="RenderContext.Status"/> says whether rendering came up.</summary>
+    public RenderContext? Context { get; private set; }
+
+    Type[] IModule.Dependencies
+    {
+        get { return new[] { typeof(ModuleWindow) }; }
+    }
+
+    /// <summary>The stage the host booted for this project, for a usergame to set up before boot and hand to its modules. Throws with what to do when there is none: the project doesn't list the stage package, or the run is headless, which boots no stage.</summary>
+    public static ModuleStage From(UsergameContext context)
+    {
+        ModuleStage? stage = context.PackageModules.OfType<ModuleStage>().SingleOrDefault();
+        if (stage != null)
+        {
+            return stage;
+        }
+        if (context.HostModules.Count == 0)
+        {
+            throw new InvalidOperationException($"{context.ProjectName} needs a window: run it windowed (a headless run has no stage)");
+        }
+        throw new InvalidOperationException($"{context.ProjectName} needs the stage: list the stage package in its project.xml");
+    }
+
+    /// <summary>Adds a layer that draws into every frame of the main window from the next frame on, in ascending <paramref name="order"/>, and in the order added among equal orders. A layer is added once.</summary>
+    public void AddLayer(IStageLayer layer, int order)
+    {
+        if (layers.Any(entry => entry.Layer == layer))
+        {
+            throw new InvalidOperationException($"layer {layer.GetType().Name} is already on the stage");
+        }
+        layers.Add((layer, order));
+        Reorder();
+    }
+
+    /// <summary>Removes a layer added with <see cref="AddLayer"/>; it draws no frame after the current one.</summary>
+    public void RemoveLayer(IStageLayer layer)
+    {
+        if (layers.RemoveAll(entry => entry.Layer == layer) == 0)
+        {
+            throw new InvalidOperationException($"layer {layer.GetType().Name} isn't on the stage");
+        }
+        Reorder();
+    }
+
+    void IModule.Initialize()
+    {
+        Settings.Freeze();
+        // The window first: what can refuse (no title) refuses before anything needs releasing, since a module whose Initialize threw gets no Shutdown.
+        Window window = Engine.Module<ModuleWindow>().CreateWindow(Settings.Title ?? ProjectName(), Settings.Width, Settings.Height, Settings.Unit);
+        Window = window;
+        window.CloseRequested += OnCloseRequested;
+        window.Resized += Configure;
+        window.Destroyed += OnDestroyed;
+        demesne = new Demesne();
+        Demesne.Current = demesne;
+        Context = new RenderContext(demesne);
+    }
+
+    void IModule.PumpEvents()
+    {
+        // The platform's modules dispatch this pump's events before the stage pumps, so every game handler has seen the request by now, and one that destroyed the window has made this a no-op.
+        if (closeRequested)
+        {
+            closeRequested = false;
+            Window?.Destroy();
+        }
+        if (Context == null || Context.Status == RenderInitStatus.Failed)
+        {
+            return;
+        }
+        Context.Pump();
+        if (Context.Status == RenderInitStatus.Ready && !surfaceAttempted && Window != null && !Window.IsDestroyed)
+        {
+            surfaceAttempted = true;
+            surface = Context.CreateSurface(Window);
+            if (surface != null)
+            {
+                renderer = new Renderer(Context);
+                Configure(Window);
+            }
+        }
+    }
+
+    void IModule.Tick(double dt)
+    {
+    }
+
+    void IModuleRender.Render()
+    {
+        if (surface == null || renderer == null || Context == null || Window == null)
+        {
+            return;
+        }
+        renderer.Pump();
+        using RenderFrame? frame = RenderFrame.Acquire(surface);
+        if (frame == null)
+        {
+            // No frame to render (minimized, occluded, mid-resize).
+            return;
+        }
+        RenderDevice device = Context.Device;
+        // Every frame object in a using, so an exception mid-frame releases them all; each Dispose is a no-op once its normal end (End, Finish, Present) ran.
+        using RenderCommandEncoder encoder = device.CreateCommandEncoder();
+        using (RenderPassEncoder clear = encoder.BeginRenderPass(new RenderPassDescriptor
+        {
+            ColorAttachments = [new RenderPassColorAttachment { View = frame.View, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = Color.Linear(0f, 0f, 0f, 1f) }],
+        }))
+        {
+            clear.End();
+        }
+        StageFrame stageFrame = new StageFrame(renderer, encoder, frame.View, frame.Format, frame.Texture.Width, frame.Texture.Height, Window);
+        drawing = true;
+        try
+        {
+            foreach (IStageLayer layer in drawOrder)
+            {
+                layer.Draw(in stageFrame);
+            }
+        }
+        finally
+        {
+            drawing = false;
+        }
+        device.Queue.Submit([encoder.Finish()]);
+        frame.Present();
+    }
+
+    void IModule.Shutdown()
+    {
+        // The window outlives the stage (ModuleWindow shuts down after it), so its handlers go first: its destruction then is the engine's teardown, not a quit.
+        if (Window != null)
+        {
+            Window.CloseRequested -= OnCloseRequested;
+            Window.Resized -= Configure;
+            Window.Destroyed -= OnDestroyed;
+        }
+        surface?.Destroy();
+        surface = null;
+        surfaceAttempted = false;
+        // The layers' modules depend on the stage, so they shut down first and have released what they made with the renderer.
+        renderer?.Dispose();
+        renderer = null;
+        Demesne.Current = null;
+        demesne?.Dispose();
+        demesne = null;
+        Context = null;
+    }
+
+    private static string ProjectName()
+    {
+        if (AppContext.GetData(ProjectNameOption) is not string name || name.Length == 0)
+        {
+            throw new InvalidOperationException($"the stage's main window has no title: this process has no project name ({ProjectNameOption}, which the tooling sets for a project), so set StageSettings.Title");
+        }
+        return name;
+    }
+
+    private void Reorder()
+    {
+        drawOrder = layers.OrderBy(entry => entry.Order).Select(entry => entry.Layer).ToArray();
+    }
+
+    // Acted on at the stage's next pump, after the game's own handlers: the stage boots before the game, so its handler runs first, and destroying the window here would hand every game handler a destroyed window.
+    private void OnCloseRequested(Window window)
+    {
+        if (Settings.Close == StageClose.Quit)
+        {
+            closeRequested = true;
+        }
+    }
+
+    // Surface-then-window: the surface goes from inside the window's teardown. However the main window went (closed, destroyed by the game, lost), the run is over.
+    private void OnDestroyed(Window window)
+    {
+        if (drawing)
+        {
+            throw new InvalidOperationException("a layer destroyed the stage's main window while drawing into its frame; destroy it outside Draw, from an input handler or a Tick");
+        }
+        surface?.Destroy();
+        surface = null;
+        Engine.QueueExit();
+    }
+
+    private void Configure(Window window)
+    {
+        surface?.Configure(new RenderSurfaceConfiguration { Format = surface.PreferredFormat, Usage = RenderTextureUsage.RenderAttachment, Width = window.Width, Height = window.Height });
+    }
+}

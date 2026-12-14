@@ -86,6 +86,7 @@ internal static class Program
         ("Buckminster.Input", typeof(Buckminster.Input.KeyEventData)),
         ("Buckminster.Rll", typeof(Buckminster.Rll.RenderContext)),
         ("Buckminster.Rhl", typeof(Buckminster.Rhl.Renderer)),
+        ("Buckminster.Stage", typeof(Buckminster.Stage.ModuleStage)),
         ("Buckminster.Text", typeof(Buckminster.Text.FontLibrary)),
         ("Buckminster.Ui", typeof(Buckminster.Ui.Distribution)),
         ("Buckminster.Ui.Reactive", typeof(Buckminster.Ui.UiReactive)),

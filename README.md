@@ -157,6 +157,7 @@ Source is organized by module, not by language. A module that spans both languag
 | `src/input`, `src/windowing` | Keyboard and window event vocabularies and their C# modules |
 | `src/rll`, `src/webgpu-sys` | The low-level rendering layer and the raw WebGPU bindings beneath it |
 | `src/rhl` | The high-level rendering layer: shader sets, materials, meshes and passes |
+| `src/stage` | The stage: a project's main window, its rendering set up and its frame, which a game draws into through layers; the package a project lists to get a window without code |
 | `src/text` | Text: shaping, line breaking and glyph rasterizing in Rust (Parley, ICU4X, skrifa), with `FontLibrary` and text layout exposed to C# |
 | `src/ui` | The retained UI: the widget tree, its layout engine, styles, painting and drawing, C# only |
 | `src/ui-reactive` | The reactive layer over the UI: describe a UI as plain C# over your own model objects, and each rebuild reconciles the widget tree |

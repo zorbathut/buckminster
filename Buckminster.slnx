@@ -20,6 +20,8 @@
     <Project Path="src/rll/tests/cs/Buckminster.Tests.Rll.csproj" />
     <Project Path="src/rhl/cs/Buckminster.Rhl.csproj" />
     <Project Path="src/rhl/tests/cs/Buckminster.Tests.Rhl.csproj" />
+    <Project Path="src/stage/cs/Buckminster.Stage.csproj" />
+    <Project Path="src/stage/tests/cs/Buckminster.Tests.Stage.csproj" />
     <Project Path="src/text/cs/Buckminster.Text.csproj" />
     <Project Path="src/text/tests/cs/Buckminster.Tests.Text.csproj" />
     <Project Path="src/ui/cs/Buckminster.Ui.csproj" />

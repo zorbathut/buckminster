@@ -352,6 +352,16 @@ class Plan(unittest.TestCase):
             common = handle.read()
         self.assertIn("<SourceRevisionId Condition=\"'$(BuckminsterRevision)' != ''\">$(BuckminsterRevision)</SourceRevisionId>", common)
 
+    # The project's name reaches the running game as a runtime option (the stage's default title), set where every executable and the game's tests import it, as an MSBuild literal.
+    def test_the_name_is_a_runtime_option_everywhere(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            layout = projectgen.plan(self._project(directory, "", library=True, name="Game: 50% of $(It); &amp; more"), _engine(directory))
+            option = '<RuntimeHostConfigurationOption Include="Buckminster.ProjectName" Value="Game: 50%25 of %24(It)%3B &amp; more" />'
+            self.assertIn(option, layout.files["Project.props"])
+            self.assertIn(option, layout.files["ProjectTests.props"])
+            for executable in [os.path.join("desktop", "Desktop.csproj"), os.path.join("web", "Web.csproj")]:
+                self.assertIn('<Import Project="../Project.props" />', layout.files[executable])
+
     def test_the_name_is_a_safe_cs_literal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             layout = projectgen.plan(self._project(directory, "", library=False, name='Say &quot;hi&quot; \\o/'), _engine(directory))

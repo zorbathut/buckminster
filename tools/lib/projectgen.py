@@ -23,6 +23,8 @@ GENERATED_DIR = ".buckminster"
 CONTENT_DIR = "content"
 # The runtime option Content.Directory reads.
 _CONTENT_OPTION = "Buckminster.ContentDirectory"
+# The project's name at runtime, which the stage titles its main window with (src/stage/cs/ModuleStage.cs).
+_PROJECT_NAME_OPTION = "Buckminster.ProjectName"
 # Where a web build stages the content, in the runtime's in-memory filesystem.
 _WEB_CONTENT_ROOT = "/content"
 # project.xml's format version.
@@ -254,6 +256,11 @@ def _xml_attribute(value: str) -> str:
     return value.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _msbuild_escape(value: str) -> str:
+    """A literal for an MSBuild item or property value: the characters MSBuild would expand or split on, %-escaped."""
+    return "".join(f"%{ord(character):02X}" if character in "%$@;'*?" else character for character in value)
+
+
 def _msbuild_path(path: str) -> str:
     # Forward slashes, which MSBuild accepts on every platform, so the generated files read the same everywhere.
     return _xml_attribute(path.replace("\\", "/"))
@@ -388,6 +395,9 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "        <BuckminsterRevision>$(BuckminsterProjectRevision)</BuckminsterRevision>",
         "    </PropertyGroup>",
         "    <Import Project=\"$(BuckminsterRoot)src/Buckminster.Common.props\" />",
+        "    <ItemGroup>",
+        f"        <RuntimeHostConfigurationOption Include=\"{_PROJECT_NAME_OPTION}\" Value=\"{_xml_attribute(_msbuild_escape(project.name))}\" />",
+        "    </ItemGroup>",
     ])
     # Shader classes belong to the library alone; the executable project imports this file too, so the item is conditioned on the importing project.
     shader_items = [
