@@ -565,6 +565,34 @@ public sealed class RngStream
     public ulong NextUInt64();
 }
 
+/// A 2D affine transform: the images of the unit axes and of the origin. Applying it to a point gives X * p.X + Y * p.Y + Origin.
+public readonly struct Transform2F : IEquatable<Transform2F>
+{
+    /// A transform from its axes and origin.
+    public Transform2F(Vector2F x, Vector2F y, Vector2F origin);
+
+    /// The transform that changes nothing.
+    public static Transform2F Identity { get; }
+
+    /// Where the origin goes.
+    public Vector2F Origin { get; }
+
+    /// Where the unit X axis goes.
+    public Vector2F X { get; }
+
+    /// Where the unit Y axis goes.
+    public Vector2F Y { get; }
+
+    /// Where the point point goes.
+    public Vector2F Apply(Vector2F point);
+
+    /// Scales, then rotates by rotation radians, then translates by position.
+    public static Transform2F FromParts(Vector2F position, float rotation, Vector2F scale);
+
+    /// The transform applying inner first, then outer.
+    public static Transform2F operator *(Transform2F outer, Transform2F inner);
+}
+
 /// A 2-component vector of doubles.
 public readonly struct Vector2D : IEquatable<Vector2D>
 {
