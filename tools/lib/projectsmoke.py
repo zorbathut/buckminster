@@ -1,4 +1,4 @@
-"""The generic project smokes: the run every project gets from the tooling, whatever its code does, so a project can't go unrun. A desktop run starts the project's executable windowed in an X session of its own (xsession) on lavapipe, waits for its first frame, lets it run DWELL seconds, then asks each of its windows to close, as a window manager's close button does, and requires a clean exit: code 0, the host's exit sentinel after at least one tick, nothing on stderr. A web run loads the project's published page in a headed browser, on whatever screen the caller gives it, waits for its first frame, lets it run DWELL seconds, and requires a console with nothing at warning level or above; a canvas has no close request, so the web run has no shutdown to judge. The evidence of a first frame is the RLL's first-present record (websmoke.FIRST_PRESENT). Either run also requires the engine's record of its initialized modules (MODULES_INITIALIZED) to name every package module of the project's closure, which the caller derives from the project (projectgen), so a package listed is a module started, with code or without. The pure verdicts are pinned by projectsmoke_test.py."""
+"""The generic project smokes: the run every project gets from the tooling, whatever its code does, so a project can't go unrun. A desktop run starts the project's executable windowed, on Linux in an X session of its own (xsession) on lavapipe, on macOS on the session's own desktop (macsession), waits for its first frame, lets it run DWELL seconds, then asks each of its windows to close, as a window manager's close button does, and requires a clean exit: code 0, the host's exit sentinel after at least one tick, nothing on stderr. A web run loads the project's published page in a headed browser, on whatever screen the caller gives it, waits for its first frame, lets it run DWELL seconds, and requires a console with nothing at warning level or above; a canvas has no close request, so the web run has no shutdown to judge. The evidence of a first frame is the RLL's first-present record (websmoke.FIRST_PRESENT). Either run also requires the engine's record of its initialized modules (MODULES_INITIALIZED) to name every package module of the project's closure, which the caller derives from the project (projectgen), so a package listed is a module started, with code or without. The pure verdicts are pinned by projectsmoke_test.py."""
 
 import contextlib
 import os
@@ -9,7 +9,9 @@ from typing import Protocol
 
 from lib import browsers
 from lib import desktopsmoke
+from lib import macsession
 from lib import timing
+from lib import util
 from lib import wasmbrowser
 from lib import websmoke
 from lib import windowsmoke
@@ -91,20 +93,29 @@ class _XvfbSession:
 
 
 @contextlib.contextmanager
-def _xvfb_session(log_dir: str) -> Generator[_XvfbSession, None, None]:
+def _xvfb_session(log_dir: str) -> Generator[DesktopSession, None, None]:
     """The Linux session; the Xvfb's log goes into `log_dir`. Raises RuntimeError when Xvfb fails to start."""
     with xsession.xvfb(os.path.join(log_dir, "xvfb.log"), xsession.SCREEN) as display:
         yield _XvfbSession(display, xsession.host_env(display, _DESKTOP_SCALE))
 
 
+@contextlib.contextmanager
+def _mac_session() -> Generator[DesktopSession, None, None]:
+    yield macsession.Session()
+
+
 @timing.timed_judged("smoke")
 def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str, modules: list[str]) -> windowsmoke.Outcome:
     """Runs a project's built desktop executable `dll` windowed and judges it, `modules` being its package modules' full type names; its session's logs go into `log_dir`. Raises RuntimeError when the session fails to start."""
-    missing = xsession.missing(_DESKTOP_PREREQUISITES)
+    on_linux = util.platformswitch(linux=True, windows=None, mac=False)
+    if on_linux is None:
+        raise RuntimeError("the project smoke has no desktop session on Windows yet: its row is NOT RUN there")
+    access = None if on_linux else macsession.access_problem()
+    missing = xsession.missing(_DESKTOP_PREREQUISITES) if on_linux else [] if access is None else [access]
     if missing:
         return windowsmoke.Outcome("", "", missing)
     os.makedirs(log_dir, exist_ok=True)
-    with _xvfb_session(log_dir) as session:
+    with _xvfb_session(log_dir) if on_linux else _mac_session() as session:
         print(f"Executing on {session.where}: {dotnet} {dll}")
         host = subprocess.Popen([dotnet, dll], cwd=cwd, env=session.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
         try:

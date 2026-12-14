@@ -532,11 +532,9 @@ def _blockers(*reasons: Mapping[matrix.Platform, str]) -> Mapping[matrix.Platfor
 # Why rows can't run on a platform yet, beyond their browser's own reasons (browsers.Browser.unsupported): the reasons the summary prints. _PAGE_SMOKE is the page smoke's under xdotool input.
 _PAGE_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "it drives the page with xdotool on Xvfb, X11-only until the Win32 input driver lands", matrix.Platform.MACOS: "it drives the page with xdotool on Xvfb, X11-only"})
 _EXPORT_LINUX = MappingProxyType({matrix.Platform.WINDOWS: "exports linux-x64, which builds only on Linux; windows-x64 is checked by hand", matrix.Platform.MACOS: "exports linux-x64, which builds only on Linux"})
-# The rows that show a window, which the project smoke can't find or close on macOS yet.
-_MACOS_WINDOW = MappingProxyType({matrix.Platform.MACOS: "it shows a window, which the project smoke has no macOS session to find and close yet"})
 _WINDOWED_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until the Win32 input driver lands", matrix.Platform.MACOS: "it drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until a macOS input driver lands (System Events can't hold a key down)"})
 _WINDOW_LOST_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "X11-only by nature: no other platform lets another process destroy a window", matrix.Platform.MACOS: "X11-only by nature: no other platform lets another process destroy a window"})
-_PROJECT_DESKTOP = _blockers(_MACOS_WINDOW, {matrix.Platform.WINDOWS: "finds the window with xdotool on Xvfb and asks it to close through libX11, X11-only until a Win32 close request lands", matrix.Platform.MACOS: "finds the window with xdotool on Xvfb, X11-only"})
+_PROJECT_DESKTOP = MappingProxyType({matrix.Platform.WINDOWS: "finds the window with xdotool on Xvfb and asks it to close through libX11, X11-only until a Win32 close request lands"})
 
 
 def _page_smoke_name(browser: browsers.Browser, base: str) -> str:
@@ -613,7 +611,7 @@ def _project_page_publish_row(project_dir: str) -> str:
     return _cell_name("cs-web-page-publish", _PROJECT_WEB_VARIANT) if project_dir == _DEMO_DIR else _project_row("web-publish", project_dir)
 
 
-# The generic desktop run of one project's executable (driver and verdict: projectsmoke). The Xvfb's log goes beside the executable.
+# The generic desktop run of one project's executable (driver and verdict: projectsmoke). The session's logs go beside the executable.
 def _run_project_desktop(dotnet: str, project_dir: str) -> bool:
     layout = _project_layout(project_dir)
     dll = _project_executable(dotnet, project_dir)
@@ -643,7 +641,7 @@ def _project_rows(project_dir: str) -> list[matrix.Row[Context]]:
             return _run_project_web(browser, browser.executable(context.tc), project_dir)
         return run
 
-    rows: list[matrix.Row[Context]] = [matrix.Row(_project_row("desktop", project_dir), matrix.DESKTOP, lambda context: _run_project_desktop(context.tc.dotnet, project_dir), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_PROJECT_DESKTOP)]
+    rows: list[matrix.Row[Context]] = [matrix.Row(_project_row("desktop", project_dir), matrix.DESKTOP, lambda context: _run_project_desktop(context.tc.dotnet, project_dir), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_PROJECT_DESKTOP, desktop=True)]
     if project_dir != _DEMO_DIR:
         rows.append(matrix.Row(publish, web, lambda context: _publish_web_page(context.tc.dotnet, project_dir, _PROJECT_WEB_VARIANT), scons_targets=tuple(buildtargets.executable_targets(_PROJECT_WEB_VARIANT, buildtargets.BuildKind.DEV))))
     for browser in browsers.ALL:
