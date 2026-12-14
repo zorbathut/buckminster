@@ -1038,13 +1038,13 @@ def _chrome_libraries(chrome: str) -> provision.Prerequisite:
 
 
 # Always ours, never a system Firefox, for the same reason as Chrome: its version decides the WebGPU implementation (wgpu) the web cells test. Bumping: pick a release at least two weeks old from https://archive.mozilla.org/pub/firefox/releases/; find the candidate build that became it (the highest buildN under candidates/<version>-candidates/ whose win64 installer's checksum matches the release's SHA256SUMS); download that build's win64 zip, check its firefox/application.ini BuildID against the release's (win64/en-US/firefox-<version>.json in the same candidate dir names it too), and pin its build number and sha256 below; then rerun test-all on both platforms.
-_FIREFOX_VERSION = "161.0.1"
+_FIREFOX_VERSION = "162.0"
 _FIREFOX_CANDIDATE_BUILD = 1
 FIREFOX_OVERRIDE = "BUCKMINSTER_FIREFOX"
 _FIREFOX_RELEASES = f"https://archive.mozilla.org/pub/firefox/releases/{_FIREFOX_VERSION}"
 # Windows releases ship only installers. The release candidate that became the release publishes the same build as a plain zip (its application.ini carries the release's BuildID), which the existing unpacking handles; Mozilla's SHA256SUMS and signed SHA512SUMS don't list it, so its checksum is pinned here, taken from a download checked against the release's BuildID. See WAITING.md "Firefox on Windows: installed from the candidates zip".
 _FIREFOX_WINDOWS_ZIP = f"https://archive.mozilla.org/pub/firefox/candidates/{_FIREFOX_VERSION}-candidates/build{_FIREFOX_CANDIDATE_BUILD}/win64/en-US/firefox-{_FIREFOX_VERSION}.zip"
-_FIREFOX_WINDOWS_ZIP_SHA256 = "c7f4002e39683b78df62b2f74f70baaa4e7b4afc71cdf086cea601e49b566312"
+_FIREFOX_WINDOWS_ZIP_SHA256 = "ebaa790831754807d5564457d6fc032f002c59332aa2104e0c402eaca61105b9"
 
 
 def _firefox_sha256(asset: provision.Asset) -> str:

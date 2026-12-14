@@ -2,7 +2,7 @@
 
 Headed because headless Chrome both loses the WebGPU device when a canvas frame is acquired and leaves canvases blank in screenshots (wasmbrowser._ChromePipe), and headless Firefox's WebGPU canvases screenshot blank too (wasmbrowserfirefox).
 
-Under a browser whose protocol can't drive an IME (browsers.Browser.ime: Firefox), the text steps skip the composition and check the rest; see WAITING.md "WebDriver BiDi: no IME composition". Under one that doesn't show the page the mouse's Back and Forward buttons (browsers.Browser.mouse_back_forward: Firefox before 162), the mouse steps skip those two clicks."""
+Under a browser whose protocol can't drive an IME (browsers.Browser.ime: Firefox), the text steps skip the composition and check the rest; see WAITING.md "WebDriver BiDi: no IME composition". Under one whose page gets no presses of the mouse's Back and Forward buttons (browsers.Browser.mouse_back_forward: Firefox and Safari), the mouse steps skip those two clicks."""
 
 import dataclasses
 import json
@@ -441,7 +441,7 @@ def _drive_css_box_fallback(page: wasmbrowser.LoadedPage, env: dict[str, str], w
     _scaled_and_drawn(page, env, wid, dump_dir, DEVICE_SCALE, size, "fallback-unzoomed-frame", start)
 
 
-# The mouse steps' Back and Forward clicks, which a browser without browsers.Browser.mouse_back_forward never shows the page.
+# The mouse steps' Back and Forward clicks, which a browser without browsers.Browser.mouse_back_forward never shows the page as presses.
 _BACK_FORWARD_CLICKS = (smokeinput.MouseButton(smokeinput.Button.BACK, smokeinput.Motion.TAP), smokeinput.MouseButton(smokeinput.Button.FORWARD, smokeinput.Motion.TAP))
 
 
@@ -490,7 +490,7 @@ def _drive_mouse(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: d
     # The canvas sits at the viewport's corner (_resized_and_drawn checked), so the viewport's screen origin is the canvas's.
     canvas = smokeinput.XdotoolTarget(wid, leave, (round((sample_screen_x - client_x) * DEVICE_SCALE), round((sample_screen_y - client_y) * DEVICE_SCALE)))
     if not browser.mouse_back_forward:
-        print(f"Back and Forward clicks not driven under {browser.name}: it doesn't show them to the page (WAITING.md \"Firefox: mouse Back and Forward never reach the page\")")
+        print(f"Back and Forward clicks not driven under {browser.name}: they never press there (WAITING.md \"Firefox: mouse Back and Forward never press\")")
     for step in [*rest, *windowsmoke.MOUSE_LEAVE_STEPS]:
         assert step.action is not None
         if not browser.mouse_back_forward and step.action in _BACK_FORWARD_CLICKS:
@@ -517,7 +517,7 @@ window.smokePointerRecord = (entry) => {{
 for (const type of ['pointerover', 'pointerenter', 'pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'pointerout', 'pointerleave', 'mouseover', 'mousemove', 'mouseout']) {{
     window.addEventListener(type, (event) => {{
         window.smokePointer.counts[type] = (window.smokePointer.counts[type] ?? 0) + 1;
-        window.smokePointerRecord([Math.round(performance.now()), type, event.pointerType ?? null, event.target?.id || event.target?.nodeName || String(event.target), event.clientX, event.clientY, event.screenX, event.screenY]);
+        window.smokePointerRecord([Math.round(performance.now()), type, event.pointerType ?? null, event.target?.id || event.target?.nodeName || String(event.target), event.clientX, event.clientY, event.screenX, event.screenY, event.button, event.buttons]);
     }}, true);
 }}
 0
@@ -551,7 +551,7 @@ def _diagnose_mouse(page: wasmbrowser.LoadedPage, env: dict[str, str], window: s
 
     section(lambda: f"the page: {page.evaluate(_POINTER_PAGE_STATE)}")
     section(lambda: f"pointer events the page received, by type: {page.evaluate('JSON.stringify(window.smokePointer.counts)')}")
-    section(lambda: f"the latest, oldest first, as [page ms, type, pointerType, target, clientX, clientY, screenX, screenY]: {page.evaluate('JSON.stringify(window.smokePointer.trace)')}")
+    section(lambda: f"the latest, oldest first, as [page ms, type, pointerType, target, clientX, clientY, screenX, screenY, button, buttons]: {page.evaluate('JSON.stringify(window.smokePointer.trace)')}")
     section(lambda: f"the X pointer: {windowsmoke.xdotool(['getmouselocation', '--shell'], env).split()}; focused window: {windowsmoke.xdotool(['getwindowfocus'], env).strip()}; the browser window: {window.wid}")
     visible: list[str] = []
 
@@ -848,7 +848,7 @@ def _checker_extent(frame: windowsmoke.Image) -> str:
 
 
 def _resampled_facts(page: wasmbrowser.LoadedPage, env: dict[str, str], wid: str, size: tuple[int, int]) -> list[str]:
-    """What the page and the X server say when the shown frame stays resampled: the page's ratio and the canvas's sizes, whether the shown frame still changes (the demo's cube spins), how big the checker is shown, and whether resizing the window 2 pixels narrower and back, which reconfigures the surface, recovers it. Firefox 161 freezes a threaded build's canvas on its last frame of the old size after a resize, now and then (WAITING.md "Firefox 161: a threaded build's canvas can freeze after a resize")."""
+    """What the page and the X server say when the shown frame stays resampled: the page's ratio and the canvas's sizes, whether the shown frame still changes (the demo's cube spins), how big the checker is shown, and whether resizing the window 2 pixels narrower and back, which reconfigures the surface, recovers it."""
     facts = page.evaluate("(() => { const c = document.querySelector('canvas'); const r = c.getBoundingClientRect(); return `devicePixelRatio ${devicePixelRatio}, canvas attributes ${c.width}x${c.height}, CSS box ${r.width}x${r.height} at ${r.x},${r.y}, viewport ${innerWidth}x${innerHeight}`; })()")
     lines = [f"the page says: {facts}"]
     first, _ = _shown_viewport(wid, env, size)

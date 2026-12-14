@@ -26,7 +26,7 @@ class Browser:
     unsupported: Mapping[matrix.Platform, str]
     # Whether its protocol can drive a real IME composition (LoadedPage.ime_compose).
     ime: bool
-    # Whether the page gets the mouse's Back and Forward buttons (the page smoke's X buttons 8 and 9), rather than the browser navigating on them.
+    # Whether the page gets presses of the mouse's Back and Forward buttons (the page smoke's X buttons 8 and 9).
     mouse_back_forward: bool
     # An opener that collects every JS exception the page throws, caught ones included (LoadedPage.caught), for the rerun after a hang; None where the driver can't.
     trace_opener: wasmbrowser.PageOpener | None
@@ -78,7 +78,7 @@ FIREFOX = Browser(
     open_page=wasmbrowserfirefox.open_page,
     unsupported=MappingProxyType({matrix.Platform.MACOS: "Mozilla publishes Firefox for macOS only as an installer image, which the provisioner can't unpack"}),
     ime=False,
-    # Firefox before 162 keeps them for its own back/forward (WAITING.md "Firefox: mouse Back and Forward never reach the page").
+    # Its pointer events for them carry no bit in `buttons` (WAITING.md "Firefox: mouse Back and Forward never press").
     mouse_back_forward=False,
     trace_opener=None,
     headless=True,
