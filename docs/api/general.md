@@ -323,6 +323,67 @@ public readonly struct Color : IEquatable<Color>
     public Color WithAlpha(float a);
 }
 
+/// How a design of one shape fits a surface of another (FitPolicy).
+public enum FitAspect
+{
+    /// The design keeps its shape, with bars along whichever axis the surface has to spare.
+    Keep = 0,
+
+    /// The design's width is kept: a taller surface shows more of the design's space vertically, a wider one gets bars at the sides.
+    KeepWidth = 1,
+
+    /// The design's height is kept: a wider surface shows more of the design's space across, a taller one gets bars above and below.
+    KeepHeight = 2,
+
+    /// The surface shows more of the design's space along whichever axis it has to spare, with no bars but the margins whole steps leave.
+    Expand = 3,
+}
+
+/// What a design-resolution fit is for: the size the design is made at, in design units, and how it fits surfaces of other shapes and sizes. Godot's stretch settings, as canvas_items mode sees them, except that a fractional fit scales both axes alike and fills a grown axis exactly, where Godot floors the viewport to whole units and stretches each axis a hair to fill.
+public readonly struct FitPolicy : IEquatable<FitPolicy>
+{
+    /// What a design-resolution fit is for: the size the design is made at, in design units, and how it fits surfaces of other shapes and sizes. Godot's stretch settings, as canvas_items mode sees them, except that a fractional fit scales both axes alike and fills a grown axis exactly, where Godot floors the viewport to whole units and stretches each axis a hair to fill.
+    public FitPolicy(Vector2F DesignSize, FitAspect Aspect, FitScale Scale);
+    public FitAspect Aspect { get; set; }
+    public Vector2F DesignSize { get; set; }
+    public FitScale Scale { get; set; }
+}
+
+/// A design fitted to one surface (FromSurface).
+public readonly struct FitResult : IEquatable<FitResult>
+{
+    /// A design fitted to one surface (FromSurface).
+    public FitResult(float Scale, Vector2F Viewport, Rect2I Pixels, Vector2I DesignOrigin);
+
+    /// The device pixel where the design's (0, 0) lands when the design is centred in the viewport, as a camera centring it does (demo Pong's), rounded half up to a whole pixel. A consumer that anchors the design at the viewport's top-left, as a UI does, uses Pixels' corner instead.
+    public Vector2I DesignOrigin { get; set; }
+
+    /// Where the viewport lands on the surface, in device pixels. Inside the surface, centred, except under Whole on a surface smaller than the design, where it hangs off the right and bottom.
+    public Rect2I Pixels { get; set; }
+
+    /// Device pixels per design unit.
+    public float Scale { get; set; }
+
+    /// The design units shown: the design size, grown along an axis the aspect lets it grow, never smaller than the design. Under whole steps a grown axis is floored to whole units, as Godot does, so a pixel-art viewport stays whole.
+    public Vector2F Viewport { get; set; }
+
+    /// The fit of policy to a surface of surfacePixels device pixels. A surface with no area (a minimized window) fits at scale 1 with nothing shown.
+    public static FitResult FromSurface(FitPolicy policy, Vector2I surfacePixels);
+}
+
+/// How a fit's scale steps (FitPolicy).
+public enum FitScale
+{
+    /// Any scale: the fit fills the surface along one axis.
+    Fractional = 0,
+
+    /// Whole scales only, and never below 1, so a surface smaller than the design shows only part of it, the design hanging off the far edges. Pixel art's choice.
+    Whole = 1,
+
+    /// Whole scales from 1 up, and the fractional fit below 1, so the design is never cut off. A pixel-crisp UI's choice.
+    WholeOrShrink = 2,
+}
+
 /// A CPU image: Width by Height pixels of type TPixel (such as Rgba8), stored as given and never converted. Plain managed data: it needs no engine and may be used from any thread, but writing it from two threads at once is the caller's to prevent.
 public sealed class Image<TPixel>
 {
