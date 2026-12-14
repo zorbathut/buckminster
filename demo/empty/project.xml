@@ -1,2 +1,4 @@
 <!-- A project with no code at all: run windowed, it opens a window titled with its name that quits on close. -->
-<project format="1" name="Buckminster Empty"/>
+<project format="2">
+    <name>Buckminster Empty</name>
+</project>

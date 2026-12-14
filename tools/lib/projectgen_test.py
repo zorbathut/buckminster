@@ -39,12 +39,12 @@ def _engine(directory: str) -> str:
 
 
 def _project_xml(body: str, name: str = "Test Game") -> str:
-    return f'<project format="1" name="{name}">{body}</project>'
+    return f'<project format="2"><name>{name}</name>{body}</project>'
 
 
 class ParseProject(unittest.TestCase):
     def test_a_full_project_parses(self) -> None:
-        project = projectgen.parse_project(_project_xml('<package name="b"/><package name="a"/><entry usergame="Test.Game.Entry"/>'), "p.xml")
+        project = projectgen.parse_project(_project_xml('<packages><li>b</li><li>a</li></packages><entry><usergame>Test.Game.Entry</usergame></entry>'), "p.xml")
         self.assertEqual(project, projectgen.Project(name="Test Game", packages=("b", "a"), usergame="Test.Game.Entry"))
 
     def test_a_zero_code_project_parses(self) -> None:
@@ -53,15 +53,17 @@ class ParseProject(unittest.TestCase):
     def test_refusals_name_what_is_wrong(self) -> None:
         cases = {
             "unknown element": (_project_xml("<scene/>"), "scene"),
-            "unknown attribute": (_project_xml('<package name="a" version="2"/>'), "version"),
-            "unknown root attribute": ('<project format="1" name="x" author="y"/>', "author"),
-            "missing format": ('<project name="x"/>', "format"),
-            "unknown format": ('<project format="2" name="x"/>', '"2"'),
-            "missing name": ('<project format="1"/>', "name"),
-            "wrong root": ('<game format="1" name="x"/>', "<game>"),
-            "duplicate package": (_project_xml('<package name="a"/><package name="a"/>'), "twice"),
-            "two entries": (_project_xml('<entry usergame="A"/><entry usergame="B"/>'), "more than one"),
-            "entry not a type name": (_project_xml('<entry usergame="new Foo()"/>'), "full name"),
+            "an attribute": (_project_xml('<packages><li version="2">a</li></packages>'), "version"),
+            "unknown root attribute": ('<project format="2" author="y"><name>x</name></project>', "author"),
+            "missing format": ("<project><name>x</name></project>", "format"),
+            "format 1": ('<project format="1" name="x"/>', '"1"'),
+            "missing name": ('<project format="2"/>', "<name>"),
+            "wrong root": ('<game format="2"><name>x</name></game>', "<game>"),
+            "duplicate package": (_project_xml("<packages><li>a</li><li>a</li></packages>"), "twice"),
+            "empty packages": (_project_xml("<packages/>"), "empty"),
+            "two entries": (_project_xml("<entry><usergame>A</usergame></entry><entry><usergame>B</usergame></entry>"), "<entry>"),
+            "entry without a usergame": (_project_xml("<entry/>"), "<usergame>"),
+            "entry not a type name": (_project_xml("<entry><usergame>new Foo()</usergame></entry>"), "full name"),
             "text content": (_project_xml("hello"), "text"),
             "malformed": ("<project", "well-formed"),
         }
@@ -227,19 +229,19 @@ class Plan(unittest.TestCase):
 
     # The RLL's test harness, whose fake platform renders offscreen, goes to a project's tests exactly when its closure holds the RLL, here through a dependency; the package's real name is the contract.
     def test_tests_get_the_render_harness_exactly_when_the_closure_holds_the_rll(self) -> None:
-        for packages, expected in [('<package name="testgame"/>', True), ('<package name="testwindow"/>', False)]:
+        for packages, expected in [('<packages><li>testgame</li></packages>', True), ('<packages><li>testwindow</li></packages>', False)]:
             with self.subTest(packages=packages), tempfile.TemporaryDirectory() as directory:
                 engine = _engine(directory)
                 _package(engine, "rll", ["testwindow"])
                 _package(engine, "testgame", ["rll"])
-                layout = projectgen.plan(self._project(directory, packages + '<entry usergame="Test.Game.Entry"/>', library=True), engine)
+                layout = projectgen.plan(self._project(directory, packages + '<entry><usergame>Test.Game.Entry</usergame></entry>', library=True), engine)
                 self.assertEqual("Buckminster.Tests.Support.Rll.csproj" in layout.files["ProjectTests.props"], expected)
                 self.assertIn("Buckminster.Tests.Support.Windowing.csproj", layout.files["ProjectTests.props"])
 
     def test_a_project_with_code_references_its_closure_and_its_entry(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             engine = _engine(directory)
-            project = self._project(directory, '<package name="testwindow"/><entry usergame="Test.Game.Entry"/>', library=True)
+            project = self._project(directory, '<packages><li>testwindow</li></packages><entry><usergame>Test.Game.Entry</usergame></entry>', library=True)
             layout = projectgen.plan(project, engine)
             props = layout.files["Project.props"]
             for name in ["testcore", "testinput", "testwindow"]:
@@ -268,7 +270,7 @@ class Plan(unittest.TestCase):
             _package(engine, "testaudio", ["testcore"], module="Test.Audio.ModuleAudio")
             _package(engine, "testglue", ["testpad", "testgeneral"], auto=True, module="Test.Glue.ModuleGlue")
             _package(engine, "testinert", ["testcore"], module="Test.Inert.ModuleInert")
-            layout = projectgen.plan(self._project(directory, '<package name="testpad"/><package name="testgeneral"/><package name="testaudio"/>', library=False), engine)
+            layout = projectgen.plan(self._project(directory, '<packages><li>testpad</li><li>testgeneral</li><li>testaudio</li></packages>', library=False), engine)
             modules = "new global::Buckminster.IModule[] { new global::Test.Audio.ModuleAudio(), new global::Test.Pad.ModulePad(), new global::Test.Glue.ModuleGlue() }"
             self.assertIn(f'HostDesktop.Run("Test Game", null, {modules}, args)', layout.files[os.path.join("desktop", "Program.g.cs")])
             self.assertIn(f'HostWeb.Start("Test Game", null, {modules})', layout.files[os.path.join("web", "Program.g.cs")])
@@ -276,7 +278,7 @@ class Plan(unittest.TestCase):
     # The web executable mirrors the desktop one: same assembly name and library, the web host in place of the desktop one, the shared wasm link, and a page whose title is the project's name, escaped. It stays out of the solution, so a desktop build never needs the wasm link's inputs.
     def test_the_web_executable_mirrors_the_desktop_one(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            project = self._project(directory, '<entry usergame="Test.Game.Entry"/>', library=True, name="Test &lt;Game&gt;")
+            project = self._project(directory, '<entry><usergame>Test.Game.Entry</usergame></entry>', library=True, name="Test &lt;Game&gt;")
             layout = projectgen.plan(project, _engine(directory))
             web = layout.files[os.path.join("web", "Web.csproj")]
             self.assertIn('Sdk="Microsoft.NET.Sdk.WebAssembly"', web)
@@ -294,7 +296,7 @@ class Plan(unittest.TestCase):
     # A project's content/ reaches every executable that runs it: the desktop one reads it in place unless an export ships it, the game's tests read it in place, and the web one stages its mirror into the in-memory filesystem. The library compiles nothing from it.
     def test_content_reaches_each_executable(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            project = self._project(directory, '<entry usergame="Test.Game.Entry"/>', library=True)
+            project = self._project(directory, '<entry><usergame>Test.Game.Entry</usergame></entry>', library=True)
             _write(os.path.join(project, "content", "a.png"), "")
             layout = projectgen.plan(project, _engine(directory))
             self.assertEqual(layout.content, os.path.join(project, "content"))
@@ -312,7 +314,7 @@ class Plan(unittest.TestCase):
 
     def test_no_content_means_no_content_glue(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            layout = projectgen.plan(self._project(directory, '<entry usergame="Test.Game.Entry"/>', library=True), _engine(directory))
+            layout = projectgen.plan(self._project(directory, '<entry><usergame>Test.Game.Entry</usergame></entry>', library=True), _engine(directory))
             self.assertIsNone(layout.content)
             for name in [os.path.join("desktop", "Desktop.csproj"), os.path.join("web", "Web.csproj"), "ProjectTests.props"]:
                 self.assertNotIn("ContentDirectory", layout.files[name], name)
@@ -354,7 +356,7 @@ class Plan(unittest.TestCase):
     def test_structural_refusals(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             engine = _engine(directory)
-            entry_without_code = self._project(directory, '<entry usergame="Test.Game.Entry"/>', library=False)
+            entry_without_code = self._project(directory, '<entry><usergame>Test.Game.Entry</usergame></entry>', library=False)
             with self.assertRaises(projectgen.ProjectError):
                 projectgen.plan(entry_without_code, engine)
         with tempfile.TemporaryDirectory() as directory:
@@ -374,7 +376,7 @@ class Plan(unittest.TestCase):
         for include in ["$(BuckminsterRoot)src/testgeneral/cs/Test.testgeneral.csproj", "../engine/src/testgeneral/cs/Test.testgeneral.csproj"]:
             with self.subTest(include=include), tempfile.TemporaryDirectory() as directory:
                 engine = _engine(directory)
-                project = self._project(directory, '<package name="testcore"/>', library=False)
+                project = self._project(directory, '<packages><li>testcore</li></packages>', library=False)
                 _write(os.path.join(project, "Test.Game.csproj"), _csproj([include]))
                 with self.assertRaises(projectgen.ProjectError) as raised:
                     projectgen.plan(project, engine)
@@ -394,7 +396,7 @@ class Plan(unittest.TestCase):
     def test_the_projects_own_references_and_its_tests_references_pass(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             engine = _engine(directory)
-            project = self._project(directory, '<package name="testcore"/>', library=False)
+            project = self._project(directory, '<packages><li>testcore</li></packages>', library=False)
             _write(os.path.join(project, "Test.Game.csproj"), _csproj(["../shared/Test.Shared.csproj"]))
             _write(os.path.join(directory, "shared", "Test.Shared.csproj"), _csproj([]))
             # Tests never ship, so they may reach any engine project.
@@ -427,7 +429,7 @@ class Plan(unittest.TestCase):
             with self.assertRaises(projectgen.ProjectError) as raised:
                 projectgen.plan(without, engine)
             self.assertIn("rhl", str(raised.exception))
-            _write(os.path.join(without, "project.xml"), _project_xml('<package name="rhl"/>'))
+            _write(os.path.join(without, "project.xml"), _project_xml('<packages><li>rhl</li></packages>'))
             self.assertIsNotNone(projectgen.plan(without, engine).shaders)
 
     def test_tests_without_a_library_are_refused(self) -> None:

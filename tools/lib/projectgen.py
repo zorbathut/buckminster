@@ -26,7 +26,7 @@ _CONTENT_OPTION = "Buckminster.ContentDirectory"
 # Where a web build stages the content, in the runtime's in-memory filesystem.
 _WEB_CONTENT_ROOT = "/content"
 # project.xml's format version.
-PROJECT_FORMAT = "1"
+PROJECT_FORMAT = "2"
 
 _HOST_DESKTOP_PROJECT = os.path.join("src", "host-desktop", "cs", "Buckminster.Host.Desktop.csproj")
 _HOST_WEB_PROJECT = os.path.join("src", "host-web", "cs", "Buckminster.Host.Web.csproj")
@@ -75,31 +75,14 @@ class Project:
 def parse_project(text: str, source: str) -> Project:
     reader = strictxml.Reader(source, ProjectError)
     root = reader.parse(text, "project", PROJECT_FORMAT)
-    reader.refuse_unknown_attributes(root, {"format", "name"})
-    reader.refuse_text(root)
-    name = reader.required_attribute(root, "name")
-    packages: list[str] = []
+    fields = reader.fields(root, {"name"}, {"packages", "entry"}, "")
+    name = reader.text(fields["name"], "")
+    packages = reader.items(fields["packages"], "") if "packages" in fields else []
     usergame: str | None = None
-    entry_seen = False
-    for child in root:
-        reader.refuse_text(child)
-        reader.refuse_children(child)
-        if child.tag == "package":
-            reader.refuse_unknown_attributes(child, {"name"})
-            package = reader.required_attribute(child, "name")
-            if package in packages:
-                raise ProjectError(f"{source}: package '{package}' is listed twice")
-            packages.append(package)
-        elif child.tag == "entry":
-            reader.refuse_unknown_attributes(child, {"usergame"})
-            if entry_seen:
-                raise ProjectError(f"{source}: more than one <entry>")
-            entry_seen = True
-            usergame = reader.required_attribute(child, "usergame")
-            if not _DOTTED_IDENTIFIER.fullmatch(usergame):
-                raise ProjectError(f"{source}: <entry usergame=\"{usergame}\"> must be a type's full name, like My.Game.Usergame")
-        else:
-            raise ProjectError(f"{source}: unknown element <{child.tag}> (known: <package>, <entry>)")
+    if "entry" in fields:
+        usergame = reader.text(reader.fields(fields["entry"], {"usergame"}, set(), "<entry>")["usergame"], "<entry>")
+        if not _DOTTED_IDENTIFIER.fullmatch(usergame):
+            raise reader.fail_at("<entry>", f"<usergame>{usergame}</usergame> must be a type's full name, like My.Game.Usergame")
     return Project(name=name, packages=tuple(packages), usergame=usergame)
 
 
@@ -162,7 +145,7 @@ def _refuse_engine_references(library: str, engine_root: str, packages: dict[str
         properties = {"BuckminsterRoot": engine_root.rstrip("/\\") + "/", "MSBuildThisFileDirectory": os.path.dirname(csproj) + "/"}
         for reference in _references(csproj, properties, "the tool reads which engine packages the project's library reaches from it"):
             if reference in by_project:
-                raise ProjectError(f"{csproj} references the engine package '{by_project[reference]}' itself; remove that ProjectReference and list the package in {source} (<package name=\"{by_project[reference]}\"/>), the one way a project takes engine packages, whose list decides the native code an export links")
+                raise ProjectError(f"{csproj} references the engine package '{by_project[reference]}' itself; remove that ProjectReference and list the package in {source}'s <packages> (<li>{by_project[reference]}</li>), the one way a project takes engine packages, whose list decides the native code an export links")
             if not reference.startswith(engine_src):
                 pending.append(reference)
 
@@ -345,7 +328,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
     for csproj in project_csprojs(project_dir):
         _refuse_platform_imports(csproj)
     if library is None and project.usergame is not None:
-        raise ProjectError(f"{source}: <entry usergame=\"{project.usergame}\"> names code, but the project has no library csproj to hold it")
+        raise ProjectError(f"{source}: <entry>'s <usergame>{project.usergame}</usergame> names code, but the project has no library csproj to hold it")
     # The executable copies every assembly it references into one directory, so a name it shares with one of them is a collision.
     taken = {os.path.splitext(os.path.basename(packages[name].project))[0].lower() for name in packages}
     taken.add(os.path.splitext(os.path.basename(_HOST_DESKTOP_PROJECT))[0].lower())
@@ -361,7 +344,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
     shaders = shadergen.project_tree(project_dir, GENERATED_DIR, CONTENT_DIR, os.path.splitext(os.path.basename(library))[0]) if library is not None else None
     # A set's generated class is written against the RHL's types.
     if shaders is not None and shaders.shadersets and _RHL_PACKAGE not in closure:
-        raise ProjectError(f"{source}: {os.path.relpath(shaders.shadersets[0], project_dir)} is a shader set, which needs the '{_RHL_PACKAGE}' package; add <package name=\"{_RHL_PACKAGE}\"/>")
+        raise ProjectError(f"{source}: {os.path.relpath(shaders.shadersets[0], project_dir)} is a shader set, which needs the '{_RHL_PACKAGE}' package; add <li>{_RHL_PACKAGE}</li> to its <packages>")
     if library is None:
         stray = shadergen.project_tree(project_dir, GENERATED_DIR, CONTENT_DIR, "")
         stray_files = [*stray.sources, *stray.shadersets]
@@ -424,7 +407,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         f"        <!-- A library's sources are everything under the project root except its tests, its content and this directory. -->",
         f"        <DefaultItemExcludes>$(DefaultItemExcludes);tests/**;{CONTENT_DIR}/**;.buckminster/**</DefaultItemExcludes>",
         "    </PropertyGroup>",
-        "    <!-- The package closure of project.xml's <package> list, dependencies first. -->",
+        "    <!-- The package closure of project.xml's <packages> list, dependencies first. -->",
         "    <ItemGroup>",
         package_refs,
         "    </ItemGroup>",

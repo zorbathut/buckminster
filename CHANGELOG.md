@@ -15,12 +15,12 @@ All notable changes to this project will be documented in this file.
 ### Breaking
 
 - A project whose tree holds a license file that can't ship (empty, not text, or crediting nothing in `content/`) or a text file named almost like one (`MyLicense.txt`) no longer builds.
-- Shader sets and shader modes are format 2, with every value a child element (`.shaderset`, `shadermodes.xml`); format-1 files are refused.
+- Project files, shader sets and shader modes are format 2, with every value a child element (`project.xml`, `.shaderset`, `shadermodes.xml`); format-1 files are refused.
 - `RootRegistry::new` takes the kind's lock classes.
 - `UsergameContext`'s constructor, `HostBoot.Start`, `HostDesktop.Run` and `HostWeb.Start` take the project's package modules.
 - Referencing `Buckminster.Core` no longer ships the desktop native library: a desktop executable imports `src/NativeDesktop.props` for it.
 - A project's own csproj can't import `src/WasmLink.props` or `src/NativeDesktop.props`: the tooling's generated executables carry each platform's wiring.
-- A project's library can't reference an engine package's csproj itself; it lists the package in `project.xml` (`<package>`).
+- A project's library can't reference an engine package's csproj itself; it lists the package in `project.xml` (`<packages>`).
 - `byte_index` and `utf16_index` moved from `buckminster_text::editing` to `buckminster_general::unicode`, and `grapheme_lengths` is gone from the public API.
 - `./tool.bat export` builds an export's native library itself, so the `build-rust-export`, `build-rust-wasm-export` and `build-rust-wasm-export-threads` build targets are gone.
 - The `build-rust-wasm-threads` build target is `build-rust-wasm-threads-release`, since threaded web builds link release-profile Rust.

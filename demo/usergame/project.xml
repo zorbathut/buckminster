@@ -1,8 +1,13 @@
-<project format="1" name="Buckminster Demo">
-    <package name="windowing"/>
-    <package name="rll"/>
-    <package name="rhl"/>
-    <package name="format-png-read"/>
-    <package name="gamepad"/>
-    <entry usergame="Buckminster.Usergame.Demo.UsergameDemo"/>
+<project format="2">
+    <name>Buckminster Demo</name>
+    <packages>
+        <li>windowing</li>
+        <li>rll</li>
+        <li>rhl</li>
+        <li>format-png-read</li>
+        <li>gamepad</li>
+    </packages>
+    <entry>
+        <usergame>Buckminster.Usergame.Demo.UsergameDemo</usergame>
+    </entry>
 </project>

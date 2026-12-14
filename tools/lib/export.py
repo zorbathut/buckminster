@@ -402,8 +402,8 @@ def check_link_set(cargo: str, packages: dict[str, projectgen.Package], game: st
         raise RuntimeError(f"can't check what the export linked: {error}") from error
     unlinked = linkset.unlinked_packages(packages, shipped_assemblies(game, target), linked)
     if unlinked:
-        listing = ", ".join(f"<package name=\"{name}\"/>" for name in unlinked)
-        raise ExportError(f"the export ships the assemblies of packages its project.xml doesn't list, so their native code isn't linked: the project reaches them some other way (a ProjectReference, a Directory.Build.props, an import); list them in project.xml: {listing}")
+        listing = "".join(f"<li>{name}</li>" for name in unlinked)
+        raise ExportError(f"the export ships the assemblies of packages its project.xml doesn't list, so their native code isn't linked: the project reaches them some other way (a ProjectReference, a Directory.Build.props, an import); list them in project.xml's <packages>: {listing}")
 
 
 def engine_built(binaries: list[Binary]) -> set[str]:
