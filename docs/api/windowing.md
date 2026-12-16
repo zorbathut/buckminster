@@ -494,7 +494,10 @@ public sealed class ModuleWindow : IModule
     /// The window module a host boot-lists beside its platform module; it finds the platform and ModuleEvents at Initialize.
     public ModuleWindow();
 
-    /// Creates a window of width x height in unit. Its Width, Height and Scale start as the platform best knew them at creation and may change before its first frame (a Wayland window learns its scale once shown; a web page lays its canvas out to its own CSS), so whatever depends on them follows Resized and ScaleChanged rather than reading them once.
+    /// Whether this run has windows; where it hasn't, CreateWindow refuses. Fixed for the run.
+    public bool CanCreateWindows { get; }
+
+    /// Creates a window of width x height in unit; refused on a run with no windows (CanCreateWindows). Its Width, Height and Scale start as the platform best knew them at creation and may change before its first frame (a Wayland window learns its scale once shown; a web page lays its canvas out to its own CSS), so whatever depends on them follows Resized and ScaleChanged rather than reading them once.
     public Window CreateWindow(string title, uint width, uint height, WindowSizeUnit unit);
 }
 
@@ -865,6 +868,9 @@ public interface IPlatformSemantics
 /// A platform's native windows, which the boot list's ModuleWindow creates and destroys through: exactly the window operations it consumes. A host's platform module implements it; event delivery is the separate IPlatformEventSource.
 public interface IPlatformWindowing
 {
+    /// Whether this platform has windows at all; where it hasn't, CreateNativeWindow refuses. Fixed for the life of the platform. Modules read it as ModuleWindow.CanCreateWindows.
+    bool CanCreateWindows { get; }
+
     /// A new native window of width x height in unit, its handle minted by the platform's window allocator, with its client size in physical pixels and its display scale as best known at creation. A later difference is reported as an event, so the platform's tracking must start from these same values.
     NativeWindowCreated CreateNativeWindow(string title, uint width, uint height, WindowSizeUnit unit);
 

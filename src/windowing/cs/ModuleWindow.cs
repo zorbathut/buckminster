@@ -72,12 +72,18 @@ public sealed class ModuleWindow : IModule
         get { return windows; }
     }
 
+    /// <summary>Whether this run has windows; where it hasn't, <see cref="CreateWindow"/> refuses. Fixed for the run.</summary>
+    public bool CanCreateWindows
+    {
+        get { return Platform.CanCreateWindows; }
+    }
+
     internal IPlatformWindowing Platform
     {
         get { return platform ?? throw new InvalidOperationException("ModuleWindow has no platform until the engine initializes it"); }
     }
 
-    /// <summary>Creates a window of <paramref name="width"/> x <paramref name="height"/> in <paramref name="unit"/>. Its <see cref="Window.Width"/>, <see cref="Window.Height"/> and <see cref="Window.Scale"/> start as the platform best knew them at creation and may change before its first frame (a Wayland window learns its scale once shown; a web page lays its canvas out to its own CSS), so whatever depends on them follows <see cref="Window.Resized"/> and <see cref="Window.ScaleChanged"/> rather than reading them once.</summary>
+    /// <summary>Creates a window of <paramref name="width"/> x <paramref name="height"/> in <paramref name="unit"/>; refused on a run with no windows (<see cref="CanCreateWindows"/>). Its <see cref="Window.Width"/>, <see cref="Window.Height"/> and <see cref="Window.Scale"/> start as the platform best knew them at creation and may change before its first frame (a Wayland window learns its scale once shown; a web page lays its canvas out to its own CSS), so whatever depends on them follows <see cref="Window.Resized"/> and <see cref="Window.ScaleChanged"/> rather than reading them once.</summary>
     public Window CreateWindow(string title, uint width, uint height, WindowSizeUnit unit)
     {
         NativeWindowCreated created = Platform.CreateNativeWindow(title, width, height, unit);

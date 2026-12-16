@@ -70,6 +70,11 @@ public class ModulePlatformFake : IModule, IPlatformEventSource, IPlatformWindow
     /// <summary>The display scale windows are created at, as a monitor's would be. A test changing it later pushes the scale change itself.</summary>
     public float DisplayScale { get; set; } = 1f;
 
+    bool IPlatformWindowing.CanCreateWindows
+    {
+        get { return true; }
+    }
+
     /// <summary>Every creation request, in order.</summary>
     public List<(uint Width, uint Height, WindowSizeUnit Unit)> CreateRequests { get; } = new List<(uint, uint, WindowSizeUnit)>();
 
