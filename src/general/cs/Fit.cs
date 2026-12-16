@@ -36,6 +36,17 @@ public readonly record struct FitPolicy(Vector2F DesignSize, FitAspect Aspect, F
 /// <param name="DesignOrigin">The device pixel where the design's (0, 0) lands when the design is centred in the viewport, as a camera centring it does (demo Pong's), rounded half up to a whole pixel. A consumer that anchors the design at the viewport's top-left, as a UI does, uses <see cref="Pixels"/>' corner instead.</param>
 public readonly record struct FitResult(float Scale, Vector2F Viewport, Rect2I Pixels, Vector2I DesignOrigin)
 {
+    /// <summary>No fit: one design unit per device pixel, the viewport the whole surface, the design's (0, 0) at its top-left. What a design with no fit policy draws at.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">A negative surface size.</exception>
+    public static FitResult Unscaled(Vector2I surfacePixels)
+    {
+        if (surfacePixels.X < 0 || surfacePixels.Y < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(surfacePixels), surfacePixels, "A surface's size can't be negative.");
+        }
+        return new FitResult(1, new Vector2F(surfacePixels.X, surfacePixels.Y), new Rect2I(new Vector2I(0, 0), surfacePixels), new Vector2I(0, 0));
+    }
+
     /// <summary>The fit of <paramref name="policy"/> to a surface of <paramref name="surfacePixels"/> device pixels. A surface with no area (a minimized window) fits at scale 1 with nothing shown.</summary>
     public static FitResult FromSurface(FitPolicy policy, Vector2I surfacePixels)
     {

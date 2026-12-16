@@ -369,6 +369,9 @@ public readonly struct FitResult : IEquatable<FitResult>
 
     /// The fit of policy to a surface of surfacePixels device pixels. A surface with no area (a minimized window) fits at scale 1 with nothing shown.
     public static FitResult FromSurface(FitPolicy policy, Vector2I surfacePixels);
+
+    /// No fit: one design unit per device pixel, the viewport the whole surface, the design's (0, 0) at its top-left. What a design with no fit policy draws at.
+    public static FitResult Unscaled(Vector2I surfacePixels);
 }
 
 /// How a fit's scale steps (FitPolicy).
