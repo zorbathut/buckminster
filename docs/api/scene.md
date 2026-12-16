@@ -9,6 +9,21 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster.Scene`
 
 ```csharp
+/// A region that reports overlaps: an axis-aligned rectangle in its own space, which its tree checks against every other area's after each tick (the Areas phase), emitting Entered and Exited on both areas of a pair. Its global transform may scale, flip and translate it, but not rotate or skew it: the Areas phase refuses one that does. Rectangles are half-open, so areas that only touch don't overlap.
+public class Area2D : Node2D
+{
+    /// Emitted when another area starts overlapping this one, with that area.
+    public static readonly Signal<Area2D> Entered;
+
+    /// Emitted when another area stops overlapping this one, with that area. Not emitted when either is destroyed.
+    public static readonly Signal<Area2D> Exited;
+    public Area2D();
+
+    /// The region in the area's own space; empty by default, which overlaps nothing.
+    public Rect2F Rect { get; set; }
+    protected override void RecordState(Dec.Recorder recorder);
+}
+
 /// The plain holder: a non-spatial node that does nothing but hold any number of non-spatial children, in order.
 public class Group : Node
 {
@@ -227,7 +242,7 @@ public sealed class SceneTree : Dec.IRecordable
     /// A tree read back from Write's XML. No hooks run: the state is complete.
     public static SceneTree Read(string xml);
 
-    /// Ticks the tree once with frame as its input (Input), in phases, each followed by delivering the signals it queued: every node in it ticks, by TickPriority then tree order, from the list of nodes as the tick starts (a node added during the tick starts next tick; a node destroyed during it doesn't tick again). Sim code runs throughout, so the live-input services refuse (SimLockout).
+    /// Ticks the tree once with frame as its input (Input), in phases, each followed by delivering the signals it queued: every node in it ticks, by TickPriority then tree order, from the list of nodes as the tick starts (a node added during the tick starts next tick; a node destroyed during it doesn't tick again); then the areas' overlaps update (Area2D). Sim code runs throughout, so the live-input services refuse (SimLockout).
     public void Tick(double dt, InputFrame frame);
     public override string ToString();
 

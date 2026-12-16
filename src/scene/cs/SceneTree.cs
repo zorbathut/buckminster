@@ -24,6 +24,8 @@ public sealed class SceneTree : Dec.IRecordable
     private List<int> free = new List<int>();
     private List<PendingSignal> queue = new List<PendingSignal>();
     private long ticks;
+    // The pairs of areas overlapping as of the last Areas phase, each ordered by tree order then, the pairs in the order they began.
+    private List<AreaOverlap> overlaps = new List<AreaOverlap>();
     // The input of the tick running now, null outside one.
     [SceneTransient]
     private InputFrame? input;
@@ -93,7 +95,7 @@ public sealed class SceneTree : Dec.IRecordable
         return new ActiveScope(this, active.Count);
     }
 
-    /// <summary>Ticks the tree once with <paramref name="frame"/> as its input (<see cref="Node.Input"/>), in phases, each followed by delivering the signals it queued: every node in it ticks, by <see cref="Node.TickPriority"/> then tree order, from the list of nodes as the tick starts (a node added during the tick starts next tick; a node destroyed during it doesn't tick again). Sim code runs throughout, so the live-input services refuse (<see cref="SimLockout"/>).</summary>
+    /// <summary>Ticks the tree once with <paramref name="frame"/> as its input (<see cref="Node.Input"/>), in phases, each followed by delivering the signals it queued: every node in it ticks, by <see cref="Node.TickPriority"/> then tree order, from the list of nodes as the tick starts (a node added during the tick starts next tick; a node destroyed during it doesn't tick again); then the areas' overlaps update (<see cref="Area2D"/>). Sim code runs throughout, so the live-input services refuse (<see cref="SimLockout"/>).</summary>
     public void Tick(double dt, InputFrame frame)
     {
         RefuseBusy("tick");
@@ -131,6 +133,8 @@ public sealed class SceneTree : Dec.IRecordable
                 node.RunTick(dt);
             }
         }
+        DrainSignals();
+        UpdateAreas();
         DrainSignals();
     }
 
@@ -174,6 +178,7 @@ public sealed class SceneTree : Dec.IRecordable
         recorder.Record(ref free, "free");
         recorder.Record(ref queue, "queue");
         recorder.Record(ref ticks, "ticks");
+        recorder.Record(ref overlaps, "overlaps");
     }
 
     public override string ToString()
@@ -333,6 +338,60 @@ public sealed class SceneTree : Dec.IRecordable
         }
     }
 
+    // The Areas phase: finds which areas overlap now, in tree order, and emits Exited for each pair that stopped (in the order the pairs began), then Entered for each that started, on both of its areas. A pair losing an area to destruction ends without a signal. Compares every pair, so it's quadratic in the tree's areas.
+    private void UpdateAreas()
+    {
+        List<Area2D> areas = new List<Area2D>();
+        if (root != null)
+        {
+            foreach (Node node in root.PreOrder())
+            {
+                if (node is Area2D area && node.IsReady)
+                {
+                    areas.Add(area);
+                }
+            }
+        }
+        List<Rect2F> rects = areas.ConvertAll(area => area.GlobalRect());
+        List<AreaOverlap> now = new List<AreaOverlap>();
+        for (int first = 0; first < areas.Count; ++first)
+        {
+            for (int second = first + 1; second < areas.Count; ++second)
+            {
+                if (Area2D.Overlap(rects[first], rects[second]))
+                {
+                    now.Add(new AreaOverlap { First = areas[first].Id, Second = areas[second].Id });
+                }
+            }
+        }
+        List<AreaOverlap> was = overlaps;
+        List<AreaOverlap> kept = new List<AreaOverlap>();
+        foreach (AreaOverlap pair in was)
+        {
+            if (now.Exists(other => other.Same(pair)))
+            {
+                kept.Add(pair);
+            }
+            else if (Lookup(pair.First) is Area2D first && Lookup(pair.Second) is Area2D second)
+            {
+                first.Emit(Area2D.Exited, second);
+                second.Emit(Area2D.Exited, first);
+            }
+        }
+        foreach (AreaOverlap pair in now)
+        {
+            if (!was.Exists(other => other.Same(pair)))
+            {
+                kept.Add(pair);
+                Area2D first = (Area2D)Lookup(pair.First)!;
+                Area2D second = (Area2D)Lookup(pair.Second)!;
+                first.Emit(Area2D.Entered, second);
+                second.Emit(Area2D.Entered, first);
+            }
+        }
+        overlaps = kept;
+    }
+
     private NodeId Allocate(Node node)
     {
         int index;
@@ -444,5 +503,24 @@ internal sealed class PendingSignal : Dec.IRecordable
         recorder.Record(ref Target, "Target");
         recorder.Record(ref Method, "Method");
         recorder.Shared().Record(ref Argument, "Argument");
+    }
+}
+
+// Two areas overlapping, each named by its id, the earlier in tree order first as the overlap began.
+internal sealed class AreaOverlap : Dec.IRecordable
+{
+    public NodeId First;
+    public NodeId Second;
+
+    // The same two areas, whichever came first in tree order.
+    public bool Same(AreaOverlap other)
+    {
+        return (First == other.First && Second == other.Second) || (First == other.Second && Second == other.First);
+    }
+
+    public void Record(Dec.Recorder recorder)
+    {
+        recorder.Record(ref First, "First");
+        recorder.Record(ref Second, "Second");
     }
 }
