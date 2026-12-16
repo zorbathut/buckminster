@@ -90,5 +90,27 @@ class ModulesInitialized(unittest.TestCase):
             self.assertIn(f'const string ModulesInitialized = "{projectsmoke.MODULES_INITIALIZED}";', source.read())
 
 
+class JudgeHeadless(unittest.TestCase):
+    _RUNNING = f"{_INITIALIZED}\n"
+
+    def test_a_run_still_going_with_every_module_passes(self) -> None:
+        self.assertEqual(projectsmoke.judge_headless(None, self._RUNNING, "", _MODULES), [])
+
+    def test_a_run_that_exited_clean_passes(self) -> None:
+        self.assertEqual(projectsmoke.judge_headless(0, f"{_INITIALIZED}\nBUCKMINSTER-EXIT ticks=100\n", "", _MODULES), [])
+
+    def test_each_failure_fails_alone(self) -> None:
+        cases = {
+            "a missing module": (None, self._RUNNING.replace("Fixture.ModuleGamepad", "Fixture.ModuleOther"), ""),
+            "no modules record": (None, "", ""),
+            "a warning": (None, self._RUNNING, "[Warn] cs ./x.cs:1 careful\n"),
+            "a nonzero exit": (134, f"{_INITIALIZED}\nBUCKMINSTER-EXIT ticks=100\n", ""),
+            "an exit with no sentinel": (0, self._RUNNING, ""),
+        }
+        for name, (returncode, stdout, stderr) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(len(projectsmoke.judge_headless(returncode, stdout, stderr, _MODULES)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

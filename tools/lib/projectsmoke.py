@@ -1,4 +1,4 @@
-"""The generic project smokes: the run every project gets from the tooling, whatever its code does, so a project can't go unrun. A desktop run starts the project's executable windowed, on Linux in an X session of its own (xsession) on lavapipe, on macOS on the session's own desktop (macsession), waits for its first frame, lets it run DWELL seconds, then asks each of its windows to close, as a window manager's close button does, and requires a clean exit: code 0, the host's exit sentinel after at least one tick, nothing on stderr. A web run loads the project's published page in a headed browser, on whatever screen the caller gives it, waits for its first frame, lets it run DWELL seconds, and requires a console with nothing at warning level or above; a canvas has no close request, so the web run has no shutdown to judge. The evidence of a first frame is the RLL's first-present record (websmoke.FIRST_PRESENT). Either run also requires the engine's record of its initialized modules (MODULES_INITIALIZED) to name every package module of the project's closure, which the caller derives from the project (projectgen), so a package listed is a module started, with code or without. The pure verdicts are pinned by projectsmoke_test.py."""
+"""The generic project smokes: the run every project gets from the tooling, whatever its code does, so a project can't go unrun. A desktop run starts the project's executable windowed, on Linux in an X session of its own (xsession) on lavapipe, on macOS on the session's own desktop (macsession), waits for its first frame, lets it run DWELL seconds, then asks each of its windows to close, as a window manager's close button does, and requires a clean exit: code 0, the host's exit sentinel after at least one tick, nothing on stderr. A web run loads the project's published page in a headed browser, on whatever screen the caller gives it, waits for its first frame, lets it run DWELL seconds, and requires a console with nothing at warning level or above; a canvas has no close request, so the web run has no shutdown to judge. The evidence of a first frame is the RLL's first-present record (websmoke.FIRST_PRESENT). A headless run starts the project's executable with --headless, waits for its modules to initialize, lets it run DWELL seconds, then ends it unless it exited by itself, which is judged by its exit code and sentinel; it requires nothing on stderr, and neither a frame nor a clean shutdown, since a headless run has no frame and nothing in it need quit. So a run that hangs once its modules are up, or never ticks, still passes: a headless run logs nothing per tick to check. Every run also requires the engine's record of its initialized modules (MODULES_INITIALIZED) to name every package module of the project's closure, which the caller derives from the project (projectgen), so a package listed is a module started, with code or without, windowed or headless. The pure verdicts are pinned by projectsmoke_test.py."""
 
 import contextlib
 import enum
@@ -51,6 +51,12 @@ def judge_desktop(returncode: int, stdout: str, stderr: str, modules: list[str])
     """Why a desktop run that exited failed, or an empty list for a pass. `modules` are the full type names of the project's package modules."""
     lines = stdout.splitlines()
     return desktopsmoke.returncode_reasons(returncode) + desktopsmoke.sentinel_reasons(stdout, 1) + _present_reasons(lines) + _modules_reasons(lines, modules) + desktopsmoke.stderr_reasons(stderr)
+
+
+def judge_headless(returncode: int | None, stdout: str, stderr: str, modules: list[str]) -> list[str]:
+    """Why a headless run failed, or an empty list for a pass. `returncode` is None when the run was still going when the smoke ended it, which is no failure; a run that exited by itself is judged by how. `modules` are the full type names of the project's package modules."""
+    exited = [] if returncode is None else desktopsmoke.returncode_reasons(returncode) + desktopsmoke.sentinel_reasons(stdout, 1)
+    return exited + _modules_reasons(stdout.splitlines(), modules) + desktopsmoke.stderr_reasons(stderr)
 
 
 def judge_web(console: list[str], modules: list[str]) -> list[str]:
@@ -154,6 +160,47 @@ def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str, modules: list[str
             return windowsmoke.Outcome(stdout.text(), stderr.text(), judge_desktop(host.returncode, stdout.text(), stderr.text(), modules))
         finally:
             xsession.stop(host)
+
+
+@timing.timed_judged("smoke")
+def run_headless(dotnet: str, dll: str, cwd: str, modules: list[str]) -> windowsmoke.Outcome:
+    """Runs a project's built desktop executable `dll` with --headless and judges it, `modules` being its package modules' full type names."""
+    command = [dotnet, dll, "--headless"]
+    print("Executing: " + " ".join(command))
+    host = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+    try:
+        assert host.stdout is not None and host.stderr is not None
+        stdout = xsession.OutputCollector(host.stdout)
+        stderr = xsession.OutputCollector(host.stderr)
+        broke_off = _drive_headless(host, stdout)
+        # None while it still runs after the dwell, when ending it is the smoke's doing, not a failure.
+        returncode = host.poll()
+        xsession.stop(host)
+        stdout.join(_EXIT_TIMEOUT)
+        stderr.join(_EXIT_TIMEOUT)
+        if broke_off is not None:
+            return windowsmoke.Outcome(stdout.text(), stderr.text(), [broke_off, *desktopsmoke.stderr_reasons(stderr.text())])
+        return windowsmoke.Outcome(stdout.text(), stderr.text(), judge_headless(returncode, stdout.text(), stderr.text(), modules))
+    finally:
+        xsession.stop(host)
+
+
+def _drive_headless(host: subprocess.Popen[str], stdout: xsession.OutputCollector) -> str | None:
+    """Waits for the modules to initialize, then dwells. Returns why the smoke had to end the run early, or None."""
+    deadline = time.monotonic() + _START_TIMEOUT
+    while MODULES_INITIALIZED not in stdout.text():
+        remaining = deadline - time.monotonic()
+        if host.poll() is not None:
+            # Exited before its modules all initialized: the verdict names what's missing.
+            return None
+        if remaining <= 0:
+            return f"the modules never all initialized within {_START_TIMEOUT}s"
+        stdout.wait(min(remaining, 1.0))
+    try:
+        host.wait(timeout=DWELL)
+    except subprocess.TimeoutExpired:
+        pass
+    return None
 
 
 def _drive_desktop(host: subprocess.Popen[str], stdout: xsession.OutputCollector, session: DesktopSession, ending: Ending) -> str | None:

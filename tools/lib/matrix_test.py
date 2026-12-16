@@ -250,10 +250,10 @@ class RealRows(unittest.TestCase):
 
 
 class ProjectRows(unittest.TestCase):
-    def test_each_project_gets_a_desktop_run_and_a_published_web_run_per_browser(self) -> None:
+    def test_each_project_gets_a_desktop_run_a_headless_run_and_a_published_web_run_per_browser(self) -> None:
         rows = _rows_for([os.path.join("engine", "demo", "zeta")])
         _validate(rows)
-        self.assertEqual([name for name in _names(rows) if name.startswith("project-")], ["project-desktop-zeta", "project-web-publish-zeta", "project-web-zeta", "project-web-zeta-firefox", "project-web-zeta-safari"])  # pyright: ignore[reportArgumentType]
+        self.assertEqual([name for name in _names(rows) if name.startswith("project-")], ["project-desktop-zeta", "project-headless-zeta", "project-web-publish-zeta", "project-web-zeta", "project-web-zeta-firefox", "project-web-zeta-safari"])  # pyright: ignore[reportArgumentType]
         by_name = {row.name: row for row in rows}
         self.assertEqual(by_name["project-web-zeta-firefox"].needs, ("project-web-publish-zeta",))
 
