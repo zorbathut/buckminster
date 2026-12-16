@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 - Zoom for any part of a UI (`Node.Zoom`).
 - A scenegraph whose trees clone, save and checksum (`scene` package, `SceneTree`, `Node`), with overlap-reporting areas (`Area2D`).
 - A 2D affine transform (`Transform2F`).
+- Scissor rects for render passes (`RenderPassEncoder.SetScissorRect`, `Pass.SetScissor`).
 - Serializing, cloning and checksumming game state with Dec (`dec` package).
 - Testing: offscreen render surfaces for a project's own tests (`ModulePlatformFakeRendering`).
 - Tooling: building and testing on macOS, the web build in Safari (`-safari` rows).

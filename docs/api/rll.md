@@ -1304,6 +1304,9 @@ public sealed class RenderPassEncoder : IDisposable
     /// Sets the pipeline later draws use.
     public void SetPipeline(RenderPipeline pipeline);
 
+    /// Sets the scissor rect: later draws write only the pixels inside it, `width` x `height` from (`x`, `y`), in the attachments' pixels from their top-left. It must lie within the attachments, which is checked as WebGPU's validation, so a rect past them is a device error. A pass starts with the whole attachment.
+    public void SetScissorRect(uint x, uint y, uint width, uint height);
+
     /// Binds a range of a buffer as vertex buffer `slot`: from `offset` to the end, or `size` bytes.
     public void SetVertexBuffer(uint slot, RenderBuffer buffer, ulong offset = 0, ulong? size = null);
 }

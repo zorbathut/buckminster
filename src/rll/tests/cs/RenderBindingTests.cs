@@ -309,6 +309,44 @@ public class RenderBindingTests
         AssertPixel(pixels, 4, 3, 1, 255, 0, 0);
     }
 
+    // A full-target quad drawn under a scissor rect lands only inside the rect; the clear stays outside it.
+    [Test]
+    public async Task ScissorRect_ClipsADrawToTheRect()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
+        byte[] pixels;
+        {
+            using Rig rig = MakeRig(device, [1f, 0f, 0f, 1f]);
+            using RenderPipeline pipeline = TintPipeline(rig);
+            float[] vertices = { -1f, 1f, 0.5f, 1f, 1f, 0.5f, -1f, -1f, 0.5f, 1f, -1f, 0.5f };
+            using RenderBuffer vertexBuffer = Upload(device, RenderBufferUsage.Vertex, vertices);
+            using RenderBuffer indexBuffer = Upload(device, RenderBufferUsage.Index, new ushort[] { 0, 2, 1, 1, 2, 3 });
+            using RenderTexture texture = Target(device, 4, 4);
+            Render(device, texture, null, pass =>
+            {
+                pass.SetPipeline(pipeline);
+                pass.SetVertexBuffer(0, vertexBuffer);
+                pass.SetIndexBuffer(indexBuffer, RenderIndexFormat.Uint16);
+                pass.SetBindGroup(0, rig.TintGroup, [0]);
+                pass.SetScissorRect(1, 2, 2, 1);
+                pass.DrawIndexed(6);
+            });
+            pixels = await RenderTest.ReadRgba8(context, demesne, texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        for (uint y = 0; y < 4; y++)
+        {
+            for (uint x = 0; x < 4; x++)
+            {
+                bool inside = x >= 1 && x < 3 && y == 2;
+                AssertPixel(pixels, 4, x, y, inside ? (byte)255 : (byte)0, 0, 0);
+            }
+        }
+    }
+
     // Source-over alpha blending: half-transparent white over opaque black is linear 0.5, stored sRGB-encoded.
     [Test]
     public async Task Blend_SourceOver_MixesByAlpha()

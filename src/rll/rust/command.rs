@@ -283,6 +283,20 @@ impl RenderPassEncoderEntry {
         Ok(())
     }
 
+    /// Sets the scissor rect: later draws write only the pixels inside it, `width` x `height` from (`x`, `y`), in the attachments' pixels from their top-left. It must lie within the attachments, which is checked as WebGPU's validation, so a rect past them is a device error. A pass starts with the whole attachment.
+    #[expect(unused_variables)]
+    pub(crate) fn set_scissor_rect(
+        &mut self,
+        pass: Rid<handle::RenderPassEncoder>,
+        ctx: PassCtx<'_>,
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    ) {
+        unsafe { wg::wgpuRenderPassEncoderSetScissorRect(self.pass, x, y, width, height) };
+    }
+
     /// Draws primitives from the bound vertex buffers.
     #[expect(unused_variables)]
     pub(crate) fn draw(

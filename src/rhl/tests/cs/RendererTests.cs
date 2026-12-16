@@ -775,6 +775,66 @@ public class RendererTests
         Assert.That(Pixel(pixels, width, 7, 1), Is.EqualTo(new byte[] { 0, 0, 255 }), "the second quad came after it");
     }
 
+    // A scissor clips the draws made after it, each to the rect set when it was made; draws before the first scissor are unclipped.
+    [Test]
+    public async Task Scissor_ClipsTheDrawsAfterIt()
+    {
+        const uint width = 8;
+        const uint height = 4;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, width, height);
+            ShaderSet quads = renderer.LoadShaderSet(ShaderSetQuad.Document);
+            ShaderSet solid = renderer.LoadShaderSet(ShaderSetSolid.Document);
+            using Texture white = White(renderer);
+            using Sampler sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            using Material blue = quads.CreateMaterial();
+            blue.SetTexture("image", white);
+            blue.SetSampler("imageSampler", sampler);
+            blue.Set("tint", new Vector4(0f, 0f, 1f, 1f));
+            using Material red = solid.CreateMaterial();
+            using Mesh quad = UnitQuad(renderer);
+            using Mesh full = FullTarget(renderer);
+            Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+            {
+                new Drawable(full, red).Draw(pass);
+                pass.SetScissor(new Rect2I(new Vector2I(2, 0), new Vector2I(4, 4)));
+                new Drawable(quad, blue).Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(0, 0, 8, 2, width, height), DrawTint = Vector4.One });
+                pass.SetScissor(new Rect2I(new Vector2I(6, 0), new Vector2I(8, 4)));
+                new Drawable(quad, blue).Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(0, 2, 8, 2, width, height), DrawTint = Vector4.One });
+            });
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Assert.That(Pixel(pixels, width, 0, 0), Is.EqualTo(new byte[] { 255, 0, 0 }), "the unclipped full-target draw, outside the first scissor");
+        Assert.That(Pixel(pixels, width, 3, 0), Is.EqualTo(new byte[] { 0, 0, 255 }), "the first quad, inside its scissor");
+        Assert.That(Pixel(pixels, width, 5, 0), Is.EqualTo(new byte[] { 255, 0, 0 }), "the first quad, outside its scissor");
+        Assert.That(Pixel(pixels, width, 3, 3), Is.EqualTo(new byte[] { 255, 0, 0 }), "the second quad, outside its scissor");
+        Assert.That(Pixel(pixels, width, 7, 3), Is.EqualTo(new byte[] { 0, 0, 255 }), "the second quad, inside its scissor");
+    }
+
+    [Test]
+    public async Task Scissor_PastTheOriginOrInverted_IsRefused()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, 4, 4);
+            Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => pass.SetScissor(new Rect2I(new Vector2I(-1, 0), new Vector2I(2, 2))));
+                Assert.Throws<ArgumentOutOfRangeException>(() => pass.SetScissor(new Rect2I(new Vector2I(2, 0), new Vector2I(1, 2))));
+            });
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
     // Meshes whose layouts are equal but separately built share one pipeline.
     [Test]
     public async Task Pipelines_EqualLayouts_ShareOne()
