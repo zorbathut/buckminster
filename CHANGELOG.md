@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- The stage: a project's main window, with or without code, which a game draws into through layers (`stage` package, `ModuleStage`, `IStageLayer`).
+- The stage: a project's game shell, with or without code: its scene trees, which it ticks with a per-tick snapshot of the main window's input, refusing live window and gamepad input inside them, and its main window, which a game draws into through layers (`stage` package, `ModuleStage`, `IStageLayer`, `SceneTrees`, `InputFrame`, `SimLockout`).
 - The desktop host on macOS (Apple silicon).
 - Gamepad input (`ModuleGamepad`, `Gamepad`), on in every project that uses the gamepad package, with or without code (`UsergameContext.PackageModules`).
 - License notices for a game's own third-party files, from the license files kept beside them (`notices/game.txt`).

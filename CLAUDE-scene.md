@@ -5,6 +5,7 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 ## Map
 
 - `SceneTree.cs` — the tree: the environment unit. Node table, signal queue, the tick and its phases, clone/checksum/save, and the thread's active-tree stack that handles resolve against.
+- `SceneTrees.cs` — a run's trees as their owner (the stage, src/stage) holds them: lineage ids, when trees are built, the tree-major tick.
 - `Node.cs` — the abstract node: slots and children, lifecycle hooks, attachments, signal connections, and recording (`RecordState`).
 - `Slots.cs` — `Slot`, slot declarations, a kind's space, and the stored per-slot children.
 - `Signals.cs` — `Signal` and `Signal<T>`, the keys kinds declare signals with.
@@ -23,9 +24,10 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 - **Signals are deferred only.** A kind declares its signals as static `Signal`/`Signal<T>` fields. `Emit` queues one delivery per matching connection, and the tree drains the queue after each phase until it's empty; 100,000 deliveries in one drain is called a loop and throws. A delivery leaves the queue even when its handler throws, so nothing is delivered twice. A direct method call is the immediate path. A handler is a method found by name, taking nothing or the argument, checked against the signal at `Connect` and against the argument at `Emit`; an overloaded name is refused. Emitter and target are in the same tree.
 - **Lifecycle.** A node is never attached (fresh from its constructor) or in a tree, or destroyed: there's no removed-but-alive state. Adding a subtree to a tree runs `EnteredTree` top-down, then `Ready` bottom-up, once per node lifetime. `Move` keeps ids and runs no hooks. `Destroy` is immediate: the whole subtree is closed first (nothing is added to it or moved in or out), `ExitingTree` runs bottom-up, then ids die, so connections and queued signals naming them resolve to nothing. A hook may destroy anything, itself and the root included; each `ExitingTree` still runs once, and the destruction completes even when a hook throws. A child added in `EnteredTree` enters and readies at once, ahead of the rest of its parent's subtree.
 - **Space.** A spatial kind places its node in a space (`Node2D`: 2D), and a child lives in its parent's space or none, so a transform always composes up to its space's root. The space is read from the kind's type in one place (`NodeSpaces.Of`).
-- **Phases.** A tree's tick runs its phases in order, delivering the signals each queued before the next: so far only Tick.
-- **Sim reads only its input frame.** A tree's tick is handed the tick's `InputFrame` (src/input), which `Node.Input` serves for the length of the tick, its hooks and handlers included, and throws outside one, so a tree's `Ready` has none when the tree is built outside a tick. Game modules, the presentation side, keep reading window events.
+- **Phases.** A tree's tick runs its phases in order, delivering the signals each queued before the next: so far only Tick. A run's trees tick tree-major, in add order: each runs every phase before the next tree starts, so no tree sees another's same-tick result.
+- **Sim reads only its input frame.** A tree's tick is handed the tick's `InputFrame` (src/input), which `Node.Input` serves for the length of the tick, its hooks and handlers included, and throws outside one: a tree built at the stage's start has none in its `Ready`. Game modules, the presentation side, keep reading window events.
 - **The lockout.** While a tree is busy (a tick, hooks, a drain) it holds core's `SimLockout`, under which the live-state services refuse: `Window`'s held-key and held-button queries and `Gamepad`'s button and axis queries. A service whose answer differs between runs of the same sim (live input, so far) refuses under it. It covers only those so far: render, audio and the clock aren't checked, and game modules' own `Tick` runs outside it.
+- **Lineage ids are minted in add order.** `SceneTrees.Add` gives the next `TreeId` from 1, which handles record, so a game adds its trees in the same order every run. A tree added before the stage starts is built there, hooks and all; one added later is built at once; either ticks from the next tick.
 - **Handles resolve in the active clone.** `SceneTree.Activate` pushes a tree for the thread. Ticks, hooks and drains activate their own tree, and a handle resolves in the innermost active tree of its lineage. With none active it throws rather than guessing.
 - **Dec's configuration is the scene's.** The scene sets Dec's process-global `Config` once: recorder_enumerator's converters, Dec's info and warnings routed into the engine log, and its errors and exceptions thrown. The scene's own refusals reach the caller through Dec's exception handler, so a game that also writes `Dec.Config` (src/dec's ARCHITECTURE entry) can silence them.
 
@@ -39,9 +41,10 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 
 ## Not yet
 
-- The stage owning the trees and sampling their input, areas (the Areas phase), then drawing (Sprite2D, Camera2D, ColorRect and the 2D tree layer), then coroutines and delegate connections.
+- Areas (the Areas phase), then drawing (Sprite2D, Camera2D, ColorRect and the 2D tree layer), then coroutines and delegate connections.
 - Pads, press counts and typed text in the input frame; a scriptable input source for tests and replays; UI-filtered input once UI joins the stage.
 - Lockout coverage for render, audio, the clock and module ticks.
+- Removing a tree, or replacing one in place (loading a save); tearing trees down at shutdown, so `ExitingTree` runs then.
 - Scene files, variants and nested overrides; whether an override may remove a base child.
 - Several trees cloned together; the two-process determinism harness; permanent ids for reattaching saved nodes.
 - A dirty-flag cache for global transforms; a deterministic dictionary.

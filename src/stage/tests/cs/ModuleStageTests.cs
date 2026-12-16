@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using Buckminster.Input;
 using Buckminster.Os;
 using Buckminster.Rll;
+using Buckminster.Scene;
 using Buckminster.Stage;
 using NUnit.Framework;
 
@@ -308,5 +310,69 @@ public class ModuleStageTests
     public void From_Unlisted_SaysWhatToDo()
     {
         Assert.That(() => ModuleStage.From(new UsergameContext("proj", new IModule[] { new ModuleWindow() }, Array.Empty<IModule>())), Throws.InvalidOperationException.With.Message.Contains("stage package"));
+    }
+
+    // The main window's events reach the trees as each tick's input.
+    [Test]
+    public void TheTrees_ReadTheMainWindowsInput()
+    {
+        Rig rig = Compose();
+        KeyWatcher watcher = new KeyWatcher();
+        rig.Stage.Scene.Add(watcher);
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        scope.IterateWithElapsed(0);
+        rig.Harness.PushKey(rig.Stage.Window!, new KeyEventData(KeyCode.Space, default, true, false, false, KeyModifiers.None));
+        scope.IterateWithElapsed(MainLoop.FixedStep);
+        scope.IterateWithElapsed(MainLoop.FixedStep);
+        Assert.That(watcher.Seen, Is.EqualTo(new[] { "pressed=True held=True", "pressed=False held=True" }));
+    }
+
+    // The mouse, and the view following the window's size.
+    [Test]
+    public void TheTrees_ReadTheMainWindowsMouseAndView()
+    {
+        Rig rig = Compose();
+        KeyWatcher watcher = new KeyWatcher();
+        rig.Stage.Scene.Add(watcher);
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        scope.IterateWithElapsed(0);
+        Window window = rig.Stage.Window!;
+        rig.Harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Left, true, false, new Vector2F(5, 6), KeyModifiers.None));
+        rig.Harness.PushMouseWheel(window, new MouseWheelEventData(new Vector2F(0, 2), new Vector2F(7, 8), KeyModifiers.None));
+        rig.Harness.PushResized(window, 20, 10);
+        scope.IterateWithElapsed(MainLoop.FixedStep);
+        rig.Harness.PushMouseInsideChanged(window, false);
+        scope.IterateWithElapsed(MainLoop.FixedStep);
+        Assert.That(watcher.Mouse, Is.EqualTo(new[] { "left=True pointer=(7, 8) wheel=(0, 2) view=(20, 10)", "left=False pointer= wheel=(0, 0) view=(20, 10)" }));
+    }
+
+    // Sim code reading the window live is refused: its input is the tick's frame.
+    [Test]
+    public void ATreeReadingTheWindowLive_IsRefused()
+    {
+        Rig rig = Compose();
+        KeyWatcher watcher = new KeyWatcher { Live = rig.Stage };
+        rig.Stage.Scene.Add(watcher);
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        scope.IterateWithElapsed(0);
+        Assert.That(() => scope.IterateWithElapsed(MainLoop.FixedStep), Throws.InvalidOperationException.With.Message.Contains("Node.Input"));
+    }
+}
+
+// Journals what each tick's input says about Space; reads the stage's window live when given the stage.
+public class KeyWatcher : Node2D
+{
+    public List<string> Seen = new List<string>();
+    public List<string> Mouse = new List<string>();
+    public ModuleStage? Live;
+
+    protected override void Tick(double dt)
+    {
+        if (Live != null)
+        {
+            _ = Live.Window!.IsKeyHeld(KeyCode.Space);
+        }
+        Seen.Add($"pressed={Input.IsKeyPressed(KeyCode.Space)} held={Input.IsKeyHeld(KeyCode.Space)}");
+        Mouse.Add($"left={Input.IsMouseButtonPressed(MouseButton.Left)} pointer={(Input.Pointer is Vector2F at ? $"({at.X}, {at.Y})" : "")} wheel=({Input.Wheel.X}, {Input.Wheel.Y}) view=({Input.View.X}, {Input.View.Y})");
     }
 }

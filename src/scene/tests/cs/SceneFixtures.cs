@@ -386,3 +386,43 @@ public class InputReader : Node2D
         recorder.Record(ref Seen, "Seen");
     }
 }
+
+// Ticks into a journal shared across trees, then pings itself, so the journal shows how trees' phases interleave; on its first tick it can add a tree. Test plumbing, not tree state: nothing here is recorded.
+public class TreeTicker : Node2D
+{
+    public static readonly Signal Ping = new Signal("ping");
+    public List<string> Shared = new List<string>();
+    public SceneTrees? AddsTo;
+    public Node? Adds;
+
+    public TreeTicker()
+    {
+    }
+
+    public TreeTicker(string name, List<string> shared)
+    {
+        Name = name;
+        Shared = shared;
+    }
+
+    protected override void Ready()
+    {
+        Connect(Ping, this, nameof(OnPing));
+    }
+
+    protected override void Tick(double dt)
+    {
+        Shared.Add($"{Name}.tick");
+        Emit(Ping);
+        if (AddsTo != null && Adds != null)
+        {
+            AddsTo.Add(Adds);
+            Adds = null;
+        }
+    }
+
+    public void OnPing()
+    {
+        Shared.Add($"{Name}.ping");
+    }
+}
