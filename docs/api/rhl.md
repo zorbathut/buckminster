@@ -116,6 +116,9 @@ public sealed class Pass : IDisposable
 
     /// Records the pass's draws into the encoder and ends the pass.
     public void End();
+
+    /// Clips the draws made after it to rect, in the target's pixels from its top-left, until it's set again; a pass starts unclipped. The rect must lie within the target, which WebGPU checks when the pass records (a device error past it).
+    public void SetScissor(Rect2I rect);
 }
 
 /// The RHL for one render context: it creates shader sets, materials, meshes, textures and samplers, and begins passes. It owns what those share (pipelines, layouts) and releases what they leave behind: an RHL object disposed, or collected without being disposed, hands its GPU objects to its renderer, which releases them when no pass is open (at BeginPass and Pump). So RHL objects need no Dispose to be released, only to be released promptly. Disposing the renderer releases everything it owns and everything queued, and refuses any later use; RHL objects must not outlive it.

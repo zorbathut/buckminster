@@ -25,6 +25,8 @@ public sealed class Pass : IDisposable
     private byte[] indexArena = Array.Empty<byte>();
     private int indexLength;
     private bool finished;
+    // The scissor later draws record; null until set, which leaves the whole target.
+    private Rect2I? scissor;
 
     internal Pass(Renderer renderer, RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, Color? clear, DepthTarget? depth, ModeRequest modes)
     {
@@ -76,6 +78,21 @@ public sealed class Pass : IDisposable
         return (ulong)start;
     }
 
+    /// <summary>Clips the draws made after it to <paramref name="rect"/>, in the target's pixels from its top-left, until it's set again; a pass starts unclipped. The rect must lie within the target, which WebGPU checks when the pass records (a device error past it).</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The rect has a negative corner or a min past its max.</exception>
+    public void SetScissor(Rect2I rect)
+    {
+        if (finished)
+        {
+            throw new InvalidOperationException("the pass has ended");
+        }
+        if (rect.Min.X < 0 || rect.Min.Y < 0 || rect.Max.X < rect.Min.X || rect.Max.Y < rect.Min.Y)
+        {
+            throw new ArgumentOutOfRangeException(nameof(rect), rect, "A scissor rect lies within the target: no negative corner, and its min not past its max.");
+        }
+        scissor = rect;
+    }
+
     internal void Record(Drawable drawable, ReadOnlySpan<byte> drawParameters)
     {
         if (finished)
@@ -121,7 +138,7 @@ public sealed class Pass : IDisposable
             drawParameters.CopyTo(parameters.AsSpan((int)offset));
             parameterLength = end;
         }
-        draws.Add(new DrawRecord(set, pipeline, material.BindGroup(), mesh, offset));
+        draws.Add(new DrawRecord(set, pipeline, material.BindGroup(), mesh, offset, scissor));
     }
 
     /// <summary>Records the pass's draws into the encoder and ends the pass.</summary>
@@ -185,8 +202,15 @@ public sealed class Pass : IDisposable
             RenderBindGroup? boundMaterial = null;
             ShaderSet? boundDrawSet = null;
             Mesh? boundMesh = null;
+            Rect2I? boundScissor = null;
             foreach (DrawRecord draw in draws)
             {
+                // A draw's scissor is null only before the first SetScissor, so every draw after one carries one.
+                if (draw.Scissor is Rect2I clip && clip != boundScissor)
+                {
+                    pass.SetScissorRect((uint)clip.Min.X, (uint)clip.Min.Y, (uint)(clip.Max.X - clip.Min.X), (uint)(clip.Max.Y - clip.Min.Y));
+                    boundScissor = clip;
+                }
                 if (!ReferenceEquals(boundPipeline, draw.Pipeline))
                 {
                     pass.SetPipeline(draw.Pipeline);
@@ -254,5 +278,5 @@ public sealed class Pass : IDisposable
         return renderer.Device.CreateBindGroup(new RenderBindGroupDescriptor { Layout = set.DrawLayout, Entries = [new RenderBindGroupEntry { Binding = drawParameters.Binding, Buffer = parameterBuffer!, Size = drawParameters.Size }] });
     }
 
-    private readonly record struct DrawRecord(ShaderSet Set, RenderPipeline Pipeline, RenderBindGroup MaterialGroup, Mesh Mesh, uint ParameterOffset);
+    private readonly record struct DrawRecord(ShaderSet Set, RenderPipeline Pipeline, RenderBindGroup MaterialGroup, Mesh Mesh, uint ParameterOffset, Rect2I? Scissor);
 }
