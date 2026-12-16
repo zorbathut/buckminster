@@ -470,6 +470,73 @@ public readonly struct GamepadButtonEventData
     public bool Pressed { get; }
 }
 
+/// The raw input one sim tick reads: the keys and mouse buttons held as the tick's pump ended, those pressed and released since the last tick, the pointer, the wheel and the view, all from the main window. Immutable, with value equality. A press and its release within one pump are both in one frame, so a tap is never lost; the order of events within a pump isn't kept. InputSampler builds them.
+public sealed class InputFrame : IEquatable<InputFrame>
+{
+    /// No input: nothing held or moved, no pointer, an empty view. What a run with no windows ticks with.
+    public static InputFrame Empty { get; }
+
+    /// Where the pointer is, in the main window's physical pixels from its client area's top-left (y down); null while it's outside the window, and before it has been seen. While a button is held the window keeps the pointer, so it may then lie outside the view.
+    public Vector2F? Pointer { get; }
+
+    /// The main window's client size in physical pixels.
+    public Vector2I View { get; }
+
+    /// The wheel's turn since the last tick, in notches: positive y rolls away from the user, positive x tilts right.
+    public Vector2F Wheel { get; }
+    public bool Equals(InputFrame? other);
+    public override bool Equals(object? obj);
+    public override int GetHashCode();
+
+    /// Whether code was down as the tick's pump ended.
+    public bool IsKeyHeld(KeyCode code);
+
+    /// Whether code went down since the last tick (repeats aren't presses).
+    public bool IsKeyPressed(KeyCode code);
+
+    /// Whether code came up since the last tick, a release the user didn't make (a focus loss) included.
+    public bool IsKeyReleased(KeyCode code);
+
+    /// Whether button was down as the tick's pump ended.
+    public bool IsMouseButtonHeld(MouseButton button);
+
+    /// Whether button went down since the last tick.
+    public bool IsMouseButtonPressed(MouseButton button);
+
+    /// Whether button came up since the last tick, a cancelled release included.
+    public bool IsMouseButtonReleased(MouseButton button);
+}
+
+/// Turns one window's input events into an InputFrame per sim tick. Fed the window's events as they're dispatched, then EndPump once the pump's events are all in; each tick then takes NextTick. Held state, the pointer and the view are as of the last pump. A press, release or wheel turn lands in the first tick after the pump it came in, or after a later pump when a pump had no tick, so none is lost or seen twice.
+public sealed class InputSampler
+{
+    public InputSampler();
+
+    /// A key event of the window. Repeats change nothing; a key the platform can't identify is left out, since a frame can't be asked about it.
+    public void AddKey(KeyEventData key);
+
+    /// A mouse button event of the window; one the platform can't identify is left out.
+    public void AddMouseButton(MouseButtonEventData button);
+
+    /// A pointer move in the window.
+    public void AddMouseMove(MouseMoveEventData move);
+
+    /// A wheel turn in the window.
+    public void AddMouseWheel(MouseWheelEventData turn);
+
+    /// Ends a pump: the ticks after it read what has arrived so far.
+    public void EndPump();
+
+    /// The frame for the next tick: the last pump's state, with every edge no tick has taken yet.
+    public InputFrame NextTick();
+
+    /// The pointer entering or leaving the window; outside, the frame has no pointer.
+    public void SetMouseInside(bool inside);
+
+    /// The window's client size in physical pixels.
+    public void SetView(uint width, uint height);
+}
+
 /// Physical key code (W3C UI Events `code` semantics): identifies the key's position, not its layout-dependent meaning. `Unidentified = 0` is the loud fallback for anything the platform layer can't name.
 public enum KeyCode : uint
 {
