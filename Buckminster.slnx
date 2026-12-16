@@ -36,6 +36,8 @@
     <Project Path="src/dec/tests/cs/Buckminster.Tests.Dec.csproj" />
     <Project Path="src/scene/cs/Buckminster.Scene.csproj" />
     <Project Path="src/scene/tests/cs/Buckminster.Tests.Scene.csproj" />
+    <Project Path="src/scene-render/cs/Buckminster.Scene.Render.csproj" />
+    <Project Path="src/scene-render/tests/cs/Buckminster.Tests.Scene.Render.csproj" />
     <Project Path="src/host-desktop/cs/Buckminster.Host.Desktop.csproj" />
     <Project Path="src/host-web/cs/Buckminster.Host.Web.csproj" />
     <Project Path="src/test-wasm/cs/Buckminster.Tests.Wasm.csproj" />

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- scene-render: drawing a 2D scene tree into the stage's frame. Managed only; it does no FFI of its own. Its shaders are the module's hlsl/ tree, compiled into Generated.Shaders. Its public types share the scene's namespace, Buckminster.Scene. -->
+
+    <ItemGroup>
+        <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <ProjectReference Include="../../general/cs/Buckminster.General.csproj" />
+        <ProjectReference Include="../../scene/cs/Buckminster.Scene.csproj" />
+        <ProjectReference Include="../../stage/cs/Buckminster.Stage.csproj" />
+        <ProjectReference Include="../../rll/cs/Buckminster.Rll.csproj" />
+        <ProjectReference Include="../../rhl/cs/Buckminster.Rhl.csproj" />
+    </ItemGroup>
+
+</Project>

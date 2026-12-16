@@ -101,6 +101,7 @@ internal static class Program
         ("Buckminster.Compat.Godot", typeof(Buckminster.Compat.GodotConversions)),
         ("Buckminster.Dec", typeof(Dec.Recorder)),
         ("Buckminster.Scene", typeof(Buckminster.Scene.SceneTree)),
+        ("Buckminster.Scene.Render", typeof(Buckminster.Scene.SceneLayer2D)),
     };
 
     // Namespaces of a dumped assembly the dump leaves out, each with its reason, which coverage.md lists. A skip whose namespace the assembly doesn't export fails the dump, so none goes stale.
