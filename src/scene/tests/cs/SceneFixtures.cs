@@ -352,7 +352,7 @@ internal static class Trees
     }
 }
 
-// Journals what a tick's input says about Space, in its tick and in a signal handler the tick's drain runs,; can read input in Ready, where there's none.
+// Journals what a tick's input says about Space, in its tick and in a signal handler the tick's drain runs, and whether the sim lockout is held there; can read input in Ready, where there's none.
 public class InputReader : Node2D
 {
     public static readonly Signal Ping = new Signal("ping");
@@ -370,13 +370,13 @@ public class InputReader : Node2D
 
     protected override void Tick(double dt)
     {
-        Seen.Add($"tick pressed={Input.IsKeyPressed(Buckminster.Input.KeyCode.Space)} held={Input.IsKeyHeld(Buckminster.Input.KeyCode.Space)}");
+        Seen.Add($"tick pressed={Input.IsKeyPressed(Buckminster.Input.KeyCode.Space)} held={Input.IsKeyHeld(Buckminster.Input.KeyCode.Space)} locked={SimLockout.IsHeld}");
         Emit(Ping);
     }
 
     public void OnPing()
     {
-        Seen.Add($"ping pressed={Input.IsKeyPressed(Buckminster.Input.KeyCode.Space)}");
+        Seen.Add($"ping pressed={Input.IsKeyPressed(Buckminster.Input.KeyCode.Space)} locked={SimLockout.IsHeld}");
     }
 
     protected override void RecordState(Dec.Recorder recorder)

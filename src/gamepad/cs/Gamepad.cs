@@ -46,8 +46,10 @@ public sealed class Gamepad
     public bool IsConnected { get; private set; }
 
     /// <summary>Whether <paramref name="button"/> is down, as of the last record the pad dispatched (true inside its press's <see cref="Button"/> handler); false once the pad has disconnected.</summary>
+    /// <exception cref="InvalidOperationException">Asked from sim code (<see cref="SimLockout"/>).</exception>
     public bool IsButtonHeld(GamepadButton button)
     {
+        SimLockout.Refuse("Gamepad.IsButtonHeld", "pads aren't in the sim's input frame yet (CLAUDE-scene.md \"Not yet\"), so a sim can't read them deterministically");
         if (!Enum.IsDefined(button))
         {
             throw new ArgumentOutOfRangeException(nameof(button), button, "not a declared GamepadButton");
@@ -56,8 +58,10 @@ public sealed class Gamepad
     }
 
     /// <summary>Where <paramref name="axis"/> is, as of the last record the pad dispatched: a stick's from -1 to 1, positive right and down, a trigger's from 0 to 1, the platform's value with no deadzone; 0 once the pad has disconnected.</summary>
+    /// <exception cref="InvalidOperationException">Asked from sim code (<see cref="SimLockout"/>).</exception>
     public float AxisValue(GamepadAxis axis)
     {
+        SimLockout.Refuse("Gamepad.AxisValue", "pads aren't in the sim's input frame yet (CLAUDE-scene.md \"Not yet\"), so a sim can't read them deterministically");
         if (!Enum.IsDefined(axis))
         {
             throw new ArgumentOutOfRangeException(nameof(axis), axis, "not a declared GamepadAxis");
