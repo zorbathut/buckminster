@@ -1,0 +1,15 @@
+<!-- A 2D tree's draws: an image (a white texel for a flat rect) tinted per draw, premultiplied-alpha blended over what the target holds. -->
+<shaderset format="2">
+    <shader>
+        <vertex>
+            <file>sprite.hlsl</file>
+            <entry>vs_main</entry>
+        </vertex>
+        <fragment>
+            <file>sprite.hlsl</file>
+            <entry>fs_main</entry>
+        </fragment>
+        <blend>premultiplied</blend>
+        <depth>none</depth>
+    </shader>
+</shaderset>

@@ -25,6 +25,7 @@
         <ProjectReference Include="../../compat-godot/cs/Buckminster.Compat.Godot.csproj" />
         <ProjectReference Include="../../dec/cs/Buckminster.Dec.csproj" />
         <ProjectReference Include="../../scene/cs/Buckminster.Scene.csproj" />
+        <ProjectReference Include="../../scene-render/cs/Buckminster.Scene.Render.csproj" />
         <ProjectReference Include="../../host-desktop/cs/Buckminster.Host.Desktop.csproj" />
         <ProjectReference Include="../../host-web/cs/Buckminster.Host.Web.csproj" />
         <ProjectReference Include="../../test-support/cs/Buckminster.Tests.Support.csproj" />

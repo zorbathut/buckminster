@@ -380,7 +380,7 @@ public sealed class SlotDeclarations
     public void Narrow<T>(Slot slot) where T : Node;
 }
 
-/// An image drawn at the node: its image's size in tree units, centred on the node's origin or with its top-left there, shifted by Offset, tinted by the modulates down to it. The image is named by a key the drawing side resolves; the node never holds the image itself, which isn't sim state.
+/// An image drawn at the node: its image's size in tree units, centred on the node's origin or with its top-left there, shifted by Offset, tinted by the modulates down to it. The image is named by a key the drawing side resolves (src/scene-render's SceneImages); the node never holds the image itself, which isn't sim state.
 public class Sprite2D : Node2D
 {
     public Sprite2D();

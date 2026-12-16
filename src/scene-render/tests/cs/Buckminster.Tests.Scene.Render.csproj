@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Runner/package/reference plumbing comes from the test-project autodetect in src/Directory.Build.props. -->
+
+    <ItemGroup>
+        <ProjectReference Include="../../../test-support-rll/cs/Buckminster.Tests.Support.Rll.csproj" />
+    </ItemGroup>
+
+</Project>

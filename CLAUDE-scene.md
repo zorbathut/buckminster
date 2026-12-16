@@ -11,7 +11,7 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 - `Signals.cs` — `Signal` and `Signal<T>`, the keys kinds declare signals with.
 - `Ids.cs` — `TreeId`, `NodeId`, `Handle<T>`.
 - `Group.cs`, `Node2D.cs`, `Area2D.cs` — the plain holder, the positioned holder (with its visibility and tint), and the overlap-reporting rect.
-- `Sprite2D.cs`, `ColorRect.cs`, `Camera2D.cs` — the drawing kinds: an image by key, a flat rect, and the view with its fit. Nothing draws them yet. `Transform2F` is General's (src/general/cs).
+- `Sprite2D.cs`, `ColorRect.cs`, `Camera2D.cs` — the drawing kinds: an image by key, a flat rect, and the view with its fit. What draws them is src/scene-render ("Drawing" below). `Transform2F` is General's (src/general/cs).
 - `SceneRecording.cs` — what nodes see while being recorded (the tree, the purpose), `SceneTransient`, Dec's process-global setup, `ToHandle`.
 
 ## Rules
@@ -30,6 +30,7 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 - **The lockout.** While a tree is busy (a tick, hooks, a drain) it holds core's `SimLockout`, under which the live-state services refuse: `Window`'s held-key and held-button queries and `Gamepad`'s button and axis queries. A service whose answer differs between runs of the same sim (live input, so far) refuses under it. It covers only those so far: render, audio and the clock aren't checked, and game modules' own `Tick` runs outside it.
 - **Lineage ids are minted in add order.** `SceneTrees.Add` gives the next `TreeId` from 1, which handles record, so a game adds its trees in the same order every run. A tree added before the stage starts is built there, hooks and all; one added later is built at once; either ticks from the next tick.
 - **Areas.** The Areas phase finds every pair of overlapping `Area2D`s in tree order, by their rects in the tree's space (half-open), and emits `Exited` for each pair that stopped, in the order the pairs began, then `Entered` for each that started, each on both areas. The overlap set is tree state. A pair losing an area to destruction ends without a signal. A rotated or skewed area is refused there, since its rect wouldn't stay axis-aligned; the refusal comes after the Tick phase ran, so it leaves that tick half done, as any throw from a phase does.
+- **Drawing reads, never writes.** A 2D tree draws through src/scene-render: a stage layer per tree (`SceneLayer2D`) finds the tree by lineage each frame and turns it into draw records (`Scene2DExtractor`) without changing it. A hidden `Node2D` hides its subtree; modulates multiply down the tree, in linear colour, where Godot multiplies sRGB values, so a grey modulate or a fade differs from Godot's. A drawable tree has a `Node2D` root. Draws go in the scene's total order. The view is the first enabled `Camera2D` in tree order, centred on its global position, unturned by its ancestors; its fit (`Camera2D.Fit`) is tree state, so sim code computes the same fit from its tick's input view (`FitFor`), and with no camera a tree draws unscaled from the top-left. Pixel snap, the viewport fill and filtering are the layer's. Snapping follows Godot's renderer_canvas_cull.cpp and Sprite2D::_get_rects: a node's own origin rounds half up in its parent's units, its parent's composed origin to whole device pixels, a sprite's corner in its own units. A sprite names its image by key in the layer's `SceneImages`, which the game fills; an unregistered key logs once per layer and draws nothing. A layer clips with the pass's scissor, where the UI clips in its shader: a tree clips once, to its viewport.
 - **Handles resolve in the active clone.** `SceneTree.Activate` pushes a tree for the thread. Ticks, hooks and drains activate their own tree, and a handle resolves in the innermost active tree of its lineage. With none active it throws rather than guessing.
 - **Dec's configuration is the scene's.** The scene sets Dec's process-global `Config` once: recorder_enumerator's converters, Dec's info and warnings routed into the engine log, and its errors and exceptions thrown. The scene's own refusals reach the caller through Dec's exception handler, so a game that also writes `Dec.Config` (src/dec's ARCHITECTURE entry) can silence them.
 
@@ -44,7 +45,8 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 
 ## Not yet
 
-- Drawing the 2D kinds (a scene-render package) comes next, then coroutines and delegate connections.
+- Coroutines and delegate connections come next.
+- Drawing: z-index and y-sort, self_modulate, sprite regions and frames, camera offset and limits, per-node filtering, a user scale on the fit, interpolation between ticks, render-target images, and an asset system (the string keys are a stopgap). Each frame the extractor walks the tree twice (the view, then the draws) and allocates its list and a drawable per draw; reuse is the fix once a profile shows it.
 - Pads, press counts and typed text in the input frame; a scriptable input source for tests and replays; UI-filtered input once UI joins the stage.
 - Lockout coverage for render, audio, the clock and module ticks.
 - Removing a tree, or replacing one in place (loading a save); tearing trees down at shutdown, so `ExitingTree` runs then.
