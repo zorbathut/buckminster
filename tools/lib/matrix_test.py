@@ -212,17 +212,18 @@ class RealRows(unittest.TestCase):
         self.assertEqual(len(target_lines), len(_ci_jobs()))
         self.assertTrue(target_lines[0].startswith("target: &targets ["), target_lines[0])
         self.assertEqual(target_lines[1], "target: *targets")
-        self.assertEqual(len([line for line in _ci_lines() if "matrix.target == 'desktop' && '--target gate'" in line]), 2)
+        self.assertEqual(len([line for line in _ci_lines() if "matrix.target == 'desktop' && '--target gate'" in line]), 3)
 
-    def test_macos_runs_only_the_safari_and_desktop_rows_and_what_they_need(self) -> None:
+    def test_macos_runs_only_the_safari_desktop_and_gate_rows_and_what_they_need(self) -> None:
         rows = _real_rows()
         by_name = {row.name: row for row in rows}
         with unittest.mock.patch.dict(os.environ, {matrix.DESKTOP_OPT_IN: "1"}):
             unrunnable = matrix.unrunnable(rows, matrix.Platform.MACOS)
         runnable = [row for row in rows if row.name not in unrunnable]
-        scoped = [row for row in runnable if toolchains.Need.SAFARI in row.toolchains or row.target == matrix.DESKTOP]
+        scoped = [row for row in runnable if toolchains.Need.SAFARI in row.toolchains or row.target in (matrix.DESKTOP, matrix.GATE)]
         self.assertTrue(any(toolchains.Need.SAFARI in row.toolchains for row in scoped))
         self.assertTrue(any(row.target == matrix.DESKTOP for row in scoped))
+        self.assertTrue(any(row.target == matrix.GATE for row in scoped))
         needed = {need for row in scoped for need in row.needs}
         needed |= {need for name in list(needed) for need in by_name[name].needs}
         self.assertEqual({row.name for row in runnable} - {row.name for row in scoped}, needed - {row.name for row in scoped})

@@ -793,14 +793,14 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
     ]
 
 
-# What macOS runs: what only a Mac can check, Safari and the native engine on macOS, and the rows those need; Linux and Windows run the rest (GitHub's macOS runner is the slowest, with 3 CPUs and 7 GB). Not the gates, whose own tooling tests fail and hang there (ARCHITECTURE.md "The test matrix").
-_MACOS_SCOPE = "Linux runs it, and macOS runs only the Safari rows, the desktop target's rows, and the rows they need"
+# What macOS runs: what only a Mac can check, Safari and the native engine on macOS, the gates, so clippy sees macOS's cfg, and the rows those need; Linux and Windows run the rest (GitHub's macOS runner is the slowest, with 3 CPUs and 7 GB).
+_MACOS_SCOPE = "Linux runs it, and macOS runs only the Safari rows, the desktop target's rows, the gates, and the rows they need"
 
 
 def _scoped_on_macos(rows: list[matrix.Row[Context]]) -> list[matrix.Row[Context]]:
-    """`rows`, each that is neither a Safari row, nor in the desktop target, nor needed (transitively) by one also NOT RUN on macOS (_MACOS_SCOPE)."""
+    """`rows`, each that is neither a Safari row, nor in the desktop or gate target, nor needed (transitively) by one also NOT RUN on macOS (_MACOS_SCOPE)."""
     by_name = {row.name: row for row in rows}
-    kept = {row.name for row in rows if toolchains.Need.SAFARI in row.toolchains or row.target == matrix.DESKTOP}
+    kept = {row.name for row in rows if toolchains.Need.SAFARI in row.toolchains or row.target in (matrix.DESKTOP, matrix.GATE)}
     pending = list(kept)
     while pending:
         for need in by_name[pending.pop()].needs:

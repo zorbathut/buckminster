@@ -107,13 +107,14 @@ jobs:
         run: .\tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
       - *upload_failures
 
-  # As the Linux job, on the only Mac there is, GitHub's macOS runner, for the targets with a row macOS can run: the desktop one, whose rows run the engine natively on Metal, and the web ones, whose Safari rows are why the web targets are here. Its list is the one besides `&targets`, since macOS can't run the plain web target's rows; tools/lib/matrix_test.py pins it to the rows. No static gates: check's own tooling tests fail and hang on macOS (ARCHITECTURE.md "The test matrix"), so clippy doesn't see macOS's cfg here yet. Safari and the VM's GPU are the runner image's own, never pinned, and DXC, which Microsoft publishes no macOS build of, builds from source into the install root, so its cache holds it after the first run (ARCHITECTURE.md "The test matrix").
+  # As the Linux job, on the only Mac there is, GitHub's macOS runner, for the targets with a row macOS can run: the desktop one, whose rows run the engine natively on Metal, and the web ones, whose Safari rows are why the web targets are here. Its list is the one besides `&targets`, since macOS can't run the plain web target's rows; tools/lib/matrix_test.py pins it to the rows. Its desktop leg runs the static gates too, so clippy sees macOS's cfg. The timeout is a backstop well past a cold run's length, so a hang outside check's unit tests (which time out on their own) fails the job instead of running to GitHub's six-hour cap. Safari and the VM's GPU are the runner image's own, never pinned, and DXC, which Microsoft publishes no macOS build of, builds from source into the install root, so its cache holds it after the first run (ARCHITECTURE.md "The test matrix").
   macos:
     strategy:
       fail-fast: false
       matrix:
         target: [desktop, web-debug, web-release-aot, web-release-aot-threads]
     runs-on: macos-26
+    timeout-minutes: 120
     env:
       CACHE_FAMILY: ${{ startsWith(matrix.target, 'web-') && 'web' || matrix.target }}
       BUCKMINSTER_ALLOW_DESKTOP_INPUT: "1"
@@ -129,8 +130,11 @@ jobs:
       - *restore_tools
       - *restore_cargo
       - *restore_nuget
+      - name: Static gates, before anything builds (pyright for every platform, rustfmt, clippy over macOS cfg)
+        if: matrix.target == 'desktop'
+        run: ./tool.bat check
       - name: Test matrix (${{ matrix.target }})
-        run: ./tool.bat test-all --target ${{ matrix.target }}
+        run: ./tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
       - *upload_failures
 
   # Code coverage of the native test suites (`./tool.bat coverage`): its own job, since it is a second, instrumented build of everything the desktop job builds. Not a required check: the numbers are a report, and the job fails only when a test fails under coverage or the report can't be made honestly. The tool writes the summary into the job's summary page and names the report's dir in its step outputs (--github-outputs); the report is the artifact. Not a matrix job, so it names its cache keys itself: coverage provisions toolchains no test-all target does (llvm-tools, ReportGenerator), so its caches are its own.
