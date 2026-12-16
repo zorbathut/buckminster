@@ -72,7 +72,7 @@ public sealed class ModuleWindow : IModule
         get { return windows; }
     }
 
-    /// <summary>Whether this run has windows; where it hasn't, <see cref="CreateWindow"/> refuses. Fixed for the run.</summary>
+    /// <summary>Whether this run has windows: false on a headless run, where <see cref="CreateWindow"/> refuses. Fixed for the run.</summary>
     public bool CanCreateWindows
     {
         get { return Platform.CanCreateWindows; }

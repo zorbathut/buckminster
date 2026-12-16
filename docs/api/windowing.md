@@ -494,7 +494,7 @@ public sealed class ModuleWindow : IModule
     /// The window module a host boot-lists beside its platform module; it finds the platform and ModuleEvents at Initialize.
     public ModuleWindow();
 
-    /// Whether this run has windows; where it hasn't, CreateWindow refuses. Fixed for the run.
+    /// Whether this run has windows: false on a headless run, where CreateWindow refuses. Fixed for the run.
     public bool CanCreateWindows { get; }
 
     /// Creates a window of width x height in unit; refused on a run with no windows (CanCreateWindows). Its Width, Height and Scale start as the platform best knew them at creation and may change before its first frame (a Wayland window learns its scale once shown; a web page lays its canvas out to its own CSS), so whatever depends on them follows Resized and ScaleChanged rather than reading them once.
@@ -848,6 +848,15 @@ What a host implements and calls to run the engine on a platform. Not meant for 
 #### namespace `Buckminster.Host`
 
 ```csharp
+/// The headless platform for HostBoot.Start: a run with no windows, no platform events and no gamepads, so display-less CI and servers run a project's package modules and game unchanged. Its windowing seam says it can't create windows (ModuleWindow.CanCreateWindows) and refuses to; every other seam is its empty case.
+public sealed class HostHeadlessPlatform : IHostPlatform
+{
+    public HostHeadlessPlatform();
+
+    /// Boot-list order, dependencies first.
+    public IReadOnlyList<IModule> Modules { get; }
+}
+
 /// A platform's clipboard, for text. A platform module implements it beside IPlatformWindowing when it has one; Window.Clipboard finds it.
 public interface IPlatformClipboard
 {
@@ -868,7 +877,7 @@ public interface IPlatformSemantics
 /// A platform's native windows, which the boot list's ModuleWindow creates and destroys through: exactly the window operations it consumes. A host's platform module implements it; event delivery is the separate IPlatformEventSource.
 public interface IPlatformWindowing
 {
-    /// Whether this platform has windows at all; where it hasn't, CreateNativeWindow refuses. Fixed for the life of the platform. Modules read it as ModuleWindow.CanCreateWindows.
+    /// Whether this platform has windows at all: false on a headless run, where CreateNativeWindow refuses. Fixed for the life of the platform. Modules read it as ModuleWindow.CanCreateWindows.
     bool CanCreateWindows { get; }
 
     /// A new native window of width x height in unit, its handle minted by the platform's window allocator, with its client size in physical pixels and its display scale as best known at creation. A later difference is reported as an event, so the platform's tracking must start from these same values.

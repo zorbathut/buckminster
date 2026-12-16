@@ -31,7 +31,11 @@ public sealed class ModuleDemoWindowed : IModule
 
     public void Initialize()
     {
-        Window window = stage.Window!;
+        if (stage.Window is not Window window)
+        {
+            // A run with no windows: nothing to log.
+            return;
+        }
         // The windowed smoke (tools/lib/windowsmoke.py) parses these lines: the window creation, and the tails of the key, text, mouse, focus, resize and scale lines. Mouse moves aren't logged: they would flood an interactive run. Rewording them means updating its step table.
         Log.Info($"ModuleDemoWindowed: window {window.Id} created at {window.Width}x{window.Height} scale {window.Scale.ToString(CultureInfo.InvariantCulture)}");
         window.Resized += w => Log.Info($"ModuleDemoWindowed: resized to {w.Width}x{w.Height}");
