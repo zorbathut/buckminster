@@ -241,6 +241,25 @@ public sealed class SceneTree.ActiveScope : IDisposable
     public void Dispose();
 }
 
+/// A run's scene trees, which its owner (the stage) ticks: each tree in turn runs all its phases before the next starts, in the order they were added. Trees are added before or after Start; each gets the next lineage id, 1 up, in add order, which handles record. One added before Start is built (hooks and all) at Start, and one added after it at once; either ticks from the next tick that starts after it's built.
+public sealed class SceneTrees
+{
+    /// No trees yet.
+    public SceneTrees();
+
+    /// The trees built so far, in add order.
+    public IReadOnlyList<SceneTree> Trees { get; }
+
+    /// Adds a tree rooted at root, a node never attached before, and returns its lineage id. Built at once once started, otherwise at Start.
+    public TreeId Add(Node root);
+
+    /// Builds the trees added so far, in add order; from now on Add builds at once. Once only.
+    public void Start();
+
+    /// Ticks every tree built before this tick started, in add order, each with input.
+    public void Tick(double dt, InputFrame input);
+}
+
 /// A signal carrying no argument, which a kind declares as a static field and its nodes emit (Emit). Signals are the same signal when their names are, ordinally.
 public sealed class Signal
 {

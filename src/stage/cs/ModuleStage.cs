@@ -1,13 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Buckminster.Input;
 using Buckminster.Os;
 using Buckminster.Rhl;
 using Buckminster.Rll;
+using Buckminster.Scene;
 
 namespace Buckminster.Stage;
 
-/// <summary>The stage: a project's main window and what presents to it, so a game writes only its drawing. Every project that lists the stage package boots it; a game finds it with <see cref="From"/>. On a run with windows (ModuleWindow.CanCreateWindows) it owns the render residency (a <see cref="Demesne"/>, published as <see cref="Demesne.Current"/>, and its <see cref="RenderContext"/>), the one <see cref="Rhl.Renderer"/> every layer shares, the main window with its close policy (<see cref="StageSettings"/>), and the main window's frame: each frame it clears to black, then calls its layers in order. Destroying the main window, however it happens, quits. On a run with no windows it has no window, no render residency and no frame: its layers are kept and never drawn, its settings do nothing, and nothing in it quits, so the game queues exit.</summary>
+/// <summary>The stage: a project's game shell, its scene trees and its main window and what presents to it, so a game writes only its nodes and its drawing. Every project that lists the stage package boots it; a game finds it with <see cref="From"/>. It owns the run's scene trees (<see cref="Scene"/>), which it ticks ahead of the game's modules, each tick with the main window's input as one <see cref="InputFrame"/>. On a run with windows (ModuleWindow.CanCreateWindows) it also owns the render residency (a <see cref="Demesne"/>, published as <see cref="Demesne.Current"/>, and its <see cref="RenderContext"/>), the one <see cref="Rhl.Renderer"/> every layer shares, the main window with its close policy (<see cref="StageSettings"/>), and the main window's frame: each frame it clears to black, then calls its layers in order. Destroying the main window, however it happens, quits. On a run with no windows it has no window, no render residency and no frame: its layers are kept and never drawn, its settings do nothing, its trees tick with <see cref="InputFrame.Empty"/>, and nothing in it quits, so the game queues exit.</summary>
 public sealed class ModuleStage : IModule, IModuleRender
 {
     // The runtime option the generated project glue sets (tools/lib/projectgen.py).
@@ -26,9 +28,14 @@ public sealed class ModuleStage : IModule, IModuleRender
     private bool closeRequested;
     // Set while the layers draw, when the main window can't go: its frame is out, and must be presented before its surface goes.
     private bool drawing;
+    // The main window's input, sampled per tick; null on a run with no windows.
+    private InputSampler? sampler;
 
     /// <summary>The main window's settings, set before boot.</summary>
     public StageSettings Settings { get; } = new StageSettings();
+
+    /// <summary>The run's scene trees, which the stage starts at its initialization and ticks each tick before the game's modules. Add the game's trees to it before boot or any time after.</summary>
+    public SceneTrees Scene { get; } = new SceneTrees();
 
     /// <summary>The main window; null before the stage initializes and on a run with no windows. Stays set once destroyed.</summary>
     public Window? Window { get; private set; }
@@ -76,17 +83,25 @@ public sealed class ModuleStage : IModule, IModuleRender
     void IModule.Initialize()
     {
         Settings.Freeze();
+        // What can refuse (a tree's hook, no title) refuses before anything needs releasing, since a module whose Initialize threw gets no Shutdown. The trees' hooks run with no window yet, and can't read one anyway (SimLockout).
+        Scene.Start();
         ModuleWindow windows = Engine.Module<ModuleWindow>();
         if (!windows.CanCreateWindows)
         {
             return;
         }
-        // The window first: what can refuse (no title) refuses before anything needs releasing, since a module whose Initialize threw gets no Shutdown.
         Window window = windows.CreateWindow(Settings.Title ?? ProjectName(), Settings.Width, Settings.Height, Settings.Unit);
         Window = window;
         window.CloseRequested += OnCloseRequested;
         window.Resized += Configure;
         window.Destroyed += OnDestroyed;
+        sampler = new InputSampler();
+        sampler.SetView(window.Width, window.Height);
+        window.Key += OnKey;
+        window.MouseButton += OnMouseButton;
+        window.MouseMoved += OnMouseMoved;
+        window.MouseWheel += OnMouseWheel;
+        window.MouseInsideChanged += OnMouseInsideChanged;
         demesne = new Demesne();
         Demesne.Current = demesne;
         Context = new RenderContext(demesne);
@@ -100,6 +115,8 @@ public sealed class ModuleStage : IModule, IModuleRender
             closeRequested = false;
             Window?.Destroy();
         }
+        // Every event of this pump has been dispatched.
+        sampler?.EndPump();
         if (Context == null || Context.Status == RenderInitStatus.Failed)
         {
             return;
@@ -119,6 +136,7 @@ public sealed class ModuleStage : IModule, IModuleRender
 
     void IModule.Tick(double dt)
     {
+        Scene.Tick(dt, sampler?.NextTick() ?? InputFrame.Empty);
     }
 
     void IModuleRender.Render()
@@ -169,6 +187,11 @@ public sealed class ModuleStage : IModule, IModuleRender
             Window.CloseRequested -= OnCloseRequested;
             Window.Resized -= Configure;
             Window.Destroyed -= OnDestroyed;
+            Window.Key -= OnKey;
+            Window.MouseButton -= OnMouseButton;
+            Window.MouseMoved -= OnMouseMoved;
+            Window.MouseWheel -= OnMouseWheel;
+            Window.MouseInsideChanged -= OnMouseInsideChanged;
         }
         surface?.Destroy();
         surface = null;
@@ -217,8 +240,34 @@ public sealed class ModuleStage : IModule, IModuleRender
         Engine.QueueExit();
     }
 
+    private void OnKey(Window window, KeyEventData key)
+    {
+        sampler!.AddKey(key);
+    }
+
+    private void OnMouseButton(Window window, MouseButtonEventData button)
+    {
+        sampler!.AddMouseButton(button);
+    }
+
+    private void OnMouseMoved(Window window, MouseMoveEventData move)
+    {
+        sampler!.AddMouseMove(move);
+    }
+
+    private void OnMouseWheel(Window window, MouseWheelEventData turn)
+    {
+        sampler!.AddMouseWheel(turn);
+    }
+
+    private void OnMouseInsideChanged(Window window, bool inside)
+    {
+        sampler!.SetMouseInside(inside);
+    }
+
     private void Configure(Window window)
     {
+        sampler!.SetView(window.Width, window.Height);
         surface?.Configure(new RenderSurfaceConfiguration { Format = surface.PreferredFormat, Usage = RenderTextureUsage.RenderAttachment, Width = window.Width, Height = window.Height });
     }
 }

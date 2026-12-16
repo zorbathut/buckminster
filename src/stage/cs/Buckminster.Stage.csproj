@@ -1,12 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <!-- The stage: a project's main window, its render residency and its frame, which a game draws into through layers. Managed only; it does no FFI of its own. -->
+    <!-- The stage: a project's game shell, its scene trees, its main window, its render residency and its frame, which a game draws into through layers. Managed only; it does no FFI of its own. -->
 
     <ItemGroup>
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
         <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
         <ProjectReference Include="../../rll/cs/Buckminster.Rll.csproj" />
         <ProjectReference Include="../../rhl/cs/Buckminster.Rhl.csproj" />
+        <ProjectReference Include="../../scene/cs/Buckminster.Scene.csproj" />
+        <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />
     </ItemGroup>
 
 </Project>
