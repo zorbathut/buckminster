@@ -31,12 +31,13 @@ def _session(repo: str, interactive: bool = False, assume_yes: bool = False, ans
 
 
 class _TempCache(unittest.TestCase):
-    """Points the user cache (XDG_CACHE_HOME) at a temp dir, so the marker and the user-wide root are the test's own."""
+    """Points the user cache at a temp dir, so the marker and the user-wide root are the test's own."""
 
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.home = self._temp.name
-        patcher = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": os.path.join(self.home, "cache"), "LOCALAPPDATA": os.path.join(self.home, "cache")})
+        # Patched as a function: macOS's root (~/Library/Caches) reads no environment variable, so patching XDG_CACHE_HOME wouldn't keep the tests off the user's real opt-in marker.
+        patcher = mock.patch.object(provision, "user_cache_root", return_value=os.path.join(self.home, "cache", "buckminster"))
         patcher.start()
         self.addCleanup(patcher.stop)
         # A run under a git hook or `git rebase -x` inherits GIT_DIR and friends, which would aim the git commands here (and main_checkout's) at the enclosing repository: a `git init` there flips it to bare.
