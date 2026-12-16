@@ -10,7 +10,8 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 - `Slots.cs` — `Slot`, slot declarations, a kind's space, and the stored per-slot children.
 - `Signals.cs` — `Signal` and `Signal<T>`, the keys kinds declare signals with.
 - `Ids.cs` — `TreeId`, `NodeId`, `Handle<T>`.
-- `Group.cs`, `Node2D.cs`, `Area2D.cs` — the plain holder, the positioned holder, and the overlap-reporting rect. `Transform2F` is General's (src/general/cs).
+- `Group.cs`, `Node2D.cs`, `Area2D.cs` — the plain holder, the positioned holder (with its visibility and tint), and the overlap-reporting rect.
+- `Sprite2D.cs`, `ColorRect.cs`, `Camera2D.cs` — the drawing kinds: an image by key, a flat rect, and the view with its fit. Nothing draws them yet. `Transform2F` is General's (src/general/cs).
 - `SceneRecording.cs` — what nodes see while being recorded (the tree, the purpose), `SceneTransient`, Dec's process-global setup, `ToHandle`.
 
 ## Rules
@@ -23,7 +24,7 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 - **Order is total.** Children traverse and tick in slot declaration order, then list order. Ticks go by `TickPriority`, ties in tree order, from a list taken at the start of the tick. Attachments sort by type full name, ordinal. Signals deliver first in, first out, with connections fanned out at the emit in the order they were made.
 - **Signals are deferred only.** A kind declares its signals as static `Signal`/`Signal<T>` fields. `Emit` queues one delivery per matching connection, and the tree drains the queue after each phase until it's empty; 100,000 deliveries in one drain is called a loop and throws. A delivery leaves the queue even when its handler throws, so nothing is delivered twice. A direct method call is the immediate path. A handler is a method found by name, taking nothing or the argument, checked against the signal at `Connect` and against the argument at `Emit`; an overloaded name is refused. Emitter and target are in the same tree.
 - **Lifecycle.** A node is never attached (fresh from its constructor) or in a tree, or destroyed: there's no removed-but-alive state. Adding a subtree to a tree runs `EnteredTree` top-down, then `Ready` bottom-up, once per node lifetime. `Move` keeps ids and runs no hooks. `Destroy` is immediate: the whole subtree is closed first (nothing is added to it or moved in or out), `ExitingTree` runs bottom-up, then ids die, so connections and queued signals naming them resolve to nothing. A hook may destroy anything, itself and the root included; each `ExitingTree` still runs once, and the destruction completes even when a hook throws. A child added in `EnteredTree` enters and readies at once, ahead of the rest of its parent's subtree.
-- **Space.** A spatial kind places its node in a space (`Node2D`: 2D), and a child lives in its parent's space or none, so a transform always composes up to its space's root. The space is read from the kind's type in one place (`NodeSpaces.Of`).
+- **Space.** A spatial kind places its node in a space (`Node2D`: 2D), and a child lives in its parent's space or none, so a transform always composes up to its space's root. The space is read from the kind's type in one place (`NodeSpaces.Of`). 2D space is y-down on screen with (0, 0) at the top-left, as Godot's canvas, so a positive rotation turns +x toward +y, clockwise on screen, and a rect's min is its top-left.
 - **Phases.** A tree's tick runs its phases in order, delivering the signals each queued before the next: Tick, then Areas. A run's trees tick tree-major, in add order: each runs every phase before the next tree starts, so no tree sees another's same-tick result.
 - **Sim reads only its input frame.** A tree's tick is handed the tick's `InputFrame` (src/input), which `Node.Input` serves for the length of the tick, its hooks and handlers included, and throws outside one: a tree built at the stage's start has none in its `Ready`. Game modules, the presentation side, keep reading window events.
 - **The lockout.** While a tree is busy (a tick, hooks, a drain) it holds core's `SimLockout`, under which the live-state services refuse: `Window`'s held-key and held-button queries and `Gamepad`'s button and axis queries. A service whose answer differs between runs of the same sim (live input, so far) refuses under it. It covers only those so far: render, audio and the clock aren't checked, and game modules' own `Tick` runs outside it.
@@ -43,7 +44,7 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 
 ## Not yet
 
-- Drawing (Sprite2D, Camera2D, ColorRect and the 2D tree layer) comes next, then coroutines and delegate connections.
+- Drawing the 2D kinds (a scene-render package) comes next, then coroutines and delegate connections.
 - Pads, press counts and typed text in the input frame; a scriptable input source for tests and replays; UI-filtered input once UI joins the stage.
 - Lockout coverage for render, audio, the clock and module ticks.
 - Removing a tree, or replacing one in place (loading a save); tearing trees down at shutdown, so `ExitingTree` runs then.

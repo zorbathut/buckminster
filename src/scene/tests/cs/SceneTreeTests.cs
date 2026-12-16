@@ -744,6 +744,7 @@ public class SceneRecordCoverageTests
                     : field.FieldType == typeof(float) ? (float)original! + 1
                     : field.FieldType == typeof(bool) ? !(bool)original!
                     : field.FieldType == typeof(string) ? (string)original! + "x"
+                    : field.FieldType.IsEnum ? Enum.ToObject(field.FieldType, Convert.ToInt32(original) + 1)
                     : null;
                 if (changed == null)
                 {

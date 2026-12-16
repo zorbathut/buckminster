@@ -1,6 +1,6 @@
 namespace Buckminster.Scene;
 
-/// <summary>The positioned holder, and the base of every 2D kind: a local transform (position, rotation, scale) relative to its parent, and any number of children. Only a spatial node holds spatial children.</summary>
+/// <summary>The positioned holder, and the base of every 2D kind: a local transform (position, rotation, scale) relative to its parent, whether it and its subtree draw, their tint, and any number of children. Only a spatial node holds spatial children. 2D space is y-down on screen, (0, 0) at the top-left (CLAUDE-scene.md "Space").</summary>
 public class Node2D : Node
 {
     private float positionX;
@@ -8,6 +8,11 @@ public class Node2D : Node
     private float rotation;
     private float scaleX = 1;
     private float scaleY = 1;
+    private bool visible = true;
+    private float modulateR = 1;
+    private float modulateG = 1;
+    private float modulateB = 1;
+    private float modulateA = 1;
 
     /// <summary>The position in the parent's space.</summary>
     public Vector2F Position
@@ -23,7 +28,7 @@ public class Node2D : Node
         }
     }
 
-    /// <summary>The rotation in radians, counterclockwise in a y-up space.</summary>
+    /// <summary>The rotation in radians: from +x toward +y, which is clockwise on screen, since 2D space is y-down.</summary>
     public float Rotation
     {
         get
@@ -47,6 +52,35 @@ public class Node2D : Node
         {
             scaleX = value.X;
             scaleY = value.Y;
+        }
+    }
+
+    /// <summary>Whether the node and its subtree draw; a hidden node hides its whole subtree.</summary>
+    public bool Visible
+    {
+        get
+        {
+            return visible;
+        }
+        set
+        {
+            visible = value;
+        }
+    }
+
+    /// <summary>The tint the node and its subtree draw with, in linear colour with straight alpha: modulates multiply down the tree. White by default.</summary>
+    public Color Modulate
+    {
+        get
+        {
+            return Color.Linear(modulateR, modulateG, modulateB, modulateA);
+        }
+        set
+        {
+            modulateR = value.R;
+            modulateG = value.G;
+            modulateB = value.B;
+            modulateA = value.A;
         }
     }
 
@@ -92,5 +126,14 @@ public class Node2D : Node
         recorder.Record(ref rotation, "rotation");
         recorder.Record(ref scaleX, "scaleX");
         recorder.Record(ref scaleY, "scaleY");
+        SceneRecording.CheckFinite(recorder, modulateR, $"{Describe()}'s modulate");
+        SceneRecording.CheckFinite(recorder, modulateG, $"{Describe()}'s modulate");
+        SceneRecording.CheckFinite(recorder, modulateB, $"{Describe()}'s modulate");
+        SceneRecording.CheckFinite(recorder, modulateA, $"{Describe()}'s modulate");
+        recorder.Record(ref visible, "visible");
+        recorder.Record(ref modulateR, "modulateR");
+        recorder.Record(ref modulateG, "modulateG");
+        recorder.Record(ref modulateB, "modulateB");
+        recorder.Record(ref modulateA, "modulateA");
     }
 }

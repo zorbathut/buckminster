@@ -24,6 +24,38 @@ public class Area2D : Node2D
     protected override void RecordState(Dec.Recorder recorder);
 }
 
+/// Where a tree is viewed from, and how its design fits a surface: the view's centre is the camera's global position, Zoom above 1 zooms in, and ancestors' rotation and scale don't turn or scale the view. The first enabled camera in tree order is the tree's view. Its Fit is sim state, so sim code reads the same fit the drawing uses (FitFor with the tick's input view).
+public class Camera2D : Node2D
+{
+    public Camera2D();
+
+    /// Whether the camera can be the tree's view; true by default.
+    public bool Enabled { get; set; }
+
+    /// How the tree's design fits a surface, or null (the default) for none: one tree unit per device pixel, the view as big as the surface.
+    public FitPolicy? Fit { get; set; }
+
+    /// How much the view is magnified: above 1 zooms in. 1 by default.
+    public float Zoom { get; set; }
+
+    /// The fit of the tree's design to a surface of view device pixels, as the drawing computes it: the sim passes its tick's input view.
+    public FitResult FitFor(Vector2I view);
+    protected override void RecordState(Dec.Recorder recorder);
+}
+
+/// A flat-coloured rectangle drawn at the node: Size from the node's origin, toward +x and +y (down on screen), in Color tinted by the modulates down to it. A scene kind, not UI: it's sim state like any node.
+public class ColorRect : Node2D
+{
+    public ColorRect();
+
+    /// The rectangle's colour, linear with straight alpha; white by default.
+    public Color Color { get; set; }
+
+    /// The rectangle's size in the node's units; zero by default, which draws nothing.
+    public Vector2F Size { get; set; }
+    protected override void RecordState(Dec.Recorder recorder);
+}
+
 /// The plain holder: a non-spatial node that does nothing but hold any number of non-spatial children, in order.
 public class Group : Node
 {
@@ -160,7 +192,7 @@ public abstract class Node : Dec.IRecordable
     public T TryGetAttachment<T>() where T : class, IAttachment;
 }
 
-/// The positioned holder, and the base of every 2D kind: a local transform (position, rotation, scale) relative to its parent, and any number of children. Only a spatial node holds spatial children.
+/// The positioned holder, and the base of every 2D kind: a local transform (position, rotation, scale) relative to its parent, whether it and its subtree draw, their tint, and any number of children. Only a spatial node holds spatial children. 2D space is y-down on screen, (0, 0) at the top-left (CLAUDE-scene.md "Space").
 public class Node2D : Node
 {
     public Node2D();
@@ -168,10 +200,13 @@ public class Node2D : Node
     /// The transform from the node's space to the tree's, composed through its spatial ancestors; computed on each read.
     public Transform2F GlobalTransform { get; }
 
+    /// The tint the node and its subtree draw with, in linear colour with straight alpha: modulates multiply down the tree. White by default.
+    public Color Modulate { get; set; }
+
     /// The position in the parent's space.
     public Vector2F Position { get; set; }
 
-    /// The rotation in radians, counterclockwise in a y-up space.
+    /// The rotation in radians: from +x toward +y, which is clockwise on screen, since 2D space is y-down.
     public float Rotation { get; set; }
 
     /// The scale along the node's own axes.
@@ -179,6 +214,9 @@ public class Node2D : Node
 
     /// The transform from the node's space to its parent's.
     public Transform2F Transform { get; }
+
+    /// Whether the node and its subtree draw; a hidden node hides its whole subtree.
+    public bool Visible { get; set; }
     protected override void DeclareSlots(SlotDeclarations slots);
     protected override void RecordState(Dec.Recorder recorder);
 }
@@ -340,6 +378,22 @@ public sealed class SlotDeclarations
 
     /// Narrows the inherited slot to accept only T, which must derive from what it accepted.
     public void Narrow<T>(Slot slot) where T : Node;
+}
+
+/// An image drawn at the node: its image's size in tree units, centred on the node's origin or with its top-left there, shifted by Offset, tinted by the modulates down to it. The image is named by a key the drawing side resolves; the node never holds the image itself, which isn't sim state.
+public class Sprite2D : Node2D
+{
+    public Sprite2D();
+
+    /// Whether the image is centred on the node's origin (the default) or has its top-left there.
+    public bool Centered { get; set; }
+
+    /// The key of the image to draw; empty draws nothing.
+    public string Image { get; set; }
+
+    /// A shift of the image from where Centered puts it, in the node's units.
+    public Vector2F Offset { get; set; }
+    protected override void RecordState(Dec.Recorder recorder);
 }
 
 /// A tree's lineage: the id a tree and every clone of it share, which a handle names to say which tree it resolves in.
