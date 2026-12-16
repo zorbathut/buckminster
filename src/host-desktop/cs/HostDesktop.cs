@@ -14,10 +14,10 @@ public static class HostDesktop
         return new HostDesktopPlatform();
     }
 
-    /// <summary>Runs a project to completion and returns the process exit code. The package modules are those of the project's closure, constructed by its generated executable (HostBoot.Start). Arguments: none for a windowed run, --headless for one with no platform (the usergame then finds no ModuleWindow). A null usergame is a project with no code, which runs on its package modules alone (the stage package's window, windowed); headless, with no package modules booted, it idles until killed.</summary>
+    /// <summary>Runs a project to completion and returns the process exit code. The package modules are those of the project's closure, constructed by its generated executable (HostBoot.Start). Arguments: none for a windowed run, --headless for one on the headless platform (HostHeadlessPlatform: no windows, events or pads, which the game's modules read as ModuleWindow.CanCreateWindows). A null usergame is a project with no code, which runs on its package modules alone (the stage package's window, windowed); headless, nothing in it quits, so it idles until killed.</summary>
     public static int Run(string projectName, IUsergame? usergame, IReadOnlyList<IModule> packageModules, string[] args)
     {
-        // --headless: no platform, so display-less CI can run a usergame's headless composition. Anything else is an error, not a silent windowed run.
+        // --headless: the headless platform, so display-less CI can run a project. Anything else is an error, not a silent windowed run.
         bool headless = false;
         foreach (string arg in args)
         {
@@ -38,17 +38,13 @@ public static class HostDesktop
             Console.Error.WriteLine($"host probe returned {probe}, expected 41 -- the multi-crate FFI pipeline is broken");
             return 1;
         }
-        HostDesktopPlatform? platform = headless ? null : CreatePlatform();
+        IHostPlatform platform = headless ? new HostHeadlessPlatform() : CreatePlatform();
         HostBoot.Start(projectName, usergame, packageModules, platform);
-        // MainLoop never blocks and the platform pump is non-blocking, so an unslept loop is a 100%-CPU spin; the sleep is a placeholder until render pacing/vsync exists. A headless usergame runs unslept, so the headless smoke's 100 ticks take ~1.7s; a headless run with no usergame never exits, so it sleeps rather than spin until killed.
-        bool unslept = headless && usergame != null;
+        // MainLoop never blocks and the platform pump is non-blocking, so an unslept loop is a 100%-CPU spin; the sleep is a placeholder until render pacing/vsync exists. Ticks follow the wall clock, not the iterations, so the sleep doesn't slow them: the headless smoke's 100 ticks take ~1.7s either way.
         while (!Engine.ExitQueued)
         {
             MainLoop.Iterate();
-            if (!unslept)
-            {
-                Thread.Sleep(10);
-            }
+            Thread.Sleep(10);
         }
         Console.WriteLine($"{projectName}: finished after {Engine.TickCount} ticks, shutting down clean");
         // The desktop smokes match this line exactly. MainLoop stops a tick burst at ExitQueued, so the count can't overshoot the tick that queued exit.

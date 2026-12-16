@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Buckminster.Host;
 using Buckminster.Input;
 using Buckminster.Os;
 using Buckminster.Stage;
@@ -13,10 +14,14 @@ namespace Buckminster.Tests;
 [TestFixture]
 public class UsergameDemoTests
 {
+    // A headless run as the desktop host boots it: the headless platform, the project's package modules, then the game's.
     [Test]
-    public void DemoRunsToExactlyOneHundredTicks()
+    public void Headless_RunsToExactlyOneHundredTicks()
     {
-        using EngineScope scope = new EngineScope(modules: new UsergameDemo().Modules(new UsergameContext("test", Array.Empty<IModule>(), Array.Empty<IModule>())).ToArray());
+        HostHeadlessPlatform platform = new HostHeadlessPlatform();
+        IModule[] packageModules = { new ModuleGamepad(), new ModuleStage() };
+        IEnumerable<IModule> usergame = new UsergameDemo().Modules(new UsergameContext("test", platform.Modules, packageModules));
+        using EngineScope scope = new EngineScope(modules: platform.Modules.Concat(packageModules).Concat(usergame).ToArray());
         // One fixed step per iterate: the first latches Ready (no ticks), each later one runs exactly one. The runaway bound sits well above 100 so "never exited" reads as its own failure, not an off-by-one.
         int iterates = 0;
         while (!Engine.ExitQueued && iterates < 1000)

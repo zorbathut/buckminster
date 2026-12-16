@@ -305,12 +305,8 @@ public class ModuleStageTests
     }
 
     [Test]
-    public void From_HeadlessOrUnlisted_SaysWhatToDo()
+    public void From_Unlisted_SaysWhatToDo()
     {
-        InvalidOperationException headless = Assert.Throws<InvalidOperationException>(() => ModuleStage.From(new UsergameContext("proj", Array.Empty<IModule>(), Array.Empty<IModule>())))!;
-        InvalidOperationException unlisted = Assert.Throws<InvalidOperationException>(() => ModuleStage.From(new UsergameContext("proj", new IModule[] { new ModuleWindow() }, Array.Empty<IModule>())))!;
-        Assert.That(headless.Message, Is.Not.Empty);
-        Assert.That(unlisted.Message, Is.Not.Empty);
-        Assert.That(headless.Message, Is.Not.EqualTo(unlisted.Message));
+        Assert.That(() => ModuleStage.From(new UsergameContext("proj", new IModule[] { new ModuleWindow() }, Array.Empty<IModule>())), Throws.InvalidOperationException.With.Message.Contains("stage package"));
     }
 }

@@ -48,7 +48,11 @@ internal sealed class ModuleRaymarch : IModule, IStageLayer
     public void Initialize()
     {
         stage.AddLayer(this, 0);
-        Window created = stage.Window!;
+        if (stage.Window is not Window created)
+        {
+            // A run with no windows: no input to hook, and the stage never draws the layer.
+            return;
+        }
         created.Key += (w, key) =>
         {
             if (!key.Pressed || key.Repeat)

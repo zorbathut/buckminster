@@ -23,7 +23,7 @@ public static class HostDesktop
     /// The platform modules for a windowed run. The platform layer is a process singleton bound to the first thread that pumps it, so call this once per process, from the thread that will run the loop.
     public static HostDesktopPlatform CreatePlatform();
 
-    /// Runs a project to completion and returns the process exit code. The package modules are those of the project's closure, constructed by its generated executable (HostBoot.Start). Arguments: none for a windowed run, --headless for one with no platform (the usergame then finds no ModuleWindow). A null usergame is a project with no code, which runs on its package modules alone (the stage package's window, windowed); headless, with no package modules booted, it idles until killed.
+    /// Runs a project to completion and returns the process exit code. The package modules are those of the project's closure, constructed by its generated executable (HostBoot.Start). Arguments: none for a windowed run, --headless for one on the headless platform (HostHeadlessPlatform: no windows, events or pads, which the game's modules read as ModuleWindow.CanCreateWindows). A null usergame is a project with no code, which runs on its package modules alone (the stage package's window, windowed); headless, nothing in it quits, so it idles until killed.
     public static int Run(string projectName, IUsergame? usergame, IReadOnlyList<IModule> packageModules, string[] args);
 }
 

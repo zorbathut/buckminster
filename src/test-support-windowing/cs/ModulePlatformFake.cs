@@ -70,6 +70,7 @@ public class ModulePlatformFake : IModule, IPlatformEventSource, IPlatformWindow
     /// <summary>The display scale windows are created at, as a monitor's would be. A test changing it later pushes the scale change itself.</summary>
     public float DisplayScale { get; set; } = 1f;
 
+    // A run with no windows is the headless platform's, which tests boot as it ships (HostHeadlessPlatform).
     bool IPlatformWindowing.CanCreateWindows
     {
         get { return true; }

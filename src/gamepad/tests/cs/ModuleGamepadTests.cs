@@ -60,6 +60,18 @@ public class ModuleGamepadTests
         Assert.That(pads.Module.Gamepads, Is.EqualTo(connected));
     }
 
+    // The headless platform starts and stops its pads like any other, and none ever connects.
+    [Test]
+    public void Headless_BootsWithNoPads()
+    {
+        Buckminster.Host.HostHeadlessPlatform platform = new Buckminster.Host.HostHeadlessPlatform();
+        ModuleGamepad module = new ModuleGamepad();
+        using EngineScope scope = new EngineScope(platform.Modules.Append(module).ToArray());
+        scope.IterateWithElapsed(0);
+        scope.IterateWithElapsed(MainLoop.FixedStep);
+        Assert.That(module.Gamepads, Is.Empty);
+    }
+
     [Test]
     public void ButtonsAndAxes_AreUpdatedBeforeTheirEventsFire()
     {

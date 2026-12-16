@@ -7,7 +7,7 @@ using Buckminster.Rll;
 
 namespace Buckminster.Stage;
 
-/// <summary>The stage: a project's main window and what presents to it, so a game writes only its drawing. Every project that lists the stage package boots it on a windowed run (none on a headless one); a game finds it with <see cref="From"/>. It owns the render residency (a <see cref="Demesne"/>, published as <see cref="Demesne.Current"/>, and its <see cref="RenderContext"/>), the one <see cref="Rhl.Renderer"/> every layer shares, the main window with its close policy (<see cref="StageSettings"/>), and the main window's frame: each frame it clears to black, then calls its layers in order. Destroying the main window, however it happens, quits.</summary>
+/// <summary>The stage: a project's main window and what presents to it, so a game writes only its drawing. Every project that lists the stage package boots it; a game finds it with <see cref="From"/>. On a run with windows (ModuleWindow.CanCreateWindows) it owns the render residency (a <see cref="Demesne"/>, published as <see cref="Demesne.Current"/>, and its <see cref="RenderContext"/>), the one <see cref="Rhl.Renderer"/> every layer shares, the main window with its close policy (<see cref="StageSettings"/>), and the main window's frame: each frame it clears to black, then calls its layers in order. Destroying the main window, however it happens, quits. On a run with no windows it has no window, no render residency and no frame: its layers are kept and never drawn, its settings do nothing, and nothing in it quits, so the game queues exit.</summary>
 public sealed class ModuleStage : IModule, IModuleRender
 {
     // The runtime option the generated project glue sets (tools/lib/projectgen.py).
@@ -30,10 +30,10 @@ public sealed class ModuleStage : IModule, IModuleRender
     /// <summary>The main window's settings, set before boot.</summary>
     public StageSettings Settings { get; } = new StageSettings();
 
-    /// <summary>The main window; null before the stage initializes. Stays set once destroyed.</summary>
+    /// <summary>The main window; null before the stage initializes and on a run with no windows. Stays set once destroyed.</summary>
     public Window? Window { get; private set; }
 
-    /// <summary>The stage's render context; null before the stage initializes. Its <see cref="RenderContext.Status"/> says whether rendering came up.</summary>
+    /// <summary>The stage's render context; null before the stage initializes and on a run with no windows. Its <see cref="RenderContext.Status"/> says whether rendering came up.</summary>
     public RenderContext? Context { get; private set; }
 
     Type[] IModule.Dependencies
@@ -41,22 +41,18 @@ public sealed class ModuleStage : IModule, IModuleRender
         get { return new[] { typeof(ModuleWindow) }; }
     }
 
-    /// <summary>The stage the host booted for this project, for a usergame to set up before boot and hand to its modules. Throws with what to do when there is none: the project doesn't list the stage package, or the run is headless, which boots no stage.</summary>
+    /// <summary>The stage the host booted for this project, for a usergame to set up before boot and hand to its modules. Throws with what to do when the project doesn't list the stage package.</summary>
     public static ModuleStage From(UsergameContext context)
     {
         ModuleStage? stage = context.PackageModules.OfType<ModuleStage>().SingleOrDefault();
-        if (stage != null)
+        if (stage == null)
         {
-            return stage;
+            throw new InvalidOperationException($"{context.ProjectName} needs the stage: list the stage package in its project.xml");
         }
-        if (context.HostModules.Count == 0)
-        {
-            throw new InvalidOperationException($"{context.ProjectName} needs a window: run it windowed (a headless run has no stage)");
-        }
-        throw new InvalidOperationException($"{context.ProjectName} needs the stage: list the stage package in its project.xml");
+        return stage;
     }
 
-    /// <summary>Adds a layer that draws into every frame of the main window from the next frame on, in ascending <paramref name="order"/>, and in the order added among equal orders. A layer is added once.</summary>
+    /// <summary>Adds a layer that draws into every frame of the main window from the next frame on, in ascending <paramref name="order"/>, and in the order added among equal orders. A layer is added once. On a run with no windows it's kept and never drawn.</summary>
     public void AddLayer(IStageLayer layer, int order)
     {
         if (layers.Any(entry => entry.Layer == layer))
@@ -80,8 +76,13 @@ public sealed class ModuleStage : IModule, IModuleRender
     void IModule.Initialize()
     {
         Settings.Freeze();
+        ModuleWindow windows = Engine.Module<ModuleWindow>();
+        if (!windows.CanCreateWindows)
+        {
+            return;
+        }
         // The window first: what can refuse (no title) refuses before anything needs releasing, since a module whose Initialize threw gets no Shutdown.
-        Window window = Engine.Module<ModuleWindow>().CreateWindow(Settings.Title ?? ProjectName(), Settings.Width, Settings.Height, Settings.Unit);
+        Window window = windows.CreateWindow(Settings.Title ?? ProjectName(), Settings.Width, Settings.Height, Settings.Unit);
         Window = window;
         window.CloseRequested += OnCloseRequested;
         window.Resized += Configure;

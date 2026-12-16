@@ -1179,7 +1179,7 @@ public interface IModuleRender
 /// A game's code entry: the type a project's project.xml names as its usergame. The host constructs it with its parameterless constructor and asks it for the game's modules once, before the engine initializes.
 public interface IUsergame
 {
-    /// The game's modules, appended to the boot list after the host's and the project's package modules. The host's modules the game builds on (windowing's ModuleWindow on a windowed run) are in the context's HostModules, so the game can choose its composition by them; one absent there is a host or mode that doesn't provide it. The package modules it builds on (the gamepad package's ModuleGamepad) are in its PackageModules.
+    /// The game's modules, appended to the boot list after the host's and the project's package modules. The host's modules the game builds on (windowing's ModuleWindow) are in the context's HostModules. A game composes the same modules on every run (owner call, 2026-12-16); a module whose behaviour depends on whether the run has windows asks ModuleWindow.CanCreateWindows at its Initialize. The package modules it builds on (the gamepad package's ModuleGamepad) are in its PackageModules.
     IEnumerable<IModule> Modules(UsergameContext context);
 }
 
@@ -1255,10 +1255,10 @@ public sealed class UsergameContext
     /// For hosts and for tests that stand in for one.
     public UsergameContext(string projectName, IReadOnlyList<IModule> hostModules, IReadOnlyList<IModule> packageModules);
 
-    /// The modules the host's platform contributes, in boot-list order; the package modules, then the game's own, follow them. For choosing the game's modules (a windowed composition when there's a ModuleWindow); once booted, modules find their peers with Engine.Module.
+    /// The modules the host's platform contributes, in boot-list order; the package modules, then the game's own, follow them. For handing the game's modules what they build on; once booted, modules find their peers with Engine.Module.
     public IReadOnlyList<IModule> HostModules { get; }
 
-    /// The package modules booted for the project, in boot-list order between the host's and the game's: each module a package in the project's closure declares (its package.xml's module), such as the gamepad package's ModuleGamepad. None on a headless run. The game takes these rather than constructing its own, which would boot a second one.
+    /// The package modules booted for the project, in boot-list order between the host's and the game's: each module a package in the project's closure declares (its package.xml's module), such as the gamepad package's ModuleGamepad. The game takes these rather than constructing its own, which would boot a second one.
     public IReadOnlyList<IModule> PackageModules { get; }
 
     /// The project's name, from its project.xml.
@@ -1536,8 +1536,8 @@ What a host implements and calls to run the engine on a platform. Not meant for 
 /// Core's half of starting a project: what a host calls once its platform is up. The host then drives the loop (MainLoop.Iterate at its platform's cadence until Engine.ExitQueued, then Engine.Shutdown).
 public static class HostBoot
 {
-    /// Initializes the engine for a project: the platform's modules, then the package modules (each module a package in the project's closure declares, which the project's generated executable constructs, in closure order), then the usergame's, if the project has code, with the engine configuration and console log sink every host runs with. A project with no code runs on its package modules alone, one of which may open a window. A null platform is a headless run, which boots no package modules, since they build on the platform's seams, so a project with no code boots no modules there at all. Usergame loading is not here yet: the host hands over a usergame it was built with (PLAN "Usergame loading and the shippable host").
-    public static void Start(string projectName, IUsergame? usergame, IReadOnlyList<IModule> packageModules, IHostPlatform? platform);
+    /// Initializes the engine for a project: the platform's modules, then the package modules (each module a package in the project's closure declares, which the project's generated executable constructs, in closure order), then the usergame's, if the project has code, with the engine configuration and console log sink every host runs with. A project with no code runs on its package modules alone, one of which may open a window. Every run has a platform, a headless one included (one with no windows, no events and no pads), so every package module boots on every run. Usergame loading is not here yet: the host hands over a usergame it was built with (PLAN "Usergame loading and the shippable host").
+    public static void Start(string projectName, IUsergame? usergame, IReadOnlyList<IModule> packageModules, IHostPlatform platform);
 }
 
 /// A host's platform as HostBoot.Start takes it: the modules the host constructed for it.

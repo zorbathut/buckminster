@@ -16,24 +16,24 @@ public interface IStageLayer
     void Draw(in StageFrame frame);
 }
 
-/// The stage: a project's main window and what presents to it, so a game writes only its drawing. Every project that lists the stage package boots it on a windowed run (none on a headless one); a game finds it with From. It owns the render residency (a Demesne, published as Current, and its RenderContext), the one Renderer every layer shares, the main window with its close policy (StageSettings), and the main window's frame: each frame it clears to black, then calls its layers in order. Destroying the main window, however it happens, quits.
+/// The stage: a project's main window and what presents to it, so a game writes only its drawing. Every project that lists the stage package boots it; a game finds it with From. On a run with windows (ModuleWindow.CanCreateWindows) it owns the render residency (a Demesne, published as Current, and its RenderContext), the one Renderer every layer shares, the main window with its close policy (StageSettings), and the main window's frame: each frame it clears to black, then calls its layers in order. Destroying the main window, however it happens, quits. On a run with no windows it has no window, no render residency and no frame: its layers are kept and never drawn, its settings do nothing, and nothing in it quits, so the game queues exit.
 public sealed class ModuleStage : IModule, IModuleRender
 {
     public ModuleStage();
 
-    /// The stage's render context; null before the stage initializes. Its Status says whether rendering came up.
+    /// The stage's render context; null before the stage initializes and on a run with no windows. Its Status says whether rendering came up.
     public RenderContext? Context { get; }
 
     /// The main window's settings, set before boot.
     public StageSettings Settings { get; }
 
-    /// The main window; null before the stage initializes. Stays set once destroyed.
+    /// The main window; null before the stage initializes and on a run with no windows. Stays set once destroyed.
     public Window? Window { get; }
 
-    /// Adds a layer that draws into every frame of the main window from the next frame on, in ascending order, and in the order added among equal orders. A layer is added once.
+    /// Adds a layer that draws into every frame of the main window from the next frame on, in ascending order, and in the order added among equal orders. A layer is added once. On a run with no windows it's kept and never drawn.
     public void AddLayer(IStageLayer layer, int order);
 
-    /// The stage the host booted for this project, for a usergame to set up before boot and hand to its modules. Throws with what to do when there is none: the project doesn't list the stage package, or the run is headless, which boots no stage.
+    /// The stage the host booted for this project, for a usergame to set up before boot and hand to its modules. Throws with what to do when the project doesn't list the stage package.
     public static ModuleStage From(UsergameContext context);
 
     /// Removes a layer added with AddLayer; it draws no frame after the current one.
