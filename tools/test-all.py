@@ -629,6 +629,13 @@ def _run_project_quit(dotnet: str) -> bool:
     return layout is not None and dll is not None and _report_window_smoke(lambda: projectsmoke.run_desktop(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "project-smoke-quit"), list(layout.modules), projectsmoke.Ending.QUIT))
 
 
+# The generic headless run of one project's executable (driver and verdict: projectsmoke).
+def _run_project_headless(dotnet: str, project_dir: str) -> bool:
+    layout = _project_layout(project_dir)
+    dll = _project_executable(dotnet, project_dir)
+    return layout is not None and dll is not None and _report_window_smoke(lambda: projectsmoke.run_headless(dotnet, dll, util.repo_root(), list(layout.modules)))
+
+
 # The generic web run of one project's page, as its publish row left it, in one browser (driver and verdict: projectsmoke).
 def _run_project_web(browser: browsers.Browser, executable: str, project_dir: str) -> bool:
     layout = _project_layout(project_dir)
@@ -643,7 +650,7 @@ def _run_project_web(browser: browsers.Browser, executable: str, project_dir: st
 
 
 def _project_rows(project_dir: str) -> list[matrix.Row[Context]]:
-    """The rows every project of the engine's gets, whatever its code does: the generic desktop run of its executable, and the generic web run of its page in each browser, published in a row of its own. The desktop run reads the shared Debug tree's executable."""
+    """The rows every project of the engine's gets, whatever its code does: the generic desktop runs of its executable, windowed and headless, and the generic web run of its page in each browser, published in a row of its own. The desktop run reads the shared Debug tree's executable."""
     web = matrix.web_target(_PROJECT_WEB_VARIANT)
     publish = _project_page_publish_row(project_dir)
 
@@ -653,6 +660,7 @@ def _project_rows(project_dir: str) -> list[matrix.Row[Context]]:
         return run
 
     rows: list[matrix.Row[Context]] = [matrix.Row(_project_row("desktop", project_dir), matrix.DESKTOP, lambda context: _run_project_desktop(context.tc.dotnet, project_dir), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_PROJECT_DESKTOP, desktop=True)]
+    rows.append(matrix.Row(_project_row("headless", project_dir), matrix.DESKTOP, lambda context: _run_project_headless(context.tc.dotnet, project_dir), holds=("shared-tree",)))
     if project_dir != _DEMO_DIR:
         rows.append(matrix.Row(publish, web, lambda context: _publish_web_page(context.tc.dotnet, project_dir, _PROJECT_WEB_VARIANT), scons_targets=tuple(buildtargets.executable_targets(_PROJECT_WEB_VARIANT, buildtargets.BuildKind.DEV))))
     for browser in browsers.ALL:
