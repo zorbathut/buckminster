@@ -47,6 +47,8 @@ class Framing(unittest.TestCase):
 class Receiving(unittest.TestCase):
     def setUp(self) -> None:
         self.server, client = socket.socketpair()
+        # A send the client never drains fails rather than hanging the run.
+        self.server.settimeout(5)
         self.addCleanup(self.server.close)
         self.client = websocket.WebSocket(client)
         self.addCleanup(self.client.close)
@@ -60,13 +62,24 @@ class Receiving(unittest.TestCase):
 
     def test_a_long_message_reads_whole(self) -> None:
         text = "x" * 70000
-        self.server.sendall(_server_frame(websocket.OP_TEXT, text.encode()))
+        # From a thread: the frame outgrows a socket buffer (macOS's AF_UNIX one is 8 KiB), so sendall returns only as the client reads.
+        failures: list[OSError] = []
+
+        def send() -> None:
+            try:
+                self.server.sendall(_server_frame(websocket.OP_TEXT, text.encode()))
+            except OSError as error:
+                failures.append(error)
+
+        sender = threading.Thread(target=send)
+        sender.start()
         self.assertEqual(self.client.receive_text(self._deadline()), text)
+        sender.join()
+        self.assertEqual(failures, [])
 
     def test_a_ping_mid_message_is_answered_with_a_pong_of_its_payload(self) -> None:
         self.server.sendall(_server_frame(websocket.OP_TEXT, b"a", final=False) + _server_frame(websocket.OP_PING, b"beat") + _server_frame(websocket.OP_CONTINUATION, b"b"))
         self.assertEqual(self.client.receive_text(self._deadline()), "ab")
-        self.server.settimeout(5)
         self.assertEqual(_decode_client_frame(self.server.recv(1024)), (websocket.OP_PONG, b"beat", True))
 
     def test_a_close_frame_raises(self) -> None:
