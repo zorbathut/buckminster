@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using Buckminster.Input;
 
 namespace Buckminster.Scene;
 
@@ -103,6 +104,20 @@ public abstract class Node : Dec.IRecordable
         set
         {
             tickPriority = value;
+        }
+    }
+
+    /// <summary>The input of the tree tick running now: what sim code reads instead of a window's live input, the same in every hook and signal handler the tick runs. Throws outside a tick of the node's tree, Ready and the other hooks of a tree being built included.</summary>
+    protected InputFrame Input
+    {
+        get
+        {
+            InputFrame? frame = tree?.TickInput;
+            if (frame == null)
+            {
+                throw new InvalidOperationException($"{Describe()} read Input outside a tick of its tree: input is only the tick's, so read it in Tick or what a tick runs");
+            }
+            return frame;
         }
     }
 

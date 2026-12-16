@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Buckminster.Input;
 using Buckminster.Scene;
 using NUnit.Framework;
 
@@ -163,7 +164,7 @@ public class SceneOrderTests
         root.Add(Slot.Children, c);
         c.Add(Slot.Children, d);
         root.Journal.Clear();
-        tree.Tick(1);
+        tree.Tick(1, InputFrame.Empty);
         Assert.That(root.Journal, Is.EqualTo(new[] { "b.tick", "d.tick", "a.tick", "c.tick" }));
     }
 
@@ -176,10 +177,10 @@ public class SceneOrderTests
         root.Add(Slot.Children, spawner);
         root.Add(Slot.Children, killer);
         root.Journal.Clear();
-        tree.Tick(1);
+        tree.Tick(1, InputFrame.Empty);
         Assert.That(root.Journal, Is.EqualTo(new[] { "spawner.tick", "spawned.entered", "spawned.ready", "killer.tick", "killer.exiting" }));
         root.Journal.Clear();
-        tree.Tick(1);
+        tree.Tick(1, InputFrame.Empty);
         Assert.That(root.Journal, Is.EqualTo(new[] { "spawner.tick", "spawned.tick" }));
     }
 
@@ -203,7 +204,7 @@ public class SceneOrderTests
         emitter.Emit(Probe.Ping);
         Assert.That(root.Journal.Where(entry => !entry.EndsWith(".entered") && !entry.EndsWith(".ready")), Is.Empty, "nothing is delivered at the emit");
         root.Journal.Clear();
-        tree.Tick(0);
+        tree.Tick(0, InputFrame.Empty);
         List<string> delivered = root.Journal.Where(entry => !entry.EndsWith(".tick")).ToList();
         Assert.That(delivered, Is.EqualTo(new[] { "x.ping", "y.ping", "y.value7", "x.echo2", "x.ping", "y.ping", "x.echo1", "x.echo0" }));
     }
@@ -220,7 +221,7 @@ public class SceneOrderTests
         emitter.Emit(Probe.Ping);
         target.Destroy();
         root.Journal.Clear();
-        tree.Tick(0);
+        tree.Tick(0, InputFrame.Empty);
         Assert.That(root.Journal, Does.Not.Contain("target.ping"));
         Assert.That(emitter.Disconnect(Probe.Ping, target, nameof(Probe.OnPing)), Is.False, "the connection went with its target");
     }
@@ -233,7 +234,7 @@ public class SceneOrderTests
         root.Add(Slot.Children, looper);
         looper.Connect(Probe.Forever, looper, nameof(Probe.OnForever));
         looper.Emit(Probe.Forever);
-        Assert.That(() => tree.Tick(0), Throws.InvalidOperationException.With.Message.Contains("loop"));
+        Assert.That(() => tree.Tick(0, InputFrame.Empty), Throws.InvalidOperationException.With.Message.Contains("loop"));
     }
 
     [Test]
@@ -271,7 +272,7 @@ public class SceneOrderTests
         root.Add(Slot.Children, r);
         r.Connect(Receiver.Text, r, nameof(Receiver.OnText));
         r.Emit(Receiver.Text, null!);
-        tree.Tick(0);
+        tree.Tick(0, InputFrame.Empty);
         Assert.That(r.Got, Is.EqualTo(new[] { "textnull" }));
     }
 
@@ -287,9 +288,9 @@ public class SceneOrderTests
         r.Emit(Receiver.Bare);
         r.Emit(fails);
         r.Emit(Receiver.Bare);
-        Assert.That(() => tree.Tick(0), Throws.TypeOf<ApplicationException>());
+        Assert.That(() => tree.Tick(0, InputFrame.Empty), Throws.TypeOf<ApplicationException>());
         Assert.That(r.Got, Is.EqualTo(new[] { "bare", "threw" }));
-        tree.Tick(0);
+        tree.Tick(0, InputFrame.Empty);
         Assert.That(r.Got, Is.EqualTo(new[] { "bare", "threw", "bare" }), "what was left queued delivers next drain, once");
     }
 
@@ -305,7 +306,7 @@ public class SceneOrderTests
         SceneTree clone = tree.Clone();
         foreach (SceneTree copy in new[] { read, clone })
         {
-            copy.Tick(0);
+            copy.Tick(0, InputFrame.Empty);
             Receiver copied = (Receiver)copy.Root!.Children(Slot.Children)[0];
             Assert.That(copied.LastNode, Is.SameAs(copy.Root));
         }
@@ -336,8 +337,8 @@ public class SceneOrderTests
         r.Emit(Receiver.Number, 4);
         r.Emit(Receiver.Number, 5);
         SceneTree clone = tree.Clone();
-        tree.Tick(0);
-        clone.Tick(0);
+        tree.Tick(0, InputFrame.Empty);
+        clone.Tick(0, InputFrame.Empty);
         Assert.That(((Receiver)clone.Root!.Children(Slot.Children)[0]).Got, Is.EqualTo(new[] { "int4", "int5" }));
         Assert.That(clone.Checksum(), Is.EqualTo(tree.Checksum()));
     }
@@ -478,12 +479,12 @@ public class SceneLifecycleTests
         parent.Add(Slot.Children, child);
         parent.Add(Slot.Children, sibling);
         root.Add(Slot.Children, parent);
-        tree.Tick(0);
+        tree.Tick(0, InputFrame.Empty);
         if (hook == "exiting")
         {
             parent.Destroy();
         }
-        tree.Tick(0);
+        tree.Tick(0, InputFrame.Empty);
         Assert.That(child.IsDestroyed, Is.True);
         Node expectedGone = victim switch
         {
@@ -543,8 +544,8 @@ public class SceneStateTests
         SceneTree clone = tree.Clone();
         Assert.That(clone.Checksum(), Is.EqualTo(tree.Checksum()));
         ulong before = tree.Checksum();
-        tree.Tick(1);
-        clone.Tick(1);
+        tree.Tick(1, InputFrame.Empty);
+        clone.Tick(1, InputFrame.Empty);
         Assert.That(clone.Checksum(), Is.EqualTo(tree.Checksum()), "the same tick from the same state");
         Assert.That(tree.Checksum(), Is.Not.EqualTo(before));
         ((Node2D)clone.Root!.Children(Slot.Children)[0]).Position = new Vector2F(9, 9);
@@ -807,7 +808,7 @@ public class SceneGuardTests
         (SceneTree tree, JournalRoot root) = Trees.Journaled();
         Meddler meddler = new Meddler();
         root.Add(Slot.Children, meddler);
-        tree.Tick(0);
+        tree.Tick(0, InputFrame.Empty);
         Assert.That(meddler.Outcomes, Has.Count.EqualTo(3));
         Assert.That(meddler.Outcomes, Has.All.Contains("from inside its own tick"));
     }
@@ -823,7 +824,7 @@ public class SceneGuardTests
         SceneTree read = SceneTree.Read(tree.Write());
         foreach (SceneTree copy in new[] { tree, read })
         {
-            copy.Tick(1);
+            copy.Tick(1, InputFrame.Empty);
             copy.Root!.Add(Slot.Children, new Probe("late"));
         }
         Assert.That(read.Checksum(), Is.EqualTo(tree.Checksum()));
@@ -884,7 +885,7 @@ public class Meddler : Node2D
 
     protected override void Tick(double dt)
     {
-        foreach (Action attempt in new Action[] { () => Tree!.Tick(0), () => Tree!.Clone(), () => Tree!.Write() })
+        foreach (Action attempt in new Action[] { () => Tree!.Tick(0, InputFrame.Empty), () => Tree!.Clone(), () => Tree!.Write() })
         {
             try
             {

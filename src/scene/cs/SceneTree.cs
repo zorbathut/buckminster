@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using Buckminster.Input;
 
 namespace Buckminster.Scene;
 
@@ -23,6 +24,9 @@ public sealed class SceneTree : Dec.IRecordable
     private List<int> free = new List<int>();
     private List<PendingSignal> queue = new List<PendingSignal>();
     private long ticks;
+    // The input of the tick running now, null outside one.
+    [SceneTransient]
+    private InputFrame? input;
     // How many ticks, hooks and drains of this tree are running; zero between calls. A tree is recorded and ticked only at zero.
     [SceneTransient]
     private int busy;
@@ -89,12 +93,25 @@ public sealed class SceneTree : Dec.IRecordable
         return new ActiveScope(this, active.Count);
     }
 
-    /// <summary>Ticks the tree once: every node in it ticks, by <see cref="Node.TickPriority"/> then tree order, from the list of nodes as the tick starts (a node added during the tick starts next tick; a node destroyed during it doesn't tick again); then queued signals are delivered.</summary>
-    public void Tick(double dt)
+    /// <summary>Ticks the tree once with <paramref name="frame"/> as its input (<see cref="Node.Input"/>), in phases, each followed by delivering the signals it queued: every node in it ticks, by <see cref="Node.TickPriority"/> then tree order, from the list of nodes as the tick starts (a node added during the tick starts next tick; a node destroyed during it doesn't tick again).</summary>
+    public void Tick(double dt, InputFrame frame)
     {
         RefuseBusy("tick");
         using ActiveScope scope = Activate();
         using Busy work = new Busy(this);
+        input = frame;
+        try
+        {
+            TickPhases(dt);
+        }
+        finally
+        {
+            input = null;
+        }
+    }
+
+    private void TickPhases(double dt)
+    {
         ++ticks;
         List<Node> order = root == null ? new List<Node>() : root.PreOrder();
         List<(Node Node, int Index)> ranked = new List<(Node, int)>(order.Count);
@@ -173,6 +190,15 @@ public sealed class SceneTree : Dec.IRecordable
             return null;
         }
         return table[index];
+    }
+
+    // The input of the tick running now, which hooks and handlers it runs read too.
+    internal InputFrame? TickInput
+    {
+        get
+        {
+            return input;
+        }
     }
 
     internal static SceneTree ActiveOf(TreeId lineage)

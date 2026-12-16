@@ -57,6 +57,9 @@ public abstract class Node : Dec.IRecordable
     /// The node's id in its tree; invalid before its first attach.
     public NodeId Id { get; }
 
+    /// The input of the tree tick running now: what sim code reads instead of a window's live input, the same in every hook and signal handler the tick runs. Throws outside a tick of the node's tree, Ready and the other hooks of a tree being built included.
+    protected InputFrame Input { get; }
+
     /// Whether Destroy has run on it or an ancestor.
     public bool IsDestroyed { get; }
 
@@ -224,8 +227,8 @@ public sealed class SceneTree : Dec.IRecordable
     /// A tree read back from Write's XML. No hooks run: the state is complete.
     public static SceneTree Read(string xml);
 
-    /// Ticks the tree once: every node in it ticks, by TickPriority then tree order, from the list of nodes as the tick starts (a node added during the tick starts next tick; a node destroyed during it doesn't tick again); then queued signals are delivered.
-    public void Tick(double dt);
+    /// Ticks the tree once with frame as its input (Input), in phases, each followed by delivering the signals it queued: every node in it ticks, by TickPriority then tree order, from the list of nodes as the tick starts (a node added during the tick starts next tick; a node destroyed during it doesn't tick again).
+    public void Tick(double dt, InputFrame frame);
     public override string ToString();
 
     /// The tree's state as Dec XML. A save holding recorded delegates or coroutines loads only in the build that wrote it.
