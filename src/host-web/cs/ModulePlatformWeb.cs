@@ -64,6 +64,11 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
         return Native.WebEventsPoll(events, buffer);
     }
 
+    bool IPlatformWindowing.CanCreateWindows
+    {
+        get { return true; }
+    }
+
     // The canvas's backing store is the window's size in device pixels and its default CSS size the same in CSS pixels, so a logical size is the CSS size and a physical one the backing store. The page's own CSS may then show it at another size, which its first resize reports.
     NativeWindowCreated IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height, WindowSizeUnit unit)
     {
