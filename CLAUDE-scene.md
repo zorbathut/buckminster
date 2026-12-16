@@ -25,6 +25,7 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 - **Space.** A spatial kind places its node in a space (`Node2D`: 2D), and a child lives in its parent's space or none, so a transform always composes up to its space's root. The space is read from the kind's type in one place (`NodeSpaces.Of`).
 - **Phases.** A tree's tick runs its phases in order, delivering the signals each queued before the next: so far only Tick.
 - **Sim reads only its input frame.** A tree's tick is handed the tick's `InputFrame` (src/input), which `Node.Input` serves for the length of the tick, its hooks and handlers included, and throws outside one, so a tree's `Ready` has none when the tree is built outside a tick. Game modules, the presentation side, keep reading window events.
+- **The lockout.** While a tree is busy (a tick, hooks, a drain) it holds core's `SimLockout`, under which the live-state services refuse: `Window`'s held-key and held-button queries and `Gamepad`'s button and axis queries. A service whose answer differs between runs of the same sim (live input, so far) refuses under it. It covers only those so far: render, audio and the clock aren't checked, and game modules' own `Tick` runs outside it.
 - **Handles resolve in the active clone.** `SceneTree.Activate` pushes a tree for the thread. Ticks, hooks and drains activate their own tree, and a handle resolves in the innermost active tree of its lineage. With none active it throws rather than guessing.
 - **Dec's configuration is the scene's.** The scene sets Dec's process-global `Config` once: recorder_enumerator's converters, Dec's info and warnings routed into the engine log, and its errors and exceptions thrown. The scene's own refusals reach the caller through Dec's exception handler, so a game that also writes `Dec.Config` (src/dec's ARCHITECTURE entry) can silence them.
 
@@ -40,6 +41,7 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 
 - The stage owning the trees and sampling their input, areas (the Areas phase), then drawing (Sprite2D, Camera2D, ColorRect and the 2D tree layer), then coroutines and delegate connections.
 - Pads, press counts and typed text in the input frame; a scriptable input source for tests and replays; UI-filtered input once UI joins the stage.
+- Lockout coverage for render, audio, the clock and module ticks.
 - Scene files, variants and nested overrides; whether an override may remove a base child.
 - Several trees cloned together; the two-process determinism harness; permanent ids for reattaching saved nodes.
 - A dirty-flag cache for global transforms; a deterministic dictionary.

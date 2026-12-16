@@ -227,7 +227,7 @@ public sealed class SceneTree : Dec.IRecordable
     /// A tree read back from Write's XML. No hooks run: the state is complete.
     public static SceneTree Read(string xml);
 
-    /// Ticks the tree once with frame as its input (Input), in phases, each followed by delivering the signals it queued: every node in it ticks, by TickPriority then tree order, from the list of nodes as the tick starts (a node added during the tick starts next tick; a node destroyed during it doesn't tick again).
+    /// Ticks the tree once with frame as its input (Input), in phases, each followed by delivering the signals it queued: every node in it ticks, by TickPriority then tree order, from the list of nodes as the tick starts (a node added during the tick starts next tick; a node destroyed during it doesn't tick again). Sim code runs throughout, so the live-input services refuse (SimLockout).
     public void Tick(double dt, InputFrame frame);
     public override string ToString();
 

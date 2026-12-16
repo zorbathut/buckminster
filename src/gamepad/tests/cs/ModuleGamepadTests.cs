@@ -73,6 +73,22 @@ public class ModuleGamepadTests
     }
 
     [Test]
+    public void Queries_RefuseUnderTheSimLockout()
+    {
+        (WindowingHarness windowing, GamepadHarness pads, EngineScope scope) = Boot();
+        using EngineScope _ = scope;
+        pads.PushConnected(1, "Pad", 0, 0, mapped: true);
+        windowing.PumpEvents();
+        Gamepad pad = pads.Module.Gamepads.Single();
+        using (SimLockout.Enter())
+        {
+            Assert.That(() => pad.IsButtonHeld(GamepadButton.FaceSouth), Throws.InvalidOperationException);
+            Assert.That(() => pad.AxisValue(GamepadAxis.StickLeftX), Throws.InvalidOperationException);
+        }
+        Assert.That(pad.IsButtonHeld(GamepadButton.FaceSouth), Is.False);
+    }
+
+    [Test]
     public void ButtonsAndAxes_AreUpdatedBeforeTheirEventsFire()
     {
         (WindowingHarness windowing, GamepadHarness pads, EngineScope scope) = Boot();

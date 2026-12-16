@@ -185,10 +185,15 @@ public sealed class Window
         }
     }
 
+    // What sim code reads instead of a window's live input.
+    private const string SimInput = "a scene node reads its tick's input frame (Node.Input)";
+
     /// <summary>Whether <paramref name="code"/> is down in this window, as of the last key event it dispatched (true inside its press's <see cref="Key"/> handler). Every press gets its release, a focus loss included, so a key stays held only while the user holds it in this window (ARCHITECTURE "Keyboard" lists what platforms get wrong); one already down when the window gained focus isn't held until it is pressed again. A game whose window is bridged to a UI asks the bridge instead (<c>UiWindowInput.IsKeyHeld</c>), since this also counts the keys the UI took.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="code"/> is <see cref="KeyCode.Unidentified"/>, which several keys share, or not a declared key.</exception>
+    /// <exception cref="InvalidOperationException">Asked from sim code (<see cref="SimLockout"/>), which reads its tick's input frame instead.</exception>
     public bool IsKeyHeld(KeyCode code)
     {
+        SimLockout.Refuse("Window.IsKeyHeld", SimInput);
         ThrowIfDestroyed();
         if (code == KeyCode.Unidentified || !Enum.IsDefined(code))
         {
@@ -199,8 +204,10 @@ public sealed class Window
 
     /// <summary>Whether <paramref name="button"/> is down in this window, as of the last button event it dispatched, on the terms <see cref="IsKeyHeld"/> gives for keys. A game whose window is bridged to a UI asks the bridge instead (<c>UiWindowInput.IsMouseButtonHeld</c>).</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="button"/> is <see cref="Input.MouseButton.Unidentified"/>, which several buttons share, or not a declared button.</exception>
+    /// <exception cref="InvalidOperationException">Asked from sim code (<see cref="SimLockout"/>), which reads its tick's input frame instead.</exception>
     public bool IsMouseButtonHeld(MouseButton button)
     {
+        SimLockout.Refuse("Window.IsMouseButtonHeld", SimInput);
         ThrowIfDestroyed();
         if (button == Input.MouseButton.Unidentified || !Enum.IsDefined(button))
         {

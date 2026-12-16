@@ -93,7 +93,7 @@ public sealed class SceneTree : Dec.IRecordable
         return new ActiveScope(this, active.Count);
     }
 
-    /// <summary>Ticks the tree once with <paramref name="frame"/> as its input (<see cref="Node.Input"/>), in phases, each followed by delivering the signals it queued: every node in it ticks, by <see cref="Node.TickPriority"/> then tree order, from the list of nodes as the tick starts (a node added during the tick starts next tick; a node destroyed during it doesn't tick again).</summary>
+    /// <summary>Ticks the tree once with <paramref name="frame"/> as its input (<see cref="Node.Input"/>), in phases, each followed by delivering the signals it queued: every node in it ticks, by <see cref="Node.TickPriority"/> then tree order, from the list of nodes as the tick starts (a node added during the tick starts next tick; a node destroyed during it doesn't tick again). Sim code runs throughout, so the live-input services refuse (<see cref="SimLockout"/>).</summary>
     public void Tick(double dt, InputFrame frame)
     {
         RefuseBusy("tick");
@@ -382,19 +382,22 @@ public sealed class SceneTree : Dec.IRecordable
         }
     }
 
-    // Counts a running tick, hook pass or drain for the length of a using.
+    // Counts a running tick, hook pass or drain for the length of a using, and holds the sim lockout for it.
     private sealed class Busy : IDisposable
     {
         private readonly SceneTree tree;
+        private readonly SimLockout.Scope lockout;
 
         public Busy(SceneTree tree)
         {
             this.tree = tree;
             ++tree.busy;
+            lockout = SimLockout.Enter();
         }
 
         public void Dispose()
         {
+            lockout.Dispose();
             --tree.busy;
         }
     }

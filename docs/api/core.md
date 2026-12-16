@@ -1249,6 +1249,25 @@ public static class MainLoop
     public static void Iterate();
 }
 
+/// Marks sim code running on this thread, during which the engine's live-state services refuse: sim state must follow only from its inputs, so a scene tree's tick, hooks and signal handlers read the input frame they're given, never a window's or a pad's live state. A scene tree holds it while it's busy. Covers the held-key, held-button and pad queries so far (CLAUDE-scene.md "The lockout").
+public static class SimLockout
+{
+    /// Whether sim code is running on this thread.
+    public static bool IsHeld { get; }
+
+    /// Holds the lockout on this thread until the scope is disposed. Scopes nest.
+    public static Scope Enter();
+
+    /// Throws when sim code is running on this thread, saying that service reads live state and what to read instead.
+    public static void Refuse(string service, string instead);
+}
+
+/// The scope Enter returns; disposing it releases that hold.
+public sealed class SimLockout.Scope : IDisposable
+{
+    public void Dispose();
+}
+
 /// What the host hands a usergame when asking for its modules.
 public sealed class UsergameContext
 {
