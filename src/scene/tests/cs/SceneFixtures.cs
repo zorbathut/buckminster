@@ -351,3 +351,38 @@ internal static class Trees
         return (new SceneTree(Fresh(), root), root);
     }
 }
+
+// Journals what a tick's input says about Space, in its tick and in a signal handler the tick's drain runs,; can read input in Ready, where there's none.
+public class InputReader : Node2D
+{
+    public static readonly Signal Ping = new Signal("ping");
+    public bool ReadInReady;
+    public List<string> Seen = new List<string>();
+
+    protected override void Ready()
+    {
+        Connect(Ping, this, nameof(OnPing));
+        if (ReadInReady)
+        {
+            _ = Input;
+        }
+    }
+
+    protected override void Tick(double dt)
+    {
+        Seen.Add($"tick pressed={Input.IsKeyPressed(Buckminster.Input.KeyCode.Space)} held={Input.IsKeyHeld(Buckminster.Input.KeyCode.Space)}");
+        Emit(Ping);
+    }
+
+    public void OnPing()
+    {
+        Seen.Add($"ping pressed={Input.IsKeyPressed(Buckminster.Input.KeyCode.Space)}");
+    }
+
+    protected override void RecordState(Dec.Recorder recorder)
+    {
+        base.RecordState(recorder);
+        recorder.Record(ref ReadInReady, "ReadInReady");
+        recorder.Record(ref Seen, "Seen");
+    }
+}
