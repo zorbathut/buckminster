@@ -686,7 +686,7 @@ public class SceneRecordCoverageTests
         return (new SceneTree(Trees.Fresh(), root), node);
     }
 
-    // A tree whose XML holds every recorded type: every engine kind, a connection and a queued signal.
+    // A tree whose XML holds every recorded type: every engine kind, a connection, an overlap and a queued signal.
     private static string FullXml()
     {
         Node2D root = new Node2D();
@@ -706,6 +706,10 @@ public class SceneRecordCoverageTests
                 holder.Add(Slot.Children, node);
             }
         }
+        // Two areas overlapping, ticked once, so the tree holds an overlap.
+        root.Add(Slot.Children, new Area2D { Rect = new Rect2F(new Vector2F(0, 0), new Vector2F(1, 1)) });
+        root.Add(Slot.Children, new Area2D { Rect = new Rect2F(new Vector2F(0, 0), new Vector2F(1, 1)) });
+        tree.Tick(0, InputFrame.Empty);
         Receiver receiver = new Receiver();
         root.Add(Slot.Children, receiver);
         receiver.Connect(Receiver.Number, receiver, nameof(Receiver.OnInt));

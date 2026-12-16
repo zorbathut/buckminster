@@ -387,6 +387,37 @@ public class InputReader : Node2D
     }
 }
 
+// An area that journals its own overlaps into the root's journal as "<name>.<entered|exited>:<other>".
+public class AreaWatcher : Area2D
+{
+    public AreaWatcher()
+    {
+    }
+
+    public AreaWatcher(string name, float x, float width)
+    {
+        Name = name;
+        Position = new Vector2F(x, 0);
+        Rect = new Rect2F(new Vector2F(0, 0), new Vector2F(width, 1));
+    }
+
+    protected override void Ready()
+    {
+        Connect(Entered, this, nameof(OnEntered));
+        Connect(Exited, this, nameof(OnExited));
+    }
+
+    public void OnEntered(Area2D other)
+    {
+        ((JournalRoot)Tree!.Root!).Journal.Add($"{Name}.entered:{other.Name}");
+    }
+
+    public void OnExited(Area2D other)
+    {
+        ((JournalRoot)Tree!.Root!).Journal.Add($"{Name}.exited:{other.Name}");
+    }
+}
+
 // Ticks into a journal shared across trees, then pings itself, so the journal shows how trees' phases interleave; on its first tick it can add a tree. Test plumbing, not tree state: nothing here is recorded.
 public class TreeTicker : Node2D
 {
