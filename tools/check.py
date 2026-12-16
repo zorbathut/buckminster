@@ -2,6 +2,7 @@
 
 The gates: the tooling's unit tests (tools/lib/*_test.py, and build/*_test.py for the remote test runner), pyright strict over the tooling (config: [tool.pyright] in tools/lib/pyproject.toml), rustfmt, clippy, the license gate (tools/lib/notices.py), and the executor roots' per-package features (tools/lib/linkset.py). CI-enforced."""
 
+import faulthandler
 import os
 import sys
 import unittest
@@ -19,6 +20,8 @@ from lib import webgpubindings
 NEEDS = toolchains.CHECK
 # How much of this command holds the tree against killed builds (tools/lib/buildguard.py).
 BUILD_GUARD = buildguard.Scope.WHOLE
+# The unit tests take about a minute on the slowest host (GitHub's macOS runner); past this they are taken to hang.
+_UNIT_TEST_LIMIT_SECONDS = 600
 
 
 CLI = cli.Command(doc=__doc__)
@@ -38,7 +41,11 @@ def run(arguments: cli.Arguments) -> None:
         suite = unittest.TestLoader().discover(start_dir=os.path.join(util.repo_root(), "tools", "lib"), pattern="*_test.py")
         # build/ is the remote test runner's own stdlib-only home (build/README.md), run outside tool.bat; its modules import each other as top-level modules, which discovery from its own directory provides.
         suite.addTests(unittest.TestLoader().discover(start_dir=os.path.join(util.repo_root(), "build"), pattern="*_test.py"))
-        if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():
+        # A hung test fails the run with every thread's stack, naming the test, rather than holding it until something outside kills it with no trace.
+        faulthandler.dump_traceback_later(_UNIT_TEST_LIMIT_SECONDS, exit=True)
+        passed = unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful()
+        faulthandler.cancel_dump_traceback_later()
+        if not passed:
             sys.exit(1)
         # -I: build.py/test.py shadow packages other tooling imports (same hazard bootstrap.py documents for poetry). pyright runs on the Node resolved above, the first one on PATH; its own npm package lands in PYRIGHT_PYTHON_CACHE_DIR (bootstrap.py).
         # Once for each host test-all runs on, whatever the host: pyright evaluates sys.platform checks statically and skips the branches that can't run there, so one pass leaves the other platforms' code unchecked.
