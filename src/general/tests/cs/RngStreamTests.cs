@@ -54,4 +54,17 @@ public class RngStreamTests
         // Drawing mutates the readable state, so an owner hashing the stream catches PRNG misuse (PLAN.md: stream state is sim state).
         Assert.That(a.State, Is.Not.EqualTo(b.State));
     }
+
+    [Test]
+    public void FromState_ContinuesTheSequence()
+    {
+        RngStream original = new RngStream(99);
+        original.NextUInt64();
+        RngStream restored = RngStream.FromState(original.State);
+        Assert.That(restored.State, Is.EqualTo(original.State));
+        for (int i = 0; i < 10; i++)
+        {
+            Assert.That(restored.NextUInt32(), Is.EqualTo(original.NextUInt32()));
+        }
+    }
 }

@@ -563,6 +563,7 @@ public sealed class RngStream
 {
     public RngStream(ulong seed);
     public ulong State { get; }
+    public static RngStream FromState(ulong state);
     public double NextDouble();
     public uint NextUInt32();
     public ulong NextUInt64();
