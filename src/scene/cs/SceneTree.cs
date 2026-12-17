@@ -6,7 +6,7 @@ using Buckminster.Input;
 
 namespace Buckminster.Scene;
 
-/// <summary>A tree of nodes that is an environment: the unit that ticks, clones, saves and checksums. Its state is its nodes and what they record, its node table and its signal queue; state with no node home (a PRNG stream, a score) lives on its root's kind. A clone keeps the tree's <see cref="Id"/>, so handles resolve in whichever clone is active.</summary>
+/// <summary>A tree of nodes that is an environment: the unit that ticks, clones, saves and checksums. Its state is its nodes and what they record, its node table, its signal queue and its random stream (<see cref="Node.Random"/>); other state with no node home (a score) lives on its root's kind. A clone keeps the tree's <see cref="Id"/>, so handles resolve in whichever clone is active.</summary>
 public sealed class SceneTree : Dec.IRecordable
 {
     // The trees activated on this thread, innermost last: handles resolve against the innermost of their lineage. Pushed and popped within one call (Activate's scope, a tick, a hook), never carried from one top-level call into the next.
@@ -26,6 +26,8 @@ public sealed class SceneTree : Dec.IRecordable
     private long ticks;
     // The pairs of areas overlapping as of the last Areas phase, each ordered by tree order then, the pairs in the order they began.
     private List<AreaOverlap> overlaps = new List<AreaOverlap>();
+    // Recorded as its state (RecordState).
+    private RngStream random = new RngStream(0);
     // The input of the tick running now, null outside one.
     [SceneTransient]
     private InputFrame? input;
@@ -43,8 +45,8 @@ public sealed class SceneTree : Dec.IRecordable
     {
     }
 
-    /// <summary>A tree of lineage <paramref name="id"/> rooted at <paramref name="root"/>, a node never attached before, whose subtree enters the tree now.</summary>
-    public SceneTree(TreeId id, Node root)
+    /// <summary>A tree of lineage <paramref name="id"/> rooted at <paramref name="root"/>, a node never attached before, whose subtree enters the tree now, with its random stream (<see cref="Node.Random"/>) seeded by <paramref name="seed"/>.</summary>
+    public SceneTree(TreeId id, Node root, ulong seed)
     {
         if (!id.IsValid)
         {
@@ -55,6 +57,7 @@ public sealed class SceneTree : Dec.IRecordable
             throw new ArgumentException($"{root.Describe()} is already attached or destroyed; a tree's root is a new node", nameof(root));
         }
         this.id = id;
+        random = new RngStream(seed);
         table = new List<Node?>();
         this.root = root;
         Attach(root);
@@ -179,6 +182,12 @@ public sealed class SceneTree : Dec.IRecordable
         recorder.Record(ref queue, "queue");
         recorder.Record(ref ticks, "ticks");
         recorder.Record(ref overlaps, "overlaps");
+        ulong randomState = random.State;
+        recorder.Record(ref randomState, "random");
+        if (recorder.Mode == Dec.Recorder.Direction.Read)
+        {
+            random = RngStream.FromState(randomState);
+        }
     }
 
     public override string ToString()
@@ -195,6 +204,24 @@ public sealed class SceneTree : Dec.IRecordable
             return null;
         }
         return table[index];
+    }
+
+    // Whether the tree is in a tick, hook or drain: running its sim code.
+    internal bool IsBusy
+    {
+        get
+        {
+            return busy > 0;
+        }
+    }
+
+    // The tree's random stream, which its nodes draw from.
+    internal RngStream Random
+    {
+        get
+        {
+            return random;
+        }
     }
 
     // The input of the tick running now, which hooks and handlers it runs read too.

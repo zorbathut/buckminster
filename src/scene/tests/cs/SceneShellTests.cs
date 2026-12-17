@@ -15,9 +15,9 @@ public class SceneTreesTests
     public void Add_MintsLineageIdsFromOneInAddOrder()
     {
         SceneTrees trees = new SceneTrees();
-        TreeId first = trees.Add(new Node2D());
+        TreeId first = trees.Add(new Node2D(), 0);
         trees.Start();
-        TreeId second = trees.Add(new Node2D());
+        TreeId second = trees.Add(new Node2D(), 0);
         Assert.That((first, second), Is.EqualTo((new TreeId(1), new TreeId(2))));
         Assert.That(trees.Trees.Select(tree => tree.Id), Is.EqualTo(new[] { first, second }));
     }
@@ -28,7 +28,7 @@ public class SceneTreesTests
         SceneTrees trees = new SceneTrees();
         JournalRoot root = new JournalRoot();
         root.Add(Slot.Children, new Probe("p"));
-        trees.Add(root);
+        trees.Add(root, 0);
         Assert.That((root.Tree, root.Journal.Count, trees.Trees.Count), Is.EqualTo(((SceneTree?)null, 0, 0)));
         trees.Start();
         Assert.That(root.Journal, Is.EqualTo(new[] { "p.entered", "p.ready" }));
@@ -42,7 +42,7 @@ public class SceneTreesTests
         trees.Start();
         Probe late = new Probe("late");
         TreeTicker adder = new TreeTicker("adder", new System.Collections.Generic.List<string>()) { AddsTo = trees, Adds = late };
-        trees.Add(adder);
+        trees.Add(adder, 0);
         trees.Tick(0, InputFrame.Empty);
         Assert.That((trees.Trees.Count, late.Ticks), Is.EqualTo((2, 0)));
         trees.Tick(0, InputFrame.Empty);
@@ -54,8 +54,8 @@ public class SceneTreesTests
     {
         System.Collections.Generic.List<string> shared = new System.Collections.Generic.List<string>();
         SceneTrees trees = new SceneTrees();
-        trees.Add(new TreeTicker("one", shared));
-        trees.Add(new TreeTicker("two", shared));
+        trees.Add(new TreeTicker("one", shared), 0);
+        trees.Add(new TreeTicker("two", shared), 0);
         trees.Start();
         trees.Tick(0, InputFrame.Empty);
         Assert.That(shared, Is.EqualTo(new[] { "one.tick", "one.ping", "two.tick", "two.ping" }));
@@ -66,8 +66,8 @@ public class SceneTreesTests
     {
         SceneTrees trees = new SceneTrees();
         Node2D root = new Node2D();
-        trees.Add(root);
-        Assert.That(() => trees.Add(root), Throws.ArgumentException.With.Message.Contains("already"));
+        trees.Add(root, 0);
+        Assert.That(() => trees.Add(root, 0), Throws.ArgumentException.With.Message.Contains("already"));
     }
 }
 
@@ -87,7 +87,7 @@ public class SceneInputTests
     public void Input_IsTheTicksFrame_InTickAndInTheDrain_UnderTheLockout()
     {
         InputReader reader = new InputReader();
-        SceneTree tree = new SceneTree(Trees.Fresh(), reader);
+        SceneTree tree = new SceneTree(Trees.Fresh(), reader, 0);
         tree.Tick(0, SpacePressed());
         tree.Tick(0, InputFrame.Empty);
         Assert.That(reader.Seen, Is.EqualTo(new[]
@@ -103,7 +103,7 @@ public class SceneInputTests
     [Test]
     public void Input_OutsideATick_Throws()
     {
-        Assert.That(() => new SceneTree(Trees.Fresh(), new InputReader { ReadInReady = true }), Throws.InvalidOperationException.With.Message.Contains("outside a tick"));
+        Assert.That(() => new SceneTree(Trees.Fresh(), new InputReader { ReadInReady = true }, 0), Throws.InvalidOperationException.With.Message.Contains("outside a tick"));
         Assert.That(SimLockout.IsHeld, Is.False);
     }
 }
@@ -121,7 +121,7 @@ public class SceneAreaTests
         root.Add(Slot.Children, b);
         root.Add(Slot.Children, new AreaWatcher("c", 2.5f, 2));
         root.Add(Slot.Children, new AreaWatcher("d", 4.5f, 2));
-        return (new SceneTree(Trees.Fresh(), root), root, b);
+        return (new SceneTree(Trees.Fresh(), root, 0), root, b);
     }
 
     [Test]
@@ -195,7 +195,7 @@ public class SceneAreaTests
         root.Add(Slot.Children, new AreaWatcher("a", 0, 2));
         // Flipped about its origin, so it covers [-0.5, 0.5) along x.
         root.Add(Slot.Children, new AreaWatcher("b", 0.5f, 1) { Scale = new Vector2F(-1, 1) });
-        SceneTree tree = new SceneTree(Trees.Fresh(), root);
+        SceneTree tree = new SceneTree(Trees.Fresh(), root, 0);
         tree.Tick(0, InputFrame.Empty);
         Assert.That(root.Journal, Is.EqualTo(new[] { "a.entered:b", "b.entered:a" }));
     }
@@ -205,7 +205,7 @@ public class SceneAreaTests
     {
         JournalRoot root = new JournalRoot();
         root.Add(Slot.Children, new AreaWatcher("a", 0, 2) { Rotation = 0.5f });
-        SceneTree tree = new SceneTree(Trees.Fresh(), root);
+        SceneTree tree = new SceneTree(Trees.Fresh(), root, 0);
         Assert.That(() => tree.Tick(0, InputFrame.Empty), Throws.InvalidOperationException.With.Message.Contains("axis-aligned"));
     }
 }

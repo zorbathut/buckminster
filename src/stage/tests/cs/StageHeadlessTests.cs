@@ -51,7 +51,7 @@ public class StageHeadlessTests
         LayerFake layer = new LayerFake();
         stage.AddLayer(layer, 0);
         Ticker ticker = new Ticker();
-        stage.Scene.Add(ticker);
+        stage.Scene.Add(ticker, 0);
         Assert.That(ticker.Seen, Is.Empty);
         using EngineScope scope = new EngineScope(modules: platform.Modules.Append(stage).ToArray());
         scope.IterateWithElapsed(0);

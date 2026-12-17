@@ -121,6 +121,19 @@ public abstract class Node : Dec.IRecordable
         }
     }
 
+    /// <summary>The tree's random stream: one per tree, seeded when the tree is made (<see cref="SceneTrees.Add"/>), and tree state, so a clone or a read continues the same sequence. Every node of the tree draws from the same stream, so a draw anywhere shifts every later one. Only sim code draws, so the draws come in the same order every run: it throws outside a tick, hook or signal delivery of the node's tree. Draw from it there and don't keep it, since a kept reference escapes that check.</summary>
+    protected RngStream Random
+    {
+        get
+        {
+            if (tree == null || !tree.IsBusy)
+            {
+                throw new InvalidOperationException($"{Describe()} read Random outside its tree's sim code: the stream is the tree's sim state, so draw in Tick, a hook or a signal handler");
+            }
+            return tree.Random;
+        }
+    }
+
     /// <summary>Declares the kind's child slots, in the order its children tick and traverse. An override calls the base first, then declares or narrows slots.</summary>
     protected virtual void DeclareSlots(SlotDeclarations slots)
     {
