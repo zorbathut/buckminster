@@ -348,7 +348,7 @@ internal static class Trees
     public static (SceneTree Tree, JournalRoot Root) Journaled()
     {
         JournalRoot root = new JournalRoot { Name = "root" };
-        return (new SceneTree(Fresh(), root), root);
+        return (new SceneTree(Fresh(), root, 0), root);
     }
 }
 
@@ -447,7 +447,7 @@ public class TreeTicker : Node2D
         Emit(Ping);
         if (AddsTo != null && Adds != null)
         {
-            AddsTo.Add(Adds);
+            AddsTo.Add(Adds, 0);
             Adds = null;
         }
     }
@@ -455,5 +455,37 @@ public class TreeTicker : Node2D
     public void OnPing()
     {
         Shared.Add($"{Name}.ping");
+    }
+}
+
+// Rolls its tree's random stream once per tick, and once in Ready when asked, journaling the draws.
+public class Dice : Node2D
+{
+    public bool RollInReady;
+    public List<uint> Rolls = new List<uint>();
+
+    protected override void Ready()
+    {
+        if (RollInReady)
+        {
+            Rolls.Add(Random.NextUInt32());
+        }
+    }
+
+    protected override void Tick(double dt)
+    {
+        Rolls.Add(Random.NextUInt32());
+    }
+
+    public uint RollNow()
+    {
+        return Random.NextUInt32();
+    }
+
+    protected override void RecordState(Dec.Recorder recorder)
+    {
+        base.RecordState(recorder);
+        recorder.Record(ref RollInReady, "RollInReady");
+        recorder.Record(ref Rolls, "Rolls");
     }
 }

@@ -318,7 +318,7 @@ public class ModuleStageTests
     {
         Rig rig = Compose();
         KeyWatcher watcher = new KeyWatcher();
-        rig.Stage.Scene.Add(watcher);
+        rig.Stage.Scene.Add(watcher, 0);
         using EngineScope scope = new EngineScope(modules: rig.Modules);
         scope.IterateWithElapsed(0);
         rig.Harness.PushKey(rig.Stage.Window!, new KeyEventData(KeyCode.Space, default, true, false, false, KeyModifiers.None));
@@ -333,7 +333,7 @@ public class ModuleStageTests
     {
         Rig rig = Compose();
         KeyWatcher watcher = new KeyWatcher();
-        rig.Stage.Scene.Add(watcher);
+        rig.Stage.Scene.Add(watcher, 0);
         using EngineScope scope = new EngineScope(modules: rig.Modules);
         scope.IterateWithElapsed(0);
         Window window = rig.Stage.Window!;
@@ -352,7 +352,7 @@ public class ModuleStageTests
     {
         Rig rig = Compose();
         KeyWatcher watcher = new KeyWatcher { Live = rig.Stage };
-        rig.Stage.Scene.Add(watcher);
+        rig.Stage.Scene.Add(watcher, 0);
         using EngineScope scope = new EngineScope(modules: rig.Modules);
         scope.IterateWithElapsed(0);
         Assert.That(() => scope.IterateWithElapsed(MainLoop.FixedStep), Throws.InvalidOperationException.With.Message.Contains("Node.Input"));

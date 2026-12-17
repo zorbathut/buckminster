@@ -119,6 +119,9 @@ public abstract class Node : Dec.IRecordable
     /// The slot of its parent it sits in, or null without a parent.
     public Slot? ParentSlot { get; }
 
+    /// The tree's random stream: one per tree, seeded when the tree is made (Add), and tree state, so a clone or a read continues the same sequence. Every node of the tree draws from the same stream, so a draw anywhere shifts every later one. Only sim code draws, so the draws come in the same order every run: it throws outside a tick, hook or signal delivery of the node's tree. Draw from it there and don't keep it, since a kept reference escapes that check.
+    protected RngStream Random { get; }
+
     /// The node's place in its tree's tick: lower ticks first, and ties go in tree order (parent before children, slot order, then list order).
     public int TickPriority { get; set; }
 
@@ -253,11 +256,11 @@ public sealed class SceneTransientAttribute : Attribute
     public SceneTransientAttribute();
 }
 
-/// A tree of nodes that is an environment: the unit that ticks, clones, saves and checksums. Its state is its nodes and what they record, its node table and its signal queue; state with no node home (a PRNG stream, a score) lives on its root's kind. A clone keeps the tree's Id, so handles resolve in whichever clone is active.
+/// A tree of nodes that is an environment: the unit that ticks, clones, saves and checksums. Its state is its nodes and what they record, its node table, its signal queue and its random stream (Random); other state with no node home (a score) lives on its root's kind. A clone keeps the tree's Id, so handles resolve in whichever clone is active.
 public sealed class SceneTree : Dec.IRecordable
 {
-    /// A tree of lineage id rooted at root, a node never attached before, whose subtree enters the tree now.
-    public SceneTree(TreeId id, Node root);
+    /// A tree of lineage id rooted at root, a node never attached before, whose subtree enters the tree now, with its random stream (Random) seeded by seed.
+    public SceneTree(TreeId id, Node root, ulong seed);
 
     /// The tree's lineage, shared by its clones.
     public TreeId Id { get; }
@@ -303,8 +306,8 @@ public sealed class SceneTrees
     /// The trees built so far, in add order.
     public IReadOnlyList<SceneTree> Trees { get; }
 
-    /// Adds a tree rooted at root, a node never attached before, and returns its lineage id. Built at once once started, otherwise at Start.
-    public TreeId Add(Node root);
+    /// Adds a tree rooted at root, a node never attached before, with its random stream (Random) seeded by seed, and returns its lineage id. Seeds near one another (a base plus the tree's index) give correlated streams, so several trees' seeds come from one through a mixing hash. Built at once once started, otherwise at Start.
+    public TreeId Add(Node root, ulong seed);
 
     /// Builds the trees added so far, in add order; from now on Add builds at once. Once only.
     public void Start();

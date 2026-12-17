@@ -87,7 +87,7 @@ public class SceneLayer2DTests
         Sprite2D past = new Sprite2D { Image = "white", Centered = false, Position = new Vector2F(31, 0), Modulate = Color.Linear(0f, 0f, 1f, 1f) };
         root.Add(Slot.Children, inside);
         root.Add(Slot.Children, past);
-        TreeId tree = rig.Stage.Scene.Add(root);
+        TreeId tree = rig.Stage.Scene.Add(root, 0);
         // The scope first, so the layer and images it draws with are released before the stage's renderer, as a game module's shutdown does.
         using EngineScope scope = new EngineScope(modules: rig.Modules);
         using SceneImages images = new SceneImages();
@@ -111,7 +111,7 @@ public class SceneLayer2DTests
         Node2D root = new Node2D();
         root.Add(Slot.Children, Camera());
         root.Add(Slot.Children, new Sprite2D { Image = "quad", Centered = false, Position = new Vector2F(10, 5) });
-        TreeId tree = rig.Stage.Scene.Add(root);
+        TreeId tree = rig.Stage.Scene.Add(root, 0);
         using EngineScope scope = new EngineScope(modules: rig.Modules);
         using SceneImages images = new SceneImages();
         Image<Rgba8> quad = new Image<Rgba8>(2, 2);
@@ -147,8 +147,8 @@ public class SceneLayer2DTests
         Node2D hud = new Node2D();
         hud.Add(Slot.Children, Camera());
         hud.Add(Slot.Children, new ColorRect { Position = new Vector2F(10, 0), Size = new Vector2F(4, 4), Color = Color.Linear(0f, 0f, 1f, 1f) });
-        TreeId worldId = rig.Stage.Scene.Add(world);
-        TreeId hudId = rig.Stage.Scene.Add(hud);
+        TreeId worldId = rig.Stage.Scene.Add(world, 0);
+        TreeId hudId = rig.Stage.Scene.Add(hud, 0);
         using EngineScope scope = new EngineScope(modules: rig.Modules);
         using SceneImages images = new SceneImages();
         using SceneLayer2D bottom = new SceneLayer2D(rig.Stage, worldId, images, new SceneLayer2DSettings(Color.Linear(0f, 1f, 0f, 1f), true, RenderFilterMode.Nearest));

@@ -14,7 +14,7 @@ All notable changes to this project will be documented in this file.
 - Design-resolution fits for any surface (`FitResult`), and for a window's UI, with a player-set UI size (`UiWindowFit.Policy`, `UiWindowFit.UserScale`).
 - UI roots placed anywhere on their surface, such as letterboxed (`UiRoot.Origin`).
 - Zoom for any part of a UI (`Node.Zoom`).
-- A scenegraph whose trees clone, save and checksum (`scene` package, `SceneTree`, `Node`), with overlap-reporting areas (`Area2D`), and drawing for its 2D trees: sprites, flat rects and a camera with its fit (`scene-render` package, `SceneLayer2D`, `Sprite2D`, `ColorRect`, `Camera2D`).
+- A scenegraph whose trees clone, save and checksum (`scene` package, `SceneTree`, `Node`), with a random stream per tree (`Node.Random`), overlap-reporting areas (`Area2D`), and drawing for its 2D trees: sprites, flat rects and a camera with its fit (`scene-render` package, `SceneLayer2D`, `Sprite2D`, `ColorRect`, `Camera2D`).
 - A 2D affine transform (`Transform2F`).
 - Length and normalization for float vectors (`Vector2F.Length`, `Vector2F.Normalized`).
 - Restoring a random stream from its state (`RngStream.FromState`).

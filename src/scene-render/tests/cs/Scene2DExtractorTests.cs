@@ -21,7 +21,7 @@ public class Scene2DExtractorTests
 
     private static SceneTree Tree(Node2D root)
     {
-        return new SceneTree(new TreeId(System.Threading.Interlocked.Increment(ref nextTree)), root);
+        return new SceneTree(new TreeId(System.Threading.Interlocked.Increment(ref nextTree)), root, 0);
     }
 
     private static Sprite2D Sprite(string image, float x, float y, bool centered = false)
@@ -266,7 +266,7 @@ public class Scene2DExtractorTests
     [Test]
     public void ANonSpatialRoot_IsRefused()
     {
-        SceneTree tree = new SceneTree(new TreeId(System.Threading.Interlocked.Increment(ref nextTree)), new Group());
+        SceneTree tree = new SceneTree(new TreeId(System.Threading.Interlocked.Increment(ref nextTree)), new Group(), 0);
         Assert.That(() => new Scene2DExtractor().Extract(tree, new Vector2I(10, 10), Sizes, false), Throws.InvalidOperationException.With.Message.Contains("Node2D"));
     }
 }

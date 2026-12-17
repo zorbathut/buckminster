@@ -679,18 +679,18 @@ public class SceneRecordCoverageTests
         Node node = (Node)Activator.CreateInstance(kind)!;
         if (node is Node2D)
         {
-            return (new SceneTree(Trees.Fresh(), node), node);
+            return (new SceneTree(Trees.Fresh(), node, 0), node);
         }
         Node2D root = new Node2D();
         root.Add(Slot.Children, node);
-        return (new SceneTree(Trees.Fresh(), root), node);
+        return (new SceneTree(Trees.Fresh(), root, 0), node);
     }
 
     // A tree whose XML holds every recorded type: every engine kind, a connection, an overlap and a queued signal.
     private static string FullXml()
     {
         Node2D root = new Node2D();
-        SceneTree tree = new SceneTree(Trees.Fresh(), root);
+        SceneTree tree = new SceneTree(Trees.Fresh(), root, 0);
         foreach (Type kind in EngineKinds())
         {
             Node node = (Node)Activator.CreateInstance(kind)!;

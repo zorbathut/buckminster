@@ -36,7 +36,7 @@ public class SceneDrawingKindTests
     {
         Node2D root = new Node2D();
         root.Add(Slot.Children, new Camera2D { Zoom = 2, Fit = new FitPolicy(new Vector2F(640, 400), FitAspect.Expand, FitScale.Whole) });
-        SceneTree tree = new SceneTree(Trees.Fresh(), root);
+        SceneTree tree = new SceneTree(Trees.Fresh(), root, 0);
         Camera2D copy = (Camera2D)tree.Clone().Root!.Children(Slot.Children)[0];
         Assert.That((copy.Zoom, copy.Fit), Is.EqualTo((2f, (FitPolicy?)new FitPolicy(new Vector2F(640, 400), FitAspect.Expand, FitScale.Whole))));
     }
@@ -49,7 +49,7 @@ public class SceneDrawingKindTests
         Node2D root = new Node2D();
         root.Add(Slot.Children, new Camera2D { Zoom = 2 });
         root.Add(Slot.Children, new ColorRect { Size = new Vector2F(3, 3) });
-        string xml = new SceneTree(Trees.Fresh(), root).Write();
+        string xml = new SceneTree(Trees.Fresh(), root, 0).Write();
         Assert.That(xml, Does.Contain(written));
         Assert.That(() => SceneTree.Read(xml.Replace(written, edited)), Throws.InstanceOf<Exception>());
     }
@@ -61,6 +61,6 @@ public class SceneDrawingKindTests
         cleared.Fit = null;
         // One lineage for both, since the tree's id is state too.
         TreeId id = Trees.Fresh();
-        Assert.That(new SceneTree(id, cleared).Checksum(), Is.EqualTo(new SceneTree(id, new Camera2D()).Checksum()));
+        Assert.That(new SceneTree(id, cleared, 0).Checksum(), Is.EqualTo(new SceneTree(id, new Camera2D(), 0).Checksum()));
     }
 }
