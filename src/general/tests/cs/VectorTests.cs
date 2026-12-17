@@ -80,6 +80,33 @@ public class VectorTests
     }
 
     [Test]
+    public void Length_IsEuclidean()
+    {
+        Assert.That(new Vector4F(1, 2, 2, 4).Length, Is.EqualTo(5f));
+        Assert.That(new Vector4D(-2, 4, -4, 0).Length, Is.EqualTo(6.0));
+        Assert.That(new Vector2F(3, -4).Length, Is.EqualTo(5f));
+        Assert.That(Vector3D.Zero.Length, Is.EqualTo(0.0));
+    }
+
+    [Test]
+    public void Normalized_HasLengthOne_AndKeepsDirection()
+    {
+        Assert.That(new Vector4F(0, 0, -3, 4).Normalized(), Is.EqualTo(new Vector4F(0, 0, -0.6f, 0.8f)));
+        Assert.That(new Vector2D(0, -7).Normalized(), Is.EqualTo(new Vector2D(0, -1)));
+        Vector2F diagonal = new Vector2F(1, 1).Normalized();
+        Assert.That(diagonal.X, Is.EqualTo(diagonal.Y));
+        Assert.That(diagonal.Length, Is.EqualTo(1f).Within(1e-6f));
+    }
+
+    [Test]
+    public void Normalized_RefusesAVectorWithNoDirection()
+    {
+        Assert.Throws<InvalidOperationException>(() => Vector4F.Zero.Normalized());
+        Assert.Throws<InvalidOperationException>(() => new Vector2D(double.NaN, 1).Normalized());
+        Assert.Throws<InvalidOperationException>(() => new Vector3F(float.PositiveInfinity, 0, 0).Normalized());
+    }
+
+    [Test]
     public void Rect_FromMinSize_RoundTripsSize()
     {
         Rect3F f = Rect3F.FromMinSize(new Vector3F(1, 2, 3), new Vector3F(4, 5, 6));

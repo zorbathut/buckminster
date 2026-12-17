@@ -74,10 +74,20 @@ class EmitCs(unittest.TestCase):
         self.assertIn("return new Vector2F(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y));", emitted)
         self.assertNotIn("unchecked", emitted)
 
+    def test_a_float_vector_gets_length_and_normalized_refusing_no_direction(self) -> None:
+        emitted = vectorgen.emit_cs(vectorgen.members([_VECTOR2F])["Vector2F"], "Buckminster")
+        self.assertIn("public float Length", emitted)
+        self.assertIn("return MathF.Sqrt(X * X + Y * Y);", emitted)
+        self.assertIn("public Vector2F Normalized()", emitted)
+        self.assertIn("throw new InvalidOperationException(", emitted)
+        self.assertIn("using System;", emitted)
+
     def test_an_unsigned_vector_wraps_and_has_no_negation(self) -> None:
         emitted = vectorgen.emit_cs(vectorgen.members([_VECTOR3U])["Vector3U"], "Buckminster")
         self.assertIn("return new Vector3U(unchecked(a.X - b.X), unchecked(a.Y - b.Y), unchecked(a.Z - b.Z));", emitted)
         self.assertNotIn("operator -(Vector3U a)", emitted)
+        self.assertNotIn("Length", emitted)
+        self.assertNotIn("Normalized", emitted)
 
     def test_a_rect_gets_size_and_from_min_size(self) -> None:
         emitted = vectorgen.emit_cs(vectorgen.members([_RECT2F, _VECTOR2F])["Rect2F"], "Buckminster")

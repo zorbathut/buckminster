@@ -604,6 +604,9 @@ public readonly struct Vector2D : IEquatable<Vector2D>
     public readonly double Y;
     public Vector2D(double x, double y);
 
+    /// The Euclidean length: the square root of the squared components' sum, taken in axis order.
+    public double Length { get; }
+
     /// Every component one.
     public static Vector2D One { get; }
 
@@ -621,6 +624,9 @@ public readonly struct Vector2D : IEquatable<Vector2D>
 
     /// The componentwise minimum; a NaN component gives NaN.
     public static Vector2D Min(Vector2D a, Vector2D b);
+
+    /// The vector divided by its length, so of length one within rounding.
+    public Vector2D Normalized();
 
     /// The componentwise sum.
     public static Vector2D operator +(Vector2D a, Vector2D b);
@@ -654,6 +660,9 @@ public readonly struct Vector2F : IEquatable<Vector2F>
     public readonly float Y;
     public Vector2F(float x, float y);
 
+    /// The Euclidean length: the square root of the squared components' sum, taken in axis order.
+    public float Length { get; }
+
     /// Every component one.
     public static Vector2F One { get; }
 
@@ -671,6 +680,9 @@ public readonly struct Vector2F : IEquatable<Vector2F>
 
     /// The componentwise minimum; a NaN component gives NaN.
     public static Vector2F Min(Vector2F a, Vector2F b);
+
+    /// The vector divided by its length, so of length one within rounding.
+    public Vector2F Normalized();
 
     /// The componentwise sum.
     public static Vector2F operator +(Vector2F a, Vector2F b);
@@ -802,6 +814,9 @@ public readonly struct Vector3D : IEquatable<Vector3D>
     public readonly double Z;
     public Vector3D(double x, double y, double z);
 
+    /// The Euclidean length: the square root of the squared components' sum, taken in axis order.
+    public double Length { get; }
+
     /// Every component one.
     public static Vector3D One { get; }
 
@@ -822,6 +837,9 @@ public readonly struct Vector3D : IEquatable<Vector3D>
 
     /// The componentwise minimum; a NaN component gives NaN.
     public static Vector3D Min(Vector3D a, Vector3D b);
+
+    /// The vector divided by its length, so of length one within rounding.
+    public Vector3D Normalized();
 
     /// The componentwise sum.
     public static Vector3D operator +(Vector3D a, Vector3D b);
@@ -856,6 +874,9 @@ public readonly struct Vector3F : IEquatable<Vector3F>
     public readonly float Z;
     public Vector3F(float x, float y, float z);
 
+    /// The Euclidean length: the square root of the squared components' sum, taken in axis order.
+    public float Length { get; }
+
     /// Every component one.
     public static Vector3F One { get; }
 
@@ -876,6 +897,9 @@ public readonly struct Vector3F : IEquatable<Vector3F>
 
     /// The componentwise minimum; a NaN component gives NaN.
     public static Vector3F Min(Vector3F a, Vector3F b);
+
+    /// The vector divided by its length, so of length one within rounding.
+    public Vector3F Normalized();
 
     /// The componentwise sum.
     public static Vector3F operator +(Vector3F a, Vector3F b);
@@ -1016,6 +1040,9 @@ public readonly struct Vector4D : IEquatable<Vector4D>
     public readonly double Z;
     public Vector4D(double x, double y, double z, double w);
 
+    /// The Euclidean length: the square root of the squared components' sum, taken in axis order.
+    public double Length { get; }
+
     /// Every component one.
     public static Vector4D One { get; }
 
@@ -1039,6 +1066,9 @@ public readonly struct Vector4D : IEquatable<Vector4D>
 
     /// The componentwise minimum; a NaN component gives NaN.
     public static Vector4D Min(Vector4D a, Vector4D b);
+
+    /// The vector divided by its length, so of length one within rounding.
+    public Vector4D Normalized();
 
     /// The componentwise sum.
     public static Vector4D operator +(Vector4D a, Vector4D b);
@@ -1074,6 +1104,9 @@ public readonly struct Vector4F : IEquatable<Vector4F>
     public readonly float Z;
     public Vector4F(float x, float y, float z, float w);
 
+    /// The Euclidean length: the square root of the squared components' sum, taken in axis order.
+    public float Length { get; }
+
     /// Every component one.
     public static Vector4F One { get; }
 
@@ -1097,6 +1130,9 @@ public readonly struct Vector4F : IEquatable<Vector4F>
 
     /// The componentwise minimum; a NaN component gives NaN.
     public static Vector4F Min(Vector4F a, Vector4F b);
+
+    /// The vector divided by its length, so of length one within rounding.
+    public Vector4F Normalized();
 
     /// The componentwise sum.
     public static Vector4F operator +(Vector4F a, Vector4F b);

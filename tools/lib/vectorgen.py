@@ -16,6 +16,7 @@ _NAME = re.compile(r"^(Vector|Rect)([0-9]+)([A-Z])$")
 # The kind letter's scalar: F f32, D f64, I i32, U u32.
 KINDS = {"F": "f32", "D": "f64", "I": "i32", "U": "u32"}
 _INTEGER_KINDS = frozenset({"I", "U"})
+_FLOAT_KINDS = frozenset({"F", "D"})
 _ALL_KINDS = frozenset(KINDS)
 
 _AXES = ("x", "y", "z", "w")
@@ -65,9 +66,9 @@ class Member:
     kind: str
 
 
-# Shapes, all componentwise: "constant" (fill gives each component: "0", "1", or "unit", one constant per axis that is one along it), "unary" (v -> v), "binary" (v, v -> v), "scalar_right" (v, s -> v), "scalar_left" (s, v -> v).
+# Shapes, all componentwise: "constant" (fill gives each component: "0", "1", or "unit", one constant per axis that is one along it), "unary" (v -> v), "binary" (v, v -> v), "scalar_right" (v, s -> v), "scalar_left" (s, v -> v); and two that aren't componentwise, whose computation each emitter spells per op: "measure" (v -> s) and "direction" (v -> v, refusing some inputs).
 #
-# Semantics every language follows: integer kinds wrap on overflow; integer division truncates toward zero and fails on a zero divisor, as does the one overflowing quotient, MIN / -1; float kinds follow IEEE 754, with min and max as IEEE 754-2019 minimum and maximum (a NaN operand gives NaN, and -0 is below +0), not minNum/maxNum (Rust's f32::min).
+# Semantics every language follows: integer kinds wrap on overflow; integer division truncates toward zero and fails on a zero divisor, as does the one overflowing quotient, MIN / -1; float kinds follow IEEE 754, with min and max as IEEE 754-2019 minimum and maximum (a NaN operand gives NaN, and -0 is below +0), not minNum/maxNum (Rust's f32::min). length sums the squared components in axis order, then takes the square root; normalized divides each component by the length, so its length is one within rounding, and refuses a vector whose length isn't finite and positive (zero, NaN, or a square sum that overflows) rather than returning zero as Godot's normalized() does.
 @dataclass(frozen=True)
 class Op:
     name: str
@@ -91,6 +92,8 @@ OPS = (
     Op("negate", "unary", frozenset({"F", "D", "I"}), "Every component negated."),
     Op("min", "binary", _ALL_KINDS, "The componentwise minimum; a NaN component gives NaN."),
     Op("max", "binary", _ALL_KINDS, "The componentwise maximum; a NaN component gives NaN."),
+    Op("length", "measure", _FLOAT_KINDS, "The Euclidean length: the square root of the squared components' sum, taken in axis order."),
+    Op("normalized", "direction", _FLOAT_KINDS, "The vector divided by its length, so of length one within rounding."),
 )
 
 
@@ -161,6 +164,9 @@ _CS_OPERATOR = {
     "negate": "-",
 }
 _CS_METHOD = {"min": ("Min", "Math.Min"), "max": ("Max", "Math.Max")}
+_CS_SQRT = {"F": "MathF.Sqrt", "D": "Math.Sqrt"}
+# The ops C# spells as instance members: a property for a measure, a method for a direction.
+_CS_INSTANCE = {"length": "Length", "normalized": "Normalized"}
 
 
 def emit_cs(member: Member, namespace: str) -> str:
@@ -169,7 +175,7 @@ def emit_cs(member: Member, namespace: str) -> str:
         body = _cs_vector(member)
     else:
         body = _cs_rect(member)
-    usings = ["using System;", ""] if any("Math." in line for block in body for line in block) else []
+    usings = ["using System;", ""] if any(re.search(r"\bMathF?\.|Exception\(", line) for block in body for line in block) else []
     lines = [_HEADER, *usings, f"namespace {namespace};", "", f"public readonly partial record struct {member.name}", "{"]
     lines.extend(_separated(body))
     lines.append("}")
@@ -224,6 +230,13 @@ def _cs_vector(member: Member) -> list[list[str]]:
             else:
                 blocks.append(_getter(op.doc, f"public static {name} {_CS_PROPERTY[op.name]}", _construct(member, [op.fill] * member.dimension)))
             continue
+        if op.name == "length":
+            squares = " + ".join(f"{c} * {c}" for c in components)
+            blocks.append(_getter(op.doc, f"public {scalar} {_CS_INSTANCE[op.name]}", f"{_CS_SQRT[member.kind]}({squares})"))
+            continue
+        if op.name == "normalized":
+            blocks.append(_cs_normalized(member, op))
+            continue
         if op.shape == "binary":
             parameters = f"{name} a, {name} b"
             operands = [(f"a.{c}", f"b.{c}") for c in components]
@@ -250,6 +263,24 @@ def _cs_vector(member: Member) -> list[list[str]]:
             raise AssertionError(f"op '{op.name}': the C# emitter has no spelling for it")
         blocks.append(_method(op.doc, declaration, _construct(member, values)))
     return blocks
+
+
+def _cs_normalized(member: Member, op: Op) -> list[str]:
+    scalar = _CS_SCALAR[member.kind]
+    values = [f"{c} / length" for c in _components(member)]
+    return [
+        f"    /// <summary>{op.doc}</summary>",
+        "    /// <exception cref=\"InvalidOperationException\">The length isn't finite and positive: a zero vector, a NaN component, or a square sum that overflows.</exception>",
+        f"    public {member.name} {_CS_INSTANCE[op.name]}()",
+        "    {",
+        f"        {scalar} length = Length;",
+        f"        if (!({scalar}.IsFinite(length) && length > 0))",
+        "        {",
+        f"            throw new InvalidOperationException($\"{{this}} has no direction to normalize: its length is {{length}}\");",
+        "        }",
+        f"        return {_construct(member, values)};",
+        "    }",
+    ]
 
 
 def _cs_rect(member: Member) -> list[list[str]]:
