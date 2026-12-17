@@ -25,6 +25,14 @@ public sealed class RngStream
         Step();
     }
 
+    // The stream whose State is state: it continues the sequence of the stream that state was read from. Any ulong is a state, so recording State is how an owner keeps a stream as sim state.
+    public static RngStream FromState(ulong state)
+    {
+        RngStream stream = new RngStream(0);
+        stream.state = state;
+        return stream;
+    }
+
     // 32 uniformly random bits, xorshift-rotated from the state before the advance.
     public uint NextUInt32()
     {
