@@ -122,12 +122,14 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Since:** 2026-12-05 (M12).
 - **Waiting on:** a winit 0.30.x release that includes [rust-windowing/winit#4823](https://github.com/rust-windowing/winit/pull/4823), the 0.30 backport of [#4386](https://github.com/rust-windowing/winit/pull/4386). Master has the fix, so moving to 0.31 also resolves this.
 - **Check:** whether #4823 has merged, and whether crates.io lists a winit newer than 0.30.13. On 2026-12-05 the backport's CI was failing on an unrelated `syn` lockfile ambiguity in the `v0.30.x` branch, and no maintainer had commented. We commented to confirm the backport fixes XTEST.
-- **Then:**
-  1. Delete the `winit` entry from `[patch.crates-io]` in `src/Cargo.toml`, and the section if it is the last entry.
+- **Then:** delete `src/patches/winit+0.30.13/0001-x11-wheel-double-notch.patch`. If it was the series' last patch:
+  1. Delete the series directory, `src/patches/winit+0.30.13/`, and the `winit` entry from `[patch.crates-io]` in `src/Cargo.toml`.
   2. Move `src/host-desktop/Cargo.toml`'s exact pin to the release.
-  3. Run `cargo update -p winit`. This also moves `dpi` back to the crates.io release.
+  3. Run `cargo update -p winit` in `src/`.
   4. Drop the notes in ARCHITECTURE (`src/host-desktop`) and PLAN (M12).
-- **The pin until then:** the pinned commit is #4823's single commit on tag `v0.30.13`. If GitHub ever loses it, re-create it by applying #4386's release-event guard to that tag.
+
+  If other patches remain and the release carries them all, the same steps apply. Otherwise move the series to the new version: rename the directory, put the new `.crate`'s `cksum` in `sha256`, delete the merged patches, and bump the pin.
+- **The patch until then:** the patch file is #4823's single commit, upstream's own `.patch`, applied to the released 0.30.13 crate. If GitHub ever loses the PR, the file is the record.
 
 ## winit: no applicationShouldTerminate hook
 

@@ -246,7 +246,7 @@ Neither host reports the mouse. It comes to both together, through one shared tr
 **Done when:** both hosts report motion, buttons, the wheel and the mouse entering or leaving a window, the same way. **(Met** (owner calls, 2026-12-05):
 - **Name:** "mouse", not "pointer", because that's what everyone expects; a pen counts where the platform presents it as the mouse, and touch isn't reported.
 - **Wheel:** notches on every host, never a unit tag; the web counts the DOM's legacy `wheelDelta` at 120 per notch, the one measure Chrome and Firefox agree on.
-- **winit:** X11 reported every wheel-button notch twice for a pointer without smooth-scroll axes (XTEST, some VNC servers). Fixed upstream but unreleased for 0.30, so `src/Cargo.toml` pins the 0.30 backport (winit PR #4823) by commit rather than accepting the bug.
+- **winit:** X11 reported every wheel-button notch twice for a pointer without smooth-scroll axes (XTEST, some VNC servers). Fixed upstream but unreleased for 0.30, so the engine builds the released 0.30.13 with the 0.30 backport (winit PR #4823) applied as a patch (`src/patches/winit+0.30.13/`) rather than accepting the bug.
 - **Checked by:** the shared `windowsmoke.MOUSE_STEPS`, on desktop and on the web page at a device pixel ratio of 2, positions included.
 
 Relative motion and pointer lock, cursor control and touch are next in line, each additive. Polling state landed 2026-12-11 as held keys and buttons on each window and its UI bridge (ARCHITECTURE "Keyboard"), not as a separate input facade; edges (just pressed) and actions are still to come.**)**

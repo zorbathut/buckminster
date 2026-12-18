@@ -40,7 +40,7 @@ buckminster-rll = { path = "../rll" }
 buckminster-webgpu-sys = { path = "../webgpu-sys" }
 # The platform layer's diagnostics ride the process-global log pipeline.
 log = "0.4"
-# Pinned exact: 0.31 is a breaking redesign and the pump-events surface is version-sensitive. Built with an unreleased upstream fix (src/Cargo.toml's [patch.crates-io]). No emscripten gating needed: the wasm executor never links this crate.
+# Pinned exact: 0.31 is a breaking redesign and the pump-events surface is version-sensitive. Built with unreleased upstream fixes (src/patches/winit+0.30.13/, through src/Cargo.toml's [patch.crates-io]), which need exactly this version. No emscripten gating needed: the wasm executor never links this crate.
 winit = "=0.30.13"
 # The OS clipboard, for text fields' copy and paste (winit has none). Text only. On Wayland it needs the compositor's data-control protocol, and otherwise goes through XWayland.
 # Grapheme clusters, what assistive tech steps a text field's caret by (semantics.rs), from the segmenter the text package's Parley builds with.
