@@ -158,6 +158,8 @@ pub struct MetaExport {
     pub raw_params: &'static [MetaRawParam],
     /// From `#[buckminster_export(on = Root, name = member)]`: the export surfaces as a member of that root (its leading demesne parameter is the root's identity).
     pub placement: Option<MetaPlacement>,
+    /// From `#[buckminster_export(..., experimental = "Feature")]`: the experimental feature of the crate's package the generated member belongs to (ARCHITECTURE.md "Experimental features").
+    pub experimental: Option<&'static str>,
 }
 
 #[derive(Serialize, Debug)]

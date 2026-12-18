@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from lib import dumpjson
+from lib import features
 from lib import owneddir
 from lib import vectorgen
 
@@ -197,6 +198,8 @@ class Export:
     returns: tuple[Ret, ...]
     raw_params: tuple[RawParam, ...]
     placement: Placement | None = None
+    # The experimental feature of the crate's package its generated member belongs to; None for a settled one.
+    experimental: str | None = None
 
 
 @dataclass(frozen=True)
@@ -435,6 +438,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
             returns=tuple(returns),
             raw_params=tuple(raw_params),
             placement=_parse_placement(data, symbol),
+            experimental=dumpjson.expect_str_or_null(data, "experimental", symbol),
         ))
 
     structs: list[Struct] = []
@@ -1805,6 +1809,8 @@ def _emit_root_class(root: Root, roots: dict[tuple[str, str], Root], placed: lis
         call = f"Native.{_pascal(export.name)}({', '.join(['this.demesne', *lowered.args])})"
         members.append("")
         members.extend(_doc_lines(export.docs, "    "))
+        if export.experimental is not None:
+            members.append(f"    {_experimental_attribute(export.crate, export.experimental)}")
         members.extend(_member_body(lowered.signature(return_type, member), lowered, call, return_type))
 
     lines = _class_header(info.ffi_namespace, namespace, namespaces)
@@ -1822,6 +1828,27 @@ def _emit_root_class(root: Root, roots: dict[tuple[str, str], Root], placed: lis
     lines.extend(members)
     lines.append("}")
     return "\n".join(lines) + "\n"
+
+
+def _package_of(crate: str) -> str:
+    # A crate's package is the module directory its bindings land in.
+    return _CRATES[crate].out_dir[1]
+
+
+def _experimental_attribute(crate: str, feature: str) -> str:
+    return f"[global::System.Diagnostics.CodeAnalysis.Experimental(global::Buckminster.{features.constants_class(_package_of(crate))}.{feature})]"
+
+
+def _validate_experimental(exports: list[Export], declared: dict[str, features.Features]) -> None:
+    """An experimental export names a current feature of its crate's package, and generates a member to carry the tag (the macro refuses an unplaced one; this is the generator's own fence)."""
+    for export in exports:
+        if export.experimental is None:
+            continue
+        package = _package_of(export.crate)
+        if export.experimental not in declared.get(package, features.NONE).current:
+            raise GenError(f"export {export.symbol}: experimental feature '{export.experimental}' isn't one src/{package}/package.xml declares in its <experimental>")
+        if export.placement is None or export.placement.on_root is None:
+            raise GenError(f"export {export.symbol}: experimental, but placed on no root, so no generated member carries the tag")
 
 
 def _placements(objects: list[ObjectBinding], exports: list[Export], exports_by_key: dict[tuple[str, str], Export], roots: list[Root]) -> tuple[dict[tuple[str, str], list[_PlacedCreate]], dict[tuple[str, str], list[_PlacedCreate]], dict[tuple[str, str], list[Export]]]:
@@ -2354,10 +2381,11 @@ def _write_owned_dir(directory: str, files: dict[str, str]) -> None:
     owneddir.write(directory, files, "ffigen")
 
 
-def generate(dump_path: str, repo_root: str) -> int:
-    """Emits all generated C# from the dump and returns a process exit code."""
+def generate(dump_path: str, repo_root: str, declared: dict[str, features.Features]) -> int:
+    """Emits all generated C# from the dump and returns a process exit code. `declared` is each package's features, which experimental exports name."""
     try:
         exports, structs, enums, traits, objects, roots, descriptors = _parse_dump(dump_path)
+        _validate_experimental(exports, declared)
         mirrors = _Mirrors(structs={struct.name: struct for struct in structs}, enums={enum.name: enum for enum in enums}, descriptors={descriptor.name: descriptor for descriptor in descriptors})
         exports_by_key: dict[tuple[str, str], Export] = {(export.crate, export.name): export for export in exports}
         _validate_objects(objects, exports_by_key)

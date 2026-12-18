@@ -363,6 +363,12 @@ fn test_root_object_count(
     )
 }
 
+/// Returns `value` plus one; placed on the child root as a member of core's experimental Probe feature, the permanent probe of a Rust-declared experimental member (ARCHITECTURE.md "Experimental features").
+#[buckminster_export(on = TestRootChild, name = experimental_next, experimental = "Probe")]
+fn test_root_experimental_next(_demesne: Rid<handle::Demesne>, value: u32) -> u32 {
+    value + 1
+}
+
 /// Permanent test-only export: digests two optional parameters into one number (`value + 1` or 0, times 10, plus the level's discriminant or 0), exercising Option parameters of both inner kinds.
 #[buckminster_export]
 fn test_option_digest(value: Option<u32>, level: Option<LogLevel>) -> u64 {

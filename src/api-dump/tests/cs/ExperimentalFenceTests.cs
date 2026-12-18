@@ -215,6 +215,7 @@ public class ExperimentalFenceTests
         // Guards the sweep itself: were the assembly list or the tag reading wrong, the fences would pass vacuously.
         string[] tagged = EngineAssemblies().SelectMany(assembly => Tags(assembly)).Select(tag => Describe(tag.Item)).ToArray();
         Assert.That(tagged, Does.Contain("Buckminster.ExperimentalProbe"));
+        Assert.That(tagged, Does.Contain("Buckminster.Ffi.TestRootChild.ExperimentalNext"));
         Assert.That(EngineAssemblies().SelectMany(DeclaredIds), Does.Contain("BUCKX_Core_Probe"));
     }
 }

@@ -360,6 +360,12 @@ def _check_and_heal_m2n() -> int:
 # FFI codegen: dump the macro-registered metadata (the dump bin enables the ffi-dump feature in its own resolution universe), then emit C# into the gitignored Generated/ dirs ffigen owns, regenerated every build. The experimental features' constants and NoWarn glue (tools/lib/featuregen.py) come first, since the bindings name the constants.
 def _build_codegen() -> int:
     src = os.path.join(util.repo_root(), "src")
+    # A package.xml the declarations refuse (a feature record past its grace window, say) is the author's to fix: its message, not a traceback.
+    try:
+        declared = {name: package.features for name, package in projectgen.load_packages(util.repo_root()).items()}
+    except projectgen.ProjectError as error:
+        print(f"Error: {error}")
+        return 1
     featuregen.generate(util.repo_root())
     # The dump binary loads wgpu-native, which Windows finds only beside the executable (src/ffi-dump/build.rs): the dev build's output dir, where build-rust stages it too.
     _stage_wgpu_native(cargodirs.dev_desktop_dir(util.repo_root()))
@@ -367,7 +373,7 @@ def _build_codegen() -> int:
     code = _run_in(src, [_tool_env("BUCKMINSTER_CARGO"), "run", "-p", "buckminster-ffi-dump", "--", dump_path])
     if code != 0:
         return code
-    return ffigen.generate(dump_path, util.repo_root())
+    return ffigen.generate(dump_path, util.repo_root(), declared)
 
 
 def _build_dotnet() -> int:

@@ -14,7 +14,24 @@ struct RawParam {
 }
 
 pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    let args = shared::parse_args(attr, &["public", "ret_names", "on", "member", "access"])?;
+    let args = shared::parse_args(
+        attr,
+        &[
+            "public",
+            "ret_names",
+            "on",
+            "member",
+            "access",
+            "experimental",
+        ],
+    )?;
+    // The tag goes on the member a placed export generates; an unplaced export generates no public member, so its hand-written caller carries the tag instead.
+    if args.experimental.is_some() && args.on.is_none() {
+        return Err(syn::Error::new(
+            proc_macro2::Span::call_site(),
+            "`experimental` tags the member a placed export generates (`on = <Root>, name = <member>`); an unplaced export has none, so tag its hand-written C# caller with [Experimental] instead",
+        ));
+    }
     let mut func: ItemFn = syn::parse2(item)?;
     if args.access.is_some() || args.scope.is_some() {
         return expand_accessed(&args, func);
@@ -631,6 +648,10 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
 
     let docs = shared::docs_tokens(&shared::doc_lines(&func.attrs));
     let public = args.public;
+    let experimental = match &args.experimental {
+        Some(feature) => quote!(::core::option::Option::Some(#feature)),
+        None => quote!(::core::option::Option::None),
+    };
     let placement = match (&args.on, &args.name) {
         (None, None) => quote!(::core::option::Option::None),
         (Some(root), Some(member)) => {
@@ -667,6 +688,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 returns: &[#(#meta_returns),*],
                 raw_params: &[#(#raw_metas),*],
                 placement: #placement,
+                experimental: #experimental,
             }
         }
     };
@@ -839,8 +861,12 @@ fn expand_accessed(args: &shared::MacroArgs, mut func: ItemFn) -> syn::Result<To
         .ret_names
         .as_ref()
         .map(|names| quote!(ret_names(#(#names),*),));
+    let experimental = args
+        .experimental
+        .as_ref()
+        .map(|feature| quote!(experimental = #feature,));
     let export = expand(
-        quote!(#public #ret_names on = #on, name = #member, member),
+        quote!(#public #ret_names #experimental on = #on, name = #member, member),
         wrapper,
     )?;
     Ok(quote! {

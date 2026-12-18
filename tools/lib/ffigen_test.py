@@ -11,6 +11,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ElementTree
 
+from lib import features
 from lib import ffigen
 from lib import util
 
@@ -640,6 +641,39 @@ class ForeignDescriptors(unittest.TestCase):
         self.assertIn("namespace Buckminster.Input.Ffi;", wire_file)
         self.assertIn("public struct UpdateWire", wire_file)
         self.assertIn("public static UpdateWire Encode(", wire_file)
+
+
+def _experimental_next(feature: str, placed: bool) -> ffigen.Export:
+    """An export of core's that returns a u32, placed (or not) on the root Gizmo and tagged with `feature`."""
+    placement = ffigen.Placement(member="next", on_param=None, on_root=("buckminster-core", "Gizmo"), optional=False) if placed else None
+    return ffigen.Export(name="gizmo_next", symbol="buckminster_gizmo_next", crate="buckminster-core", docs=(), public=False, params=(ffigen.Param(name="demesne", ty=_object_rid("Demesne")),), returns=(ffigen.Ret(name="value", ty=ffigen.TypeRef(kind="scalar", scalar="u32")),), raw_params=(), placement=placement, experimental=feature)
+
+
+class ExperimentalExports(unittest.TestCase):
+    _DECLARED = {"core": features.Features(current=("Probe",), graduated=(("Old", features.Version(0, 0, 1)),), removed=())}
+
+    def test_a_placed_experimental_export_tags_its_member_with_the_packages_constant(self) -> None:
+        root = ffigen.Root(crate="buckminster-core", name="Gizmo", docs=(), public=True, children=())
+        export = _experimental_next("Probe", placed=True)
+        ffigen._validate_experimental([export], self._DECLARED)
+        text = ffigen._emit_root_class(root, {("buckminster-core", "Gizmo"): root}, [], [export], {}, ffigen._Mirrors(structs={}, enums={}, descriptors={}))
+        self.assertIn("    [global::System.Diagnostics.CodeAnalysis.Experimental(global::Buckminster.CoreFeatures.Probe)]\n    public uint Next()", text)
+
+    def test_a_settled_export_carries_no_tag(self) -> None:
+        root = ffigen.Root(crate="buckminster-core", name="Gizmo", docs=(), public=True, children=())
+        export = dataclasses.replace(_experimental_next("Probe", placed=True), experimental=None)
+        text = ffigen._emit_root_class(root, {("buckminster-core", "Gizmo"): root}, [], [export], {}, ffigen._Mirrors(structs={}, enums={}, descriptors={}))
+        self.assertNotIn("Experimental", text)
+
+    def test_a_feature_the_package_doesnt_declare_as_current_is_refused(self) -> None:
+        for feature in ("Missing", "Old"):
+            with self.subTest(feature=feature):
+                with self.assertRaisesRegex(ffigen.GenError, f"experimental feature '{feature}' isn't one src/core/package.xml declares"):
+                    ffigen._validate_experimental([_experimental_next(feature, placed=True)], self._DECLARED)
+
+    def test_an_unplaced_experimental_export_is_refused(self) -> None:
+        with self.assertRaisesRegex(ffigen.GenError, "placed on no root"):
+            ffigen._validate_experimental([_experimental_next("Probe", placed=False)], self._DECLARED)
 
 
 if __name__ == "__main__":

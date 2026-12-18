@@ -456,6 +456,8 @@ pub struct MacroArgs {
     pub scope: Option<syn::Path>,
     // Set on generated wrappers routed through the export expansion (an object member's, or an access-owning placed export's): its parameter annotations have a reader, and it may consume.
     pub member: bool,
+    // #[buckminster_export(on = Root, name = member, experimental = "Feature")]: the member belongs to one of its package's experimental features (ARCHITECTURE.md "Experimental features").
+    pub experimental: Option<String>,
 }
 
 /// The placement-metadata expression for a member on a root, checking at compile time that the path names a declared root.
@@ -500,6 +502,7 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
         access: None,
         scope: None,
         member: false,
+        experimental: None,
     };
     if attr.is_empty() {
         return Ok(args);
@@ -566,6 +569,31 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
                     args.scope = Some(value.path.clone());
                 }
             }
+            Meta::NameValue(pair)
+                if allowed.contains(&"experimental") && pair.path.is_ident("experimental") =>
+            {
+                let syn::Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(value),
+                    ..
+                }) = &pair.value
+                else {
+                    return Err(syn::Error::new_spanned(
+                        &pair.value,
+                        "`experimental` names one of the package's features as a string, like \"TimestampQueries\"",
+                    ));
+                };
+                let feature = value.value();
+                let mut chars = feature.chars();
+                if !chars.next().is_some_and(|first| first.is_ascii_uppercase())
+                    || !chars.all(|rest| rest.is_ascii_alphanumeric())
+                {
+                    return Err(syn::Error::new_spanned(
+                        &pair.value,
+                        "an experimental feature's name is PascalCase, like \"TimestampQueries\", as its package.xml declares it",
+                    ));
+                }
+                args.experimental = Some(feature);
+            }
             Meta::List(list)
                 if allowed.contains(&"ret_names") && list.path.is_ident("ret_names") =>
             {
@@ -582,6 +610,7 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
                         "ret_names" => "`ret_names(...)`".to_string(),
                         "on" => "`on = <Root>, name = <member>`".to_string(),
                         "access" => "`access = <accessor>`, `scope = <CallScope type>`".to_string(),
+                        "experimental" => "`experimental = \"<Feature>\"`".to_string(),
                         other => format!("`{other}`"),
                     })
                     .collect::<Vec<_>>()

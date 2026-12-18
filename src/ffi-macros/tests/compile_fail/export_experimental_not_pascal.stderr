@@ -1,0 +1,5 @@
+error: an experimental feature's name is PascalCase, like "TimestampQueries", as its package.xml declares it
+ --> tests/compile_fail/export_experimental_not_pascal.rs:8:61
+  |
+8 | #[buckminster_export(on = Root, name = next, experimental = "probe")]
+  |                                                             ^^^^^^^
