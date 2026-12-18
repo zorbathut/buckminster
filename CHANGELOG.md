@@ -60,6 +60,7 @@ All notable changes to this project will be documented in this file.
 - Mouse Back and Forward buttons in web builds incorrectly never pressing in Firefox on Linux when pressed alone.
 - Web windows of threaded builds (`--threads`) opened under a still mouse pointer sometimes incorrectly treating the mouse as outside, dropping its moves, until it left and came back.
 - Keys pressed right after a desktop window gained focus on X11 incorrectly lost, press and release both.
+- Desktop windows on Wayland intermittently logging a spurious warning ("Received an event for non-existence source") when a repeating key was released, another pressed, or focus moved.
 - Keys released while Command was held in macOS browsers incorrectly stayed held until pressed again.
 - Web windows incorrectly kept their focus, and their held keys and mouse buttons, while the browser window was in the background.
 - Wrong advice in the web page's render-failure notice for browsers without WebGPU, among them Chrome on Linux, Apple systems before iOS 26 and macOS 26, and Android.

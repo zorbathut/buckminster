@@ -131,6 +131,13 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
   If other patches remain and the release carries them all, the same steps apply. Otherwise move the series to the new version: rename the directory, put the new `.crate`'s `cksum` in `sha256`, delete the merged patches, and bump the pin.
 - **The patch until then:** the patch file is #4823's single commit, upstream's own `.patch`, applied to the released 0.30.13 crate. If GitHub ever loses the PR, the file is the record.
 
+## winit: Wayland key repeat races its timer
+
+- **Since:** 2026-12-18.
+- **Waiting on:** a winit 0.30.x release that includes [rust-windowing/winit#4929](https://github.com/rust-windowing/winit/pull/4929), our 0.30 backport of the fix for [#4927](https://github.com/rust-windowing/winit/issues/4927): removing a key's repeat timer on release, focus change or a new press races the timer's own event when it fired in the same dispatch, and calloop logs "Received an event for non-existence source".
+- **Check:** whether #4929 has merged, and whether crates.io lists a winit newer than 0.30.13.
+- **Then:** delete `src/patches/winit+0.30.13/0002-wayland-key-repeat-timer-race.patch`, and if the series has no patch left, follow the steps under "winit: X11 wheel buttons report every notch twice".
+
 ## winit: no applicationShouldTerminate hook
 
 - **Since:** 2026-12-14 (macOS desktop).
