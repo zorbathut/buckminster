@@ -2,6 +2,8 @@
     <!-- The wasm test host's build (src/test-wasm): the link every wasm executable shares, plus the engine's test sources and what they need. -->
     <Import Project="$(MSBuildThisFileDirectory)WasmLink.props" />
     <PropertyGroup>
+        <!-- It compiles the engine's test sources, so it suppresses every experimental feature's diagnostic as the test projects do (src/Generated/ExperimentalFeatures.g.props). -->
+        <BuckminsterEngineTestSources>true</BuckminsterEngineTestSources>
         <!-- Trimming could drop reflection-reached fixtures (see TrimmerRootAssembly below), and nunit.framework's trim warnings break the build. An AOT variant must trim (src/WasmLink.props), partially, which leaves those assemblies whole. -->
         <PublishTrimmed Condition="'$(BuckminsterWebAot)' != 'true'">false</PublishTrimmed>
     </PropertyGroup>

@@ -16,6 +16,7 @@ from collections.abc import Callable, Generator
 from typing import cast
 
 from lib import cargodirs
+from lib import featuregen
 from lib import ffigen
 from lib import filelock
 from lib import patchedcrates
@@ -196,6 +197,7 @@ def output_roots(tree: str, projects: list[str], crashed: bool, build_dir: str |
     for project_dir in [*projectgen.discover(tree), *projects]:
         roots.extend(_project_roots(project_dir))
     roots.extend(Root(path, "FFI codegen output") for path in ffigen.output_dirs(tree))
+    roots.extend(Root(path, "experimental-feature codegen output") for path in featuregen.output_dirs(tree))
     roots.extend(Root(shader_tree.out_dir, "shader codegen output, trusted by its stamp") for shader_tree in shadergen.discover_engine(tree))
     if crashed:
         roots.append(Root(cargodirs.target_dir(tree), "cargo's outputs, which a crash can zero behind fingerprints that reached disk"))

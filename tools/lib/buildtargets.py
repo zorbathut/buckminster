@@ -12,6 +12,7 @@ from typing import Mapping
 from lib import buildtype
 from lib import cargodirs
 from lib import emdawnwebgpu
+from lib import featuregen
 from lib import ffigen
 from lib import matrix
 from lib import notices
@@ -356,9 +357,10 @@ def _check_and_heal_m2n() -> int:
     return 1
 
 
-# FFI codegen: dump the macro-registered metadata (the dump bin enables the ffi-dump feature in its own resolution universe), then emit C# into the gitignored Generated/ dirs ffigen owns, regenerated every build.
+# FFI codegen: dump the macro-registered metadata (the dump bin enables the ffi-dump feature in its own resolution universe), then emit C# into the gitignored Generated/ dirs ffigen owns, regenerated every build. The experimental features' constants and NoWarn glue (tools/lib/featuregen.py) come first, since the bindings name the constants.
 def _build_codegen() -> int:
     src = os.path.join(util.repo_root(), "src")
+    featuregen.generate(util.repo_root())
     # The dump binary loads wgpu-native, which Windows finds only beside the executable (src/ffi-dump/build.rs): the dev build's output dir, where build-rust stages it too.
     _stage_wgpu_native(cargodirs.dev_desktop_dir(util.repo_root()))
     dump_path = os.path.join(src, "target", "ffi-dump.json")
