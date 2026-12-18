@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ElementTree
 
+from lib import features
 from lib import projectgen
 from lib import util
 
@@ -22,8 +23,10 @@ def _csproj(references: list[str]) -> str:
     return f'<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>{items}</ItemGroup></Project>'
 
 
-def _package(engine: str, name: str, depends: list[str], auto: bool = False, module: str | None = None) -> None:
-    fields = ("<auto>true</auto>" if auto else "") + (f"<module>{module}</module>" if module is not None else "")
+def _package(engine: str, name: str, depends: list[str], auto: bool = False, module: str | None = None, declared: str = "", version: str = "0.0.1-dev") -> None:
+    fields = ("<auto>true</auto>" if auto else "") + (f"<module>{module}</module>" if module is not None else "") + declared
+    # The engine's version, which feature records are measured against (tools/lib/features.py).
+    _write(os.path.join(engine, "src", "Cargo.toml"), f'[workspace.package]\nversion = "{version}"\n')
     _write(os.path.join(engine, "src", name, "package.xml"), f"<package>{fields}</package>")
     _write(os.path.join(engine, "src", name, "cs", f"Test.{name}.csproj"), _csproj([f"../../{dependency}/cs/Test.{dependency}.csproj" for dependency in depends]))
 
@@ -198,6 +201,27 @@ class Packages(unittest.TestCase):
             packages = projectgen.load_packages(engine)
             self.assertEqual(packages["testpad"].module, "Test.Pad.ModulePad")
             self.assertIsNone(packages["testinput"].module)
+
+    def test_a_package_declares_its_features_against_the_engine_version(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            _package(engine, "testpad", ["testinput"], declared="<experimental><li>Rumble</li></experimental><graduated><Gyro>0.0.1</Gyro></graduated>")
+            packages = projectgen.load_packages(engine)
+            self.assertEqual(packages["testpad"].features.current, ("Rumble",))
+            self.assertEqual([name for name, _ in packages["testpad"].features.graduated], ["Gyro"])
+            self.assertEqual(packages["testinput"].features, features.NONE)
+            # Measured against the engine's own version: a record from its future is refused.
+            _package(engine, "testpad", ["testinput"], declared="<removed><Gyro>0.0.2</Gyro></removed>")
+            with self.assertRaisesRegex(projectgen.ProjectError, "testpad.package.xml.*later than the engine's version"):
+                projectgen.load_packages(engine)
+
+    def test_packages_whose_csharp_names_collide_are_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            _package(engine, "test-pad", [])
+            _package(engine, "testPad", [])
+            with self.assertRaisesRegex(projectgen.ProjectError, "both TestPad in C#"):
+                projectgen.load_packages(engine)
 
     def test_listing_a_glue_package_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

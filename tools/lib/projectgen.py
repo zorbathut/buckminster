@@ -13,6 +13,7 @@ import tempfile
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 
+from lib import features
 from lib import notices
 from lib import shadergen
 from lib import strictxml
@@ -65,6 +66,8 @@ class Package:
     auto: bool
     # The full name of the module every project whose closure holds this package boots (marker `<package><module>Full.Type</module></package>`), constructed by the generated executables with its public parameterless constructor; None for a package with no module.
     module: str | None
+    # The experimental features it declares (tools/lib/features.py).
+    features: features.Features
 
 
 @dataclass(frozen=True)
@@ -159,13 +162,15 @@ def load_packages(engine_root: str) -> dict[str, Package]:
     projects: dict[str, str] = {}
     autos: set[str] = set()
     modules: dict[str, str] = {}
+    declared: dict[str, features.Features] = {}
+    engine = features.engine_version(engine_root)
     for marker in sorted(glob.glob(os.path.join(engine_root, "src", "*", "package.xml"))):
         module_dir = os.path.dirname(marker)
         name = os.path.basename(module_dir)
         reader = strictxml.Reader(marker, ProjectError)
         with open(marker, encoding="utf-8") as handle:
             root = reader.parse(handle.read(), "package", None)
-        fields = reader.fields(root, set(), {"auto", "module"}, "")
+        fields = reader.fields(root, set(), {"auto", "module"} | features.FIELDS, "")
         if "auto" in fields:
             auto = reader.text(fields["auto"], "")
             if auto != "true":
@@ -176,10 +181,17 @@ def load_packages(engine_root: str) -> dict[str, Package]:
             if not _DOTTED_IDENTIFIER.fullmatch(module):
                 raise ProjectError(f"{marker}: <module>{module}</module> must be a type's full name, like Buckminster.Input.ModuleGamepad")
             modules[name] = module
+        declared[name] = features.parse(reader, fields, engine, reader.fail)
         csprojs = sorted(glob.glob(os.path.join(module_dir, "cs", "*.csproj")))
         if len(csprojs) != 1:
             raise ProjectError(f"{marker}: a package needs exactly one cs/*.csproj, found {len(csprojs)}")
         projects[name] = os.path.normpath(csprojs[0])
+    # The C# names derived from package names (the diagnostic IDs, the constants classes) must not collide.
+    by_pascal: dict[str, str] = {}
+    for name in projects:
+        other = by_pascal.setdefault(features.pascal_package(name), name)
+        if other != name:
+            raise ProjectError(f"packages '{other}' and '{name}' are both {features.pascal_package(name)} in C#, so their feature IDs would collide; rename one")
     # Compared case-folded on Windows, where a reference may differ in case from the file and still resolve; the stored path keeps the file's own case, since the generated props emit it.
     by_project = {os.path.normcase(project): name for name, project in projects.items()}
     packages: dict[str, Package] = {}
@@ -191,7 +203,7 @@ def load_packages(engine_root: str) -> dict[str, Package]:
             depends.append(by_project[reference])
         if name in autos and not depends:
             raise ProjectError(f"{project}: glue package '{name}' references no package, so it would join every project; glue bridges the packages it references")
-        packages[name] = Package(name=name, project=project, depends=tuple(sorted(depends)), auto=name in autos, module=modules.get(name))
+        packages[name] = Package(name=name, project=project, depends=tuple(sorted(depends)), auto=name in autos, module=modules.get(name), features=declared[name])
     return packages
 
 
