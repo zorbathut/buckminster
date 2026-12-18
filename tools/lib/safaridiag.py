@@ -13,7 +13,8 @@ from lib import util
 _PROCESSES = ("Safari", "WebKit", "safaridriver", "webinspectord", "remoted")
 # The unified log's sources worth reading around a failure, jetsam's kills among them.
 _LOG_PREDICATE = 'process == "Safari" OR process BEGINSWITH "com.apple.WebKit" OR process == "safaridriver" OR process == "webinspectord" OR process == "SafariLaunchAgent" OR process == "remoted" OR (process == "kernel" AND eventMessage CONTAINS[c] "jetsam") OR eventMessage CONTAINS[c] "memorystatus"'
-_REPORT_DIRS = ("~/Library/Logs/DiagnosticReports", "/Library/Logs/DiagnosticReports")
+# Crash and jetsam reports, and safaridriver's own log of each run (`--diagnose`, wasmbrowsersafari).
+_REPORT_DIRS = ("~/Library/Logs/DiagnosticReports", "/Library/Logs/DiagnosticReports", "~/Library/Logs/com.apple.WebDriver")
 # Reports and log lines from this long before the session began still count: a session's own start is what fails.
 _SLACK_SECONDS = 30
 # A command's output, with its stderr and a nonzero exit appended, or why it couldn't run.

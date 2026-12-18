@@ -170,7 +170,9 @@ class _Session:
 
     def _start(self) -> None:
         self._port = _free_port()
-        self._process = subprocess.Popen([self._safaridriver, "-p", str(self._port)], stdin=subprocess.DEVNULL, stdout=self._log, stderr=self._log)
+        # Under CI, --diagnose: safaridriver logs its side of every session to ~/Library/Logs/com.apple.WebDriver, which a failure's diagnostics copy (safaridiag); on a developer's Mac those logs would pile up, since nothing removes them.
+        diagnose = ["--diagnose"] if os.environ.get("CI") else []
+        self._process = subprocess.Popen([self._safaridriver, *diagnose, "-p", str(self._port)], stdin=subprocess.DEVNULL, stdout=self._log, stderr=self._log)
 
     def _await_driver(self, startup: wasmbrowser.Startup) -> None:
         exits = 0
