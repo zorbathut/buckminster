@@ -20,6 +20,7 @@ All notable changes to this project will be documented in this file.
 - Restoring a random stream from its state (`RngStream.FromState`).
 - Scissor rects for render passes (`RenderPassEncoder.SetScissorRect`, `Pass.SetScissor`).
 - Serializing, cloning and checksumming game state with Dec (`dec` package).
+- Experimental API, which a project sees only by opting into its feature (`<experimental>` in `project.xml`).
 - Testing: offscreen render surfaces for a project's own tests (`ModulePlatformFakeRendering`).
 - Tooling: building and testing on macOS, the web build in Safari (`-safari` rows).
 

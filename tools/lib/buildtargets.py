@@ -376,6 +376,11 @@ def _build_codegen() -> int:
     return ffigen.generate(dump_path, util.repo_root(), declared)
 
 
+# The build-time tool every Buckminster project's build runs to hide the experimental API it didn't opt into (src/RefFilter.targets), by a path the generated glue names, so it's built ahead of any project build rather than referenced by one.
+def _build_ref_filter() -> int:
+    return _run_in(util.repo_root(), [_tool_env("BUCKMINSTER_DOTNET"), "build", os.path.join("src", "ref-filter", "cs", "Buckminster.RefFilter.csproj"), "-p:BuckminsterRefFilterTool=true"])
+
+
 def _build_dotnet() -> int:
     code = _run_in(util.repo_root(), [_tool_env("BUCKMINSTER_DOTNET"), "build", "Buckminster.slnx"])
     if code != 0:
@@ -438,19 +443,22 @@ _BINDINGS_GATE = "check-webgpu-bindings"
 # What every build of the engine's assemblies needs, an executable's or not: the FFI bindings and the engine libraries' shader classes they compile.
 ENGINE_LIBRARY_TARGETS = ["build-codegen", "build-shaders-engine"]
 
+# What every build of a Buckminster project needs beyond ENGINE_LIBRARY_TARGETS: the reference filter its glue runs.
+_PROJECT_TARGETS = ["build-ref-filter"]
+
 
 def desktop_targets(build_type: buildtype.BuildType) -> list[str]:
-    """Every scons target a dev desktop executable of `build_type` needs: ENGINE_LIBRARY_TARGETS and its native library."""
-    return [*ENGINE_LIBRARY_TARGETS, build_type.native_target]
+    """Every scons target a dev desktop executable of `build_type` needs: ENGINE_LIBRARY_TARGETS, the project build's own (the reference filter) and its native library."""
+    return [*ENGINE_LIBRARY_TARGETS, *_PROJECT_TARGETS, build_type.native_target]
 
 
 def executable_targets(variant: webvariant.WebVariant | None, kind: BuildKind) -> list[str]:
     """Every scons target one engine executable's build needs, for the web `variant` or (None) the desktop: what a command building one asks scons for, in place of the full build.
-    - ENGINE_LIBRARY_TARGETS.
+    - ENGINE_LIBRARY_TARGETS, and the project build's own (the reference filter), since the engine's executables are projects' (the wasm test host aside, which builds the tool for nothing).
     - The native code the executable links or ships: in a dev build, the variant's for the web; in an export, only the bindings gate and the web WebGPU provider, since the export builds its own library afterwards for its project's packages (export_native)."""
     if variant is None:
-        return desktop_targets(buildtype.DEFAULT) if kind is BuildKind.DEV else [*ENGINE_LIBRARY_TARGETS, _BINDINGS_GATE]
-    return [*ENGINE_LIBRARY_TARGETS, *(variant.native_targets if kind is BuildKind.DEV else [_BINDINGS_GATE, *variant.export_provider_targets])]
+        return desktop_targets(buildtype.DEFAULT) if kind is BuildKind.DEV else [*ENGINE_LIBRARY_TARGETS, *_PROJECT_TARGETS, _BINDINGS_GATE]
+    return [*ENGINE_LIBRARY_TARGETS, *_PROJECT_TARGETS, *(variant.native_targets if kind is BuildKind.DEV else [_BINDINGS_GATE, *variant.export_provider_targets])]
 
 
 # The full build's targets no executable needs (executable_targets): the engine's test binaries, its whole solution with its tests, the test shaders, and every engine project. buildtargets_test holds every target of the full build to being needed by an executable or listed here.
@@ -494,6 +502,7 @@ TARGETS = (
     BuildTarget("build-codegen", "the generated C# bindings", _build_codegen, compiles_webgpu_sys=True),
     BuildTarget("build-shaders-engine", "the engine libraries' shader classes", _build_shaders_engine, compiles_webgpu_sys=False),
     BuildTarget("build-shaders", "the engine tests' shader classes", _build_shaders, compiles_webgpu_sys=False),
+    BuildTarget("build-ref-filter", "the reference filter a project's build runs", _build_ref_filter, compiles_webgpu_sys=False),
     BuildTarget("build-dotnet", "the engine's C# solution", _build_dotnet, compiles_webgpu_sys=False),
     BuildTarget("build-projects", "the engine's projects (demo/*)", _build_projects, compiles_webgpu_sys=False),
 )
@@ -517,4 +526,7 @@ def define() -> None:
         sconsfacade.depends(nodes["build-dotnet"], nodes[prerequisite])
     # Projects build against the engine's built assemblies and native library; their own dotnet build re-evaluates the engine projects, which are then up to date.
     sconsfacade.depends(nodes["build-projects"], nodes["build-dotnet"])
-    sconsfacade.default(sconsfacade.group(BUILD_GROUP, [nodes[name] for name in (_BINDINGS_GATE, "build-rust", "link-rust-tests", "build-rust-wasm", "build-emdawnwebgpu", "build-codegen", "build-shaders-engine", "build-shaders", "build-dotnet", "build-projects")]))
+    # The tool builds under src/Directory.Build.targets, which imports the codegen's NoWarn glue; projects run it.
+    sconsfacade.depends(nodes["build-ref-filter"], nodes["build-codegen"])
+    sconsfacade.depends(nodes["build-projects"], nodes["build-ref-filter"])
+    sconsfacade.default(sconsfacade.group(BUILD_GROUP, [nodes[name] for name in (_BINDINGS_GATE, "build-rust", "link-rust-tests", "build-rust-wasm", "build-emdawnwebgpu", "build-codegen", "build-shaders-engine", "build-shaders", "build-ref-filter", "build-dotnet", "build-projects")]))

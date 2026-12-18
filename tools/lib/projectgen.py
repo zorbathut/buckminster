@@ -445,6 +445,8 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         f"        <WasmFilesToIncludeInFileSystem Include=\"@(_BuckminsterContent->'{CONTENT_DIR}/%(RecursiveDir)%(Filename)%(Extension)')\" />",
         "    </ItemGroup>",
     ] if has_content else []
+    # The closure's packages with experimental API to hide, by assembly name (a package's csproj stem; engine projects don't override AssemblyName).
+    filtered = [os.path.splitext(os.path.basename(packages[name].project))[0] for name in closure if packages[name].features.current]
     root_ref = _msbuild_path(engine_root.rstrip(os.sep) + "/")
     # Source paths relative to the project root, through the PathMap src/Buckminster.Common.props builds from BuckminsterPathMapRoot, as the engine's own projects have.
     common = "\n".join([
@@ -459,11 +461,14 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         f"        <RuntimeHostConfigurationOption Include=\"{_PROJECT_NAME_OPTION}\" Value=\"{_xml_attribute(_msbuild_escape(project.name))}\" />",
         "    </ItemGroup>",
         *([
-            "    <!-- The experimental features project.xml's <experimental> opts into: their [Experimental] diagnostics, otherwise errors, are suppressed in the library, its executables and its tests (ARCHITECTURE.md \"Experimental features\"). -->",
+            "    <!-- The experimental features project.xml's <experimental> opts into, whose API the library, its executables and its tests see, with its [Experimental] diagnostics suppressed (from a target, so a csproj's own NoWarn can't drop them); the rest of its packages' experimental API is internal in the reference assemblies they compile against (src/RefFilter.targets, ARCHITECTURE.md \"Experimental features\"). -->",
             "    <PropertyGroup>",
-            f"        <NoWarn>$(NoWarn);{';'.join(features.diagnostic_id(package, feature) for package, feature in opted)}</NoWarn>",
+            f"        <BuckminsterFilteredAssemblies>;{';'.join(filtered)};</BuckminsterFilteredAssemblies>",
+            f"        <BuckminsterExperimentalOpted>{';'.join(features.diagnostic_id(package, feature) for package, feature in opted)}</BuckminsterExperimentalOpted>",
+            "        <BuckminsterExperimentalGlue>$(MSBuildThisFileFullPath)</BuckminsterExperimentalGlue>",
             "    </PropertyGroup>",
-        ] if opted else []),
+            "    <Import Project=\"$(BuckminsterRoot)src/RefFilter.targets\" />",
+        ] if filtered else []),
     ])
     # A stale opt-in warns once per build, from the library, or from each executable when there is none.
     stale_warning = [

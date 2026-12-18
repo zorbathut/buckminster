@@ -8,6 +8,7 @@ import filecmp
 import functools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -709,6 +710,47 @@ def _check_variant_backstop(dotnet: str) -> bool:
     return False
 
 
+# The project that opts into core's experimental Probe feature and calls it, which _check_experimental_gate builds without the opt-in.
+_EXPERIMENTAL_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-experimental")
+
+
+def _check_experimental_gate(context: "Context") -> bool:
+    """The experimental filter (src/RefFilter.targets): a copy of _EXPERIMENTAL_PROJECT without its opt-in must fail to build, and only because the probe it calls is out of reach, so a restore or an unrelated error can't pass for the feature's absence. The generic project rows build the project as it is, which proves the opt-in works. The copy lives in the project's generated dir, which its own build leaves out and the build guard cleans."""
+    copy = os.path.join(_EXPERIMENTAL_PROJECT, projectgen.GENERATED_DIR, "experimental-gate")
+    _remove_tree(copy)
+    shutil.copytree(_EXPERIMENTAL_PROJECT, copy, ignore=shutil.ignore_patterns(projectgen.GENERATED_DIR, "bin", "obj"))
+    source = os.path.join(copy, projectgen.PROJECT_FILE)
+    with open(source, encoding="utf-8") as handle:
+        text = handle.read()
+    opt_in = re.search(r"\s*<experimental>.*?</experimental>", text, re.DOTALL)
+    if opt_in is None:
+        print(f"FAIL: {os.path.join(_EXPERIMENTAL_PROJECT, projectgen.PROJECT_FILE)} has no <experimental> to remove")
+        return False
+    with open(source, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text[:opt_in.start()] + text[opt_in.end():])
+    try:
+        layout = projectgen.prepare(copy, util.repo_root(), shadergen.ShaderTools(cargo=context.tc.cargo, dxc=context.tc.dxc, engine_root=util.repo_root()))
+        if layout.library is None:
+            print(f"FAIL: {_EXPERIMENTAL_PROJECT} has no library, so nothing of its calls the probe")
+            return False
+        command = [context.tc.dotnet, "build", layout.library]
+        print("Executing: " + " ".join(command))
+        completed = util.run_console_text(command, cwd=util.repo_root(), timeout=600)
+    except projectgen.ProjectError as error:
+        print(f"FAIL: {error}")
+        return False
+    finally:
+        _remove_tree(copy)
+    errors = sorted({line.strip() for line in completed.stdout.splitlines() if ": error " in line})
+    unexpected = [line for line in errors if not ("CS0122" in line and "ExperimentalProbe" in line)]
+    if completed.returncode != 0 and errors and not unexpected:
+        print(f"refused as expected: {errors[0]}")
+        return True
+    print(completed.stdout[-4000:])
+    print(f"FAIL: building {_EXPERIMENTAL_PROJECT} without its opt-in {'succeeded' if completed.returncode == 0 else 'failed, but not only because ExperimentalProbe was out of reach'} (exit {completed.returncode})")
+    return False
+
+
 def _rust_native(context: Context) -> bool:
     ok = True
     for suite in suites.RUST_NATIVE:
@@ -792,6 +834,8 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         matrix.Row("cs-desktop-host", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_desktop_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",)),
         matrix.Row("cs-desktop-windowed", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_windowed_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOWED_SMOKE),
         matrix.Row("cs-desktop-window-lost", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_window_lost_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOW_LOST_SMOKE),
+        # Builds a copy of the experimental fixture against the engine projects' shared Debug outputs.
+        matrix.Row("experimental-gate", matrix.DESKTOP, _check_experimental_gate, holds=("shared-tree",)),
         # A raw Release build, outside any publish lane: it restores into the libraries' shared obj/.
         matrix.Row("web-variant-backstop", _WEB_RUST_THREADS, lambda context: _check_variant_backstop(context.tc.dotnet), holds=("shared-tree",)),
         *[row for variant in WEB_VARIANTS for row in _wasm_rows(variant)],
