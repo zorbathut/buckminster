@@ -128,7 +128,7 @@ def _report(tc: toolchains.Toolchains, layout: coverage.Layout, rust_objects: li
     for path in sorted(glob.glob(os.path.join(layout.cs_results, "*", "*.info"))):
         with open(path, "r", encoding="utf-8") as handle:
             inputs.append((path, handle.read()))
-    records = coverage.merge(inputs, util.repo_root(), coverage.third_party_roots(dict(os.environ), rustc.sysroot(tc.cargo)))
+    records = coverage.merge(inputs, util.repo_root(), coverage.third_party_roots(dict(os.environ), rustc.sysroot(tc.cargo), util.repo_root()))
     if cs_complete:
         coverage.check_cs_modules(records, coverage.expected_cs_modules(suites.solution_projects(util.repo_root()), util.repo_root()))
     totals = coverage.write_report(records, layout.report)

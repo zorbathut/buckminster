@@ -1,2 +1,4 @@
 # Normalize EOL for all files that Git considers text files.
 * text=auto eol=lf
+# Patches apply byte for byte (tools/lib/patchedcrates.py), so no line ending of theirs is ever converted.
+src/patches/** -text

@@ -13,11 +13,12 @@ _TARGET = os.path.join(_WORKSPACE, "target", "export")
 _BUILD = os.path.normpath("/home/u/.cache/cargo-build/x-export")
 _CARGO_HOME = os.path.normpath("/home/u/.cargo")
 _RUST_SRC = os.path.normpath("/home/u/.rustup/toolchains/t/lib/rustlib/src/rust")
+_PATCHED = [os.path.normpath("/home/u/game/.tools/patched-crates"), os.path.normpath("/home/u/.cache/buckminster/patched-crates")]
 
 
 def _remaps(build_dir: str | None) -> list[tuple[str, str]]:
     pairs: list[tuple[str, str]] = []
-    for flag in cargodirs.remap_flags(_WORKSPACE, _TARGET, build_dir, _CARGO_HOME, _RUST_SRC):
+    for flag in cargodirs.remap_flags(_WORKSPACE, _TARGET, build_dir, _CARGO_HOME, _RUST_SRC, _PATCHED):
         source, _, replacement = flag.removeprefix("--remap-path-prefix=").rpartition("=")
         pairs.append((source, replacement))
     return pairs
@@ -47,6 +48,8 @@ class Remap(unittest.TestCase):
             (os.path.join(_CARGO_HOME, "registry", "src", "index", "wgpu-1.0", "lib.rs"), "/cargo/registry/src/index/wgpu-1.0/lib.rs"),
             (os.path.join(_CARGO_HOME, "git", "checkouts", "winit", "lib.rs"), "/cargo/git/checkouts/winit/lib.rs"),
             (os.path.join(_RUST_SRC, "library", "std", "src", "lib.rs"), "/rust/library/std/src/lib.rs"),
+            (os.path.join(_PATCHED[0], "winit-0.30.13-0123456789abcdef", "src", "lib.rs"), "/cargo/patched/winit-0.30.13-0123456789abcdef/src/lib.rs"),
+            (os.path.join(_PATCHED[1], "winit-0.30.13-0123456789abcdef", "src", "lib.rs"), "/cargo/patched/winit-0.30.13-0123456789abcdef/src/lib.rs"),
         ]:
             with self.subTest(expected=expected):
                 self.assertEqual(_apply(remaps, path), expected)

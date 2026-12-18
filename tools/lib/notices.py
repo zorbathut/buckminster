@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import cast
 
+from lib import patchedcrates
 from lib import rustc
 from lib import util
 
@@ -309,6 +310,9 @@ def crates_from_metadata(metadata: dict[str, object], wanted: list[tuple[str, st
         note = ""
         if isinstance(source, str) and source.startswith("git+"):
             note = f" (git {source.rpartition('#')[2][:12]})"
+        patched = patchedcrates.patch_note(os.path.dirname(str(package["manifest_path"])))
+        if patched is not None:
+            note = patched
         license = package.get("license")
         license_file = package.get("license_file")
         crates.append(

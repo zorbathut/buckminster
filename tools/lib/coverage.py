@@ -6,6 +6,8 @@ import os
 import posixpath
 
 from lib import cargodirs
+from lib import patchedcrates
+from lib import provision
 
 
 class CoverageError(Exception):
@@ -91,9 +93,9 @@ def is_excluded(path: str) -> bool:
     return parts[-1] in EXCLUDED_FILE_NAMES or any(segment in EXCLUDED_SEGMENTS for segment in parts[:-1])
 
 
-def third_party_roots(env: dict[str, str], sysroot: str) -> list[str]:
-    """Where the sources the report drops as third-party live: cargo's registry and git checkouts, the toolchain's std, and std as rustc names it in its debug info."""
-    return [cargodirs.cargo_home(env), sysroot, "/rustc"]
+def third_party_roots(env: dict[str, str], sysroot: str, repo: str) -> list[str]:
+    """Where the sources the report drops as third-party live: cargo's registry and git checkouts, the patched crates' trees in either install root, the toolchain's std, and std as rustc names it in its debug info."""
+    return [cargodirs.cargo_home(env), *patchedcrates.trees_dirs(provision.main_checkout(repo), provision.user_cache_root()), sysroot, "/rustc"]
 
 
 # --- lcov ---

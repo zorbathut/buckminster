@@ -75,7 +75,7 @@ class Roots(unittest.TestCase):
         roots = _roots()
         needles, _ = pathleaks.needles(roots, case_insensitive=False)
         sources = [flag.removeprefix("--remap-path-prefix=").rsplit("=", 1)[0] for flag in pathleaks.remap_flags(roots, os.path.join(roots.checkout, "src", "target", "export"))]
-        self.assertEqual(len(sources), 5)
+        self.assertEqual(len(sources), 7)
         for source in sources:
             with self.subTest(source=source):
                 self.assertTrue(_under(source, needles.roots), source)

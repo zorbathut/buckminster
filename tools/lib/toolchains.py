@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 from lib import notices
+from lib import patchedcrates
 from lib import provision
 from lib import rustc
 from lib import util
@@ -133,6 +134,8 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
         prerequisites: list[provision.Prerequisite] = []
         if Need.RUST in needs:
             resolved[Need.RUST] = _ensure_cargo(session)
+            # Before anything runs cargo: the workspace's [patch] reaches crates.io's crates through the patched trees, and cargo can't resolve without them.
+            patchedcrates.ensure(session)
             # Rust links through the platform C toolchain.
             prerequisites.append(_COMPILER)
             if _LIBUDEV is not None:

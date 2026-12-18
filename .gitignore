@@ -21,6 +21,9 @@
 # Provisioned toolchains and caches (tools/lib/provision.py); in a worktree, a link to the main checkout's
 /.tools
 
+# This checkout's cargo config pointing at the patched crates, written by every tool run (tools/lib/patchedcrates.py)
+/src/.cargo/patched-crates.toml
+
 # Python bytecode caches
 __pycache__/
 *.pyc

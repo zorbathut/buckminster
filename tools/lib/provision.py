@@ -124,8 +124,8 @@ def cache_sources(name: str, repo: str) -> list[str]:
 def cache_paths(name: str, repo: str) -> list[str]:
     """What cache `name` holds, as actions/cache paths (globs, ~, and ! exclusions)."""
     if name == "tools":
-        # Not the tools' own pip/poetry download caches under .tools/cache: the bootstrap fills those before any restore, so they'd only bloat the cache. Only the pinned Rust toolchain, not the runner image's own.
-        return [LOCAL_DIRNAME, f"!{LOCAL_DIRNAME}/cache", f"~/.rustup/toolchains/{rust_channel(repo)}-*"]
+        # Not the tools' own pip/poetry download caches under .tools/cache: the bootstrap fills those before any restore, so they'd only bloat the cache. Not the patched crates' trees, which provisioning makes from the kept .crate in a moment and which are keyed by their inputs anyway; the .crate stays, though nothing in the key follows it, since a kept one for another version is passed over harmlessly. Only the pinned Rust toolchain, not the runner image's own.
+        return [LOCAL_DIRNAME, f"!{LOCAL_DIRNAME}/cache", f"!{LOCAL_DIRNAME}/patched-crates", f"~/.rustup/toolchains/{rust_channel(repo)}-*"]
     if name == "cargo":
         return ["~/.cargo/registry/index", "~/.cargo/registry/cache", "~/.cargo/git/db"]
     if name == "nuget":
@@ -439,7 +439,7 @@ def _build_artifact(artifact: Artifact, build: SourceBuild, staging: str, dest: 
 
 
 def remove_tree(path: str) -> None:
-    """Removes a tree holding read-only files (a git checkout's objects), which Windows otherwise refuses to delete."""
+    """Removes a tree holding read-only files (a git checkout's objects, a patched crate's sources), which Windows otherwise refuses to delete."""
     def writable_then_again(function: Callable[[str], object], failed: str, _error: object) -> None:
         os.chmod(failed, stat.S_IWRITE)
         function(failed)

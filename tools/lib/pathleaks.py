@@ -12,6 +12,7 @@ import tempfile
 
 from lib import binaryid
 from lib import cargodirs
+from lib import patchedcrates
 from lib import provision
 
 # How many hits a file reports before the rest are counted, so one leaking PDB doesn't bury the others.
@@ -80,9 +81,9 @@ def machine_roots(checkout: str, main_checkout: str, toolchain: str, build_dir: 
 
 
 def remap_flags(roots: MachineRoots, target_dir: str) -> list[str]:
-    """An export build's rustc path remaps (cargodirs.remap_flags) from the machine's roots: the workspace, the export's target dir and build dir, cargo's home and the toolchain's std sources."""
+    """An export build's rustc path remaps (cargodirs.remap_flags) from the machine's roots: the workspace, the export's target dir and build dir, cargo's home, the toolchain's std sources and the patched crates' trees in either install root."""
     rust_src = os.path.join(roots.toolchain, "lib", "rustlib", "src", "rust")
-    return cargodirs.remap_flags(cargodirs.workspace_root(roots.checkout), target_dir, roots.build_dir, roots.cargo_home, rust_src)
+    return cargodirs.remap_flags(cargodirs.workspace_root(roots.checkout), target_dir, roots.build_dir, roots.cargo_home, rust_src, patchedcrates.trees_dirs(roots.main_checkout, roots.user_cache))
 
 
 def link_stages_dir() -> str:
