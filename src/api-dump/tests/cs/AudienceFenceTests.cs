@@ -28,61 +28,6 @@ public class AudienceFenceTests
         Assert.That(Audience.Of("Buckminster.Host.Desktop"), Is.Null);
     }
 
-    // The type and everything it's built from: generic arguments, array and pointer elements.
-    private static IEnumerable<Type> Constituents(Type type)
-    {
-        if (type.HasElementType)
-        {
-            foreach (Type inner in Constituents(type.GetElementType()!))
-            {
-                yield return inner;
-            }
-            yield break;
-        }
-        yield return type;
-        if (type.IsGenericType)
-        {
-            foreach (Type argument in type.GetGenericArguments())
-            {
-                foreach (Type inner in Constituents(argument))
-                {
-                    yield return inner;
-                }
-            }
-        }
-    }
-
-    private static IEnumerable<(string Member, Type Type)> SignatureTypes(Type owner)
-    {
-        const BindingFlags visible = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        foreach (MemberInfo member in owner.GetMembers(visible | BindingFlags.NonPublic))
-        {
-            string name = $"{owner.FullName}.{member.Name}";
-            switch (member)
-            {
-                case MethodBase method when method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly:
-                    if (method is MethodInfo info)
-                    {
-                        yield return (name, info.ReturnType);
-                    }
-                    foreach (ParameterInfo parameter in method.GetParameters())
-                    {
-                        yield return (name, parameter.ParameterType);
-                    }
-                    break;
-                case FieldInfo field when field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly:
-                    yield return (name, field.FieldType);
-                    break;
-                case PropertyInfo property when (property.GetMethod?.IsPublic ?? false) || (property.SetMethod?.IsPublic ?? false):
-                    yield return (name, property.PropertyType);
-                    break;
-                case EventInfo e when e.AddMethod?.IsPublic ?? false:
-                    yield return (name, e.EventHandlerType!);
-                    break;
-            }
-        }
-    }
-
     [Test]
     public void GameFacingSignatures_NameNoBindingOrHostFacingType()
     {
@@ -95,11 +40,11 @@ public class AudienceFenceTests
             }
             foreach (Type type in anchor.Assembly.GetExportedTypes().Where(type => !IsBindingOrHostFacing(type.Namespace)).OrderBy(type => type.FullName, StringComparer.Ordinal))
             {
-                foreach ((string member, Type signature) in SignatureTypes(type))
+                foreach ((MemberInfo member, Type signature) in SignatureSweep.SignatureTypes(type))
                 {
-                    foreach (Type part in Constituents(signature).Where(part => IsBindingOrHostFacing(part.Namespace)))
+                    foreach (Type part in SignatureSweep.Constituents(signature).Where(part => IsBindingOrHostFacing(part.Namespace)))
                     {
-                        leaks.Add($"{member} names {part.FullName}");
+                        leaks.Add($"{type.FullName}.{member.Name} names {part.FullName}");
                     }
                 }
             }
