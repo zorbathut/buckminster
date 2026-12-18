@@ -43,4 +43,6 @@
     <Project Path="src/test-wasm/cs/Buckminster.Tests.Wasm.csproj" />
     <Project Path="src/api-dump/cs/Buckminster.ApiDump.csproj" />
     <Project Path="src/api-dump/tests/cs/Buckminster.Tests.ApiDump.csproj" />
+    <Project Path="src/ref-filter/cs/Buckminster.RefFilter.csproj" />
+    <Project Path="src/ref-filter/tests/cs/Buckminster.Tests.RefFilter.csproj" />
 </Solution>

@@ -9,8 +9,8 @@
     </PropertyGroup>
     <ItemGroup>
         <!-- The per-module test sources, compiled into the test host as linked files: ProjectReferences to the MTP exes would drag test-platform assemblies into a wasm bundle they can't run in. Imported-file wildcards expand relative to the declaring file, hence the MSBuildThisFileDirectory anchor. The glob is the wasm half of the test-project autodetect (src/Directory.Build.props) and matches exactly one module level. The General/Tests.Support/Tests.Support.Windowing/Tests.Support.Rll references below exist for these linked sources; Tests.Support also supplies RunnerWasm for the host's Program.cs. -->
-        <!-- api-dump's tests are excluded: the dump tooling never runs on wasm. The glob also takes src/test-wasm/tests/cs, the browser-only tests, which have no native project because no csproj sits there. -->
-        <Compile Include="$(MSBuildThisFileDirectory)*/tests/cs/**/*.cs" Exclude="$(MSBuildThisFileDirectory)*/tests/cs/obj/**;$(MSBuildThisFileDirectory)*/tests/cs/bin/**;$(MSBuildThisFileDirectory)api-dump/tests/cs/**" Link="Tests/%(Filename)%(Extension)" />
+        <!-- api-dump's and ref-filter's tests are excluded: build tooling never runs on wasm. The glob also takes src/test-wasm/tests/cs, the browser-only tests, which have no native project because no csproj sits there. -->
+        <Compile Include="$(MSBuildThisFileDirectory)*/tests/cs/**/*.cs" Exclude="$(MSBuildThisFileDirectory)*/tests/cs/obj/**;$(MSBuildThisFileDirectory)*/tests/cs/bin/**;$(MSBuildThisFileDirectory)api-dump/tests/cs/**;$(MSBuildThisFileDirectory)ref-filter/tests/cs/**" Link="Tests/%(Filename)%(Extension)" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)general/cs/Buckminster.General.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support/cs/Buckminster.Tests.Support.csproj" />
         <!-- The wasm half of the after-each-test engine cycle the test-project autodetect applies (src/Directory.Build.props). -->

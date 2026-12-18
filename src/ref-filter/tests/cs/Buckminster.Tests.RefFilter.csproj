@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Plumbing comes from the test-project autodetect in src/Directory.Build.props. Excluded from the wasm test host's test-source glob (src/WasmHost.props): the filter runs only in a build. -->
+
+    <PropertyGroup>
+        <!-- The fixture's own experimental ids (RefFilterFixture.cs), which the tests name to find the items the filter should hide. -->
+        <NoWarn>$(NoWarn);BUCKX_Fixture_Hidden;BUCKX_Fixture_Opted</NoWarn>
+    </PropertyGroup>
+
+</Project>

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- A build-time tool a project's build runs by path (src/RefFilter.targets), never a reference of a game's: Cecil stays out of a game's restore, output and notices. -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+    </PropertyGroup>
+
+    <!-- The copy projects run: one fixed path the generated glue can name, written only by the tooling's own build of it (tools/lib/buildtargets.py build-ref-filter), so the solution's builds, its tests' and other lanes' (coverage) never overwrite the binary a project build may be running. Its own intermediates too, so neither build finds the other's stale. -->
+    <PropertyGroup Condition="'$(BuckminsterRefFilterTool)' == 'true'">
+        <OutputPath>bin/tool/</OutputPath>
+        <IntermediateOutputPath>obj/tool/</IntermediateOutputPath>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Buckminster.Tests.RefFilter" />
+        <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+    </ItemGroup>
+
+</Project>

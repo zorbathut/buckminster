@@ -75,6 +75,7 @@ EXCLUDED_PREFIXES = (
     # Build tooling: their tests still run, but they're not the engine.
     "src/api-dump/",
     "src/ffi-dump/",
+    "src/ref-filter/",
     "src/shader-compile/",
 )
 # Engine code no native test can run, which would only count as uncovered, by however many lines some test app happens to load: the web host's C#, which runs only in the browser.

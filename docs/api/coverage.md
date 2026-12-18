@@ -18,6 +18,7 @@ Every project is either dumped into a sibling per-module file or listed here:
 ## C# assemblies
 
 - `Buckminster.ApiDump` -- the dump tool itself; no engine API
+- `Buckminster.RefFilter` -- a build-time tool that filters reference assemblies; no engine API
 - `Buckminster.Tests.Support.Text` -- the engine's text test harness (its test fonts); its types are all internal
 - `Buckminster.Tests.Wasm` -- the wasm test host: a wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal
 
@@ -41,6 +42,7 @@ Every `src/*/tests/cs/*.csproj` -- test fixtures, which nothing references as AP
 - `Buckminster.Tests.Gamepad`
 - `Buckminster.Tests.General`
 - `Buckminster.Tests.Input`
+- `Buckminster.Tests.RefFilter`
 - `Buckminster.Tests.Rhl`
 - `Buckminster.Tests.Rll`
 - `Buckminster.Tests.Scene`
