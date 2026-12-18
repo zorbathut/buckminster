@@ -1162,6 +1162,14 @@ public sealed class EngineValidationException : InvalidOperationException
 {
 }
 
+/// Test-only: the permanent probe of the experimental-feature gate, a member of core's Probe feature. A project sees it only by opting into core/Probe in its project.xml (ARCHITECTURE.md "Experimental features").
+[Experimental("BUCKX_Core_Probe")]
+public static class ExperimentalProbe
+{
+    /// value doubled.
+    public static int Twice(int value);
+}
+
 public interface IModule
 {
     Type[] Dependencies { get; }
