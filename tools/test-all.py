@@ -68,15 +68,16 @@ def _run_section(command: list[str], cwd: str, env: dict[str, str] | None = None
     return timed.ok
 
 
-def _run_browser_page(browser: browsers.Browser, executable: str, serve_dir: str, page: str, label: str, dump_dir: str, screen: wasmbrowser.Screen, isolated: bool) -> bool:
+def _run_browser_page(browser: browsers.Browser, opener: wasmbrowser.PageOpener, executable: str, serve_dir: str, page: str, label: str, dump_dir: str, screen: wasmbrowser.Screen, isolated: bool) -> bool:
     with timing.span(f"page {timing.label(label, util.repo_root())}") as timed:
-        timed.ok = _browser_page_passes(browser, executable, serve_dir, page, label, dump_dir, screen, isolated)
+        timed.ok = _browser_page_passes(browser, opener, executable, serve_dir, page, label, dump_dir, screen, isolated)
     return timed.ok
 
 
-def _browser_page_passes(browser: browsers.Browser, executable: str, serve_dir: str, page: str, label: str, dump_dir: str, screen: wasmbrowser.Screen, isolated: bool) -> bool:
+# `opener` loads the page: the browser's own (browsers.Browser.open_page), or one its row shares.
+def _browser_page_passes(browser: browsers.Browser, opener: wasmbrowser.PageOpener, executable: str, serve_dir: str, page: str, label: str, dump_dir: str, screen: wasmbrowser.Screen, isolated: bool) -> bool:
     try:
-        run = wasmbrowser.run_page(functools.partial(browser.open_page, executable, serve_dir, page, screen, None, isolated))
+        run = wasmbrowser.run_page(functools.partial(opener, executable, serve_dir, page, screen, None, isolated))
     except (RuntimeError, OSError) as error:
         # TimeoutError is an OSError; either way the section fails and the summary still prints.
         print(f"FAIL: {label}: {error}")
@@ -571,7 +572,7 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
             # Headed: the suite's canvas tests need a headed browser (lib/wasmbrowser.py _ChromePipe, lib/wasmbrowserfirefox.py).
             try:
                 with _headed_screen(os.path.join(written, "xvfb.log")) as screen:
-                    return _run_browser_page(browser, browser.executable(context.tc), bundle, "index.html", "wasm test page", os.path.join(written, "golden-failures"), screen, variant.isolated)
+                    return _run_browser_page(browser, browser.open_page, browser.executable(context.tc), bundle, "index.html", "wasm test page", os.path.join(written, "golden-failures"), screen, variant.isolated)
             except (RuntimeError, OSError) as error:
                 print(f"FAIL: {error}")
                 return False
@@ -745,10 +746,10 @@ def _rust_wasm_browser(browser: browsers.Browser) -> Callable[[Context], bool]:
             staging = os.path.join(root, name)
             dump_dir = os.path.join(staging, browser.name, "golden-failures")
             if browser.headless:
-                ok = _run_browser_page(browser, browser.executable(context.tc), staging, "index.html", name, dump_dir, wasmbrowser.HEADLESS, False) and ok
+                ok = _run_browser_page(browser, browser.open_page, browser.executable(context.tc), staging, "index.html", name, dump_dir, wasmbrowser.HEADLESS, False) and ok
                 continue
             with _headed_screen(os.path.join(staging, browser.name, "xvfb.log")) as screen:
-                ok = _run_browser_page(browser, browser.executable(context.tc), staging, "index.html", name, dump_dir, screen, False) and ok
+                ok = _run_browser_page(browser, browser.open_page, browser.executable(context.tc), staging, "index.html", name, dump_dir, screen, False) and ok
         return ok
     return run
 
