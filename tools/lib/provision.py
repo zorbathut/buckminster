@@ -347,6 +347,23 @@ def resolve_artifact(session: Session, artifact: Artifact) -> str:
     return dest
 
 
+def check_windows_path_room(root: str, deepest_relative: int) -> None:
+    """Refuse an install whose deepest file would pass MAX_PATH while Windows long paths are off: the failure would otherwise surface much later, as a missing file deep inside the build."""
+    if len(root) + deepest_relative < 260:
+        return
+    import winreg
+    try:
+        key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\FileSystem")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownVariableType]
+        enabled, _ = winreg.QueryValueEx(key, "LongPathsEnabled")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownVariableType]
+    except FileNotFoundError:
+        # No value is Windows' default: long paths off.
+        enabled = 0
+    except OSError as error:
+        raise Abort(f"cannot read the LongPathsEnabled registry value ({error}), needed to check that {root} leaves room for the deepest paths installed into it")
+    if enabled != 1:
+        raise Abort(f"installing into {root} would create paths longer than Windows' 260-character limit, and long paths are disabled. Clone the repo to a shorter path, run `./tool.bat provision user-wide` to install under your profile instead, or enable long paths (needs admin).")
+
+
 @functools.cache
 def _tls_context() -> ssl.SSLContext:
     # Verifies through the OS (CryptoAPI on Windows) rather than OpenSSL over a snapshot of its trust store: Windows installs most roots lazily, the first time CryptoAPI meets them, so python's own snapshot can lack a root every browser trusts (github.com's Sectigo E46 on a fresh install). pip verifies the same way.
@@ -418,11 +435,11 @@ def _build_artifact(artifact: Artifact, build: SourceBuild, staging: str, dest: 
             raise Abort(f"building {artifact.name} {artifact.version} produced no {build.probe}; its build recipe in tools/lib/toolchains.py is out of date")
         os.rename(kept, dest)
     finally:
-        _remove_checkout(staging)
+        remove_tree(staging)
 
 
-def _remove_checkout(path: str) -> None:
-    """Removes a tree holding a git checkout, whose objects git makes read-only, which Windows then refuses to delete."""
+def remove_tree(path: str) -> None:
+    """Removes a tree holding read-only files (a git checkout's objects), which Windows otherwise refuses to delete."""
     def writable_then_again(function: Callable[[str], object], failed: str, _error: object) -> None:
         os.chmod(failed, stat.S_IWRITE)
         function(failed)

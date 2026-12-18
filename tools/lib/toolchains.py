@@ -512,7 +512,7 @@ def _ensure_dotnet(session: provision.Session) -> str:
 
 def _install_dotnet(target: str) -> None:
     if util.platformswitch(linux=False, windows=True, mac=False):
-        _check_windows_path_room(target, _DOTNET_DEEPEST_RELATIVE)
+        provision.check_windows_path_room(target, _DOTNET_DEEPEST_RELATIVE)
     channel = dotnet_channel(_read_text(os.path.join(util.repo_root(), "global.json")))
     print(f"No .NET SDK satisfying global.json (with the wasm-tools workload) found; installing the newest {channel} SDK into {target}.")
     with tempfile.TemporaryDirectory() as tmp:
@@ -542,23 +542,6 @@ def _install_wasm_workload(session: provision.Session, dotnet: str) -> None:
             return
         print(f"wasm-tools workload not installed; installing it into the SDK at {root}.")
         util.run([dotnet, "workload", "install", "wasm-tools"], cwd=util.repo_root())
-
-
-def _check_windows_path_room(root: str, deepest_relative: int) -> None:
-    """Refuse an install whose deepest file would pass MAX_PATH while Windows long paths are off: the failure would otherwise surface much later, as a missing file deep inside the build."""
-    if len(root) + deepest_relative < 260:
-        return
-    import winreg
-    try:
-        key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\FileSystem")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownVariableType]
-        enabled, _ = winreg.QueryValueEx(key, "LongPathsEnabled")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownVariableType]
-    except FileNotFoundError:
-        # No value is Windows' default: long paths off.
-        enabled = 0
-    except OSError as error:
-        raise provision.Abort(f"cannot read the LongPathsEnabled registry value ({error}), needed to check that {root} leaves room for the SDK's deepest paths")
-    if enabled != 1:
-        raise provision.Abort(f"installing into {root} would create paths longer than Windows' 260-character limit, and long paths are disabled. Clone the repo to a shorter path, run `./tool.bat provision user-wide` to install under your profile instead, or enable long paths (needs admin).")
 
 
 def emsdk_env(dotnet: str) -> dict[str, str]:
