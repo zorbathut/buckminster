@@ -74,7 +74,7 @@ def _run_browser_page(browser: browsers.Browser, opener: wasmbrowser.PageOpener,
     return timed.ok
 
 
-# `opener` loads the page: the browser's own (browsers.Browser.open_page), or one its row shares.
+# `opener` loads the page: the browser's own (browsers.Browser.open_page), or the one its row shares (browsers.Browser.shared_opener).
 def _browser_page_passes(browser: browsers.Browser, opener: wasmbrowser.PageOpener, executable: str, serve_dir: str, page: str, label: str, dump_dir: str, screen: wasmbrowser.Screen, isolated: bool) -> bool:
     try:
         run = wasmbrowser.run_page(functools.partial(opener, executable, serve_dir, page, screen, None, isolated))
@@ -734,7 +734,7 @@ def _rust_wasm_browser_stage(context: Context) -> bool:
 
 
 def _rust_wasm_browser(browser: browsers.Browser) -> Callable[[Context], bool]:
-    """The staged Rust wasm test binaries, each in its own page, headless where the browser can be (the Rust wasm suite renders nothing), else headed (browsers.Browser.headless)."""
+    """The staged Rust wasm test binaries, each in its own page, headless where the browser can be (the Rust wasm suite renders nothing), else headed (browsers.Browser.headless). The pages share one session where the browser offers that (browsers.Browser.shared_opener: Safari)."""
     def run(context: Context) -> bool:
         root = wasmbrowser.rust_staging_root()
         staged = sorted(os.listdir(root)) if os.path.isdir(root) else []
@@ -742,14 +742,21 @@ def _rust_wasm_browser(browser: browsers.Browser) -> Callable[[Context], bool]:
             print(f"FAIL: nothing is staged in {root}")
             return False
         ok = True
-        for name in staged:
-            staging = os.path.join(root, name)
-            dump_dir = os.path.join(staging, browser.name, "golden-failures")
-            if browser.headless:
-                ok = _run_browser_page(browser, browser.open_page, browser.executable(context.tc), staging, "index.html", name, dump_dir, wasmbrowser.HEADLESS, False) and ok
-                continue
-            with _headed_screen(os.path.join(staging, browser.name, "xvfb.log")) as screen:
-                ok = _run_browser_page(browser, browser.open_page, browser.executable(context.tc), staging, "index.html", name, dump_dir, screen, False) and ok
+        with contextlib.ExitStack() as shared:
+            opener = browser.open_page
+            for name in staged:
+                if browser.shared_opener is not None and opener is browser.open_page:
+                    opener = shared.enter_context(browser.shared_opener())
+                staging = os.path.join(root, name)
+                dump_dir = os.path.join(staging, browser.name, "golden-failures")
+                with contextlib.ExitStack() as screened:
+                    screen = wasmbrowser.HEADLESS if browser.headless else screened.enter_context(_headed_screen(os.path.join(staging, browser.name, "xvfb.log")))
+                    passed = _run_browser_page(browser, opener, browser.executable(context.tc), staging, "index.html", name, dump_dir, screen, False)
+                if not passed and browser.shared_opener is not None:
+                    # A failed page ends the shared session, so whatever failed it can't fail the next binary's page too.
+                    shared.close()
+                    opener = browser.open_page
+                ok = passed and ok
         return ok
     return run
 

@@ -4,7 +4,7 @@ What classic lacks, and what stands in:
 - The console: no log endpoint and no preload script, so the page server injects CONSOLE_HOOK into every HTML page it serves (wasmbrowser.serve), which records console calls, uncaught errors and unhandled rejections in a page global this driver reads. What the browser itself reports there (a failed load, a CSP refusal, a WebGPU error not routed through the console) never reaches it, so "logged errors are failures" is weaker under Safari than under Chrome or Firefox.
 - No caught-exception trace (browsers.Browser.trace_opener), no IME, no preload reload, no clipboard write and no screenshots: the page smoke runs in Safari without what needs them, judged by the demo's log lines alone (websmoke).
 
-safaridriver serves one session per machine, so Safari rows hold "safari" (matrix.holds_on). Each session starts with empty storage, and ends the Safari it launched (_end_safaris). Safari has no headless mode."""
+safaridriver serves one session per machine, so Safari rows hold "safari" (matrix.holds_on). Each session starts with empty storage, and ends the Safari it launched (_end_safaris). A page gets a session of its own (open_page), except the pages of a row that loads many in turn, which share one (shared_pages). Safari has no headless mode."""
 
 import contextlib
 import json
@@ -15,7 +15,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from typing import cast
 
 from lib import safaridiag
@@ -344,6 +344,16 @@ def _took_focus(session: _Session, startup: wasmbrowser.Startup) -> bool:
     return _await_focus(session, startup, 3.0)
 
 
+def _reactivated(session: _Session, startup: wasmbrowser.Startup) -> bool:
+    """Whether the page has focus once its Safari is activated again, as a fresh launch would: a system dialog taking the focus after Safari's first launch keeps it from a new window of that Safari (GitHub's runner). Names the frontmost app first, so a log shows what had the focus."""
+    front = safaridiag.run_command(["lsappinfo", "info", "-only", "name", "front"], 10).strip()
+    print(f"Safari's page has no focus; the frontmost app is {front or 'unknown'}; activating Safari again")
+    activated = safaridiag.run_command(["open", "-b", "com.apple.Safari"], 20).strip()
+    if activated:
+        print(f"activating Safari: {activated}")
+    return _await_focus(session, startup, 3.0)
+
+
 # How many sessions an open starts before a page without focus fails it (_open_focused).
 _FOCUS_TRIES = 2
 
@@ -370,36 +380,121 @@ def _open_focused(safaridriver: str, log_path: str, startup: wasmbrowser.Startup
     raise RuntimeError(f"Safari's page has no focus, in {_FOCUS_TRIES} sessions")
 
 
-@contextlib.contextmanager
-def open_page(safaridriver: str, serve_dir: str, page: str, screen: wasmbrowser.Screen, device_scale: float | None, isolated: bool) -> Generator[SafariPage, None, None]:
-    """Safari's PageOpener, on the session's own desktop: Safari has no headless mode (a headless or X screen is refused, browsers.Browser.headless), and renders at the display's own pixel ratio (a device_scale is refused). On a failure in the block, safaridriver's log tail is printed and the Mac's evidence gathered (safaridiag)."""
-    if screen != wasmbrowser.DESKTOP:
-        raise RuntimeError(f"Safari shows its window on the session's own desktop, not on {screen}")
-    if device_scale is not None:
-        raise RuntimeError("Safari renders at the display's pixel ratio; the driver can't set one")
+# What starts a session with a page loaded and focused (_open_focused; a fake in the tests).
+_Starter = Callable[[str, str, wasmbrowser.Startup, str], "_Session"]
+# How many page servers a shared session binds before one comes up on a port none of its pages had (_SharedSession._serve_unused).
+_PORT_TRIES = 5
+
+
+def _new_log_path() -> str:
     log_dir = os.path.join(util.repo_root(), "src", "target", "browser-profiles")
     os.makedirs(log_dir, exist_ok=True)
-    log_path = os.path.join(log_dir, f"safaridriver-{os.getpid()}-{time.monotonic_ns()}.log")
-    startup = wasmbrowser.Startup("Safari")
-    with wasmbrowser.serve(serve_dir, isolated, head_script=CONSOLE_HOOK) as origin:
-        session = _open_focused(safaridriver, log_path, startup, f"{origin}/{page}")
-        try:
-            print(startup.summary())
-            loaded = SafariPage(session)
-            # The adapter a runner-image update can change under the rows (Safari is the system's), named where a failure's log shows it.
-            print(f"Safari's WebGPU adapter: {loaded.evaluate(_ADAPTER_INFO)}")
-            yield loaded
-        except Exception as error:
-            print(f"--- safaridriver's log ({log_path}) ---\n{session.log_tail()}")
-            safaridiag.collect(f"the page failed: {error}", session.began)
-            raise
-        except BaseException:
-            # Interrupted (Ctrl-C), or the block abandoned: nothing to diagnose.
-            print(f"--- safaridriver's log ({log_path}) ---\n{session.log_tail()}")
-            raise
-        finally:
-            session.close()
+    return os.path.join(log_dir, f"safaridriver-{os.getpid()}-{time.monotonic_ns()}.log")
+
+
+class _SharedSession:
+    """One Safari session that pages share (shared_pages): the first page starts it, and so does the first after a failure."""
+
+    def __init__(self, start: _Starter) -> None:
+        self._start = start
+        self._session: _Session | None = None
+        self._log_path = ""
+        # The page servers' ports so far, so no two pages share an origin.
+        self._ports: set[int] = set()
+
+    @contextlib.contextmanager
+    def open_page(self, safaridriver: str, serve_dir: str, page: str, screen: wasmbrowser.Screen, device_scale: float | None, isolated: bool) -> Generator[SafariPage, None, None]:
+        """A PageOpener (wasmbrowser.PageOpener) loading `page` in the shared session, on the session's own desktop: Safari has no headless mode (a headless or X screen is refused, browsers.Browser.headless), and renders at the display's own pixel ratio (a device_scale is refused). On a failure in the block, safaridriver's log tail is printed, the Mac's evidence gathered (safaridiag), and the session ended."""
+        if screen != wasmbrowser.DESKTOP:
+            raise RuntimeError(f"Safari shows its window on the session's own desktop, not on {screen}")
+        if device_scale is not None:
+            raise RuntimeError("Safari renders at the display's pixel ratio; the driver can't set one")
+        startup = wasmbrowser.Startup("Safari")
+        with contextlib.ExitStack() as served:
+            origin = self._serve_unused(served, serve_dir, isolated)
+            session = self._load(safaridriver, startup, f"{origin}/{page}")
             try:
-                os.remove(log_path)
-            except OSError as error:
-                print(f"warning: couldn't remove safaridriver's log {log_path}: {error}")
+                print(startup.summary())
+                loaded = SafariPage(session)
+                # The adapter a runner-image update can change under the rows (Safari is the system's), named where a failure's log shows it.
+                print(f"Safari's WebGPU adapter: {loaded.evaluate(_ADAPTER_INFO)}")
+                yield loaded
+            except Exception as error:
+                print(f"--- safaridriver's log ({self._log_path}) ---\n{session.log_tail()}")
+                safaridiag.collect(f"the page failed: {error}", session.began)
+                self.end()
+                raise
+            except BaseException:
+                # Interrupted (Ctrl-C), or the block abandoned: nothing to diagnose.
+                print(f"--- safaridriver's log ({self._log_path}) ---\n{session.log_tail()}")
+                self.end()
+                raise
+
+    def _serve_unused(self, served: contextlib.ExitStack, serve_dir: str, isolated: bool) -> str:
+        """Serves `serve_dir` for the block `served` holds, on a port none of this session's pages had, so the page's origin is its own: nothing an earlier page stored (storage, caches, service workers) is the page's. A server on a used port stays bound until the block ends, so the next bind can't land on it again."""
+        for _ in range(_PORT_TRIES):
+            origin = served.enter_context(wasmbrowser.serve(serve_dir, isolated, head_script=CONSOLE_HOOK))
+            port = int(origin.rsplit(":", 1)[1])
+            if port not in self._ports:
+                self._ports.add(port)
+                return origin
+        raise RuntimeError(f"the page server came up on ports this Safari session's pages already had, {_PORT_TRIES} times")
+
+    def _load(self, safaridriver: str, startup: wasmbrowser.Startup, url: str) -> _Session:
+        """The session with `url` loaded and focused: the shared one, in a fresh window, when there is one that will; else a new one (self._start), with its own retries."""
+        if self._session is not None:
+            try:
+                with startup.phase("navigate"):
+                    self._replace_window(self._session)
+                    self._session.command("POST", "/url", {"url": url}, startup.remaining())
+                with startup.phase("focus"):
+                    if _took_focus(self._session, startup) or _reactivated(self._session, startup):
+                        return self._session
+                print("warning: Safari's page has no focus in the shared session, even with Safari activated again; starting another session")
+            except (WebDriverError, OSError) as error:
+                print(f"warning: the shared Safari session couldn't load the next page ({type(error).__name__}: {error}); starting another session\n--- safaridriver's log ({self._log_path}) ---\n{self._session.log_tail()}")
+            self.end()
+        self._log_path = _new_log_path()
+        self._session = self._start(safaridriver, self._log_path, startup, url)
+        return self._session
+
+    def _replace_window(self, session: _Session) -> None:
+        """Clears what the last page left that its origin doesn't hold apart, and closes its window for a fresh one: cookies are kept per host, not per port, and a closed window takes its page with it whatever Safari's page cache would keep, along with its history and window.name."""
+        session.command("DELETE", "/cookie", None, 10)
+        fresh = session.command("POST", "/window/new", {"type": "window"}, 30)
+        if not isinstance(fresh, dict) or not isinstance(fresh.get("handle"), str):  # pyright: ignore[reportUnknownMemberType]
+            raise WebDriverError(f"safaridriver's new window isn't one: {fresh!r}")
+        handle = cast(str, fresh["handle"])
+        session.command("DELETE", "/window", None, 30)
+        session.command("POST", "/window", {"handle": handle}, 30)
+
+    def end(self) -> None:
+        if self._session is None:
+            return
+        session, self._session = self._session, None
+        session.close()
+        try:
+            os.remove(self._log_path)
+        except OSError as error:
+            print(f"warning: couldn't remove safaridriver's log {self._log_path}: {error}")
+
+
+@contextlib.contextmanager
+def shared_pages() -> Generator[wasmbrowser.PageOpener, None, None]:
+    """A PageOpener whose pages share one Safari session for the block, for a row that loads many pages in turn (browsers.Browser.shared_opener). On purpose, against a session per page: a session started right after another ended fails to connect to its Safari about once in a hundred on GitHub's runner ("waiting for its RWIApplication to appear"), and the Rust wasm suite's row loads one page per test binary, fifteen in a row. Each page loads in a fresh window, on an origin of its own, with the last page's cookies cleared (_SharedSession._replace_window). What one Safari keeps across them stays shared: its WebContent process, reused across same-site pages, and whatever a page set up beyond its origin and window. The caller ends the session after a page that fails, so a wedged Safari fails only that page."""
+    shared = _SharedSession(_open_focused)
+    try:
+        yield shared.open_page
+    finally:
+        shared.end()
+
+
+@contextlib.contextmanager
+def open_page(safaridriver: str, serve_dir: str, page: str, screen: wasmbrowser.Screen, device_scale: float | None, isolated: bool) -> Generator[SafariPage, None, None]:
+    """Safari's PageOpener: a shared session of one page (shared_pages), so a page of its own goes through the same code as a row's."""
+    shared = _SharedSession(_open_focused)
+    try:
+        with shared.open_page(safaridriver, serve_dir, page, screen, device_scale, isolated) as loaded:
+            yield loaded
+    finally:
+        shared.end()

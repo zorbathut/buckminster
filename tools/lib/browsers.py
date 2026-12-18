@@ -3,6 +3,7 @@
 import dataclasses
 import functools
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from types import MappingProxyType
 
 from lib import matrix
@@ -34,6 +35,8 @@ class Browser:
     page_input: smokeinput.Driver
     # Whether it loses the release of a key let go while Command is down (macOS browsers), which the page smoke's Command step expects (windowsmoke.Step.expect_losing).
     loses_releases_under_command: bool
+    # For a row that loads many pages in turn (the Rust wasm suite's test binaries): an opener whose pages share one browser session for the block, where starting a session per page is what fails; None gives each page its own (open_page).
+    shared_opener: Callable[[], AbstractContextManager[wasmbrowser.PageOpener]] | None
 
     def row_name(self, base: str) -> str:
         return base + self.suffix
@@ -64,6 +67,7 @@ CHROME = Browser(
     page_input=smokeinput.Driver.XDOTOOL,
     # It runs on Linux and Windows only.
     loses_releases_under_command=False,
+    shared_opener=None,
 )
 
 # Its WebGPU runs on lavapipe on Linux (wasmbrowserfirefox), hence the software Vulkan need, which provisions nothing elsewhere.
@@ -80,6 +84,7 @@ FIREFOX = Browser(
     page_input=smokeinput.Driver.XDOTOOL,
     # It runs on Linux and Windows only.
     loses_releases_under_command=False,
+    shared_opener=None,
 )
 
 # The system's Safari, driven over WebDriver classic (wasmbrowsersafari). On GitHub's macOS runner its WebGPU needs a setting toolchains.Need.SAFARI provisions.
@@ -96,6 +101,7 @@ SAFARI = Browser(
     # On GitHub's macOS VM, the one Mac the matrix has, its GPU canvases screenshot blank, so its page smoke can only read the page's log.
     page_input=smokeinput.Driver.WEBDRIVER,
     loses_releases_under_command=True,
+    shared_opener=wasmbrowsersafari.shared_pages,
 )
 
 ALL = (CHROME, FIREFOX, SAFARI)
