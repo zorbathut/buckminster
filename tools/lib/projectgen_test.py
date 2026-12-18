@@ -51,8 +51,8 @@ def _project_xml(body: str, name: str = "Test Game") -> str:
 
 class ParseProject(unittest.TestCase):
     def test_a_full_project_parses(self) -> None:
-        project = projectgen.parse_project(_project_xml('<packages><li>b</li><li>a</li></packages><entry><usergame>Test.Game.Entry</usergame></entry>'), "p.xml")
-        self.assertEqual(project, projectgen.Project(name="Test Game", packages=("b", "a"), usergame="Test.Game.Entry"))
+        project = projectgen.parse_project(_project_xml('<packages><li>b</li><li>a</li></packages><entry><usergame>Test.Game.Entry</usergame></entry><experimental><li>b/Shadows</li><li>a-b/Probe2</li></experimental>'), "p.xml")
+        self.assertEqual(project, projectgen.Project(name="Test Game", packages=("b", "a"), usergame="Test.Game.Entry", experimental=("b/Shadows", "a-b/Probe2")))
 
     def test_a_zero_code_project_parses(self) -> None:
         self.assertIsNone(projectgen.parse_project(_project_xml(""), "p.xml").usergame)
@@ -72,6 +72,9 @@ class ParseProject(unittest.TestCase):
             "entry without a usergame": (_project_xml("<entry/>"), "<usergame>"),
             "entry not a type name": (_project_xml("<entry><usergame>new Foo()</usergame></entry>"), "full name"),
             "text content": (_project_xml("hello"), "text"),
+            "an opt-in without its package": (_project_xml("<experimental><li>Shadows</li></experimental>"), "package/Feature"),
+            "an opt-in with two slashes": (_project_xml("<experimental><li>a/b/Shadows</li></experimental>"), "package/Feature"),
+            "a repeated opt-in": (_project_xml("<experimental><li>a/Shadows</li><li>a/Shadows</li></experimental>"), "twice"),
             "malformed": ("<project", "well-formed"),
         }
         for case, (text, fragment) in cases.items():
@@ -286,6 +289,59 @@ class Plan(unittest.TestCase):
             executor = layout.files[os.path.join("desktop", "Desktop.csproj")]
             self.assertIn("<AssemblyName>TestGame</AssemblyName>", executor)
             self.assertIn("Test.Game.csproj", executor)
+
+    def _opting(self, directory: str, opt_ins: str, declared: str, version: str = "0.0.1-dev", library: bool = True) -> projectgen.Layout:
+        engine = _engine(directory)
+        _package(engine, "testpad", ["testinput"], declared=declared, version=version)
+        entry = "<entry><usergame>Test.Game.Entry</usergame></entry>" if library else ""
+        return projectgen.plan(self._project(directory, f"<packages><li>testpad</li></packages>{entry}<experimental>{opt_ins}</experimental>", library=library), engine)
+
+    def test_opted_features_are_suppressed_in_the_library_executables_and_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            layout = self._opting(directory, "<li>testpad/Rumble</li>", "<experimental><li>Rumble</li><li>Gyro</li></experimental>")
+            self.assertEqual(layout.opted, (("testpad", "Rumble"),))
+            for name in ("Project.props", "ProjectTests.props"):
+                with self.subTest(file=name):
+                    self.assertEqual(re.findall(r"<NoWarn>(.*)</NoWarn>", layout.files[name]), ["$(NoWarn);BUCKX_Testpad_Rumble"])
+            self.assertNotIn("BuckminsterStaleExperimental", layout.files["Project.props"])
+
+    def test_no_opt_ins_suppress_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            _package(engine, "testpad", ["testinput"], declared="<experimental><li>Rumble</li></experimental>")
+            layout = projectgen.plan(self._project(directory, "<packages><li>testpad</li></packages>", library=False), engine)
+            self.assertEqual(layout.opted, ())
+            self.assertNotIn("NoWarn", layout.files["Project.props"])
+
+    def test_an_opt_in_outside_the_closure_or_undeclared_is_refused(self) -> None:
+        cases = {
+            "<li>testgeneral/Rumble</li>": "'testgeneral' isn't one of the project's packages",
+            "<li>testpad/Gyro</li>": "src/testpad/package.xml doesn't declare",
+            "<li>testpad/Rumble</li><li>testpad/Rumble</li>": "lists .testpad/Rumble. twice",
+        }
+        for opt_ins, expected in cases.items():
+            with self.subTest(opt_ins=opt_ins), tempfile.TemporaryDirectory() as directory:
+                with self.assertRaisesRegex(projectgen.ProjectError, expected):
+                    self._opting(directory, opt_ins, "<experimental><li>Rumble</li></experimental><graduated><Old>0.0.1</Old></graduated>")
+
+    def test_a_graduated_or_removed_opt_in_warns_from_the_library_in_its_window(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            layout = self._opting(directory, "<li>testpad/Old</li><li>testpad/Gone</li>", "<graduated><Old>0.1.0</Old></graduated><removed><Gone>0.2.0</Gone></removed>", version="0.2.3")
+            props = layout.files["Project.props"]
+            self.assertEqual(layout.opted, ())
+            self.assertNotIn("NoWarn", props)
+            warnings = re.findall(r'<Warning Text="([^"]*)" />', props)
+            self.assertEqual(len(warnings), 2)
+            self.assertIn("testpad/Old, which graduated in 0.1.0", warnings[0])
+            self.assertIn("testpad/Gone, which was removed in 0.2.0", warnings[1])
+            # From the library alone, which the executables import Project.props beside.
+            self.assertIn("BeforeTargets=\"CoreCompile\" Condition=\"'$([MSBuild]::NormalizePath($(MSBuildProjectFullPath)))'", props)
+            self.assertNotIn("Warning", layout.files["ProjectTests.props"])
+
+    def test_a_zero_code_projects_stale_opt_in_warns_from_its_executables(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            props = self._opting(directory, "<li>testpad/Old</li>", "<graduated><Old>0.0.1</Old></graduated>", library=False).files["Project.props"]
+            self.assertIn('<Target Name="BuckminsterStaleExperimental" BeforeTargets="CoreCompile">', props)
 
     def test_a_zero_code_project_runs_no_usergame_and_references_no_library(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

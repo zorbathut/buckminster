@@ -1,0 +1,13 @@
+<!-- Test-only (the fixture- prefix): a project opting into core's experimental Probe feature, whose code calls the probe, so building it proves an opt-in makes a feature usable; test-all's experimental-gate row builds it without the opt-in too, which must fail (ARCHITECTURE.md "Experimental features"). -->
+<project format="2">
+    <name>Fixture Experimental</name>
+    <packages>
+        <li>stage</li>
+    </packages>
+    <entry>
+        <usergame>Buckminster.Usergame.FixtureExperimental.UsergameFixtureExperimental</usergame>
+    </entry>
+    <experimental>
+        <li>core/Probe</li>
+    </experimental>
+</project>

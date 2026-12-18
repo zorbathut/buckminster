@@ -45,6 +45,8 @@ _LICENSE_SKIPPED_ROOTS = ("tests", "bin", "obj")
 # How the game's notices list a license file in the project's own folder.
 _PROJECT_FOLDER = "(project folder)"
 _DOTTED_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
+# An experimental opt-in in project.xml: a package's name, then one of its features.
+_OPT_IN = re.compile(r"[a-z0-9][a-z0-9-]*/[A-Za-z0-9]+")
 
 
 class ProjectError(Exception):
@@ -77,20 +79,56 @@ class Project:
     packages: tuple[str, ...]
     # The IUsergame type's full name; None for a project with no code entry.
     usergame: str | None
+    # The experimental features it opts into, as written: package/Feature, in file order.
+    experimental: tuple[str, ...]
 
 
 def parse_project(text: str, source: str) -> Project:
     reader = strictxml.Reader(source, ProjectError)
     root = reader.parse(text, "project", PROJECT_FORMAT)
-    fields = reader.fields(root, {"name"}, {"packages", "entry"}, "")
+    fields = reader.fields(root, {"name"}, {"packages", "entry", "experimental"}, "")
     name = reader.text(fields["name"], "")
     packages = reader.items(fields["packages"], "") if "packages" in fields else []
+    experimental = reader.items(fields["experimental"], "") if "experimental" in fields else []
+    for item in experimental:
+        if not _OPT_IN.fullmatch(item):
+            raise reader.fail_at("<experimental>", f"<li>{item}</li> must name a package's feature as package/Feature, like core/Probe")
     usergame: str | None = None
     if "entry" in fields:
         usergame = reader.text(reader.fields(fields["entry"], {"usergame"}, set(), "<entry>")["usergame"], "<entry>")
         if not _DOTTED_IDENTIFIER.fullmatch(usergame):
             raise reader.fail_at("<entry>", f"<usergame>{usergame}</usergame> must be a type's full name, like My.Game.Usergame")
-    return Project(name=name, packages=tuple(packages), usergame=usergame)
+    return Project(name=name, packages=tuple(packages), usergame=usergame, experimental=tuple(experimental))
+
+
+def _library_condition(library: str | None) -> str:
+    """The attribute that limits an element of Project.props, which the executables import too, to the library; empty when there's no library."""
+    if library is None:
+        return ""
+    return f" Condition=\"'$([MSBuild]::NormalizePath($(MSBuildProjectFullPath)))' == '$([MSBuild]::NormalizePath({_msbuild_path(library)}))'\""
+
+
+def _resolve_opt_ins(items: tuple[str, ...], packages: dict[str, Package], closure: list[str], source: str) -> tuple[tuple[tuple[str, str], ...], tuple[str, ...]]:
+    """The current features `items` opt into, as (package, feature), and a warning for each that names a graduated or removed feature still inside its grace window (features.in_grace; a record past it is gone from package.xml, so its name is unknown). Refuses a package outside the closure and a feature its package doesn't declare."""
+    opted: list[tuple[str, str]] = []
+    stale: list[str] = []
+    for item in items:
+        package, feature = item.split("/")
+        if package not in closure:
+            raise ProjectError(f"{source}: <experimental> names {item}, but '{package}' isn't one of the project's packages; list it in <packages>, or drop the opt-in")
+        declared = packages[package].features
+        graduated = dict(declared.graduated)
+        removed = dict(declared.removed)
+        if feature in declared.current:
+            opted.append((package, feature))
+        elif feature in graduated:
+            stale.append(f"{source}: <experimental> names {item}, which graduated in {graduated[feature]}: its API is settled and needs no opt-in; drop the line, which is an error from two release units on")
+        elif feature in removed:
+            stale.append(f"{source}: <experimental> names {item}, which was removed in {removed[feature]} with its API; drop the line, which is an error from two release units on")
+        else:
+            current = ", ".join(declared.current) or "none"
+            raise ProjectError(f"{source}: <experimental> names {item}, which src/{package}/package.xml doesn't declare (its current features: {current}); a graduated or removed feature's name stops being known once its grace window closes")
+    return tuple(opted), tuple(stale)
 
 
 def _project_references(csproj: str) -> list[str]:
@@ -298,6 +336,8 @@ class Layout:
     closure: tuple[str, ...]
     # The full type names of the modules the closure's packages declare, which the generated executables construct and the hosts boot: in closure order, so the boot order doesn't follow project.xml's line order.
     modules: tuple[str, ...]
+    # The current experimental features the project opts into, as (package, feature), in project.xml's order.
+    opted: tuple[tuple[str, str], ...]
 
     @property
     def solution(self) -> str:
@@ -340,6 +380,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
     packages = load_packages(engine_root)
     closure = package_closure(packages, project.packages, source)
     modules = tuple(module for module in (packages[name].module for name in closure) if module is not None)
+    opted, stale = _resolve_opt_ins(project.experimental, packages, closure, source)
     executable = assembly_name(project.name, source)
     libraries = _library_csprojs(project_dir)
     if len(libraries) > 1:
@@ -417,11 +458,24 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "    <ItemGroup>",
         f"        <RuntimeHostConfigurationOption Include=\"{_PROJECT_NAME_OPTION}\" Value=\"{_xml_attribute(_msbuild_escape(project.name))}\" />",
         "    </ItemGroup>",
+        *([
+            "    <!-- The experimental features project.xml's <experimental> opts into: their [Experimental] diagnostics, otherwise errors, are suppressed in the library, its executables and its tests (ARCHITECTURE.md \"Experimental features\"). -->",
+            "    <PropertyGroup>",
+            f"        <NoWarn>$(NoWarn);{';'.join(features.diagnostic_id(package, feature) for package, feature in opted)}</NoWarn>",
+            "    </PropertyGroup>",
+        ] if opted else []),
     ])
+    # A stale opt-in warns once per build, from the library, or from each executable when there is none.
+    stale_warning = [
+        "    <!-- Opt-ins for graduated or removed experimental features, still inside their grace window. -->",
+        f"    <Target Name=\"BuckminsterStaleExperimental\" BeforeTargets=\"CoreCompile\"{_library_condition(library)}>",
+        *(f"        <Warning Text=\"{_xml_attribute(_msbuild_escape(message))}\" />" for message in stale),
+        "    </Target>",
+    ] if stale else []
     # Shader classes belong to the library alone; the executable project imports this file too, so the item is conditioned on the importing project.
     shader_items = [
         "    <!-- The shader classes tools/lib/shadergen.py compiles from the project's .hlsl files. -->",
-        f"    <ItemGroup Condition=\"'$([MSBuild]::NormalizePath($(MSBuildProjectFullPath)))' == '$([MSBuild]::NormalizePath({_msbuild_path(library)}))'\">",
+        f"    <ItemGroup{_library_condition(library)}>",
         "        <Compile Include=\"$(MSBuildThisFileDirectory)shaders/*.g.cs\" />",
         "    </ItemGroup>",
     ] if library is not None else []
@@ -439,6 +493,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         package_refs,
         "    </ItemGroup>",
         *shader_items,
+        *stale_warning,
         "</Project>",
         "",
     ])
@@ -574,7 +629,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         os.path.join("web", "wwwroot", "index.html"): web_page,
         os.path.join("web", "wwwroot", "main.js"): web_main,
     }
-    return Layout(project_dir=project_dir, library=library, tests=tests, files=files, shaders=shaders, content=content if has_content else None, notices=game_notices(project_dir, project.name), closure=tuple(closure), modules=modules)
+    return Layout(project_dir=project_dir, library=library, tests=tests, files=files, shaders=shaders, content=content if has_content else None, notices=game_notices(project_dir, project.name), closure=tuple(closure), modules=modules, opted=opted)
 
 
 # Where write mirrors the project's content for the web executable, relative to the generated dir.
