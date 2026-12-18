@@ -134,16 +134,17 @@ class CargoListings(unittest.TestCase):
         with self.assertRaises(notices.NoticesError):
             notices.parse_tree("not a package line")
 
-    def test_metadata_names_git_revs_marks_the_workspace_and_refuses_ambiguity(self) -> None:
+    def test_metadata_names_git_revs_marks_the_workspace_members_and_refuses_ambiguity(self) -> None:
         def package(name: str, source: str | None) -> dict[str, object]:
-            return {"name": name, "version": "1.0.0", "source": source, "license": "MIT", "license_file": None, "manifest_path": f"/x/{name}/Cargo.toml"}
+            return {"id": f"id-{name}", "name": name, "version": "1.0.0", "source": source, "license": "MIT", "license_file": None, "manifest_path": f"/x/{name}/Cargo.toml"}
 
-        metadata: dict[str, object] = {"packages": [package("a", "registry+https://github.com/rust-lang/crates.io-index"), package("b", "git+https://github.com/o/r?rev=abc#0123456789abcdef"), package("c", None)]}
-        crates = notices.crates_from_metadata(metadata, [("a", "1.0.0"), ("b", "1.0.0"), ("c", "1.0.0")])
-        self.assertEqual([crate.label() for crate in crates], ["a 1.0.0", "b 1.0.0 (git 0123456789ab)", "c 1.0.0"])
-        self.assertEqual([crate.workspace for crate in crates], [False, False, True])
+        # d is a path package outside the workspace, as a [patch] to a local tree makes one: no source, yet not the engine's.
+        metadata: dict[str, object] = {"packages": [package("a", "registry+https://github.com/rust-lang/crates.io-index"), package("b", "git+https://github.com/o/r?rev=abc#0123456789abcdef"), package("c", None), package("d", None)], "workspace_members": ["id-c"]}
+        crates = notices.crates_from_metadata(metadata, [("a", "1.0.0"), ("b", "1.0.0"), ("c", "1.0.0"), ("d", "1.0.0")])
+        self.assertEqual([crate.label() for crate in crates], ["a 1.0.0", "b 1.0.0 (git 0123456789ab)", "c 1.0.0", "d 1.0.0"])
+        self.assertEqual([crate.workspace for crate in crates], [False, False, True, False])
         self.assertEqual(crates[0].directory, "/x/a")
-        doubled: dict[str, object] = {"packages": [package("a", None), package("a", "registry+x")]}
+        doubled: dict[str, object] = {"packages": [package("a", None), package("a", "registry+x")], "workspace_members": []}
         with self.assertRaises(notices.NoticesError):
             notices.crates_from_metadata(doubled, [("a", "1.0.0")])
         with self.assertRaises(notices.NoticesError):

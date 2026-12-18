@@ -298,6 +298,7 @@ def crates_from_metadata(metadata: dict[str, object], wanted: list[tuple[str, st
     for entry in _json_list(metadata["packages"], "cargo metadata's packages"):
         package = _json_object(entry, "a cargo metadata package")
         by_key.setdefault((str(package["name"]), str(package["version"])), []).append(package)
+    members = {str(member) for member in _json_list(metadata["workspace_members"], "cargo metadata's workspace members")}
     crates: list[Crate] = []
     for name, version in wanted:
         found = by_key.get((name, version), [])
@@ -318,7 +319,8 @@ def crates_from_metadata(metadata: dict[str, object], wanted: list[tuple[str, st
                 license=license if isinstance(license, str) else None,
                 license_file=license_file if isinstance(license_file, str) else None,
                 directory=os.path.dirname(str(package["manifest_path"])),
-                workspace=source is None,
+                # Membership, not a missing source: a path package outside the workspace (a [patch] to a local tree) is someone else's crate.
+                workspace=str(package["id"]) in members,
             )
         )
     return crates
