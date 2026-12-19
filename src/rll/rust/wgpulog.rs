@@ -1,5 +1,6 @@
 //! wgpu-native's own log, forwarded into the engine's. wgpu-native links its own copy of the `log` crate, so wgpu-core's warnings and wgpu-hal's backend messages (the Vulkan validation layer's and D3D12's debug layer's among them) reach nobody unless its log callback is set.
 
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::panic::catch_unwind;
 use std::sync::Once;
@@ -34,6 +35,37 @@ fn level_from_wgpu(level: wgn::WGPULogLevel) -> Option<log::Level> {
     }
 }
 
+// What the Vulkan loader reports through the validation messenger on a machine with no Vulkan driver (GitHub's Windows runners, which render on D3D12): about the machine rather than the engine's GPU use, so it arrives at Info instead of failing every test there.
+const LOADER_NO_DRIVER: [&str; 3] = [
+    "Found no drivers",
+    "Registry lookup failed to get ICD manifest files",
+    "Registry lookup failed to get layer manifest files",
+];
+
+thread_local! {
+    // Whether the last message wgpu-hal logged on this thread was a downgraded one. On purpose, a value carried from one callback into the next: wgpu-hal logs one messenger message as several records in a row on the calling thread, the message and then its tab-led objects, queues and command buffers, and those follow it down.
+    static FOLLOWING_DOWNGRADED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The level a wgpu-native record of `level` is forwarded at: its own, except the Vulkan loader's no-driver reports and the records that belong to them, at Info at most.
+fn forwarded_level(level: log::Level, message: &str) -> log::Level {
+    let downgraded = if message.starts_with('\t') {
+        FOLLOWING_DOWNGRADED.get()
+    } else {
+        let loader_no_driver = message.starts_with("GENERAL [Loader Message")
+            && LOADER_NO_DRIVER
+                .iter()
+                .any(|report| message.contains(report));
+        FOLLOWING_DOWNGRADED.set(loader_no_driver);
+        loader_no_driver
+    };
+    if downgraded {
+        level.max(log::Level::Info)
+    } else {
+        level
+    }
+}
+
 // Fires on whatever thread wgpu-native logs from, inside its own locks, so it only logs, which just queues a record (no C# runs at emit time).
 unsafe extern "C" fn forward(
     level: wgn::WGPULogLevel,
@@ -43,7 +75,9 @@ unsafe extern "C" fn forward(
     let outcome = catch_unwind(|| {
         let message = crate::render::string_view_owned(message);
         match level_from_wgpu(level) {
-            Some(level) => log::log!(target: CATEGORY, level, "{message}"),
+            Some(level) => {
+                log::log!(target: CATEGORY, forwarded_level(level, &message), "{message}")
+            }
             None => {
                 log::error!(target: CATEGORY, "wgpu-native logged at unknown level {level}: {message}")
             }
@@ -84,5 +118,36 @@ mod tests {
             "chatter, below what fails a test",
         );
         forward_text(77, "a level wgpu-native doesn't have");
+    }
+
+    #[buckminster_test_support::test]
+    fn the_loaders_no_driver_reports_and_their_objects_arrive_below_warn() {
+        log.expect(log::Level::Error, |record| {
+            record.message.starts_with("VALIDATION")
+        });
+        log.expect(log::Level::Error, |record| {
+            record.message.starts_with("\tobjects: (type: BUFFER")
+        });
+        forward_text(
+            wgn::WGPULogLevel_WGPULogLevel_Error,
+            "GENERAL [Loader Message (0x0)]\n\tvkCreateInstance: Found no drivers!",
+        );
+        forward_text(
+            wgn::WGPULogLevel_WGPULogLevel_Error,
+            "\tobjects: (type: INSTANCE, hndl: 0x1, name: ?)",
+        );
+        forward_text(
+            wgn::WGPULogLevel_WGPULogLevel_Warn,
+            "GENERAL [Loader Message (0x0)]\n\twindows_read_data_files_in_registry: Registry lookup failed to get layer manifest files.",
+        );
+        // A finding after them keeps its level, objects included.
+        forward_text(
+            wgn::WGPULogLevel_WGPULogLevel_Error,
+            "VALIDATION [VUID-x (0x2)]\n\ta finding",
+        );
+        forward_text(
+            wgn::WGPULogLevel_WGPULogLevel_Error,
+            "\tobjects: (type: BUFFER, hndl: 0x3, name: ?)",
+        );
     }
 }
