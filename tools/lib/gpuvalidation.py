@@ -29,8 +29,8 @@ class Level(enum.Enum):
         return _DESCRIPTIONS[self]
 
 
-# What test and test-all run at.
-TEST_DEFAULT = Level.OFF
+# What test and test-all run at (owner, 2026-12-19): validated, so CI and remote runs are too.
+TEST_DEFAULT = Level.ON
 
 _DESCRIPTIONS = {
     Level.OFF: "no backend validation (WebGPU's own checks still run)",

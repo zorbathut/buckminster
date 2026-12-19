@@ -23,7 +23,7 @@ All notable changes to this project will be documented in this file.
 - Scissor rects for render passes (`RenderPassEncoder.SetScissorRect`, `Pass.SetScissor`).
 - Serializing, cloning and checksumming game state with Dec (`dec` package).
 - Experimental API, which a project sees only by opting into its feature (`<experimental>` in `project.xml`).
-- Testing: offscreen render surfaces for a project's own tests (`ModulePlatformFakeRendering`), and a game's boot list composed as the host composes it (`UsergameBoot`).
+- Testing: offscreen render surfaces for a project's own tests (`ModulePlatformFakeRendering`), a game's boot list composed as the host composes it (`UsergameBoot`), and GPU validation by default in `./tool.bat test` and `test-all`.
 - Tooling: building and testing on macOS, the web build in Safari (`-safari` rows).
 
 ### Breaking
