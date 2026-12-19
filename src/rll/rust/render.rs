@@ -1056,6 +1056,7 @@ pub(crate) fn render_reports_pending(demesne: Rid<handle::Demesne>) -> Result<u3
 #[cfg(not(target_os = "emscripten"))]
 fn instance_create() -> wg::WGPUInstance {
     use buckminster_webgpu_sys::wgpu_native as wgn;
+    crate::wgpulog::install();
     // vendor: webgpu.h's own choice (WGPURequestAdapterOptions.backendType) picks the adapter after wgpuCreateInstance has initialized every backend, so only wgpu-native's instance extras keep GL from initializing at all. The web provider has the browser's one backend.
     // Every field is spelled out so a wgpu-native bump that adds one fails to compile here; the rest are what a null descriptor gets (checked against v29.0.1.1's map_instance_descriptor).
     let mut extras = wgn::WGPUInstanceExtras {
