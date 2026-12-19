@@ -43,9 +43,10 @@ class Needs(unittest.TestCase):
             needs = toolchains.command_needs(name[:-3])
             if "ensure_toolchains(" in source:
                 self.assertIsNotNone(needs, f"tools/{name} resolves toolchains but declares no NEEDS")
-                # test-all alone resolves a share of its rows' needs instead (the selection's, and in a child one row's), within NEEDS by construction (NEEDS is the union over every row).
-                selection_form = source.count("ensure_toolchains(matrix.toolchain_needs(") if name == "test-all.py" else 0
-                self.assertEqual(source.count("ensure_toolchains("), source.count("ensure_toolchains(NEEDS)") + selection_form, f"tools/{name} must resolve exactly its NEEDS")
+                # test-all alone resolves a share of its rows' needs instead (the selection's, and in a child one row's), within NEEDS by construction (NEEDS is the union over every row). gpuvalidation.needs only takes away (the layers, at off), so its forms stay within too.
+                selection_form = source.count("ensure_toolchains(gpuvalidation.needs(matrix.toolchain_needs(") if name == "test-all.py" else 0
+                own_form = source.count("ensure_toolchains(NEEDS)") + source.count("ensure_toolchains(gpuvalidation.needs(NEEDS, ")
+                self.assertEqual(source.count("ensure_toolchains("), own_form + selection_form, f"tools/{name} must resolve exactly its NEEDS")
             else:
                 self.assertIsNone(needs, f"tools/{name} declares NEEDS it never resolves")
 
@@ -77,6 +78,19 @@ class DownloadTables(unittest.TestCase):
         for asset in artifact.assets.values():
             assert isinstance(asset, provision.Asset)
             self.assertIn(f"/download/{artifact.version}/", asset.url)
+
+    def test_the_vulkan_layer_is_pinned_for_linux_and_windows(self) -> None:
+        # No sudo for the layer (owner, 2026-12-20): every platform with Vulkan provisions it, at the pinned SDK version.
+        artifact = toolchains._VULKAN_LAYER
+        self.assertEqual(set(artifact.assets), {("linux", "x86_64"), ("windows", "AMD64")})
+        assert artifact.sha256 is not None
+        urls: list[str] = []
+        for asset in artifact.assets.values():
+            assert not isinstance(asset, provision.SourceBuild), "the layer is downloaded, not built"
+            self.assertIn(f"/download/{artifact.version}/", asset.url)
+            self.assertRegex(artifact.sha256(asset.url), "^[0-9a-f]{64}$")
+            urls.append(asset.url)
+        self.assertEqual(len({artifact.sha256(url) for url in urls}), len(urls))
 
     def test_the_sdk_installs_from_global_jsons_feature_band(self) -> None:
         self.assertEqual(toolchains.dotnet_channel('{"sdk": {"version": "10.0.100", "rollForward": "latestPatch"}}'), "10.0.1xx")

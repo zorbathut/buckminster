@@ -283,6 +283,8 @@ class Asset:
     url: str
     # Relative to the install dir; its existence is what "installed" means, so an interrupted or pruned install is never mistaken for a good one.
     probe: str
+    # The archive's members the install keeps, '/'-separated as the archive names them, or every member when empty: for an archive holding far more than the artifact (an SDK of which one library is wanted), only these are unpacked.
+    keep: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -298,17 +300,29 @@ class SourceBuild:
 
 
 @dataclasses.dataclass(frozen=True)
+class Installer:
+    """An artifact its publisher ships only as an installer program: downloaded, run unattended into a staging dir by `arguments`, of which the install keeps `keep`."""
+    url: str
+    # The installer's arguments, given the dir to install into.
+    arguments: Callable[[str], list[str]]
+    # What the install keeps of the installed tree, under the same relative paths.
+    keep: tuple[str, ...]
+    # Relative to the install dir, as Asset's.
+    probe: str
+
+
+@dataclasses.dataclass(frozen=True)
 class Artifact:
     name: str
     version: str
-    assets: dict[tuple[str, str], Asset | SourceBuild]
+    assets: dict[tuple[str, str], Asset | SourceBuild | Installer]
     # What to do on a platform the table doesn't cover.
     unsupported: str
     # The expected sha256 hex digest of a download, given its URL, for artifacts whose publisher lists them.
     sha256: Callable[[str], str] | None = None
 
 
-def artifact_asset(artifact: Artifact) -> Asset | SourceBuild:
+def artifact_asset(artifact: Artifact) -> Asset | SourceBuild | Installer:
     asset = artifact.assets.get(platform_key())
     if asset is None:
         raise Abort(f"no {artifact.name} {artifact.version} download is known for platform {platform_key()}. {artifact.unsupported}")
@@ -392,7 +406,7 @@ def sha256_of(path: str) -> str:
     return digest.hexdigest()
 
 
-def _install_artifact(artifact: Artifact, asset: Asset | SourceBuild, dest: str) -> None:
+def _install_artifact(artifact: Artifact, asset: Asset | SourceBuild | Installer, dest: str) -> None:
     # Stage beside dest: the rename that keeps an interrupted install from half-existing must stay on one filesystem.
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     staging = tempfile.mkdtemp(prefix=".staging-", dir=os.path.dirname(dest))
@@ -407,7 +421,13 @@ def _install_artifact(artifact: Artifact, asset: Asset | SourceBuild, dest: str)
             actual = sha256_of(archive)
             if actual != expected:
                 raise Abort(f"{asset.url} has sha256 {actual}, but its publisher lists {expected}; refusing to install it (retry, and report it if it persists)")
-        extract(archive, staging)
+        if isinstance(asset, Installer):
+            _run_installer(artifact, asset, archive, staging)
+        else:
+            extract(archive, staging, asset.keep)
+            missing = [member for member in asset.keep if not os.path.exists(os.path.join(staging, member))]
+            if missing:
+                raise Abort(f"{asset.url} unpacked without {', '.join(missing)}; the asset table in tools/lib/toolchains.py is out of date for {artifact.name} {artifact.version}")
         os.remove(archive)
         if not os.path.exists(os.path.join(staging, asset.probe)):
             raise Abort(f"{asset.url} unpacked without {asset.probe}; the asset table in tools/lib/toolchains.py is out of date for {artifact.name} {artifact.version}")
@@ -415,6 +435,28 @@ def _install_artifact(artifact: Artifact, asset: Asset | SourceBuild, dest: str)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+
+
+def _run_installer(artifact: Artifact, installer: Installer, program: str, staging: str) -> None:
+    """Runs `program` into a dir of its own inside `staging` and moves what the install keeps up into `staging`; the installed tree goes either way."""
+    tree = os.path.join(staging, "installed")
+    try:
+        print(f"Running the {artifact.name} {artifact.version} installer into {tree}.")
+        # A download has no executable bit, which only POSIX asks for.
+        os.chmod(program, 0o755)
+        command = [program, *installer.arguments(tree)]
+        code = util.run(command, check=False, cwd=staging)
+        if code != 0:
+            raise Abort(f"the {artifact.name} {artifact.version} installer failed: `{' '.join(command)}` exited {code}")
+        for path in installer.keep:
+            if not os.path.exists(os.path.join(tree, path)):
+                raise Abort(f"the {artifact.name} {artifact.version} installer installed no {path}; its entry in tools/lib/toolchains.py is out of date")
+            os.makedirs(os.path.dirname(os.path.join(staging, path)), exist_ok=True)
+            os.rename(os.path.join(tree, path), os.path.join(staging, path))
+    finally:
+        # A failed installer may never have made it.
+        if os.path.lexists(tree):
+            remove_tree(tree)
 
 
 def _build_artifact(artifact: Artifact, build: SourceBuild, staging: str, dest: str) -> None:
@@ -448,11 +490,14 @@ def remove_tree(path: str) -> None:
     shutil.rmtree(path, onerror=writable_then_again)  # pyright: ignore[reportDeprecated]
 
 
-def extract(archive: str, into: str) -> None:
-    """Unpacks a .zip or tarball, keeping POSIX permission bits from zips (zipfile drops them, and Chrome's helpers must stay executable)."""
+def extract(archive: str, into: str, keep: tuple[str, ...] = ()) -> None:
+    """Unpacks a .zip or tarball, only the members `keep` names when it names any, keeping POSIX permission bits from zips (zipfile drops them, and Chrome's helpers must stay executable)."""
+    wanted = set(keep)
     if archive.endswith(".zip"):
         with zipfile.ZipFile(archive) as bundle:
             for info in bundle.infolist():
+                if wanted and info.filename not in wanted:
+                    continue
                 unix_mode = info.external_attr >> 16
                 if stat.S_ISLNK(unix_mode):
                     # zipfile writes a symlink entry out as a file holding its target; macOS app bundles (Chrome's frameworks) need the link itself.
@@ -468,7 +513,10 @@ def extract(archive: str, into: str) -> None:
         if not hasattr(tarfile, "data_filter"):
             raise Abort(f"unpacking {os.path.basename(archive)} safely needs Python 3.10.12+, 3.11.4+ or 3.12+ (tarfile's data filter); this is {sys.version.split()[0]}")
         with tarfile.open(archive) as bundle:
-            bundle.extractall(into, filter="data")
+            if wanted:
+                bundle.extractall(into, members=(member for member in bundle if member.name in wanted), filter="data")
+            else:
+                bundle.extractall(into, filter="data")
 
 
 # --- System prerequisites: what only a package manager with admin rights can install ---

@@ -32,9 +32,14 @@ def sentinel_reasons(stdout: str, min_ticks: int) -> list[str]:
     return []
 
 
+# The line Metal writes to stderr, through NSLog, whenever its API validation is on (MTL_DEBUG_LAYER, GPU validation on macOS: lib/gpuvalidation.py): a notice that validation runs, not a finding.
+_METAL_VALIDATION_NOTICE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+ \S+\[\d+:\d+\] Metal API Validation Enabled$")
+
+
 def stderr_reasons(stderr: str) -> list[str]:
-    """Why the host's stderr fails a smoke, or an empty list when it wrote nothing there. The host echoes Warn and Error records to stderr (HostDesktop.Run's LogStderrLevelMax), so stderr is a smoke's logged-errors check."""
-    return ["the desktop host wrote to stderr (host stderr above): a Warn or Error record, or a dependency's own complaint; a clean run writes nothing there"] if stderr else []
+    """Why the host's stderr fails a smoke, or an empty list when it wrote nothing there but Metal's notice that its validation is on. The host echoes Warn and Error records to stderr (HostDesktop.Run's LogStderrLevelMax), so stderr is a smoke's logged-errors check."""
+    findings = [line for line in stderr.splitlines() if not _METAL_VALIDATION_NOTICE.match(line)]
+    return ["the desktop host wrote to stderr (host stderr above): a Warn or Error record, or a dependency's own complaint; a clean run writes nothing there"] if any(findings) else []
 
 
 def judge(returncode: int, stdout: str, stderr: str) -> list[str]:

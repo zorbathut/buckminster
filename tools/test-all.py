@@ -29,6 +29,7 @@ from lib import buildtype
 from lib import cli
 from lib import desktopsmoke
 from lib import export
+from lib import gpuvalidation
 from lib import linkset
 from lib import matrix
 from lib import notices
@@ -870,7 +871,12 @@ def _scoped_on_macos(rows: list[matrix.Row[Context]]) -> list[matrix.Row[Context
     return [row if row.name in kept else dataclasses.replace(row, unsupported=_blockers(row.unsupported, {matrix.Platform.MACOS: _MACOS_SCOPE})) for row in rows]
 
 
-ROWS = _scoped_on_macos(_rows(projectgen.discover(util.repo_root())))
+def _validated(rows: list[matrix.Row[Context]]) -> list[matrix.Row[Context]]:
+    """Every desktop row with the layers GPU validation runs on (lib/gpuvalidation.py), which the run's level leaves out at off: derived from the target rather than declared per row, since a desktop row that renders natively and forgot them would validate only partly, or not at all, with nothing to say so."""
+    return [dataclasses.replace(row, toolchains=row.toolchains | {toolchains.Need.GPU_VALIDATION}) if row.target == matrix.DESKTOP else row for row in rows]
+
+
+ROWS = _validated(_scoped_on_macos(_rows(projectgen.discover(util.repo_root()))))
 
 
 # What `./tool.bat provision --resolve test-all` provisions: every row's needs, whatever a run selects, so a remote worker is ready for any selection. A run itself resolves only its selection's (matrix.toolchain_needs).
@@ -899,17 +905,18 @@ def _target_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
 TARGET = cli.RepeatedOption("--target", "target", "run every row of this target, or of every target of this family", cli.Choices(_target_entries))
 # A row asked for by name that can't run here is taken and reported NOT RUN with its reason, as a target's are, while the rest run.
 ROW = cli.RepeatedOption("--row", "row", "run this row, and the rows it needs", cli.Choices(_row_entries))
+GPU_VALIDATION = cli.Option("--gpu-validation", "level", f"how much the graphics backend checks the rows' native GPU use (default {gpuvalidation.TEST_DEFAULT.value})", cli.Choices(gpuvalidation.entries))
 # Internal: the scheduler's child for one row, after the parent has provisioned and built (lib/sections.py).
 CHILD = cli.Option("--child", "row", "run one row as the scheduler's child", cli.text, hidden=True)
-CLI = cli.Command(doc=__doc__, arguments=(TARGET, ROW, CHILD), runs_on=tuple(matrix.Platform))
+CLI = cli.Command(doc=__doc__, arguments=(TARGET, ROW, GPU_VALIDATION, CHILD), runs_on=tuple(matrix.Platform))
 
 
 def _run_child(name: str) -> None:
-    """One row, in the process the scheduler started for it: the parent has provisioned and built, so resolving the row's toolchains only finds them. The exit code is the verdict."""
+    """One row, in the process the scheduler started for it: the parent has provisioned and built, and set the GPU validation level in the environment the child inherits, so resolving the row's toolchains only finds them. The exit code is the verdict."""
     row = next((row for row in ROWS if row.name == name), None)
     if row is None:
         raise RuntimeError(f"the scheduler asked for row {name!r}, which ROWS doesn't declare")
-    context = Context(toolchains.ensure_toolchains(matrix.toolchain_needs([row])))
+    context = Context(toolchains.ensure_toolchains(gpuvalidation.needs(matrix.toolchain_needs([row]), gpuvalidation.inherited_level())))
     sys.exit(0 if row.run(context) else 1)
 
 
@@ -927,7 +934,7 @@ def run(arguments: cli.Arguments) -> None:
     # Up front as well as in the summary, which a failed build or an interrupt never reaches.
     for name, reason in not_run.items():
         print(f"NOT RUN on {platform.value}: {name}: {reason}")
-    _run_recorded(arguments.argv, selected, runnable, not_run, platform)
+    _run_recorded(arguments.argv, selected, runnable, not_run, platform, arguments[GPU_VALIDATION] or gpuvalidation.TEST_DEFAULT)
 
 
 def _git_facts(root: str) -> tuple[str | None, bool | None]:
@@ -942,7 +949,7 @@ def _git_facts(root: str) -> tuple[str | None, bool | None]:
     return commit.stdout.strip(), bool(status.stdout.strip())
 
 
-def _run_recorded(args: list[str], selected: list[matrix.Row[Context]], runnable: list[matrix.Row[Context]], not_run: Mapping[str, str], platform: matrix.Platform) -> None:
+def _run_recorded(args: list[str], selected: list[matrix.Row[Context]], runnable: list[matrix.Row[Context]], not_run: Mapping[str, str], platform: matrix.Platform, validation: gpuvalidation.Level) -> None:
     """Provisions, builds and runs the rows, and records where the time went (lib/timing.py, lib/timingrecord.py): every exit that test-all's own process survives writes the run's record, to the main checkout's history or where timing.RECORD_ENV says. The record is telemetry: failing to write it is reported, never a failed run."""
     anchor = time.monotonic()
     started = time.time()
@@ -989,7 +996,8 @@ def _run_recorded(args: list[str], selected: list[matrix.Row[Context]], runnable
     try:
         with contextlib.ExitStack() as guarded:
             with timing.span("provision"):
-                tc = toolchains.ensure_toolchains(matrix.toolchain_needs(runnable))
+                tc = toolchains.ensure_toolchains(gpuvalidation.needs(matrix.toolchain_needs(runnable), validation))
+            gpuvalidation.apply(validation, tc)
             with timing.span("guard"):
                 guarded.enter_context(buildguard.guard(tc.cargo))
             command = ["scons", *matrix.scons_targets(runnable)]

@@ -7,6 +7,7 @@ import re
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -315,6 +316,30 @@ class Artifacts(_TempCache):
             provision.resolve_artifact(_session(self.repo), self._source_build(self._tagged_repository("x"), script))
         self.assertEqual(os.listdir(os.path.join(provision.local_root(self.repo), "thing")), [])
 
+    def _installer(self, script: str) -> provision.Artifact:
+        """An Artifact whose installer is a Python script given the dir to install into, run as the program it would be: POSIX only, for its shebang."""
+        program = os.path.join(self.home, "setup")
+        with open(program, "w", encoding="utf-8") as handle:
+            handle.write(f"#!{sys.executable}\nimport os, sys\ninto = sys.argv[2]\n{script}\n")
+        installer = provision.Installer(url=pathlib.Path(program).as_uri(), arguments=lambda into: ["--root", into], keep=(os.path.join("Bin", "layer.json"),), probe=os.path.join("Bin", "layer.json"))
+        return provision.Artifact(name="thing", version="1.0", assets={provision.platform_key(): installer}, unsupported="[unsupported]")
+
+    @unittest.skipIf(sys.platform == "win32", "the fake installer runs through its shebang")
+    def test_an_installer_installs_and_the_install_keeps_only_what_it_names(self) -> None:
+        script = "os.makedirs(os.path.join(into, 'Bin')); os.makedirs(os.path.join(into, 'Tools')); open(os.path.join(into, 'Bin', 'layer.json'), 'w').write('kept')"
+        dest = provision.resolve_artifact(_session(self.repo), self._installer(script))
+        with open(os.path.join(dest, "Bin", "layer.json"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "kept")
+        self.assertEqual(os.listdir(dest), ["Bin"])
+        self.assertEqual(os.listdir(os.path.dirname(dest)), ["1.0"])
+
+    @unittest.skipIf(sys.platform == "win32", "the fake installer runs through its shebang")
+    def test_a_failed_installer_or_one_missing_a_kept_file_is_refused_and_cleaned_up(self) -> None:
+        for script in ("sys.exit(3)", "os.makedirs(os.path.join(into, 'Bin'))"):
+            with self.assertRaises(provision.Abort):
+                provision.resolve_artifact(_session(self.repo), self._installer(script))
+            self.assertEqual(os.listdir(os.path.join(provision.local_root(self.repo), "thing")), [])
+
     def test_an_incomplete_install_is_replaced(self) -> None:
         dest = os.path.join(provision.local_root(self.repo), "thing", "1.0")
         os.makedirs(os.path.join(dest, "leftover"))
@@ -336,6 +361,30 @@ class Artifacts(_TempCache):
         current = os.path.join(into, "pkg", "Versions", "Current")
         self.assertTrue(os.path.islink(current))
         self.assertEqual(os.readlink(current), "A")
+
+    def test_an_asset_keeping_members_unpacks_only_those(self) -> None:
+        archive = os.path.join(self.home, "sdk.tar.gz")
+        source = os.path.join(self.home, "sdk-source")
+        for member in ("sdk/lib/layer.so", "sdk/share/layer.json", "sdk/bin/tool"):
+            os.makedirs(os.path.dirname(os.path.join(source, member)), exist_ok=True)
+            with open(os.path.join(source, member), "w", encoding="utf-8") as handle:
+                handle.write(member)
+        with tarfile.open(archive, "w:gz") as bundle:
+            bundle.add(os.path.join(source, "sdk"), arcname="sdk")
+        asset = provision.Asset(url=pathlib.Path(archive).as_uri(), probe=os.path.join("sdk", "share", "layer.json"), keep=("sdk/share/layer.json", "sdk/lib/layer.so"))
+        artifact = provision.Artifact(name="thing", version="1.0", assets={provision.platform_key(): asset}, unsupported="[unsupported]")
+        dest = provision.resolve_artifact(_session(self.repo), artifact)
+        kept = sorted(os.path.relpath(os.path.join(root, name), dest).replace(os.sep, "/") for root, _, names in os.walk(dest) for name in names)
+        self.assertEqual(kept, ["sdk/lib/layer.so", "sdk/share/layer.json"])
+
+    def test_an_archive_missing_a_kept_member_is_refused(self) -> None:
+        archive = os.path.join(self.home, "thing.zip")
+        _zip_with_executable(archive, "probe")
+        asset = provision.Asset(url=pathlib.Path(archive).as_uri(), probe="probe", keep=("probe", "absent"))
+        artifact = provision.Artifact(name="thing", version="1.0", assets={provision.platform_key(): asset}, unsupported="[unsupported]")
+        with self.assertRaises(provision.Abort):
+            provision.resolve_artifact(_session(self.repo), artifact)
+        self.assertEqual(os.listdir(os.path.join(provision.local_root(self.repo), "thing")), [])
 
     def test_an_archive_missing_its_probe_is_refused(self) -> None:
         archive = os.path.join(self.home, "thing.zip")
