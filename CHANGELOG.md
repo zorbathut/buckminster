@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - Gamepad input (`ModuleGamepad`, `Gamepad`), on in every project that uses the gamepad package, with or without code (`UsergameContext.PackageModules`).
 - License notices for a game's own third-party files, from the license files kept beside them (`notices/game.txt`).
 - Build types for running a game, from everything optimized to everything debuggable, with the game or the engine debuggable in between (`./tool.bat run --configuration`).
+- GPU validation: the graphics backend's own checks of a game's GPU use (`BUCKMINSTER_GPU_VALIDATION`).
 - Lock-order checking for Rust locks (`buckminster_core::lock`, `lock_class!`).
 - Design-resolution fits for any surface (`FitResult`), and for a window's UI, with a player-set UI size (`UiWindowFit.Policy`, `UiWindowFit.UserScale`).
 - UI roots placed anywhere on their surface, such as letterboxed (`UiRoot.Origin`).

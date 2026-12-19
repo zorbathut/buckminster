@@ -10,6 +10,8 @@ mod render;
 mod resource;
 // Public: the platform host calls render_surface_create Rust-to-Rust, since platform pointers have no FFI vocabulary.
 pub mod surface;
+#[cfg(not(target_os = "emscripten"))]
+mod validation;
 pub mod vocab;
 #[cfg(not(target_os = "emscripten"))]
 mod wgpulog;

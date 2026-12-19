@@ -1054,9 +1054,11 @@ pub(crate) fn render_reports_pending(demesne: Rid<handle::Demesne>) -> Result<u3
 //
 // Seen on a Radeon RX 570 (Polaris), driver 31.0.21923.11000, Windows 10, in the rll suite's parallel tests, in two shapes: heap corruption inside the GL driver (atio6axx.dll) under wgpu-hal's WGL init in wgpuCreateInstance while other threads ran the same init, which bare wgpu-native reproduces with 16 threads each creating an instance; and an access violation reading 0xffffffffffffffff inside the Vulkan driver (amdvlk64.dll) in wgpuAdapterRequestDevice, which a lock around instance and device creation didn't prevent, and whose link to GL is inferred, not shown (likely the GL driver's corruption surfacing later). Both went away with GL excluded (0 crashes in 60 runs, from 5), so don't add GL back without rerunning the parallel suite on such a machine.
 #[cfg(not(target_os = "emscripten"))]
-fn instance_create() -> wg::WGPUInstance {
+/// The demesne's WebGPU instance, or Err for a GPU validation level that can't be read, which fails init as a null instance does.
+fn instance_create() -> Result<wg::WGPUInstance, String> {
     use buckminster_webgpu_sys::wgpu_native as wgn;
     crate::wgpulog::install();
+    let validation = crate::validation::GpuValidation::process()?;
     // vendor: webgpu.h's own choice (WGPURequestAdapterOptions.backendType) picks the adapter after wgpuCreateInstance has initialized every backend, so only wgpu-native's instance extras keep GL from initializing at all. The web provider has the browser's one backend.
     // Every field is spelled out so a wgpu-native bump that adds one fails to compile here; the rest are what a null descriptor gets (checked against v29.0.1.1's map_instance_descriptor).
     let mut extras = wgn::WGPUInstanceExtras {
@@ -1067,7 +1069,7 @@ fn instance_create() -> wg::WGPUInstance {
         backends: wgn::WGPUInstanceBackend_Vulkan
             | wgn::WGPUInstanceBackend_Metal
             | wgn::WGPUInstanceBackend_DX12,
-        flags: wgn::WGPUInstanceFlag_Default,
+        flags: validation.instance_flags(),
         dx12ShaderCompiler: wgn::WGPUDx12Compiler_WGPUDx12Compiler_Undefined,
         gles3MinorVersion: wgn::WGPUGles3MinorVersion_WGPUGles3MinorVersion_Automatic,
         glFenceBehaviour: wgn::WGPUGLFenceBehaviour_WGPUGLFenceBehaviour_Normal,
@@ -1085,12 +1087,12 @@ fn instance_create() -> wg::WGPUInstance {
         requiredFeatures: ptr::null(),
         requiredLimits: ptr::null(),
     };
-    unsafe { wg::wgpuCreateInstance(&descriptor) }
+    Ok(unsafe { wg::wgpuCreateInstance(&descriptor) })
 }
 
 #[cfg(target_os = "emscripten")]
-fn instance_create() -> wg::WGPUInstance {
-    unsafe { wg::wgpuCreateInstance(ptr::null()) }
+fn instance_create() -> Result<wg::WGPUInstance, String> {
+    Ok(unsafe { wg::wgpuCreateInstance(ptr::null()) })
 }
 
 /// Starts this demesne's WebGPU initialization. Completion is asynchronous because browser requests only resolve after control returns to the event loop: poll `render_pump` until it reports `Ready`.
@@ -1106,21 +1108,22 @@ pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), Ffi
             return Ok(());
         }
         let completions = Arc::new(Mutex::new(&LOCK_RLL_COMPLETIONS, Completions::default()));
-        let instance = instance_create();
-        if instance.is_null() {
-            init_failed(
-                demesne.raw(),
-                InitFailure::Instance,
-                "wgpuCreateInstance returned null",
-            );
-            d.insert_state(RenderState::new(
-                Stage::Failed,
-                completions,
-                instance,
-                demesne.raw(),
-            ));
-            return Ok(());
-        }
+        let instance = match instance_create() {
+            Ok(instance) if !instance.is_null() => instance,
+            outcome => {
+                let what = outcome
+                    .err()
+                    .unwrap_or_else(|| "wgpuCreateInstance returned null".to_owned());
+                init_failed(demesne.raw(), InitFailure::Instance, &what);
+                d.insert_state(RenderState::new(
+                    Stage::Failed,
+                    completions,
+                    ptr::null_mut(),
+                    demesne.raw(),
+                ));
+                return Ok(());
+            }
+        };
         let callback_info = wg::WGPURequestAdapterCallbackInfo {
             nextInChain: ptr::null_mut(),
             mode: wg::WGPUCallbackMode_WGPUCallbackMode_AllowProcessEvents,
