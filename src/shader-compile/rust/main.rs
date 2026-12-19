@@ -377,15 +377,20 @@ fn compile_module(module: &naga::Module, info: &ModuleInfo) -> Result<Outcome, S
     let text = wgsl::write_string(module, info, wgsl::WriterFlags::empty())
         .map_err(|error| format!("naga could not write WGSL: {error}"))?;
     // The provider parses this text at runtime; parsing it here with the same naga turns a writer bug into a build error rather than a log record at pipeline creation.
-    naga::front::wgsl::parse_str(&text).map_err(|error| {
+    let provided = naga::front::wgsl::parse_str(&text).map_err(|error| {
         format!(
             "naga's own WGSL output does not parse: {}",
             error.emit_to_string(&text)
         )
     })?;
+    let mut entry_points = reflect_entry_points(module, info)?;
+    // Reflection reads DXC's module, whose argument names carry the semantics, but the provider looks entry points up by the names the WGSL writer gave them, which differ where a name ends in a digit (`vs2` becomes `vs2_`); the writer keeps their order.
+    for (entry, written) in entry_points.iter_mut().zip(&provided.entry_points) {
+        entry.name = written.name.clone();
+    }
     Ok(Outcome::Compiled {
         wgsl: text,
-        entry_points: reflect_entry_points(module, info)?,
+        entry_points,
         resources: reflect_resources(module)?,
     })
 }
@@ -442,6 +447,42 @@ mod tests {
         assert!(
             error.contains("SPIR-V"),
             "the error should say which step failed: {error}"
+        );
+    }
+
+    // An entry point is reported under the name the WGSL gives it, which the provider looks it up by, not under DXC's.
+    #[buckminster_test_support::test]
+    fn entry_points_are_named_as_the_wgsl_names_them() {
+        let mut module = naga::front::wgsl::parse_str(
+            "@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }\n@compute @workgroup_size(1) fn cs() {}\n",
+        )
+        .expect("the test's WGSL parses");
+        // As DXC names HLSL's `fs2` and `cs3`.
+        module.entry_points[0].name = "fs2".to_string();
+        module.entry_points[1].name = "cs3".to_string();
+        let info = Validator::new(ValidationFlags::all(), Capabilities::default())
+            .validate(&module)
+            .expect("the module validates");
+        let Outcome::Compiled {
+            wgsl, entry_points, ..
+        } = compile_module(&module, &info).expect("the module compiles")
+        else {
+            panic!("compile_module returns a compiled outcome");
+        };
+        let names: Vec<&str> = entry_points
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        for name in &names {
+            assert!(
+                wgsl.contains(&format!("fn {name}(")),
+                "{name} isn't an entry point of:\n{wgsl}"
+            );
+        }
+        assert_ne!(
+            names,
+            ["fs2", "cs3"],
+            "the writer renamed neither, so this test no longer covers a rename"
         );
     }
 
