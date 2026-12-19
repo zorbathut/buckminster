@@ -60,6 +60,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - Shader entry points whose HLSL name ends in a digit (`vs2`) incorrectly not found at run time, the generated constant naming them as HLSL did rather than as the WGSL does.
+- wgpu-native's own warnings and errors on desktop incorrectly dropped instead of logged.
 - Exact clears of 32-bit integer render targets to their largest value incorrectly issuing a draw whose instances overflow, which Metal's validation refuses.
 - Threaded web builds (`--threads`) intermittently hanging in Safari.
 - Tool commands on Windows incorrectly reading git's, cargo's and files' text in the system code page, which garbled or refused paths outside it (`C:\Users\José`).
