@@ -376,13 +376,21 @@ fn compile(spirv: &[u8]) -> Result<Outcome, String> {
 fn compile_module(module: &naga::Module, info: &ModuleInfo) -> Result<Outcome, String> {
     let text = wgsl::write_string(module, info, wgsl::WriterFlags::empty())
         .map_err(|error| format!("naga could not write WGSL: {error}"))?;
-    // The provider parses this text at runtime; parsing it here with the same naga turns a writer bug into a build error rather than a log record at pipeline creation.
+    // The provider parses and validates this text at runtime; doing both here with the same naga turns a writer bug into a build error rather than a log record at pipeline creation.
     let provided = naga::front::wgsl::parse_str(&text).map_err(|error| {
         format!(
             "naga's own WGSL output does not parse: {}",
             error.emit_to_string(&text)
         )
     })?;
+    Validator::new(ValidationFlags::all(), Capabilities::default())
+        .validate(&provided)
+        .map_err(|error| {
+            format!(
+                "naga's own WGSL output does not validate: {}",
+                error.as_inner()
+            )
+        })?;
     let mut entry_points = reflect_entry_points(module, info)?;
     // Reflection reads DXC's module, whose argument names carry the semantics, but the provider looks entry points up by the names the WGSL writer gave them, which differ where a name ends in a digit (`vs2` becomes `vs2_`); the writer keeps their order.
     for (entry, written) in entry_points.iter_mut().zip(&provided.entry_points) {
