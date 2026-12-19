@@ -1,12 +1,13 @@
 """Builds and runs the quick native test slice, the one a commit has to pass.
 
-It builds, runs the Rust and C# test suites natively, then the static gates (`./tool.bat check`, `./tool.bat api --check`): the quick slice, and the one command a commit has to pass. The full multi-target matrix is `./tool.bat test-all`."""
+It builds, runs the Rust and C# test suites natively, then the static gates (`./tool.bat check`, `./tool.bat api --check`): the quick slice, and the one command a commit has to pass. --gpu-validation runs the suites under GPU validation (ARCHITECTURE.md "GPU validation"). The full multi-target matrix is `./tool.bat test-all`."""
 
 import os
 import sys
 
 from lib import buildguard
 from lib import cli
+from lib import gpuvalidation
 from lib import projectgen
 from lib import suites
 from lib import toolchains
@@ -18,12 +19,15 @@ NEEDS = toolchains.TEST
 BUILD_GUARD = buildguard.Scope.WHOLE
 
 
-# No arguments: cargo test and dotnet test share no argument vocabulary, so a blind pass-through to both could only break one of them.
-CLI = cli.Command(doc=__doc__)
+# No pass-through arguments: cargo test and dotnet test share no argument vocabulary, so a blind pass-through to both could only break one of them.
+GPU_VALIDATION = cli.Option("--gpu-validation", "level", f"how much the graphics backend checks the suites' GPU use (default {gpuvalidation.TEST_DEFAULT.value})", cli.Choices(gpuvalidation.entries))
+CLI = cli.Command(doc=__doc__, arguments=(GPU_VALIDATION,))
 
 
 def run(arguments: cli.Arguments) -> None:
-    tc = toolchains.ensure_toolchains(NEEDS)
+    validation = arguments[GPU_VALIDATION] or gpuvalidation.TEST_DEFAULT
+    tc = toolchains.ensure_toolchains(gpuvalidation.needs(NEEDS, validation))
+    gpuvalidation.apply(validation, tc)
     with buildguard.guard(tc.cargo):
         # Inside the guard, so the children see its token (buildguard.ENV_TOKEN).
         env = toolchains.tool_env(tc)

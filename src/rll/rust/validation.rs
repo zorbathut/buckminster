@@ -1,4 +1,4 @@
-//! GPU validation: the backend's own checks under wgpu (the Vulkan validation layer, D3D12's debug layer), switched on for a whole process by `BUCKMINSTER_GPU_VALIDATION`. Their messages reach the log through wgpu-native's (wgpulog). Metal's validation isn't wgpu's to switch: it reads MTL_DEBUG_LAYER from the environment at process start.
+//! GPU validation: the backend's own checks under wgpu (the Vulkan validation layer, D3D12's debug layer), switched on for a whole process by `BUCKMINSTER_GPU_VALIDATION`, which the tooling sets for what it runs. Their messages reach the log through wgpu-native's (wgpulog). Metal's validation isn't wgpu's to switch: it reads MTL_DEBUG_LAYER from the environment at process start. ARCHITECTURE.md "GPU validation".
 
 use std::sync::OnceLock;
 

@@ -12,6 +12,7 @@ import sys
 import time
 from collections.abc import Generator, Mapping
 
+from lib import gpuvalidation
 from lib import nosync
 from lib import util
 from lib import wasmbrowser
@@ -105,7 +106,7 @@ def console_line(entry: dict[str, object]) -> str:
 
 def _launch_env(screen: wasmbrowser.Screen) -> dict[str, str]:
     # Without the user's MOZ_ variables: they reconfigure Firefox from outside the profile (MOZ_HEADLESS flips the mode, MOZ_ENABLE_WAYLAND the window system, MOZ_LOG and MOZ_CRASHREPORTER_* the output), and the launch configuration must be the driver's alone.
-    env = nosync.preload_env({name: value for name, value in os.environ.items() if not name.startswith("MOZ_")})
+    env = nosync.preload_env({name: value for name, value in gpuvalidation.without(os.environ).items() if not name.startswith("MOZ_")})
     if screen.display is not None:
         # X11 on the given display, explicitly: on a Wayland desktop Firefox otherwise opens on the compositor, on the developer's screen, however DISPLAY is set.
         env["DISPLAY"] = screen.display

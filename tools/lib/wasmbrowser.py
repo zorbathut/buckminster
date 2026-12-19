@@ -24,6 +24,7 @@ from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager
 from typing import Any, Protocol, cast
 
+from lib import gpuvalidation
 from lib import nosync
 from lib import util
 from lib import webvariant
@@ -238,7 +239,7 @@ class _ChromePipe:
                 saved.append((target, None))
             os.dup2(source, target)
             os.close(source)
-        env = nosync.preload_env(dict(os.environ))
+        env = nosync.preload_env(gpuvalidation.without(os.environ))
         if headed is None:
             mode = ["--headless=new"]
         else:

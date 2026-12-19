@@ -43,9 +43,10 @@ class Needs(unittest.TestCase):
             needs = toolchains.command_needs(name[:-3])
             if "ensure_toolchains(" in source:
                 self.assertIsNotNone(needs, f"tools/{name} resolves toolchains but declares no NEEDS")
-                # test-all alone resolves a share of its rows' needs instead (the selection's, and in a child one row's), within NEEDS by construction (NEEDS is the union over every row).
-                selection_form = source.count("ensure_toolchains(matrix.toolchain_needs(") if name == "test-all.py" else 0
-                self.assertEqual(source.count("ensure_toolchains("), source.count("ensure_toolchains(NEEDS)") + selection_form, f"tools/{name} must resolve exactly its NEEDS")
+                # test-all alone resolves a share of its rows' needs instead (the selection's, and in a child one row's), within NEEDS by construction (NEEDS is the union over every row). gpuvalidation.needs only takes away (the layers, at off), so its forms stay within too.
+                selection_form = source.count("ensure_toolchains(gpuvalidation.needs(matrix.toolchain_needs(") if name == "test-all.py" else 0
+                own_form = source.count("ensure_toolchains(NEEDS)") + source.count("ensure_toolchains(gpuvalidation.needs(NEEDS, ")
+                self.assertEqual(source.count("ensure_toolchains("), own_form + selection_form, f"tools/{name} must resolve exactly its NEEDS")
             else:
                 self.assertIsNone(needs, f"tools/{name} declares NEEDS it never resolves")
 
@@ -222,7 +223,7 @@ class RemoteTestImage(unittest.TestCase):
         dockerfile = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build", "Dockerfile")
         with open(dockerfile, encoding="utf-8") as f:
             listed = {word for line in f if not line.lstrip().startswith("#") for word in line.split()}
-        for prerequisite in [toolchains._COMPILER, xsession.LAVAPIPE, toolchains._firefox_libraries("firefox")] + ([toolchains._LIBUDEV] if toolchains._LIBUDEV is not None else []) + xsession.PREREQUISITES:
+        for prerequisite in [toolchains._COMPILER, xsession.LAVAPIPE, toolchains._firefox_libraries("firefox")] + ([toolchains._LIBUDEV] if toolchains._LIBUDEV is not None else []) + xsession.PREREQUISITES + toolchains._GPU_VALIDATION_PREREQUISITES:
             for package in prerequisite.packages.get("apt-get", ()):
                 self.assertIn(package, listed, f"{prerequisite.name}'s apt package {package} isn't in build/Dockerfile")
 

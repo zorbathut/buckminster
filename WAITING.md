@@ -14,6 +14,13 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
   2. Drop `ENGINE_HEAP_MAXIMUM_THREADED` and `engine_heap_maximum` from `tools/lib/wasmnative.py`, checking every publish against `ENGINE_HEAP_MAXIMUM`, and their tests.
   3. Drop the threads sentences from docs/wasm-toolchain.md "The heap's cap", and widen the CHANGELOG entry from single-threaded to all web builds.
 
+## wgpu Vulkan: validation-layer messages silenced
+
+- **Since:** 2026-12-19.
+- **Waiting on:** wgpu-hal no longer dropping `VUID-StandaloneSpirv-None-10684` in its Vulkan debug callback (`vulkan/instance.rs`, `debug_utils_messenger_callback`): it silences it as noise from a naga bug, [gfx-rs/wgpu#7696](https://github.com/gfx-rs/wgpu/issues/7696), so GPU validation (ARCHITECTURE.md "GPU validation") can't report invalid SPIR-V of that kind. The callback also drops a swapchain-resize race (`VUID-VkSwapchainCreateInfoKHR-pNext-07781`), an OBS-layer bug, a bug of layers 1.3.240 to 1.3.250 only (`VUID-vkCmdEndDebugUtilsLabelEXT-commandBuffer-01912`), and a suspected layer bug in `vkCmdCopyImageToBuffer` (`VUID-vkCmdCopyImageToBuffer-pRegions-00184`, KhronosGroup/Vulkan-ValidationLayers#9276). We can't add a messenger of our own: the prebuilt wgpu-native doesn't expose its `VkInstance`.
+- **Check:** whether gfx-rs/wgpu#7696 is closed and the filter is gone from the wgpu-hal of the pinned wgpu-native (`src/webgpu-sys/wgpu-native-version`, its `Cargo.lock`'s wgpu-hal).
+- **Then:** bump wgpu-native, and drop the 10684 clause from ARCHITECTURE.md "GPU validation"'s accepted limitations (and this entry, if the other four are gone too or judged real false positives).
+
 ## wgpu D3D12: integer clears go through f32
 
 - **Since:** 2026-12-10 (Windows CI).

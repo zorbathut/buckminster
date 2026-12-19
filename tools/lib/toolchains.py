@@ -35,6 +35,8 @@ class Need(enum.Enum):
     # The pinned Rust toolchain's llvm-tools component (llvm-profdata, llvm-cov), which only coverage reads; not in rust-toolchain.toml, so no other command downloads it.
     LLVM_TOOLS = "llvm-tools"
     REPORTGENERATOR = "reportgenerator"
+    # What GPU validation needs beyond the engine's own switch (lib/gpuvalidation.py): the Vulkan validation layer on Linux and Windows, and D3D12's debug layer on Windows. Nothing on macOS, whose Metal validation is the OS's.
+    GPU_VALIDATION = "gpu-validation"
 
 
 # What each command resolves before it starts, so a command never provisions (or prompts for) what it doesn't use: no Chrome or Xvfb for a build. A command's set covers the commands it runs as subprocesses, or their resolution (and any prompt) would land after its own work.
@@ -43,8 +45,8 @@ BUILD = frozenset({Need.RUST, Need.DOTNET, Need.WGPU_NATIVE, Need.DXC, Need.EMDA
 RUN_DESKTOP = BUILD - {Need.EMDAWNWEBGPU}
 # pyright runs on Node; clippy runs webgpu-sys's build script, which links wgpu-native.
 CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE})
-# test's tail runs check and api.
-TEST = BUILD | CHECK
+# test's tail runs check and api; its suites render, validated at --gpu-validation's level (lib/gpuvalidation.py needs).
+TEST = BUILD | CHECK | {Need.GPU_VALIDATION}
 # Coverage builds the native half and the codegen, never the wasm link, and runs the native tests (GPU ones on a software driver).
 COVERAGE = RUN_DESKTOP | {Need.SOFTWARE_VULKAN, Need.LLVM_TOOLS, Need.REPORTGENERATOR}
 
@@ -112,6 +114,11 @@ class Toolchains:
     @property
     def safaridriver(self) -> str:
         return self._get(Need.SAFARI)
+
+    @property
+    def vulkan_layer_dir(self) -> str | None:
+        """The dir holding a Vulkan validation layer the loader wouldn't find by itself, for VK_ADD_LAYER_PATH; None where the system's is found without it."""
+        return self._get(Need.GPU_VALIDATION) or None
 
     @property
     def llvm_tools(self) -> str:
@@ -183,6 +190,9 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
         if Need.SOFTWARE_VULKAN in needs and sys.platform.startswith("linux"):
             from lib import xsession
             prerequisites.append(xsession.LAVAPIPE)
+        if Need.GPU_VALIDATION in needs:
+            resolved[Need.GPU_VALIDATION] = _ensure_vulkan_layer(session)
+            prerequisites += _GPU_VALIDATION_PREREQUISITES
         if prerequisites:
             provision.require(session, prerequisites, provision.package_manager())
         if browsers_here:
@@ -421,6 +431,66 @@ REPORTGENERATOR = provision.Artifact(
     unsupported="ReportGenerator is platform-independent; this platform's key is missing from the table.",
     sha256=lambda url: _REPORTGENERATOR_SHA256,
 )
+
+
+# --- GPU validation's layers (lib/gpuvalidation.py) ---
+
+_VULKAN_LAYER_MANIFEST = "VkLayer_khronos_validation.json"
+
+
+def _linux_vulkan_layer_present() -> bool:
+    """Whether the Vulkan loader finds a Khronos validation layer: its manifest in a dir VK_LAYER_PATH or VK_ADD_LAYER_PATH names, or in an explicit-layer dir the loader searches (the XDG config and data dirs, /usr/local/etc, /etc)."""
+    config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    config_dirs = os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg"
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    data_dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    roots = [config_home, *config_dirs.split(":"), "/usr/local/etc", "/etc", data_home, *data_dirs.split(":")]
+    named = [directory for variable in ("VK_LAYER_PATH", "VK_ADD_LAYER_PATH") for directory in os.environ.get(variable, "").split(":")]
+    candidates = [*named, *(os.path.join(root, "vulkan", "explicit_layer.d") for root in roots if root)]
+    return any(os.path.exists(os.path.join(directory, _VULKAN_LAYER_MANIFEST)) for directory in candidates if directory)
+
+
+def _graphics_tools_present() -> bool:
+    return os.path.exists(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "d3d12SDKLayers.dll"))
+
+
+_GRAPHICS_TOOLS_CAPABILITY = "Tools.Graphics.DirectX~~~~0.0.1.0"
+
+_GPU_VALIDATION_PREREQUISITES: list[provision.Prerequisite] = util.platformswitch(
+    # The distro's layer, the version its loader is packaged with.
+    linux=[provision.Prerequisite(name="the Vulkan validation layer", purpose="GPU validation on Vulkan", present=_linux_vulkan_layer_present, packages={"pacman": ("vulkan-validation-layers",), "apt-get": ("vulkan-validationlayers",), "dnf": ("vulkan-validation-layers",)}, manual="install Khronos' Vulkan validation layer (VkLayer_khronos_validation) with your package manager")],
+    # D3D12's debug layer ships only as this optional Windows feature; DISM needs an administrator's shell.
+    windows=[provision.Prerequisite(name="Windows' Graphics Tools", purpose="GPU validation on D3D12 (its debug layer, d3d12SDKLayers.dll)", present=_graphics_tools_present, command=lambda _manager: ["dism", "/online", "/add-capability", f"/capabilityname:{_GRAPHICS_TOOLS_CAPABILITY}"], manual=f"in an administrator's shell, run `dism /online /add-capability /capabilityname:{_GRAPHICS_TOOLS_CAPABILITY}` (or Settings > Optional features > Graphics Tools)")],
+    mac=[],
+)
+
+# Khronos publishes no pinnable desktop build of the layer (only a moving nightly), so Windows' comes out of a pinned LunarG SDK, installed copy-only (no registry, no environment) and pruned to the layer.
+_VULKAN_SDK_VERSION = "1.4.370.0"
+_VULKAN_SDK_SHA256 = "05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102"
+_VULKAN_LAYER = provision.Artifact(
+    name="vulkan-validation-layer",
+    version=_VULKAN_SDK_VERSION,
+    assets={
+        ("windows", "AMD64"): provision.Installer(
+            url=f"https://sdk.lunarg.com/sdk/download/{_VULKAN_SDK_VERSION}/windows/vulkansdk-windows-X64-{_VULKAN_SDK_VERSION}.exe",
+            arguments=lambda into: ["--root", into, "--accept-licenses", "--default-answer", "--confirm-command", "install", "copy_only=1"],
+            keep=(os.path.join("Bin", _VULKAN_LAYER_MANIFEST), os.path.join("Bin", "VkLayer_khronos_validation.dll")),
+            probe=os.path.join("Bin", _VULKAN_LAYER_MANIFEST),
+        ),
+    },
+    unsupported="Install a Vulkan SDK (https://vulkan.lunarg.com/sdk/home) and set VULKAN_SDK, or run with --gpu-validation off.",
+    sha256=lambda url: _VULKAN_SDK_SHA256,
+)
+
+
+def _ensure_vulkan_layer(session: provision.Session) -> str:
+    """The dir VK_ADD_LAYER_PATH points at, or "" where the loader finds the layer by itself: Linux's is the distro's (a prerequisite), macOS has no Vulkan here, and Windows uses an installed Vulkan SDK's (VULKAN_SDK), else the pinned one."""
+    if not sys.platform.startswith("win"):
+        return ""
+    sdk = os.environ.get("VULKAN_SDK")
+    if sdk and os.path.exists(os.path.join(sdk, "Bin", _VULKAN_LAYER_MANIFEST)):
+        return os.path.join(sdk, "Bin")
+    return os.path.join(provision.resolve_artifact(session, _VULKAN_LAYER), "Bin")
 
 
 # --- .NET SDK and its wasm-tools workload (the pin lives in global.json; its sdk.paths lets a bare dotnet find .tools/dotnet) ---

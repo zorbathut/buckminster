@@ -25,6 +25,12 @@ class Judge(unittest.TestCase):
     def test_any_stderr_fails_even_with_exit_zero_and_the_sentinel(self) -> None:
         self.assertEqual(len(desktopsmoke.judge(0, _CLEAN, "[buckminster:2] cs late warning\n")), 1)
 
+    def test_metals_validation_notice_alone_passes_and_nothing_beside_it_does(self) -> None:
+        notice = "2026-12-19 13:57:04.547 Buckminster.Demo[84483:203437] Metal API Validation Enabled\n"
+        self.assertEqual(desktopsmoke.judge(0, _CLEAN, notice), [])
+        self.assertEqual(len(desktopsmoke.judge(0, _CLEAN, notice + "[buckminster:2] cs late warning\n")), 1)
+        self.assertEqual(len(desktopsmoke.judge(0, _CLEAN, "Metal API Validation Enabled, and more\n")), 1)
+
     def test_every_reason_is_reported_and_each_reads_differently(self) -> None:
         reasons = desktopsmoke.judge(3, "", "boom\n")
         self.assertEqual(len(reasons), 3)

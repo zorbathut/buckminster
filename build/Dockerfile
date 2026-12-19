@@ -5,14 +5,14 @@ FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d150
 
 # Every system prerequisite is baked in, and jobs never install packages: they run as the worker's own uid, unprivileged on some workers, and the tool's provisioning (BUCKMINSTER_PROVISION_YES unset) fails naming any package missing here.
 # - What the tool needs before it can provision anything: Python with venv for its bootstrap, git, and what its downloads and the .NET SDK it installs need (ICU, OpenSSL, zlib).
-# - The provisioner's own system prerequisites (tools/lib/toolchains.py, tools/lib/windowsmoke.py; a test checks each is listed here): the C toolchain Rust links through, libudev's development files and pkg-config for the gamepad package's gilrs, and the windowed smoke's Xvfb, xdotool, ImageMagick, lavapipe and winit's X11 keyboard library.
+# - The provisioner's own system prerequisites (tools/lib/toolchains.py, tools/lib/windowsmoke.py; a test checks each is listed here): the C toolchain Rust links through, libudev's development files and pkg-config for the gamepad package's gilrs, and the windowed smoke's Xvfb, xdotool, ImageMagick, lavapipe and winit's X11 keyboard library, and the Vulkan validation layer the native rows render under (tools/lib/gpuvalidation.py).
 # - Chrome's libraries, from the pinned Chrome's deb.deps (toolchains.chrome_deb_packages). A Chrome bump can change them; the provisioning phase then names what's missing.
 # - Firefox's libraries beyond those (toolchains._FIREFOX_PACKAGES).
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     python3 python3-venv git curl ca-certificates xz-utils unzip libicu74 libssl3t64 zlib1g locales \
     build-essential libudev-dev pkg-config \
-    xvfb xdotool imagemagick mesa-vulkan-drivers libxkbcommon-x11-0 \
+    xvfb xdotool imagemagick mesa-vulkan-drivers libxkbcommon-x11-0 vulkan-validationlayers \
     fonts-liberation libasound2t64 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libc6 libcairo2 libcups2 libcurl3-gnutls libdbus-1-3 libexpat1 libgbm1 libglib2.0-0 libgtk-3-0 libnspr4 libnss3 libpango-1.0-0 libudev1 libvulkan1 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 wget xdg-utils \
     libx11-xcb1 \
  && rm -rf /var/lib/apt/lists/*
