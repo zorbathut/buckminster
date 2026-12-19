@@ -374,8 +374,8 @@ def _tls_context() -> ssl.SSLContext:
 
 
 def open_url(url: str, timeout: float) -> http.client.HTTPResponse:
-    """urlopen for every fetch under tools/, verifying TLS through the OS trust store. build/test_remote.py is stdlib-only by design and fetches with plain urlopen."""
-    return urllib.request.urlopen(url, timeout=timeout, context=_tls_context())
+    """urlopen for every fetch under tools/, verifying TLS through the OS trust store, under a User-Agent of its own: LunarG's SDK downloads refuse urllib's default with a 403. build/test_remote.py is stdlib-only by design and fetches with plain urlopen."""
+    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "buckminster-tools"}), timeout=timeout, context=_tls_context())
 
 
 def download(url: str, dest: str) -> None:
