@@ -27,6 +27,14 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
   4. Drop `set_clear_draw` and `backend_is_d3d12` from `src/rll/rust/render.rs`, the probe's tests there, the canary test, the clear-draw tests and `integer_clears_are_exact`'s drawn half in `src/rll/rust/resource.rs`.
   5. Drop the sentence about it in ARCHITECTURE (`src/rll`).
 
+## AMD's Vulkan driver: parallel demesnes crash it
+
+- **Since:** 2026-12-19 (the rll suite's parallel tests on the AMD Windows box).
+- **Waiting on:** an AMD Windows driver whose Vulkan driver (amdvlk64.dll) survives instances and devices being created and destroyed on several threads at once. Seen on a Radeon RX 570 (Polaris) with Adrenalin 25.8.1 and 26.12.1 (drivers 31.0.21923.11000 and 31.0.21927.6001): a fastfail (0xc0000409) in amdvlk64.dll in about one in 25 loaded runs of the rll lib tests. Polaris is on AMD's legacy driver branch, so a fix there is unlikely; newer AMD cards are untested.
+- **What we do meanwhile:** every native process keeps one extra instance alive from its first render init to its exit (`INSTANCE_ANCHOR` in `src/rll/rust/render.rs`), so the driver's process-wide state is never torn down and rebuilt under a racing thread.
+- **Check:** on an AMD Windows machine with a newer driver, delete `INSTANCE_ANCHOR` and its `call_once` in `render_init_start`, build the rll lib tests (`cargo test -p buckminster-rll --lib --no-run` from `src/`), and run that test binary at its default thread count 300 times, with `./tool.bat test` running back to back in the same checkout as load. Before the anchor this crashed about one run in 25. A bare churn of threads bringing demesnes to Ready and destroying them didn't reproduce it, so use the suite.
+- **Then:** the anchor stays while Polaris cards are supported, since their legacy branch is unlikely to be fixed; once they aren't, run the check on a current RDNA card and driver. If 300 runs pass without the anchor, drop `INSTANCE_ANCHOR`, its `call_once` and its comment from `src/rll/rust/render.rs`, the GL comment's sentence pointing at it, and the anchor's mentions from ARCHITECTURE (`src/rll`).
+
 ## Firefox on Linux: WebGPU behind a pref
 
 - **Since:** 2026-12-10 (Firefox in test-all).

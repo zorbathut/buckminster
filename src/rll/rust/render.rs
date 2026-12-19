@@ -1050,9 +1050,17 @@ pub(crate) fn render_reports_pending(demesne: Rid<handle::Demesne>) -> Result<u3
     })
 }
 
+// Every native process keeps one instance alive from its first render init to its exit: AMD's Vulkan driver crashes when instances and devices are created and destroyed on several threads at once, most likely because it tears down process-wide state when its last instance goes away and rebuilds it while another thread is mid-creation. Nothing reads the anchor, and its handle is deliberately leaked rather than released, so it is process infrastructure rather than any demesne's state, and it outlives Engine cycles on purpose, since the rebuild is the racy part. It isn't gated on the vendor: that's only known once an instance exists, and every installed Vulkan driver loads at instance creation whichever adapter is later picked. It's made by `instance_create` exactly as a demesne's instance is, DX12 included, because that's the shape the measurement below ran.
+//
+// Seen on a Radeon RX 570 (Polaris), Windows 10, drivers 31.0.21923.11000 and 31.0.21927.6001: a fastfail (0xc0000409) in amdvlk64.dll in about one in 25 loaded runs of the rll suite's parallel tests. Page heap caught the driver freeing a block and then reading it inside device creation while another thread was in vkDestroyInstance; a lock around every instance and device create and release only cut it to one in 177, and leaving out the implicit Vulkan layers or D3D12 didn't help. With the anchor, none in 300. WAITING.md has how to tell whether a driver still needs it.
+//
+// Nothing under the Once may panic (it holds FFI and one log call), since a panic would poison the Once and every later render init with it. The lock checker can't see a Once; nothing under it takes an engine lock but logging's leaf locks.
+#[cfg(not(target_os = "emscripten"))]
+static INSTANCE_ANCHOR: std::sync::Once = std::sync::Once::new();
+
 // GL is left out of every native instance: with it in the set, an AMD Windows driver crashes when instances are created on several threads at once, and GL's init runs in wgpuCreateInstance whichever adapter is later chosen. Without it, a Linux machine with no Vulkan driver fails render init, and one whose only Vulkan driver is software (lavapipe) renders on the CPU where it might have used the GPU through GL.
 //
-// Seen on a Radeon RX 570 (Polaris), driver 31.0.21923.11000, Windows 10, in the rll suite's parallel tests, in two shapes: heap corruption inside the GL driver (atio6axx.dll) under wgpu-hal's WGL init in wgpuCreateInstance while other threads ran the same init, which bare wgpu-native reproduces with 16 threads each creating an instance; and an access violation reading 0xffffffffffffffff inside the Vulkan driver (amdvlk64.dll) in wgpuAdapterRequestDevice, which a lock around instance and device creation didn't prevent, and whose link to GL is inferred, not shown (likely the GL driver's corruption surfacing later). Both went away with GL excluded (0 crashes in 60 runs, from 5), so don't add GL back without rerunning the parallel suite on such a machine.
+// Seen on a Radeon RX 570 (Polaris), driver 31.0.21923.11000, Windows 10, in the rll suite's parallel tests: heap corruption inside the GL driver (atio6axx.dll) under wgpu-hal's WGL init in wgpuCreateInstance while other threads ran the same init, which bare wgpu-native reproduces with 16 threads each creating an instance. A second shape, an access violation reading 0xffffffffffffffff inside the Vulkan driver (amdvlk64.dll) in wgpuAdapterRequestDevice that a lock around instance and device creation didn't prevent, was first blamed on GL (0 crashes in 60 runs with GL excluded, from 5); it is more likely the Vulkan driver's own race that `INSTANCE_ANCHOR` covers, which runs about one in 25, so that 0 in 60 was partly luck (inferred, not shown). Don't add GL back without rerunning the 16-thread reproduction on such a machine.
 #[cfg(not(target_os = "emscripten"))]
 fn instance_create() -> wg::WGPUInstance {
     use buckminster_webgpu_sys::wgpu_native as wgn;
@@ -1105,6 +1113,15 @@ pub(crate) fn render_init_start(demesne: Rid<handle::Demesne>) -> Result<(), Ffi
             return Ok(());
         }
         let completions = Arc::new(Mutex::new(&LOCK_RLL_COMPLETIONS, Completions::default()));
+        // Ahead of this demesne's own instance, so the anchor exists before any demesne's can be the last to go.
+        #[cfg(not(target_os = "emscripten"))]
+        INSTANCE_ANCHOR.call_once(|| {
+            if instance_create().is_null() {
+                log::warn!(
+                    "render_init_start: the process's anchor instance couldn't be created, so parallel demesnes may crash some AMD drivers"
+                );
+            }
+        });
         let instance = instance_create();
         if instance.is_null() {
             init_failed(
