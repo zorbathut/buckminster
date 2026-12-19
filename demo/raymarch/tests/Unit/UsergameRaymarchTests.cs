@@ -33,10 +33,7 @@ public class UsergameRaymarchTests
         WindowingHarness harness = new WindowingHarness(platform);
         // The project lists the stage, whose module the host boots between its own and the game's.
         IModule[] packageModules = { new ModuleStage() };
-        List<IModule> modules = new List<IModule>(harness.Modules);
-        modules.AddRange(packageModules);
-        modules.AddRange(new UsergameRaymarch().Compose(new UsergameContext("test", harness.Modules, packageModules)));
-        return new Rig { Harness = harness, Platform = platform, Modules = modules.ToArray() };
+        return new Rig { Harness = harness, Platform = platform, Modules = UsergameBoot.BootList(new UsergameRaymarch(), harness.Modules, packageModules) };
     }
 
     // Iterates with time frozen until the demo has presented a frame to its window, which takes as many iterates as its render device takes to get ready.

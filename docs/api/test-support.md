@@ -87,4 +87,11 @@ public static class TestTurn
 {
     public static Task Next();
 }
+
+/// A game's boot list as a host composes it, for the game's tests to hand an EngineScope: the host's modules (a test harness's), then the project's package modules, then the usergame's, and the module running its Started and Stopping, so the tests run the game as the host would.
+public static class UsergameBoot
+{
+    /// The boot list for usergame, as HostBoot.BootList composes it (Compose runs here, once), with the project name "test", which is what the game's context reports. Hand it to the scope whole: a module appended after it would initialize after the usergame's Started.
+    public static IModule[] BootList(IUsergame usergame, IReadOnlyList<IModule> hostModules, IReadOnlyList<IModule> packageModules);
+}
 ```

@@ -6,7 +6,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// HostBoot's composition: what a host's platform contributes, the package modules, what the usergame adds, and the no-code case.
+// HostBoot's composition: what a host's platform contributes, the package modules, what the usergame adds (its modules, then the module running its hooks), and the no-code case.
 [TestFixture]
 public class HostBootTests
 {
@@ -57,20 +57,21 @@ public class HostBootTests
         }
     }
 
+    // The usergame's own hooks ride on a module of core's, named here by its type.
     private static string[] Names(IReadOnlyList<IModule> modules)
     {
-        return modules.Select(module => ((ModuleNamed)module).Name).ToArray();
+        return modules.Select(module => module is ModuleNamed named ? named.Name : module.GetType().Name).ToArray();
     }
 
     private static readonly IModule[] PackageModules = { new ModuleNamed("package-a"), new ModuleNamed("package-b") };
 
     [Test]
-    public void BootList_PlatformModulesThenThePackagesThenTheUsergames()
+    public void BootList_PlatformModulesThenThePackagesThenTheUsergamesThenItsHooks()
     {
         PlatformFake platform = new PlatformFake();
         UsergameFake usergame = new UsergameFake();
         IReadOnlyList<IModule> modules = HostBoot.BootList("proj", usergame, PackageModules, platform);
-        Assert.That(Names(modules), Is.EqualTo(new[] { "platform-a", "platform-b", "package-a", "package-b", "game" }));
+        Assert.That(Names(modules), Is.EqualTo(new[] { "platform-a", "platform-b", "package-a", "package-b", "game", "ModuleUsergame" }));
         Assert.That(usergame.Seen!.ProjectName, Is.EqualTo("proj"));
         Assert.That(usergame.Seen.HostModules, Is.EqualTo(platform.Modules));
         Assert.That(usergame.Seen.PackageModules, Is.EqualTo(PackageModules));
