@@ -581,6 +581,7 @@ dependencies = [
  "buckminster-general",
  "buckminster-test-support",
  "buckminster-webgpu-sys",
+ "libloading",
  "log",
  "raw-window-handle",
  "raw-window-metal",

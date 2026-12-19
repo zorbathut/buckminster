@@ -31,3 +31,5 @@ raw-window-metal = "1.1"
 [dev-dependencies]
 # Every test runs under the strict test logger (#[buckminster_test_support::test]).
 buckminster-test-support = { path = "../test-support" }
+# The live-validation test asks the system's Vulkan loader and D3D12 for their layers directly, since wgpu reports a missing layer below what the log forwards.
+libloading = "0.8"

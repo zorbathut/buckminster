@@ -59,8 +59,9 @@ class Needs(unittest.TestCase):
         self.assertEqual(gpuvalidation.needs(renders, Level.ON), renders)
         self.assertEqual(gpuvalidation.needs(frozenset({toolchains.Need.RUST}), Level.GPU_ASSISTED), {toolchains.Need.RUST})
 
-    def test_test_and_run_declare_the_layers(self) -> None:
+    def test_test_validates_and_run_declares_the_layers(self) -> None:
         self.assertIn(toolchains.Need.GPU_VALIDATION, toolchains.TEST)
+        self.assertIsNot(gpuvalidation.TEST_DEFAULT, Level.OFF)
         run = toolchains.command_needs("run")
         assert run is not None
         self.assertIn(toolchains.Need.GPU_VALIDATION, run)

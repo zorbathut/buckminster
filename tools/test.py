@@ -1,6 +1,6 @@
 """Builds and runs the quick native test slice, the one a commit has to pass.
 
-It builds, runs the Rust and C# test suites natively, then the static gates (`./tool.bat check`, `./tool.bat api --check`): the quick slice, and the one command a commit has to pass. --gpu-validation runs the suites under GPU validation (ARCHITECTURE.md "GPU validation"). The full multi-target matrix is `./tool.bat test-all`."""
+It builds, runs the Rust and C# test suites natively, then the static gates (`./tool.bat check`, `./tool.bat api --check`): the quick slice, and the one command a commit has to pass. The suites run under GPU validation (ARCHITECTURE.md "GPU validation") unless --gpu-validation says otherwise. The full multi-target matrix is `./tool.bat test-all`."""
 
 import os
 import sys

@@ -104,4 +104,93 @@ mod tests {
         );
         assert_eq!(on & wgn::WGPUInstanceFlag_GPUBasedValidation, 0);
     }
+
+    /// Validation is live wherever a validating run renders: the layers it turns on are where this process's loader looks, or on macOS, Metal's switch is set. wgpu asks for the Vulkan layer and D3D12's debug layer itself, but reports a missing one only at Debug, which the log never sees, so a run whose environment lost the layer would otherwise pass unvalidated.
+    #[buckminster_test_support::test]
+    fn the_validation_layers_are_reachable_when_validating() {
+        if GpuValidation::process() == Ok(GpuValidation::Off) {
+            return;
+        }
+        assert!(
+            GpuValidation::process().is_ok(),
+            "{ENV} is unreadable: {:?}",
+            GpuValidation::process()
+        );
+        #[cfg(target_os = "linux")]
+        assert_vulkan_layer(VULKAN_LOADER);
+        #[cfg(windows)]
+        {
+            // No Vulkan driver (GitHub's runners) means no loader, and D3D12 renders.
+            if loaded_for_good(VULKAN_LOADER).is_ok() {
+                assert_vulkan_layer(VULKAN_LOADER);
+            }
+            loaded_for_good("d3d12SDKLayers.dll").expect(
+                "D3D12's debug layer (d3d12SDKLayers.dll, Windows' Graphics Tools) isn't loadable",
+            );
+        }
+        // Metal's validation is the OS's, switched by its variable alone.
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            std::env::var("MTL_DEBUG_LAYER").as_deref(),
+            Ok("1"),
+            "MTL_DEBUG_LAYER isn't reaching this process"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    const VULKAN_LOADER: &str = "libvulkan.so.1";
+    #[cfg(windows)]
+    const VULKAN_LOADER: &str = "vulkan-1.dll";
+
+    /// `name`, loaded and never unloaded: the Vulkan loader, and the layers enumerating pulls in, are the same libraries wgpu's instances use in tests on other threads, and unloading them from under those can crash the process (the suspected cause of one SIGSEGV in the rll suite on ilmarinen, which didn't recur).
+    #[cfg(any(target_os = "linux", windows))]
+    fn loaded_for_good(name: &str) -> Result<&'static libloading::Library, libloading::Error> {
+        Ok(Box::leak(Box::new(unsafe {
+            libloading::Library::new(name)
+        }?)))
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    fn assert_vulkan_layer(loader: &str) {
+        #[repr(C)]
+        struct VkLayerProperties {
+            layer_name: [std::ffi::c_char; 256],
+            spec_version: u32,
+            implementation_version: u32,
+            description: [std::ffi::c_char; 256],
+        }
+        type Enumerate = unsafe extern "system" fn(*mut u32, *mut VkLayerProperties) -> i32;
+        let library = loaded_for_good(loader)
+            .unwrap_or_else(|error| panic!("the Vulkan loader ({loader}) isn't loadable: {error}"));
+        let enumerate: libloading::Symbol<Enumerate> =
+            unsafe { library.get(b"vkEnumerateInstanceLayerProperties\0") }
+                .expect("the Vulkan loader has no vkEnumerateInstanceLayerProperties");
+        let mut count = 0;
+        assert_eq!(
+            unsafe { enumerate(&mut count, std::ptr::null_mut()) },
+            0,
+            "counting the Vulkan layers failed"
+        );
+        let mut layers = Vec::with_capacity(count as usize);
+        assert_eq!(
+            unsafe { enumerate(&mut count, layers.as_mut_ptr()) },
+            0,
+            "listing the Vulkan layers failed"
+        );
+        unsafe { layers.set_len(count as usize) };
+        let names: Vec<String> = layers
+            .iter()
+            .map(|layer| {
+                unsafe { std::ffi::CStr::from_ptr(layer.layer_name.as_ptr()) }
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert!(
+            names
+                .iter()
+                .any(|name| name == "VK_LAYER_KHRONOS_validation"),
+            "the Vulkan loader finds no VK_LAYER_KHRONOS_validation, only {names:?}; is VK_ADD_LAYER_PATH reaching this process?"
+        );
+    }
 }
