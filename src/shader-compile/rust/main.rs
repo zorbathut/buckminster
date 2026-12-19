@@ -15,6 +15,8 @@ enum Outcome {
         wgsl: String,
         entry_points: Vec<EntryPoint>,
         resources: Vec<Resource>,
+        // What the build should tell the author without failing it (vulkan_layout_warnings).
+        warnings: Vec<String>,
     },
     Failed {
         error: String,
@@ -383,7 +385,7 @@ fn compile_module(module: &naga::Module, info: &ModuleInfo) -> Result<Outcome, S
             error.emit_to_string(&text)
         )
     })?;
-    Validator::new(ValidationFlags::all(), Capabilities::default())
+    let provided_info = Validator::new(ValidationFlags::all(), Capabilities::default())
         .validate(&provided)
         .map_err(|error| {
             format!(
@@ -397,10 +399,172 @@ fn compile_module(module: &naga::Module, info: &ModuleInfo) -> Result<Outcome, S
         entry.name = written.name.clone();
     }
     Ok(Outcome::Compiled {
+        warnings: vulkan_layout_warnings(&provided, &provided_info)?,
         wgsl: text,
         entry_points,
         resources: reflect_resources(module)?,
     })
+}
+
+// The SPIR-V words vulkan_layout_warnings reads (SPIR-V spec, section 3).
+const OP_NAME: u32 = 5;
+const OP_TYPE_ARRAY: u32 = 28;
+const OP_TYPE_RUNTIME_ARRAY: u32 = 29;
+const OP_TYPE_STRUCT: u32 = 30;
+const OP_TYPE_POINTER: u32 = 32;
+const OP_VARIABLE: u32 = 59;
+const OP_DECORATE: u32 = 71;
+const OP_MEMBER_DECORATE: u32 = 72;
+const DECORATION_ARRAY_STRIDE: u32 = 6;
+const DECORATION_MATRIX_STRIDE: u32 = 7;
+const DECORATION_OFFSET: u32 = 35;
+const STORAGE_CLASS_PRIVATE: u32 = 6;
+const STORAGE_CLASS_FUNCTION: u32 = 7;
+
+/// The provider's naga (29.0.3) gives every struct and array type explicit layout (Offset, ArrayStride, MatrixStride), which Vulkan forbids from SPIR-V 1.5 on for the types of Function and Private variables (VUID-StandaloneSpirv-None-10684, gfx-rs/wgpu#7696); drivers accept it so far, and wgpu silences the validation layer's report. So for each entry point this writes the SPIR-V the provider's Vulkan backend will (wgpu-hal 29.0.3's options for a Vulkan 1.3 device, src/vulkan/adapter.rs naga_options, minus what can't add a variable) and names, as a warning, the Function and Private variables whose type carries layout: a local or static struct or array, or an array naga spilled to a local to index at run time. Workgroup variables (HLSL groupshared) are left out on purpose, though equally invalid: HLSL has no other way to write them. See WAITING.md "naga: explicit layout on local and groupshared variables' types".
+fn vulkan_layout_warnings(module: &naga::Module, info: &ModuleInfo) -> Result<Vec<String>, String> {
+    use naga::back::spv as spv_out;
+    let options = spv_out::Options {
+        lang_version: (1, 6),
+        // DEBUG for OpName, so a warning can name what naga kept of the variable's name.
+        flags: spv_out::WriterFlags::DEBUG
+            | spv_out::WriterFlags::LABEL_VARYINGS
+            | spv_out::WriterFlags::FORCE_POINT_SIZE,
+        bounds_check_policies: naga::proc::BoundsCheckPolicies {
+            index: naga::proc::BoundsCheckPolicy::Restrict,
+            buffer: naga::proc::BoundsCheckPolicy::Restrict,
+            image_load: naga::proc::BoundsCheckPolicy::Restrict,
+            binding_array: naga::proc::BoundsCheckPolicy::Unchecked,
+        },
+        ..spv_out::Options::default()
+    };
+    let mut warnings = Vec::new();
+    for entry in &module.entry_points {
+        // As the provider does before writing a pipeline's SPIR-V; the build passes no constants, so overrides take their defaults.
+        let (resolved, resolved_info) = naga::back::pipeline_constants::process_overrides(
+            module,
+            info,
+            Some((entry.stage, &entry.name)),
+            &naga::back::PipelineConstants::default(),
+        )
+        .map_err(|error| {
+            format!(
+                "entry point '{}': naga could not resolve its overrides for the Vulkan check: {error}",
+                entry.name
+            )
+        })?;
+        let pipeline = spv_out::PipelineOptions {
+            shader_stage: entry.stage,
+            entry_point: entry.name.clone(),
+        };
+        let words = spv_out::write_vec(&resolved, &resolved_info, &options, Some(&pipeline))
+            .map_err(|error| {
+                format!(
+                    "entry point '{}': naga could not write the SPIR-V the Vulkan check reads: {error}",
+                    entry.name
+                )
+            })?;
+        let variables = layout_bearing_variables(&words);
+        if variables.is_empty() {
+            continue;
+        }
+        let named: Vec<String> = variables
+            .iter()
+            .flatten()
+            .map(|name| format!("`{name}`"))
+            .collect();
+        let unnamed = variables.iter().filter(|name| name.is_none()).count();
+        let mut which = named.join(", ");
+        if unnamed > 0 {
+            which += &format!(
+                "{}{unnamed} unnamed",
+                if which.is_empty() { "" } else { " and " }
+            );
+        }
+        warnings.push(format!(
+            "[PLACEHOLDER-COPY: entry point '{}' keeps a struct or array in a local or static variable, or indexes an array with a value known only at run time (naga's variables: {which}). On desktop Vulkan the provider compiles that to SPIR-V Vulkan forbids (explicit layout on a Function or Private variable's type, gfx-rs/wgpu#7696): drivers accept it today, but a stricter one could refuse the shader. A constant table can move into a cbuffer.]",
+            entry.name
+        ));
+    }
+    Ok(warnings)
+}
+
+/// The Function and Private variables of a SPIR-V module whose type carries explicit layout, through its members or elements, by their OpName if any, in declaration order.
+fn layout_bearing_variables(words: &[u32]) -> Vec<Option<String>> {
+    use std::collections::{HashMap, HashSet};
+    let mut names: HashMap<u32, String> = HashMap::new();
+    let mut laid_out: HashSet<u32> = HashSet::new();
+    let mut parts: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut pointees: HashMap<u32, u32> = HashMap::new();
+    let mut variables: Vec<(u32, u32)> = Vec::new();
+    // Past the five-word header, each instruction's first word is its word count above its opcode.
+    let mut at = 5;
+    while at < words.len() {
+        let count = (words[at] >> 16) as usize;
+        assert!(
+            count > 0,
+            "naga wrote a SPIR-V instruction of no words at word {at}"
+        );
+        let operands = &words[at + 1..at + count];
+        match words[at] & 0xffff {
+            OP_NAME => {
+                let bytes: Vec<u8> = operands[1..]
+                    .iter()
+                    .flat_map(|word| word.to_le_bytes())
+                    .collect();
+                let end = bytes
+                    .iter()
+                    .position(|&byte| byte == 0)
+                    .unwrap_or(bytes.len());
+                names.insert(
+                    operands[0],
+                    String::from_utf8_lossy(&bytes[..end]).into_owned(),
+                );
+            }
+            OP_DECORATE if operands[1] == DECORATION_ARRAY_STRIDE => {
+                laid_out.insert(operands[0]);
+            }
+            OP_MEMBER_DECORATE
+                if matches!(operands[2], DECORATION_OFFSET | DECORATION_MATRIX_STRIDE) =>
+            {
+                laid_out.insert(operands[0]);
+            }
+            OP_TYPE_STRUCT => {
+                parts.insert(operands[0], operands[1..].to_vec());
+            }
+            OP_TYPE_ARRAY | OP_TYPE_RUNTIME_ARRAY => {
+                parts.insert(operands[0], vec![operands[1]]);
+            }
+            OP_TYPE_POINTER => {
+                pointees.insert(operands[0], operands[2]);
+            }
+            OP_VARIABLE
+                if matches!(operands[2], STORAGE_CLASS_FUNCTION | STORAGE_CLASS_PRIVATE) =>
+            {
+                variables.push((operands[1], operands[0]));
+            }
+            _ => {}
+        }
+        at += count;
+    }
+    // Types are declared before use, so this recursion ends.
+    fn carries_layout(ty: u32, laid_out: &HashSet<u32>, parts: &HashMap<u32, Vec<u32>>) -> bool {
+        laid_out.contains(&ty)
+            || parts.get(&ty).is_some_and(|members| {
+                members
+                    .iter()
+                    .any(|&member| carries_layout(member, laid_out, parts))
+            })
+    }
+    variables
+        .into_iter()
+        .filter(|(_, pointer)| {
+            pointees
+                .get(pointer)
+                .is_some_and(|&pointee| carries_layout(pointee, &laid_out, &parts))
+        })
+        .map(|(id, _)| names.get(&id).cloned())
+        .collect()
 }
 
 fn outcome(spirv: &[u8]) -> Outcome {
@@ -492,6 +656,139 @@ mod tests {
             ["fs2", "cs3"],
             "the writer renamed neither, so this test no longer covers a rename"
         );
+    }
+
+    fn layout_warnings(wgsl: &str) -> Vec<String> {
+        let module = naga::front::wgsl::parse_str(wgsl).expect("the test's WGSL parses");
+        let info = Validator::new(ValidationFlags::all(), Capabilities::default())
+            .validate(&module)
+            .expect("the test's WGSL validates");
+        vulkan_layout_warnings(&module, &info).expect("the check runs")
+    }
+
+    // A fragment entry point around a body, with structs no buffer uses.
+    fn fragment(body: &str) -> String {
+        format!(
+            "struct Pair {{ a: f32, b: f32 }}\nstruct Holder {{ items: array<f32, 4> }}\n@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{\n{body}\n}}\n"
+        )
+    }
+
+    // Also the WAITING.md tripwire ("naga: explicit layout on local and groupshared variables' types"): it fails once the provider's naga stops decorating a type only locals use (gfx-rs/wgpu#11034 or #11173).
+    #[buckminster_test_support::test]
+    fn a_local_struct_warns_naming_its_entry_point_and_variable() {
+        let warnings = layout_warnings(&fragment(
+            "var pair: Pair;\npair.a = at.x;\nreturn vec4<f32>(pair.a);",
+        ));
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("'fs'") && warnings[0].contains("`pair`"),
+            "{warnings:?}"
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_local_array_and_a_struct_holding_one_warn() {
+        assert_eq!(
+            layout_warnings(&fragment(
+                "var items: array<f32, 4>;\nitems[1] = at.x;\nreturn vec4<f32>(items[1]);"
+            ))
+            .len(),
+            1
+        );
+        assert_eq!(
+            layout_warnings(&fragment(
+                "var holder: Holder;\nholder.items[1] = at.x;\nreturn vec4<f32>(holder.items[1]);"
+            ))
+            .len(),
+            1
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_private_struct_warns() {
+        let wgsl = "struct Pair { a: f32, b: f32 }\nvar<private> kept: Pair;\n@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {\nkept.a = at.x;\nreturn vec4<f32>(kept.a);\n}\n";
+        assert_eq!(layout_warnings(wgsl).len(), 1);
+    }
+
+    // naga spills an array value to a local of its own to index it at run time, which no WGSL var shows and which has no name.
+    #[buckminster_test_support::test]
+    fn an_array_value_warns_only_when_indexed_at_run_time() {
+        let table = "let table = array<f32, 4>(0.1, 0.2, 0.3, 0.4);";
+        let warnings = layout_warnings(&fragment(&format!(
+            "{table}\nreturn vec4<f32>(table[u32(at.x) % 4u]);"
+        )));
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("1 unnamed"), "{warnings:?}");
+        assert_eq!(
+            layout_warnings(&fragment(&format!("{table}\nreturn vec4<f32>(table[2]);"))),
+            Vec::<String>::new()
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn values_and_buffers_pass() {
+        assert_eq!(
+            layout_warnings(&fragment(
+                "let pair = Pair(at.x, at.y);\nreturn vec4<f32>(pair.a + pair.b);"
+            )),
+            Vec::<String>::new()
+        );
+        let read = "struct Pair { a: f32, b: f32 }\n@group(0) @binding(0) var<uniform> pairs: Pair;\n@fragment fn fs() -> @location(0) vec4<f32> {\nlet copy = pairs;\nreturn vec4<f32>(copy.a + pairs.b);\n}\n";
+        assert_eq!(layout_warnings(read), Vec::<String>::new());
+    }
+
+    // A type a buffer shares with a local keeps its layout under #11034 too; only a fix like #11173's (an undecorated copy of the type) clears this one.
+    #[buckminster_test_support::test]
+    fn a_local_copy_of_a_buffers_struct_warns() {
+        let wgsl = "struct Pair { a: f32, b: f32 }\n@group(0) @binding(0) var<uniform> pairs: Pair;\n@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {\nvar copy = pairs;\ncopy.a = at.x;\nreturn vec4<f32>(copy.a);\n}\n";
+        assert_eq!(layout_warnings(wgsl).len(), 1);
+    }
+
+    // Workgroup variables are equally invalid but pass on purpose: HLSL's groupshared has no other form. A naga fix that covers them shows here.
+    #[buckminster_test_support::test]
+    fn a_workgroup_array_passes() {
+        let wgsl = "var<workgroup> shared_items: array<f32, 64>;\n@compute @workgroup_size(64) fn cs(@builtin(local_invocation_index) i: u32) {\nshared_items[i] = f32(i);\n}\n";
+        assert_eq!(layout_warnings(wgsl), Vec::<String>::new());
+    }
+
+    // Written per entry point, as the provider writes per pipeline: a helper counts only under the entry points that call it.
+    #[buckminster_test_support::test]
+    fn a_helper_warns_only_under_the_entry_points_that_call_it() {
+        let wgsl = "struct Pair { a: f32, b: f32 }\nfn helper(x: f32) -> f32 {\nvar pair: Pair;\npair.a = x;\nreturn pair.a;\n}\nfn unused(x: f32) -> f32 {\nvar pair: Pair;\npair.b = x;\nreturn pair.b;\n}\n@fragment fn calls() -> @location(0) vec4<f32> { return vec4<f32>(helper(1.0)); }\n@fragment fn plain() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }\n";
+        let warnings = layout_warnings(wgsl);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("'calls'"), "{warnings:?}");
+    }
+
+    #[buckminster_test_support::test]
+    fn a_module_with_an_override_is_checked_at_its_default() {
+        let wgsl = "override scale: f32 = 2.0;\nstruct Pair { a: f32, b: f32 }\n@fragment fn fs() -> @location(0) vec4<f32> {\nvar pair: Pair;\npair.a = scale;\nreturn vec4<f32>(pair.a);\n}\n";
+        assert_eq!(layout_warnings(wgsl).len(), 1);
+    }
+
+    // naga 29.0.3 decorates every struct and array, so only hand-built words reach a type whose layout is all inside it, as once naga decorates only what buffers use: a local struct, undecorated itself, holding an array type a buffer also uses.
+    #[buckminster_test_support::test]
+    fn layout_inside_an_undecorated_type_counts() {
+        let instruction = |opcode: u32, operands: &[u32]| {
+            let mut words = vec![((operands.len() as u32 + 1) << 16) | opcode];
+            words.extend_from_slice(operands);
+            words
+        };
+        let (float, array, length, wrapper, pointer, variable, buffer_pointer, buffer) =
+            (1, 2, 3, 4, 5, 6, 7, 8);
+        let words: Vec<u32> = [
+            vec![0x0723_0203, 0x0001_0600, 0, 9, 0],
+            instruction(OP_DECORATE, &[array, DECORATION_ARRAY_STRIDE, 4]),
+            instruction(OP_TYPE_ARRAY, &[array, float, length]),
+            instruction(OP_TYPE_STRUCT, &[wrapper, array]),
+            instruction(OP_TYPE_POINTER, &[pointer, STORAGE_CLASS_FUNCTION, wrapper]),
+            instruction(OP_VARIABLE, &[pointer, variable, STORAGE_CLASS_FUNCTION]),
+            // A uniform buffer's variable, which must carry layout, is no finding.
+            instruction(OP_TYPE_POINTER, &[buffer_pointer, 2, array]),
+            instruction(OP_VARIABLE, &[buffer_pointer, buffer, 2]),
+        ]
+        .concat();
+        assert_eq!(layout_bearing_variables(&words), vec![None]);
     }
 
     // The reflection JSON is the contract shadergen parses, so the fixture's whole outcome is pinned exactly (minus the WGSL text, which is naga's business): field names, the kind vocabulary, std140 offsets, register bindings, semantic normalization, struct inputs flattened, unused resources and inputs kept.

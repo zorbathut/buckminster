@@ -181,6 +181,18 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** naga's releases and changelog for row-major or non-square matrix fixes. naga's version moves with wgpu-native's pin (`src/webgpu-sys/wgpu-native-naga-version`).
 - **Then:** lift the refusal in `src/shader-compile/rust/main.rs` (the "non-square matrix" check and its test).
 
+## naga: explicit layout on local and groupshared variables' types
+
+- **Since:** 2026-12-19 (the Khronos validation layer on the AMD Windows box).
+- **Waiting on:** a wgpu-native release whose naga (`src/webgpu-sys/wgpu-native-naga-version`) stops putting `Offset`, `ArrayStride` and `MatrixStride` on the types of Function, Private and Workgroup variables, which Vulkan forbids from SPIR-V 1.5 on (VUID-StandaloneSpirv-None-10684): [gfx-rs/wgpu#7696](https://github.com/gfx-rs/wgpu/issues/7696), with fixes open as #11034 (every case but a type a buffer shares with a local) and #11173 (all of them), and #9295 (Workgroup alone) closed as stale. naga 29.0.3 decorates every struct and array type, so on desktop Vulkan (any Vulkan 1.2+ GPU) the provider turns a WGSL local or `var<private>` struct or array, an array it indexes at run time, and a `var<workgroup>` array or struct into SPIR-V the spec forbids. Drivers accept it so far, and wgpu-hal silences the validation layer's report (`vulkan/instance.rs`). The web is unaffected: browsers compile WGSL themselves.
+- **What we do meanwhile:** nothing at run time. The shader build warns, without failing, for each entry point whose Function or Private variables would carry layout (`vulkan_layout_warnings` in `src/shader-compile/rust/main.rs`, printed by shadergen), which in HLSL is a `static const` array, a local array indexed at run time, or a local struct DXC keeps. `groupshared` passes silently, since HLSL has no other way to write it. Known shaders it affects: the RLL's `ClearDraw` vertex shader (`var out`), which runs on Vulkan only when the rll tests force it on, and wgpu-core's timestamp normalization, which runs only with `AUTOMATIC_TIMESTAMP_NORMALIZATION`, a flag we don't set.
+- **Check:** whether #7696 has closed with a fix released in naga, and a wgpu-native release carries that naga; then bump wgpu-native in lockstep (`./tool.bat check` enforces the naga pair), reread wgpu-hal's Vulkan writer options (`vulkan/adapter.rs` `naga_options`, `vulkan/device.rs` `compile_stage`) against the copy in `vulkan_layout_warnings`, and run `cargo test -p buckminster-shader-compile`. `a_local_struct_warns_naming_its_entry_point_and_variable` fails once types only locals use lose their layout (#11034 or #11173); `a_local_copy_of_a_buffers_struct_warns` fails only once a type a buffer shares with a local gets an undecorated copy too (#11173); `a_workgroup_array_passes` fails once groupshared is fixed. A fix like #11173 also stops wgpu-hal silencing the VUID, so the validation layer reports any case left.
+- **Then:**
+  1. Once all three cases are fixed, drop `vulkan_layout_warnings`, `layout_bearing_variables` and their constants and tests from `src/shader-compile/rust/main.rs`, its `warnings` field and the `spv-out` feature (`src/shader-compile/Cargo.toml`), and the `warnings` key from `tests/reflect.json`.
+  2. Drop `Compiled.warnings` from `tools/lib/shaderreflect.py` and the printing in `shadergen.build_tree`, with its test.
+  3. Drop the warning's sentence from ARCHITECTURE "Shaders", and the CHANGELOG entry if still unreleased.
+  4. If only some cases are fixed, narrow the warning to the rest and its tests with it.
+
 ## .NET on the web runs on Mono, not CoreCLR
 
 - **Since:** the M2 wasm skeleton; recorded 2026-12-11.

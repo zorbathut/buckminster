@@ -1,5 +1,7 @@
 """Unit tests for shadergen: tree discovery, naming and its refusals, the emitted C#, the stamp's invalidation, failure attribution (with DXC and naga faked; the real pipeline is covered end to end by the rll triangle golden test), and the naga lockstep against the wgpu-native pin."""
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -214,6 +216,16 @@ class BuildTests(unittest.TestCase):
             with self.assertRaisesRegex(shadergen.ShaderError, r"tri\.hlsl: declares no entry points"):
                 fixture.build(_Fakes(outcomes={"tri.hlsl": shaderreflect.Compiled(wgsl="", entry_points=())}))
 
+    def test_a_warning_names_its_file_and_leaves_the_build_standing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = _Fixture(directory)
+            _write(os.path.join(fixture.project, "shaders", "tri.hlsl"), "")
+            warned = shaderreflect.Compiled(wgsl=_TRIANGLE.wgsl, entry_points=_TRIANGLE.entry_points, warnings=("a probe warning",))
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertTrue(fixture.build(_Fakes(outcomes={"shaders/tri.hlsl": warned})))
+            self.assertIn("warning: shaders/tri.hlsl: a probe warning", out.getvalue())
+            self.assertTrue(os.path.isfile(os.path.join(fixture.project, ".buckminster", "shaders", "ShaderTri.g.cs")))
+
     def test_entry_point_constants_come_from_nagas_output(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             fixture = _Fixture(directory)
@@ -364,10 +376,10 @@ class SetEmitTests(unittest.TestCase):
 
 class NagaOutputTests(unittest.TestCase):
     def test_outcomes_parse_in_order(self) -> None:
-        outcomes = shaderreflect.parse_naga_output('{"outcomes": [{"wgsl": "w", "entry_points": [{"name": "vs", "stage": "vertex", "inputs": [{"semantic": "POSITION", "index": 0, "location": 0, "type": "vec3<f32>"}], "resources": ["Draw"]}], "resources": [{"name": "Draw", "group": 1, "binding": 0, "kind": "uniform", "size": 16, "members": []}]}, {"error": "bad"}]}', 2)
+        outcomes = shaderreflect.parse_naga_output('{"outcomes": [{"wgsl": "w", "entry_points": [{"name": "vs", "stage": "vertex", "inputs": [{"semantic": "POSITION", "index": 0, "location": 0, "type": "vec3<f32>"}], "resources": ["Draw"]}], "resources": [{"name": "Draw", "group": 1, "binding": 0, "kind": "uniform", "size": 16, "members": []}], "warnings": ["careful"]}, {"error": "bad"}]}', 2)
         entry = shaderreflect.EntryPoint("vs", "vertex", inputs=(shaderreflect.VertexInput("POSITION", 0, 0, "vec3<f32>"),), resources=("Draw",))
         resource = shaderreflect.Resource("Draw", 1, 0, "uniform", '{"binding": 0, "group": 1, "kind": "uniform", "members": [], "name": "Draw", "size": 16}')
-        self.assertEqual(outcomes, [shaderreflect.Compiled(wgsl="w", entry_points=(entry,), resources=(resource,)), "bad"])
+        self.assertEqual(outcomes, [shaderreflect.Compiled(wgsl="w", entry_points=(entry,), resources=(resource,), warnings=("careful",)), "bad"])
 
     def test_a_count_mismatch_is_loud(self) -> None:
         with self.assertRaisesRegex(dumpjson.SchemaError, "1 outcomes for 2 inputs"):

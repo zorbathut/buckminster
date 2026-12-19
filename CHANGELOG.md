@@ -51,6 +51,7 @@ All notable changes to this project will be documented in this file.
 - Web builds (`./tool.bat serve`, web exports) and `./tool.bat api` no longer build the desktop native library.
 - Exports link only the native code of the packages a project uses (`project.xml`), and their license notices list only what they ship.
 - Native stack traces end at their thread's own code, without std's thread start.
+- Shader-build warnings for HLSL whose desktop Vulkan translation is SPIR-V Vulkan forbids, though drivers accept it (gfx-rs/wgpu#7696).
 - `./tool.bat test-all --row` runs the named rows this host can run and reports the rest NOT RUN, rather than refusing the whole run.
 - Testing: every project's smoke test checks that each module its packages declare started.
 

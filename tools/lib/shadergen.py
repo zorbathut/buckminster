@@ -479,6 +479,10 @@ def build_tree(tree: ShaderTree, tools: ShaderTools, dxc_runner: DxcRunner = run
             failures.append(f'{display}: declares no entry points; mark each one with [shader("vertex")], [shader("pixel")] or [shader("compute")]')
             continue
         compiled[unit] = outcome
+    # Before any failure is raised, so another file's failure doesn't hide them, and only when the tree builds: a current stamp skips the build, and with it the warnings, as a compiler's warnings go quiet once its outputs are current.
+    for unit, outcome in compiled.items():
+        for warning in outcome.warnings:
+            print(f"warning: {unit_display(unit)}: {warning}")
     if failures:
         raise ShaderError("\n".join(failures))
     files: dict[str, str] = {}

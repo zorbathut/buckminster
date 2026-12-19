@@ -45,6 +45,8 @@ class Compiled:
     wgsl: str
     entry_points: tuple[EntryPoint, ...]
     resources: tuple[Resource, ...] = ()
+    # What the build tells the author without failing (shader-compile's vulkan_layout_warnings).
+    warnings: tuple[str, ...] = ()
 
 
 def parse_naga_output(stdout: str, expected: int) -> list[Compiled | str]:
@@ -65,6 +67,7 @@ def parse_naga_output(stdout: str, expected: int) -> list[Compiled | str]:
             wgsl=dumpjson.expect_str(item, "wgsl", item_where),
             entry_points=tuple(_entry_point(entry, item_where) for entry in dumpjson.expect_list(item, "entry_points", item_where)),
             resources=tuple(_resource(resource, item_where) for resource in dumpjson.expect_list(item, "resources", item_where)),
+            warnings=dumpjson.expect_str_list(item, "warnings", item_where),
         ))
     return outcomes
 
