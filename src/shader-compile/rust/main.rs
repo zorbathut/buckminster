@@ -369,7 +369,12 @@ fn compile(spirv: &[u8]) -> Result<Outcome, String> {
     let info = Validator::new(ValidationFlags::all(), Capabilities::default())
         .validate(&module)
         .map_err(|error| format!("naga rejected the module: {}", error.as_inner()))?;
-    let text = wgsl::write_string(&module, &info, wgsl::WriterFlags::empty())
+    compile_module(&module, &info)
+}
+
+/// The WGSL and reflection of a module naga read from DXC's SPIR-V and validated.
+fn compile_module(module: &naga::Module, info: &ModuleInfo) -> Result<Outcome, String> {
+    let text = wgsl::write_string(module, info, wgsl::WriterFlags::empty())
         .map_err(|error| format!("naga could not write WGSL: {error}"))?;
     // The provider parses this text at runtime; parsing it here with the same naga turns a writer bug into a build error rather than a log record at pipeline creation.
     naga::front::wgsl::parse_str(&text).map_err(|error| {
@@ -380,8 +385,8 @@ fn compile(spirv: &[u8]) -> Result<Outcome, String> {
     })?;
     Ok(Outcome::Compiled {
         wgsl: text,
-        entry_points: reflect_entry_points(&module, &info)?,
-        resources: reflect_resources(&module)?,
+        entry_points: reflect_entry_points(module, info)?,
+        resources: reflect_resources(module)?,
     })
 }
 
