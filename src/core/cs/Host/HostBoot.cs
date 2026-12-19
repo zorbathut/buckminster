@@ -29,7 +29,7 @@ public static class HostBoot
         modules.AddRange(packageModules);
         if (usergame != null)
         {
-            modules.AddRange(usergame.Modules(new UsergameContext(projectName, platform.Modules, packageModules)));
+            modules.AddRange(usergame.Compose(new UsergameContext(projectName, platform.Modules, packageModules)));
         }
         return modules;
     }

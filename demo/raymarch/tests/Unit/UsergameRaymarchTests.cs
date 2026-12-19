@@ -35,7 +35,7 @@ public class UsergameRaymarchTests
         IModule[] packageModules = { new ModuleStage() };
         List<IModule> modules = new List<IModule>(harness.Modules);
         modules.AddRange(packageModules);
-        modules.AddRange(new UsergameRaymarch().Modules(new UsergameContext("test", harness.Modules, packageModules)));
+        modules.AddRange(new UsergameRaymarch().Compose(new UsergameContext("test", harness.Modules, packageModules)));
         return new Rig { Harness = harness, Platform = platform, Modules = modules.ToArray() };
     }
 

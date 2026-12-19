@@ -79,7 +79,7 @@ public readonly struct StageFrame
     public Window Window { get; }
 }
 
-/// The stage's main window, as a game sets it up before boot (in its usergame's Modules, through From). Writes are refused once the stage has initialized.
+/// The stage's main window, as a game sets it up before boot (in its usergame's Compose, through From). Writes are refused once the stage has initialized.
 public sealed class StageSettings
 {
     /// What a close request on the main window does; Quit by default.

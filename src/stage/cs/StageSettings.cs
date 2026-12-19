@@ -13,7 +13,7 @@ public enum StageClose
     None,
 }
 
-/// <summary>The stage's main window, as a game sets it up before boot (in its usergame's Modules, through <see cref="ModuleStage.From"/>). Writes are refused once the stage has initialized.</summary>
+/// <summary>The stage's main window, as a game sets it up before boot (in its usergame's Compose, through <see cref="ModuleStage.From"/>). Writes are refused once the stage has initialized.</summary>
 public sealed class StageSettings
 {
     private string? title;
@@ -71,7 +71,7 @@ public sealed class StageSettings
     {
         if (frozen)
         {
-            throw new InvalidOperationException("the stage's settings are set before boot (in a usergame's Modules); the stage has already initialized");
+            throw new InvalidOperationException("the stage's settings are set before boot (in a usergame's Compose); the stage has already initialized");
         }
     }
 }

@@ -50,7 +50,7 @@ public class HostBootTests
     {
         public UsergameContext? Seen { get; private set; }
 
-        public IEnumerable<IModule> Modules(UsergameContext context)
+        public IEnumerable<IModule> Compose(UsergameContext context)
         {
             Seen = context;
             return new IModule[] { new ModuleNamed("game") };

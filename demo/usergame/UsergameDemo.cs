@@ -8,7 +8,7 @@ namespace Buckminster.Usergame.Demo;
 // The demo's entry, named by its project.xml: one module set for every run. On a run with no windows the clock and reporter run 100 ticks and out, which the headless smoke runs; windowed the demo opens one window and clears it, and reads the pads.
 public sealed class UsergameDemo : IUsergame
 {
-    public IEnumerable<IModule> Modules(UsergameContext context)
+    public IEnumerable<IModule> Compose(UsergameContext context)
     {
         ModuleStage stage = ModuleStage.From(context);
         // The project lists the gamepad package, so the host boots its module ahead of the game's.

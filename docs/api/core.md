@@ -1191,7 +1191,7 @@ public interface IModuleRender
 public interface IUsergame
 {
     /// The game's modules, appended to the boot list after the host's and the project's package modules. The host's modules the game builds on (windowing's ModuleWindow) are in the context's HostModules. A game composes the same modules on every run (owner call, 2026-12-16); a module whose behaviour depends on whether the run has windows asks ModuleWindow.CanCreateWindows at its Initialize. The package modules it builds on (the gamepad package's ModuleGamepad) are in its PackageModules.
-    IEnumerable<IModule> Modules(UsergameContext context);
+    IEnumerable<IModule> Compose(UsergameContext context);
 }
 
 public enum LifecycleEvent

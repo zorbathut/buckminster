@@ -30,6 +30,7 @@ All notable changes to this project will be documented in this file.
 - A project whose tree holds a license file that can't ship (empty, not text, or crediting nothing in `content/`) or a text file named almost like one (`MyLicense.txt`) no longer builds.
 - Project files, shader sets and shader modes are format 2, with every value a child element (`project.xml`, `.shaderset`, `shadermodes.xml`); format-1 files are refused.
 - `RootRegistry::new` takes the kind's lock classes.
+- `IUsergame.Modules` is `IUsergame.Compose`.
 - A headless run (`--headless`) boots every package module and windowing's `ModuleWindow`, on a platform with no windows (`HostHeadlessPlatform`); a game tells it apart by `ModuleWindow.CanCreateWindows`. `IPlatformWindowing` has `CanCreateWindows`.
 - A project with no code opens a window only when it lists the `stage` package, and one with neither code nor packages is refused; `NoCode` and `IHostPlatform.NoCodeModule` are gone.
 - `UsergameContext`'s constructor, `HostBoot.Start`, `HostDesktop.Run` and `HostWeb.Start` take the project's package modules, and `HostBoot.Start` a platform for every run.

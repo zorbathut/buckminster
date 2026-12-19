@@ -20,7 +20,7 @@ public class UsergameDemoTests
     {
         HostHeadlessPlatform platform = new HostHeadlessPlatform();
         IModule[] packageModules = { new ModuleGamepad(), new ModuleStage() };
-        IEnumerable<IModule> usergame = new UsergameDemo().Modules(new UsergameContext("test", platform.Modules, packageModules));
+        IEnumerable<IModule> usergame = new UsergameDemo().Compose(new UsergameContext("test", platform.Modules, packageModules));
         using EngineScope scope = new EngineScope(modules: platform.Modules.Concat(packageModules).Concat(usergame).ToArray());
         // One fixed step per iterate: the first latches Ready (no ticks), each later one runs exactly one. The runaway bound sits well above 100 so "never exited" reads as its own failure, not an off-by-one.
         int iterates = 0;
@@ -39,7 +39,7 @@ public class UsergameDemoTests
         WindowingHarness harness = new WindowingHarness(new ModulePlatformFakeRendering());
         // The project lists the stage and gamepad packages, whose modules the host boots between its own and the game's.
         IModule[] packageModules = { new ModuleGamepad(), new ModuleStage() };
-        IEnumerable<IModule> usergame = new UsergameDemo().Modules(new UsergameContext("test", harness.Modules, packageModules));
+        IEnumerable<IModule> usergame = new UsergameDemo().Compose(new UsergameContext("test", harness.Modules, packageModules));
         return (harness, packageModules.OfType<ModuleStage>().Single(), harness.Modules.Concat(packageModules).Concat(usergame).ToArray());
     }
 
