@@ -55,6 +55,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Exact clears of 32-bit integer render targets to their largest value incorrectly issuing a draw whose instances overflow, which Metal's validation refuses.
 - Threaded web builds (`--threads`) intermittently hanging in Safari.
 - Tool commands on Windows incorrectly reading git's, cargo's and files' text in the system code page, which garbled or refused paths outside it (`C:\Users\José`).
 - Mouse Back and Forward buttons in web builds incorrectly never pressing in Firefox on Linux when pressed alone.

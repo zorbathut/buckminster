@@ -154,7 +154,7 @@ const CLEAR_DRAW_FORMATS: [(RenderTextureFormat, usize); 6] = [
     (RenderTextureFormat::Rgba32Sint, 4),
 ];
 
-// A fullscreen triangle whose fragments write the draw's first instance: the exact 32 bits a channel clears to, with no buffer or bind group to carry it.
+// A fullscreen triangle whose fragments write the exact 32 bits a channel clears to, carried by the draw itself with no buffer or bind group: the low bit as the first vertex (0 or 3) and the other 31 as the first instance. Not the whole value as the first instance, since a first instance of u32::MAX puts the draw's last instance past u32, which Metal's validation refuses.
 const CLEAR_DRAW_WGSL: &str = r"
 struct Varyings {
     @builtin(position) position: vec4<f32>,
@@ -162,11 +162,12 @@ struct Varyings {
 }
 
 @vertex
-fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) value: u32) -> Varyings {
-    let corner = vec2<f32>(f32((vertex << 1u) & 2u), f32(vertex & 2u));
+fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) high: u32) -> Varyings {
+    let corner_index = vertex % 3u;
+    let corner = vec2<f32>(f32((corner_index << 1u) & 2u), f32(corner_index & 2u));
     var out: Varyings;
     out.position = vec4<f32>(corner * 2.0 - 1.0, 0.0, 1.0);
-    out.value = value;
+    out.value = (high << 1u) | (vertex / 3u);
     return out;
 }
 
@@ -285,7 +286,7 @@ impl ClearDraw {
             let pass = wg::wgpuCommandEncoderBeginRenderPass(encoder, &descriptor);
             for (pipeline, value) in pipelines.iter().zip(bits) {
                 wg::wgpuRenderPassEncoderSetPipeline(pass, *pipeline);
-                wg::wgpuRenderPassEncoderDraw(pass, 3, 1, 0, value);
+                wg::wgpuRenderPassEncoderDraw(pass, 3, 1, (value & 1) * 3, value >> 1);
             }
             wg::wgpuRenderPassEncoderEnd(pass);
             wg::wgpuRenderPassEncoderRelease(pass);
