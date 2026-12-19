@@ -164,7 +164,8 @@ class MarkerTests(unittest.TestCase):
                 "    print('in', flush=True)\n"
                 "    time.sleep(60)\n"
             )
-            child = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True)
+            # The base interpreter, not the venv's: on Windows the venv's python.exe is a launcher that runs the real interpreter as a child of its own, so killing it would leave that child, which holds the lock, to die later through the launcher's job object, racing the fixture's delete (WinError 32). The guard's imports are stdlib only (test_remote_test pins that).
+            child = subprocess.Popen([getattr(sys, "_base_executable", sys.executable), "-c", script], stdout=subprocess.PIPE, text=True)
             try:
                 self.assertEqual(child.stdout.readline().strip() if child.stdout else "", "in")
             finally:
