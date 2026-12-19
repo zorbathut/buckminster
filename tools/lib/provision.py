@@ -304,8 +304,8 @@ class Artifact:
     assets: dict[tuple[str, str], Asset | SourceBuild]
     # What to do on a platform the table doesn't cover.
     unsupported: str
-    # The expected sha256 hex digest of an asset's download, for artifacts whose publisher lists them.
-    sha256: Callable[[Asset], str] | None = None
+    # The expected sha256 hex digest of a download, given its URL, for artifacts whose publisher lists them.
+    sha256: Callable[[str], str] | None = None
 
 
 def artifact_asset(artifact: Artifact) -> Asset | SourceBuild:
@@ -403,7 +403,7 @@ def _install_artifact(artifact: Artifact, asset: Asset | SourceBuild, dest: str)
         archive = os.path.join(staging, os.path.basename(asset.url))
         download(asset.url, archive)
         if artifact.sha256 is not None:
-            expected = artifact.sha256(asset)
+            expected = artifact.sha256(asset.url)
             actual = sha256_of(archive)
             if actual != expected:
                 raise Abort(f"{asset.url} has sha256 {actual}, but its publisher lists {expected}; refusing to install it (retry, and report it if it persists)")

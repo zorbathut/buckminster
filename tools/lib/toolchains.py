@@ -419,7 +419,7 @@ REPORTGENERATOR = provision.Artifact(
     version=_REPORTGENERATOR_VERSION,
     assets={key: _REPORTGENERATOR_ASSET for key in (("linux", "x86_64"), ("linux", "aarch64"), ("windows", "AMD64"), ("darwin", "x86_64"), ("darwin", "arm64"))},
     unsupported="ReportGenerator is platform-independent; this platform's key is missing from the table.",
-    sha256=lambda asset: _REPORTGENERATOR_SHA256,
+    sha256=lambda url: _REPORTGENERATOR_SHA256,
 )
 
 
@@ -860,7 +860,7 @@ EMDAWNWEBGPU = provision.Artifact(
     version=_EMDAWNWEBGPU_TAG,
     assets={key: _EMDAWNWEBGPU_ASSET for key in (("linux", "x86_64"), ("linux", "aarch64"), ("windows", "AMD64"), ("darwin", "x86_64"), ("darwin", "arm64"))},
     unsupported="emdawnwebgpu is platform-independent source; this platform's key is missing from the table.",
-    sha256=lambda asset: _EMDAWNWEBGPU_SHA256,
+    sha256=lambda url: _EMDAWNWEBGPU_SHA256,
 )
 
 
@@ -887,11 +887,11 @@ def _node_asset(platform_name: str, extension: str, executable: str) -> provisio
     return provision.Asset(url=f"https://nodejs.org/dist/v{_NODE_VERSION}/{stem}.{extension}", probe=os.path.join(stem, executable))
 
 
-def _node_sha256(asset: provision.Asset) -> str:
+def _node_sha256(url: str) -> str:
     listing_url = f"https://nodejs.org/dist/v{_NODE_VERSION}/SHASUMS256.txt"
     with provision.open_url(listing_url, timeout=60) as response:
         listing = response.read().decode("utf-8")
-    name = os.path.basename(asset.url)
+    name = os.path.basename(url)
     for line in listing.splitlines():
         parts = line.split()
         if len(parts) == 2 and parts[1] == name:
@@ -1034,13 +1034,13 @@ _FIREFOX_WINDOWS_ZIP = f"https://archive.mozilla.org/pub/firefox/candidates/{_FI
 _FIREFOX_WINDOWS_ZIP_SHA256 = "ebaa790831754807d5564457d6fc032f002c59332aa2104e0c402eaca61105b9"
 
 
-def _firefox_sha256(asset: provision.Asset) -> str:
-    if asset.url == _FIREFOX_WINDOWS_ZIP:
+def _firefox_sha256(url: str) -> str:
+    if url == _FIREFOX_WINDOWS_ZIP:
         return _FIREFOX_WINDOWS_ZIP_SHA256
     listing_url = f"{_FIREFOX_RELEASES}/SHA256SUMS"
     with provision.open_url(listing_url, timeout=60) as response:
         listing = response.read().decode("utf-8")
-    name = asset.url.removeprefix(f"{_FIREFOX_RELEASES}/")
+    name = url.removeprefix(f"{_FIREFOX_RELEASES}/")
     for line in listing.splitlines():
         digest, _, listed = line.partition("  ")
         if listed == name:
