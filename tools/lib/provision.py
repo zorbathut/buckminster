@@ -213,6 +213,10 @@ class Session:
                 self._user_wide = False
         return self._user_wide
 
+    def install_root(self) -> str:
+        """The root a new install goes into: the user-wide cache or the local root, as installs_user_wide says."""
+        return user_cache_root() if self.installs_user_wide() else local_root(self.repo)
+
     def _ask_install_root(self) -> bool:
         print(f"Something needs installing. Install into this checkout's {LOCAL_DIRNAME}/ (the default), or user-wide, shared by every checkout and remembered for future installs?")
         while True:
@@ -347,7 +351,7 @@ def resolve_artifact(session: Session, artifact: Artifact) -> str:
     found = find_artifact(artifact, roots)
     if found is not None:
         return found
-    root = user_cache_root() if session.installs_user_wide() else local_root(session.repo)
+    root = session.install_root()
     with session.lock(root):
         # Another run may have installed it while this one waited on the lock.
         found = find_artifact(artifact, [root])

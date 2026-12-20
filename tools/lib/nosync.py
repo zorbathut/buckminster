@@ -38,7 +38,7 @@ def ensure(session: provision.Session, compiler: str | None) -> str:
         return found
     if compiler is None:
         raise provision.Abort("building the browsers' no-sync shim needs a C compiler, which the browsers' provisioning should have installed")
-    root = provision.user_cache_root() if session.installs_user_wide() else provision.local_root(session.repo)
+    root = session.install_root()
     path = _path(root)
     with session.lock(root):
         # Another run may have built it while this one waited on the lock.

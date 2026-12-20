@@ -368,7 +368,7 @@ def ensure_tree(session: provision.Session, series: Series) -> str:
         tree = os.path.join(root, TREES_DIRNAME, series.tree_dirname())
         if _usable(session, root, tree):
             return os.path.realpath(tree)
-    root = provision.user_cache_root() if session.installs_user_wide() else provision.local_root(session.repo)
+    root = session.install_root()
     tree = os.path.join(root, TREES_DIRNAME, series.tree_dirname())
     with session.lock(root):
         # Another run may have made it while this one waited on the lock.
