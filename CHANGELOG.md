@@ -39,7 +39,7 @@ All notable changes to this project will be documented in this file.
 - `UsergameContext`'s constructor, `HostBoot.Start`, `HostDesktop.Run` and `HostWeb.Start` take the project's package modules, and `HostBoot.Start` a platform for every run.
 - Referencing `Buckminster.Core` no longer ships the desktop native library: a desktop executable imports `src/NativeDesktop.props` for it.
 - A project's own csproj can't import `src/WasmLink.props` or `src/NativeDesktop.props`: the tooling's generated executables carry each platform's wiring.
-- A project's library can't reference an engine package's csproj itself; it lists the package in `project.xml` (`<packages>`).
+- A project's library can't reference an engine csproj itself; it lists the packages it uses in `project.xml` (`<packages>`).
 - A project's csprojs can't be named `Buckminster.Tests` or `Buckminster.Tests.*`, the names of the engine's own test assemblies, which see its internals.
 - `byte_index` and `utf16_index` moved from `buckminster_text::editing` to `buckminster_general::unicode`, and `grapheme_lengths` is gone from the public API.
 - Linux rendering needs a Vulkan driver, since OpenGL is never used: a machine without one fails render initialization, and one whose only Vulkan driver is software renders on the CPU.

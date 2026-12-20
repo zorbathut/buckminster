@@ -504,6 +504,18 @@ class Plan(unittest.TestCase):
                 self.assertIn("testgeneral", str(raised.exception))
                 self.assertIn("project.xml", str(raised.exception))
 
+    # Only packages are a game's API: an engine project that isn't one (test support, the hosts, the tools) isn't the reference filter's to judge, and nothing ships it.
+    def test_a_library_referencing_an_engine_project_that_isnt_a_package_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            _write(os.path.join(engine, "src", "testsupport", "cs", "Test.testsupport.csproj"), _csproj([]))
+            project = self._project(directory, _ANY_PACKAGES, library=False)
+            _write(os.path.join(project, "Test.Game.csproj"), _csproj(["$(BuckminsterRoot)src/testsupport/cs/Test.testsupport.csproj"]))
+            with self.assertRaises(projectgen.ProjectError) as raised:
+                projectgen.plan(project, engine)
+            # Lowercased on Windows, where the walk compares normcased paths.
+            self.assertIn("test.testsupport.csproj", str(raised.exception).lower())
+
     def test_an_engine_package_reached_through_the_projects_own_csproj_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             engine = _engine(directory)

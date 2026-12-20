@@ -176,7 +176,7 @@ def _refuse_platform_imports(csproj: str) -> None:
 
 
 def _refuse_engine_references(library: str, engine_root: str, packages: dict[str, Package], source: str) -> None:
-    """Refuses a project whose library reaches an engine package's project by a ProjectReference of its own, directly or through other csprojs outside the engine: project.xml's packages are the one way in, which is what an export's native link follows (tools/lib/linkset.py). Refused for every command, not only an export, so a project that runs also exports. The early, friendly error only: the walk reads csprojs without MSBuild, so it can't see a reference a Directory.Build.props or an import adds, nor one past an engine project that isn't a package (the walk ends there), and the export's own check of what it ships (export.check_link_set) is the guarantee."""
+    """Refuses a project whose library reaches an engine project by a ProjectReference of its own, directly or through other csprojs outside the engine: project.xml's packages are the one way in, which is what an export's native link follows (tools/lib/linkset.py), and an engine project that isn't a package (test support, a host, a tool) isn't a game's API at all. Refused for every command, not only an export, so a project that runs also exports. The early, friendly error only: the walk reads csprojs without MSBuild, so it can't see a reference a Directory.Build.props or an import adds, and the export's own check of what it ships (export.check_link_set) is the guarantee."""
     by_project = {os.path.normcase(package.project): name for name, package in packages.items()}
     engine_src = os.path.normcase(os.path.join(os.path.abspath(engine_root), "src")) + os.sep
     seen: set[str] = set()
@@ -192,7 +192,9 @@ def _refuse_engine_references(library: str, engine_root: str, packages: dict[str
         for reference in _references(csproj, properties, "the tool reads which engine packages the project's library reaches from it"):
             if reference in by_project:
                 raise ProjectError(f"{csproj} references the engine package '{by_project[reference]}' itself; remove that ProjectReference and list the package in {source}'s <packages> (<li>{by_project[reference]}</li>), the one way a project takes engine packages, whose list decides the native code an export links")
-            if not reference.startswith(engine_src):
+            elif reference.startswith(engine_src):
+                raise ProjectError(f"{csproj} references the engine's {os.path.relpath(reference, engine_root)}, which isn't a package; a project's library takes the engine only through {source}'s <packages>, so remove that ProjectReference")
+            else:
                 pending.append(reference)
 
 
