@@ -202,12 +202,17 @@ def help_requested(command: Command, args: Sequence[str]) -> bool:
 
 
 def _tail_start(command: Command, args: Sequence[str]) -> int:
-    """Where the tail starts: right after the last positional, options before it skipped with their values (len(args) without a tail)."""
+    """Where the tail starts: right after the last positional, options before it skipped with their values (len(args) without a tail). With no positionals, after the command's own options at the start, so a pass-through command (build) can still take options of its own before what it passes on."""
     if not any(isinstance(argument, Tail) for argument in command.arguments):
         return len(args)
     takes_value = {argument.name for argument in command.arguments if isinstance(argument, (Option, RepeatedOption))}
     slots = sum(1 for argument in command.arguments if isinstance(argument, (Positional, OptionalPositional)))
     index = 0
+    if slots == 0:
+        flags = {argument.name for argument in command.arguments if isinstance(argument, Flag)}
+        while index < len(args) and (args[index] in flags or args[index] in takes_value):
+            index += 2 if args[index] in takes_value else 1
+        return min(index, len(args))
     while index < len(args) and slots > 0:
         arg = args[index]
         if arg in takes_value:

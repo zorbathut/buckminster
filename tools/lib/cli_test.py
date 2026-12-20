@@ -233,5 +233,14 @@ class Declarations(unittest.TestCase):
             cli.Command(doc=None, arguments=(_FRUIT, _CHECK), exclusive=((_FRUIT, _CHECK),))
 
 
+class TailOnly(unittest.TestCase):
+    def test_the_commands_own_options_may_lead_and_the_rest_passes_through(self) -> None:
+        command = cli.Command(doc=None, arguments=(_CHECK, _GAME))
+        arguments = _parse(command, ["--check", "-c", "--check"])
+        self.assertTrue(arguments[_CHECK])
+        self.assertEqual(arguments[_GAME], ["-c", "--check"])
+        self.assertEqual(_parse(_PASS_THROUGH, ["--check"])[_GAME], ["--check"])
+
+
 if __name__ == "__main__":
     unittest.main()
