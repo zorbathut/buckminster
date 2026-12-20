@@ -1,0 +1,16 @@
+<!-- A port of Godot's 2d/pong demo onto the engine's scenegraph: two paddles on held keys (W/S and Up/Down), a ball that speeds up, on a 640x400 canvas scaled by whole steps. The content PNGs come from godot-demo-projects, under its MIT license (LICENSE-godot-demo-projects.txt). -->
+<project format="2">
+    <name>Buckminster Pong</name>
+    <packages>
+        <li>windowing</li>
+        <li>rll</li>
+        <li>rhl</li>
+        <li>stage</li>
+        <li>scene</li>
+        <li>scene-render</li>
+        <li>format-png-read</li>
+    </packages>
+    <entry>
+        <usergame>Buckminster.Usergame.Pong.UsergamePong</usergame>
+    </entry>
+</project>
