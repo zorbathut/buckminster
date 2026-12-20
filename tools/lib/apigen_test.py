@@ -26,7 +26,7 @@ def _assembly(name: str, *namespaces: tuple[str, str | None]) -> apigen._CsAssem
 
 class AudienceSections(unittest.TestCase):
     def test_a_modules_audiences_render_as_sections_after_its_game_facing_api(self) -> None:
-        assembly = _assembly("Buckminster.Windowing", ("Buckminster", None), ("Buckminster.Host", "host"), ("Buckminster.Os.Ffi", "ffi"))
+        assembly = _assembly("Buckminster.Windowing", ("Buckminster", None), ("Buckminster.Host", "host"), ("Buckminster.Os.Ffi", "binding"))
         page = apigen._render_module("windowing", apigen._ModuleInfo(crate=None, assemblies=("Buckminster.Windowing",)), {}, {"Buckminster.Windowing": assembly})
         game = page.index("InBuckminster\n")
         binding = page.index("## Binding-facing API")

@@ -5,6 +5,7 @@ import json
 import os
 from dataclasses import dataclass
 
+from lib import audiences
 from lib import dumpjson
 from lib import owneddir
 from lib import util
@@ -58,12 +59,7 @@ _SKIPPED_ASSEMBLIES: dict[str, str] = {
     "Buckminster.Tests.Wasm": "the wasm test host: a wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal",
 }
 
-# The APIs for audiences beside games, each a section of its own on a module's page, after the game-facing API, so a module's wire types and platform seams sit with what they serve. Which namespaces belong to which is decided once, by the C# dump (src/api-dump/cs/Audience.cs), which records each namespace's audience key here. In the order their sections appear.
-# Audience key: (the section heading; its description).
-_AUDIENCES: dict[str, tuple[str, str]] = {
-    "ffi": ("Binding-facing API", "The plumbing generated bindings call and the handles and wire types they carry. Public so a module of any origin can have generated bindings; bypass-at-own-risk, and not meant for games."),
-    "host": ("Host-facing API", "What a host implements and calls to run the engine on a platform. Not meant for games."),
-}
+# The APIs for audiences beside games (tools/lib/audiences.py, their one home), each a section of its own on a module's page, after the game-facing API, so a module's wire types and platform seams sit with what they serve. The C# dump records each namespace's audience by its name there.
 
 
 # Static prose only: anything environment-derived would break the idempotence gate and churn the dump on toolchain bumps.
@@ -153,8 +149,8 @@ def _parse_cs(path: str) -> tuple[dict[str, _CsAssembly], list[_SkippedNamespace
             if "audience" not in namespace:
                 raise dumpjson.SchemaError(f"{where}: namespace {namespace_name} has no 'audience' (null for game-facing); rebuild the api-dump tool")
             audience = dumpjson.expect_str_or_null(namespace, "audience", where)
-            if audience is not None and audience not in _AUDIENCES:
-                raise ApiError(f"{where}: namespace {namespace_name} has audience '{audience}', which has no section here (known: {sorted(_AUDIENCES)})")
+            if audience is not None and audience not in audiences.AUDIENCES:
+                raise ApiError(f"{where}: namespace {namespace_name} has audience '{audience}', which has no section here (known: {sorted(audiences.AUDIENCES)})")
             namespaces.append(_CsNamespace(name=namespace_name, audience=audience, types=tuple(types)))
         assemblies[name] = _CsAssembly(name=name, namespaces=tuple(namespaces))
     skipped = [_SkippedNamespace(assembly=dumpjson.expect_str(entry, "assembly", path), namespace=dumpjson.expect_str(entry, "namespace", path), reason=dumpjson.expect_str(entry, "reason", path)) for entry in dumpjson.expect_list(data, "skippedNamespaces", path)]
@@ -264,10 +260,10 @@ def _render_module(name: str, info: _ModuleInfo, crates: dict[str, _RustCrate], 
         lines.extend(_render_rust_section(crates[info.crate]))
     for assembly_name in info.assemblies:
         lines.extend(_render_cs_section(assemblies[assembly_name], None, level=2))
-    for audience, (heading, description) in _AUDIENCES.items():
+    for audience, entry in audiences.AUDIENCES.items():
         sections = [line for assembly_name in info.assemblies for line in _render_cs_section(assemblies[assembly_name], audience, level=3)]
         if sections:
-            lines.extend([f"## {heading}", "", description, ""])
+            lines.extend([f"## {entry.heading}", "", entry.description, ""])
             lines.extend(sections)
     return _finish(lines)
 

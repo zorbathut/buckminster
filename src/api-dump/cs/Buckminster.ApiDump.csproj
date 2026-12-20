@@ -7,6 +7,8 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <!-- The audiences' table, generated with the codegen (tools/lib/featuregen.py). -->
+        <Compile Include="../../Generated/AudienceTable.g.cs" />
         <InternalsVisibleTo Include="Buckminster.Tests.ApiDump" />
         <!-- The dumped assemblies. Every other src/*/cs project (the wasm test host, this tool) has its reason recorded in tools/lib/apigen.py's _SKIPPED_ASSEMBLIES. -->
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />

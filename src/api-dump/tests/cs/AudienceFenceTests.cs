@@ -19,9 +19,9 @@ public class AudienceFenceTests
     [Test]
     public void Audience_MapsNamespacesToTheirAudiences()
     {
-        Assert.That(Audience.Of("Buckminster.Ffi"), Is.EqualTo(Audience.Binding));
-        Assert.That(Audience.Of("Buckminster.Rll.Ffi"), Is.EqualTo(Audience.Binding));
-        Assert.That(Audience.Of("Buckminster.Host"), Is.EqualTo(Audience.Host));
+        Assert.That(Audience.Of("Buckminster.Ffi"), Is.EqualTo("binding"));
+        Assert.That(Audience.Of("Buckminster.Rll.Ffi"), Is.EqualTo("binding"));
+        Assert.That(Audience.Of("Buckminster.Host"), Is.EqualTo("host"));
         Assert.That(Audience.Of("Buckminster"), Is.Null);
         Assert.That(Audience.Of("Buckminster.Rhl"), Is.Null);
         Assert.That(Audience.Of("Buckminster.FfiLike"), Is.Null);
