@@ -44,6 +44,13 @@ internal static class SignatureSweep
                     if (method is MethodInfo info)
                     {
                         yield return (member, info.ReturnType);
+                        if (info.IsGenericMethodDefinition)
+                        {
+                            foreach (Type constraint in info.GetGenericArguments().SelectMany(argument => argument.GetGenericParameterConstraints()))
+                            {
+                                yield return (member, constraint);
+                            }
+                        }
                     }
                     foreach (ParameterInfo parameter in method.GetParameters())
                     {
@@ -139,5 +146,11 @@ internal static class SignatureSweep
             dir = dir.Parent;
         }
         return Path.Combine(dir?.FullName ?? throw new InvalidOperationException($"could not locate the repo root (Buckminster.slnx) above {AppContext.BaseDirectory}"), "src");
+    }
+
+    // The packages' assemblies, by name: src/<package>/cs/*.csproj beside a src/<package>/package.xml, as projectgen.load_packages finds them. What a game library compiles against; every other engine assembly reaches only hosts and tests.
+    public static HashSet<string> PackageAssemblies()
+    {
+        return Directory.GetDirectories(SourceRoot()).Where(dir => File.Exists(Path.Combine(dir, "package.xml"))).Select(dir => Path.GetFileNameWithoutExtension(Directory.GetFiles(Path.Combine(dir, "cs"), "*.csproj").Single())).ToHashSet(StringComparer.Ordinal);
     }
 }

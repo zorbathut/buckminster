@@ -8,11 +8,13 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// The API audience conventions (ARCHITECTURE "API audiences"), swept over every assembly the API dump covers. An item's audience is its [ApiAudience] tag (a type's covers what it declares); a type's tag and its namespace agree; each tag names an audience and sits where hiding its item leaves the rest whole; and no game-facing signature names a type of another audience, so a game sees one only by naming it.
+// The API audience conventions (ARCHITECTURE "API audiences"), swept over every assembly the API dump covers. An item's audience is its [ApiAudience] tag (a type's covers what it declares); a type's tag and its namespace agree; each tag names an audience and sits where hiding its item leaves the rest whole; and nothing visible names a type its audience can't see, so a project that opted into an audience sees whole what it sees. A package's untagged API is game-facing; any other assembly (the hosts, test-support) is out of a game library's reach and is seen only by hosts and tests, which hold the host-facing API.
 [TestFixture]
 public class AudienceFenceTests
 {
     private const BindingFlags Declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+    // What hosts and tests hold, the frame a non-package assembly's untagged API is judged in.
+    private const string NonPackageFrame = ApiAudiences.Host;
 
     private static IEnumerable<Assembly> DumpedAssemblies()
     {
@@ -45,6 +47,20 @@ public class AudienceFenceTests
     private static string Describe(MemberInfo item)
     {
         return item is Type type ? type.FullName! : $"{item.DeclaringType?.FullName}.{item.Name}";
+    }
+
+    // Whether API of audience `holder` may name a type of audience `target`; null is game-facing, which everyone sees and which sees only itself. An audience sees itself and the ones it implies, transitively.
+    private static bool Sees(string? holder, string? target)
+    {
+        if (target == null || target == holder)
+        {
+            return true;
+        }
+        if (holder == null)
+        {
+            return false;
+        }
+        return AudienceTable.All.Single(entry => entry.Name == holder).Implies.Any(implied => Sees(implied, target));
     }
 
     [Test]
@@ -116,24 +132,41 @@ public class AudienceFenceTests
         Assert.That(misplaced, Is.Empty, "tag the whole type instead, or move the member to an extension method in its audience's namespace");
     }
 
-    [Test]
-    public void GameFacingSignatures_NameNoTypeOfAnotherAudience()
+    // The audience an item is seen with: its own tag, its accessor's property or event's, its type's; else its assembly's frame.
+    private static string? HolderOf(MemberInfo member, string? frame)
     {
+        return TagOf(member) ?? (SignatureSweep.Owner(member) is MemberInfo owner ? TagOf(owner) : null) ?? (member.DeclaringType == null ? null : Audience.Of(member.DeclaringType)) ?? frame;
+    }
+
+    [Test]
+    public void VisibleItems_NameOnlyTypesTheirAudienceSees()
+    {
+        HashSet<string> packages = SignatureSweep.PackageAssemblies();
         List<string> leaks = new List<string>();
-        foreach (Assembly assembly in DumpedAssemblies().Where(assembly => !assembly.GetName().Name!.StartsWith("Buckminster.Tests", StringComparison.Ordinal)))
+        foreach (Assembly assembly in DumpedAssemblies())
         {
-            foreach (Type type in assembly.GetExportedTypes().Where(type => Audience.Of(type) == null).OrderBy(type => type.FullName, StringComparer.Ordinal))
+            string? frame = packages.Contains(assembly.GetName().Name!) ? null : NonPackageFrame;
+            foreach (Type type in assembly.GetExportedTypes().OrderBy(type => type.FullName, StringComparer.Ordinal))
             {
-                foreach ((MemberInfo member, Type signature) in SignatureSweep.SignatureTypes(type).Where(use => TagOf(use.Member) == null && (SignatureSweep.Owner(use.Member) is not MemberInfo owner || TagOf(owner) == null)))
+                string? typeHolder = Audience.Of(type) ?? frame;
+                // A hidden interface in an interface's or an open class's list leaves a game unable to implement or derive from it whole; a sealed class or struct only carries it.
+                IEnumerable<Type> shape = type.IsInterface || (type.IsClass && !type.IsSealed) ? SignatureSweep.BaseAndConstraints(type).Concat(type.GetInterfaces()) : SignatureSweep.BaseAndConstraints(type);
+                List<(string Where, string? Holder, Type Named)> uses = shape.Select(named => (type.FullName!, typeHolder, named)).ToList();
+                uses.AddRange(SignatureSweep.SignatureTypes(type).Select(use => ($"{type.FullName}.{use.Member.Name}", HolderOf(use.Member, frame), use.Type)));
+                foreach ((string where, string? holder, Type named) in uses)
                 {
-                    foreach (Type part in SignatureSweep.Constituents(signature).Where(part => !part.IsGenericParameter && Audience.Of(part) != null))
+                    foreach (Type part in SignatureSweep.Constituents(named).Where(part => !part.IsGenericParameter))
                     {
-                        leaks.Add($"{type.FullName}.{member.Name} names {part.FullName} ({Audience.Of(part)}-facing)");
+                        string? target = Audience.Of(part);
+                        if (!Sees(holder, target))
+                        {
+                            leaks.Add($"{where} ({holder ?? "game"}-facing) names {part.FullName} ({target}-facing)");
+                        }
                     }
                 }
             }
         }
-        Assert.That(leaks, Is.Empty, "a game-facing member names a type of another audience; move the member into that audience (an extension method in a static class there, as WindowHost and DemesneFfi do), or tag it");
+        Assert.That(leaks, Is.Empty, "a project granted the item's audience but not the named type's would see an item naming a type it can't see; move the member into the named type's audience (an extension method in a static class there, as WindowHost and DemesneFfi do), or tag it");
     }
 
     [Test]
@@ -144,5 +177,6 @@ public class AudienceFenceTests
         Assert.That(tagged["Buckminster.Host.IPlatformWindowing"], Is.EqualTo(ApiAudiences.Host));
         Assert.That(tagged["Buckminster.Ffi.FfiCall"], Is.EqualTo(ApiAudiences.Binding));
         Assert.That(tagged["Buckminster.Os.Ffi.RidWindow"], Is.EqualTo(ApiAudiences.Binding));
+        Assert.That(SignatureSweep.PackageAssemblies(), Does.Contain("Buckminster.Core").And.Not.Contain("Buckminster.Host.Desktop"));
     }
 }
