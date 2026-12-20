@@ -86,7 +86,7 @@ class DownloadTables(unittest.TestCase):
         assert artifact.sha256 is not None
         urls: list[str] = []
         for asset in artifact.assets.values():
-            assert not isinstance(asset, provision.SourceBuild), "the layer is downloaded, not built"
+            assert isinstance(asset, (provision.Asset, provision.Installer)), "the layer is downloaded, not built"
             self.assertIn(f"/download/{artifact.version}/", asset.url)
             self.assertRegex(artifact.sha256(asset.url), "^[0-9a-f]{64}$")
             urls.append(asset.url)

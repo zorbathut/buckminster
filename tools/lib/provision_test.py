@@ -530,6 +530,79 @@ class RanProgramRemoval(unittest.TestCase):
         self.assertEqual(remove.call_count, 1)
 
 
+class CondaLockFiles(unittest.TestCase):
+    def _lock(self, lines: list[str]) -> str:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path = os.path.join(temp.name, "test.lock")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+        return path
+
+    def test_a_lock_lists_each_package_with_its_checksum_skipping_the_header_and_comments(self) -> None:
+        path = self._lock(["# test comment", "@EXPLICIT", "", f"https://example.invalid/a-1-0.conda#sha256:{'a' * 64}"])
+        self.assertEqual(provision.read_conda_lock(path), [provision.LockedPackage("https://example.invalid/a-1-0.conda", "a" * 64)])
+
+    def test_a_package_without_its_checksum_is_refused(self) -> None:
+        for line in ["https://example.invalid/a-1-0.conda", f"https://example.invalid/a-1-0.conda#{'a' * 32}", "https://example.invalid/a-1-0.conda#sha256:abc"]:
+            with self.assertRaises(provision.Abort):
+                provision.read_conda_lock(self._lock(["@EXPLICIT", line]))
+
+
+@unittest.skipIf(sys.platform.startswith("win"), "the fake installer is a shell script")
+class CondaLocks(_TempCache):
+    """A CondaLock install with a fake installer: a script that links by creating the prefix with a marker file, or fails."""
+
+    def _artifact(self, installer_exit: int, finish: Callable[[str], None], package_digest: str | None = None) -> provision.Artifact:
+        package = os.path.join(self.home, "test-package-1.0-0.conda")
+        with open(package, "wb") as handle:
+            handle.write(b"test package")
+        lock = os.path.join(self.home, "test.lock")
+        with open(lock, "w", encoding="utf-8") as handle:
+            handle.write(f"@EXPLICIT\n{pathlib.Path(package).as_uri()}#sha256:{package_digest or provision.sha256_of(package)}\n")
+        # The installer, already installed locally: `create ... --prefix <dir> ...` makes <dir> with a marker, then exits as told.
+        installer = provision.Artifact(name="test-installer", version="1.0", assets={provision.platform_key(): provision.Asset(url="file:///absent", probe="installer")}, unsupported="[unsupported]")
+        script = os.path.join(provision.local_root(self.repo), "test-installer", "1.0", "installer")
+        os.makedirs(os.path.dirname(script))
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(f'#!/bin/sh\nwhile [ "$1" != "--prefix" ]; do shift; done\nmkdir -p "$2" && touch "$2/linked"\nexit {installer_exit}\n')
+        os.chmod(script, 0o755)
+        asset = provision.CondaLock(lock=lock, installer=installer, installer_executable="installer", finish=finish, probe="probe")
+        return provision.Artifact(name="test-conda", version="1.0", assets={provision.platform_key(): asset}, unsupported="[unsupported]")
+
+    def _left_beside(self) -> list[str]:
+        return sorted(os.listdir(os.path.join(provision.local_root(self.repo), "test-conda")))
+
+    def test_it_links_finishes_the_staged_install_and_renames_it_into_place(self) -> None:
+        finished: list[str] = []
+
+        def finish(staged: str) -> None:
+            finished.append(staged)
+            self.assertTrue(os.path.exists(os.path.join(staged, "linked")))
+            open(os.path.join(staged, "probe"), "w").close()
+
+        dest = provision.resolve_artifact(_session(self.repo), self._artifact(0, finish))
+        self.assertEqual(dest, os.path.join(provision.local_root(self.repo), "test-conda", "1.0"))
+        self.assertTrue(os.path.exists(os.path.join(dest, "probe")))
+        self.assertNotEqual(finished, [dest])
+        self.assertEqual(self._left_beside(), ["1.0"])
+
+    def test_a_package_whose_checksum_differs_is_refused_and_nothing_stays(self) -> None:
+        with self.assertRaises(provision.Abort):
+            provision.resolve_artifact(_session(self.repo), self._artifact(0, lambda staged: None, package_digest="0" * 64))
+        self.assertEqual(self._left_beside(), [])
+
+    def test_an_installer_failure_is_refused_and_nothing_stays(self) -> None:
+        with self.assertRaises(provision.Abort):
+            provision.resolve_artifact(_session(self.repo), self._artifact(1, lambda staged: None))
+        self.assertEqual(self._left_beside(), [])
+
+    def test_a_finish_that_makes_no_probe_is_refused_and_nothing_stays(self) -> None:
+        with self.assertRaises(provision.Abort):
+            provision.resolve_artifact(_session(self.repo), self._artifact(0, lambda staged: None))
+        self.assertEqual(self._left_beside(), [])
+
+
 class BuildScriptAgreement(unittest.TestCase):
     """webgpu-sys's build.rs resolves wgpu-native for bare cargo runs and must look where the tool installs it."""
 

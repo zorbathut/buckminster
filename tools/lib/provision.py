@@ -402,17 +402,51 @@ class Installer:
 
 
 @dataclasses.dataclass(frozen=True)
+class CondaLock:
+    """An artifact made of conda packages: every package `lock` lists (conda's explicit format, each URL with its sha256, solved when the pin is bumped), downloaded and checked here, then linked by `installer` (micromamba) offline into a staging dir, finished by `finish`, and renamed into place like any other install. conda rewrites the build prefix some files carry to the path they're linked at, so those name the staging dir: the artifact must keep nothing that matters there (lavapipe's is a drirc lookup, which then finds nothing, as it would after any move)."""
+    # The committed lock file's path.
+    lock: str
+    installer: "Artifact"
+    # The installer's executable, relative to its install dir.
+    installer_executable: str
+    # Checks the linked install (its dir, still staged) and writes the probe; raises Abort when the install can't serve.
+    finish: Callable[[str], None]
+    probe: str
+
+
+@dataclasses.dataclass(frozen=True)
+class LockedPackage:
+    url: str
+    sha256: str
+
+
+def read_conda_lock(path: str) -> list[LockedPackage]:
+    """The packages of a conda explicit lock file: every line but `@EXPLICIT`, blanks and `#` comments is `<url>#sha256:<hex>`. A package without its checksum is refused: the lock is what pins it."""
+    packages: list[LockedPackage] = []
+    with open(path, encoding="utf-8") as handle:
+        for number, line in enumerate(handle, 1):
+            line = line.strip()
+            if not line or line.startswith("#") or line == "@EXPLICIT":
+                continue
+            url, _, digest = line.partition("#sha256:")
+            if not digest or "#" in url or len(digest) != 64:
+                raise Abort(f"{path}:{number} isn't `<url>#sha256:<hex>`; a locked package needs its checksum (regenerate the lock rather than editing it)")
+            packages.append(LockedPackage(url, digest))
+    return packages
+
+
+@dataclasses.dataclass(frozen=True)
 class Artifact:
     name: str
     version: str
-    assets: dict[tuple[str, str], Asset | SourceBuild | Installer]
+    assets: dict[tuple[str, str], Asset | SourceBuild | Installer | CondaLock]
     # What to do on a platform the table doesn't cover.
     unsupported: str
     # The expected sha256 hex digest of a download, given its URL, for artifacts whose publisher lists them.
     sha256: Callable[[str], str] | None = None
 
 
-def artifact_asset(artifact: Artifact) -> Asset | SourceBuild | Installer:
+def artifact_asset(artifact: Artifact) -> Asset | SourceBuild | Installer | CondaLock:
     asset = artifact.assets.get(platform_key())
     if asset is None:
         raise Abort(f"no {artifact.name} {artifact.version} download is known for platform {platform_key()}. {artifact.unsupported}")
@@ -451,7 +485,11 @@ def _install_into(session: Session, artifact: Artifact, root: str) -> str:
             print(f"{dest} is incomplete; replacing it.")
             shutil.rmtree(dest)
         print(f"{artifact.name} {artifact.version} not found; installing it into {dest}.")
-        _install_artifact(artifact, artifact_asset(artifact), dest)
+        asset = artifact_asset(artifact)
+        if isinstance(asset, CondaLock):
+            _install_conda(session, asset, dest)
+        else:
+            _install_artifact(artifact, asset, dest)
     return dest
 
 
@@ -554,6 +592,38 @@ def _file_holders(path: str) -> str:
         return ", ".join(f"{info.strAppName} (pid {info.Process.dwProcessId})" for info in infos[:count.value]) or "no process the Restart Manager knows of"
     finally:
         manager.RmEndSession(session)
+
+
+def _install_conda(session: Session, lock: CondaLock, dest: str) -> None:
+    installer = os.path.join(resolve_artifact(session, lock.installer), lock.installer_executable)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    scratch = tempfile.mkdtemp(prefix=".staging-", dir=os.path.dirname(dest))
+    try:
+        # The installer's root prefix (its package cache) and its home are the scratch dir's, so neither the user's conda config nor their environment list (~/.conda/environments.txt, which micromamba appends to whatever --no-env says) sees this install.
+        packages = os.path.join(scratch, "root", "pkgs")
+        os.makedirs(packages)
+        os.makedirs(os.path.join(scratch, "home"))
+        for package in read_conda_lock(lock.lock):
+            archive = os.path.join(packages, package.url.rsplit("/", 1)[-1])
+            download(package.url, archive)
+            actual = sha256_of(archive)
+            if actual != package.sha256:
+                raise Abort(f"{package.url} has sha256 {actual}, but {lock.lock} pins {package.sha256}; refusing to install it (retry, and report it if it persists)")
+        staged = os.path.join(scratch, "install")
+        env = dict(os.environ)
+        env["HOME"] = os.path.join(scratch, "home")
+        command = [installer, "create", "--yes", "--no-rc", "--no-env", "--offline", "--skip-run-link-scripts", "--root-prefix", os.path.join(scratch, "root"), "--prefix", staged, "--file", lock.lock]
+        print("Executing: " + " ".join(command))
+        # Its output only on failure: on success it's a table of what the lock already says, and advice on activating an environment nobody activates.
+        completed = subprocess.run(command, env=env, capture_output=True, text=True)
+        if completed.returncode != 0:
+            raise Abort(f"micromamba couldn't link the packages of {lock.lock}:\n{completed.stdout}{completed.stderr}")
+        lock.finish(staged)
+        if not os.path.exists(os.path.join(staged, lock.probe)):
+            raise Abort(f"installing {lock.lock} made no {lock.probe}; its finish step in the tooling is out of date")
+        os.rename(staged, dest)
+    finally:
+        remove_tree(scratch)
 
 
 def _install_artifact(artifact: Artifact, asset: Asset | SourceBuild | Installer, dest: str) -> None:
