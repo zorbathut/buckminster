@@ -43,7 +43,7 @@ pub struct EventWindowScaleChanged {
 }
 
 /// The unit a window's requested size is in. Either way the window then reports its size in physical pixels.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WindowSizeUnit {

@@ -6,7 +6,7 @@ pub mod vector;
 use buckminster_core::ffi::buckminster_struct;
 
 /// A colour: linear RGBA on sRGB (Rec.709) primaries, as four finite floats. Values are unbounded in the scRGB convention: a channel above 1 is brighter than reference white (HDR), and a negative channel is a colour outside the sRGB gamut, so wide-gamut and HDR colours are exact; alpha is unbounded too, for data targets. Whether alpha is straight or premultiplied is up to the API taking the colour, which says which it expects. Bindings build one only through their named constructors, which say which space the numbers are in.
-#[buckminster_struct(public, extended, closed)]
+#[buckminster_struct(audience = "game", extended, closed)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Color {

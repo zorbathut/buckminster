@@ -5,7 +5,7 @@ use buckminster_core::ffi::buckminster_enum;
 use buckminster_core::ffi::desc::DescList;
 
 /// What a node is to assistive tech. The names are ARIA's; see each platform's mapping for what a screen reader is told.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SemanticRole {
@@ -50,7 +50,7 @@ pub enum SemanticRole {
 }
 
 /// Something assistive tech can ask a node to do.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SemanticAction {
@@ -69,7 +69,7 @@ pub enum SemanticAction {
 }
 
 /// A checkable node's state.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SemanticToggled {

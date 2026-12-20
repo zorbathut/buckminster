@@ -150,7 +150,7 @@ pub fn text_span_at(
 
 ```rust
 /// Which side of a line break or a direction change a caret sits on when one index has two places: upstream belongs with the text before it (the end of a wrapped line), downstream with the text after it.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TextAffinity {
@@ -159,7 +159,7 @@ pub enum TextAffinity {
 }
 
 /// A caret: a UTF-16 index into the text, and its affinity.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextCaret {
@@ -168,7 +168,7 @@ pub struct TextCaret {
 }
 
 /// A box in logical units from the paragraph's top-left: a caret's (zero wide) or one piece of a selection's.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextBox {
@@ -179,7 +179,7 @@ pub struct TextBox {
 }
 
 /// A range of the text, as UTF-16 indices, end exclusive.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextSpan {
@@ -188,7 +188,7 @@ pub struct TextSpan {
 }
 
 /// Where an editing motion takes a caret.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TextMotion {
@@ -273,7 +273,7 @@ pub const DEFAULT_FONT: &[u8] = include_bytes!("../fonts/Inter[opsz,wght].ttf");
 pub const MAX_PIXELS_PER_EM: f32 = 2048.0;
 
 /// How a paragraph is set: its size in logical units and its weight (1 to 1000; 400 is regular and 700 bold).
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
@@ -282,7 +282,7 @@ pub struct TextStyle {
 }
 
 /// A paragraph broken at a width, in logical units: its widest line, total height, line count and first baseline.
-#[buckminster_struct(public, extended, closed)]
+#[buckminster_struct(audience = "game", extended, closed)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextMetrics {
@@ -293,7 +293,7 @@ pub struct TextMetrics {
 }
 
 /// One positioned glyph: the face instance it draws from, its glyph id, and its origin on the baseline in logical units from the paragraph's top-left.
-#[buckminster_struct(public, extended, closed)]
+#[buckminster_struct(audience = "game", extended, closed)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextGlyph {
@@ -304,7 +304,7 @@ pub struct TextGlyph {
 }
 
 /// A rasterized glyph's coverage mask: its size in pixels and its top-left's offset from the glyph origin, y down.
-#[buckminster_struct(public, extended, closed)]
+#[buckminster_struct(audience = "game", extended, closed)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextRaster {
@@ -315,7 +315,7 @@ pub struct TextRaster {
 }
 
 /// Where lines sit across the break width. Start and End follow the paragraph's direction.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TextAlign {

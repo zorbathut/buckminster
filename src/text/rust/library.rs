@@ -25,7 +25,7 @@ const SHAPED_CAPACITY: usize = 1024;
 pub const MAX_PIXELS_PER_EM: f32 = 2048.0;
 
 /// How a paragraph is set: its size in logical units and its weight (1 to 1000; 400 is regular and 700 bold).
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
@@ -34,7 +34,7 @@ pub struct TextStyle {
 }
 
 /// A paragraph broken at a width, in logical units: its widest line, total height, line count and first baseline.
-#[buckminster_struct(public, extended, closed)]
+#[buckminster_struct(audience = "game", extended, closed)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextMetrics {
@@ -45,7 +45,7 @@ pub struct TextMetrics {
 }
 
 /// One positioned glyph: the face instance it draws from, its glyph id, and its origin on the baseline in logical units from the paragraph's top-left.
-#[buckminster_struct(public, extended, closed)]
+#[buckminster_struct(audience = "game", extended, closed)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextGlyph {
@@ -56,7 +56,7 @@ pub struct TextGlyph {
 }
 
 /// A rasterized glyph's coverage mask: its size in pixels and its top-left's offset from the glyph origin, y down.
-#[buckminster_struct(public, extended, closed)]
+#[buckminster_struct(audience = "game", extended, closed)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextRaster {
@@ -67,7 +67,7 @@ pub struct TextRaster {
 }
 
 /// Where lines sit across the break width. Start and End follow the paragraph's direction.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TextAlign {

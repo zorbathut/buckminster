@@ -1,0 +1,5 @@
+error: an API audience's name is a lowercase word, like "game" or "binding" (tools/lib/audiences.py)
+ --> tests/compile_fail/struct_audience_not_a_word.rs:4:33
+  |
+4 | #[buckminster_struct(audience = "Game")]
+  |                                 ^^^^^^

@@ -1,4 +1,4 @@
-error: #[buckminster_struct(extended)] requires `public`: an extended struct is game-facing API its bindings add to
+error: #[buckminster_struct(extended)] requires `audience = "game"`: an extended struct is game-facing API its bindings add to
  --> tests/compile_fail/struct_extended_internal.rs:6:12
   |
 6 | pub struct Tint {

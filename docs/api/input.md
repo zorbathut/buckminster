@@ -20,7 +20,7 @@ pub mod modifiers;
 pub mod semantics;
 
 /// The modifier keys, one bit each. Left and right are not distinguished here; the modifier's own key event's `KeyCode` does that.
-#[buckminster_enum(public, flags)]
+#[buckminster_enum(audience = "game", flags)]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum KeyModifiers {
@@ -33,7 +33,7 @@ pub enum KeyModifiers {
 }
 
 /// A mouse button. The names are the buttons as the OS reports them, after any swap it makes for a left-handed user. A button past these five is `Unidentified`, as a key `KeyCode` doesn't name is.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MouseButton {
@@ -50,7 +50,7 @@ pub enum MouseButton {
 }
 
 /// Where inserted text came from.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TextInsertKind {
@@ -65,7 +65,7 @@ pub enum TextInsertKind {
 }
 
 /// Which way a deletion goes from the caret, for keyboards that delete without sending keys (Android's).
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TextDeleteDirection {
@@ -80,7 +80,7 @@ pub enum TextDeleteDirection {
 
 ```rust
 /// A gamepad button, named by position rather than by label (South is Xbox's A and PlayStation's Cross). Discriminants are the W3C standard layout's button indices.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GamepadButton {
@@ -151,7 +151,7 @@ impl GamepadButton {
 }
 
 /// A gamepad axis. Sticks run from -1 to 1, positive right and down, as the W3C standard layout's do (and screen space's); triggers run from 0, released, to 1. Values are the platform's, with no deadzone: that is the game's choice. Discriminants 0 to 3 are the W3C standard layout's axis indices; the triggers, buttons with a value there, follow.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GamepadAxis {
@@ -222,7 +222,7 @@ impl<K: PartialEq> ModifierKeysHeld<K> {
 
 ```rust
 /// What a node is to assistive tech. The names are ARIA's; see each platform's mapping for what a screen reader is told.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SemanticRole {
@@ -278,7 +278,7 @@ pub enum SemanticRole {
 }
 
 /// Something assistive tech can ask a node to do.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SemanticAction {
@@ -300,7 +300,7 @@ pub enum SemanticAction {
 }
 
 /// A checkable node's state.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SemanticToggled {

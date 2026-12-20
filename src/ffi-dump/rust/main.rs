@@ -398,7 +398,7 @@ mod tests {
             .find(|entry| entry["name"] == "Color")
             .expect("Color present");
         assert_eq!(color["crate_name"], "buckminster-general");
-        assert_eq!(color["public"], true);
+        assert_eq!(color["audience"], "game");
         assert_eq!(color["extended"], true);
         let engine_config = value["structs"]
             .as_array()
@@ -423,7 +423,7 @@ mod tests {
             .iter()
             .find(|entry| entry["name"] == "EngineConfig")
             .expect("EngineConfig present");
-        assert_eq!(engine_config["public"], true);
+        assert_eq!(engine_config["audience"], "game");
         assert_eq!(engine_config["fields"].as_array().expect("fields").len(), 4);
         // Typed fields depend on mirror fields reaching the dump with a resolvable name: an enum field on a plain mirror, a nested struct field on an event.
         let level_max = engine_config["fields"]
@@ -464,14 +464,14 @@ mod tests {
             key_code["variants"].as_array().expect("variants").len(),
             195
         );
-        assert_eq!(key_code["public"], true);
+        assert_eq!(key_code["audience"], "game");
         assert_eq!(key_code["flags"], false);
         let key_modifiers = enums
             .iter()
             .find(|entry| entry["name"] == "KeyModifiers")
             .expect("KeyModifiers present");
         assert_eq!(key_modifiers["flags"], true);
-        assert_eq!(key_modifiers["public"], true);
+        assert_eq!(key_modifiers["audience"], "game");
         // A Flags<E> field reads as a mirror of the bit enum's name; the emitter takes the set semantics from the enum record.
         let test_bits = enums
             .iter()
@@ -533,7 +533,7 @@ mod tests {
             crate_name: "crate-a",
             name: "EventSame",
             docs: &[],
-            public: false,
+            audience: Some("binding"),
             extended: false,
             closed: false,
             type_id: Some(7),
@@ -544,7 +544,7 @@ mod tests {
             crate_name: "crate-b",
             name: "EventOther",
             docs: &[],
-            public: false,
+            audience: Some("binding"),
             extended: false,
             closed: false,
             type_id: Some(7),

@@ -7,7 +7,7 @@ use buckminster_core::ffi::{buckminster_enum, buckminster_struct};
 use buckminster_general::unicode::{byte_index, utf16_index};
 
 /// Which side of a line break or a direction change a caret sits on when one index has two places: upstream belongs with the text before it (the end of a wrapped line), downstream with the text after it.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TextAffinity {
@@ -16,7 +16,7 @@ pub enum TextAffinity {
 }
 
 /// A caret: a UTF-16 index into the text, and its affinity.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextCaret {
@@ -25,7 +25,7 @@ pub struct TextCaret {
 }
 
 /// A box in logical units from the paragraph's top-left: a caret's (zero wide) or one piece of a selection's.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextBox {
@@ -36,7 +36,7 @@ pub struct TextBox {
 }
 
 /// A range of the text, as UTF-16 indices, end exclusive.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextSpan {
@@ -45,7 +45,7 @@ pub struct TextSpan {
 }
 
 /// Where an editing motion takes a caret.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TextMotion {

@@ -44,7 +44,7 @@ pub(crate) enum ClearKind {
 }
 
 /// A texture's texel format: every format webgpu.h declares. Some need a device feature the RLL doesn't request yet (the compressed families, Depth32FloatStencil8, the 16-bit norm formats), so a texture in one fails validation.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 // Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
@@ -293,7 +293,7 @@ wgpu_vocabulary! {
 }
 
 /// How a buffer may be used.
-#[buckminster_enum(public, flags)]
+#[buckminster_enum(audience = "game", flags)]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RenderBufferUsage {
@@ -332,7 +332,7 @@ pub(crate) fn buffer_usage_to_wgpu(usage: Flags<RenderBufferUsage>) -> wg::WGPUB
 }
 
 /// How a texture may be used.
-#[buckminster_enum(public, flags)]
+#[buckminster_enum(audience = "game", flags)]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RenderTextureUsage {
@@ -370,7 +370,7 @@ pub(crate) fn texture_usage_to_wgpu(usage: Flags<RenderTextureUsage>) -> wg::WGP
 }
 
 /// Which shader stages a binding is visible to.
-#[buckminster_enum(public, flags)]
+#[buckminster_enum(audience = "game", flags)]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RenderShaderStage {
@@ -398,7 +398,7 @@ pub(crate) fn shader_stage_to_wgpu(stages: Flags<RenderShaderStage>) -> wg::WGPU
 }
 
 /// The element type of an index buffer.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 // Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
@@ -415,7 +415,7 @@ wgpu_vocabulary! {
 }
 
 /// How a bind group layout entry binds a buffer. Only uniform buffers so far.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 // Discriminants are webgpu.h's own values; 0 and 1 are its BindingNotUsed and Undefined.
@@ -430,7 +430,7 @@ wgpu_vocabulary! {
 }
 
 /// How a bind group layout entry binds a sampler. Comparison samplers wait for the sampler's compare function.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 // Discriminants are webgpu.h's own values; 0 and 1 are its BindingNotUsed and Undefined.
@@ -447,7 +447,7 @@ wgpu_vocabulary! {
 }
 
 /// What a sampled texture binding's texels read as.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 // Discriminants are webgpu.h's own values; 0 and 1 are its BindingNotUsed and Undefined.
@@ -470,7 +470,7 @@ wgpu_vocabulary! {
 }
 
 /// What a sampler does with coordinates outside the texture.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 // Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
@@ -489,7 +489,7 @@ wgpu_vocabulary! {
 }
 
 /// How a sampler filters between texels.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 // Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
@@ -506,7 +506,7 @@ wgpu_vocabulary! {
 }
 
 /// A comparison, such as a depth test's.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 // Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
@@ -535,7 +535,7 @@ wgpu_vocabulary! {
 }
 
 /// How a blend combines the weighted source and destination.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 // Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
@@ -558,7 +558,7 @@ wgpu_vocabulary! {
 }
 
 /// A blend weight. The constant factors wait for SetBlendConstant, and the dual-source ones for the feature that enables them.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 // Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
@@ -593,7 +593,7 @@ wgpu_vocabulary! {
 }
 
 /// The type and component count of one vertex attribute: every format webgpu.h declares.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 // Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
@@ -688,7 +688,7 @@ wgpu_vocabulary! {
 }
 
 /// Whether a vertex buffer advances per vertex or per instance.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RenderVertexStepMode {
@@ -706,7 +706,7 @@ impl RenderVertexStepMode {
 }
 
 /// How vertices assemble into primitives: every topology webgpu.h declares.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 // Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
@@ -729,7 +729,7 @@ wgpu_vocabulary! {
 }
 
 /// What a render pass does with an attachment's contents as it begins.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RenderLoadOp {
@@ -747,7 +747,7 @@ impl RenderLoadOp {
 }
 
 /// What a render pass does with an attachment's contents as it ends.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RenderStoreOp {
@@ -765,7 +765,7 @@ impl RenderStoreOp {
 }
 
 /// One attribute of a vertex buffer layout.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderVertexAttribute<'a> {
     pub format: RenderVertexFormat,
@@ -777,7 +777,7 @@ pub struct RenderVertexAttribute<'a> {
 }
 
 /// A buffer to create.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderBufferDescriptor<'a> {
     /// The size in bytes.
@@ -787,7 +787,7 @@ pub struct RenderBufferDescriptor<'a> {
 }
 
 /// A two-dimensional texture to create, with one mip level and one sample.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderTextureDescriptor<'a> {
     pub width: u32,
@@ -798,7 +798,7 @@ pub struct RenderTextureDescriptor<'a> {
 }
 
 /// A shader module to create from WGSL source.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderShaderModuleDescriptor<'a> {
     /// The WGSL source, such as a generated `Shader<Name>.Wgsl` constant.
@@ -806,7 +806,7 @@ pub struct RenderShaderModuleDescriptor<'a> {
 }
 
 /// The layout of one vertex buffer a pipeline reads.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderVertexBufferLayout<'a> {
     /// The byte stride between consecutive elements.
@@ -817,7 +817,7 @@ pub struct RenderVertexBufferLayout<'a> {
 }
 
 /// A pipeline's vertex stage.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderVertexState<'a> {
     pub module: Rid<handle::ShaderModule>,
@@ -826,7 +826,7 @@ pub struct RenderVertexState<'a> {
 }
 
 /// One weighted term of a blend: `operation(source * src_factor, destination * dst_factor)`.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderBlendComponent<'a> {
     #[buckminster(default = Add)]
@@ -839,7 +839,7 @@ pub struct RenderBlendComponent<'a> {
 }
 
 /// How a color target blends what a fragment writes with what it holds: color and alpha separately.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderBlendState<'a> {
     pub color: RenderBlendComponent<'a>,
@@ -847,7 +847,7 @@ pub struct RenderBlendState<'a> {
 }
 
 /// One color target a fragment stage writes. Without a blend, writes replace the target's contents. Every channel is written.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderColorTargetState<'a> {
     pub format: RenderTextureFormat,
@@ -855,7 +855,7 @@ pub struct RenderColorTargetState<'a> {
 }
 
 /// A pipeline's fragment stage.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderFragmentState<'a> {
     pub module: Rid<handle::ShaderModule>,
@@ -864,7 +864,7 @@ pub struct RenderFragmentState<'a> {
 }
 
 /// How a pipeline assembles primitives.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderPrimitiveState<'a> {
     #[buckminster(default = TriangleList)]
@@ -873,7 +873,7 @@ pub struct RenderPrimitiveState<'a> {
 }
 
 /// A pipeline's depth test, against a depth attachment in `format`. Stencil is off.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderDepthStencilState<'a> {
     pub format: RenderTextureFormat,
@@ -883,7 +883,7 @@ pub struct RenderDepthStencilState<'a> {
 }
 
 /// A render pipeline to create. A null layout is WebGPU's `auto`: the layout is derived from the shaders. The RLL doesn't hand out an auto layout's bind group layouts yet (WebGPU's getBindGroupLayout), so a pipeline whose shaders bind anything needs an explicit layout.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderPipelineDescriptor<'a> {
     pub layout: Option<Rid<handle::PipelineLayout>>,
@@ -894,7 +894,7 @@ pub struct RenderPipelineDescriptor<'a> {
 }
 
 /// One color attachment of a render pass. A Clear load takes exactly one clear value, the one for the target's format kind, as Vulkan's clear color does: `clear_value` for float, unorm and snorm formats, `clear_value_uint` for `*Uint` and `clear_value_sint` for `*Sint`. A Load takes none.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderPassColorAttachment<'a> {
     pub view: Rid<handle::TextureView>,
@@ -910,7 +910,7 @@ pub struct RenderPassColorAttachment<'a> {
 }
 
 /// The depth attachment of a render pass. Its format must have no stencil aspect (not Stencil8, Depth24PlusStencil8 or Depth32FloatStencil8), since stencil is not supported yet.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderPassDepthStencilAttachment<'a> {
     pub view: Rid<handle::TextureView>,
@@ -923,7 +923,7 @@ pub struct RenderPassDepthStencilAttachment<'a> {
 }
 
 /// A render pass to begin.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderPassDescriptor<'a> {
     pub color_attachments: DescList<'a, RenderPassColorAttachment<'a>>,
@@ -931,7 +931,7 @@ pub struct RenderPassDescriptor<'a> {
 }
 
 /// How a bind group layout entry binds a buffer.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderBufferBindingLayout<'a> {
     #[buckminster(default = Uniform)]
@@ -946,7 +946,7 @@ pub struct RenderBufferBindingLayout<'a> {
 }
 
 /// How a bind group layout entry binds a sampler.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderSamplerBindingLayout<'a> {
     #[buckminster(default = Filtering)]
@@ -955,7 +955,7 @@ pub struct RenderSamplerBindingLayout<'a> {
 }
 
 /// How a bind group layout entry binds a sampled two-dimensional texture.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderTextureBindingLayout<'a> {
     #[buckminster(default = Float)]
@@ -964,7 +964,7 @@ pub struct RenderTextureBindingLayout<'a> {
 }
 
 /// One binding of a bind group layout: set exactly one of buffer, sampler and texture.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderBindGroupLayoutEntry<'a> {
     pub binding: u32,
@@ -975,21 +975,21 @@ pub struct RenderBindGroupLayoutEntry<'a> {
 }
 
 /// A bind group layout to create.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderBindGroupLayoutDescriptor<'a> {
     pub entries: DescList<'a, RenderBindGroupLayoutEntry<'a>>,
 }
 
 /// A pipeline layout to create: the bind group layouts of groups 0, 1, and so on.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderPipelineLayoutDescriptor<'a> {
     pub bind_group_layouts: DescList<'a, Rid<handle::BindGroupLayout>>,
 }
 
 /// One resource of a bind group: set exactly one of buffer, sampler and texture view, matching the layout entry with the same binding.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderBindGroupEntry<'a> {
     pub binding: u32,
@@ -1005,7 +1005,7 @@ pub struct RenderBindGroupEntry<'a> {
 }
 
 /// A bind group to create: resources for each binding of its layout.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderBindGroupDescriptor<'a> {
     pub layout: Rid<handle::BindGroupLayout>,
@@ -1013,7 +1013,7 @@ pub struct RenderBindGroupDescriptor<'a> {
 }
 
 /// A point in a texture, in texels.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderOrigin3D<'a> {
     #[buckminster(default = 0)]
@@ -1026,7 +1026,7 @@ pub struct RenderOrigin3D<'a> {
 }
 
 /// A size in texels.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderExtent3D<'a> {
     pub width: u32,
@@ -1038,7 +1038,7 @@ pub struct RenderExtent3D<'a> {
 }
 
 /// A place in a texture to copy texels to or from: a mip level, and the origin of the region within it.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderTexelCopyTextureInfo<'a> {
     pub texture: Rid<handle::Texture>,
@@ -1048,7 +1048,7 @@ pub struct RenderTexelCopyTextureInfo<'a> {
 }
 
 /// How texels are laid out in linear memory: where they start, and the byte stride between rows and between images.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderTexelCopyBufferLayout<'a> {
     #[buckminster(default = 0)]
@@ -1061,7 +1061,7 @@ pub struct RenderTexelCopyBufferLayout<'a> {
 }
 
 /// A sampler to create. Mipmaps, comparison and anisotropy are not supported yet.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderSamplerDescriptor<'a> {
     #[buckminster(default = ClampToEdge)]
@@ -1076,7 +1076,7 @@ pub struct RenderSamplerDescriptor<'a> {
 }
 
 /// How a surface presents: its format (one the surface supports, such as its PreferredFormat), its size in pixels, and how its frames may be used.
-#[buckminster_descriptor(public)]
+#[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderSurfaceConfiguration<'a> {
     pub format: RenderTextureFormat,

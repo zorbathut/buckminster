@@ -8,6 +8,7 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from lib import audiences
 from lib import dumpjson
 from lib import features
 from lib import owneddir
@@ -82,10 +83,23 @@ def output_dirs(repo_root: str) -> list[str]:
     return sorted({os.path.join(repo_root, *path) for info in _CRATES.values() for path in (info.out_dir, info.tests_dir) if path is not None})
 
 
-def _namespace_of(crate: str, public: bool) -> str:
-    """Where a crate's generated type lands: public ones in the crate's game-facing namespace, the rest in its binding-facing one."""
+def _namespace_of(crate: str, audience: str | None) -> str:
+    """Where a crate's generated type lands: game-facing ones in the crate's game-facing namespace, the rest in its binding-facing one."""
     info = _CRATES[crate]
-    return info.namespace if public else info.ffi_namespace
+    return info.namespace if audience == audiences.GAME else info.ffi_namespace
+
+
+def _sees(holder: str | None, target: str | None) -> bool:
+    """Whether API of audience `holder` may name an item of audience `target`. None is C#-internal: it sees everything, and only it sees an internal item. Game-facing API is everyone's, and an audience sees the ones it implies (tools/lib/audiences.py)."""
+    if holder is None:
+        return True
+    if target is None:
+        return False
+    if target == audiences.GAME:
+        return True
+    if holder == audiences.GAME:
+        return False
+    return target in audiences.granted([holder])
 
 
 def _sees_by_nesting(file_namespace: str, namespace: str) -> bool:
@@ -127,6 +141,19 @@ _expect_int = dumpjson.expect_int
 _expect_list = dumpjson.expect_list
 _expect_str_list = dumpjson.expect_str_list
 _expect_obj = dumpjson.expect_obj
+
+# The binding-facing audience, which every generated handle and plumbing type belongs to.
+BINDING = "binding"
+
+
+def _expect_audience(data: dict[str, object], where: str) -> str | None:
+    """An item's API audience as the dump records it: audiences.GAME, BINDING (the only audience beside it Rust-declared items take yet), or None for an item kept out of the API."""
+    audience = dumpjson.expect_str_or_null(data, "audience", where)
+    if audience is None or audience in (audiences.GAME, BINDING):
+        return audience
+    if audience in audiences.AUDIENCES:
+        raise GenError(f"{where}: audience \"{audience}\" isn't supported for Rust-declared items yet, only \"{audiences.GAME}\" and \"{BINDING}\"")
+    raise GenError(f"{where}: audience '{audience}' is neither \"{audiences.GAME}\" nor one of tools/lib/audiences.py's ({', '.join(audiences.AUDIENCES)})")
 
 
 @dataclass(frozen=True)
@@ -193,7 +220,7 @@ class Export:
     symbol: str
     crate: str
     docs: tuple[str, ...]
-    public: bool
+    audience: str | None
     params: tuple[Param, ...]
     returns: tuple[Ret, ...]
     raw_params: tuple[RawParam, ...]
@@ -217,7 +244,7 @@ class Descriptor:
     name: str
     crate: str
     docs: tuple[str, ...]
-    public: bool
+    audience: str | None
     fields: tuple[DescField, ...]
 
 
@@ -228,7 +255,7 @@ class Root:
     crate: str
     name: str
     docs: tuple[str, ...]
-    public: bool
+    audience: str | None
     # (member, child root name), in declaration order.
     children: tuple[tuple[str, str], ...]
 
@@ -245,7 +272,7 @@ class Struct:
     name: str
     crate: str
     docs: tuple[str, ...]
-    public: bool
+    audience: str | None
     # The EventTypeId hex string for event types, copied verbatim from the dump; None for plain mirrors.
     type_id: str | None
     fields: tuple[Field, ...]
@@ -271,7 +298,7 @@ class Trait:
     name: str
     crate: str
     docs: tuple[str, ...]
-    public: bool
+    audience: str | None
     vtable: str
     methods: tuple[Method, ...]
 
@@ -296,8 +323,8 @@ class ObjectBinding:
     name: str
     docs: tuple[str, ...]
     cs_class: str | None
-    # False for cs_class(internal): the class lands in the crate's plumbing namespace, outside the public API.
-    cs_public: bool
+    # audiences.GAME for a cs_class class; None for cs_class(internal), whose class lands in the crate's plumbing namespace, outside the public API.
+    audience: str | None
     parent_crate: str
     parent_name: str
     methods: tuple[ObjectMethod, ...]
@@ -315,7 +342,7 @@ class Enum:
     name: str
     crate: str
     docs: tuple[str, ...]
-    public: bool
+    audience: str | None
     repr_scalar: str
     # Values are sets (any OR of the variants, including none), so the C# mirror is a [Flags] enum and validation is a mask, not a membership switch.
     flags: bool
@@ -433,7 +460,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
             symbol=symbol,
             crate=crate,
             docs=_expect_str_list(data, "docs", symbol),
-            public=_expect_bool(data, "public", symbol),
+            audience=_expect_audience(data, symbol),
             params=tuple(params),
             returns=tuple(returns),
             raw_params=tuple(raw_params),
@@ -454,21 +481,21 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
         extended = _expect_bool(data, "extended", name)
         closed = _expect_bool(data, "closed", name)
         # The macro refuses these shapes; a dump that has one anyway didn't come from it.
-        if extended and (not _expect_bool(data, "public", name) or type_id is not None or any(_is_bool(field) for field in fields)):
-            raise GenError(f"{name}: an extended struct must be public, not an event payload, and hold no bool field")
+        if extended and (_expect_audience(data, name) != audiences.GAME or type_id is not None or any(_is_bool(field) for field in fields)):
+            raise GenError(f"{name}: an extended struct must be game-facing, not an event payload, and hold no bool field")
         if closed and not extended:
             raise GenError(f"{name}: a closed struct must be extended")
         tail = _expect_bool(data, "tail", name)
         if tail and type_id is None:
             raise GenError(f"{name}: only an event payload carries a tail")
-        structs.append(Struct(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), type_id=type_id, fields=tuple(fields), extended=extended, closed=closed, tail=tail))
+        structs.append(Struct(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), audience=_expect_audience(data, name), type_id=type_id, fields=tuple(fields), extended=extended, closed=closed, tail=tail))
 
     enums: list[Enum] = []
     for data in _expect_list(root, "enums", "dump"):
         name = _expect_str(data, "name", "enum")
         crate = _crate_of(data, name)
         variants = tuple(Variant(name=_expect_str(v, "name", name), value=_expect_int(v, "value", name), docs=_expect_str_list(v, "docs", name)) for v in _expect_list(data, "variants", name))
-        enums.append(Enum(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), repr_scalar=_expect_str(data, "repr", name), flags=_expect_bool(data, "flags", name), variants=variants))
+        enums.append(Enum(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), audience=_expect_audience(data, name), repr_scalar=_expect_str(data, "repr", name), flags=_expect_bool(data, "flags", name), variants=variants))
 
     # The name-keyed resolution tables below assume names unique across crates, public or not, so a cross-crate name collision is a loud error.
     mirror_owners: dict[str, str] = {}
@@ -495,7 +522,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
                 kind, scalar, mirror = _parse_raw_type(_expect_obj(raw, "ty", method_name), method_name)
                 method_raws.append(RawParam(name=_expect_str(raw, "name", method_name), kind=kind, scalar=scalar, mirror_name=mirror))
             methods.append(Method(name=_expect_str(entry, "name", name), docs=_expect_str_list(entry, "docs", method_name), params=tuple(method_params), returns=tuple(method_returns), raw_params=tuple(method_raws)))
-        traits.append(Trait(name=name, crate=trait_crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), vtable=_expect_str(data, "vtable", name), methods=tuple(methods)))
+        traits.append(Trait(name=name, crate=trait_crate, docs=_expect_str_list(data, "docs", name), audience=_expect_audience(data, name), vtable=_expect_str(data, "vtable", name), methods=tuple(methods)))
 
     objects: list[ObjectBinding] = []
     for data in _expect_list(root, "objects", "dump"):
@@ -513,7 +540,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
             name=name,
             docs=_expect_str_list(data, "docs", name),
             cs_class=cs_class,
-            cs_public=_expect_bool(data, "cs_public", name),
+            audience=_expect_audience(data, name),
             parent_crate=_expect_str(data, "parent_crate", name),
             parent_name=_expect_str(data, "parent_name", name),
             methods=object_methods,
@@ -526,7 +553,7 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
         children = tuple((_expect_str(child, "member", name), _expect_str(child, "root", name)) for child in _expect_list(data, "children", name))
         # buckminster_roots! passes doc literals through raw, with rustdoc's leading space.
         root_docs = tuple(line[1:] if line.startswith(" ") else line for line in _expect_str_list(data, "docs", name))
-        roots.append(Root(crate=crate, name=name, docs=root_docs, public=_expect_bool(data, "public", name), children=children))
+        roots.append(Root(crate=crate, name=name, docs=root_docs, audience=_expect_audience(data, name), children=children))
 
     descriptors: list[Descriptor] = []
     for data in _expect_list(root, "descriptors", "dump"):
@@ -536,7 +563,11 @@ def _parse_dump(dump_path: str) -> tuple[list[Export], list[Struct], list[Enum],
         for field in _expect_list(data, "fields", name):
             parsed = _parse_param({"name": field.get("name"), "ty": field.get("ty"), "default": field.get("default"), "consumes": False, "bytes_of": False}, name)
             desc_fields.append(DescField(name=parsed.name, ty=parsed.ty, docs=_expect_str_list(field, "docs", name), default=parsed.default))
-        descriptors.append(Descriptor(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), public=_expect_bool(data, "public", name), fields=tuple(desc_fields)))
+        descriptors.append(Descriptor(name=name, crate=crate, docs=_expect_str_list(data, "docs", name), audience=_expect_audience(data, name), fields=tuple(desc_fields)))
+    # A type is always API, its audience binding-facing unless written; the macros record that default, so a dump without one didn't come from them.
+    for typed in [*structs, *enums, *descriptors]:
+        if typed.audience is None:
+            raise GenError(f"{typed.name}: a mirrored type or descriptor always has an audience (binding-facing by default); rebuild the dump")
     for descriptor in descriptors:
         if descriptor.name in mirror_owners:
             raise GenError(f"name collision: descriptor '{descriptor.name}' ({descriptor.crate}) shares its name with a mirror of {mirror_owners[descriptor.name]}")
@@ -679,7 +710,7 @@ class _Mirrors:
         found: Struct | Enum | None = self.structs.get(name) or self.enums.get(name)
         if found is None:
             raise GenError(f"{where}: mirror '{name}' is not a generated struct or enum (drifted dump?)")
-        return _namespace_of(found.crate, found.public)
+        return _namespace_of(found.crate, found.audience)
 
 
 def _scalar_cs(scalar: str, where: str) -> str:
@@ -1025,7 +1056,7 @@ def _wrapper(export: Export, mirrors: _Mirrors) -> list[str]:
         return_statement = f"return ({', '.join(return_exprs)});"
 
     method = _pascal(export.name)
-    visibility = "public" if export.public else "internal"
+    visibility = "public" if export.audience is not None else "internal"
     unsafe = "unsafe " if pins else ""
     lines = _doc_lines(export.docs, "    ")
     lines.append(f"    {visibility} static {unsafe}{declared_return} {method}({', '.join(params)})")
@@ -1107,8 +1138,8 @@ def _emit_native_wrappers(crate: str, exports: list[Export], mirrors: _Mirrors) 
                 namespaces.add(_CRATES[ty.elem.handle_crate].ffi_namespace)
             if ty.kind == "descriptor":
                 descriptor = mirrors.descriptor(ty.mirror_name, export.symbol)
-                namespaces.add(_namespace_of(descriptor.crate, descriptor.public))
-                namespaces.add(_namespace_of(descriptor.crate, False))
+                namespaces.add(_namespace_of(descriptor.crate, descriptor.audience))
+                namespaces.add(_CRATES[descriptor.crate].ffi_namespace)
             mirror_name = ty.elem.mirror_name if ty.kind in ("slice_in", "slice_out", "option") and ty.elem is not None and ty.elem.kind == "mirror" else (ty.mirror_name if ty.kind == "mirror" else "")
             if mirror_name:
                 namespaces.add(mirrors.namespace_of(mirror_name, export.symbol))
@@ -1175,8 +1206,8 @@ def _field_cs_type(field: Field, struct: Struct, mirrors: _Mirrors) -> str:
         # A mirrored enum, Flags set or nested struct: the dump doesn't say which, the registry does. All are blittable, so the field is simply typed.
         found: Struct | Enum = mirrors.enum_(field.ty.mirror_name, where) if mirrors.is_enum(field.ty.mirror_name) else mirrors.struct(field.ty.mirror_name, where)
         # The audience fence: a game-facing type never exposes the binding-facing API.
-        if struct.public and not found.public:
-            raise GenError(f"{where}: a public struct cannot expose the non-public mirror '{found.name}' as a field -- non-public mirrors are the binding-facing API ({_CRATES[found.crate].ffi_namespace}), which game-facing types don't expose; make the field type public or the struct non-public")
+        if not _sees(struct.audience, found.audience):
+            raise GenError(f"{where}: a {struct.audience}-facing struct cannot expose the {found.audience}-facing mirror '{found.name}' as a field, which its audience doesn't see; give the field type an audience the struct's sees (audience = \"game\"), or the struct the field type's")
         # Assembly reachability, per _ASSEMBLY_REFS.
         if found.crate != struct.crate and found.crate not in _ASSEMBLY_REFS[struct.crate]:
             raise GenError(f"{where}: cannot name the mirror '{found.name}', which crate '{found.crate}' owns -- '{struct.crate}' does not reference that assembly (ffigen's _ASSEMBLY_REFS). Wire the reference (csproj ProjectReference + the _ASSEMBLY_REFS edge) before nesting it.")
@@ -1275,8 +1306,8 @@ def _extended_members(struct: Struct, mirrors: _Mirrors) -> list[str]:
 
 
 def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
-    # A non-public mirror is the binding-facing API: public too, but in the crate's FFI namespace, so any module can name it while games don't see it.
-    namespace = _namespace_of(struct.crate, struct.public)
+    # A mirror of another audience is C#-public too, but in the crate's FFI namespace, so any module can name it while games don't see it.
+    namespace = _namespace_of(struct.crate, struct.audience)
     # Only event payloads validate, since they are decoded from producer-written bytes; plain mirrors from Rust were built from real enum variants.
     checked_fields = _checked_fields_flattened(struct, mirrors, "", struct.crate) if struct.type_id is not None else []
     usings = {"System.Runtime.InteropServices"}
@@ -1357,8 +1388,8 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
 
 
 def _emit_enum(enum: Enum) -> str:
-    # The binding-facing API for a non-public enum, as for structs (_emit_struct).
-    namespace = _namespace_of(enum.crate, enum.public)
+    # An enum of another audience goes in the crate's FFI namespace, as for structs (_emit_struct).
+    namespace = _namespace_of(enum.crate, enum.audience)
     underlying = _enum_underlying(enum)
     lines = [_HEADER]
     if enum.flags:
@@ -1393,7 +1424,7 @@ class _ObjectClass:
     """Where a handle's object class lives, for parameters that pass an object."""
 
     name: str
-    public: bool
+    audience: str | None
     namespace: str
 
 
@@ -1402,8 +1433,8 @@ def _object_classes(objects: list[ObjectBinding]) -> dict[tuple[str, str], _Obje
     classes: dict[tuple[str, str], _ObjectClass] = {}
     for binding in objects:
         if binding.cs_class is not None:
-            namespace = _namespace_of(binding.crate, binding.cs_public)
-            classes[(binding.crate, binding.name)] = _ObjectClass(name=binding.cs_class, public=binding.cs_public, namespace=namespace)
+            namespace = _namespace_of(binding.crate, binding.audience)
+            classes[(binding.crate, binding.name)] = _ObjectClass(name=binding.cs_class, audience=binding.audience, namespace=namespace)
     return classes
 
 
@@ -1441,7 +1472,7 @@ class _Member:
         return f"public {return_type} {member}<{self.generic}>({', '.join(self.decls)}) where {self.generic} : unmanaged"
 
 
-def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bool, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors, namespaces: set[str], owner: tuple[str, str] | None = None) -> _Member:
+def _lower_params(params: tuple[Param, ...], member: str, where: str, audience: str | None, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors, namespaces: set[str], owner: tuple[str, str] | None = None) -> _Member:
     """Lowers a member's parameters. `owner` names the parameter the receiving object supplies itself (a create placed on that object): it passes this.Handle and, when it consumes, retires the receiver."""
     lowered = _Member(decls=[], args=[], before=[], after=[])
     seen_default = False
@@ -1457,7 +1488,7 @@ def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bo
             target = classes.get((ty.handle_crate, ty.handle_name))
             if target is None:
                 raise GenError(f"{where}: parameter '{param.name}' passes a Rid{ty.handle_name}, which has no object class to stand for it in the binding")
-            if public and not target.public:
+            if not _sees(audience, target.audience):
                 raise GenError(f"{where}: a public member cannot take the internal class {target.name}")
             namespaces.add(target.namespace)
             cs_type = target.name
@@ -1469,7 +1500,7 @@ def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bo
             target = classes.get((ty.elem.handle_crate, ty.elem.handle_name))
             if target is None:
                 raise GenError(f"{where}: parameter '{param.name}' passes Rid{ty.elem.handle_name}s, which have no object class to stand for them in the binding")
-            if public and not target.public:
+            if not _sees(audience, target.audience):
                 raise GenError(f"{where}: a public member cannot take the internal class {target.name}")
             namespaces.add(target.namespace)
             cs_type = f"ReadOnlySpan<{target.name}>"
@@ -1490,8 +1521,8 @@ def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bo
             lowered.args.append(name)
         elif ty.kind == "mirror" and mirrors.is_enum(ty.mirror_name):
             enum = mirrors.enum_(ty.mirror_name, where)
-            if public and not enum.public:
-                raise GenError(f"{where}: a public member cannot take the non-public enum {enum.name}, which is the binding-facing API")
+            if not _sees(audience, enum.audience):
+                raise GenError(f"{where}: a {audience}-facing member cannot take the {enum.audience}-facing enum {enum.name}, which its audience doesn't see")
             cs_type = enum.name
             lowered.args.append(name)
         elif ty.kind == "str":
@@ -1517,9 +1548,9 @@ def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bo
             lowered.args.append(name)
         elif ty.kind == "descriptor":
             descriptor = mirrors.descriptor(ty.mirror_name, where)
-            if public and not descriptor.public:
-                raise GenError(f"{where}: a public member cannot take the binding-facing descriptor {descriptor.name}")
-            namespaces.add(_namespace_of(descriptor.crate, descriptor.public))
+            if not _sees(audience, descriptor.audience):
+                raise GenError(f"{where}: a {audience}-facing member cannot take the {descriptor.audience}-facing descriptor {descriptor.name}, which its audience doesn't see")
+            namespaces.add(_namespace_of(descriptor.crate, descriptor.audience))
             cs_type = descriptor.name
             lowered.args.append(name)
         else:
@@ -1537,7 +1568,7 @@ def _lower_params(params: tuple[Param, ...], member: str, where: str, public: bo
     return lowered
 
 
-def _value_return(export: Export, where: str, public: bool, mirrors: _Mirrors) -> str:
+def _value_return(export: Export, where: str, audience: str | None, mirrors: _Mirrors) -> str:
     """The C# type of a member's single value return, or void."""
     if not export.returns:
         return "void"
@@ -1547,11 +1578,11 @@ def _value_return(export: Export, where: str, public: bool, mirrors: _Mirrors) -
     if ret.kind == "mirror":
         if mirrors.is_enum(ret.mirror_name):
             found_enum = mirrors.enum_(ret.mirror_name, where)
-            name, type_public = found_enum.name, found_enum.public
+            name, type_audience = found_enum.name, found_enum.audience
         else:
             found_struct = mirrors.struct(ret.mirror_name, where)
-            name, type_public = found_struct.name, found_struct.public
-        if public and not type_public:
+            name, type_audience = found_struct.name, found_struct.audience
+        if not _sees(audience, type_audience):
             raise GenError(f"{where}: a public member cannot return the internal type {name}")
         return name
     raise GenError(f"{where}: class members returning '{ret.kind}' have no consumer yet")
@@ -1604,19 +1635,19 @@ class _PlacedCreate:
     export: Export
 
 
-def _placed_create_member(placed: _PlacedCreate, receiver: str, owner: tuple[str, str] | None, public: bool, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors, namespaces: set[str]) -> list[str]:
+def _placed_create_member(placed: _PlacedCreate, receiver: str, owner: tuple[str, str] | None, audience: str | None, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors, namespaces: set[str]) -> list[str]:
     """A placed create as a member of its receiver (an object or a root): lowers the create's parameters after the demesne, wraps the new handle in the created object's class, and returns null only for an optional create."""
     placement = placed.method.placement
     assert placement is not None
     created = classes.get((placed.created.crate, placed.created.name))
     if created is None:
         raise GenError(f"object {placed.created.name}.{placed.method.name}: a placed create needs the created object to have a cs_class")
-    if public and not created.public:
+    if not _sees(audience, created.audience):
         raise GenError(f"object {placed.created.name}.{placed.method.name}: public {receiver} cannot hand out the internal class {created.name}")
     namespaces.add(created.namespace)
     member = _pascal(placement.member)
     where = f"{receiver}.{member}"
-    lowered = _lower_params(placed.export.params[1:], member, where, public, classes, mirrors, namespaces, owner)
+    lowered = _lower_params(placed.export.params[1:], member, where, audience, classes, mirrors, namespaces, owner)
     handle = _handle_cs_name(placed.export.returns[0].ty)
     call = f"Native.{_pascal(placed.export.name)}({', '.join(['this.demesne', *lowered.args])})"
     result_type = created.name + ("?" if placement.optional else "")
@@ -1667,8 +1698,8 @@ def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, s
     info = _CRATES[binding.crate]
     parent_handle = f"Rid{binding.parent_name}"
     own_handle = f"Rid{binding.name}"
-    visibility = "public" if binding.cs_public else "internal"
-    namespace = _namespace_of(binding.crate, binding.cs_public)
+    visibility = "public" if binding.audience is not None else "internal"
+    namespace = _namespace_of(binding.crate, binding.audience)
     # "RenderSurface" -> "render surface", for the retirement messages.
     spaced = _snake(cs_class).replace("_", " ")
 
@@ -1707,8 +1738,8 @@ def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, s
             members.append("    }")
             continue
         member = _pascal(method.name)
-        lowered = _lower_params(export.params[2:], member, where, binding.cs_public, classes, mirrors, namespaces)
-        return_type = _value_return(export, where, binding.cs_public, mirrors)
+        lowered = _lower_params(export.params[2:], member, where, binding.audience, classes, mirrors, namespaces)
+        return_type = _value_return(export, where, binding.audience, mirrors)
         # Qualified, since a method parameter may share a field's name.
         call = f"{wrapper}({', '.join(['this.demesne', 'this.Handle', *lowered.args])})"
         if method.kind == "consume":
@@ -1729,7 +1760,7 @@ def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, s
         assert placement is not None and placement.on_param is not None
         _claim_member(taken, _pascal(placement.member), f"the create {create.created.name}.{create.method.name} placed here", f"object {binding.name}")
         members.append("")
-        members.extend(_placed_create_member(create, cs_class, (placement.on_param, binding.name), binding.cs_public, classes, mirrors, namespaces))
+        members.extend(_placed_create_member(create, cs_class, (placement.on_param, binding.name), binding.audience, classes, mirrors, namespaces))
 
     lines = _class_header(info.ffi_namespace, namespace, namespaces)
     lines.extend(_doc_lines(binding.docs, ""))
@@ -1774,8 +1805,8 @@ def _emit_object_class(binding: ObjectBinding, exports_by_key: dict[tuple[str, s
 def _emit_root_class(root: Root, roots: dict[tuple[str, str], Root], placed: list[_PlacedCreate], placed_exports: list[Export], classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors) -> str:
     """The C# class over one root: its identity is the demesne, so it holds only the demesne handle. Child roots are properties built once; creates and exports placed on the root are its members."""
     info = _CRATES[root.crate]
-    visibility = "public" if root.public else "internal"
-    namespace = _namespace_of(root.crate, root.public)
+    visibility = "public" if root.audience is not None else "internal"
+    namespace = _namespace_of(root.crate, root.audience)
     namespaces = {_CRATES[_CORE_CRATE].ffi_namespace, info.ffi_namespace}
     members: list[str] = []
     taken = {root.name: "the class itself"}
@@ -1791,21 +1822,21 @@ def _emit_root_class(root: Root, roots: dict[tuple[str, str], Root], placed: lis
         child = roots.get((root.crate, child_name))
         if child is None:
             raise GenError(f"root {root.name}: child '{child_name}' is not a root of {root.crate}")
-        if root.public and not child.public:
+        if not _sees(root.audience, child.audience):
             raise GenError(f"root {root.name}: public root cannot hand out the internal root {child.name}")
         members.append("")
         members.extend(_doc_lines(child.docs, "    "))
         members.append(f"    public {child.name} {_pascal(member_name)} {{ get; }}")
     for create in placed:
         members.append("")
-        members.extend(_placed_create_member(create, root.name, None, root.public, classes, mirrors, namespaces))
+        members.extend(_placed_create_member(create, root.name, None, root.audience, classes, mirrors, namespaces))
     for export in placed_exports:
         placement = export.placement
         assert placement is not None
         member = _pascal(placement.member)
         where = f"{root.name}.{member}"
-        lowered = _lower_params(export.params[1:], member, where, root.public, classes, mirrors, namespaces)
-        return_type = _value_return(export, where, root.public, mirrors)
+        lowered = _lower_params(export.params[1:], member, where, root.audience, classes, mirrors, namespaces)
+        return_type = _value_return(export, where, root.audience, mirrors)
         call = f"Native.{_pascal(export.name)}({', '.join(['this.demesne', *lowered.args])})"
         members.append("")
         members.extend(_doc_lines(export.docs, "    "))
@@ -1907,7 +1938,7 @@ class _DescType:
     encode: Callable[[str, str, str], str]
 
 
-def _desc_type(ty: TypeRef, where: str, crate: str, public: bool, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors, namespaces: set[str]) -> _DescType:
+def _desc_type(ty: TypeRef, where: str, crate: str, audience: str | None, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors, namespaces: set[str]) -> _DescType:
     if ty.kind == "scalar":
         if ty.scalar == "bool":
             return _DescType(prop="bool", wire="byte", encode=lambda value, arena, tag: f"(byte)({value} ? 1 : 0)")
@@ -1917,7 +1948,7 @@ def _desc_type(ty: TypeRef, where: str, crate: str, public: bool, classes: dict[
         target = classes.get((ty.handle_crate, ty.handle_name))
         if target is None:
             raise GenError(f"{where}: Rid{ty.handle_name} has no object class to stand for it in the binding")
-        if public and not target.public:
+        if not _sees(audience, target.audience):
             raise GenError(f"{where}: a public descriptor cannot hold the internal class {target.name}")
         namespaces.add(target.namespace)
         return _DescType(prop=target.name, wire="ulong", encode=lambda value, arena, tag: f"{value}.Handle.Raw")
@@ -1926,29 +1957,29 @@ def _desc_type(ty: TypeRef, where: str, crate: str, public: bool, classes: dict[
     if ty.kind == "mirror":
         if ty.mirror_name in mirrors.descriptors:
             descriptor = mirrors.descriptor(ty.mirror_name, where)
-            if public and not descriptor.public:
-                raise GenError(f"{where}: a public descriptor cannot hold the binding-facing descriptor {descriptor.name}")
+            if not _sees(audience, descriptor.audience):
+                raise GenError(f"{where}: a {audience}-facing descriptor cannot hold the {descriptor.audience}-facing descriptor {descriptor.name}, which its audience doesn't see")
             _check_descriptor_reachable(descriptor, crate, mirrors, where)
-            namespaces.add(_namespace_of(descriptor.crate, descriptor.public))
-            namespaces.add(_namespace_of(descriptor.crate, False))
+            namespaces.add(_namespace_of(descriptor.crate, descriptor.audience))
+            namespaces.add(_CRATES[descriptor.crate].ffi_namespace)
             wire_name = f"{descriptor.name}Wire"
             return _DescType(prop=descriptor.name, wire=wire_name, encode=lambda value, arena, tag: f"{wire_name}.Encode({value}, {arena})")
         if mirrors.is_enum(ty.mirror_name):
             enum = mirrors.enum_(ty.mirror_name, where)
-            name, type_public, crate = enum.name, enum.public, enum.crate
+            name, type_audience, crate = enum.name, enum.audience, enum.crate
         else:
             struct = mirrors.struct(ty.mirror_name, where)
-            name, type_public, crate = struct.name, struct.public, struct.crate
-        if public and not type_public:
+            name, type_audience, crate = struct.name, struct.audience, struct.crate
+        if not _sees(audience, type_audience):
             raise GenError(f"{where}: a public descriptor cannot hold the internal type {name}")
-        namespaces.add(_namespace_of(crate, type_public))
+        namespaces.add(_namespace_of(crate, type_audience))
         return _DescType(prop=name, wire=name, encode=lambda value, arena, tag: value)
     if ty.kind == "list":
         if ty.elem is None:
             raise GenError(f"{where}: a list is missing its element")
         if ty.elem.kind == "scalar" and ty.elem.scalar == "bool":
             raise GenError(f"{where}: bool lists have no consumer yet")
-        elem = _desc_type(ty.elem, f"{where}[]", crate, public, classes, mirrors, namespaces)
+        elem = _desc_type(ty.elem, f"{where}[]", crate, audience, classes, mirrors, namespaces)
 
         def encode_list(value: str, arena: str, tag: str) -> str:
             item, item_arena = f"__{tag}_item", f"__{tag}_arena"
@@ -1959,7 +1990,7 @@ def _desc_type(ty: TypeRef, where: str, crate: str, public: bool, classes: dict[
             raise GenError(f"{where}: an option is missing its inner type")
         if ty.elem.kind == "option":
             raise GenError(f"{where}: an option of an option has no binding shape (C# has no T??)")
-        inner = _desc_type(ty.elem, f"{where}?", crate, public, classes, mirrors, namespaces)
+        inner = _desc_type(ty.elem, f"{where}?", crate, audience, classes, mirrors, namespaces)
 
         def encode_option(value: str, arena: str, tag: str) -> str:
             present = f"__{tag}_some"
@@ -1978,7 +2009,7 @@ def _internal_descriptors(descriptors: list[Descriptor], classes: dict[tuple[str
             return False
         if ty.kind == "rid":
             target = classes.get((ty.handle_crate, ty.handle_name))
-            return target is not None and not target.public
+            return target is not None and target.audience is None
         if ty.kind in ("list", "option"):
             return reaches(ty.elem)
         if ty.kind == "mirror" and ty.mirror_name in by_name:
@@ -2002,10 +2033,12 @@ def _check_descriptor_reachable(descriptor: Descriptor, crate: str, mirrors: _Mi
 
 
 def _emit_descriptor(descriptor: Descriptor, classes: dict[tuple[str, str], _ObjectClass], mirrors: _Mirrors) -> tuple[str, str]:
-    """A descriptor's class, then its wire node with the encoder from one to the other into an FfiArena. A public descriptor's class is game-facing and a non-public one binding-facing, as mirrors are; the wire node is always binding-facing, so an export in any crate referencing this one can encode it. Both stay internal when a field reaches an internal object class."""
-    namespace = _namespace_of(descriptor.crate, descriptor.public)
-    wire_namespace = _namespace_of(descriptor.crate, False)
+    """A descriptor's class, then its wire node with the encoder from one to the other into an FfiArena. Its class sits where its audience puts it, as a mirror's does; the wire node is always binding-facing, so an export in any crate referencing this one can encode it. Both stay internal when a field reaches an internal object class."""
+    namespace = _namespace_of(descriptor.crate, descriptor.audience)
+    wire_namespace = _CRATES[descriptor.crate].ffi_namespace
     visibility = "internal" if descriptor.name in mirrors.internal_descriptors else "public"
+    # What its fields may name: a descriptor of another audience reaching an internal class is internal itself, while a game-facing one may not be.
+    holder = None if descriptor.audience != audiences.GAME and descriptor.name in mirrors.internal_descriptors else descriptor.audience
     namespaces: set[str] = {"System.Collections.Generic", "System.Runtime.InteropServices", _CORE_FFI_NAMESPACE}
     props: list[str] = []
     wire_fields: list[str] = []
@@ -2013,7 +2046,7 @@ def _emit_descriptor(descriptor: Descriptor, classes: dict[tuple[str, str], _Obj
     for field in descriptor.fields:
         where = f"{descriptor.name}.{field.name}"
         member = _pascal(field.name)
-        desc_type = _desc_type(field.ty, where, descriptor.crate, descriptor.public, classes, mirrors, namespaces)
+        desc_type = _desc_type(field.ty, where, descriptor.crate, holder, classes, mirrors, namespaces)
         props.extend(_doc_lines(field.docs, "    "))
         if field.default is not None:
             props.append(f"    public {desc_type.prop} {member} {{ get; init; }} = {_cs_default(field.default, desc_type.prop, where)};")
@@ -2093,16 +2126,16 @@ def _collect_handles(exports: list[Export], structs: list[Struct]) -> dict[str, 
                 ty = ty.elem
             if ty.kind != "rid":
                 continue
-            if export.public:
-                raise GenError(f"{export.symbol}: a public export cannot expose a RID handle -- generated handles are the binding-facing API, which game-facing API doesn't expose. Make the export non-public and wrap it.")
+            if not _sees(export.audience, BINDING):
+                raise GenError(f"{export.symbol}: a game-facing export cannot expose a RID handle -- generated handles are the binding-facing API, which game-facing API doesn't expose. Drop its audience and wrap it.")
             add(ty, export.crate, export.symbol)
     for struct in structs:
         for field in struct.fields:
             if field.ty.kind != "rid":
                 continue
             where = f"{struct.name}.{field.name}"
-            if struct.public:
-                raise GenError(f"{where}: a public struct cannot expose a RID handle field -- generated handles are the binding-facing API, which game-facing types don't expose. Make the struct non-public.")
+            if not _sees(struct.audience, BINDING):
+                raise GenError(f"{where}: a game-facing struct cannot expose a RID handle field -- generated handles are the binding-facing API, which game-facing types don't expose. Drop the struct's audience.")
             add(field.ty, struct.crate, where)
     return {crate: [named[key] for key in sorted(named)] for crate, named in by_crate.items()}
 
@@ -2280,9 +2313,9 @@ def _trait_mirror_namespaces(trait: Trait, mirrors: _Mirrors) -> set[str]:
 
 
 def _emit_trait_interface(trait: Trait, mirrors: _Mirrors) -> str:
-    # A public trait goes in its crate's game-facing namespace, an internal one with the plumbing.
-    namespace = _namespace_of(trait.crate, trait.public)
-    visibility = "public" if trait.public else "internal"
+    # A game-facing trait goes in its crate's game-facing namespace, an internal one with the plumbing.
+    namespace = _namespace_of(trait.crate, trait.audience)
+    visibility = "public" if trait.audience is not None else "internal"
     lines = [_HEADER]
     used = _trait_mirror_namespaces(trait, mirrors)
     if any(param.ty.kind == "slice_in" for method in trait.methods for param in method.params):
@@ -2312,7 +2345,7 @@ def _emit_trait_interface(trait: Trait, mirrors: _Mirrors) -> str:
 def _emit_trait_thunks(trait: Trait, mirrors: _Mirrors) -> str:
     namespace = _CRATES[trait.crate].ffi_namespace
     # CallbackTable and CallbackExceptionStash are core's binding-facing API; the interface sits in the crate's own namespaces.
-    used = {"System", "System.Diagnostics", "System.Runtime.InteropServices", _CORE_FFI_NAMESPACE, _namespace_of(trait.crate, trait.public)} | _trait_mirror_namespaces(trait, mirrors)
+    used = {"System", "System.Diagnostics", "System.Runtime.InteropServices", _CORE_FFI_NAMESPACE, _namespace_of(trait.crate, trait.audience)} | _trait_mirror_namespaces(trait, mirrors)
     if any(param.ty.kind == "str" for method in trait.methods for param in method.params):
         used.add("System.Text")
     lines = [_HEADER]
@@ -2421,7 +2454,7 @@ def generate(dump_path: str, repo_root: str, declared: dict[str, features.Featur
             crate_structs = [struct for struct in structs if struct.crate == crate]
             # Each descriptor's wire node has a Rust layout seam too; for the layout imports and tests it is a struct whose members are its fields (bools are already bytes on the wire).
             # Each layout is paired with the namespace the struct is declared in: a mirror where its publicity puts it, a wire node beside its descriptor.
-            layouts = [(struct, _namespace_of(struct.crate, struct.public)) for struct in crate_structs] + [(Struct(name=f"{descriptor.name}Wire", crate=crate, docs=(), public=False, type_id=None, fields=tuple(Field(name=field.name, ty=TypeRef(kind="scalar", scalar="u8"), docs=()) for field in descriptor.fields), extended=False, closed=False, tail=False), _namespace_of(descriptor.crate, False)) for descriptor in descriptors if descriptor.crate == crate]
+            layouts = [(struct, _namespace_of(struct.crate, struct.audience)) for struct in crate_structs] + [(Struct(name=f"{descriptor.name}Wire", crate=crate, docs=(), audience=BINDING, type_id=None, fields=tuple(Field(name=field.name, ty=TypeRef(kind="scalar", scalar="u8"), docs=()) for field in descriptor.fields), extended=False, closed=False, tail=False), _CRATES[descriptor.crate].ffi_namespace) for descriptor in descriptors if descriptor.crate == crate]
             layout_structs = [struct for struct, _ in layouts]
             code_files: dict[str, str] = {}
             _add_file(code_files, "NativeMethods.g.cs", _emit_native_methods(crate, crate_exports, layout_structs, mirrors))
@@ -2439,7 +2472,7 @@ def generate(dump_path: str, repo_root: str, declared: dict[str, features.Featur
                 _add_file(code_files, f"{struct.name}.g.cs", _emit_struct(struct, mirrors))
                 member = family.get(struct.name)
                 if member is not None:
-                    _add_file(code_files, f"{struct.name}.Ops.g.cs", vectorgen.emit_cs(member, _namespace_of(struct.crate, struct.public)))
+                    _add_file(code_files, f"{struct.name}.Ops.g.cs", vectorgen.emit_cs(member, _namespace_of(struct.crate, struct.audience)))
             for descriptor in descriptors:
                 if descriptor.crate == crate:
                     class_file, wire_file = _emit_descriptor(descriptor, classes, mirrors)

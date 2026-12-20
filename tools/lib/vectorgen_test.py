@@ -18,7 +18,7 @@ def _mirror(name: str, mirror: str) -> ffigen.Field:
 
 
 def _struct(name: str, fields: tuple[ffigen.Field, ...]) -> ffigen.Struct:
-    return ffigen.Struct(name=name, crate=vectorgen.HOME_CRATE, docs=(), public=True, type_id=None, fields=fields, extended=True, closed=False, tail=False)
+    return ffigen.Struct(name=name, crate=vectorgen.HOME_CRATE, docs=(), audience="game", type_id=None, fields=fields, extended=True, closed=False, tail=False)
 
 
 _VECTOR2F = _struct("Vector2F", (_scalar("x", "f32"), _scalar("y", "f32")))
@@ -57,8 +57,8 @@ class Members(unittest.TestCase):
             vectorgen.members([_struct("Vector5F", tuple(_scalar(axis, "f32") for axis in "xyzwv"))])
 
     def test_a_member_must_be_public_and_extended(self) -> None:
-        for label, struct in {"internal": dataclasses.replace(_VECTOR2F, public=False), "not extended": dataclasses.replace(_VECTOR2F, extended=False)}.items():
-            with self.subTest(label), self.assertRaisesRegex(vectorgen.FamilyError, "must be #\\[buckminster_struct\\(public, extended\\)\\]"):
+        for label, struct in {"internal": dataclasses.replace(_VECTOR2F, audience="binding"), "not extended": dataclasses.replace(_VECTOR2F, extended=False)}.items():
+            with self.subTest(label), self.assertRaisesRegex(vectorgen.FamilyError, "must be #\\[buckminster_struct\\(audience = \"game\", extended\\)\\]"):
                 vectorgen.members([struct])
 
 

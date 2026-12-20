@@ -50,7 +50,7 @@ class StructLike(Protocol):
     @property
     def crate(self) -> str: ...
     @property
-    def public(self) -> bool: ...
+    def audience(self) -> str | None: ...
     @property
     def extended(self) -> bool: ...
     @property
@@ -126,8 +126,8 @@ def members(structs: Sequence[StructLike]) -> dict[str, Member]:
             raise FamilyError(f"{where}: kind letter '{kind}' is not one of {sorted(KINDS)} (vectorgen's KINDS)")
         if dimension not in _DIMENSIONS:
             raise FamilyError(f"{where}: dimension {dimension} is outside {_DIMENSIONS.start}..{_DIMENSIONS.stop - 1}")
-        if not (struct.public and struct.extended):
-            raise FamilyError(f"{where}: a family member must be #[buckminster_struct(public, extended)], so its arithmetic can extend it")
+        if not (struct.audience == "game" and struct.extended):
+            raise FamilyError(f"{where}: a family member must be #[buckminster_struct(audience = \"game\", extended)], so its arithmetic can extend it")
         if family == "vector":
             expected = [(axis, f"scalar {KINDS[kind]}") for axis in _AXES[:dimension]]
         else:

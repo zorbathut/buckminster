@@ -21,7 +21,7 @@ const SLOT_POISON: &str = "render completion slot poisoned: a panic escaped a co
 pub(crate) const LIVE_CHILD_IMPLIES_READY: &str = "a live render child implies Stage::Ready, which is terminal; a future device-lost transition out of Ready must revisit every method that relies on this";
 
 /// Where a demesne's render initialization stands, as each pump reports it.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RenderInitStatus {

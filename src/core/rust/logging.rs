@@ -351,7 +351,7 @@ impl Drop for DrainScopeGuard {
 }
 
 /// Log severity as it crosses the FFI: the log crate's Level values. The source of the generated C# mirror; Rust code logs through `log::Level`.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LogLevel {
@@ -372,7 +372,7 @@ const _: () = assert!(
 );
 
 /// A log threshold as it crosses the FFI: LogLevel plus Off, matching the log crate's LevelFilter.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LogLevelFilter {

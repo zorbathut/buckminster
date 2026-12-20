@@ -8,7 +8,7 @@ use crate::lock_class;
 use crate::logging::LogLevelFilter;
 
 /// Globals init config. The log fields feed logging::configure (process-scoped, last-wins across cycles).
-#[buckminster_struct(public)]
+#[buckminster_struct(audience = "game")]
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EngineConfig {

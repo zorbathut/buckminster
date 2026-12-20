@@ -438,7 +438,8 @@ fn result_payload(ty: &Type) -> Option<&Type> {
 
 /// The parsed attribute arguments; each macro passes parse_args the set it accepts.
 pub struct MacroArgs {
-    pub public: bool,
+    // `audience = "game"`: the API audience the generated C# belongs to, by name (tools/lib/audiences.py, which ffigen checks it against); None leaves the item kind's default.
+    pub audience: Option<String>,
     pub internal: bool,
     pub event: bool,
     // #[buckminster_struct(event, tail)]: the event's records carry a variable-length byte tail after the struct.
@@ -458,6 +459,19 @@ pub struct MacroArgs {
     pub member: bool,
     // #[buckminster_export(on = Root, name = member, experimental = "Feature")]: the member belongs to one of its package's experimental features (ARCHITECTURE.md "Experimental features").
     pub experimental: Option<String>,
+}
+
+/// The audience of game-facing API, by its name in tools/lib/audiences.py's vocabulary.
+pub const AUDIENCE_GAME: &str = "game";
+/// The audience of a mirrored struct, enum or descriptor that doesn't name one, and of every generated plumbing type: binding-facing, in the crate's .Ffi namespace.
+pub const AUDIENCE_TYPE_DEFAULT: &str = "binding";
+
+/// The dump's `audience` for an item: `audience` as written, else the item kind's `default` (None: not API, C# internal).
+pub fn audience_tokens(audience: Option<&str>, default: Option<&str>) -> TokenStream {
+    match audience.or(default) {
+        Some(name) => quote!(::core::option::Option::Some(#name)),
+        None => quote!(::core::option::Option::None),
+    }
 }
 
 /// The placement-metadata expression for a member on a root, checking at compile time that the path names a declared root.
@@ -489,7 +503,7 @@ pub fn root_placement_tokens(
 
 pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs> {
     let mut args = MacroArgs {
-        public: false,
+        audience: None,
         internal: false,
         event: false,
         tail: false,
@@ -511,8 +525,27 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
         syn::parse::Parser::parse2(Punctuated::parse_terminated, attr)?;
     for meta in metas {
         match &meta {
-            Meta::Path(path) if allowed.contains(&"public") && path.is_ident("public") => {
-                args.public = true;
+            Meta::NameValue(pair)
+                if allowed.contains(&"audience") && pair.path.is_ident("audience") =>
+            {
+                let syn::Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(value),
+                    ..
+                }) = &pair.value
+                else {
+                    return Err(syn::Error::new_spanned(
+                        &pair.value,
+                        "`audience` names an API audience as a string, like \"game\" or \"binding\"",
+                    ));
+                };
+                let audience = value.value();
+                if audience.is_empty() || !audience.chars().all(|c| c.is_ascii_lowercase()) {
+                    return Err(syn::Error::new_spanned(
+                        &pair.value,
+                        "an API audience's name is a lowercase word, like \"game\" or \"binding\" (tools/lib/audiences.py)",
+                    ));
+                }
+                args.audience = Some(audience);
             }
             Meta::Path(path) if allowed.contains(&"internal") && path.is_ident("internal") => {
                 args.internal = true;
@@ -611,6 +644,7 @@ pub fn parse_args(attr: TokenStream, allowed: &[&str]) -> syn::Result<MacroArgs>
                         "on" => "`on = <Root>, name = <member>`".to_string(),
                         "access" => "`access = <accessor>`, `scope = <CallScope type>`".to_string(),
                         "experimental" => "`experimental = \"<Feature>\"`".to_string(),
+                        "audience" => "`audience = \"<audience>\"`".to_string(),
                         other => format!("`{other}`"),
                     })
                     .collect::<Vec<_>>()

@@ -46,13 +46,13 @@ pub fn layout_export(struct_name: &Ident, field_names: &[Ident]) -> TokenStream 
 }
 
 pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    let args = shared::parse_args(attr, &["public", "event", "tail", "extended", "closed"])?;
+    let args = shared::parse_args(attr, &["audience", "event", "tail", "extended", "closed"])?;
     let item: ItemStruct = syn::parse2(item)?;
     // An extended struct is a game-facing immutable value type a binding may add API to: an internal one has no audience, an event payload is built by its producer, and a bool field is a settable property over a byte, which an immutable type can't hold.
-    if args.extended && !args.public {
+    if args.extended && args.audience.as_deref() != Some(shared::AUDIENCE_GAME) {
         return Err(syn::Error::new_spanned(
             &item.ident,
-            "#[buckminster_struct(extended)] requires `public`: an extended struct is game-facing API its bindings add to",
+            "#[buckminster_struct(extended)] requires `audience = \"game\"`: an extended struct is game-facing API its bindings add to",
         ));
     }
     if args.closed && !args.extended {
@@ -210,7 +210,11 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         quote!()
     };
     let docs = shared::docs_tokens(&shared::doc_lines(&item.attrs));
-    let public = args.public;
+    // A mirror without an audience is binding-facing: C#-public in its crate's .Ffi namespace, for the bindings of any assembly.
+    let audience = shared::audience_tokens(
+        args.audience.as_deref(),
+        Some(shared::AUDIENCE_TYPE_DEFAULT),
+    );
     Ok(quote! {
         #item
 
@@ -240,7 +244,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
                 crate_name: ::core::env!("CARGO_PKG_NAME"),
                 name: #name_str,
                 docs: #docs,
-                public: #public,
+                audience: #audience,
                 extended: #extended,
                 closed: #closed,
                 type_id: #type_id_meta,
@@ -252,7 +256,7 @@ pub fn expand_struct(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
 }
 
 pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    let args = shared::parse_args(attr, &["public", "flags"])?;
+    let args = shared::parse_args(attr, &["audience", "flags"])?;
     let item: ItemEnum = syn::parse2(item)?;
     let repr = if shared::has_repr(&item.attrs, "i32") {
         Scalar::I32
@@ -325,7 +329,11 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
     }
 
     let docs = shared::docs_tokens(&shared::doc_lines(&item.attrs));
-    let public = args.public;
+    // A mirror without an audience is binding-facing: C#-public in its crate's .Ffi namespace, for the bindings of any assembly.
+    let audience = shared::audience_tokens(
+        args.audience.as_deref(),
+        Some(shared::AUDIENCE_TYPE_DEFAULT),
+    );
     let repr_meta = repr.meta_tokens();
     let invalid_message = format!("invalid {name_str} discriminant {{}}");
     // A flags enum only names bits, and Flags<E> carries the rails, so it gets the bit vocabulary and `A | B` instead. It deliberately lacks BuckminsterMirrored, so written bare in a signature or field it fails the build.
@@ -409,7 +417,7 @@ pub fn expand_enum(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStr
                 crate_name: ::core::env!("CARGO_PKG_NAME"),
                 name: #name_str,
                 docs: #docs,
-                public: #public,
+                audience: #audience,
                 repr: #repr_meta,
                 flags: #flags,
                 variants: &[#(#meta_variants),*],

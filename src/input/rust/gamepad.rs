@@ -3,7 +3,7 @@
 use buckminster_core::ffi::buckminster_enum;
 
 /// A gamepad button, named by position rather than by label (South is Xbox's A and PlayStation's Cross). Discriminants are the W3C standard layout's button indices.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GamepadButton {
@@ -66,7 +66,7 @@ impl GamepadButton {
 }
 
 /// A gamepad axis. Sticks run from -1 to 1, positive right and down, as the W3C standard layout's do (and screen space's); triggers run from 0, released, to 1. Values are the platform's, with no deadzone: that is the game's choice. Discriminants 0 to 3 are the W3C standard layout's axis indices; the triggers, buttons with a value there, follow.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GamepadAxis {

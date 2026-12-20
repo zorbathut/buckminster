@@ -54,14 +54,14 @@ macro_rules! buckminster_roots {
                     crate_name: ::core::env!("CARGO_PKG_NAME"),
                     name: ::core::stringify!($name),
                     docs: &[$($doc),*],
-                    public: $crate::buckminster_roots!(@public $visibility),
+                    audience: $crate::buckminster_roots!(@audience $visibility),
                     children: &[$($($crate::ffi::meta::MetaRootChild { member: ::core::stringify!($member), root: <$child as $crate::ffi::BuckminsterRoot>::NAME }),*)?],
                 }
             }
         )*
     };
-    (@public public) => { true };
-    (@public internal) => { false };
+    (@audience public) => { ::core::option::Option::Some("game") };
+    (@audience internal) => { ::core::option::Option::None };
 }
 
 /// A type that crosses the FFI by value as a `Repr` scalar, validated on the way in: its values are exactly those of one generated C# enum. An invalid value is InvalidArgument, never a transmuted enum. Flags bit enums don't implement it; `Flags<E>` does. The type authors its rejection message (`invalid LogLevel discriminant 9`); the export glue only prefixes where the value arrived.

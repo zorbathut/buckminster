@@ -17,7 +17,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     let args = shared::parse_args(
         attr,
         &[
-            "public",
+            "audience",
             "ret_names",
             "on",
             "member",
@@ -647,7 +647,8 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     };
 
     let docs = shared::docs_tokens(&shared::doc_lines(&func.attrs));
-    let public = args.public;
+    // An export's C# member is internal unless it names an audience.
+    let audience = shared::audience_tokens(args.audience.as_deref(), None);
     let experimental = match &args.experimental {
         Some(feature) => quote!(::core::option::Option::Some(#feature)),
         None => quote!(::core::option::Option::None),
@@ -683,7 +684,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 name: #name_str,
                 symbol: #symbol_str,
                 docs: #docs,
-                public: #public,
+                audience: #audience,
                 params: &[#(#meta_params),*],
                 returns: &[#(#meta_returns),*],
                 raw_params: &[#(#raw_metas),*],
@@ -856,7 +857,7 @@ fn expand_accessed(args: &shared::MacroArgs, mut func: ItemFn) -> syn::Result<To
             })
         }
     };
-    let public = args.public.then(|| quote!(public,));
+    let audience = args.audience.as_ref().map(|name| quote!(audience = #name,));
     let ret_names = args
         .ret_names
         .as_ref()
@@ -866,7 +867,7 @@ fn expand_accessed(args: &shared::MacroArgs, mut func: ItemFn) -> syn::Result<To
         .as_ref()
         .map(|feature| quote!(experimental = #feature,));
     let export = expand(
-        quote!(#public #ret_names #experimental on = #on, name = #member, member),
+        quote!(#audience #ret_names #experimental on = #on, name = #member, member),
         wrapper,
     )?;
     Ok(quote! {

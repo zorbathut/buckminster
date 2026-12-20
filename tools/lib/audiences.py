@@ -14,6 +14,9 @@ class Audience:
     description: str
 
 
+# The name game-facing API goes by where an item's audience is written out (the FFI macros' `audience =`, the FFI dump): everyone's, the default, so never in AUDIENCES and never granted.
+GAME = "game"
+
 # In the order their docs sections appear, after the game-facing API.
 AUDIENCES: dict[str, Audience] = {
     "binding": Audience(

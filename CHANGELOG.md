@@ -32,6 +32,7 @@ All notable changes to this project will be documented in this file.
 - A project whose tree holds a license file that can't ship (empty, not text, or crediting nothing in `content/`) or a text file named almost like one (`MyLicense.txt`) no longer builds.
 - Project files, shader sets and shader modes are format 2, with every value a child element (`project.xml`, `.shaderset`, `shadermodes.xml`); format-1 files are refused.
 - `RootRegistry::new` takes the kind's lock classes.
+- The FFI macros take an item's API audience by name (`audience = "game"`) in place of the `public` flag.
 - `IUsergame.Modules` is `IUsergame.Compose`.
 - `./tool.bat provision user-wide` is `./tool.bat provision user`.
 - A headless run (`--headless`) boots every package module and windowing's `ModuleWindow`, on a platform with no windows (`HostHeadlessPlatform`); a game tells it apart by `ModuleWindow.CanCreateWindows`. `IPlatformWindowing` has `CanCreateWindows`.

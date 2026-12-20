@@ -867,7 +867,11 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     } else {
         quote!(::core::option::Option::None)
     };
-    let cs_public = args.cs_public;
+    // The class is game-facing API unless cs_class(internal) keeps it plumbing.
+    let audience = shared::audience_tokens(
+        None,
+        (args.cs_class && args.cs_public).then_some(shared::AUDIENCE_GAME),
+    );
     let metadata = quote! {
         #[cfg(feature = "ffi-dump")]
         ::buckminster_core::ffi::inventory::submit! {
@@ -876,7 +880,7 @@ pub fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
                 name: <#marker as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME,
                 docs: #object_docs,
                 cs_class: #cs_class,
-                cs_public: #cs_public,
+                audience: #audience,
                 parent_crate: <::buckminster_core::handle::Demesne as ::buckminster_core::ffi::meta::BuckminsterHandle>::CRATE,
                 parent_name: <::buckminster_core::handle::Demesne as ::buckminster_core::ffi::meta::BuckminsterHandle>::NAME,
                 methods: &[#(#meta_methods),*],

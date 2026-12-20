@@ -3,7 +3,7 @@
 use buckminster_core::ffi::buckminster_struct;
 
 /// A 2-component vector of floats.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vector2F {
@@ -12,7 +12,7 @@ pub struct Vector2F {
 }
 
 /// A 2-component vector of doubles.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vector2D {
@@ -21,7 +21,7 @@ pub struct Vector2D {
 }
 
 /// A 2-component vector of signed 32-bit integers.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Vector2I {
@@ -30,7 +30,7 @@ pub struct Vector2I {
 }
 
 /// A 2-component vector of unsigned 32-bit integers.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Vector2U {
@@ -39,7 +39,7 @@ pub struct Vector2U {
 }
 
 /// A 3-component vector of floats.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vector3F {
@@ -49,7 +49,7 @@ pub struct Vector3F {
 }
 
 /// A 3-component vector of doubles.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vector3D {
@@ -59,7 +59,7 @@ pub struct Vector3D {
 }
 
 /// A 3-component vector of signed 32-bit integers.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Vector3I {
@@ -69,7 +69,7 @@ pub struct Vector3I {
 }
 
 /// A 3-component vector of unsigned 32-bit integers.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Vector3U {
@@ -79,7 +79,7 @@ pub struct Vector3U {
 }
 
 /// A 4-component vector of floats.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vector4F {
@@ -90,7 +90,7 @@ pub struct Vector4F {
 }
 
 /// A 4-component vector of doubles.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vector4D {
@@ -101,7 +101,7 @@ pub struct Vector4D {
 }
 
 /// A 4-component vector of signed 32-bit integers.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Vector4I {
@@ -112,7 +112,7 @@ pub struct Vector4I {
 }
 
 /// A 4-component vector of unsigned 32-bit integers.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Vector4U {
@@ -123,7 +123,7 @@ pub struct Vector4U {
 }
 
 /// A rectangle of floats, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect2F {
@@ -134,7 +134,7 @@ pub struct Rect2F {
 }
 
 /// A rectangle of doubles, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect2D {
@@ -145,7 +145,7 @@ pub struct Rect2D {
 }
 
 /// A rectangle of signed 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rect2I {
@@ -156,7 +156,7 @@ pub struct Rect2I {
 }
 
 /// A rectangle of unsigned 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rect2U {
@@ -167,7 +167,7 @@ pub struct Rect2U {
 }
 
 /// An axis-aligned box of floats, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect3F {
@@ -178,7 +178,7 @@ pub struct Rect3F {
 }
 
 /// An axis-aligned box of doubles, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect3D {
@@ -189,7 +189,7 @@ pub struct Rect3D {
 }
 
 /// An axis-aligned box of signed 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rect3I {
@@ -200,7 +200,7 @@ pub struct Rect3I {
 }
 
 /// An axis-aligned box of unsigned 32-bit integers, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
-#[buckminster_struct(public, extended)]
+#[buckminster_struct(audience = "game", extended)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rect3U {

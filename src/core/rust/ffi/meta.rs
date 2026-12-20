@@ -152,7 +152,8 @@ pub struct MetaExport {
     pub name: &'static str,
     pub symbol: &'static str,
     pub docs: &'static [&'static str],
-    pub public: bool,
+    /// The API audience the generated C# belongs to, by name (tools/lib/audiences.py, plus "game" for the default); None for an item kept out of the API, C# internal.
+    pub audience: Option<&'static str>,
     pub params: &'static [MetaParam],
     pub returns: &'static [MetaReturn],
     pub raw_params: &'static [MetaRawParam],
@@ -174,7 +175,8 @@ pub struct MetaStruct {
     pub crate_name: &'static str,
     pub name: &'static str,
     pub docs: &'static [&'static str],
-    pub public: bool,
+    /// The API audience the generated C# belongs to, by name (tools/lib/audiences.py, plus "game" for the default); None for an item kept out of the API, C# internal.
+    pub audience: Option<&'static str>,
     /// #[buckminster_struct(extended)]: bindings emit the struct as an immutable value type (read-only fields, a component constructor) that a hand-written half may add API to.
     pub extended: bool,
     /// #[buckminster_struct(extended, closed)]: the component constructor is private too, so only hand-written API builds one.
@@ -213,7 +215,8 @@ pub struct MetaDescriptor {
     pub crate_name: &'static str,
     pub name: &'static str,
     pub docs: &'static [&'static str],
-    pub public: bool,
+    /// The API audience the generated C# belongs to, by name (tools/lib/audiences.py, plus "game" for the default); None for an item kept out of the API, C# internal.
+    pub audience: Option<&'static str>,
     pub fields: &'static [MetaDescField],
 }
 
@@ -229,7 +232,8 @@ pub struct MetaEnum {
     pub crate_name: &'static str,
     pub name: &'static str,
     pub docs: &'static [&'static str],
-    pub public: bool,
+    /// The API audience the generated C# belongs to, by name (tools/lib/audiences.py, plus "game" for the default); None for an item kept out of the API, C# internal.
+    pub audience: Option<&'static str>,
     pub repr: MetaScalar,
     /// A #[buckminster_enum(flags)] bit vocabulary: values crossing under this name are `Flags<E>` sets (any OR of the variants, including none), not single variants.
     pub flags: bool,
@@ -252,7 +256,8 @@ pub struct MetaTrait {
     pub crate_name: &'static str,
     pub name: &'static str,
     pub docs: &'static [&'static str],
-    pub public: bool,
+    /// The API audience the generated C# belongs to, by name (tools/lib/audiences.py, plus "game" for the default); None for an item kept out of the API, C# internal.
+    pub audience: Option<&'static str>,
     pub vtable: &'static str,
     pub methods: &'static [MetaMethod],
 }
@@ -303,7 +308,8 @@ pub struct MetaRoot {
     pub crate_name: &'static str,
     pub name: &'static str,
     pub docs: &'static [&'static str],
-    pub public: bool,
+    /// The API audience the generated C# belongs to, by name (tools/lib/audiences.py, plus "game" for the default); None for an item kept out of the API, C# internal.
+    pub audience: Option<&'static str>,
     pub children: &'static [MetaRootChild],
 }
 
@@ -324,8 +330,8 @@ pub struct MetaObject {
     pub docs: &'static [&'static str],
     /// Some = emit a C# class of this name over the exports; None = the object stays Native.*-only.
     pub cs_class: Option<&'static str>,
-    /// False for `cs_class(internal)`: the class exists for plumbing or probes and appears in no public API.
-    pub cs_public: bool,
+    /// "game" for a `cs_class` class; None for `cs_class(internal)`, a class for plumbing or probes in no public API, or for no class at all.
+    pub audience: Option<&'static str>,
     pub parent_crate: &'static str,
     pub parent_name: &'static str,
     /// Declaration order, which is also the generated class's member order.

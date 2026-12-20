@@ -8,7 +8,7 @@ pub mod semantics;
 use buckminster_core::ffi::buckminster_enum;
 
 /// The modifier keys, one bit each. Left and right are not distinguished here; the modifier's own key event's `KeyCode` does that.
-#[buckminster_enum(public, flags)]
+#[buckminster_enum(audience = "game", flags)]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum KeyModifiers {
@@ -20,7 +20,7 @@ pub enum KeyModifiers {
 }
 
 /// A mouse button. The names are the buttons as the OS reports them, after any swap it makes for a left-handed user. A button past these five is `Unidentified`, as a key `KeyCode` doesn't name is.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MouseButton {
@@ -35,7 +35,7 @@ pub enum MouseButton {
 }
 
 /// Where inserted text came from.
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TextInsertKind {
@@ -48,7 +48,7 @@ pub enum TextInsertKind {
 }
 
 /// Which way a deletion goes from the caret, for keyboards that delete without sending keys (Android's).
-#[buckminster_enum(public)]
+#[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TextDeleteDirection {
