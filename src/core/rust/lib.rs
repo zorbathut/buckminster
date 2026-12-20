@@ -13,6 +13,7 @@ pub mod logging;
 mod probe;
 pub mod registry;
 pub mod rid;
+mod symbolizer;
 pub mod thread;
 
 use ffi::{

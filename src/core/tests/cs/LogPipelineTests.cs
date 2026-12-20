@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using Buckminster;
 using Buckminster.Ffi;
 using NUnit.Framework;
@@ -407,6 +408,26 @@ public class LogPipelineTests
         Assert.That(received.ConvertAll(record => record.Message), Is.EqualTo(new[] { "child reopened", "not a segment match" }));
     }
 
+    // Asserts that a record's trace (or a panic's message) holds the emitting Rust frame, naming in its failure why the native trace may have come back empty.
+    private static void AssertNativeTraceContains(string? trace, string frame)
+    {
+        Assert.That(trace, Does.Contain(frame), SymbolizerReport);
+    }
+
+    private static string SymbolizerReport()
+    {
+        byte[] buffer = new byte[4096];
+        while (true)
+        {
+            uint length = Native.LogTestSymbolizerReport(buffer);
+            if (length < buffer.Length)
+            {
+                return "the native trace's symbolizer, after the fact:\n" + Encoding.UTF8.GetString(buffer, 0, (int)length);
+            }
+            buffer = new byte[checked((int)length + 1)];
+        }
+    }
+
     [Test]
     public void RustErrorRecordsCarryAPrunedNativeTrace()
     {
@@ -427,7 +448,7 @@ public class LogPipelineTests
         }
         // A symbolized trace naming the emitting Rust code, with capture noise and FFI rails pruned.
         Assert.That(received[0].Trace, Is.Not.Null);
-        Assert.That(received[0].Trace, Does.Contain("demesne"));
+        AssertNativeTraceContains(received[0].Trace, "demesne");
         Assert.That(received[0].Trace, Does.Not.Contain("ffi::guard"));
         Assert.That(received[0].Trace, Does.Not.Contain("force_capture"));
     }
@@ -490,7 +511,7 @@ public class LogPipelineTests
         Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
         Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
         Assert.That(received[0].Trace, Is.Not.Null);
-        Assert.That(received[0].Trace, Does.Contain("demesne"));
+        AssertNativeTraceContains(received[0].Trace, "demesne");
         Assert.That(received[0].Trace, Does.Contain("--- managed ---"));
         Assert.That(received[0].Trace, Does.Contain(nameof(SpliceAttachesTheManagedStackToSameCallRecords)));
         // Both probe records rode one drain batch: exactly one managed capture happened, and both records carry it.
@@ -521,7 +542,7 @@ public class LogPipelineTests
             Assert.That(received[0].Trace, Is.Null);
             return;
         }
-        Assert.That(received[0].Trace, Does.Contain("log_error_from_worker"));
+        AssertNativeTraceContains(received[0].Trace, "log_error_from_worker");
         Assert.That(received[0].Trace, Does.Not.Contain("--- managed ---"));
     }
 
@@ -562,7 +583,7 @@ public class LogPipelineTests
         Assert.That(message, Does.Contain("lib.rs"));
         if (RuntimeInformation.ProcessArchitecture != Architecture.Wasm)
         {
-            Assert.That(message, Does.Contain("test_panic"));
+            AssertNativeTraceContains(message, "test_panic");
         }
     }
 

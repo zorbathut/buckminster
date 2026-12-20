@@ -738,6 +738,16 @@ fn log_test_emit_off_thread(msg: &str) -> Result<(), FfiError> {
     Ok(())
 }
 
+/// Permanent test-only export: why a native trace may have come back empty (a fresh capture, unpruned, and on Windows its symbolizer's state), for a test whose trace assertion failed. Written into `buf` as UTF-8 when it fits, returning its length in bytes, as log_js_stack.
+#[buckminster_export(ret_names(needed))]
+fn log_test_symbolizer_report(buf: &mut [u8]) -> u32 {
+    let report = crate::symbolizer::report();
+    if report.len() < buf.len() {
+        buf[..report.len()].copy_from_slice(report.as_bytes());
+    }
+    report.len() as u32
+}
+
 /// Permanent test-only export: writes one serialized record straight to the registered sink, minus its final byte or with one trailing byte, proving a malformed record fails the C# decoder loudly and reaches the caller through CallbackError. Bypasses the drain loop, which only ever serializes whole records.
 #[buckminster_export]
 fn log_test_write_malformed(trailing_byte: bool) -> Result<(), FfiError> {
