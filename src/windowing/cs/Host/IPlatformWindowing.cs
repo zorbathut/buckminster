@@ -1,9 +1,11 @@
+using Buckminster.Ffi;
 using Buckminster.Os;
 using Buckminster.Os.Ffi;
 
 namespace Buckminster.Host;
 
 /// <summary>A platform's native windows, which the boot list's ModuleWindow creates and destroys through: exactly the window operations it consumes. A host's platform module implements it; event delivery is the separate IPlatformEventSource.</summary>
+[ApiAudience(ApiAudiences.Host)]
 public interface IPlatformWindowing
 {
     /// <summary>Whether this platform has windows at all: false on a headless run, where <see cref="CreateNativeWindow"/> refuses. Fixed for the life of the platform. Modules read it as ModuleWindow.CanCreateWindows.</summary>
@@ -23,4 +25,5 @@ public interface IPlatformWindowing
 }
 
 /// <summary>A native window as its creation knew it: its handle, its client size in physical pixels and its display scale (physical pixels per logical pixel, finite and positive).</summary>
+[ApiAudience(ApiAudiences.Host)]
 public readonly record struct NativeWindowCreated(RidWindow Window, uint Width, uint Height, float Scale);

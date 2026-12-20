@@ -1,6 +1,7 @@
 """The engine-side files derived from the API opt-in vocabularies, the packages' feature declarations (tools/lib/features.py) and the audiences (tools/lib/audiences.py), regenerated every build with the FFI codegen:
 
 - per package with current features, `src/<package>/cs/Generated/<Package>Features.g.cs`: an internal constants class holding the features' diagnostic IDs, which the package's items name in their [Experimental];
+- `src/core/cs/Generated/ApiAudiences.g.cs`: the audiences' names as constants, which [ApiAudience] tags name;
 - `src/Generated/AudienceTable.g.cs`: the audiences, their namespace conventions and implications, compiled into the build-time tools that judge audiences (src/api-dump and src/ref-filter);
 - `src/Generated/ExperimentalFeatures.g.props`, imported by src/Directory.Build.targets: each package's own IDs in its assembly's NoWarn, since [Experimental] fires inside the declaring assembly too and a package uses its own experimental API freely, and every ID in the engine's test builds, which test experimental API.
 
@@ -18,6 +19,9 @@ from lib import projectgen
 PROPS_DIR = os.path.join("src", "Generated")
 PROPS_NAME = "ExperimentalFeatures.g.props"
 AUDIENCE_TABLE_NAME = "AudienceTable.g.cs"
+# Core holds the audience attribute and its constants, since every assembly with audience API references it.
+_AUDIENCE_PACKAGE = "core"
+_AUDIENCE_CONSTANTS_NAME = "ApiAudiences.g.cs"
 # The [GeneratedCode] tool name of what's generated from the audiences: apart from GENERATOR, which marks a package's feature constants.
 AUDIENCE_GENERATOR = "tools/lib/audiences.py"
 # The constants class's [GeneratedCode] tool name, by which the API dump's fence finds it (src/api-dump/tests/cs/ExperimentalFenceTests.cs).
@@ -79,6 +83,25 @@ def _cs_string(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def audience_constants_source() -> str:
+    lines = [
+        f"// {_AUDIENCE_HEADER}",
+        "",
+        "namespace Buckminster.Ffi;",
+        "",
+        "/// <summary>The names of the API audiences beside games, which <see cref=\"ApiAudienceAttribute\"/> tags name (ARCHITECTURE.md \"API audiences\").</summary>",
+        "[ApiAudience(ApiAudiences.Binding)]",
+        f"[global::System.CodeDom.Compiler.GeneratedCode(\"{AUDIENCE_GENERATOR}\", \"1\")]",
+        "public static class ApiAudiences",
+        "{",
+    ]
+    for name, audience in audiences.AUDIENCES.items():
+        lines.append(f"    /// <summary>The {audience.heading[0].lower() + audience.heading[1:]}.</summary>")
+        lines.append(f"    public const string {audiences.constant(name)} = {_cs_string(name)};")
+    lines.extend(["}", ""])
+    return "\n".join(lines)
+
+
 def audience_table_source() -> str:
     lines = [
         f"// {_AUDIENCE_HEADER}",
@@ -107,8 +130,11 @@ def generate(engine_root: str) -> None:
     for name in sorted(packages):
         directory = constants_dir(engine_root, name)
         declared = packages[name].features
-        if declared.current:
-            owneddir.write(directory, {f"{features.constants_class(name)}.g.cs": constants_source(name, declared)}, "featuregen")
+        files = {f"{features.constants_class(name)}.g.cs": constants_source(name, declared)} if declared.current else {}
+        if name == _AUDIENCE_PACKAGE:
+            files[_AUDIENCE_CONSTANTS_NAME] = audience_constants_source()
+        if files:
+            owneddir.write(directory, files, "featuregen")
         elif os.path.isdir(directory):
             owneddir.write(directory, {}, "featuregen")
             os.rmdir(directory)

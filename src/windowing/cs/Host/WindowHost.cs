@@ -1,8 +1,10 @@
+using Buckminster.Ffi;
 using Buckminster.Os;
 
 namespace Buckminster.Host;
 
 /// <summary>Host-facing access to a window.</summary>
+[ApiAudience(ApiAudiences.Host)]
 public static class WindowHost
 {
     /// <summary>The platform module backing the window, where other modules probe for optional capabilities with `is` (IPlatformRenderSurfaces, for one).</summary>

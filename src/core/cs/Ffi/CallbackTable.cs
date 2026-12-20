@@ -4,6 +4,7 @@ namespace Buckminster.Ffi;
 
 /// <summary>The userdata registry of generated trait thunks: a callback is an [UnmanagedCallersOnly] static plus a u64 key registered here, which the static resolves to its target object. Binding-facing: generated bindings call it, in any module, and nothing else should.</summary>
 // Process-wide because the thunk arrives with only the key, so the resolver must be reachable from static context. Locked because different demesnes may run concurrently on different threads (ARCHITECTURE.md); the critical sections are tiny.
+[ApiAudience(ApiAudiences.Binding)]
 public static class CallbackTable
 {
     private static readonly object Gate = new object();

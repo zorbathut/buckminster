@@ -1,8 +1,10 @@
 using System;
+using Buckminster.Ffi;
 
 namespace Buckminster.Host;
 
 /// <summary>A platform's event feed, which the boot list's ModuleEvents drains: one pump, then bulk polls of whole event-wire records (format on src/core/rust/event.rs). A host's platform module implements it.</summary>
+[ApiAudience(ApiAudiences.Host)]
 public interface IPlatformEventSource
 {
     /// <summary>Gathers the platform's pending events, once per frame before polling.</summary>

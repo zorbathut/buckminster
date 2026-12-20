@@ -1,8 +1,10 @@
+using Buckminster.Ffi;
 using Buckminster.Os.Ffi;
 
 namespace Buckminster.Host;
 
 /// <summary>A platform's clipboard, for text. A platform module implements it beside <see cref="IPlatformWindowing"/> when it has one; <c>Window.Clipboard</c> finds it.</summary>
+[ApiAudience(ApiAudiences.Host)]
 public interface IPlatformClipboard
 {
     /// <summary>Puts text on the clipboard.</summary>

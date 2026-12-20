@@ -34,6 +34,16 @@ AUDIENCES: dict[str, Audience] = {
 }
 
 
+def constant(name: str) -> str:
+    """An audience's constant in core's generated Buckminster.Ffi.ApiAudiences (tools/lib/featuregen.py), which [ApiAudience] tags name."""
+    return name[0].upper() + name[1:]
+
+
+def tag(name: str) -> str:
+    """The C# attribute that tags an item with the audience `name`, fully qualified for generated code."""
+    return f"[global::Buckminster.Ffi.ApiAudience(global::Buckminster.Ffi.ApiAudiences.{constant(name)})]"
+
+
 def granted(names: list[str] | tuple[str, ...]) -> tuple[str, ...]:
     """The audiences holding `names` grants, implications included, in vocabulary order. Every name must be in the vocabulary, which callers check where the names are written (a ValueError here is a bug); game-facing API is everyone's, so it is never granted."""
     pending = list(names)

@@ -6,6 +6,7 @@ using System.Text;
 namespace Buckminster.Ffi;
 
 /// <summary>A string or list on a descriptor's wire: an arena offset and a length (bytes for a string, elements for a list). Mirrors core's Rust WireSpan.</summary>
+[ApiAudience(ApiAudiences.Binding)]
 [StructLayout(LayoutKind.Sequential)]
 public struct FfiWireSpan
 {
@@ -16,6 +17,7 @@ public struct FfiWireSpan
 }
 
 /// <summary>The byte arena one descriptor crosses the FFI in (wire rules: ARCHITECTURE.md, FFI, "Descriptors"). The generated wrapper reserves the root first, so it sits at offset 0, and encoding appends everything the root references. One arena per call, a local of the generated wrapper; never pooled or shared.</summary>
+[ApiAudience(ApiAudiences.Binding)]
 public sealed class FfiArena
 {
     private byte[] buffer = new byte[256];

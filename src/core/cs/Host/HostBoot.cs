@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using Buckminster.Ffi;
 
 namespace Buckminster.Host;
 
 /// <summary>Core's half of starting a project: what a host calls once its platform is up. The host then drives the loop (MainLoop.Iterate at its platform's cadence until Engine.ExitQueued, then Engine.Shutdown).</summary>
+[ApiAudience(ApiAudiences.Host)]
 public static class HostBoot
 {
     /// <summary>Initializes the engine for a project: the platform's modules, then the package modules (each module a package in the project's closure declares, which the project's generated executable constructs, in closure order), then the usergame's, if the project has code (those it composes, then one running its Started and Stopping around them), with the engine configuration and console log sink every host runs with. A project with no code runs on its package modules alone, one of which may open a window. Every run has a platform, a headless one included (one with no windows, no events and no pads), so every package module boots on every run. Usergame loading is not here yet: the host hands over a usergame it was built with (PLAN "Usergame loading and the shippable host").</summary>

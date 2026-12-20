@@ -89,6 +89,11 @@ def _namespace_of(crate: str, audience: str | None) -> str:
     return info.namespace if audience == audiences.GAME else info.ffi_namespace
 
 
+def _tag_lines(audience: str | None, indent: str) -> list[str]:
+    """The [ApiAudience] tag of an item C#-public in an audience beside games (ARCHITECTURE.md "API audiences"); none for game-facing or internal ones."""
+    return [indent + audiences.tag(audience)] if audience in audiences.AUDIENCES else []
+
+
 def _sees(holder: str | None, target: str | None) -> bool:
     """Whether API of audience `holder` may name an item of audience `target`. None is C#-internal: it sees everything, and only it sees an internal item. Game-facing API is everyone's, and an audience sees the ones it implies (tools/lib/audiences.py)."""
     if holder is None:
@@ -1328,6 +1333,7 @@ def _emit_struct(struct: Struct, mirrors: _Mirrors) -> str:
     lines.append(f"namespace {namespace};")
     lines.append("")
     lines.extend(_doc_lines(struct.docs, ""))
+    lines.extend(_tag_lines(struct.audience, ""))
     lines.append("[StructLayout(LayoutKind.Sequential)]")
     # The registration contract's members never perturb the sequential layout. Fully qualified so it resolves identically from every namespace generated code is declared in.
     interface = " : Buckminster.Ffi.IEventPayload" if struct.type_id is not None else ""
@@ -1398,6 +1404,7 @@ def _emit_enum(enum: Enum) -> str:
     lines.append(f"namespace {namespace};")
     lines.append("")
     lines.extend(_doc_lines(enum.docs, ""))
+    lines.extend(_tag_lines(enum.audience, ""))
     if enum.flags:
         lines.append("[Flags]")
     declaration = f"public enum {enum.name}"
@@ -1835,11 +1842,15 @@ def _emit_root_class(root: Root, roots: dict[tuple[str, str], Root], placed: lis
         assert placement is not None
         member = _pascal(placement.member)
         where = f"{root.name}.{member}"
-        lowered = _lower_params(export.params[1:], member, where, root.audience, classes, mirrors, namespaces)
-        return_type = _value_return(export, where, root.audience, mirrors)
+        # A member tagged with an audience of its own is that audience's API; otherwise it's its root's.
+        member_audience = export.audience if export.audience in audiences.AUDIENCES else root.audience
+        lowered = _lower_params(export.params[1:], member, where, member_audience, classes, mirrors, namespaces)
+        return_type = _value_return(export, where, member_audience, mirrors)
         call = f"Native.{_pascal(export.name)}({', '.join(['this.demesne', *lowered.args])})"
         members.append("")
         members.extend(_doc_lines(export.docs, "    "))
+        if member_audience != root.audience:
+            members.extend(_tag_lines(member_audience, "    "))
         if export.experimental is not None:
             members.append(f"    {_experimental_attribute(export.crate, export.experimental)}")
         members.extend(_member_body(lowered.signature(return_type, member), lowered, call, return_type))
@@ -2070,6 +2081,8 @@ def _emit_descriptor(descriptor: Descriptor, classes: dict[tuple[str, str], _Obj
     lines.append(f"namespace {namespace};")
     lines.append("")
     lines.extend(_doc_lines(descriptor.docs, ""))
+    if visibility == "public":
+        lines.extend(_tag_lines(descriptor.audience, ""))
     lines.append(f"{visibility} sealed class {descriptor.name}")
     lines.append("{")
     lines.extend(props)
@@ -2086,6 +2099,8 @@ def _emit_descriptor(descriptor: Descriptor, classes: dict[tuple[str, str], _Obj
     lines.append(f"namespace {wire_namespace};")
     lines.append("")
     lines.append(f"/// <summary>The arena node of {descriptor.name}, in the field order and wire forms of its Rust #[buckminster_descriptor] (whose layout seam the generated layout test compares).</summary>")
+    if visibility == "public":
+        lines.extend(_tag_lines(BINDING, ""))
     lines.append("[StructLayout(LayoutKind.Sequential)]")
     lines.append(f"{visibility} struct {descriptor.name}Wire")
     lines.append("{")
@@ -2149,6 +2164,7 @@ def _emit_handle(ty: TypeRef, namespace: str) -> str:
     lines.append(f"/// <summary>")
     lines.append(f"/// An opaque handle to a Rust-side {ty.handle_name}. Distinct from every other handle type, so mixing them up is a compile error rather than a runtime tag mismatch.")
     lines.append(f"/// </summary>")
+    lines.extend(_tag_lines(BINDING, ""))
     lines.append(f"public readonly record struct {name}(ulong Raw);")
     return "\n".join(lines) + "\n"
 

@@ -99,6 +99,12 @@ class CrateNamespaces(unittest.TestCase):
         self.assertIn("namespace Buckminster.Os;", ffigen._emit_enum(enum))
         self.assertIn("namespace Buckminster.Os.Ffi;", ffigen._emit_enum(dataclasses.replace(enum, audience="binding")))
 
+    # The tag is what the reference filter hides by (ARCHITECTURE.md "API audiences").
+    def test_a_binding_facing_mirror_carries_its_audience_tag_and_a_game_facing_one_none(self) -> None:
+        enum = _enum_in("buckminster-windowing", "Kind")
+        self.assertNotIn("ApiAudience", ffigen._emit_enum(enum))
+        self.assertIn("[global::Buckminster.Ffi.ApiAudience(global::Buckminster.Ffi.ApiAudiences.Binding)]", ffigen._emit_enum(dataclasses.replace(enum, audience="binding")))
+
     def test_naming_another_crates_public_mirror_imports_its_namespace(self) -> None:
         holder = _struct_naming("buckminster-windowing", False, "Kind")
         emitted = ffigen._emit_struct(holder, ffigen._Mirrors(structs={"Holder": holder}, enums={"Kind": _enum_in("buckminster-input", "Kind")}, descriptors={}))
@@ -175,6 +181,7 @@ class RidFields(unittest.TestCase):
         emitted = ffigen._emit_handle(ffigen.TypeRef(kind="rid", handle_crate="buckminster-windowing", handle_name="Window"), "Buckminster.Os.Ffi")
         self.assertIn("namespace Buckminster.Os.Ffi;", emitted)
         self.assertIn("public readonly record struct RidWindow(ulong Raw);", emitted)
+        self.assertIn("ApiAudiences.Binding", emitted)
 
 
 def _enum_returning(flags: bool) -> tuple[ffigen.Export, ffigen._Mirrors]:
@@ -705,6 +712,14 @@ class ExperimentalExports(unittest.TestCase):
         export = dataclasses.replace(_experimental_next("Probe", placed=True), experimental=None)
         text = ffigen._emit_root_class(root, {("buckminster-core", "Gizmo"): root}, [], [export], {}, ffigen._Mirrors(structs={}, enums={}, descriptors={}))
         self.assertNotIn("Experimental", text)
+
+    # A binding-facing export placed on a game-facing root is a member carved out of the root's audience, so the member carries the tag the reference filter hides it by.
+    def test_a_placed_export_of_another_audience_tags_its_member(self) -> None:
+        root = ffigen.Root(crate="buckminster-core", name="Gizmo", docs=(), audience="game", children=())
+        export = dataclasses.replace(_experimental_next("Probe", placed=True), experimental=None, audience="binding")
+        text = ffigen._emit_root_class(root, {("buckminster-core", "Gizmo"): root}, [], [export], {}, ffigen._Mirrors(structs={}, enums={}, descriptors={}))
+        self.assertIn("    [global::Buckminster.Ffi.ApiAudience(global::Buckminster.Ffi.ApiAudiences.Binding)]\n    public uint Next()", text)
+        self.assertNotIn("ApiAudience", ffigen._emit_root_class(root, {("buckminster-core", "Gizmo"): root}, [], [dataclasses.replace(export, audience="game")], {}, ffigen._Mirrors(structs={}, enums={}, descriptors={})))
 
     def test_a_feature_the_package_doesnt_declare_as_current_is_refused(self) -> None:
         for feature in ("Missing", "Old"):

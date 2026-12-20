@@ -1,9 +1,11 @@
+using Buckminster.Ffi;
 using Buckminster.Input.Ffi;
 using Buckminster.Os;
 
 namespace Buckminster.Host;
 
 /// <summary>A window's assistive-tech bridge, as its one semantics writer uses it (<see cref="WindowHost.Semantics"/>): a UI bridge pushes what assistive tech is shown, while <see cref="Window.SemanticsActive"/>.</summary>
+[ApiAudience(ApiAudiences.Host)]
 public sealed class WindowSemantics
 {
     private readonly IPlatformSemantics platform;

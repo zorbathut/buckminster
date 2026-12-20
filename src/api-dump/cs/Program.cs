@@ -186,7 +186,12 @@ internal static class Program
 
         foreach (IGrouping<string, Type> group in assembly.GetExportedTypes().Where(type => !IsSkipped(name, type.Namespace)).GroupBy(type => type.Namespace ?? "").OrderBy(group => group.Key, StringComparer.Ordinal))
         {
-            DumpNamespace ns = new DumpNamespace { Namespace = group.Key, Audience = Audience.Of(group.Key) };
+            string?[] tagged = group.Select(Audience.Of).Distinct().ToArray();
+            if (tagged.Length > 1)
+            {
+                throw new ApiDumpException($"{name}: namespace {group.Key} mixes API audiences ({string.Join(", ", tagged.Select(audience => audience ?? "game"))}), but its docs/api section is one audience's; move the types so each namespace holds one");
+            }
+            DumpNamespace ns = new DumpNamespace { Namespace = group.Key, Audience = tagged[0] };
             foreach (Type type in group.OrderBy(SignatureFormat.TypeDisplayName, StringComparer.Ordinal))
             {
                 ns.Types.Add(new DumpType
