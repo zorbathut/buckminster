@@ -1,6 +1,7 @@
 """Provisioning machinery: where installs go, how a run asks before installing, the downloaded-artifact installer, and the system-prerequisite prompt. The rule (PLAN.md "Install-requirement policy"): probe for what is already present and use it; install only what is missing, into the main checkout's `.tools/` unless the user opted into user-wide installs; anything that needs admin rights is offered as an exact command behind an install/abort/install-all prompt, never run unasked. toolchains.py holds the concrete toolchains built on this."""
 
 import contextlib
+import ctypes
 import dataclasses
 import functools
 import hashlib
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import zipfile
 from collections.abc import Callable, Generator
@@ -406,6 +408,62 @@ def sha256_of(path: str) -> str:
     return digest.hexdigest()
 
 
+# How long something outside a program's own process tree may hold the program open after it ran, before deleting it fails: a guess, as the one hold seen was not timed.
+_RAN_PROGRAM_HOLD_SECONDS = 60.0
+_ERROR_SHARING_VIOLATION = 32
+
+
+def remove_ran_program(path: str) -> None:
+    """Deletes a downloaded program that has just run. On Windows a process outside the program's own tree can still hold it open for a moment after it and everything it started have exited (seen: GitHub's Windows runner's provjobd.exe, on the LunarG SDK installer). Nothing can wait on such a holder, so a sharing violation is retried for a while, then refused naming the holders."""
+    started = time.monotonic()
+    held = False
+    while True:
+        try:
+            os.remove(path)
+            if held:
+                print(f"Deleted {path} after {time.monotonic() - started:.1f}s.")
+            return
+        except PermissionError as error:
+            if getattr(error, "winerror", None) != _ERROR_SHARING_VIOLATION:
+                raise
+            if not held:
+                held = True
+                print(f"{path} is held open by {_file_holders(path)}; retrying its deletion for up to {_RAN_PROGRAM_HOLD_SECONDS:.0f}s.")
+            if time.monotonic() - started > _RAN_PROGRAM_HOLD_SECONDS:
+                raise Abort(f"{path} is still held open by {_file_holders(path)} {_RAN_PROGRAM_HOLD_SECONDS:.0f}s after it ran, so it can't be deleted; retry, and report it if it persists") from error
+            time.sleep(0.5)
+
+
+class _RmUniqueProcess(ctypes.Structure):
+    _fields_ = [("dwProcessId", ctypes.c_uint32), ("ProcessStartTimeLow", ctypes.c_uint32), ("ProcessStartTimeHigh", ctypes.c_uint32)]
+
+
+class _RmProcessInfo(ctypes.Structure):
+    _fields_ = [("Process", _RmUniqueProcess), ("strAppName", ctypes.c_wchar * 256), ("strServiceShortName", ctypes.c_wchar * 64), ("ApplicationType", ctypes.c_int), ("AppStatus", ctypes.c_uint32), ("TSSessionId", ctypes.c_uint32), ("bRestartable", ctypes.c_int)]
+
+
+def _file_holders(path: str) -> str:
+    """The processes holding `path` open, as Windows' Restart Manager names them."""
+    if sys.platform != "win32":
+        raise RuntimeError("the Restart Manager is Windows-only")
+    manager = ctypes.WinDLL("rstrtmgr")
+    session = ctypes.c_uint32()
+    key = ctypes.create_unicode_buffer(64)
+    started = manager.RmStartSession(ctypes.byref(session), 0, key)
+    if started != 0:
+        return f"an unknown process (the Restart Manager would not start: error {started})"
+    try:
+        files = (ctypes.c_wchar_p * 1)(path)
+        needed, count, reasons = ctypes.c_uint32(), ctypes.c_uint32(16), ctypes.c_uint32()
+        infos = (_RmProcessInfo * 16)()
+        listed = manager.RmRegisterResources(session, 1, files, 0, None, 0, None) or manager.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), infos, ctypes.byref(reasons))
+        if listed != 0:
+            return f"an unknown process (the Restart Manager could not list the holders: error {listed})"
+        return ", ".join(f"{info.strAppName} (pid {info.Process.dwProcessId})" for info in infos[:count.value]) or "no process the Restart Manager knows of"
+    finally:
+        manager.RmEndSession(session)
+
+
 def _install_artifact(artifact: Artifact, asset: Asset | SourceBuild | Installer, dest: str) -> None:
     # Stage beside dest: the rename that keeps an interrupted install from half-existing must stay on one filesystem.
     os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -428,7 +486,10 @@ def _install_artifact(artifact: Artifact, asset: Asset | SourceBuild | Installer
             missing = [member for member in asset.keep if not os.path.exists(os.path.join(staging, member))]
             if missing:
                 raise Abort(f"{asset.url} unpacked without {', '.join(missing)}; the asset table in tools/lib/toolchains.py is out of date for {artifact.name} {artifact.version}")
-        os.remove(archive)
+        if isinstance(asset, Installer):
+            remove_ran_program(archive)
+        else:
+            os.remove(archive)
         if not os.path.exists(os.path.join(staging, asset.probe)):
             raise Abort(f"{asset.url} unpacked without {asset.probe}; the asset table in tools/lib/toolchains.py is out of date for {artifact.name} {artifact.version}")
         os.rename(staging, dest)

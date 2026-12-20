@@ -393,6 +393,46 @@ class Artifacts(_TempCache):
             provision.resolve_artifact(_session(self.repo), self._artifact(archive, "probe"))
 
 
+def _sharing_violation() -> PermissionError:
+    """The error Windows raises deleting a file another process holds open, made on any platform."""
+    error = PermissionError(13, "The process cannot access the file because it is being used by another process")
+    error.winerror = 32  # pyright: ignore[reportAttributeAccessIssue]
+    return error
+
+
+class RanProgramRemoval(unittest.TestCase):
+    def setUp(self) -> None:
+        sleep = mock.patch.object(provision.time, "sleep")
+        sleep.start()
+        self.addCleanup(sleep.stop)
+
+    def test_a_program_held_open_for_a_moment_is_deleted_once_released(self) -> None:
+        with mock.patch.object(provision, "_file_holders", return_value="holder.exe (pid 1)"), mock.patch.object(provision.os, "remove", side_effect=[_sharing_violation(), _sharing_violation(), None]) as remove:
+            provision.remove_ran_program("program.exe")
+        self.assertEqual(remove.call_count, 3)
+
+    def test_a_program_held_past_the_deadline_is_refused(self) -> None:
+        with mock.patch.object(provision, "_RAN_PROGRAM_HOLD_SECONDS", -1.0), mock.patch.object(provision, "_file_holders", return_value="holder.exe (pid 1)"), mock.patch.object(provision.os, "remove", side_effect=_sharing_violation()):
+            with self.assertRaises(provision.Abort):
+                provision.remove_ran_program("program.exe")
+
+    @unittest.skipUnless(sys.platform == "win32", "only Windows refuses to delete a file held open")
+    def test_the_refusal_names_the_process_holding_the_program(self) -> None:
+        with tempfile.TemporaryDirectory() as home:
+            program = os.path.join(home, "program.exe")
+            with open(program, "wb") as held, mock.patch.object(provision, "_RAN_PROGRAM_HOLD_SECONDS", -1.0):
+                with self.assertRaises(provision.Abort) as refusal:
+                    provision.remove_ran_program(program)
+                held.close()
+        self.assertIn(f"pid {os.getpid()}", str(refusal.exception))
+
+    def test_any_other_refusal_is_raised_at_once(self) -> None:
+        with mock.patch.object(provision.os, "remove", side_effect=PermissionError(13, "Access is denied")) as remove:
+            with self.assertRaises(PermissionError):
+                provision.remove_ran_program("program.exe")
+        self.assertEqual(remove.call_count, 1)
+
+
 class BuildScriptAgreement(unittest.TestCase):
     """webgpu-sys's build.rs resolves wgpu-native for bare cargo runs and must look where the tool installs it."""
 

@@ -387,12 +387,19 @@ def _install_rustup(homes: dict[str, str]) -> None:
     print(f"rustup not found; installing it into {where}.")
     env = dict(os.environ)
     env.update(homes)
-    with tempfile.TemporaryDirectory() as tmp:
+    tmp = tempfile.mkdtemp()
+    try:
         installer = os.path.join(tmp, os.path.basename(url))
         provision.download(url, installer)
         os.chmod(installer, os.stat(installer).st_mode | stat.S_IXUSR)
         # No default toolchain: rustup installs the rust-toolchain.toml pin (with its components/targets) on first cargo use, and any other would be a wasted multi-hundred-MB download. Minimal profile: rustc/cargo/std only.
         util.run([installer, "-y", "--no-modify-path", "--profile", "minimal", "--default-toolchain", "none"], env=env)
+        provision.remove_ran_program(installer)
+    except BaseException:
+        # The error on its way out is the one to report, not a cleanup refused for the program it may leave held.
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    os.rmdir(tmp)
 
 
 def _ensure_llvm_tools(session: provision.Session, cargo: str) -> str:
