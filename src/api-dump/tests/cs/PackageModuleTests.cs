@@ -13,20 +13,10 @@ namespace Buckminster.Tests;
 [TestFixture]
 public class PackageModuleTests
 {
-    private static string SourceRoot()
-    {
-        DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "Buckminster.slnx")))
-        {
-            dir = dir.Parent;
-        }
-        return Path.Combine(dir?.FullName ?? throw new InvalidOperationException($"could not locate the repo root (Buckminster.slnx) above {AppContext.BaseDirectory}"), "src");
-    }
-
     private static IEnumerable<(string Package, string Assembly, string Module)> Declarations()
     {
         // src/<module>/package.xml, as projectgen.load_packages finds them.
-        foreach (string marker in Directory.GetDirectories(SourceRoot()).Select(dir => Path.Combine(dir, "package.xml")).Where(File.Exists).OrderBy(path => path, StringComparer.Ordinal))
+        foreach (string marker in Directory.GetDirectories(SignatureSweep.SourceRoot()).Select(dir => Path.Combine(dir, "package.xml")).Where(File.Exists).OrderBy(path => path, StringComparer.Ordinal))
         {
             string? module = XDocument.Load(marker).Root!.Element("module")?.Value.Trim();
             if (module == null)
