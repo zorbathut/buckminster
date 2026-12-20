@@ -451,8 +451,6 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         f"        <WasmFilesToIncludeInFileSystem Include=\"@(_BuckminsterContent->'{CONTENT_DIR}/%(RecursiveDir)%(Filename)%(Extension)')\" />",
         "    </ItemGroup>",
     ] if has_content else []
-    # The closure's packages with experimental API to hide, by assembly name (a package's csproj stem; engine projects don't override AssemblyName).
-    filtered = [os.path.splitext(os.path.basename(packages[name].project))[0] for name in closure if packages[name].features.current]
     root_ref = _msbuild_path(engine_root.rstrip(os.sep) + "/")
     # Source paths relative to the project root, through the PathMap src/Buckminster.Common.props builds from BuckminsterPathMapRoot, as the engine's own projects have.
     common = "\n".join([
@@ -466,24 +464,21 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "    <ItemGroup>",
         f"        <RuntimeHostConfigurationOption Include=\"{_PROJECT_NAME_OPTION}\" Value=\"{_xml_attribute(_msbuild_escape(project.name))}\" />",
         "    </ItemGroup>",
-        *([
-            "    <!-- The experimental features project.xml's <experimental> opts into, whose [Experimental] diagnostics every project of the game suppresses (from a target, so a csproj's own NoWarn can't drop them; src/RefFilter.targets). -->",
-            "    <PropertyGroup>",
-            f"        <BuckminsterExperimentalOpted>{';'.join(features.diagnostic_id(package, feature) for package, feature in opted)}</BuckminsterExperimentalOpted>",
-            "    </PropertyGroup>",
-            "    <Import Project=\"$(BuckminsterRoot)src/RefFilter.targets\" />",
-        ] if filtered else []),
+        "    <!-- The experimental features project.xml's <experimental> opts into, whose [Experimental] diagnostics every project of the game suppresses (from a target, so a csproj's own NoWarn can't drop them; src/RefFilter.targets). -->",
+        "    <PropertyGroup>",
+        f"        <BuckminsterExperimentalOpted>{';'.join(features.diagnostic_id(package, feature) for package, feature in opted)}</BuckminsterExperimentalOpted>",
+        "    </PropertyGroup>",
+        "    <Import Project=\"$(BuckminsterRoot)src/RefFilter.targets\" />",
     ])
     # The reference filter's glue, for the library and its tests: the executables hold only generated code, which compiles against the packages' full API, opted experimental API included, so they take the opt-ins' suppression (in common) but no filtering (src/RefFilter.targets).
     def filter_glue(condition: str) -> list[str]:
         return [
-            "    <!-- The library and its tests compile against reference assemblies in which the experimental API project.xml's <experimental> doesn't opt into is internal (src/RefFilter.targets, ARCHITECTURE.md \"Experimental features\"). -->",
+            "    <!-- The library and its tests compile against engine reference assemblies in which the experimental API project.xml's <experimental> doesn't opt into is internal (src/RefFilter.targets, ARCHITECTURE.md \"Experimental features\"). -->",
             f"    <PropertyGroup{condition}>",
             "        <BuckminsterFilterReferences>true</BuckminsterFilterReferences>",
-            f"        <BuckminsterFilteredAssemblies>;{';'.join(filtered)};</BuckminsterFilteredAssemblies>",
-            "        <BuckminsterExperimentalGlue>$(MSBuildThisFileFullPath)</BuckminsterExperimentalGlue>",
+            "        <BuckminsterFilterGlue>$(MSBuildThisFileFullPath)</BuckminsterFilterGlue>",
             "    </PropertyGroup>",
-        ] if filtered else []
+        ]
 
     # A stale opt-in warns once per build, from the library, or from each executable when there is none.
     stale_warning = [

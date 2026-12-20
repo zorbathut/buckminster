@@ -306,7 +306,6 @@ class Plan(unittest.TestCase):
                     self.assertEqual(re.findall(r"<BuckminsterExperimentalOpted>(.*)</BuckminsterExperimentalOpted>", props), ["BUCKX_Testpad_Rumble"])
                     # src/RefFilter.targets suppresses them at the compile, where a csproj's own NoWarn can't drop them.
                     self.assertNotIn("<NoWarn>", props)
-                    self.assertEqual(re.findall(r"<BuckminsterFilteredAssemblies>(.*)</BuckminsterFilteredAssemblies>", props), [";Test.testpad;"])
                     self.assertIn('<Import Project="$(BuckminsterRoot)src/RefFilter.targets" />', props)
             self.assertNotIn("BuckminsterStaleExperimental", layout.files["Project.props"])
             # The executables import Project.props too, and compile only generated code, against the full API: the filter is the library's alone there, while the suppression is everyone's.
@@ -320,7 +319,7 @@ class Plan(unittest.TestCase):
             self.assertEqual(re.findall(r"<BuckminsterExperimentalOpted>(.*)</BuckminsterExperimentalOpted>", props), ["BUCKX_Testpad_Rumble"])
             self.assertNotIn("BuckminsterFilterReferences", props)
 
-    def test_without_opt_ins_the_declaring_packages_are_still_filtered(self) -> None:
+    def test_without_opt_ins_the_library_is_still_filtered(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             engine = _engine(directory)
             _package(engine, "testpad", ["testinput"], declared="<experimental><li>Rumble</li></experimental>")
@@ -328,17 +327,7 @@ class Plan(unittest.TestCase):
             self.assertEqual(layout.opted, ())
             props = layout.files["Project.props"]
             self.assertEqual(re.findall(r"<BuckminsterExperimentalOpted>(.*)</BuckminsterExperimentalOpted>", props), [""])
-            self.assertEqual(re.findall(r"<BuckminsterFilteredAssemblies>(.*)</BuckminsterFilteredAssemblies>", props), [";Test.testpad;"])
-
-    def test_a_closure_without_experimental_api_has_no_filter(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            engine = _engine(directory)
-            _package(engine, "testpad", ["testinput"])
-            layout = projectgen.plan(self._project(directory, "<packages><li>testpad</li></packages>", library=False), engine)
-            for name in ("Project.props", "ProjectTests.props"):
-                with self.subTest(file=name):
-                    self.assertNotIn("RefFilter", layout.files[name])
-                    self.assertNotIn("NoWarn", layout.files[name])
+            self.assertIn("<BuckminsterFilterReferences>true</BuckminsterFilterReferences>", props)
 
     def test_an_opt_in_outside_the_closure_or_undeclared_is_refused(self) -> None:
         cases = {
@@ -356,7 +345,7 @@ class Plan(unittest.TestCase):
             layout = self._opting(directory, "<li>testpad/Old</li><li>testpad/Gone</li>", "<graduated><Old>0.1.0</Old></graduated><removed><Gone>0.2.0</Gone></removed>", version="0.2.3")
             props = layout.files["Project.props"]
             self.assertEqual(layout.opted, ())
-            self.assertNotIn("NoWarn", props)
+            self.assertNotIn("<NoWarn>", props)
             warnings = re.findall(r'<Warning Text="([^"]*)" />', props)
             self.assertEqual(len(warnings), 2)
             self.assertIn("testpad/Old, which graduated in 0.1.0", warnings[0])

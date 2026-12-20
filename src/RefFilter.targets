@@ -1,5 +1,5 @@
 <Project>
-    <!-- Hides the experimental API a project didn't opt into: every project of a Buckminster project imports this through the generated glue (tools/lib/projectgen.py), which sets BuckminsterExperimentalOpted (the opted diagnostic ids, suppressed in all of them); its library and tests, which set BuckminsterFilterReferences, compile against copies of its packages' reference assemblies in which that API is internal, made by src/ref-filter, while its executables hold only generated code and compile against the full API. The library's and tests' glue also sets BuckminsterFilteredAssemblies (the closure's packages that declare experimental features, by assembly name, ';'-wrapped) and BuckminsterExperimentalGlue (the glue file that sets them, which the tooling rewrites only when its content changes). See ARCHITECTURE.md "Experimental features". -->
+    <!-- Hides the experimental API a project didn't opt into: every project of a Buckminster project imports this through the generated glue (tools/lib/projectgen.py), which sets BuckminsterExperimentalOpted (the opted diagnostic ids, suppressed in all of them). Its library and tests, whose glue sets BuckminsterFilterReferences, compile against copies of the engine reference assemblies they reference, made by src/ref-filter, in which the experimental API outside the project's opt-ins is internal; its executables hold only generated code and compile against the full API. Their glue also sets BuckminsterFilterGlue (the glue file that sets them, which the tooling rewrites only when its content changes). See ARCHITECTURE.md "Experimental features". -->
     <PropertyGroup>
         <BuckminsterRefFilter>$(MSBuildThisFileDirectory)ref-filter/cs/bin/tool/Buckminster.RefFilter.dll</BuckminsterRefFilter>
     </PropertyGroup>
@@ -11,23 +11,29 @@
         </PropertyGroup>
     </Target>
 
-    <Target Name="_BuckminsterFilterInputs" AfterTargets="FindReferenceAssembliesForReferences" Condition="'$(BuckminsterFilterReferences)' == 'true' And '$(BuckminsterFilteredAssemblies)' != ''">
+    <Target Name="_BuckminsterFilterInputs" AfterTargets="FindReferenceAssembliesForReferences" Condition="'$(BuckminsterFilterReferences)' == 'true'">
         <!-- Per project and per build tree: a project builds in several (a web variant's, a publish lane's), each with references of its own. Set here, since the glue imports this file before the SDK has set IntermediateOutputPath. -->
         <PropertyGroup>
             <_BuckminsterFilteredDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'buckminster-refs'))</_BuckminsterFilteredDir>
+            <_BuckminsterEngineSource>$([MSBuild]::NormalizeDirectory('$(BuckminsterRoot)', 'src'))</_BuckminsterEngineSource>
         </PropertyGroup>
+        <!-- Every reference built from the engine's src/, packages or not (test support, for the tests), judged by its source project's path, case-insensitively so a path spelled differently can't slip past: an untagged assembly comes back as its own bytes. -->
         <ItemGroup>
-            <_BuckminsterFilterInput Include="@(ReferencePathWithRefAssemblies)" Condition="$(BuckminsterFilteredAssemblies.Contains(';%(Filename);'))" />
+            <_BuckminsterFilterInput Include="@(ReferencePathWithRefAssemblies)" Condition="'%(ReferencePathWithRefAssemblies.MSBuildSourceProjectFile)' != '' and $([MSBuild]::NormalizePath('%(ReferencePathWithRefAssemblies.MSBuildSourceProjectFile)').ToLowerInvariant().StartsWith('$(_BuckminsterEngineSource.ToLowerInvariant())'))" />
         </ItemGroup>
+        <!-- A library or its tests always reference the engine, so finding none means the selection above has gone wrong, which would otherwise hide nothing. -->
+        <Error Condition="'@(_BuckminsterFilterInput)' == ''" Text="The Buckminster reference filter found no reference built from the engine's src/ ($(_BuckminsterEngineSource)) among $(MSBuildProjectName)'s references, so it would hide nothing; this is a bug in src/RefFilter.targets." />
     </Target>
 
     <!-- Incremental on the marker the tool touches: the copies themselves keep their timestamps when their bytes don't change, so an engine edit that leaves its API alone recompiles no game. -->
-    <Target Name="_BuckminsterFilterReferences" AfterTargets="_BuckminsterFilterInputs" Condition="'@(_BuckminsterFilterInput)' != ''" Inputs="@(_BuckminsterFilterInput);$(BuckminsterRefFilter);$(BuckminsterExperimentalGlue)" Outputs="$(_BuckminsterFilteredDir)filtered.stamp">
+    <Target Name="_BuckminsterFilterReferences" AfterTargets="_BuckminsterFilterInputs" Condition="'@(_BuckminsterFilterInput)' != ''" Inputs="@(_BuckminsterFilterInput);$(BuckminsterRefFilter);$(BuckminsterFilterGlue)" Outputs="$(_BuckminsterFilteredDir)filtered.stamp">
         <Error Condition="!Exists('$(BuckminsterRefFilter)')" Text="The Buckminster reference filter ($(BuckminsterRefFilter)) isn't built; run a tool.bat command that builds the project (./tool.bat build, run or serve) first." />
         <Error Condition="'$(DOTNET_HOST_PATH)' == ''" Text="DOTNET_HOST_PATH is unset, so the Buckminster reference filter can't be run; build through the dotnet CLI (or ./tool.bat)." />
         <!-- The compile's whole reference list, which the tool resolves the filtered assemblies' own references through. In a file, as it runs to hundreds of framework facades. -->
         <WriteLinesToFile File="$(_BuckminsterFilteredDir)references.txt" Lines="@(ReferencePathWithRefAssemblies)" Overwrite="true" WriteOnlyWhenDifferent="true" />
-        <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; exec &quot;$(BuckminsterRefFilter)&quot; &quot;$(_BuckminsterFilteredDir)filtered.stamp&quot; &quot;$(_BuckminsterFilteredDir.TrimEnd('\/'))&quot; &quot;$(BuckminsterExperimentalOpted)&quot; &quot;$(_BuckminsterFilteredDir)references.txt&quot; @(_BuckminsterFilterInput->'&quot;%(Identity)&quot;', ' ')" />
+        <!-- The assemblies to filter, in a file too: most of a project's engine references. -->
+        <WriteLinesToFile File="$(_BuckminsterFilteredDir)inputs.txt" Lines="@(_BuckminsterFilterInput)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+        <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; exec &quot;$(BuckminsterRefFilter)&quot; &quot;$(_BuckminsterFilteredDir)filtered.stamp&quot; &quot;$(_BuckminsterFilteredDir.TrimEnd('\/'))&quot; &quot;$(BuckminsterExperimentalOpted)&quot; &quot;$(_BuckminsterFilteredDir)references.txt&quot; &quot;$(_BuckminsterFilteredDir)inputs.txt&quot;" />
     </Target>
 
     <!-- Apart from the run, so a skipped run still swaps; the copies keep each reference's metadata. -->
