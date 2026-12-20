@@ -296,7 +296,7 @@ class Plan(unittest.TestCase):
         entry = "<entry><usergame>Test.Game.Entry</usergame></entry>" if library else ""
         return projectgen.plan(self._project(directory, f"<packages><li>testpad</li></packages>{entry}<experimental>{opt_ins}</experimental>", library=library), engine)
 
-    def test_opted_features_are_suppressed_in_the_library_executables_and_tests(self) -> None:
+    def test_opted_features_are_suppressed_everywhere_and_the_library_and_its_tests_filtered(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             layout = self._opting(directory, "<li>testpad/Rumble</li>", "<experimental><li>Rumble</li><li>Gyro</li></experimental>")
             self.assertEqual(layout.opted, (("testpad", "Rumble"),))
@@ -309,12 +309,22 @@ class Plan(unittest.TestCase):
                     self.assertEqual(re.findall(r"<BuckminsterFilteredAssemblies>(.*)</BuckminsterFilteredAssemblies>", props), [";Test.testpad;"])
                     self.assertIn('<Import Project="$(BuckminsterRoot)src/RefFilter.targets" />', props)
             self.assertNotIn("BuckminsterStaleExperimental", layout.files["Project.props"])
+            # The executables import Project.props too, and compile only generated code, against the full API: the filter is the library's alone there, while the suppression is everyone's.
+            self.assertRegex(layout.files["Project.props"], r"<PropertyGroup>\s*<BuckminsterExperimentalOpted>")
+            self.assertRegex(layout.files["Project.props"], r"<PropertyGroup Condition=\"'\$\(\[MSBuild\]::NormalizePath\(\$\(MSBuildProjectFullPath\)\)\)' == [^\"]*\">\s*<BuckminsterFilterReferences>true</BuckminsterFilterReferences>")
+            self.assertRegex(layout.files["ProjectTests.props"], r"<PropertyGroup>\s*<BuckminsterFilterReferences>true</BuckminsterFilterReferences>")
+
+    def test_the_executables_of_a_project_without_a_library_suppress_the_opted_features_but_arent_filtered(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            props = self._opting(directory, "<li>testpad/Rumble</li>", "<experimental><li>Rumble</li></experimental>", library=False).files["Project.props"]
+            self.assertEqual(re.findall(r"<BuckminsterExperimentalOpted>(.*)</BuckminsterExperimentalOpted>", props), ["BUCKX_Testpad_Rumble"])
+            self.assertNotIn("BuckminsterFilterReferences", props)
 
     def test_without_opt_ins_the_declaring_packages_are_still_filtered(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             engine = _engine(directory)
             _package(engine, "testpad", ["testinput"], declared="<experimental><li>Rumble</li></experimental>")
-            layout = projectgen.plan(self._project(directory, "<packages><li>testpad</li></packages>", library=False), engine)
+            layout = projectgen.plan(self._project(directory, "<packages><li>testpad</li></packages><entry><usergame>Test.Game.Entry</usergame></entry>", library=True), engine)
             self.assertEqual(layout.opted, ())
             props = layout.files["Project.props"]
             self.assertEqual(re.findall(r"<BuckminsterExperimentalOpted>(.*)</BuckminsterExperimentalOpted>", props), [""])

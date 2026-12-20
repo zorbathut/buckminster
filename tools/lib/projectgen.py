@@ -467,15 +467,24 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         f"        <RuntimeHostConfigurationOption Include=\"{_PROJECT_NAME_OPTION}\" Value=\"{_xml_attribute(_msbuild_escape(project.name))}\" />",
         "    </ItemGroup>",
         *([
-            "    <!-- The experimental features project.xml's <experimental> opts into, whose API the library, its executables and its tests see, with its [Experimental] diagnostics suppressed (from a target, so a csproj's own NoWarn can't drop them); the rest of its packages' experimental API is internal in the reference assemblies they compile against (src/RefFilter.targets, ARCHITECTURE.md \"Experimental features\"). -->",
+            "    <!-- The experimental features project.xml's <experimental> opts into, whose [Experimental] diagnostics every project of the game suppresses (from a target, so a csproj's own NoWarn can't drop them; src/RefFilter.targets). -->",
             "    <PropertyGroup>",
-            f"        <BuckminsterFilteredAssemblies>;{';'.join(filtered)};</BuckminsterFilteredAssemblies>",
             f"        <BuckminsterExperimentalOpted>{';'.join(features.diagnostic_id(package, feature) for package, feature in opted)}</BuckminsterExperimentalOpted>",
-            "        <BuckminsterExperimentalGlue>$(MSBuildThisFileFullPath)</BuckminsterExperimentalGlue>",
             "    </PropertyGroup>",
             "    <Import Project=\"$(BuckminsterRoot)src/RefFilter.targets\" />",
         ] if filtered else []),
     ])
+    # The reference filter's glue, for the library and its tests: the executables hold only generated code, which compiles against the packages' full API, opted experimental API included, so they take the opt-ins' suppression (in common) but no filtering (src/RefFilter.targets).
+    def filter_glue(condition: str) -> list[str]:
+        return [
+            "    <!-- The library and its tests compile against reference assemblies in which the experimental API project.xml's <experimental> doesn't opt into is internal (src/RefFilter.targets, ARCHITECTURE.md \"Experimental features\"). -->",
+            f"    <PropertyGroup{condition}>",
+            "        <BuckminsterFilterReferences>true</BuckminsterFilterReferences>",
+            f"        <BuckminsterFilteredAssemblies>;{';'.join(filtered)};</BuckminsterFilteredAssemblies>",
+            "        <BuckminsterExperimentalGlue>$(MSBuildThisFileFullPath)</BuckminsterExperimentalGlue>",
+            "    </PropertyGroup>",
+        ] if filtered else []
+
     # A stale opt-in warns once per build, from the library, or from each executable when there is none.
     stale_warning = [
         "    <!-- Opt-ins for graduated or removed experimental features, still inside their grace window. -->",
@@ -495,6 +504,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "<Project>",
         "    " + _HEADER,
         common,
+        *(filter_glue(_library_condition(library)) if library is not None else []),
         "    <PropertyGroup>",
         f"        <!-- A library's sources are everything under the project root except its tests, its content and this directory. -->",
         f"        <DefaultItemExcludes>$(DefaultItemExcludes);tests/**;{CONTENT_DIR}/**;.buckminster/**</DefaultItemExcludes>",
@@ -516,6 +526,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "<Project>",
         "    " + _HEADER,
         common,
+        *filter_glue(""),
         "    <Import Project=\"$(BuckminsterRoot)src/Buckminster.Tests.props\" />",
         "    <ItemGroup>",
         *tests_props_refs,

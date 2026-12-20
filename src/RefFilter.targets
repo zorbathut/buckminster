@@ -1,5 +1,5 @@
 <Project>
-    <!-- Hides the experimental API a project didn't opt into: every project of a Buckminster project's (its library, executables and tests, through the generated glue's shared block in tools/lib/projectgen.py) compiles against copies of its packages' reference assemblies in which that API is internal, made by src/ref-filter. The glue sets BuckminsterFilteredAssemblies (the closure's packages that declare experimental features, by assembly name, ';'-wrapped), BuckminsterExperimentalOpted (the opted diagnostic ids) and BuckminsterExperimentalGlue (the glue file that sets them, which the tooling rewrites only when its content changes). See ARCHITECTURE.md "Experimental features". -->
+    <!-- Hides the experimental API a project didn't opt into: every project of a Buckminster project imports this through the generated glue (tools/lib/projectgen.py), which sets BuckminsterExperimentalOpted (the opted diagnostic ids, suppressed in all of them); its library and tests, which set BuckminsterFilterReferences, compile against copies of its packages' reference assemblies in which that API is internal, made by src/ref-filter, while its executables hold only generated code and compile against the full API. The library's and tests' glue also sets BuckminsterFilteredAssemblies (the closure's packages that declare experimental features, by assembly name, ';'-wrapped) and BuckminsterExperimentalGlue (the glue file that sets them, which the tooling rewrites only when its content changes). See ARCHITECTURE.md "Experimental features". -->
     <PropertyGroup>
         <BuckminsterRefFilter>$(MSBuildThisFileDirectory)ref-filter/cs/bin/tool/Buckminster.RefFilter.dll</BuckminsterRefFilter>
     </PropertyGroup>
@@ -11,7 +11,7 @@
         </PropertyGroup>
     </Target>
 
-    <Target Name="_BuckminsterFilterInputs" AfterTargets="FindReferenceAssembliesForReferences" Condition="'$(BuckminsterFilteredAssemblies)' != ''">
+    <Target Name="_BuckminsterFilterInputs" AfterTargets="FindReferenceAssembliesForReferences" Condition="'$(BuckminsterFilterReferences)' == 'true' And '$(BuckminsterFilteredAssemblies)' != ''">
         <!-- Per project and per build tree: a project builds in several (a web variant's, a publish lane's), each with references of its own. Set here, since the glue imports this file before the SDK has set IntermediateOutputPath. -->
         <PropertyGroup>
             <_BuckminsterFilteredDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'buckminster-refs'))</_BuckminsterFilteredDir>
