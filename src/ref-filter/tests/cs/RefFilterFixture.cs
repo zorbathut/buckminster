@@ -1,10 +1,11 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using Buckminster;
+using Buckminster.Ffi;
 
 namespace Buckminster.Tests.RefFilterT;
 
-// The fixture the tests filter: this test assembly itself, whose types here carry the two fixture ids, one the tests opt into and one they don't.
+// The fixture the tests filter: this test assembly itself, whose types here carry the two fixture ids, one the tests opt into and one they don't, and the audiences' tags.
 internal static class FixtureIds
 {
     public const string Hidden = "BUCKX_Fixture_Hidden";
@@ -23,6 +24,23 @@ public class FixtureHiddenType
 
 [Experimental(FixtureIds.Opted)]
 public class FixtureOptedType
+{
+}
+
+[ApiAudience(ApiAudiences.Host)]
+public class FixtureHostType
+{
+}
+
+[ApiAudience(ApiAudiences.Binding)]
+public class FixtureBindingType
+{
+}
+
+// Seen only by a project holding both the host-facing API and the opted feature.
+[ApiAudience(ApiAudiences.Host)]
+[Experimental(FixtureIds.Opted)]
+public class FixtureHostExperimentalType
 {
 }
 
@@ -57,6 +75,11 @@ public class FixtureMembers
 
     [Experimental(FixtureIds.Opted)]
     public void OptedMethod()
+    {
+    }
+
+    [ApiAudience(ApiAudiences.Host)]
+    public void HostMethod()
     {
     }
 

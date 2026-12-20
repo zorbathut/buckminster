@@ -712,28 +712,37 @@ def _check_variant_backstop(dotnet: str) -> bool:
     return False
 
 
-# The project that opts into core's experimental Probe feature and calls it, which _check_experimental_gate builds without the opt-in.
+# The projects that opt into core's experimental Probe feature, and into the host-facing API, and use what they opt into, which the gate rows build without the opt-in.
 _EXPERIMENTAL_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-experimental")
+_AUDIENCE_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-audience")
 
 
 def _check_experimental_gate(context: "Context") -> bool:
-    """The experimental filter (src/RefFilter.targets): a copy of _EXPERIMENTAL_PROJECT without its opt-in must fail to build, and only because the probe it calls is out of reach, so a restore or an unrelated error can't pass for the feature's absence. The generic project rows build the project as it is, which proves the opt-in works. The copy lives in the project's generated dir, which its own build leaves out and the build guard cleans."""
-    copy = os.path.join(_EXPERIMENTAL_PROJECT, projectgen.GENERATED_DIR, "experimental-gate")
+    return _check_opt_in_gate(context, _EXPERIMENTAL_PROJECT, "experimental", "ExperimentalProbe")
+
+
+def _check_audience_gate(context: "Context") -> bool:
+    return _check_opt_in_gate(context, _AUDIENCE_PROJECT, "audiences", "IHostPlatform")
+
+
+def _check_opt_in_gate(context: "Context", project: str, element: str, symbol: str) -> bool:
+    """The reference filter (src/RefFilter.targets): a copy of `project` without its `<element>` opt-in must fail to build, and only because `symbol`, which its code uses, is out of reach (CS0122), so a restore or an unrelated error can't pass for the API's absence. The generic project rows build the project as it is, which proves the opt-in works. The copy lives in the project's generated dir, which its own build leaves out and the build guard cleans."""
+    copy = os.path.join(project, projectgen.GENERATED_DIR, f"{element}-gate")
     _remove_tree(copy)
-    shutil.copytree(_EXPERIMENTAL_PROJECT, copy, ignore=shutil.ignore_patterns(projectgen.GENERATED_DIR, "bin", "obj"))
+    shutil.copytree(project, copy, ignore=shutil.ignore_patterns(projectgen.GENERATED_DIR, "bin", "obj"))
     source = os.path.join(copy, projectgen.PROJECT_FILE)
     with open(source, encoding="utf-8") as handle:
         text = handle.read()
-    opt_in = re.search(r"\s*<experimental>.*?</experimental>", text, re.DOTALL)
+    opt_in = re.search(rf"\s*<{element}>.*?</{element}>", text, re.DOTALL)
     if opt_in is None:
-        print(f"FAIL: {os.path.join(_EXPERIMENTAL_PROJECT, projectgen.PROJECT_FILE)} has no <experimental> to remove")
+        print(f"FAIL: {os.path.join(project, projectgen.PROJECT_FILE)} has no <{element}> to remove")
         return False
     with open(source, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text[:opt_in.start()] + text[opt_in.end():])
     try:
         layout = projectgen.prepare(copy, util.repo_root(), shadergen.ShaderTools(cargo=context.tc.cargo, dxc=context.tc.dxc, engine_root=util.repo_root()))
         if layout.library is None:
-            print(f"FAIL: {_EXPERIMENTAL_PROJECT} has no library, so nothing of its calls the probe")
+            print(f"FAIL: {project} has no library, so nothing of its uses {symbol}")
             return False
         command = [context.tc.dotnet, "build", layout.library]
         print("Executing: " + " ".join(command))
@@ -744,12 +753,12 @@ def _check_experimental_gate(context: "Context") -> bool:
     finally:
         _remove_tree(copy)
     errors = sorted({line.strip() for line in completed.stdout.splitlines() if ": error " in line})
-    unexpected = [line for line in errors if not ("CS0122" in line and "ExperimentalProbe" in line)]
+    unexpected = [line for line in errors if not ("CS0122" in line and symbol in line)]
     if completed.returncode != 0 and errors and not unexpected:
         print(f"refused as expected: {errors[0]}")
         return True
     print(completed.stdout[-4000:])
-    print(f"FAIL: building {_EXPERIMENTAL_PROJECT} without its opt-in {'succeeded' if completed.returncode == 0 else 'failed, but not only because ExperimentalProbe was out of reach'} (exit {completed.returncode})")
+    print(f"FAIL: building {project} without its <{element}> {'succeeded' if completed.returncode == 0 else f'failed, but not only because {symbol} was out of reach'} (exit {completed.returncode})")
     return False
 
 
@@ -840,6 +849,8 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         matrix.Row("cs-desktop-window-lost", matrix.DESKTOP, lambda context: context.demo_dll is not None and _run_window_lost_smoke(context.tc.dotnet, context.demo_dll), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_WINDOW_LOST_SMOKE),
         # Builds a copy of the experimental fixture against the engine projects' shared Debug outputs.
         matrix.Row("experimental-gate", matrix.DESKTOP, _check_experimental_gate, holds=("shared-tree",)),
+        # Builds a copy of the audience fixture the same way.
+        matrix.Row("audience-gate", matrix.DESKTOP, _check_audience_gate, holds=("shared-tree",)),
         # A raw Release build, outside any publish lane: it restores into the libraries' shared obj/.
         matrix.Row("web-variant-backstop", _WEB_RUST_THREADS, lambda context: _check_variant_backstop(context.tc.dotnet), holds=("shared-tree",)),
         *[row for variant in WEB_VARIANTS for row in _wasm_rows(variant)],

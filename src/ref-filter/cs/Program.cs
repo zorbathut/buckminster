@@ -11,19 +11,20 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
-        if (args.Length != 5)
+        if (args.Length != 6)
         {
-            Console.Error.WriteLine("usage: Buckminster.RefFilter <marker> <output directory> <opted diagnostic ids, ';'-separated> <file listing the compile's references, one a line> <file listing the reference assemblies to filter, one a line>");
+            Console.Error.WriteLine("usage: Buckminster.RefFilter <marker> <output directory> <opted diagnostic ids, ';'-separated> <granted audiences, ';'-separated> <file listing the compile's references, one a line> <file listing the reference assemblies to filter, one a line>");
             return 2;
         }
         string marker = args[0];
         string outputDirectory = args[1];
         HashSet<string> opted = args[2].Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet();
-        string[] references = ReadLines(args[3]);
+        HashSet<string> granted = args[3].Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet();
+        string[] references = ReadLines(args[4]);
         Directory.CreateDirectory(outputDirectory);
-        foreach (string input in ReadLines(args[4]))
+        foreach (string input in ReadLines(args[5]))
         {
-            Filter.WriteIfChanged(Path.Combine(outputDirectory, Path.GetFileName(input)), Filter.Filtered(input, opted, references));
+            Filter.WriteIfChanged(Path.Combine(outputDirectory, Path.GetFileName(input)), Filter.Filtered(input, opted, granted, references));
         }
         File.WriteAllText(marker, "");
         return 0;

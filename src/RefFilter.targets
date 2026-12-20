@@ -1,5 +1,5 @@
 <Project>
-    <!-- Hides the experimental API a project didn't opt into: every project of a Buckminster project imports this through the generated glue (tools/lib/projectgen.py), which sets BuckminsterExperimentalOpted (the opted diagnostic ids, suppressed in all of them). Its library and tests, whose glue sets BuckminsterFilterReferences, compile against copies of the engine reference assemblies they reference, made by src/ref-filter, in which the experimental API outside the project's opt-ins is internal; its executables hold only generated code and compile against the full API. Their glue also sets BuckminsterFilterGlue (the glue file that sets them, which the tooling rewrites only when its content changes). See ARCHITECTURE.md "Experimental features". -->
+    <!-- Hides the engine API a project didn't opt into: every project of a Buckminster project imports this through the generated glue (tools/lib/projectgen.py), which sets BuckminsterExperimentalOpted (the opted diagnostic ids, suppressed in all of them). Its library and tests, whose glue sets BuckminsterFilterReferences, compile against copies of the engine reference assemblies they reference, made by src/ref-filter, in which the experimental API outside the project's opt-ins and the API audiences it doesn't hold are internal; its executables hold only generated code and compile against the full API. Their glue also sets BuckminsterAudiencesGranted (the granted audiences, implications expanded) and BuckminsterFilterGlue (the glue file that sets them, which the tooling rewrites only when its content changes). See ARCHITECTURE.md "Experimental features" and "API audiences". -->
     <PropertyGroup>
         <BuckminsterRefFilter>$(MSBuildThisFileDirectory)ref-filter/cs/bin/tool/Buckminster.RefFilter.dll</BuckminsterRefFilter>
     </PropertyGroup>
@@ -33,7 +33,7 @@
         <WriteLinesToFile File="$(_BuckminsterFilteredDir)references.txt" Lines="@(ReferencePathWithRefAssemblies)" Overwrite="true" WriteOnlyWhenDifferent="true" />
         <!-- The assemblies to filter, in a file too: most of a project's engine references. -->
         <WriteLinesToFile File="$(_BuckminsterFilteredDir)inputs.txt" Lines="@(_BuckminsterFilterInput)" Overwrite="true" WriteOnlyWhenDifferent="true" />
-        <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; exec &quot;$(BuckminsterRefFilter)&quot; &quot;$(_BuckminsterFilteredDir)filtered.stamp&quot; &quot;$(_BuckminsterFilteredDir.TrimEnd('\/'))&quot; &quot;$(BuckminsterExperimentalOpted)&quot; &quot;$(_BuckminsterFilteredDir)references.txt&quot; &quot;$(_BuckminsterFilteredDir)inputs.txt&quot;" />
+        <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; exec &quot;$(BuckminsterRefFilter)&quot; &quot;$(_BuckminsterFilteredDir)filtered.stamp&quot; &quot;$(_BuckminsterFilteredDir.TrimEnd('\/'))&quot; &quot;$(BuckminsterExperimentalOpted)&quot; &quot;$(BuckminsterAudiencesGranted)&quot; &quot;$(_BuckminsterFilteredDir)references.txt&quot; &quot;$(_BuckminsterFilteredDir)inputs.txt&quot;" />
     </Target>
 
     <!-- Apart from the run, so a skipped run still swaps; the copies keep each reference's metadata. -->

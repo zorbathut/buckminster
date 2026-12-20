@@ -1,25 +1,33 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Mono.Cecil;
 
 namespace Buckminster.RefFilter;
 
-// Hides the experimental API a project hasn't opted into from the reference assemblies it compiles against: each item tagged [Experimental(id)] with an id outside the opted set becomes internal in a copy, so the game's compiler can't see it (CS0122), while the one full implementation still ships and runs. See ARCHITECTURE.md "Experimental features".
+// Hides the API a project hasn't opted into from the reference assemblies it compiles against: each item tagged [Experimental(id)] with an id outside the opted set, or [ApiAudience(name)] with an audience outside the granted set, becomes internal in a copy, so the game's compiler can't see it, while the one full implementation still ships and runs. See ARCHITECTURE.md "Experimental features" and "API audiences".
 internal static class Filter
 {
     private const string ExperimentalAttribute = "System.Diagnostics.CodeAnalysis.ExperimentalAttribute";
+    private const string AudienceAttribute = "Buckminster.Ffi.ApiAudienceAttribute";
 
-    // The assembly at `input` with the items `opted` doesn't cover made internal: its own bytes when nothing is hidden, otherwise Cecil's deterministic rewrite, so the same input and opt-ins give the same bytes. `references` is the compile's whole reference list, which the rewrite resolves the input's references through (a constant of another assembly's enum type needs its underlying type).
-    public static byte[] Filtered(string input, IReadOnlySet<string> opted, IReadOnlyList<string> references)
+    // The assembly at `input` with the items `opted` and `granted` don't cover made internal: its own bytes when nothing is hidden, otherwise Cecil's deterministic rewrite, so the same input and opt-ins give the same bytes. `opted` holds experimental diagnostic ids, `granted` audience names (AudienceTable's, implications already expanded by the caller). `references` is the compile's whole reference list, which the rewrite resolves the input's references through (a constant of another assembly's enum type needs its underlying type).
+    public static byte[] Filtered(string input, IReadOnlySet<string> opted, IReadOnlySet<string> granted, IReadOnlyList<string> references)
     {
+        string[] unknown = granted.Where(name => !AudienceTable.All.Any(entry => entry.Name == name)).Order(StringComparer.Ordinal).ToArray();
+        if (unknown.Length > 0)
+        {
+            throw new ArgumentException($"granted audiences {string.Join(", ", unknown)} aren't in tools/lib/audiences.py's list ({string.Join(", ", AudienceTable.All.Select(entry => entry.Name))}); the tool is older than the glue that runs it, so rebuild it");
+        }
+        Grant grant = new Grant(opted, granted);
         byte[] original = File.ReadAllBytes(input);
         using var resolver = new ReferenceResolver(references);
         using var module = ModuleDefinition.ReadModule(new MemoryStream(original), new ReaderParameters { ReadingMode = ReadingMode.Immediate, AssemblyResolver = resolver });
         bool hidden = false;
         foreach (TypeDefinition type in module.Types)
         {
-            hidden |= HideIn(type, opted);
+            hidden |= HideIn(type, grant);
         }
         if (!hidden)
         {
@@ -44,9 +52,9 @@ internal static class Filter
     }
 
     // Hides `type` if it's hidden, else whatever of its members and nested types is. A hidden type's members need nothing: they're out of reach through it.
-    private static bool HideIn(TypeDefinition type, IReadOnlySet<string> opted)
+    private static bool HideIn(TypeDefinition type, Grant grant)
     {
-        if (IsHidden(type, opted))
+        if (IsHidden(type, grant))
         {
             if (type.IsNested)
             {
@@ -61,14 +69,14 @@ internal static class Filter
         bool hidden = false;
         foreach (MethodDefinition method in type.Methods)
         {
-            if (IsHidden(method, opted))
+            if (IsHidden(method, grant))
             {
                 hidden |= HideMethod(method);
             }
         }
         foreach (FieldDefinition field in type.Fields)
         {
-            if (IsHidden(field, opted) && (field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly))
+            if (IsHidden(field, grant) && (field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly))
             {
                 field.IsAssembly = true;
                 hidden = true;
@@ -77,21 +85,21 @@ internal static class Filter
         // A property or event has no accessibility of its own: its accessors carry it.
         foreach (PropertyDefinition property in type.Properties)
         {
-            if (IsHidden(property, opted))
+            if (IsHidden(property, grant))
             {
                 hidden |= HideMethods([property.GetMethod, property.SetMethod, .. property.OtherMethods]);
             }
         }
         foreach (EventDefinition @event in type.Events)
         {
-            if (IsHidden(@event, opted))
+            if (IsHidden(@event, grant))
             {
                 hidden |= HideMethods([@event.AddMethod, @event.RemoveMethod, @event.InvokeMethod, .. @event.OtherMethods]);
             }
         }
         foreach (TypeDefinition nested in type.NestedTypes)
         {
-            hidden |= HideIn(nested, opted);
+            hidden |= HideIn(nested, grant);
         }
         return hidden;
     }
@@ -120,17 +128,29 @@ internal static class Filter
         return true;
     }
 
-    private static bool IsHidden(ICustomAttributeProvider item, IReadOnlySet<string> opted)
+    // Hidden when either tag is outside what the project holds: an experimental host-facing item needs both.
+    private static bool IsHidden(ICustomAttributeProvider item, Grant grant)
     {
         foreach (CustomAttribute attribute in item.CustomAttributes)
         {
-            if (attribute.AttributeType.FullName == ExperimentalAttribute && attribute.ConstructorArguments[0].Value is string id)
+            if (attribute.ConstructorArguments.Count == 0 || attribute.ConstructorArguments[0].Value is not string name)
             {
-                return !opted.Contains(id);
+                continue;
+            }
+            if (attribute.AttributeType.FullName == ExperimentalAttribute && !grant.Opted.Contains(name))
+            {
+                return true;
+            }
+            if (attribute.AttributeType.FullName == AudienceAttribute && !grant.Granted.Contains(name))
+            {
+                return true;
             }
         }
         return false;
     }
+
+    // What a project holds: its opted experimental ids and its granted audiences.
+    private sealed record Grant(IReadOnlySet<string> Opted, IReadOnlySet<string> Granted);
 }
 
 // Resolves an assembly by name from the compile's reference list alone: each reference assembly sits in its own project's obj/, so neither the input's directory nor the tool's holds its references, and a search anywhere else could find a different build of the same assembly.

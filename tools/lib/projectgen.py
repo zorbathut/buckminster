@@ -13,6 +13,7 @@ import tempfile
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 
+from lib import audiences
 from lib import conventions
 from lib import features
 from lib import notices
@@ -48,6 +49,8 @@ _PROJECT_FOLDER = "(project folder)"
 _DOTTED_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
 # An experimental opt-in in project.xml: a package's name, then one of its features.
 _OPT_IN = re.compile(r"[a-z0-9][a-z0-9-]*/[A-Za-z0-9]+")
+# What a project's tests are granted beyond its own <audiences>: the test fakes and HostHeadlessPlatform are host-facing (owner call, 2026-12-18).
+_TESTS_AUDIENCE = "host"
 
 
 class ProjectError(Exception):
@@ -82,24 +85,30 @@ class Project:
     usergame: str | None
     # The experimental features it opts into, as written: package/Feature, in file order.
     experimental: tuple[str, ...]
+    # The API audiences it opts into, as written, in file order (tools/lib/audiences.py).
+    audiences: tuple[str, ...]
 
 
 def parse_project(text: str, source: str) -> Project:
     reader = strictxml.Reader(source, ProjectError)
     root = reader.parse(text, "project", PROJECT_FORMAT)
-    fields = reader.fields(root, {"name"}, {"packages", "entry", "experimental"}, "")
+    fields = reader.fields(root, {"name"}, {"packages", "entry", "experimental", "audiences"}, "")
     name = reader.text(fields["name"], "")
     packages = reader.items(fields["packages"], "") if "packages" in fields else []
     experimental = reader.items(fields["experimental"], "") if "experimental" in fields else []
     for item in experimental:
         if not _OPT_IN.fullmatch(item):
             raise reader.fail_at("<experimental>", f"<li>{item}</li> must name a package's feature as package/Feature, like core/Probe")
+    opted_audiences = reader.items(fields["audiences"], "") if "audiences" in fields else []
+    for item in opted_audiences:
+        if item not in audiences.AUDIENCES:
+            raise reader.fail_at("<audiences>", f"<li>{item}</li> isn't an API audience (known: {', '.join(audiences.AUDIENCES)}); game-facing API needs no opt-in")
     usergame: str | None = None
     if "entry" in fields:
         usergame = reader.text(reader.fields(fields["entry"], {"usergame"}, set(), "<entry>")["usergame"], "<entry>")
         if not _DOTTED_IDENTIFIER.fullmatch(usergame):
             raise reader.fail_at("<entry>", f"<usergame>{usergame}</usergame> must be a type's full name, like My.Game.Usergame")
-    return Project(name=name, packages=tuple(packages), usergame=usergame, experimental=tuple(experimental))
+    return Project(name=name, packages=tuple(packages), usergame=usergame, experimental=tuple(experimental), audiences=tuple(opted_audiences))
 
 
 def _library_condition(library: str | None) -> str:
@@ -384,6 +393,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
     closure = package_closure(packages, project.packages, source)
     modules = tuple(module for module in (packages[name].module for name in closure) if module is not None)
     opted, stale = _resolve_opt_ins(project.experimental, packages, closure, source)
+    granted = audiences.granted(project.audiences)
     executable = assembly_name(project.name, source)
     libraries = _library_csprojs(project_dir)
     if len(libraries) > 1:
@@ -471,11 +481,12 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "    <Import Project=\"$(BuckminsterRoot)src/RefFilter.targets\" />",
     ])
     # The reference filter's glue, for the library and its tests: the executables hold only generated code, which compiles against the packages' full API, opted experimental API included, so they take the opt-ins' suppression (in common) but no filtering (src/RefFilter.targets).
-    def filter_glue(condition: str) -> list[str]:
+    def filter_glue(condition: str, grant: tuple[str, ...]) -> list[str]:
         return [
-            "    <!-- The library and its tests compile against engine reference assemblies in which the experimental API project.xml's <experimental> doesn't opt into is internal (src/RefFilter.targets, ARCHITECTURE.md \"Experimental features\"). -->",
+            "    <!-- The library and its tests compile against engine reference assemblies in which the experimental API project.xml's <experimental> doesn't opt into, and the API audiences they aren't granted, are internal (src/RefFilter.targets, ARCHITECTURE.md \"Experimental features\" and \"API audiences\"). -->",
             f"    <PropertyGroup{condition}>",
             "        <BuckminsterFilterReferences>true</BuckminsterFilterReferences>",
+            f"        <BuckminsterAudiencesGranted>{';'.join(grant)}</BuckminsterAudiencesGranted>",
             "        <BuckminsterFilterGlue>$(MSBuildThisFileFullPath)</BuckminsterFilterGlue>",
             "    </PropertyGroup>",
         ]
@@ -499,7 +510,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "<Project>",
         "    " + _HEADER,
         common,
-        *(filter_glue(_library_condition(library)) if library is not None else []),
+        *(filter_glue(_library_condition(library), granted) if library is not None else []),
         "    <PropertyGroup>",
         f"        <!-- A library's sources are everything under the project root except its tests, its content and this directory. -->",
         f"        <DefaultItemExcludes>$(DefaultItemExcludes);tests/**;{CONTENT_DIR}/**;.buckminster/**</DefaultItemExcludes>",
@@ -521,7 +532,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "<Project>",
         "    " + _HEADER,
         common,
-        *filter_glue(""),
+        *filter_glue("", audiences.granted([*project.audiences, _TESTS_AUDIENCE])),
         "    <Import Project=\"$(BuckminsterRoot)src/Buckminster.Tests.props\" />",
         "    <ItemGroup>",
         *tests_props_refs,

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Buckminster;
+using Buckminster.Ffi;
 using Buckminster.RefFilter;
 using Buckminster.Tests.RefFilterT;
 using Mono.Cecil;
@@ -14,6 +15,7 @@ namespace Buckminster.Tests;
 public class RefFilterTests
 {
     private static readonly HashSet<string> OptedOnly = new HashSet<string> { FixtureIds.Opted };
+    private static readonly HashSet<string> NoAudiences = new HashSet<string>();
 
     private string directory = "";
 
@@ -59,7 +61,7 @@ public class RefFilterTests
     [Test]
     public void UnoptedType_BecomesInternal()
     {
-        using ModuleDefinition module = Read(Filter.Filtered(Fixture(), OptedOnly, References()));
+        using ModuleDefinition module = Read(Filter.Filtered(Fixture(), OptedOnly, NoAudiences, References()));
         Assert.That(Type(module, typeof(FixtureHiddenType)).IsNotPublic, Is.True);
         Assert.That(Type(module, typeof(FixtureMembers.HiddenNested)).IsNestedAssembly, Is.True);
     }
@@ -67,7 +69,7 @@ public class RefFilterTests
     [Test]
     public void UnoptedMembers_BecomeInternal()
     {
-        using ModuleDefinition module = Read(Filter.Filtered(Fixture(), OptedOnly, References()));
+        using ModuleDefinition module = Read(Filter.Filtered(Fixture(), OptedOnly, NoAudiences, References()));
         TypeDefinition members = Type(module, typeof(FixtureMembers));
         Assert.That(members.IsPublic, Is.True);
         Assert.That(Method(members, nameof(FixtureMembers.HiddenMethod)).IsAssembly, Is.True);
@@ -83,7 +85,7 @@ public class RefFilterTests
     [Test]
     public void OptedItems_StayPublic()
     {
-        using ModuleDefinition module = Read(Filter.Filtered(Fixture(), OptedOnly, References()));
+        using ModuleDefinition module = Read(Filter.Filtered(Fixture(), OptedOnly, NoAudiences, References()));
         Assert.That(Type(module, typeof(FixtureOptedType)).IsPublic, Is.True);
         Assert.That(Method(Type(module, typeof(FixtureMembers)), nameof(FixtureMembers.OptedMethod)).IsPublic, Is.True);
     }
@@ -93,7 +95,7 @@ public class RefFilterTests
     public void UntaggedItems_Unchanged()
     {
         using ModuleDefinition original = Read(File.ReadAllBytes(Fixture()));
-        using ModuleDefinition filtered = Read(Filter.Filtered(Fixture(), OptedOnly, References()));
+        using ModuleDefinition filtered = Read(Filter.Filtered(Fixture(), OptedOnly, NoAudiences, References()));
         Dictionary<string, string> before = Attributes(original);
         Dictionary<string, string> after = Attributes(filtered);
         Assert.That(after.Keys, Is.EquivalentTo(before.Keys));
@@ -102,6 +104,10 @@ public class RefFilterTests
         List<string> expected = new List<string>
         {
             typeof(FixtureHiddenType).FullName!,
+            typeof(FixtureHostType).FullName!,
+            typeof(FixtureBindingType).FullName!,
+            typeof(FixtureHostExperimentalType).FullName!,
+            members + "::HostMethod()",
             members + "::.ctor(System.Int32)",
             members + "::add_HiddenEvent(System.Action)",
             members + "::get_HiddenProperty()",
@@ -140,34 +146,68 @@ public class RefFilterTests
     {
         string copy = Path.Combine(directory, Path.GetFileName(Fixture()));
         File.Copy(Fixture(), copy);
-        using ModuleDefinition module = Read(Filter.Filtered(copy, OptedOnly, References()));
+        using ModuleDefinition module = Read(Filter.Filtered(copy, OptedOnly, NoAudiences, References()));
         Assert.That(Type(module, typeof(FixtureHiddenType)).IsNotPublic, Is.True);
         List<string> withoutCore = References().Where(path => Path.GetFileNameWithoutExtension(path) != typeof(LifecycleEvent).Assembly.GetName().Name).ToList();
-        Assert.Throws<AssemblyResolutionException>(() => Filter.Filtered(copy, OptedOnly, withoutCore));
+        Assert.Throws<AssemblyResolutionException>(() => Filter.Filtered(copy, OptedOnly, NoAudiences, withoutCore));
+    }
+
+    // The tool takes the granted audiences as projectgen expanded them (host implies binding there), so each is granted alone here.
+    [Test]
+    public void AudienceItems_HiddenUnlessGranted()
+    {
+        using ModuleDefinition bindingOnly = Read(Filter.Filtered(Fixture(), OptedOnly, new HashSet<string> { ApiAudiences.Binding }, References()));
+        Assert.That(Type(bindingOnly, typeof(FixtureBindingType)).IsPublic, Is.True);
+        Assert.That(Type(bindingOnly, typeof(FixtureHostType)).IsNotPublic, Is.True);
+        Assert.That(Method(Type(bindingOnly, typeof(FixtureMembers)), nameof(FixtureMembers.HostMethod)).IsAssembly, Is.True);
+        using ModuleDefinition hostOnly = Read(Filter.Filtered(Fixture(), OptedOnly, new HashSet<string> { ApiAudiences.Host }, References()));
+        Assert.That(Type(hostOnly, typeof(FixtureBindingType)).IsNotPublic, Is.True);
+        Assert.That(Type(hostOnly, typeof(FixtureHostType)).IsPublic, Is.True);
+        Assert.That(Method(Type(hostOnly, typeof(FixtureMembers)), nameof(FixtureMembers.HostMethod)).IsPublic, Is.True);
+    }
+
+    [Test]
+    public void AnItemWithBothTags_SeenOnlyWithBothGranted()
+    {
+        HashSet<string> host = new HashSet<string> { ApiAudiences.Host };
+        using ModuleDefinition both = Read(Filter.Filtered(Fixture(), OptedOnly, host, References()));
+        Assert.That(Type(both, typeof(FixtureHostExperimentalType)).IsPublic, Is.True);
+        using ModuleDefinition audienceOnly = Read(Filter.Filtered(Fixture(), new HashSet<string>(), host, References()));
+        Assert.That(Type(audienceOnly, typeof(FixtureHostExperimentalType)).IsNotPublic, Is.True);
+        using ModuleDefinition featureOnly = Read(Filter.Filtered(Fixture(), OptedOnly, NoAudiences, References()));
+        Assert.That(Type(featureOnly, typeof(FixtureHostExperimentalType)).IsNotPublic, Is.True);
+    }
+
+    // The tool's caller passes audiences from the vocabulary; one outside it is a tool that drifted from its caller.
+    [Test]
+    public void UnknownAudience_Refused()
+    {
+        Assert.Throws<ArgumentException>(() => Filter.Filtered(Fixture(), OptedOnly, new HashSet<string> { "hots" }, References()));
     }
 
     [Test]
     public void AllOpted_ReturnsTheInputUnchanged()
     {
         HashSet<string> all = new HashSet<string> { FixtureIds.Hidden, FixtureIds.Opted };
-        Assert.That(Filter.Filtered(Fixture(), all, References()), Is.EqualTo(File.ReadAllBytes(Fixture())));
+        HashSet<string> everyAudience = new HashSet<string> { ApiAudiences.Binding, ApiAudiences.Host };
+        Assert.That(Filter.Filtered(Fixture(), all, everyAudience, References()), Is.EqualTo(File.ReadAllBytes(Fixture())));
     }
 
     [Test]
     public void Output_Deterministic()
     {
-        Assert.That(Filter.Filtered(Fixture(), OptedOnly, References()), Is.EqualTo(Filter.Filtered(Fixture(), OptedOnly, References())));
+        Assert.That(Filter.Filtered(Fixture(), OptedOnly, NoAudiences, References()), Is.EqualTo(Filter.Filtered(Fixture(), OptedOnly, NoAudiences, References())));
     }
 
     [Test]
     public void WriteIfChanged_SameBytes_LeavesTheFileAlone()
     {
         string path = Path.Combine(directory, "copy.dll");
-        byte[] bytes = Filter.Filtered(Fixture(), OptedOnly, References());
+        byte[] bytes = Filter.Filtered(Fixture(), OptedOnly, NoAudiences, References());
         Assert.That(Filter.WriteIfChanged(path, bytes), Is.True);
         DateTime stamp = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(path, stamp);
-        Assert.That(Filter.WriteIfChanged(path, Filter.Filtered(Fixture(), OptedOnly, References())), Is.False);
+        Assert.That(Filter.WriteIfChanged(path, Filter.Filtered(Fixture(), OptedOnly, NoAudiences, References())), Is.False);
         Assert.That(File.GetLastWriteTimeUtc(path), Is.EqualTo(stamp));
         Assert.That(Filter.WriteIfChanged(path, File.ReadAllBytes(Fixture())), Is.True);
         Assert.That(File.ReadAllBytes(path), Is.EqualTo(File.ReadAllBytes(Fixture())));

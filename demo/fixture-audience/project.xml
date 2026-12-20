@@ -1,0 +1,13 @@
+<!-- Test-only (the fixture- prefix): a project opting into the host-facing API, whose code names a host-facing type, so building it proves an opt-in makes an audience's API usable; test-all's audience-gate row builds it without the opt-in too, which must fail (ARCHITECTURE.md "API audiences"). -->
+<project format="2">
+    <name>Fixture Audience</name>
+    <packages>
+        <li>stage</li>
+    </packages>
+    <entry>
+        <usergame>Buckminster.Usergame.FixtureAudience.UsergameFixtureAudience</usergame>
+    </entry>
+    <audiences>
+        <li>host</li>
+    </audiences>
+</project>

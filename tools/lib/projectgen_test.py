@@ -51,8 +51,8 @@ def _project_xml(body: str, name: str = "Test Game") -> str:
 
 class ParseProject(unittest.TestCase):
     def test_a_full_project_parses(self) -> None:
-        project = projectgen.parse_project(_project_xml('<packages><li>b</li><li>a</li></packages><entry><usergame>Test.Game.Entry</usergame></entry><experimental><li>b/Shadows</li><li>a-b/Probe2</li></experimental>'), "p.xml")
-        self.assertEqual(project, projectgen.Project(name="Test Game", packages=("b", "a"), usergame="Test.Game.Entry", experimental=("b/Shadows", "a-b/Probe2")))
+        project = projectgen.parse_project(_project_xml('<packages><li>b</li><li>a</li></packages><entry><usergame>Test.Game.Entry</usergame></entry><experimental><li>b/Shadows</li><li>a-b/Probe2</li></experimental><audiences><li>host</li></audiences>'), "p.xml")
+        self.assertEqual(project, projectgen.Project(name="Test Game", packages=("b", "a"), usergame="Test.Game.Entry", experimental=("b/Shadows", "a-b/Probe2"), audiences=("host",)))
 
     def test_a_zero_code_project_parses(self) -> None:
         self.assertIsNone(projectgen.parse_project(_project_xml(""), "p.xml").usergame)
@@ -75,6 +75,9 @@ class ParseProject(unittest.TestCase):
             "an opt-in without its package": (_project_xml("<experimental><li>Shadows</li></experimental>"), "package/Feature"),
             "an opt-in with two slashes": (_project_xml("<experimental><li>a/b/Shadows</li></experimental>"), "package/Feature"),
             "a repeated opt-in": (_project_xml("<experimental><li>a/Shadows</li><li>a/Shadows</li></experimental>"), "twice"),
+            "an unknown audience": (_project_xml("<audiences><li>hots</li></audiences>"), "hots"),
+            "the game-facing audience": (_project_xml("<audiences><li>game</li></audiences>"), "game"),
+            "a repeated audience": (_project_xml("<audiences><li>host</li><li>host</li></audiences>"), "twice"),
             "malformed": ("<project", "well-formed"),
         }
         for case, (text, fragment) in cases.items():
@@ -328,6 +331,16 @@ class Plan(unittest.TestCase):
             props = layout.files["Project.props"]
             self.assertEqual(re.findall(r"<BuckminsterExperimentalOpted>(.*)</BuckminsterExperimentalOpted>", props), [""])
             self.assertIn("<BuckminsterFilterReferences>true</BuckminsterFilterReferences>", props)
+
+    # The library sees what <audiences> grants, implications included; its tests hold the host-facing API on top (owner call, 2026-12-18), which implies the binding-facing.
+    def test_the_library_is_granted_its_audiences_and_its_tests_the_host_facing_api_too(self) -> None:
+        for opted, library_grant in [("", ""), ("<audiences><li>binding</li></audiences>", "binding"), ("<audiences><li>host</li></audiences>", "binding;host")]:
+            with self.subTest(opted=opted), tempfile.TemporaryDirectory() as directory:
+                engine = _engine(directory)
+                layout = projectgen.plan(self._project(directory, f"{_ANY_PACKAGES}<entry><usergame>Test.Game.Entry</usergame></entry>{opted}", library=True), engine)
+                grant = r"<BuckminsterAudiencesGranted>(.*)</BuckminsterAudiencesGranted>"
+                self.assertEqual(re.findall(grant, layout.files["Project.props"]), [library_grant])
+                self.assertEqual(re.findall(grant, layout.files["ProjectTests.props"]), ["binding;host"])
 
     def test_an_opt_in_outside_the_closure_or_undeclared_is_refused(self) -> None:
         cases = {

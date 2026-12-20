@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - Scissor rects for render passes (`RenderPassEncoder.SetScissorRect`, `Pass.SetScissor`).
 - Serializing, cloning and checksumming game state with Dec (`dec` package).
 - Experimental API, which a project sees only by opting into its feature (`<experimental>` in `project.xml`).
+- Opting into the binding- and host-facing APIs (`<audiences>` in `project.xml`).
 - Testing: offscreen render surfaces for a project's own tests (`ModulePlatformFakeRendering`), a game's boot list composed as the host composes it (`UsergameBoot`), and GPU validation by default in `./tool.bat test` and `test-all`.
 - Tooling: building and testing on macOS, the web build in Safari (`-safari` rows), and a choice of where missing tools install, in the checkout, user-wide or through the system's package manager, remembered and overridable per run (`./tool.bat provision local|user|system`, `--local`, `--user`, `--system`, `BUCKMINSTER_INSTALL_SCOPE`).
 
@@ -38,6 +39,7 @@ All notable changes to this project will be documented in this file.
 - A headless run (`--headless`) boots every package module and windowing's `ModuleWindow`, on a platform with no windows (`HostHeadlessPlatform`); a game tells it apart by `ModuleWindow.CanCreateWindows`. `IPlatformWindowing` has `CanCreateWindows`.
 - A project with no code opens a window only when it lists the `stage` package, and one with neither code nor packages is refused; `NoCode` and `IHostPlatform.NoCodeModule` are gone.
 - `UsergameContext`'s constructor, `HostBoot.Start`, `HostDesktop.Run` and `HostWeb.Start` take the project's package modules, and `HostBoot.Start` a platform for every run.
+- The binding- and host-facing APIs (`Buckminster.Ffi`, `<namespace>.Ffi`, `Buckminster.Host`, tagged `ApiAudience`) are out of a project's reach unless it opts into their audience (`<audiences>` in `project.xml`); a project's tests reach the host-facing API either way.
 - Referencing `Buckminster.Core` no longer ships the desktop native library: a desktop executable imports `src/NativeDesktop.props` for it.
 - A project's own csproj can't import `src/WasmLink.props` or `src/NativeDesktop.props`: the tooling's generated executables carry each platform's wiring.
 - A project's library can't reference an engine csproj itself; it lists the packages it uses in `project.xml` (`<packages>`).
