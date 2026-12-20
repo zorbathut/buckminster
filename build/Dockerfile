@@ -1,18 +1,18 @@
 # Buckminster's remote test image (build/test-remote.csx, build/README.md). Its build context is the snapshot's .ilmarinen-remote/ overlay alone, so it can't COPY from the repository.
 #
-# Pinned exactly: a worker never re-pulls a tag it already has, so a floating tag would be whatever each worker pulled first. Ubuntu 24.04 to match CI's runner (.github/workflows/ci.yml), since mesa's lavapipe decides the native golden tests and some cells fail on any stderr a different version prints.
+# Pinned exactly: a worker never re-pulls a tag it already has, so a floating tag would be whatever each worker pulled first. Ubuntu 24.04 to match CI's runner (.github/workflows/ci.yml), whose system libraries the browsers and the smokes load. The software Vulkan driver under the native goldens isn't the image's: BUCKMINSTER_SOFTWARE_VULKAN=pinned makes the tool install its pinned lavapipe into the workspace's .tools/ (tools/lib/softvulkan.py), as on CI.
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 
 # Every system prerequisite is baked in, and jobs never install packages: they run as the worker's own uid, unprivileged on some workers, and the tool's provisioning (BUCKMINSTER_PROVISION_YES unset) fails naming any package missing here.
 # - What the tool needs before it can provision anything: Python with venv for its bootstrap, git, and what its downloads and the .NET SDK it installs need (ICU, OpenSSL, zlib).
-# - The provisioner's own system prerequisites (tools/lib/toolchains.py, tools/lib/windowsmoke.py; a test checks each is listed here): the C toolchain Rust links through, libudev's development files and pkg-config for the gamepad package's gilrs, and the windowed smoke's Xvfb, xdotool, ImageMagick, lavapipe and winit's X11 keyboard library.
+# - The provisioner's own system prerequisites (tools/lib/toolchains.py, tools/lib/windowsmoke.py; a test checks each is listed here): the C toolchain Rust links through, libudev's development files and pkg-config for the gamepad package's gilrs, and the windowed smoke's Xvfb, xdotool, ImageMagick and winit's X11 keyboard library.
 # - Chrome's libraries, from the pinned Chrome's deb.deps (toolchains.chrome_deb_packages). A Chrome bump can change them; the provisioning phase then names what's missing.
 # - Firefox's libraries beyond those (toolchains._FIREFOX_PACKAGES).
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     python3 python3-venv git curl ca-certificates xz-utils unzip libicu74 libssl3t64 zlib1g locales \
     build-essential libudev-dev pkg-config \
-    xvfb xdotool imagemagick mesa-vulkan-drivers libxkbcommon-x11-0 \
+    xvfb xdotool imagemagick libxkbcommon-x11-0 \
     fonts-liberation libasound2t64 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libc6 libcairo2 libcups2 libcurl3-gnutls libdbus-1-3 libexpat1 libgbm1 libglib2.0-0 libgtk-3-0 libnspr4 libnss3 libpango-1.0-0 libudev1 libvulkan1 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 wget xdg-utils \
     libx11-xcb1 \
  && rm -rf /var/lib/apt/lists/*
@@ -25,4 +25,5 @@ ENV CARGO_HOME=/workspace/.ilmarinen-cache/cargo \
     MSBUILDDISABLENODEREUSE=1 \
     UseSharedCompilation=false \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    BUCKMINSTER_SOFTWARE_VULKAN=pinned \
     LANG=C.UTF-8

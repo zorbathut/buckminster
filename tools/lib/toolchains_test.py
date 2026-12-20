@@ -241,6 +241,16 @@ class RemoteTestImage(unittest.TestCase):
             for package in prerequisite.packages.get("apt-get", ()):
                 self.assertIn(package, listed, f"{prerequisite.name}'s apt package {package} isn't in build/Dockerfile")
 
+    def test_the_image_renders_on_the_pinned_lavapipe_never_a_system_one(self) -> None:
+        # Its native goldens must see the rasterizer CI's do, so no system lavapipe is in it, and the tool is told never to use one.
+        dockerfile = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build", "Dockerfile")
+        with open(dockerfile, encoding="utf-8") as f:
+            lines = [line for line in f if not line.lstrip().startswith("#")]
+        listed = {word for line in lines for word in line.split()}
+        for package in softvulkan.LAVAPIPE_SYSTEM.packages["apt-get"]:
+            self.assertNotIn(package, listed)
+        self.assertIn(f"{softvulkan.PINNED_ENV}=pinned", listed)
+
     def test_the_worker_collects_every_failure_dump_directory(self) -> None:
         # build/worker.py returns failure dumps by directory name; a dump directory named anything else would silently never come back.
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
