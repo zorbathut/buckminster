@@ -540,6 +540,16 @@ class Plan(unittest.TestCase):
                 projectgen.plan(project, _engine(directory))
             self.assertIn("collides", str(raised.exception))
 
+    # Engine assemblies let assemblies named like engine tests see their internals (tools/lib/conventions.py), so a project assembly named that way would see every internal, the reference filter's hidden API included.
+    def test_a_project_assembly_named_like_an_engine_test_assembly_is_refused(self) -> None:
+        for relative in ["Buckminster.Tests.Core.csproj", os.path.join("tests", "Unit", "Buckminster.Tests.csproj"), "buckminster.tests.Game.csproj"]:
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory() as directory:
+                project = self._project(directory, _ANY_PACKAGES, library=True)
+                _write(os.path.join(project, relative), "<Project/>")
+                with self.assertRaises(projectgen.ProjectError) as raised:
+                    projectgen.plan(project, _engine(directory))
+                self.assertIn(os.path.basename(relative), str(raised.exception))
+
     # A shader set's generated class is written against the RHL, so a project with one must list the RHL's package (named rhl here as in the engine, since the rule names it).
     def test_a_shader_set_needs_the_rhl_package(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

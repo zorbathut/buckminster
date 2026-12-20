@@ -43,8 +43,8 @@ _IVT_GRANTS = (
 # Comments, blanked so a grant mentioned in prose doesn't count; newlines survive, so line numbers stay true.
 _COMMENTS = re.compile(r"<!--.*?-->|//[^\n]*", re.S)
 _MSBUILD_SUFFIXES = (".csproj", ".props", ".targets")
-# Test assemblies, test-support harnesses included: what an engine assembly may let see its internals.
-_IVT_GRANTEE = re.compile(r"^Buckminster\.Tests(?:\.[\w.]+)?$")
+# Test assemblies, test-support harnesses included: what an engine assembly may let see its internals. Case-insensitive, as the compiler matches an InternalsVisibleTo name to an assembly's.
+IVT_GRANTEE = re.compile(r"^Buckminster\.Tests(?:\.[\w.]+)?$", re.IGNORECASE)
 
 
 # compat-godot's namespace Godot shares type names with Buckminster's (Color, Vector2I, Vector3I, Vector4I and Rect2I, whose two-Vector2I constructors mean (position, size) in Godot's and (min, max) in Buckminster's), and inside a Buckminster.* namespace the enclosing namespace's types win over a file-level using, so the bare names there silently mean Buckminster's. A global using reaches every file of its project, Buckminster.* ones included, so it's refused anywhere. This comment is the list's one home.
@@ -131,7 +131,7 @@ def internals_visible_to_violations(files: dict[str, str]) -> list[str]:
         code = _COMMENTS.sub(lambda comment: "\n" * comment.group(0).count("\n"), text)
         for pattern in _IVT_GRANTS:
             for match in pattern.finditer(code):
-                if not _IVT_GRANTEE.match(match.group(1)):
+                if not IVT_GRANTEE.match(match.group(1)):
                     number = code.count("\n", 0, match.start()) + 1
                     violations.append(f"{path}:{number}: InternalsVisibleTo {match.group(1)}: engine assemblies grant internals only to Buckminster.Tests* assemblies (tests and the test-support harnesses); reach another engine assembly through its public FFI or host-facing API instead")
     return violations

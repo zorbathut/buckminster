@@ -13,6 +13,7 @@ import tempfile
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 
+from lib import conventions
 from lib import features
 from lib import notices
 from lib import shadergen
@@ -390,6 +391,9 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         _refuse_engine_references(library, engine_root, packages, source)
     for csproj in project_csprojs(project_dir):
         _refuse_platform_imports(csproj)
+        # Engine assemblies let assemblies of these names see their internals, the reference filter's hidden API included.
+        if conventions.IVT_GRANTEE.match(os.path.splitext(os.path.basename(csproj))[0]):
+            raise ProjectError(f"{csproj}: Buckminster.Tests and Buckminster.Tests.* are the engine's own test assemblies, which see the engine's internals; rename the csproj")
     if library is None and project.usergame is not None:
         raise ProjectError(f"{source}: <entry>'s <usergame>{project.usergame}</usergame> names code, but the project has no library csproj to hold it")
     if project.usergame is None and not project.packages:
