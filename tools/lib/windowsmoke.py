@@ -404,7 +404,7 @@ class Outcome:
 @timing.timed_judged("smoke")
 def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
     """Runs the windowed demo through STEPS and judges it. Each step's action waits for the previous step's lines, so the table drives the host in lockstep with no fixed delays. Raises RuntimeError when Xvfb fails to start."""
-    missing = xsession.missing([*xsession.PREREQUISITES, xsession.LAVAPIPE])
+    missing = xsession.missing(xsession.PREREQUISITES)
     if missing:
         return Outcome("", "", missing)
     for stale in glob.glob(os.path.join(dump_dir, f"{_DUMP_PREFIX}*.ppm")):

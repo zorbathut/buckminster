@@ -14,10 +14,10 @@ from collections.abc import Generator, Mapping
 
 from lib import gpuvalidation
 from lib import nosync
+from lib import softvulkan
 from lib import util
 from lib import wasmbrowser
 from lib import websocket
-from lib import xsession
 
 # Launch configuration, written into each run's fresh profile as user.js, which Firefox reads before anything starts.
 _PREFS: dict[str, object] = {
@@ -114,10 +114,7 @@ def _launch_env(screen: wasmbrowser.Screen) -> dict[str, str]:
         env["MOZ_ENABLE_WAYLAND"] = "0"
         env.pop("WAYLAND_DISPLAY", None)
     if sys.platform.startswith("linux"):
-        icd = xsession.lavapipe_icd()
-        if icd is None:
-            raise RuntimeError("Firefox's WebGPU runs on lavapipe here, which isn't installed (toolchains.Need.SOFTWARE_VULKAN provisions it)")
-        env["VK_DRIVER_FILES"] = icd
+        env = softvulkan.vulkan_env_only(env)
     return env
 
 

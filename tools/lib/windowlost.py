@@ -26,7 +26,7 @@ def judge(returncode: int, stdout: str, stderr: str) -> list[str]:
 @timing.timed_judged("window-lost")
 def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> windowsmoke.Outcome:
     """Runs the windowed demo, destroys its window from outside once it shows a frame (a failed wait dumps its last screenshot into `dump_dir`), and judges the exit. Raises RuntimeError when Xvfb fails to start."""
-    missing = xsession.missing([*xsession.PREREQUISITES, xsession.LAVAPIPE])
+    missing = xsession.missing(xsession.PREREQUISITES)
     if missing:
         return windowsmoke.Outcome("", "", missing)
     with tempfile.TemporaryDirectory() as scratch, xsession.xvfb(os.path.join(scratch, "xvfb.log"), xsession.SCREEN) as display:

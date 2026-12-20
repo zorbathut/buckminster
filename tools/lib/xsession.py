@@ -1,11 +1,9 @@
-"""An X11 session to run a desktop host or a headed browser in, for the drivers that need a display (windowsmoke, websmoke, projectsmoke, the headed browser cells): an Xvfb of its own, the environment a desktop host renders on lavapipe in, the system prerequisites, reading a child's output as it arrives, stopping children, and asking a window to close. Linux/X11 only; find_lavapipe_icd is pinned by xsession_test.py."""
+"""An X11 session to run a desktop host or a headed browser in, for the drivers that need a display (windowsmoke, websmoke, projectsmoke, the headed browser cells): an Xvfb of its own, the environment a desktop host renders on the run's software Vulkan driver in (softvulkan), the system prerequisites, reading a child's output as it arrives, stopping children, and asking a window to close. Linux/X11 only."""
 
 import contextlib
 import ctypes
 import ctypes.util
-import glob
 import os
-import platform
 import select
 import shutil
 import subprocess
@@ -15,21 +13,9 @@ from collections.abc import Callable, Generator
 from typing import IO
 
 from lib import provision
+from lib import softvulkan
 
 _XVFB_TIMEOUT = 10.0
-
-_ICD_DIRS = ["/usr/share/vulkan/icd.d", "/usr/local/share/vulkan/icd.d", "/etc/vulkan/icd.d"]
-
-
-def find_lavapipe_icd(directories: list[str]) -> str | None:
-    """This machine's lavapipe ICD manifest from `directories`: the one named for its architecture (Debian's `lvp_icd.x86_64.json`), else an unsuffixed one (Arch's `lvp_icd.json`). Another architecture's manifest alone is None, never a guess."""
-    found = sorted(path for directory in directories for path in glob.glob(os.path.join(directory, "lvp_icd*.json")))
-    for name in (f"lvp_icd.{platform.machine()}.json", "lvp_icd.json"):
-        for path in found:
-            if os.path.basename(path) == name:
-                return path
-    return None
-
 
 def _on_path(tool: str) -> Callable[[], bool]:
     return lambda: shutil.which(tool) is not None
@@ -45,30 +31,17 @@ XKBCOMMON = provision.Prerequisite(name="libxkbcommon-x11", purpose="a desktop h
 LIBX11 = provision.Prerequisite(name="libX11", purpose="the project smoke's window close requests", present=lambda: ctypes.util.find_library("X11") is not None, packages={"pacman": ("libx11",), "apt-get": ("libx11-6",), "dnf": ("libX11",)})
 PREREQUISITES = [XVFB, XDOTOOL, IMAGEMAGICK, XKBCOMMON, LIBX11]
 
-def lavapipe_icd() -> str | None:
-    """This machine's lavapipe ICD manifest, for a driver that points VK_DRIVER_FILES at it; None when lavapipe isn't installed."""
-    return find_lavapipe_icd(_ICD_DIRS)
-
-
-# The GPU-less renderer the smokes, Firefox's WebGPU and the native GPU tests share (toolchains.Need.SOFTWARE_VULKAN). Here because host_env points VK_DRIVER_FILES at it (lavapipe_icd).
-LAVAPIPE = provision.Prerequisite(name="lavapipe (mesa's software Vulkan driver)", purpose="GPU-less native rendering (the smokes, Firefox's WebGPU and the native GPU tests)", present=lambda: lavapipe_icd() is not None, packages={"pacman": ("vulkan-swrast",), "apt-get": ("mesa-vulkan-drivers",), "dnf": ("mesa-vulkan-drivers",)})
-
-
 def missing(prerequisites: list[provision.Prerequisite]) -> list[str]:
     """Which of a driver's `prerequisites` this system lacks, each as a reason to fail."""
     return [f"{prerequisite.name} is missing ({prerequisite.purpose}); ./tool.bat test-all offers to install it" for prerequisite in prerequisites if not prerequisite.present()]
 
 
 def host_env(display: str, scale: float) -> dict[str, str]:
-    """The environment a windowed desktop host runs in on the Xvfb at `display`: rendering on lavapipe, at display scale `scale`. Raises RuntimeError without lavapipe (missing says so first)."""
-    icd = lavapipe_icd()
-    if icd is None:
-        raise RuntimeError(missing([LAVAPIPE])[0])
-    env = dict(os.environ)
+    """The environment a windowed desktop host runs in on the Xvfb at `display`: rendering on the run's software Vulkan driver, at display scale `scale`. Raises RuntimeError when provisioning resolved none (softvulkan.vulkan_env)."""
+    env = softvulkan.vulkan_env_only(dict(os.environ))
     env["DISPLAY"] = display
     # winit picks Wayland whenever WAYLAND_DISPLAY is set, which would put the window on the developer's desktop instead of Xvfb.
     env.pop("WAYLAND_DISPLAY", None)
-    env["VK_DRIVER_FILES"] = icd
     env["WINIT_X11_SCALE_FACTOR"] = str(scale)
     return env
 

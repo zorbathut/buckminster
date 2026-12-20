@@ -25,8 +25,8 @@ _START_TIMEOUT = 60.0
 _EXIT_TIMEOUT = 30.0
 # The display scale the desktop run uses: the windowed smoke covers scaling.
 _DESKTOP_SCALE = 1.0
-# What the desktop run needs from the system: an Xvfb, the desktop host's keyboard library, a window search, the close request's libX11, and lavapipe.
-_DESKTOP_PREREQUISITES = [xsession.XVFB, xsession.XDOTOOL, xsession.XKBCOMMON, xsession.LIBX11, xsession.LAVAPIPE]
+# What the desktop run needs from the system: an Xvfb, the desktop host's keyboard library, a window search and the close request's libX11 (its software Vulkan driver comes from provisioning, softvulkan).
+_DESKTOP_PREREQUISITES = [xsession.XVFB, xsession.XDOTOOL, xsession.XKBCOMMON, xsession.LIBX11]
 
 
 # The start of the engine's record of its initialized modules (src/core/cs/Engine.cs ModulesInitialized, which projectsmoke_test pins to this).

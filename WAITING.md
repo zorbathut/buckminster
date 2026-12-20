@@ -184,6 +184,13 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
   1. Remove `-sBINARYEN_EXTRA_PASSES=--translate-to-exnref` from `src/WasmLink.props`.
   2. Remove fix 4 from docs/wasm-toolchain.md.
 
+## micromamba 2.10: intermittent crash installing offline
+
+- **Since:** 2026-12-21.
+- **Waiting on:** a micromamba release after 2.10.0 that doesn't segfault during `micromamba create --offline` from an explicit lock. 2.10.0 crashed in 2 of 36 installs of the pinned lavapipe's lock (SIGSEGV in a worker thread under `pthread_once`, during package extraction, with no message, so the install fails silently); 2.9.0 installed it 72 times cleanly. Not reported upstream yet.
+- **Check:** the newest micromamba on conda-forge, in a loop of 72 installs of `tools/lib/locks/lavapipe-linux-64.txt` from a pre-filled package dir, each into a fresh root, with the flags `provision._install_conda` passes; no exit 139 means it's fixed.
+- **Then:** bump `_MICROMAMBA_VERSION` and its checksums in `tools/lib/softvulkan.py`, and drop the "Not 2.10.0" sentence above them.
+
 ## The threaded web build rebuilds Rust's std on stable
 
 - **Since:** 2026-12-05 (the web build variants).

@@ -4,6 +4,8 @@ Where the tool installs what this machine lacks: `local` (the default) into the 
 
 `--github-cache-outputs` writes CI's caches (lib/provision.py CACHE_NAMES) into a workflow step's outputs: each one's key, derived from the files that decide its content, and what it holds.
 
+`--relock-lavapipe` solves the pinned lavapipe's packages afresh for every platform and rewrites its locks (tools/lib/locks/), for a bump (tools/lib/softvulkan.py).
+
 `--resolve <command>` resolves and installs everything that command needs (its module's NEEDS), then stops: provisioning's failures told apart from the command's own, as the remote test worker needs (build/worker.py). That includes the pinned Rust toolchain, which rustup otherwise installs on first cargo use, inside the command."""
 
 import os
@@ -13,6 +15,7 @@ from lib import buildguard
 from lib import cli
 from lib import matrix
 from lib import provision
+from lib import softvulkan
 from lib import toolchains
 from lib import util
 from lib import vocabulary
@@ -34,7 +37,8 @@ def _command_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
 SCOPE = cli.OptionalPositional("where", "where future installs go; without it, prints the current choice", cli.Choices(_scope_entries))
 RESOLVE = cli.Option("--resolve", "command", "resolve and install everything this command needs, then stop", cli.Choices(_command_entries))
 GITHUB_CACHE_OUTPUTS = cli.Flag("--github-cache-outputs", "write CI's cache keys and paths into a GitHub Actions step's outputs")
-CLI = cli.Command(doc=__doc__, arguments=(SCOPE, RESOLVE, GITHUB_CACHE_OUTPUTS), exclusive=((SCOPE, RESOLVE, GITHUB_CACHE_OUTPUTS),), installs=True)
+RELOCK_LAVAPIPE = cli.Flag("--relock-lavapipe", "solve the pinned lavapipe's packages afresh and rewrite its locks, for a bump")
+CLI = cli.Command(doc=__doc__, arguments=(SCOPE, RESOLVE, GITHUB_CACHE_OUTPUTS, RELOCK_LAVAPIPE), exclusive=((SCOPE, RESOLVE, GITHUB_CACHE_OUTPUTS, RELOCK_LAVAPIPE),), installs=True)
 
 
 _DESCRIPTION = {
@@ -54,6 +58,16 @@ def run(arguments: cli.Arguments) -> None:
             sys.exit(1)
         with open(output, "a", encoding="utf-8") as handle:
             handle.write(provision.github_cache_outputs(util.repo_root()))
+        return
+    if arguments[RELOCK_LAVAPIPE]:
+        repo = util.repo_root()
+        session = provision.Session.from_environment(repo)
+        try:
+            micromamba = os.path.join(provision.resolve_artifact(session, softvulkan.MICROMAMBA), softvulkan.MICROMAMBA_EXECUTABLE)
+            softvulkan.relock(repo, micromamba)
+        except provision.Abort as error:
+            print(f"Error: {error}")
+            sys.exit(1)
         return
     if resolve is not None:
         needs = toolchains.command_needs(resolve)

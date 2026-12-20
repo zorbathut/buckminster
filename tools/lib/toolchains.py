@@ -188,8 +188,14 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             from lib import xsession
             prerequisites.extend(xsession.PREREQUISITES)
         if Need.SOFTWARE_VULKAN in needs and sys.platform.startswith("linux"):
-            from lib import xsession
-            prerequisites.append(xsession.LAVAPIPE)
+            # Imported here, as xsession: only the commands that render on it need its module.
+            from lib import softvulkan
+            icd = provision.resolve(session, "lavapipe (software Vulkan)", softvulkan.routes(repo, provision.package_manager()))
+            prerequisites.append(softvulkan.VULKAN_LOADER)
+            resolved[Need.SOFTWARE_VULKAN] = icd
+            # Exported, as PATH and DOTNET_ROOT are: the drivers that point a child at it (softvulkan.vulkan_env) run deep inside the browser and smoke machinery, and in child tool commands.
+            os.environ[softvulkan.ICD_ENV] = icd
+            print(f"Software Vulkan: {icd}")
         if Need.GPU_VALIDATION in needs:
             resolved[Need.GPU_VALIDATION] = _ensure_vulkan_layer(session)
             prerequisites += _GPU_VALIDATION_PREREQUISITES

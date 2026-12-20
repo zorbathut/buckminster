@@ -168,13 +168,20 @@ CACHE_NAMES = ("tools", "cargo", "nuget")
 def cache_sources(name: str, repo: str) -> list[str]:
     """The repo-relative files cache `name`'s key hashes."""
     if name == "tools":
-        return ["global.json", "src/rust-toolchain.toml", "src/webgpu-sys/wgpu-native-version", "tools/lib/emdawnwebgpu.py", "tools/lib/poetry.lock", "tools/lib/provision.py", "tools/lib/toolchains.py"]
+        return ["global.json", "src/rust-toolchain.toml", "src/webgpu-sys/wgpu-native-version", "tools/lib/emdawnwebgpu.py", "tools/lib/poetry.lock", "tools/lib/provision.py", "tools/lib/softvulkan.py", "tools/lib/toolchains.py", *_lock_sources(repo)]
     if name == "cargo":
         return ["src/Cargo.lock", "src/rust-toolchain.toml"]
     if name == "nuget":
         # Tracked files only: build outputs under obj/ carry generated .props of their own.
         return sorted(util.git_ls_files(repo, ["--", "*.csproj", "*.props", "*.targets", "global.json"]))
     raise ValueError(f"unknown cache {name!r} (caches: {', '.join(CACHE_NAMES)})")
+
+
+def _lock_sources(repo: str) -> list[str]:
+    # Imported here: softvulkan builds on this module.
+    from lib import softvulkan
+
+    return [f"{softvulkan.LOCK_DIR.replace(os.sep, '/')}/{lock}" for lock in sorted(os.listdir(os.path.join(repo, softvulkan.LOCK_DIR)))]
 
 
 def cache_paths(name: str, repo: str) -> list[str]:

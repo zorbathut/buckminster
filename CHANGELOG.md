@@ -58,6 +58,7 @@ All notable changes to this project will be documented in this file.
 - Shader-build warnings for HLSL whose desktop Vulkan translation is SPIR-V Vulkan forbids, though drivers accept it (gfx-rs/wgpu#7696).
 - `./tool.bat test-all --row` runs the named rows this host can run and reports the rest NOT RUN, rather than refusing the whole run.
 - Testing: every project's smoke test checks that each module its packages declare started.
+- Testing: the software Vulkan driver the GPU-less tests render on (lavapipe) installs into the checkout or user-wide, pinned, without a system package or admin rights (`BUCKMINSTER_SOFTWARE_VULKAN=pinned` skips a system lavapipe).
 
 ### Fixed
 
