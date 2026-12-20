@@ -25,6 +25,8 @@ public abstract class Node : Dec.IRecordable
     private List<SlotChildren> slots = new List<SlotChildren>();
     private List<IAttachment> attachments = new List<IAttachment>();
     private List<Connection> connections = new List<Connection>();
+    // Connections made while the node was in no tree, resolved into connections as it enters one; always empty in a tree, which recording enforces.
+    private List<ConnectionDraft> drafts = new List<ConnectionDraft>();
     // Set on a whole subtree while Destroy runs over it, and the node destroyed before Destroy returns, so never set on a live node between calls.
     [SceneTransient]
     private bool exiting;
@@ -170,6 +172,10 @@ public abstract class Node : Dec.IRecordable
         {
             throw new InvalidOperationException($"{Describe()} is reachable from {recording.Tree} but {(tree == null ? (destroyed ? "destroyed" : "in no tree") : $"in {tree}")}: a tree's state may reference only its own live nodes (use a handle across trees)");
         }
+        if (recorder.Mode == Dec.Recorder.Direction.Write && drafts.Count > 0)
+        {
+            throw new InvalidOperationException($"{Describe()} is in a tree but holds a connection made before it entered, which entering should have resolved");
+        }
         recorder.Shared().Record(ref tree, "tree");
         recorder.Shared().Record(ref parent, "parent");
         recorder.Record(ref parentSlot, "parentSlot");
@@ -181,6 +187,7 @@ public abstract class Node : Dec.IRecordable
         recorder.Record(ref slots, "slots");
         recorder.Record(ref attachments, "attachments");
         recorder.Record(ref connections, "connections");
+        recorder.Record(ref drafts, "drafts");
         RecordState(recorder);
     }
 
@@ -235,6 +242,11 @@ public abstract class Node : Dec.IRecordable
         }
         IReadOnlyList<SlotDeclaration> declared = Slots();
         Accept(declared, slot, child);
+        if (tree != null)
+        {
+            // Before linking, so a refusal leaves the child as it was.
+            CheckDrafts(child, tree);
+        }
         Link(declared, slot, child);
         tree?.Attach(child);
     }
@@ -350,13 +362,13 @@ public abstract class Node : Dec.IRecordable
 
     // --- Signals ---
 
-    /// <summary>Connects <paramref name="signal"/> to <paramref name="target"/>'s method <paramref name="method"/>, which takes no parameters. Both nodes must be in the same tree; connections deliver in the order they were made, and one to a destroyed node goes with it.</summary>
+    /// <summary>Connects <paramref name="signal"/> to <paramref name="target"/>'s method <paramref name="method"/>, which takes no parameters. Either both nodes are in the same tree, or the emitter is in none yet (a tree being built): then the connection resolves as the emitter enters a tree, whose add refuses one whose target isn't entering with it or already alive in that tree (a tree added to SceneTrees before its Start is checked there). Connections deliver in the order they were made, and one to a destroyed node goes with it.</summary>
     public void Connect(Signal signal, Node target, string method)
     {
         ConnectChecked(signal.Name, false, null, target, method);
     }
 
-    /// <summary>Connects <paramref name="signal"/> to <paramref name="target"/>'s method <paramref name="method"/>, which takes no parameters or one a <typeparamref name="T"/> can be passed as. Both nodes must be in the same tree; connections deliver in the order they were made, and one to a destroyed node goes with it.</summary>
+    /// <summary>Connects <paramref name="signal"/> to <paramref name="target"/>'s method <paramref name="method"/>, which takes no parameters or one a <typeparamref name="T"/> can be passed as. Either both nodes are in the same tree, or the emitter is in none yet (a tree being built): then the connection resolves as the emitter enters a tree, whose add refuses one whose target isn't entering with it or already alive in that tree (a tree added to SceneTrees before its Start is checked there). Connections deliver in the order they were made, and one to a destroyed node goes with it.</summary>
     public void Connect<T>(Signal<T> signal, Node target, string method)
     {
         ConnectChecked(signal.Name, true, typeof(T), target, method);
@@ -596,16 +608,90 @@ public abstract class Node : Dec.IRecordable
     private void ConnectChecked(string signal, bool carries, Type? argument, Node target, string method)
     {
         RefuseDestroyed("connect");
-        if (tree == null || target.tree != tree)
+        if (tree == null)
         {
-            throw new InvalidOperationException($"{Describe()} can't connect to {target.Describe()}: both must be in the same tree");
+            target.RefuseDestroyed("connect to");
+            Connection.Check(target.GetType(), method, carries, argument);
+            drafts.Add(new ConnectionDraft { Signal = signal, Target = target, Method = method });
+            return;
+        }
+        if (target.tree != tree)
+        {
+            throw new InvalidOperationException($"{Describe()} can't connect to {target.Describe()}: an emitter in a tree connects only to a node in the same tree, so add the target first");
         }
         Connection.Check(target.GetType(), method, carries, argument);
         connections.Add(new Connection { Signal = signal, Target = target.id, Method = method });
     }
 
+    // Refuses, before anything changes, a subtree entering the tree joining, or a new tree when that's null, whose drafts name a node that won't be in it then: one never added, destroyed, or in another tree. A draft's target must be in the subtree itself or already in joining.
+    internal static void CheckDrafts(Node subtree, SceneTree? joining)
+    {
+        foreach (Node node in subtree.PreOrder())
+        {
+            foreach (ConnectionDraft draft in node.drafts)
+            {
+                Node target = draft.Target!;
+                if (target.destroyed)
+                {
+                    throw new InvalidOperationException($"{node.Describe()} was connected to {target.Describe()}, which is destroyed; it can't enter a tree with that connection (Disconnect it)");
+                }
+                bool inJoining = joining != null && target.tree == joining;
+                if (!inJoining && (target.tree != null || target.Top() != subtree))
+                {
+                    throw new InvalidOperationException($"{node.Describe()} was connected to {target.Describe()}, which {(target.tree != null ? $"is in another tree, {target.tree}" : "isn't entering the tree with it")}: add a connection's target with its emitter or before it");
+                }
+            }
+        }
+    }
+
+    // What SceneTrees.Add can refuse of a root it builds later: a draft that can never become valid, its target destroyed or already in a tree (any tree is another one). A detached target may still be added under the root before Start, which checks the rest.
+    internal static void CheckDraftsEarly(Node root)
+    {
+        foreach (Node node in root.PreOrder())
+        {
+            foreach (ConnectionDraft draft in node.drafts)
+            {
+                Node target = draft.Target!;
+                if (target.destroyed || target.tree != null)
+                {
+                    throw new InvalidOperationException($"{node.Describe()} was connected to {target.Describe()}, which {(target.destroyed ? "is destroyed" : $"is in another tree, {target.tree}")}: its tree can't be built with that connection");
+                }
+            }
+        }
+    }
+
+    // Turns the drafts into connections by the targets' ids, in the order they were made; the node and every target have ids by now (CheckDrafts saw to it).
+    internal void ResolveDrafts()
+    {
+        foreach (ConnectionDraft draft in drafts)
+        {
+            connections.Add(new Connection { Signal = draft.Signal, Target = draft.Target!.id, Method = draft.Method });
+        }
+        drafts.Clear();
+    }
+
+    private Node Top()
+    {
+        Node top = this;
+        while (top.parent != null)
+        {
+            top = top.parent;
+        }
+        return top;
+    }
+
     private bool DisconnectNamed(string signal, Node target, string method)
     {
+        if (tree == null)
+        {
+            int draftIndex = drafts.FindIndex(draft => draft.Signal == signal && draft.Target == target && draft.Method == method);
+            if (draftIndex < 0)
+            {
+                return false;
+            }
+            drafts.RemoveAt(draftIndex);
+            return true;
+        }
         int index = connections.FindIndex(connection => connection.Signal == signal && connection.Target == target.id && connection.Method == method);
         if (index < 0)
         {
@@ -647,6 +733,21 @@ public abstract class Node : Dec.IRecordable
     private static string AttachmentKey(Type type)
     {
         return type.FullName ?? type.Name;
+    }
+}
+
+// A connection made before its emitter entered a tree, stored on the emitter: the target itself, which has no id yet (or an id in the tree the emitter will join), resolved into a Connection as the emitter enters. Never recorded non-empty (Node.Record refuses).
+internal sealed class ConnectionDraft : Dec.IRecordable
+{
+    public string Signal = "";
+    public Node? Target;
+    public string Method = "";
+
+    public void Record(Dec.Recorder recorder)
+    {
+        recorder.Record(ref Signal, "Signal");
+        recorder.Shared().Record(ref Target, "Target");
+        recorder.Record(ref Method, "Method");
     }
 }
 

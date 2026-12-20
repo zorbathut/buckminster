@@ -56,6 +56,7 @@ public sealed class SceneTree : Dec.IRecordable
         {
             throw new ArgumentException($"{root.Describe()} is already attached or destroyed; a tree's root is a new node", nameof(root));
         }
+        Node.CheckDrafts(root, null);
         this.id = id;
         random = new RngStream(seed);
         table = new List<Node?>();
@@ -256,6 +257,11 @@ public sealed class SceneTree : Dec.IRecordable
         {
             node.SetTree(this);
             node.SetId(Allocate(node));
+        }
+        // Before any hook, so a hook's Emit reaches them.
+        foreach (Node node in order)
+        {
+            node.ResolveDrafts();
         }
         using ActiveScope scope = Activate();
         using Busy work = new Busy(this);

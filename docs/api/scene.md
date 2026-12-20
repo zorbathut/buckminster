@@ -137,10 +137,10 @@ public abstract class Node : Dec.IRecordable
     /// A snapshot of the children in slot, in order: destroying or adding children while walking it is safe.
     public IReadOnlyList<Node> Children(Slot slot);
 
-    /// Connects signal to target's method method, which takes no parameters. Both nodes must be in the same tree; connections deliver in the order they were made, and one to a destroyed node goes with it.
+    /// Connects signal to target's method method, which takes no parameters. Either both nodes are in the same tree, or the emitter is in none yet (a tree being built): then the connection resolves as the emitter enters a tree, whose add refuses one whose target isn't entering with it or already alive in that tree (a tree added to SceneTrees before its Start is checked there). Connections deliver in the order they were made, and one to a destroyed node goes with it.
     public void Connect(Signal signal, Node target, string method);
 
-    /// Connects signal to target's method method, which takes no parameters or one a T can be passed as. Both nodes must be in the same tree; connections deliver in the order they were made, and one to a destroyed node goes with it.
+    /// Connects signal to target's method method, which takes no parameters or one a T can be passed as. Either both nodes are in the same tree, or the emitter is in none yet (a tree being built): then the connection resolves as the emitter enters a tree, whose add refuses one whose target isn't entering with it or already alive in that tree (a tree added to SceneTrees before its Start is checked there). Connections deliver in the order they were made, and one to a destroyed node goes with it.
     public void Connect<T>(Signal<T> signal, Node target, string method);
 
     /// Declares the kind's child slots, in the order its children tick and traverse. An override calls the base first, then declares or narrows slots.

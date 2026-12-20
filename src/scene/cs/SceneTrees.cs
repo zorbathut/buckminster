@@ -37,6 +37,15 @@ public sealed class SceneTrees
         {
             throw new ArgumentException($"{root.Describe()} is already attached, destroyed or added; a tree's root is a new node", nameof(root));
         }
+        // Refused before the lineage id is taken, so a refusal leaves the ids as they were.
+        if (started)
+        {
+            Node.CheckDrafts(root, null);
+        }
+        else
+        {
+            Node.CheckDraftsEarly(root);
+        }
         TreeId id = new TreeId(++lastId);
         if (started)
         {
@@ -55,6 +64,11 @@ public sealed class SceneTrees
         if (started)
         {
             throw new InvalidOperationException("the scene trees have already started");
+        }
+        // Every waiting tree checked before any is built, so a refusal here builds none (a hook of an earlier tree changing a later one can still fail its build).
+        foreach ((TreeId _, Node root, ulong _) in waiting)
+        {
+            Node.CheckDrafts(root, null);
         }
         started = true;
         foreach ((TreeId id, Node root, ulong seed) in waiting)

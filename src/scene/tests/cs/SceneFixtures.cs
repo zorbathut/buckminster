@@ -489,3 +489,54 @@ public class Dice : Node2D
         recorder.Record(ref Rolls, "Rolls");
     }
 }
+
+// Emits Ping from its Ready, so a test sees whether connections made before the tree reach a hook's emit.
+public class PingsInReady : Probe
+{
+    public PingsInReady(string name) : base(name)
+    {
+    }
+
+    public PingsInReady()
+    {
+    }
+
+    protected override void Ready()
+    {
+        base.Ready();
+        Emit(Ping);
+    }
+}
+
+// Builds a child in its EnteredTree, connected before it's added to a node of the subtree entering with this one.
+public class WiresAChildInEnteredTree : Probe
+{
+    public Node? Target;
+
+    public WiresAChildInEnteredTree(string name) : base(name)
+    {
+    }
+
+    public WiresAChildInEnteredTree()
+    {
+    }
+
+    protected override void EnteredTree()
+    {
+        base.EnteredTree();
+        if (Target == null)
+        {
+            return;
+        }
+        Probe built = new Probe("built");
+        built.Connect(Ping, Target, nameof(OnPing));
+        Add(Slot.Children, built);
+        built.Emit(Ping);
+    }
+
+    protected override void RecordState(Dec.Recorder recorder)
+    {
+        base.RecordState(recorder);
+        recorder.Shared().Record(ref Target, "Target");
+    }
+}
