@@ -25,7 +25,9 @@
     <Target Name="_BuckminsterFilterReferences" AfterTargets="_BuckminsterFilterInputs" Condition="'@(_BuckminsterFilterInput)' != ''" Inputs="@(_BuckminsterFilterInput);$(BuckminsterRefFilter);$(BuckminsterExperimentalGlue)" Outputs="$(_BuckminsterFilteredDir)filtered.stamp">
         <Error Condition="!Exists('$(BuckminsterRefFilter)')" Text="The Buckminster reference filter ($(BuckminsterRefFilter)) isn't built; run a tool.bat command that builds the project (./tool.bat build, run or serve) first." />
         <Error Condition="'$(DOTNET_HOST_PATH)' == ''" Text="DOTNET_HOST_PATH is unset, so the Buckminster reference filter can't be run; build through the dotnet CLI (or ./tool.bat)." />
-        <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; exec &quot;$(BuckminsterRefFilter)&quot; &quot;$(_BuckminsterFilteredDir)filtered.stamp&quot; &quot;$(_BuckminsterFilteredDir.TrimEnd('\/'))&quot; &quot;$(BuckminsterExperimentalOpted)&quot; @(_BuckminsterFilterInput->'&quot;%(Identity)&quot;', ' ')" />
+        <!-- The compile's whole reference list, which the tool resolves the filtered assemblies' own references through. In a file, as it runs to hundreds of framework facades. -->
+        <WriteLinesToFile File="$(_BuckminsterFilteredDir)references.txt" Lines="@(ReferencePathWithRefAssemblies)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+        <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; exec &quot;$(BuckminsterRefFilter)&quot; &quot;$(_BuckminsterFilteredDir)filtered.stamp&quot; &quot;$(_BuckminsterFilteredDir.TrimEnd('\/'))&quot; &quot;$(BuckminsterExperimentalOpted)&quot; &quot;$(_BuckminsterFilteredDir)references.txt&quot; @(_BuckminsterFilterInput->'&quot;%(Identity)&quot;', ' ')" />
     </Target>
 
     <!-- Apart from the run, so a skipped run still swaps; the copies keep each reference's metadata. -->

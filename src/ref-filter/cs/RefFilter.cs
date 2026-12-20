@@ -10,11 +10,12 @@ internal static class Filter
 {
     private const string ExperimentalAttribute = "System.Diagnostics.CodeAnalysis.ExperimentalAttribute";
 
-    // The assembly at `input` with the items `opted` doesn't cover made internal: its own bytes when nothing is hidden, otherwise Cecil's deterministic rewrite, so the same input and opt-ins give the same bytes.
-    public static byte[] Filtered(string input, IReadOnlySet<string> opted)
+    // The assembly at `input` with the items `opted` doesn't cover made internal: its own bytes when nothing is hidden, otherwise Cecil's deterministic rewrite, so the same input and opt-ins give the same bytes. `references` is the compile's whole reference list, which the rewrite resolves the input's references through (a constant of another assembly's enum type needs its underlying type).
+    public static byte[] Filtered(string input, IReadOnlySet<string> opted, IReadOnlyList<string> references)
     {
         byte[] original = File.ReadAllBytes(input);
-        using var module = ModuleDefinition.ReadModule(new MemoryStream(original), new ReaderParameters { ReadingMode = ReadingMode.Immediate });
+        using var resolver = new ReferenceResolver(references);
+        using var module = ModuleDefinition.ReadModule(new MemoryStream(original), new ReaderParameters { ReadingMode = ReadingMode.Immediate, AssemblyResolver = resolver });
         bool hidden = false;
         foreach (TypeDefinition type in module.Types)
         {
@@ -129,5 +130,50 @@ internal static class Filter
             }
         }
         return false;
+    }
+}
+
+// Resolves an assembly by name from the compile's reference list alone: each reference assembly sits in its own project's obj/, so neither the input's directory nor the tool's holds its references, and a search anywhere else could find a different build of the same assembly.
+internal sealed class ReferenceResolver : IAssemblyResolver
+{
+    private readonly Dictionary<string, string> paths = new Dictionary<string, string>(StringComparer.Ordinal);
+    private readonly Dictionary<string, AssemblyDefinition> loaded = new Dictionary<string, AssemblyDefinition>(StringComparer.Ordinal);
+
+    // A reference's assembly name is its file name's stem, as for every assembly MSBuild references; the first of a repeated name wins, as the compiler's does.
+    public ReferenceResolver(IEnumerable<string> references)
+    {
+        foreach (string reference in references)
+        {
+            paths.TryAdd(Path.GetFileNameWithoutExtension(reference), reference);
+        }
+    }
+
+    public AssemblyDefinition Resolve(AssemblyNameReference name)
+    {
+        return Resolve(name, new ReaderParameters());
+    }
+
+    public AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters)
+    {
+        if (loaded.TryGetValue(name.Name, out AssemblyDefinition? assembly))
+        {
+            return assembly;
+        }
+        if (!paths.TryGetValue(name.Name, out string? path))
+        {
+            throw new AssemblyResolutionException(name);
+        }
+        assembly = AssemblyDefinition.ReadAssembly(path, new ReaderParameters { AssemblyResolver = this });
+        loaded.Add(name.Name, assembly);
+        return assembly;
+    }
+
+    public void Dispose()
+    {
+        foreach (AssemblyDefinition assembly in loaded.Values)
+        {
+            assembly.Dispose();
+        }
+        loaded.Clear();
     }
 }

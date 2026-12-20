@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Buckminster;
 using Buckminster.RefFilter;
 using Buckminster.Tests.RefFilterT;
 using Mono.Cecil;
@@ -34,6 +35,12 @@ public class RefFilterTests
         return typeof(FixtureMembers).Assembly.Location;
     }
 
+    // What a project's compile would pass: everything this test process loads from, the fixture's own references among them.
+    private static List<string> References()
+    {
+        return ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).ToList();
+    }
+
     private static ModuleDefinition Read(byte[] bytes)
     {
         return ModuleDefinition.ReadModule(new MemoryStream(bytes));
@@ -52,7 +59,7 @@ public class RefFilterTests
     [Test]
     public void UnoptedType_BecomesInternal()
     {
-        using ModuleDefinition module = Read(Filter.Filtered(Fixture(), OptedOnly));
+        using ModuleDefinition module = Read(Filter.Filtered(Fixture(), OptedOnly, References()));
         Assert.That(Type(module, typeof(FixtureHiddenType)).IsNotPublic, Is.True);
         Assert.That(Type(module, typeof(FixtureMembers.HiddenNested)).IsNestedAssembly, Is.True);
     }
@@ -60,7 +67,7 @@ public class RefFilterTests
     [Test]
     public void UnoptedMembers_BecomeInternal()
     {
-        using ModuleDefinition module = Read(Filter.Filtered(Fixture(), OptedOnly));
+        using ModuleDefinition module = Read(Filter.Filtered(Fixture(), OptedOnly, References()));
         TypeDefinition members = Type(module, typeof(FixtureMembers));
         Assert.That(members.IsPublic, Is.True);
         Assert.That(Method(members, nameof(FixtureMembers.HiddenMethod)).IsAssembly, Is.True);
@@ -76,7 +83,7 @@ public class RefFilterTests
     [Test]
     public void OptedItems_StayPublic()
     {
-        using ModuleDefinition module = Read(Filter.Filtered(Fixture(), OptedOnly));
+        using ModuleDefinition module = Read(Filter.Filtered(Fixture(), OptedOnly, References()));
         Assert.That(Type(module, typeof(FixtureOptedType)).IsPublic, Is.True);
         Assert.That(Method(Type(module, typeof(FixtureMembers)), nameof(FixtureMembers.OptedMethod)).IsPublic, Is.True);
     }
@@ -86,7 +93,7 @@ public class RefFilterTests
     public void UntaggedItems_Unchanged()
     {
         using ModuleDefinition original = Read(File.ReadAllBytes(Fixture()));
-        using ModuleDefinition filtered = Read(Filter.Filtered(Fixture(), OptedOnly));
+        using ModuleDefinition filtered = Read(Filter.Filtered(Fixture(), OptedOnly, References()));
         Dictionary<string, string> before = Attributes(original);
         Dictionary<string, string> after = Attributes(filtered);
         Assert.That(after.Keys, Is.EquivalentTo(before.Keys));
@@ -127,28 +134,40 @@ public class RefFilterTests
         return attributes;
     }
 
+    // A reference assembly sits in its own project's obj/, so the fixture's enum default (PlainForeignDefault) resolves only through the references the compile passes, never beside the input or the tool.
+    [Test]
+    public void Filtered_ResolvesThroughTheReferences()
+    {
+        string copy = Path.Combine(directory, Path.GetFileName(Fixture()));
+        File.Copy(Fixture(), copy);
+        using ModuleDefinition module = Read(Filter.Filtered(copy, OptedOnly, References()));
+        Assert.That(Type(module, typeof(FixtureHiddenType)).IsNotPublic, Is.True);
+        List<string> withoutCore = References().Where(path => Path.GetFileNameWithoutExtension(path) != typeof(LifecycleEvent).Assembly.GetName().Name).ToList();
+        Assert.Throws<AssemblyResolutionException>(() => Filter.Filtered(copy, OptedOnly, withoutCore));
+    }
+
     [Test]
     public void AllOpted_ReturnsTheInputUnchanged()
     {
         HashSet<string> all = new HashSet<string> { FixtureIds.Hidden, FixtureIds.Opted };
-        Assert.That(Filter.Filtered(Fixture(), all), Is.EqualTo(File.ReadAllBytes(Fixture())));
+        Assert.That(Filter.Filtered(Fixture(), all, References()), Is.EqualTo(File.ReadAllBytes(Fixture())));
     }
 
     [Test]
     public void Output_Deterministic()
     {
-        Assert.That(Filter.Filtered(Fixture(), OptedOnly), Is.EqualTo(Filter.Filtered(Fixture(), OptedOnly)));
+        Assert.That(Filter.Filtered(Fixture(), OptedOnly, References()), Is.EqualTo(Filter.Filtered(Fixture(), OptedOnly, References())));
     }
 
     [Test]
     public void WriteIfChanged_SameBytes_LeavesTheFileAlone()
     {
         string path = Path.Combine(directory, "copy.dll");
-        byte[] bytes = Filter.Filtered(Fixture(), OptedOnly);
+        byte[] bytes = Filter.Filtered(Fixture(), OptedOnly, References());
         Assert.That(Filter.WriteIfChanged(path, bytes), Is.True);
         DateTime stamp = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(path, stamp);
-        Assert.That(Filter.WriteIfChanged(path, Filter.Filtered(Fixture(), OptedOnly)), Is.False);
+        Assert.That(Filter.WriteIfChanged(path, Filter.Filtered(Fixture(), OptedOnly, References())), Is.False);
         Assert.That(File.GetLastWriteTimeUtc(path), Is.EqualTo(stamp));
         Assert.That(Filter.WriteIfChanged(path, File.ReadAllBytes(Fixture())), Is.True);
         Assert.That(File.ReadAllBytes(path), Is.EqualTo(File.ReadAllBytes(Fixture())));

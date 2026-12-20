@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using Buckminster;
 
 namespace Buckminster.Tests.RefFilterT;
 
@@ -60,6 +61,11 @@ public class FixtureMembers
     }
 
     public void PlainMethod()
+    {
+    }
+
+    // A default of an enum type from another assembly: rewriting its constant needs that assembly resolved.
+    public void PlainForeignDefault(LifecycleEvent lifecycle = LifecycleEvent.Resumed)
     {
     }
 
