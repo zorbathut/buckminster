@@ -24,7 +24,7 @@ BUILD_GUARD = buildguard.Scope.WHOLE
 _UNIT_TEST_LIMIT_SECONDS = 600
 
 
-CLI = cli.Command(doc=__doc__)
+CLI = cli.Command(doc=__doc__, installs=True)
 
 
 def run(arguments: cli.Arguments) -> None:

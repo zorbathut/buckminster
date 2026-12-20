@@ -15,7 +15,7 @@ BUILD_GUARD = buildguard.Scope.WHOLE
 
 
 SCONS_ARGS = cli.Tail("scons-args", "targets to build, and scons options", lists=buildtargets.target_entries)
-CLI = cli.Command(doc=__doc__, arguments=(SCONS_ARGS,))
+CLI = cli.Command(doc=__doc__, arguments=(SCONS_ARGS,), installs=True)
 
 
 def run(arguments: cli.Arguments) -> None:

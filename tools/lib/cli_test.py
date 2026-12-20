@@ -2,12 +2,16 @@
 
 import contextlib
 import io
+import os
 import unittest
 from collections.abc import Sequence
 from unittest import mock
 
 from lib import cli
 from lib import matrix
+from lib import provision
+from lib import toolchains
+from lib import util
 from lib import vocabulary
 
 _LINUX = matrix.Platform.LINUX
@@ -231,6 +235,41 @@ class Declarations(unittest.TestCase):
             cli.Command(doc=None, arguments=(_COUNT, _GAME))
         with self.assertRaises(ValueError):
             cli.Command(doc=None, arguments=(_FRUIT, _CHECK), exclusive=((_FRUIT, _CHECK),))
+
+
+class InstallScopeFlags(unittest.TestCase):
+    def setUp(self) -> None:
+        environment = mock.patch.dict("os.environ")
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def test_a_flag_sets_the_runs_install_scope_and_two_are_refused(self) -> None:
+        command = cli.Command(doc=None, arguments=(_CHECK,), installs=True)
+        for flag, scope in [("--local", provision.Scope.LOCAL), ("--user", provision.Scope.USER), ("--system", provision.Scope.SYSTEM)]:
+            os.environ.pop(provision.SCOPE_ENV, None)
+            code, _, given = _main(command, [flag, "--check"])
+            self.assertEqual((code, len(given)), (0, 1))
+            self.assertEqual(os.environ[provision.SCOPE_ENV], scope.value)
+        os.environ.pop(provision.SCOPE_ENV, None)
+        code, _, given = _main(command, ["--local", "--system"])
+        self.assertEqual((code, given), (1, []))
+        _main(command, ["--check"])
+        self.assertNotIn(provision.SCOPE_ENV, os.environ)
+
+    def test_a_command_that_doesnt_install_refuses_them(self) -> None:
+        code, _, given = _main(cli.Command(doc=None, arguments=(_CHECK,)), ["--local"])
+        self.assertEqual((code, given), (1, []))
+
+    def test_with_only_a_tail_they_lead_and_the_rest_passes_through(self) -> None:
+        command = cli.Command(doc=None, arguments=(_GAME,), installs=True)
+        arguments = _parse(command, ["--user", "-c", "--system"])
+        self.assertEqual(arguments[_GAME], ["-c", "--system"])
+        self.assertEqual(_parse(_PASS_THROUGH, ["--user"])[_GAME], ["--user"])
+
+    def test_every_command_that_resolves_toolchains_takes_them(self) -> None:
+        for name in util.command_names():
+            if toolchains.command_needs(name) is not None:
+                self.assertTrue(util.load_command(name).CLI.installs, f"tools/{name}.py has NEEDS, so its CLI needs installs=True")
 
 
 class TailOnly(unittest.TestCase):

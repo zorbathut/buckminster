@@ -908,7 +908,7 @@ ROW = cli.RepeatedOption("--row", "row", "run this row, and the rows it needs", 
 GPU_VALIDATION = cli.Option("--gpu-validation", "level", f"how much the graphics backend checks the rows' native GPU use (default {gpuvalidation.TEST_DEFAULT.value})", cli.Choices(gpuvalidation.entries))
 # Internal: the scheduler's child for one row, after the parent has provisioned and built (lib/sections.py).
 CHILD = cli.Option("--child", "row", "run one row as the scheduler's child", cli.text, hidden=True)
-CLI = cli.Command(doc=__doc__, arguments=(TARGET, ROW, GPU_VALIDATION, CHILD), runs_on=tuple(matrix.Platform))
+CLI = cli.Command(doc=__doc__, arguments=(TARGET, ROW, GPU_VALIDATION, CHILD), runs_on=tuple(matrix.Platform), installs=True)
 
 
 def _run_child(name: str) -> None:

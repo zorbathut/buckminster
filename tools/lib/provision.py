@@ -1,8 +1,9 @@
-"""Provisioning machinery: where installs go, how a run asks before installing, the downloaded-artifact installer, and the system-prerequisite prompt. The rule (PLAN.md "Install-requirement policy"): probe for what is already present and use it; install only what is missing, into the main checkout's `.tools/` unless the user opted into user-wide installs; anything that needs admin rights is offered as an exact command behind an install/abort/install-all prompt, never run unasked. toolchains.py holds the concrete toolchains built on this."""
+"""Provisioning machinery: where installs go, how a run asks before installing, the downloaded-artifact installer, and the system-prerequisite prompt. The rule (PLAN.md "Install-requirement policy"): probe for what is already present and use it; install only what is missing, at the user's preferred scope (Scope: local, user or system) or the nearest one the item can install at (resolve); anything that needs admin rights is offered as an exact command behind an install/abort/install-all prompt, never run unasked. toolchains.py holds the concrete toolchains built on this."""
 
 import contextlib
 import ctypes
 import dataclasses
+import enum
 import functools
 import hashlib
 import http.client
@@ -25,14 +26,28 @@ from lib import util
 
 # The local install root's directory name, at the main checkout. src/webgpu-sys/build.rs repeats it (provision_test pins the two together).
 LOCAL_DIRNAME = ".tools"
-# Present only when the user chose user-wide installs; its absence is the local default.
+# The stored install preference (Scope), a file holding its value in the user cache.
+_SCOPE_FILE = "install-scope"
+# Older tools read only this marker, present for user-wide installs: kept present exactly when the stored preference puts installs user-wide (user, and system, whose nearest scope it is), since older checkouts and remote snapshots share the user cache. A marker an older tool writes alone (`provision user-wide` there) isn't seen once the scope file exists.
 _USER_WIDE_MARKER = "provision-user-wide"
 # Non-interactive install-all, for CI: a run without a terminal otherwise fails with instructions rather than installing unasked.
 YES_ENV = "BUCKMINSTER_PROVISION_YES"
+# One run's install preference, over the stored one: what --local, --user and --system set (cli.Command.installs), and what a script sets for every command it runs.
+SCOPE_ENV = "BUCKMINSTER_INSTALL_SCOPE"
+
+
+class Scope(enum.Enum):
+    """Where the user prefers what the tool installs to go (PLAN.md "Install-requirement policy"), ordered nearest-first: an item that can't install at the preferred scope installs at the nearest one it can (resolve)."""
+    # The main checkout's .tools/.
+    LOCAL = "local"
+    # The user's account: the user cache for the tool's own installs, the toolchains' standard per-user places (~/.cargo, ~/.dotnet) for theirs.
+    USER = "user"
+    # The system's package manager (sudo for apt, pacman and dnf; brew is the user's own; winget and the Visual Studio installer elevate).
+    SYSTEM = "system"
 
 
 def user_cache_root() -> str:
-    """The user-wide cache dir: also where version-keyed artifacts land under a user-wide opt-in, and where the opt-in marker lives. src/webgpu-sys/build.rs computes the same path for bare cargo runs."""
+    """The user-wide cache dir: also where version-keyed artifacts land under a user or system preference, and where the stored preference lives. src/webgpu-sys/build.rs computes the same path for bare cargo runs."""
     return util.platformswitch(
         linux=os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(os.path.expanduser("~"), ".cache")), "buckminster"),
         windows=os.path.join(os.environ.get("LOCALAPPDATA", os.path.join(os.path.expanduser("~"), "AppData", "Local")), "buckminster"),
@@ -94,12 +109,51 @@ def writable_dir(directory: str) -> bool:
         return False
 
 
-def user_wide_marker() -> str:
-    return os.path.join(user_cache_root(), _USER_WIDE_MARKER)
+def scope_file() -> str:
+    return os.path.join(user_cache_root(), _SCOPE_FILE)
 
 
-def user_wide_selected() -> bool:
-    return os.path.exists(user_wide_marker())
+def stored_scope() -> Scope | None:
+    """The remembered install preference: the scope file's, else user for a marker an older tool left, else None (never chosen)."""
+    try:
+        with open(scope_file(), encoding="utf-8") as handle:
+            value = handle.read().strip()
+    except FileNotFoundError:
+        return Scope.USER if os.path.exists(os.path.join(user_cache_root(), _USER_WIDE_MARKER)) else None
+    try:
+        return Scope(value)
+    except ValueError:
+        raise Abort(f"{scope_file()} holds {value!r}, which isn't an install scope ({', '.join(scope.value for scope in Scope)}); run `./tool.bat provision <scope>` to choose one")
+
+
+def store_scope(scope: Scope) -> None:
+    os.makedirs(user_cache_root(), exist_ok=True)
+    # Written aside and renamed over: another tool run may be reading it right now.
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=user_cache_root(), delete=False) as handle:
+        handle.write(scope.value + "\n")
+    os.replace(handle.name, scope_file())
+    marker = os.path.join(user_cache_root(), _USER_WIDE_MARKER)
+    if scope is not Scope.LOCAL:
+        with open(marker, "w", encoding="utf-8") as handle:
+            handle.write(f"Read by older checkouts of the tool; {_SCOPE_FILE} beside it holds the install preference. Change it with `./tool.bat provision local|user|system`.\n")
+    elif os.path.exists(marker):
+        os.remove(marker)
+
+
+def scope_override() -> Scope | None:
+    """This run's install preference from SCOPE_ENV, or None when it's unset."""
+    value = os.environ.get(SCOPE_ENV, "")
+    if value == "":
+        return None
+    try:
+        return Scope(value)
+    except ValueError:
+        raise Abort(f"{SCOPE_ENV}={value!r} isn't an install scope; set it to {', '.join(scope.value for scope in Scope)}, or leave it unset")
+
+
+def bootstrap_scope() -> Scope:
+    """The install preference as the bootstrap sees it, before any command parses its flags: SCOPE_ENV, else the stored one, else local."""
+    return scope_override() or stored_scope() or Scope.LOCAL
 
 
 def platform_key() -> tuple[str, str]:
@@ -189,7 +243,7 @@ class Session:
         self.assume_yes = assume_yes
         self._ask = ask
         self._run = run
-        self._user_wide: bool | None = None
+        self._scope: Scope | None = None
         self._install_all = False
         # Install roots this session holds the lock of, with nesting depth: an install inside an install (the wasm workload right after its SDK) must not wait on its own lock.
         self._held: dict[str, int] = {}
@@ -202,31 +256,35 @@ class Session:
             raise Abort(f"{YES_ENV}={yes!r} isn't understood; set it to 1 (install system prerequisites without asking) or leave it unset")
         return Session(repo, interactive=interactive, assume_yes=yes == "1")
 
+    def preference(self) -> Scope:
+        """Where new installs go: this run's override, else the stored preference; without either, an interactive run asks once and stores the answer, and a non-interactive one installs locally."""
+        if self._scope is None:
+            self._scope = scope_override() or stored_scope()
+            if self._scope is None:
+                self._scope = self._ask_scope() if self.interactive and not self.assume_yes else Scope.LOCAL
+        return self._scope
+
     def installs_user_wide(self) -> bool:
-        """Where a new install goes. The stored opt-in decides; without one, an interactive run asks once and remembers only a user-wide answer; a non-interactive run installs locally."""
-        if self._user_wide is None:
-            if user_wide_selected():
-                self._user_wide = True
-            elif self.interactive and not self.assume_yes:
-                self._user_wide = self._ask_install_root()
-            else:
-                self._user_wide = False
-        return self._user_wide
+        """Whether an install that can go local or user goes user-wide: under a user preference, and under a system one, whose nearest scope it is."""
+        return self.preference() is not Scope.LOCAL
 
     def install_root(self) -> str:
         """The root a new install goes into: the user-wide cache or the local root, as installs_user_wide says."""
         return user_cache_root() if self.installs_user_wide() else local_root(self.repo)
 
-    def _ask_install_root(self) -> bool:
-        print(f"Something needs installing. Install into this checkout's {LOCAL_DIRNAME}/ (the default), or user-wide, shared by every checkout and remembered for future installs?")
+    def _ask_scope(self) -> Scope:
+        print("Something needs installing. Where should the tool install what this machine lacks?")
+        print(f"  local:  this checkout's {LOCAL_DIRNAME}/ (the default)")
+        print("  user:   your user account, shared by every checkout")
+        print("  system: the system's package manager, where it has the package (may ask for admin rights); your user account otherwise")
+        print("What's already installed anywhere is used as it is. The answer is remembered; `./tool.bat provision local|user|system` changes it, and --local, --user or --system overrides it for one run.")
         while True:
-            answer = self._ask("[l]ocal / [u]ser-wide: ").strip().lower()
-            if answer in ("", "l", "local"):
-                return False
-            if answer in ("u", "user-wide"):
-                set_user_wide(True)
-                return True
-            print("Answer l or u.")
+            answer = self._ask("[l]ocal / [u]ser / [s]ystem: ").strip().lower()
+            for scope in Scope:
+                if answer in (scope.value, scope.value[0]) or (answer == "" and scope is Scope.LOCAL):
+                    store_scope(scope)
+                    return scope
+            print("Answer l, u or s.")
 
     def confirm_system_install(self, what: str, command: list[str]) -> bool:
         """Whether to run `command`, which installs `what` system-wide: install-all and the YES env answer without asking, a terminal asks install/abort/install-all, and anything else declines (the caller then fails with the command as instructions)."""
@@ -236,6 +294,10 @@ class Session:
             return False
         print(f"{what} is missing and has to be installed system-wide:")
         print("    " + " ".join(command))
+        # Without asking the preference question for it: a run that hasn't asked yet installs locally.
+        preference = self._scope or scope_override() or stored_scope() or Scope.LOCAL
+        if preference is not Scope.SYSTEM:
+            print(f"Your install preference is {preference.value}, but there's currently no alternative to the system package for this.")
         while True:
             answer = self._ask("[i]nstall / [a]bort / install a[l]l: ").strip()
             if answer in ("i", "I"):
@@ -271,14 +333,36 @@ class Session:
                 del self._held[key]
 
 
-def set_user_wide(enabled: bool) -> None:
-    marker = user_wide_marker()
-    if enabled:
-        os.makedirs(os.path.dirname(marker), exist_ok=True)
-        with open(marker, "w", encoding="utf-8") as handle:
-            handle.write("New toolchain installs go user-wide. Delete this file, or run `./tool.bat provision local`, to install into each checkout's .tools/ instead; existing installs stay where they are.\n")
-    elif os.path.exists(marker):
-        os.remove(marker)
+# --- Routes: how one item is had at each scope it supports, and the one rule that picks among them ---
+
+
+@dataclasses.dataclass(frozen=True)
+class Route:
+    """One way to have an item: at `scope`, found by `find` (its path, or None when it isn't there) or installed by `install` (its path); `install` is None for a route this machine can only find by, such as a system package with no package manager here to install it."""
+    scope: Scope
+    find: Callable[[], str | None]
+    install: Callable[[Session], str] | None
+
+
+def resolve(session: Session, name: str, routes: list[Route]) -> str:
+    """The item `routes` provide: what the first route to find it finds, in the item's own order (an item names the copy it prefers first; nothing installs over a copy found anywhere), else installed by the installing route nearest the session's preference."""
+    for route in routes:
+        found = route.find()
+        if found is not None:
+            return found
+    route = nearest_route(routes, session.preference())
+    if route is None or route.install is None:
+        raise Abort(f"{name} isn't installed, and none of its routes ({', '.join(route.scope.value for route in routes)}) can install it on this machine")
+    return route.install(session)
+
+
+def nearest_route(routes: list[Route], preference: Scope) -> Route | None:
+    """The installing route at `preference`, else at the nearest scope in Scope's order; between two equally near, the more local, which asks for fewer rights. None when no route installs."""
+    order = list(Scope)
+    installing = [route for route in routes if route.install is not None]
+    if not installing:
+        return None
+    return min(installing, key=lambda route: (abs(order.index(route.scope) - order.index(preference)), order.index(route.scope)))
 
 
 # --- Downloaded artifacts: a pinned archive per platform, version-keyed in either root ---
@@ -346,12 +430,16 @@ def find_artifact(artifact: Artifact, roots: list[str]) -> str | None:
 
 
 def resolve_artifact(session: Session, artifact: Artifact) -> str:
-    """The install dir of `artifact`: an existing install in the local or the user-wide root, else a fresh one where the session says new installs go."""
-    roots = [local_root(session.repo), user_cache_root()]
-    found = find_artifact(artifact, roots)
-    if found is not None:
-        return found
-    root = session.install_root()
+    """The install dir of `artifact`: an existing install in the local or the user-wide root, else a fresh one where the session's preference says (resolve)."""
+    return resolve(session, f"{artifact.name} {artifact.version}", artifact_routes(session.repo, artifact))
+
+
+def artifact_routes(repo: str, artifact: Artifact) -> list[Route]:
+    """`artifact`'s routes: installed into the local root, or the user cache, local first."""
+    return [Route(scope, functools.partial(find_artifact, artifact, [root]), functools.partial(_install_into, artifact=artifact, root=root)) for scope, root in ((Scope.LOCAL, local_root(repo)), (Scope.USER, user_cache_root()))]
+
+
+def _install_into(session: Session, artifact: Artifact, root: str) -> str:
     with session.lock(root):
         # Another run may have installed it while this one waited on the lock.
         found = find_artifact(artifact, [root])
@@ -381,7 +469,7 @@ def check_windows_path_room(root: str, deepest_relative: int) -> None:
     except OSError as error:
         raise Abort(f"cannot read the LongPathsEnabled registry value ({error}), needed to check that {root} leaves room for the deepest paths installed into it")
     if enabled != 1:
-        raise Abort(f"installing into {root} would create paths longer than Windows' 260-character limit, and long paths are disabled. Clone the repo to a shorter path, run `./tool.bat provision user-wide` to install under your profile instead, or enable long paths (needs admin).")
+        raise Abort(f"installing into {root} would create paths longer than Windows' 260-character limit, and long paths are disabled. Clone the repo to a shorter path, run `./tool.bat provision user` to install under your profile instead, or enable long paths (needs admin).")
 
 
 @functools.cache

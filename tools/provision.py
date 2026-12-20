@@ -1,6 +1,6 @@
 """Chooses where missing toolchains install, or installs what a command needs.
 
-Where the tool installs toolchains it can't find: `local` (the default) into the main checkout's .tools/, `user-wide` into your user cache and the tools' standard user locations, shared by every checkout. The choice is remembered user-wide and only affects future installs; nothing already installed moves. With no argument, prints the current choice.
+Where the tool installs what this machine lacks: `local` (the default) into the main checkout's .tools/; `user` into your user cache and the toolchains' standard per-user places, shared by every checkout; `system` through the system's package manager where it has the package (asking before anything that needs admin rights), and user-wide otherwise. Whatever is already installed, at any of them, is used as it is. The choice is remembered user-wide and only affects future installs; nothing already installed moves. With no argument, prints the current choice. Any command that installs takes --local, --user or --system to override it for one run.
 
 `--github-cache-outputs` writes CI's caches (lib/provision.py CACHE_NAMES) into a workflow step's outputs: each one's key, derived from the files that decide its content, and what it holds.
 
@@ -21,13 +21,9 @@ from lib import vocabulary
 BUILD_GUARD = buildguard.Scope.NONE
 
 
-_LOCAL = "local"
-_USER_WIDE = "user-wide"
-
-
-def _mode_entries(host: matrix.Platform) -> list[vocabulary.Entry[bool]]:
-    """Each install location, by whether it's user-wide."""
-    return [vocabulary.Entry(_LOCAL, False), vocabulary.Entry(_USER_WIDE, True)]
+def _scope_entries(host: matrix.Platform) -> list[vocabulary.Entry[provision.Scope]]:
+    """Each install scope, nearest first."""
+    return [vocabulary.Entry(scope.value, scope) for scope in provision.Scope]
 
 
 def _command_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
@@ -35,14 +31,21 @@ def _command_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
     return [vocabulary.Entry(name, name) for name in util.command_names() if toolchains.command_needs(name) is not None]
 
 
-USER_WIDE = cli.OptionalPositional("where", "where future installs go; without it, prints the current choice", cli.Choices(_mode_entries))
+SCOPE = cli.OptionalPositional("where", "where future installs go; without it, prints the current choice", cli.Choices(_scope_entries))
 RESOLVE = cli.Option("--resolve", "command", "resolve and install everything this command needs, then stop", cli.Choices(_command_entries))
 GITHUB_CACHE_OUTPUTS = cli.Flag("--github-cache-outputs", "write CI's cache keys and paths into a GitHub Actions step's outputs")
-CLI = cli.Command(doc=__doc__, arguments=(USER_WIDE, RESOLVE, GITHUB_CACHE_OUTPUTS), exclusive=((USER_WIDE, RESOLVE, GITHUB_CACHE_OUTPUTS),))
+CLI = cli.Command(doc=__doc__, arguments=(SCOPE, RESOLVE, GITHUB_CACHE_OUTPUTS), exclusive=((SCOPE, RESOLVE, GITHUB_CACHE_OUTPUTS),), installs=True)
+
+
+_DESCRIPTION = {
+    provision.Scope.LOCAL: "into this checkout's .tools/",
+    provision.Scope.USER: "user-wide",
+    provision.Scope.SYSTEM: "through the system's package manager where it has the package, and user-wide otherwise",
+}
 
 
 def run(arguments: cli.Arguments) -> None:
-    user_wide = arguments[USER_WIDE]
+    scope = arguments[SCOPE]
     resolve = arguments[RESOLVE]
     if arguments[GITHUB_CACHE_OUTPUTS]:
         output = os.environ.get("GITHUB_OUTPUT")
@@ -61,12 +64,13 @@ def run(arguments: cli.Arguments) -> None:
             util.run([tc.cargo, "--version"], cwd=os.path.join(util.repo_root(), "src"))
         print(f"Everything `{resolve}` needs is in place.")
         return
-    if user_wide is not None:
-        provision.set_user_wide(user_wide)
-    if provision.user_wide_selected():
-        print(f"New toolchain installs go user-wide (remembered in {provision.user_wide_marker()}).")
+    if scope is not None:
+        provision.store_scope(scope)
+    stored = provision.stored_scope()
+    if stored is None:
+        print(f"No install preference chosen yet: the next run that installs something asks, or installs into {provision.local_root(util.repo_root())} when it can't ask.")
     else:
-        print(f"New toolchain installs go into {provision.local_root(util.repo_root())}.")
+        print(f"New installs go {_DESCRIPTION[stored]} (remembered in {provision.scope_file()}).")
 
 
 if __name__ == "__main__":

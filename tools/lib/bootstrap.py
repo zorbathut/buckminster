@@ -66,8 +66,14 @@ def execute(token: str | None, args: list[str]) -> None:
         print_usage()
         sys.exit(1)
 
-    # What the bootstrap and its tools download for themselves (pip and poetry packages, pyright's npm package) caches in the install root like any other install: the local .tools/ unless the user opted into user-wide, where each tool's own default cache is the user-wide place. A cache dir the user set explicitly wins.
-    if not provision.user_wide_selected():
+    # What the bootstrap and its tools download for themselves (pip and poetry packages, pyright's npm package) caches in the install root like any other install: the local .tools/ under a local preference, else each tool's own default cache, the user-wide place. A cache dir the user set explicitly wins. Read before the command parses its flags, so a one-run --user or --system doesn't move these caches (SCOPE_ENV does).
+    try:
+        scope = provision.bootstrap_scope()
+    except provision.Abort as error:
+        # Only these caches' place hangs on it here, so the run goes on (`provision <scope>`, which repairs it, included), and whatever installs refuses it properly.
+        print(f"Warning: {error}; the tools' own download caches go into the checkout for this run.")
+        scope = provision.Scope.LOCAL
+    if scope is provision.Scope.LOCAL:
         cache = os.path.join(provision.local_root(os.getcwd()), "cache")
         for variable, name in (("PIP_CACHE_DIR", "pip"), ("POETRY_CACHE_DIR", "poetry"), ("PYRIGHT_PYTHON_CACHE_DIR", "pyright")):
             os.environ.setdefault(variable, os.path.join(cache, name))

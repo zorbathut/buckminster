@@ -26,7 +26,7 @@ PROJECT_DIR = cli.Positional("project-dir", "the directory holding the project's
 CONFIGURATION = cli.Option("--configuration", "type", f"how far down the game, the engine and third-party code the build is debuggable (default {buildtype.DEFAULT.value})", cli.Choices(buildtype.entries))
 GPU_VALIDATION = cli.Option("--gpu-validation", "level", f"how much the graphics backend checks the game's GPU use (default {gpuvalidation.Level.OFF.value})", cli.Choices(gpuvalidation.entries))
 GAME_ARGS = cli.Tail("game-args", "passed to the game's executable (--headless, for one)")
-CLI = cli.Command(doc=__doc__, arguments=(PROJECT_DIR, CONFIGURATION, GPU_VALIDATION, GAME_ARGS))
+CLI = cli.Command(doc=__doc__, arguments=(PROJECT_DIR, CONFIGURATION, GPU_VALIDATION, GAME_ARGS), installs=True)
 
 
 def run(arguments: cli.Arguments) -> None:

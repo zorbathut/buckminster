@@ -139,7 +139,7 @@ def _report(tc: toolchains.Toolchains, layout: coverage.Layout, rust_objects: li
 
 
 GITHUB_OUTPUTS = cli.Flag("--github-outputs", "in a GitHub Actions step, also put the summary on the job's page and the report's dir in the step's outputs (report_dir)")
-CLI = cli.Command(doc=__doc__, arguments=(GITHUB_OUTPUTS,), runs_on=(matrix.Platform.LINUX,))
+CLI = cli.Command(doc=__doc__, arguments=(GITHUB_OUTPUTS,), runs_on=(matrix.Platform.LINUX,), installs=True)
 
 
 def run(arguments: cli.Arguments) -> None:

@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Generic, TypeVar, cast, overload
 
 from lib import matrix
+from lib import provision
 from lib import util
 from lib.vocabulary import Entry
 
@@ -91,6 +92,14 @@ class Tail:
 # Any: an argument of any value type; Arguments.__getitem__ is what gives each its type back.
 Argument = Positional[Any] | OptionalPositional[Any] | Option[Any] | RepeatedOption[Any] | Flag | Tail
 
+# One run's install preference (provision.Scope), over the stored one; every command that installs takes them (Command.installs).
+_SCOPE_OF_FLAG = {
+    Flag("--local", "install whatever is missing into this checkout's .tools/, this run, whatever the stored preference (./tool.bat provision)"): provision.Scope.LOCAL,
+    Flag("--user", "install whatever is missing user-wide, this run"): provision.Scope.USER,
+    Flag("--system", "install whatever is missing through the system's package manager where it has the package, user-wide otherwise, this run"): provision.Scope.SYSTEM,
+}
+SCOPE_FLAGS: tuple[Flag, ...] = tuple(_SCOPE_OF_FLAG)
+
 
 def text(value: str) -> str:
     """The conversion of an argument that takes any text, a path say."""
@@ -106,8 +115,13 @@ class Command:
     runs_on: tuple[matrix.Platform, ...] | None = None
     # Groups of arguments of which a command line gives at most one: the modes of a command that does several things (provision).
     exclusive: Sequence[Sequence[Argument]] = ()
+    # Whether it resolves toolchains (a command with NEEDS, and provision --resolve), and so takes SCOPE_FLAGS, which main turns into provision.SCOPE_ENV for the run.
+    installs: bool = False
 
     def __post_init__(self) -> None:
+        if self.installs:
+            object.__setattr__(self, "arguments", (*self.arguments, *SCOPE_FLAGS))
+            object.__setattr__(self, "exclusive", (*self.exclusive, SCOPE_FLAGS))
         names = [argument.name for argument in self.arguments]
         if len(set(names)) != len(names):
             raise ValueError(f"argument names repeat: {names}")
@@ -202,7 +216,7 @@ def help_requested(command: Command, args: Sequence[str]) -> bool:
 
 
 def _tail_start(command: Command, args: Sequence[str]) -> int:
-    """Where the tail starts: right after the last positional, options before it skipped with their values (len(args) without a tail). With no positionals, after the command's own options at the start, so a pass-through command (build) can still take options of its own before what it passes on."""
+    """Where the tail starts: right after the last positional, options before it skipped with their values (len(args) without a tail). With no positionals, after the command's own options at the start (build's install-scope flags, before scons's)."""
     if not any(isinstance(argument, Tail) for argument in command.arguments):
         return len(args)
     takes_value = {argument.name for argument in command.arguments if isinstance(argument, (Option, RepeatedOption))}
@@ -370,7 +384,12 @@ def main(command: Command, run: Callable[[Arguments], None]) -> None:
         if not runs_here(command, host):
             assert command.runs_on is not None
             raise UsageError(f"{name} runs on {', '.join(platform.value for platform in command.runs_on)}, not on {_host_name(host)}")
-        run(parse(command, name, args, host))
+        arguments = parse(command, name, args, host)
+        for flag, scope in _SCOPE_OF_FLAG.items():
+            if command.installs and arguments[flag]:
+                # The environment, not a parameter: every tool command this one runs inherits the run's preference.
+                os.environ[provision.SCOPE_ENV] = scope.value
+        run(arguments)
     except UsageError as error:
         print(f"Error: {error}\nusage: {usage(command, name)}  (./tool.bat {name} --help has more)")
         sys.exit(1)

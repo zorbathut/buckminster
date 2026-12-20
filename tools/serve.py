@@ -48,7 +48,7 @@ _DEFAULT_PORT = 8000
 PORT = cli.OptionalPositional("port", f"the port to serve on ({_DEFAULT_PORT} without it)", _port)
 FLAGS = tuple(cli.Flag(flag, "picks the web variant, together with the other flags (the variants are listed above)") for flag in webvariant.FLAGS)
 _VARIANTS = "; ".join(f"{variant.name}: {' '.join(variant.flags) or 'no flags'}" for variant in webvariant.ALL)
-CLI = cli.Command(doc=f"{__doc__}\n\nThe web variants, and the flags that pick each: {_VARIANTS}.", arguments=(PROJECT_DIR, PORT, *FLAGS))
+CLI = cli.Command(doc=f"{__doc__}\n\nThe web variants, and the flags that pick each: {_VARIANTS}.", arguments=(PROJECT_DIR, PORT, *FLAGS), installs=True)
 
 
 def run(arguments: cli.Arguments) -> None:

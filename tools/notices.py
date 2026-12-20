@@ -21,7 +21,7 @@ BUILD_GUARD = buildguard.Scope.NONE
 
 
 WGPU_NATIVE = cli.Flag("--wgpu-native", "regenerate src/webgpu-sys/wgpu-native-notices/ for the pinned wgpu-native, the only notices this command writes", required=True)
-CLI = cli.Command(doc=__doc__, arguments=(WGPU_NATIVE,))
+CLI = cli.Command(doc=__doc__, arguments=(WGPU_NATIVE,), installs=True)
 
 
 def run(arguments: cli.Arguments) -> None:

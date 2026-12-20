@@ -24,7 +24,7 @@ All notable changes to this project will be documented in this file.
 - Serializing, cloning and checksumming game state with Dec (`dec` package).
 - Experimental API, which a project sees only by opting into its feature (`<experimental>` in `project.xml`).
 - Testing: offscreen render surfaces for a project's own tests (`ModulePlatformFakeRendering`), a game's boot list composed as the host composes it (`UsergameBoot`), and GPU validation by default in `./tool.bat test` and `test-all`.
-- Tooling: building and testing on macOS, the web build in Safari (`-safari` rows).
+- Tooling: building and testing on macOS, the web build in Safari (`-safari` rows), and a choice of where missing tools install, in the checkout, user-wide or through the system's package manager, remembered and overridable per run (`./tool.bat provision local|user|system`, `--local`, `--user`, `--system`, `BUCKMINSTER_INSTALL_SCOPE`).
 
 ### Breaking
 
@@ -33,6 +33,7 @@ All notable changes to this project will be documented in this file.
 - Project files, shader sets and shader modes are format 2, with every value a child element (`project.xml`, `.shaderset`, `shadermodes.xml`); format-1 files are refused.
 - `RootRegistry::new` takes the kind's lock classes.
 - `IUsergame.Modules` is `IUsergame.Compose`.
+- `./tool.bat provision user-wide` is `./tool.bat provision user`.
 - A headless run (`--headless`) boots every package module and windowing's `ModuleWindow`, on a platform with no windows (`HostHeadlessPlatform`); a game tells it apart by `ModuleWindow.CanCreateWindows`. `IPlatformWindowing` has `CanCreateWindows`.
 - A project with no code opens a window only when it lists the `stage` package, and one with neither code nor packages is refused; `NoCode` and `IHostPlatform.NoCodeModule` are gone.
 - `UsergameContext`'s constructor, `HostBoot.Start`, `HostDesktop.Run` and `HostWeb.Start` take the project's package modules, and `HostBoot.Start` a platform for every run.

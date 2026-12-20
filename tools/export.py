@@ -32,7 +32,7 @@ PROJECT_DIR = cli.Positional("project-dir", "the directory holding the project's
 TARGET = cli.Positional("target", f"what to build it for: a release web variant or a desktop platform (a development web variant, as {', '.join(export.development_target_names())}, is no export)", cli.Choices(export.target_entries, refuse_unavailable=True))
 OUT_DIR = cli.Positional("out-dir", "where to write it, relative to where you ran the tool; it must not exist yet", cli.text)
 SYMBOLS = cli.Option("--symbols", "where", f"where the debug files go: {export.SYMBOLS_KEEP} (the default) keeps them out of the game, in {export.SYMBOLS_DIR}/; {export.SYMBOLS_SHIP} ships them beside the binaries", cli.Choices(_symbols_entries))
-CLI = cli.Command(doc=__doc__, arguments=(PROJECT_DIR, TARGET, OUT_DIR, SYMBOLS), runs_on=tuple(matrix.Platform))
+CLI = cli.Command(doc=__doc__, arguments=(PROJECT_DIR, TARGET, OUT_DIR, SYMBOLS), runs_on=tuple(matrix.Platform), installs=True)
 
 
 def run(arguments: cli.Arguments) -> None:

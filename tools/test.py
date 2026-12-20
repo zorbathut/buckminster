@@ -21,7 +21,7 @@ BUILD_GUARD = buildguard.Scope.WHOLE
 
 # No pass-through arguments: cargo test and dotnet test share no argument vocabulary, so a blind pass-through to both could only break one of them.
 GPU_VALIDATION = cli.Option("--gpu-validation", "level", f"how much the graphics backend checks the suites' GPU use (default {gpuvalidation.TEST_DEFAULT.value})", cli.Choices(gpuvalidation.entries))
-CLI = cli.Command(doc=__doc__, arguments=(GPU_VALIDATION,))
+CLI = cli.Command(doc=__doc__, arguments=(GPU_VALIDATION,), installs=True)
 
 
 def run(arguments: cli.Arguments) -> None:

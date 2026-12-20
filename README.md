@@ -77,7 +77,7 @@ I cannot emphasize "this is a marathon, not a sprint" enough.
 
 Currently runs on Linux and Windows, x64 in both cases, and on macOS on Apple silicon. Come pester me on Discord if you want to run this on something else.
 
-Install Git plus Python 3.10 or newer. Run `./tool.bat provision` and it'll do its best to sort things out; it won't install anything outside its local directories without permission. If you want things installed user-wide, which is a lot more space-efficient if you have more than one git checkout, `./tool.bat provision user-wide` does that. Anything that needs admin rights to install (a C++ compiler, the test display tools) is offered as the exact command, which runs only if you say so. (Please report any errors!)
+Install Git plus Python 3.10 or newer. Run `./tool.bat provision` and it'll do its best to sort things out; it won't install anything outside its local directories without permission. If you want things installed user-wide, which is a lot more space-efficient if you have more than one git checkout, `./tool.bat provision user` does that, and `./tool.bat provision system` prefers your system's package manager. Anything that needs admin rights to install (a C++ compiler, the test display tools) is offered as the exact command, which runs only if you say so. (Please report any errors!)
 
 There is one entry point, `tool.bat`, which runs under both sh and cmd:
 

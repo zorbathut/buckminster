@@ -19,7 +19,7 @@ BUILD_GUARD = buildguard.Scope.WHOLE
 
 
 CHECK = cli.Flag("--check", "fail if the committed dump is stale, and write nothing")
-CLI = cli.Command(doc=__doc__, arguments=(CHECK,))
+CLI = cli.Command(doc=__doc__, arguments=(CHECK,), installs=True)
 
 
 def run(arguments: cli.Arguments) -> None:

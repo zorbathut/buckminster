@@ -48,6 +48,11 @@ class _TempCache(unittest.TestCase):
         # A plain directory, no git: its own main checkout.
         self.repo = os.path.join(self.home, "repo")
         os.makedirs(self.repo)
+        # An install-scope override in the developer's environment would otherwise decide what the stored preference should.
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop(provision.SCOPE_ENV, None)
         # Prompts print; keep the test output to the runner's.
         quiet = mock.patch("sys.stdout", new_callable=io.StringIO)
         quiet.start()
@@ -108,34 +113,126 @@ class YesEnvironment(_TempCache):
                 provision.Session.from_environment(self.repo)
 
 
-class UserWideOptIn(_TempCache):
-    def test_the_marker_exists_only_for_user_wide(self) -> None:
-        self.assertFalse(provision.user_wide_selected())
-        provision.set_user_wide(True)
-        self.assertTrue(provision.user_wide_selected())
-        provision.set_user_wide(False)
-        self.assertFalse(provision.user_wide_selected())
-        # Clearing an absent marker is a no-op.
-        provision.set_user_wide(False)
+class InstallScope(_TempCache):
+    def _marker(self) -> str:
+        return os.path.join(provision.user_cache_root(), "provision-user-wide")
 
-    def test_a_stored_opt_in_answers_without_asking(self) -> None:
-        provision.set_user_wide(True)
-        session = _session(self.repo, interactive=True, answers=[])
-        self.assertTrue(session.installs_user_wide())
+    def test_storing_keeps_the_older_tools_marker_present_exactly_when_installs_go_user_wide(self) -> None:
+        self.assertIsNone(provision.stored_scope())
+        for scope in [provision.Scope.USER, provision.Scope.LOCAL, provision.Scope.SYSTEM, provision.Scope.LOCAL]:
+            provision.store_scope(scope)
+            self.assertEqual(provision.stored_scope(), scope)
+            self.assertEqual(os.path.exists(self._marker()), scope is not provision.Scope.LOCAL)
 
-    def test_an_interactive_run_asks_once_and_stores_only_user_wide(self) -> None:
-        session = _session(self.repo, interactive=True, answers=["l"])
-        self.assertFalse(session.installs_user_wide())
-        self.assertFalse(session.installs_user_wide())
-        self.assertFalse(provision.user_wide_selected())
-        session = _session(self.repo, interactive=True, answers=["u"])
-        self.assertTrue(session.installs_user_wide())
-        self.assertTrue(provision.user_wide_selected())
+    def test_a_marker_an_older_tool_left_reads_as_user(self) -> None:
+        os.makedirs(provision.user_cache_root())
+        open(self._marker(), "w").close()
+        self.assertEqual(provision.stored_scope(), provision.Scope.USER)
 
-    def test_without_a_terminal_installs_go_local_unasked(self) -> None:
-        self.assertFalse(_session(self.repo, interactive=False, answers=[]).installs_user_wide())
-        self.assertFalse(_session(self.repo, interactive=True, assume_yes=True, answers=[]).installs_user_wide())
-        self.assertFalse(provision.user_wide_selected())
+    def test_a_stored_value_that_isnt_a_scope_is_refused(self) -> None:
+        os.makedirs(provision.user_cache_root())
+        with open(provision.scope_file(), "w") as handle:
+            handle.write("user-wide\n")
+        with self.assertRaises(provision.Abort):
+            provision.stored_scope()
+
+    def test_a_stored_preference_answers_without_asking(self) -> None:
+        provision.store_scope(provision.Scope.SYSTEM)
+        self.assertEqual(_session(self.repo, interactive=True, answers=[]).preference(), provision.Scope.SYSTEM)
+
+    def test_the_override_wins_over_the_stored_preference_and_is_never_stored(self) -> None:
+        provision.store_scope(provision.Scope.LOCAL)
+        os.environ[provision.SCOPE_ENV] = "user"
+        self.assertEqual(_session(self.repo, interactive=True, answers=[]).preference(), provision.Scope.USER)
+        self.assertEqual(provision.stored_scope(), provision.Scope.LOCAL)
+        os.environ[provision.SCOPE_ENV] = "user-wide"
+        with self.assertRaises(provision.Abort):
+            _session(self.repo).preference()
+
+    def test_an_interactive_run_asks_once_and_stores_every_answer(self) -> None:
+        for answer, scope in [("s", provision.Scope.SYSTEM), ("user", provision.Scope.USER), ("", provision.Scope.LOCAL)]:
+            for stored in [provision.scope_file(), self._marker()]:
+                if os.path.exists(stored):
+                    os.remove(stored)
+            session = _session(self.repo, interactive=True, answers=["x", answer])
+            self.assertEqual(session.preference(), scope)
+            self.assertEqual(session.preference(), scope)
+            self.assertEqual(provision.stored_scope(), scope)
+
+    def test_without_a_terminal_installs_go_local_unasked_and_unstored(self) -> None:
+        self.assertEqual(_session(self.repo, interactive=False, answers=[]).preference(), provision.Scope.LOCAL)
+        self.assertEqual(_session(self.repo, interactive=True, assume_yes=True, answers=[]).preference(), provision.Scope.LOCAL)
+        self.assertIsNone(provision.stored_scope())
+
+    def test_the_install_root_is_local_only_under_a_local_preference(self) -> None:
+        for scope, root in [(provision.Scope.LOCAL, provision.local_root(self.repo)), (provision.Scope.USER, provision.user_cache_root()), (provision.Scope.SYSTEM, provision.user_cache_root())]:
+            provision.store_scope(scope)
+            self.assertEqual(_session(self.repo).install_root(), root)
+
+    def test_the_bootstrap_reads_the_override_then_the_stored_preference_then_local(self) -> None:
+        self.assertEqual(provision.bootstrap_scope(), provision.Scope.LOCAL)
+        provision.store_scope(provision.Scope.USER)
+        self.assertEqual(provision.bootstrap_scope(), provision.Scope.USER)
+        os.environ[provision.SCOPE_ENV] = "system"
+        self.assertEqual(provision.bootstrap_scope(), provision.Scope.SYSTEM)
+
+
+def _route(scope: provision.Scope, found: str | None, installed: list[provision.Scope]) -> provision.Route:
+    def install(session: provision.Session) -> str:
+        installed.append(scope)
+        return f"installed-{scope.value}"
+
+    return provision.Route(scope, lambda: found, install)
+
+
+class Routes(_TempCache):
+    def test_the_first_route_to_find_it_wins_and_nothing_installs(self) -> None:
+        installed: list[provision.Scope] = []
+        routes = [_route(provision.Scope.SYSTEM, None, installed), _route(provision.Scope.LOCAL, "local-copy", installed), _route(provision.Scope.USER, "user-copy", installed)]
+        self.assertEqual(provision.resolve(_session(self.repo), "test-item", routes), "local-copy")
+        self.assertEqual(installed, [])
+
+    def test_it_installs_at_the_preferred_scope_when_the_item_can(self) -> None:
+        for scope in provision.Scope:
+            provision.store_scope(scope)
+            installed: list[provision.Scope] = []
+            provision.resolve(_session(self.repo), "test-item", [_route(other, None, installed) for other in provision.Scope])
+            self.assertEqual(installed, [scope])
+
+    def test_else_at_the_nearest_scope_the_item_can_and_the_more_local_of_two_as_near(self) -> None:
+        cases = [
+            (provision.Scope.SYSTEM, [provision.Scope.LOCAL, provision.Scope.USER], provision.Scope.USER),
+            (provision.Scope.LOCAL, [provision.Scope.USER, provision.Scope.SYSTEM], provision.Scope.USER),
+            (provision.Scope.LOCAL, [provision.Scope.SYSTEM], provision.Scope.SYSTEM),
+            (provision.Scope.USER, [provision.Scope.SYSTEM, provision.Scope.LOCAL], provision.Scope.LOCAL),
+        ]
+        for preference, scopes, expected in cases:
+            route = provision.nearest_route([_route(scope, None, []) for scope in scopes], preference)
+            self.assertIsNotNone(route)
+            assert route is not None
+            self.assertIs(route.scope, expected)
+
+    def test_a_route_that_can_only_find_is_passed_over_for_installing(self) -> None:
+        installed: list[provision.Scope] = []
+        provision.store_scope(provision.Scope.SYSTEM)
+        routes = [provision.Route(provision.Scope.SYSTEM, lambda: None, None), _route(provision.Scope.LOCAL, None, installed)]
+        provision.resolve(_session(self.repo), "test-item", routes)
+        self.assertEqual(installed, [provision.Scope.LOCAL])
+        with self.assertRaises(provision.Abort):
+            provision.resolve(_session(self.repo), "test-item", routes[:1])
+
+    def test_a_system_install_under_another_preference_says_there_is_no_alternative(self) -> None:
+        prompts: dict[provision.Scope, str] = {}
+        for scope in [provision.Scope.LOCAL, provision.Scope.SYSTEM]:
+            provision.store_scope(scope)
+            runner = _InstallingRunner()
+            out = io.StringIO()
+            with mock.patch("sys.stdout", out):
+                provision.require(provision.Session(self.repo, interactive=True, assume_yes=False, ask=lambda prompt: "i", run=runner.run), [runner.prerequisite("pkg")], "pacman")
+            prompts[scope] = out.getvalue()
+        # The same prompt, with the reason added.
+        self.assertTrue(prompts[provision.Scope.LOCAL].startswith(prompts[provision.Scope.SYSTEM].rstrip("\n").rsplit("\n", 1)[0]))
+        self.assertGreater(len(prompts[provision.Scope.LOCAL]), len(prompts[provision.Scope.SYSTEM]))
 
 
 def _missing(name: str, packages: dict[str, tuple[str, ...]], installed: list[bool]) -> provision.Prerequisite:
@@ -256,7 +353,7 @@ class Artifacts(_TempCache):
         self.assertEqual(provision.resolve_artifact(_session(self.repo), artifact), os.path.dirname(existing))
 
     def test_a_user_wide_opt_in_installs_into_the_user_cache(self) -> None:
-        provision.set_user_wide(True)
+        provision.store_scope(provision.Scope.USER)
         archive = os.path.join(self.home, "thing.zip")
         _zip_with_executable(archive, "probe")
         dest = provision.resolve_artifact(_session(self.repo), self._artifact(archive, "probe"))

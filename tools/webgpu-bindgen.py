@@ -15,7 +15,7 @@ NEEDS = frozenset({toolchains.Need.RUST})
 BUILD_GUARD = buildguard.Scope.NONE
 
 
-CLI = cli.Command(doc=__doc__)
+CLI = cli.Command(doc=__doc__, installs=True)
 
 
 def run(arguments: cli.Arguments) -> None:

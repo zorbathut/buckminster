@@ -1,4 +1,4 @@
-"""The toolchains each tool command needs, resolved up front by the rule in provision.py: probe for what's present and use it (existing roots included), install what's missing into the main checkout's .tools/ (or user-wide, by opt-in), and offer anything needing admin rights as an install/abort/install-all prompt. Policy: PLAN.md "Install-requirement policy"."""
+"""The toolchains each tool command needs, resolved up front by the rule in provision.py: probe for what's present and use it (existing roots included), install what's missing at the user's install preference (local, user or system, provision.Scope), and offer anything needing admin rights as an install/abort/install-all prompt. Policy: PLAN.md "Install-requirement policy"."""
 
 import enum
 import json
