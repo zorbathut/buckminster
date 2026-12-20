@@ -40,6 +40,7 @@ from lib import rustc
 from lib import sections
 from lib import shadergen
 from lib import smokeinput
+from lib import softvulkan
 from lib import suites
 from lib import timing
 from lib import timingrecord
@@ -755,7 +756,9 @@ def _check_experimental_gate(context: "Context") -> bool:
 def _rust_native(context: Context) -> bool:
     ok = True
     for suite in suites.RUST_NATIVE:
-        suite_env = suites.wgpu_native_env(dict(os.environ), context.tc.wgpu_native) if suite.wgpu_native_on_path else None
+        suite_env = softvulkan.native_suite_env(dict(os.environ))
+        if suite.wgpu_native_on_path:
+            suite_env = suites.wgpu_native_env(suite_env, context.tc.wgpu_native)
         ok = _run_section([context.tc.cargo, *suite.args()], cwd=context.src, env=suite_env) and ok
     return ok
 
@@ -805,9 +808,9 @@ def _rust_wasm_browser(browser: browsers.Browser) -> Callable[[Context], bool]:
 
 
 def _cs_native(context: Context) -> bool:
-    ok = _run_section([context.tc.dotnet, "test", "--solution", suites.SOLUTION, "--no-build"], cwd=util.repo_root())
+    ok = _run_section([context.tc.dotnet, "test", "--solution", suites.SOLUTION, "--no-build"], cwd=util.repo_root(), env=softvulkan.native_suite_env(dict(os.environ)))
     for solution in _project_test_solutions():
-        ok = _run_section([context.tc.dotnet, "test", "--solution", solution, "--no-build"], cwd=util.repo_root()) and ok
+        ok = _run_section([context.tc.dotnet, "test", "--solution", solution, "--no-build"], cwd=util.repo_root(), env=softvulkan.native_suite_env(dict(os.environ))) and ok
     return ok
 
 

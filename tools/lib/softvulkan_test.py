@@ -178,9 +178,19 @@ class VulkanEnv(_Repo):
         env = softvulkan.vulkan_env_only({"VK_DRIVER_FILES": "/test/other.json", "TEST_KEEP": "1"})
         self.assertEqual((env["VK_DRIVER_FILES"], env["VK_ICD_FILENAMES"], env["TEST_KEEP"]), ("/test/icd.json", "/test/icd.json", "1"))
 
-    def test_without_a_resolved_driver_it_raises(self) -> None:
-        with self.assertRaises(RuntimeError):
-            softvulkan.vulkan_env_only({})
+    def test_added_children_see_it_beside_the_machines_drivers_and_a_system_one_isnt_added_twice(self) -> None:
+        os.environ[softvulkan.ICD_ENV] = "/test/icd.json"
+        with mock.patch.object(softvulkan, "system_icd", return_value=None):
+            env = softvulkan.vulkan_env_added({"VK_ADD_DRIVER_FILES": "/test/mine.json"})
+        self.assertEqual(env["VK_ADD_DRIVER_FILES"], os.pathsep.join(["/test/icd.json", "/test/mine.json"]))
+        self.assertNotIn("VK_DRIVER_FILES", env)
+        with mock.patch.object(softvulkan, "system_icd", return_value="/test/icd.json"):
+            self.assertEqual(softvulkan.vulkan_env_added({}), {})
+
+    def test_without_a_resolved_driver_both_raise(self) -> None:
+        for make in [softvulkan.vulkan_env_only, softvulkan.vulkan_env_added]:
+            with self.assertRaises(RuntimeError):
+                make({})
 
 
 class Finish(_Repo):

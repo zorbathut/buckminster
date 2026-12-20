@@ -885,7 +885,7 @@ unsafe extern "C" fn buffer_map_done(
     }
 }
 
-// Native-only like the rest of the crate's Rust tests; needs a WebGPU adapter (GPU-less CI runs on lavapipe, which test-all's windowed-smoke prerequisites install).
+// Native-only like the rest of the crate's Rust tests; needs a WebGPU adapter (test, test-all and coverage offer them the software Vulkan driver provisioning resolves, for machines with no GPU, tools/lib/softvulkan.py).
 #[cfg(test)]
 #[cfg(not(target_os = "emscripten"))]
 mod tests {

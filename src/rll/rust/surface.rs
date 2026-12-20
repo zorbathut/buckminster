@@ -1133,7 +1133,7 @@ pub(crate) fn render_surface_create_offscreen(
     render_surface_create(demesne, SurfaceSource::offscreen())
 }
 
-// The ready-demesne tests need a WebGPU adapter (GPU-less CI runs on lavapipe, which test-all's windowed-smoke prerequisites install). Real surfaces need a live window, so this covers only the headless-reachable paths.
+// The ready-demesne tests need a WebGPU adapter (test, test-all and coverage offer them the software Vulkan driver provisioning resolves, for machines with no GPU, tools/lib/softvulkan.py). Real surfaces need a live window, so this covers only the headless-reachable paths.
 #[cfg(test)]
 #[cfg(not(target_os = "emscripten"))]
 mod tests {

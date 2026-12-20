@@ -45,8 +45,8 @@ BUILD = frozenset({Need.RUST, Need.DOTNET, Need.WGPU_NATIVE, Need.DXC, Need.EMDA
 RUN_DESKTOP = BUILD - {Need.EMDAWNWEBGPU}
 # pyright runs on Node; clippy runs webgpu-sys's build script, which links wgpu-native.
 CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE})
-# test's tail runs check and api; its suites render, validated unless --gpu-validation off says otherwise (lib/gpuvalidation.py needs).
-TEST = BUILD | CHECK | {Need.GPU_VALIDATION}
+# test's tail runs check and api; its suites render, validated unless --gpu-validation off says otherwise (lib/gpuvalidation.py needs), and on the software driver where the machine has no GPU.
+TEST = BUILD | CHECK | {Need.GPU_VALIDATION, Need.SOFTWARE_VULKAN}
 # Coverage builds the native half and the codegen, never the wasm link, and runs the native tests (GPU ones on a software driver).
 COVERAGE = RUN_DESKTOP | {Need.SOFTWARE_VULKAN, Need.LLVM_TOOLS, Need.REPORTGENERATOR}
 

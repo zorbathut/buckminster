@@ -1442,7 +1442,7 @@ pub(crate) fn backend_type(demesne: Rid<handle::Demesne>) -> wg::WGPUBackendType
     .expect("demesne is live")
 }
 
-// Needs a WebGPU adapter (real driver or lavapipe; GPU-less CI runs on lavapipe, which test-all's windowed-smoke prerequisites install).
+// Needs a WebGPU adapter (real driver or lavapipe; test, test-all and coverage offer them the software Vulkan driver provisioning resolves, for machines with no GPU, tools/lib/softvulkan.py).
 #[cfg(test)]
 #[cfg(not(target_os = "emscripten"))]
 mod tests {

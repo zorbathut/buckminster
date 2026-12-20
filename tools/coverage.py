@@ -18,6 +18,7 @@ from lib import coverage
 from lib import lanes
 from lib import matrix
 from lib import rustc
+from lib import softvulkan
 from lib import suites
 from lib import toolchains
 from lib import util
@@ -50,7 +51,7 @@ def _rust_suites(cargo: str, wgpu_native: str, layout: coverage.Layout, src: str
     ok = True
     executables: list[str] = []
     for suite in suites.RUST_NATIVE:
-        base = dict(os.environ)
+        base = softvulkan.native_suite_env(dict(os.environ))
         if suite.wgpu_native_on_path:
             base = suites.wgpu_native_env(base, wgpu_native)
         env, cargo_args, _ = buildtargets.coverage_cargo(base, cargo, triple)
@@ -72,7 +73,7 @@ def _rust_suites(cargo: str, wgpu_native: str, layout: coverage.Layout, src: str
 def _cs_suites(dotnet: str, layout: coverage.Layout, native_dir: str) -> tuple[bool, list[str]]:
     """Builds the engine's C# test projects in the coverage lane against the instrumented native library and runs each under coverlet; returns whether they all passed, and the projects that left no coverage (a failed build, a test app that died)."""
     properties = [*lanes.named_properties(_LANE), "-p:BuckminsterCoverage=true", f"-p:BuckminsterNativeDir={native_dir.replace(os.sep, '/')}/"]
-    test_env = _profile_env(dict(os.environ), layout, _PHASE_CS)
+    test_env = _profile_env(softvulkan.native_suite_env(dict(os.environ)), layout, _PHASE_CS)
     # coverlet backs up the assemblies it rewrites into the temp dir and has no option of its own for where. Only the test apps see it: a build server started under it would outlive the run's temp dir.
     test_env["TMPDIR"] = layout.tmp
     # The test platform's controller talks to its test host over a Unix socket in the temp dir, whose path may not pass 103 bytes, which a temp dir inside a checkout can: the sockets get a short dir of their own.

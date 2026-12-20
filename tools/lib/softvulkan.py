@@ -1,6 +1,6 @@
 """The software Vulkan driver the GPU-less runs render on (toolchains.Need.SOFTWARE_VULKAN), Linux only: lavapipe, mesa's. It is had three ways (provision.Route): a system install (the distro's package), found first and never installed over; or the pinned build, conda-forge's mesa-lavapipe with every library it needs, installed into the checkout or user-wide by a pinned micromamba from the committed lock (LOCK_DIR), so no sudo is needed. BUCKMINSTER_SOFTWARE_VULKAN=pinned skips the system install, for CI, the remote test image and anyone reproducing them, so the rasterizer under the goldens there is the pinned one.
 
-Resolution exports the chosen ICD manifest as ICD_ENV (toolchains.ensure_toolchains), and each consumer points only its own children at it: the smokes and Firefox's WebGPU at it alone (vulkan_env_only).
+Resolution exports the chosen ICD manifest as ICD_ENV (toolchains.ensure_toolchains), and each consumer points only its own children at it: the smokes and Firefox's WebGPU at it alone (vulkan_env_only), the native test suites of test, test-all and coverage at it beside the machine's own drivers, so a GPU is still used where there is one (native_suite_env).
 
 The pinned build's libraries are renamed at install (isolate), since a process that already loaded the system's copy of one would otherwise share it. Accepted limitation: renaming separates the libraries but not their symbol versions, so a process that has already loaded a system LLVM of the same major version as the pinned one (mesa's, as Firefox does for GL on a distro that ships that LLVM) binds some of lavapipe's LLVM calls to it, and lavapipe fails there: Firefox's WebGPU on Arch with LLVM 23 and BUCKMINSTER_SOFTWARE_VULKAN=pinned. Ubuntu's mesa (LLVM 19, 20) isn't affected, and a machine with a system lavapipe uses that one."""
 
@@ -13,6 +13,7 @@ import json
 import os
 import platform
 import subprocess
+import sys
 import tempfile
 
 from collections.abc import Callable
@@ -154,6 +155,20 @@ def vulkan_env_only(env: dict[str, str]) -> dict[str, str]:
     env["VK_DRIVER_FILES"] = icd
     env["VK_ICD_FILENAMES"] = icd
     return env
+
+
+def vulkan_env_added(env: dict[str, str]) -> dict[str, str]:
+    """`env` offering the run's software driver beside the machine's own (VK_ADD_DRIVER_FILES, loader 1.3.234 or later), so a GPU is still the adapter where there is one and lavapipe is where there isn't: for the native test suites. A system lavapipe the loader finds by itself isn't added twice. Raises RuntimeError when provisioning resolved none."""
+    icd = _resolved_icd()
+    env = dict(env)
+    if icd != system_icd():
+        env["VK_ADD_DRIVER_FILES"] = os.pathsep.join(path for path in (icd, env.get("VK_ADD_DRIVER_FILES", "")) if path)
+    return env
+
+
+def native_suite_env(env: dict[str, str]) -> dict[str, str]:
+    """The native test suites' `env` (test, test-all, coverage): on Linux with the run's software driver offered beside the machine's own (vulkan_env_added), elsewhere as it is, where no software driver is provisioned."""
+    return vulkan_env_added(env) if sys.platform.startswith("linux") else dict(env)
 
 
 def closure(directory: str, root: str, needed_of: Callable[[str], list[str]]) -> tuple[list[str], list[str]]:

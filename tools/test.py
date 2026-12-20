@@ -9,6 +9,7 @@ from lib import buildguard
 from lib import cli
 from lib import gpuvalidation
 from lib import projectgen
+from lib import softvulkan
 from lib import suites
 from lib import toolchains
 from lib import util
@@ -33,16 +34,18 @@ def run(arguments: cli.Arguments) -> None:
         env = toolchains.tool_env(tc)
         util.run(["scons"], cwd=util.repo_root(), env=env)
         # cwd src/ for workspace and rust-toolchain.toml discovery.
+        # The GPU tests find a GPU where the machine has one, and the software Vulkan driver where it hasn't.
+        native_env = softvulkan.native_suite_env(dict(os.environ))
         for suite in suites.RUST_NATIVE:
-            suite_env = suites.wgpu_native_env(dict(os.environ), tc.wgpu_native) if suite.wgpu_native_on_path else None
+            suite_env = suites.wgpu_native_env(native_env, tc.wgpu_native) if suite.wgpu_native_on_path else native_env
             util.run([tc.cargo, *suite.args()], cwd=os.path.join(util.repo_root(), "src"), env=suite_env)
         # MTP mode (opted into via global.json "test.runner"; .NET 10 removed the per-project alternative) takes --solution, not a bare path. --no-build: scons just built this configuration, and rebuilding would re-run the wasm hosts' emcc link.
-        util.run([tc.dotnet, "test", "--solution", suites.SOLUTION, "--no-build"], cwd=util.repo_root())
+        util.run([tc.dotnet, "test", "--solution", suites.SOLUTION, "--no-build"], cwd=util.repo_root(), env=native_env)
         # The engine's projects (demo/*) carry their own tests, in their own generated solutions; the build generated and built them.
         for project_dir in projectgen.discover(util.repo_root()):
             layout = projectgen.plan(project_dir, util.repo_root())
             if layout.tests:
-                util.run([tc.dotnet, "test", "--solution", layout.solution, "--no-build"], cwd=util.repo_root())
+                util.run([tc.dotnet, "test", "--solution", layout.solution, "--no-build"], cwd=util.repo_root(), env=native_env)
         # Neither gate is part of the test suites; without this tail, fmt/clippy-dirty commits and stale api dumps get through. They run last so a red test shows first, and check's never-mutate contract holds once the build's mutations are done. Subprocesses because both scripts sys.exit on failure.
         tools = os.path.join(util.repo_root(), "tools")
         util.run([sys.executable, "-u", os.path.join(tools, "check.py")], cwd=tools)
