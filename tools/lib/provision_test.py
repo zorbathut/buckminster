@@ -164,10 +164,10 @@ class SystemPrerequisites(_TempCache):
         prerequisite = _missing("x", {"pacman": ("a", "b"), "apt-get": ("c",), "dnf": ("d",)}, [False])
         with mock.patch("os.geteuid", return_value=1000, create=True):
             self.assertEqual(provision.install_command(prerequisite, "pacman"), ["sudo", "pacman", "-S", "--needed", "--noconfirm", "a", "b"])
-            self.assertEqual(provision.install_command(prerequisite, "apt-get"), ["sudo", "apt-get", "install", "-y", "c"])
+            self.assertEqual(provision.install_command(prerequisite, "apt-get"), ["sudo", "apt-get", "install", "-y", "--no-install-recommends", "c"])
             self.assertEqual(provision.install_command(prerequisite, "dnf"), ["sudo", "dnf", "install", "-y", "d"])
         with mock.patch("os.geteuid", return_value=0, create=True):
-            self.assertEqual(provision.install_command(prerequisite, "apt-get"), ["apt-get", "install", "-y", "c"])
+            self.assertEqual(provision.install_command(prerequisite, "apt-get"), ["apt-get", "install", "-y", "--no-install-recommends", "c"])
         self.assertIsNone(provision.install_command(prerequisite, "zypper"))
         self.assertIsNone(provision.install_command(prerequisite, None))
 
@@ -195,7 +195,7 @@ class SystemPrerequisites(_TempCache):
         session = _session(self.repo, interactive=False, runs=runs)
         with self.assertRaises(provision.Abort) as caught:
             provision.require(session, [_missing("one", {"apt-get": ("pkg-one",)}, [False])], "apt-get")
-        self.assertIn("apt-get install -y pkg-one", str(caught.exception))
+        self.assertIn("apt-get install -y --no-install-recommends pkg-one", str(caught.exception))
         self.assertEqual(runs, [])
 
     def test_the_yes_env_installs_without_asking(self) -> None:

@@ -625,7 +625,8 @@ def install_command(prerequisite: Prerequisite, manager: str | None) -> list[str
     if manager == "pacman":
         return privileged(["pacman", "-S", "--needed", "--noconfirm"] + packages)
     if manager == "apt-get":
-        return privileged(["apt-get", "install", "-y"] + packages)
+        # No Recommends: a library's recommended packages (libvulkan1 recommends mesa-vulkan-drivers) are more system installs nobody asked for.
+        return privileged(["apt-get", "install", "-y", "--no-install-recommends"] + packages)
     if manager == "dnf":
         return privileged(["dnf", "install", "-y"] + packages)
     if manager == "brew":

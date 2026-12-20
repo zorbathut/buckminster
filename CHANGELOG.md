@@ -76,6 +76,7 @@ All notable changes to this project will be documented in this file.
 - Native frames in Windows log and panic traces incorrectly named after the engine library's nearest export, for lack of its symbols beside it.
 - Intermittent crash on Windows with some AMD graphics drivers when several demesnes started or stopped rendering at once.
 - Mixed path separators on Windows in the list of outputs a tool run deletes after an earlier run died.
+- System package installs on Debian and Ubuntu (`./tool.bat provision`) incorrectly installing each package's recommended packages too.
 - Tool runs on Windows crashing, or recovering the wrong outputs after a dead run, in a checkout with non-ASCII file names.
 - Web builds failing to link when the engine's path has a space in it (`library_webgpu_enum_tables.js: No such file or directory`).
 - Builds failing after the engine's checkout moved (`wgpu-native-version must exist next to Cargo.toml`).
