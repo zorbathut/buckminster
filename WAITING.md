@@ -149,9 +149,14 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 ## winit: Wayland key repeat races its timer
 
 - **Since:** 2026-12-18.
-- **Waiting on:** a winit 0.30.x release that includes [rust-windowing/winit#4929](https://github.com/rust-windowing/winit/pull/4929), our 0.30 backport of the fix for [#4927](https://github.com/rust-windowing/winit/issues/4927): removing a key's repeat timer on release, focus change or a new press races the timer's own event when it fired in the same dispatch, and calloop logs "Received an event for non-existence source".
-- **Check:** whether #4929 has merged, and whether crates.io lists a winit newer than 0.30.13.
-- **Then:** delete `src/patches/winit+0.30.13/0002-wayland-key-repeat-timer-race.patch`, and if the series has no patch left, follow the steps under "winit: X11 wheel buttons report every notch twice".
+- **Waiting on:** a winit release that includes [rust-windowing/winit#4928](https://github.com/rust-windowing/winit/pull/4928), the fix on master for [#4927](https://github.com/rust-windowing/winit/issues/4927): removing a key's repeat timer on release, focus change or a new press races the timer's own event when it fired in the same dispatch, and calloop logs "Received an event for non-existence source". That release is expected to be 0.31: our 0.30 backport, [#4929](https://github.com/rust-windowing/winit/pull/4929), was closed unmerged without comment on 2026-12-22, together with [#4930](https://github.com/rust-windowing/winit/pull/4930), our fix for the `v0.30.x` branch's CI.
+- **Check:** whether #4928 has merged, and whether a stable winit release on crates.io contains its merge commit (its changelog lists it, or the release tag has the commit). On 2026-12-23 #4928 and #4927 were open with no maintainer review, and crates.io listed 0.30.13 and 0.31.0 betas up to beta.5.
+- **Then:** move to that release. It is a breaking version bump, not just deleting the patch:
+  1. Port `src/host-desktop` to the new API and move `src/host-desktop/Cargo.toml`'s exact pin, and its comment, to the release.
+  2. Delete the patches the release carries: this one, `0002-wayland-key-repeat-timer-race.patch`, and any other whose fix it includes (see "winit: X11 wheel buttons report every notch twice"). If none remain, delete the series directory, `src/patches/winit+0.30.13/`, and the `winit` entry from `[patch.crates-io]` in `src/Cargo.toml`. Otherwise move the series to the new version: rename the directory, put the new `.crate`'s `cksum` in `sha256`, and rebase the remaining patches onto it.
+  3. Run `cargo update -p winit` in `src/`.
+  4. Update the notes in ARCHITECTURE (`src/host-desktop`) and PLAN (M12) to match.
+- **The patch until then:** the patch file is #4929's single commit, upstream's own `.patch` minus its changelog hunk, applied to the released 0.30.13 crate. #4928 is the same change against master. If GitHub ever loses the PR, the file is the record.
 
 ## winit: no applicationShouldTerminate hook
 
