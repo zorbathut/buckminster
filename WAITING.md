@@ -187,8 +187,8 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 ## micromamba 2.10: intermittent crash installing offline
 
 - **Since:** 2026-12-21.
-- **Waiting on:** a micromamba release after 2.10.0 that doesn't segfault during `micromamba create --offline` from an explicit lock. 2.10.0 crashed in 2 of 36 installs of the pinned lavapipe's lock (SIGSEGV in a worker thread under `pthread_once`, during package extraction, with no message, so the install fails silently); 2.9.0 installed it 72 times cleanly. Not reported upstream yet.
-- **Check:** the newest micromamba on conda-forge, in a loop of 72 installs of `tools/lib/locks/lavapipe-linux-64.txt` from a pre-filled package dir, each into a fresh root, with the flags `provision._install_conda` passes; no exit 139 means it's fixed.
+- **Waiting on:** a micromamba release with the fix for [mamba-org/mamba#4490](https://github.com/mamba-org/mamba/issues/4490), our PR [mamba-org/mamba#4491](https://github.com/mamba-org/mamba/pull/4491). Since 2.10.0 ([mamba-org/mamba#4328](https://github.com/mamba-org/mamba/pull/4328)), the threads that extract packages call `MultiPackageCache::clear_query_cache` concurrently, erasing from the same maps without a lock, so installing packages that are cached but not yet extracted crashes or hangs at random. That's how the pinned lavapipe installs: 2.10.0 crashed in 2 of 36 installs of its lock, with no message. 2.9.0 predates the race.
+- **Check:** whether #4491 (or another fix for #4490) is merged and a release on conda-forge contains it: with a mamba clone, `git tag --contains <merge commit>`. Then run the script in #4490 with that release: every one of its 20 runs should exit 0, where 2.10.0 crashes in most.
 - **Then:** bump `_MICROMAMBA_VERSION` and its checksums in `tools/lib/softvulkan.py`, and drop the "Not 2.10.0" sentence above them.
 
 ## The threaded web build rebuilds Rust's std on stable
