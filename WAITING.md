@@ -191,6 +191,16 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** whether #4491 (or another fix for #4490) is merged and a release on conda-forge contains it: with a mamba clone, `git tag --contains <merge commit>`. Then run the script in #4490 with that release: every one of its 20 runs should exit 0, where 2.10.0 crashes in most.
 - **Then:** bump `_MICROMAMBA_VERSION` and its checksums in `tools/lib/softvulkan.py`, and drop the "Not 2.10.0" sentence above them.
 
+## lavapipe: processes starting together segfault
+
+- **Since:** 2026-12-26 (ilmarinen's cs-native).
+- **Waiting on:** a mesa release whose `get_or_create_user_temp_dir` (`src/util/anon_file.c`) accepts `mkdir` failing with `EEXIST`, or a conda-forge `mesa-lavapipe` built with `memfd_create`, which never calls it. Without either, and without `XDG_RUNTIME_DIR`, mesa makes `/tmp/xdg-runtime-mesa-<uid>` for the file behind device memory, checking for it and then creating it, so of several processes that find it missing at once, all but the first fail. They show it as a segfault inside `vkEnumeratePhysicalDevices`, since lavapipe then destroys a half-made screen, reading a list it hasn't initialized yet (`llvmpipe_create_screen` in `src/gallium/drivers/llvmpipe/lp_screen.c`); a fix for that alone would only turn the segfault into a missing adapter. Both are in mesa 26.3.2 and on main as of 2026-12-26. Not reported upstream yet.
+- **What we do meanwhile:** resolving the software driver makes the directory before anything runs on it.
+- **Check:** `get_or_create_user_temp_dir` on mesa's main and in its latest release, and whether `nm -D` on the `libvulkan_lvp.so` of conda-forge's newest `mesa-lavapipe` lists `memfd_create`.
+- **Then:**
+  1. Bump `MESA` in `tools/lib/softvulkan.py` to a version with the fix, as the comment there says.
+  2. Delete `mesa_temp_dir` and `ensure_mesa_temp_dir` from there, their tests, the bump comment's sentence about them, and the call in `tools/lib/toolchains.py`.
+
 ## The threaded web build rebuilds Rust's std on stable
 
 - **Since:** 2026-12-05 (the web build variants).

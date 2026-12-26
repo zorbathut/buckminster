@@ -195,6 +195,8 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.SOFTWARE_VULKAN] = icd
             # Exported, as PATH and DOTNET_ROOT are: the drivers that point a child at it (softvulkan.vulkan_env) run deep inside the browser and smoke machinery, and in child tool commands.
             os.environ[softvulkan.ICD_ENV] = icd
+            # Here, once, before any of the children that would race to make it.
+            softvulkan.ensure_mesa_temp_dir(os.environ, softvulkan.mesa_temp_dir())
             print(f"Software Vulkan: {icd}")
         if Need.GPU_VALIDATION in needs:
             resolved[Need.GPU_VALIDATION] = _ensure_vulkan_layer(session)

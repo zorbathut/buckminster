@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from lib import elf
 from lib import provision
@@ -26,7 +26,7 @@ ICD_ENV = "BUCKMINSTER_SOFTWARE_VULKAN_ICD"
 # Set to "pinned" to never use a system lavapipe.
 PINNED_ENV = "BUCKMINSTER_SOFTWARE_VULKAN"
 
-# Bumping: change MESA, run `./tool.bat provision --relock-lavapipe`, and rerun test-all here, on ilmarinen and on CI (every platform's goldens, since the native ones are made on this rasterizer).
+# Bumping: change MESA, run `./tool.bat provision --relock-lavapipe`, and rerun test-all here, on ilmarinen and on CI (every platform's goldens, since the native ones are made on this rasterizer). Recheck mesa_temp_dir's path against the new version too (WAITING.md "lavapipe: processes starting together segfault").
 MESA = "26.3.2"
 MESA_SPEC = f"mesa-lavapipe=={MESA}"
 # What the lock holds: lavapipe with everything it needs, and patchelf, which the install's finish renames its libraries with (isolate).
@@ -139,6 +139,18 @@ def _install_system(session: provision.Session, manager: str | None) -> str:
     if icd is None:
         raise provision.Abort("the system's lavapipe package installed, but no lavapipe ICD manifest appeared where the Vulkan loader looks")
     return icd
+
+
+def mesa_temp_dir() -> str:
+    """Where a mesa built without memfd_create, as the pinned lavapipe is, keeps the file behind device memory when XDG_RUNTIME_DIR isn't set: a path fixed in its source (os_create_anonymous_file), whatever TMPDIR says."""
+    assert sys.platform != "win32"
+    return f"/tmp/xdg-runtime-mesa-{os.getuid()}"
+
+
+def ensure_mesa_temp_dir(env: Mapping[str, str], directory: str) -> None:
+    """Makes `directory` (mesa_temp_dir), as mesa would, unless `env` names a runtime dir for it to use instead. Of several processes that find it missing at once, mesa fails all but the first, and lavapipe then segfaults while its devices are listed (WAITING.md "lavapipe: processes starting together segfault"). Only that race is handled: lavapipe segfaults the same way when the directory it uses is there but unusable, such as an XDG_RUNTIME_DIR that doesn't exist, after mesa's own error on stderr."""
+    if not env.get("XDG_RUNTIME_DIR"):
+        os.makedirs(directory, mode=0o700, exist_ok=True)
 
 
 def _resolved_icd() -> str:

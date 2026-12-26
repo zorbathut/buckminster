@@ -193,6 +193,32 @@ class VulkanEnv(_Repo):
                 make({})
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "the software driver is provisioned on Linux only")
+class MesaTempDir(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = os.path.join(temp.name, "test-mesa")
+
+    def test_without_a_runtime_dir_it_is_made_for_this_user_alone(self) -> None:
+        softvulkan.ensure_mesa_temp_dir({}, self.directory)
+        self.assertEqual(os.stat(self.directory).st_mode & 0o777, 0o700)
+
+    def test_an_empty_runtime_dir_is_none_as_mesa_reads_it(self) -> None:
+        softvulkan.ensure_mesa_temp_dir({"XDG_RUNTIME_DIR": ""}, self.directory)
+        self.assertTrue(os.path.isdir(self.directory))
+
+    def test_one_already_there_is_kept(self) -> None:
+        os.mkdir(self.directory)
+        open(os.path.join(self.directory, "test-kept"), "w").close()
+        softvulkan.ensure_mesa_temp_dir({}, self.directory)
+        self.assertEqual(os.listdir(self.directory), ["test-kept"])
+
+    def test_with_a_runtime_dir_mesa_never_uses_it_so_it_isnt_made(self) -> None:
+        softvulkan.ensure_mesa_temp_dir({"XDG_RUNTIME_DIR": "/test/runtime"}, self.directory)
+        self.assertFalse(os.path.exists(self.directory))
+
+
 class Finish(_Repo):
     def _install(self) -> str:
         install = os.path.join(self.repo, "install")
