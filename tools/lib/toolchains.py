@@ -193,7 +193,7 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             icd = provision.resolve(session, "lavapipe (software Vulkan)", softvulkan.routes(repo, provision.package_manager()))
             prerequisites.append(softvulkan.VULKAN_LOADER)
             resolved[Need.SOFTWARE_VULKAN] = icd
-            # Exported, as PATH and DOTNET_ROOT are: the drivers that point a child at it (softvulkan.vulkan_env) run deep inside the browser and smoke machinery, and in child tool commands.
+            # Exported, as PATH and DOTNET_ROOT are: the drivers that point a child at it (softvulkan.vulkan_env_only and vulkan_env_added) run deep inside the browser and smoke machinery, and in child tool commands.
             os.environ[softvulkan.ICD_ENV] = icd
             # Here, once, before any of the children that would race to make it.
             softvulkan.ensure_mesa_temp_dir(os.environ, softvulkan.mesa_temp_dir())

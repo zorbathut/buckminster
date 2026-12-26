@@ -37,7 +37,7 @@ def missing(prerequisites: list[provision.Prerequisite]) -> list[str]:
 
 
 def host_env(display: str, scale: float) -> dict[str, str]:
-    """The environment a windowed desktop host runs in on the Xvfb at `display`: rendering on the run's software Vulkan driver, at display scale `scale`. Raises RuntimeError when provisioning resolved none (softvulkan.vulkan_env)."""
+    """The environment a windowed desktop host runs in on the Xvfb at `display`: rendering on the run's software Vulkan driver, at display scale `scale`. Raises RuntimeError when provisioning resolved none (softvulkan.vulkan_env_only)."""
     env = softvulkan.vulkan_env_only(dict(os.environ))
     env["DISPLAY"] = display
     # winit picks Wayland whenever WAYLAND_DISPLAY is set, which would put the window on the developer's desktop instead of Xvfb.

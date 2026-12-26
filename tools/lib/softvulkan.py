@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping
 from lib import elf
 from lib import provision
 
-# The resolved ICD manifest, exported for the run (toolchains.ensure_toolchains) and read by vulkan_env.
+# The resolved ICD manifest, exported for the run (toolchains.ensure_toolchains) and read by vulkan_env_only and vulkan_env_added.
 ICD_ENV = "BUCKMINSTER_SOFTWARE_VULKAN_ICD"
 # Set to "pinned" to never use a system lavapipe.
 PINNED_ENV = "BUCKMINSTER_SOFTWARE_VULKAN"
