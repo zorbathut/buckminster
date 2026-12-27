@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
-        <!-- Tests only: other engine assemblies reach core through its public binding- and host-facing APIs (Buckminster.Ffi, Buckminster.Host). The wasm test host is listed because the test sources are compiled into its assembly. -->
+        <!-- Tests only: other engine assemblies reach core through its public binding- and host-facing APIs (Buckminster.Ffi, Buckminster.Host). The in-process test hosts (Wasm, Ios) are listed because the test sources are compiled into their assemblies. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Core" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Ios" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <InternalsVisibleTo Include="Buckminster.Tests.Input" />
         <InternalsVisibleTo Include="Buckminster.Tests.Windowing" />

@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
-        <!-- Tests reach the internal Native.* plumbing; the wasm test host glob-compiles the test sources under its own identity. -->
+        <!-- Tests reach the internal Native.* plumbing; the in-process test hosts glob-compile the test sources under their own identities. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Format.Png.Read" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Ios" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
         <ProjectReference Include="../../general/cs/Buckminster.General.csproj" />

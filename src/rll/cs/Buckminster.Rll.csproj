@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
-        <!-- Tests reach the internals (the wasm test host compiles them under its own identity); the Tests.Support.Rll harness reads textures back through the internal FFI. -->
+        <!-- Tests reach the internals (the in-process test hosts compile them under their own identities); the Tests.Support.Rll harness reads textures back through the internal FFI. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
         <InternalsVisibleTo Include="Buckminster.Tests.Support.Rll" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Ios" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
         <!-- Color, the clear value of colour attachments. -->

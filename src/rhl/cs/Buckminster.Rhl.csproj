@@ -3,8 +3,9 @@
     <!-- The Rendering High-Level: shader sets, materials, meshes and caller-ordered passes over the RLL's public API. Managed only; it does no FFI of its own. -->
 
     <ItemGroup>
-        <!-- Tests reach the internals (the wasm test host compiles them under its own identity): mode selection's pure core, and the release queue's state. -->
+        <!-- Tests reach the internals (the in-process test hosts compile them under their own identities): mode selection's pure core, and the release queue's state. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Rhl" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Ios" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
         <ProjectReference Include="../../rll/cs/Buckminster.Rll.csproj" />

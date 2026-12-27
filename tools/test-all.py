@@ -70,7 +70,7 @@ def _run_section(command: list[str], cwd: str, env: dict[str, str] | None = None
         try:
             timed.ok = subprocess.run(command, cwd=cwd, env=env, timeout=timeout).returncode == 0
         except subprocess.TimeoutExpired:
-            print(f"FAIL: timed out after {timeout}s (if this is the C# cell, the usual suspect is a genuinely-async test deadlocking under RunOnMainThread -- see RunnerInProcess.cs)")
+            print(f"FAIL: timed out after {timeout}s (if this is a C# wasm cell, the usual suspect is a genuinely-async test deadlocking under RunOnMainThread -- see RunnerInProcess.cs)")
             timed.ok = False
     return timed.ok
 
@@ -874,6 +874,26 @@ def _rust_ios_simulator(context: Context) -> bool:
     return ok
 
 
+def _cs_ios_simulator(context: Context) -> bool:
+    """The engine's C# suite inside the run's simulator (src/test-ios), at the level of GPU validation the run does."""
+    program = iosapp.build_test_host(util.repo_root(), context.tc.dotnet)
+    if program is None:
+        return False
+    try:
+        device = simulator.wait_booted()
+    except simulator.SimulatorError as error:
+        print(f"FAIL: {error}")
+        return False
+    report = os.path.join(os.path.dirname(program), "report.txt")
+    if not _run_section([*device.spawn_command(), program, report], cwd=util.repo_root(), env={**os.environ, **simulator.env_for_child(_simulator_variables())}, timeout=900):
+        return False
+    # Written last, so without it something ended the process early, whatever it exited with. The build cleared any earlier run's.
+    if not os.path.isfile(report):
+        print("FAIL: the suite exited with 0 but never finished; the last START line above is the test it was in")
+        return False
+    return True
+
+
 def _rust_wasm_browser_stage(context: Context) -> bool:
     try:
         # Staging dirs are keyed on hash-suffixed binary names; clear the parent so stale ones don't accumulate.
@@ -965,6 +985,8 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         matrix.Row(_EXPORT_WEB_ROW, matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target(_EXPORT_WEB_TARGET, matrix.Host.current())))),
         *[matrix.Row(_page_smoke_name(browser, _EXPORT_WEB_ROW + "-page"), matrix.web_target(webvariant.DEFAULT), _export_web_page(browser), needs=(_EXPORT_WEB_ROW,), toolchains=_page_smoke_needs(browser), unsupported=_page_smoke_blockers(browser), desktop=not browser.headless) for browser in browsers.ALL],
         matrix.Row("rust-ios-simulator", matrix.IOS_SIMULATOR, _rust_ios_simulator, holds=("cargo",), unsupported=_IOS_SIMULATOR_ONLY_MACOS),
+        # Its publish builds the engine projects into their shared Debug outputs.
+        matrix.Row("cs-ios-simulator", matrix.IOS_SIMULATOR, _cs_ios_simulator, holds=("shared-tree",), toolchains=toolchains.RUN_IOS_SIMULATOR, scons_targets=tuple(buildtargets.IOS_TEST_HOST_TARGETS), unsupported=_IOS_SIMULATOR_ONLY_MACOS),
         # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
         matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
         matrix.Row("api-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),

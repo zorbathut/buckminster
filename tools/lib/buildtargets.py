@@ -476,6 +476,8 @@ def desktop_targets(build_type: buildtype.BuildType) -> list[str]:
 
 # Every scons target an iOS Simulator app needs.
 IOS_SIMULATOR_TARGETS = [*ENGINE_LIBRARY_TARGETS, *_PROJECT_TARGETS, "build-rust-ios-simulator"]
+# And what the engine's C# suite there (src/test-ios) does, which compiles the test shaders' classes too.
+IOS_TEST_HOST_TARGETS = [*IOS_SIMULATOR_TARGETS, "build-shaders"]
 
 
 def executable_targets(variant: webvariant.WebVariant | None, kind: BuildKind) -> list[str]:
@@ -487,7 +489,7 @@ def executable_targets(variant: webvariant.WebVariant | None, kind: BuildKind) -
     return [*ENGINE_LIBRARY_TARGETS, *_PROJECT_TARGETS, *(variant.native_targets if kind is BuildKind.DEV else [_BINDINGS_GATE, *variant.export_provider_targets])]
 
 
-# The full build's targets no executable needs (executable_targets): the engine's test binaries, its whole solution with its tests, the test shaders, and every engine project. buildtargets_test holds every target of the full build to being needed by an executable or listed here.
+# The full build's targets no project's executable needs (executable_targets): the engine's test binaries, its whole solution with its tests, the test shaders, and every engine project. buildtargets_test holds every target of the full build to being needed by an executable or listed here.
 WHOLE_TREE_ONLY = frozenset({"link-rust-tests", "build-shaders", "build-dotnet", "build-projects"})
 
 

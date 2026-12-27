@@ -8,9 +8,10 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- Internal, serving the engine's own test assemblies. The wasm test host is listed because the test sources are compiled into its assembly. -->
+        <!-- Internal, serving the engine's own test assemblies. The in-process test hosts (Wasm, Ios) are listed because the test sources are compiled into their assemblies. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Text" />
         <InternalsVisibleTo Include="Buckminster.Tests.Ui" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Ios" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
     </ItemGroup>
 

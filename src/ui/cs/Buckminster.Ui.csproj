@@ -3,8 +3,9 @@
     <!-- The retained UI tree, its layout engine, its paint, and its drawing with the RHL. Managed only; it does no FFI of its own. Its shaders are the module's hlsl/ tree, compiled into Generated.Shaders. -->
 
     <ItemGroup>
-        <!-- Tests reach the internals (the wasm test host compiles them under its own identity): a node's measure entry points, to probe the cache directly. -->
+        <!-- Tests reach the internals (the in-process test hosts compile them under their own identities): a node's measure entry points, to probe the cache directly. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Ui" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Ios" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
         <ProjectReference Include="../../general/cs/Buckminster.General.csproj" />

@@ -66,6 +66,7 @@ EXCLUDED_PREFIXES = (
     # The dec package is vendored whole: its cs/ is only the project that builds vendor/.
     "src/dec/",
     # Test code: harnesses and helpers, not what's under test.
+    "src/test-ios/",
     "src/test-macros/",
     "src/test-support/",
     "src/test-support-rll/",

@@ -14,19 +14,20 @@ using NUnit.Framework.Internal;
 
 namespace Buckminster.Tests;
 
-// The test runner inside the hosts `dotnet test` can't reach, the wasm targets: the real NUnit engine (NUnitTestAssemblyRunner, inside nunit.framework) in-process, so their cells get `dotnet test` semantics. RunOnMainThread (synchronous work items) and SynchronousEvents (inline listener events; the EventPump thread's Thread.Start throws on wasm) make it single-thread-safe.
+// The test runner inside the hosts `dotnet test` can't reach, the wasm targets and the iOS Simulator: the real NUnit engine (NUnitTestAssemblyRunner, inside nunit.framework) in-process, so their cells get `dotnet test` semantics. RunOnMainThread (synchronous work items) and SynchronousEvents (inline listener events; the EventPump thread's Thread.Start throws on wasm) make it single-thread-safe.
 //
-// Async tests (`async Task`, the tests that wait for work completing on a later event-loop turn: WebGPU init, buffer maps, error-scope pops) can't run inside NUnit on wasm, single-threaded or not: its async adapter blocks the only thread until the task completes, and the task can only complete once control returns to the event loop. So NUnit runs the synchronous tests, and AsyncTestExecutor below runs the async ones itself, awaiting each; it models only AsyncTestSubset, which the run checks first.
+// Async tests (`async Task`, the tests that wait for work completing on a later event-loop turn: WebGPU init, buffer maps, error-scope pops) can't run inside NUnit on wasm, single-threaded or not: its async adapter blocks the only thread until the task completes, and the task can only complete once control returns to the event loop. So NUnit runs the synchronous tests, and AsyncTestExecutor below runs the async ones itself, awaiting each; it models only AsyncTestSubset, which the run checks first. Elsewhere NUnit runs them all, as `dotnet test` has it do.
 //
 // Known hazards, all loud: [RequiresThread]/apartment tests throw PlatformNotSupportedException. Ceiling: NUnit's synchronous part blocks the browser main thread in one go and the browser drivers' per-command timeout is 30s (tools/lib/wasmbrowser.py, wasmbrowserfirefox.py), so a synchronous suite over ~30s of wasm execution fails the web cell; the async part yields between tests.
 public static class RunnerInProcess
 {
-    // Trimming would silently shrink the suite, so callers must root the test assembly (WasmHost.props sets TrimmerRootAssembly) and acknowledge with a suppression.
-    // A host without WebGPU leaves out [RequiresGpu] fixtures, one without a page [RequiresBrowser] fixtures (Node has neither), and every wasm host [RequiresCoreClr] ones, reporting how many of each.
+    // Trimming would silently shrink the suite, so callers must not trim the test assembly (the web's WasmHost.props sets TrimmerRootAssembly; iOS publishes untrimmed) and acknowledge with a suppression.
+    // A host without WebGPU leaves out [RequiresGpu] fixtures, one without a page [RequiresBrowser] fixtures (Node has neither), and one whose runtime is Mono [RequiresCoreClr] ones, reporting how many of each.
     [RequiresUnreferencedCode("NUnit discovery reflects over the whole test assembly; the caller must root it against trimming (TrimmerRootAssembly)")]
     public static async Task<(int Failures, string Report)> Run(Assembly assembly, bool hasGpu, bool hasPage)
     {
-        List<string> violations = AsyncTestSubset.Violations(assembly);
+        bool wasm = OperatingSystem.IsBrowser();
+        List<string> violations = wasm ? AsyncTestSubset.Violations(assembly) : new List<string>();
         if (violations.Count != 0)
         {
             throw new InvalidOperationException($"async tests outside the subset the wasm runner models (AsyncTestSubset):\n  {string.Join("\n  ", violations)}");
@@ -56,10 +57,10 @@ public static class RunnerInProcess
         List<ITest> excludedGpu = hasGpu ? new List<ITest>() : leaves.Where(test => InCategory(test, RequiresGpuAttribute.Category)).ToList();
         List<ITest> excludedPage = hasPage ? new List<ITest>() : leaves.Where(test => InCategory(test, RequiresBrowserAttribute.Category)).Except(excludedGpu).ToList();
         List<ITest> excludedThreads = ThreadsAvailable(Native.TestThreadsAvailable(), ManagedThreadStarts()) ? new List<ITest>() : leaves.Where(test => InCategory(test, RequiresMultithreadingAttribute.Category)).Except(excludedGpu).Except(excludedPage).ToList();
-        // Every wasm host runs Mono, never CoreCLR.
-        List<ITest> excludedCoreClr = leaves.Where(test => InCategory(test, RequiresCoreClrAttribute.Category)).Except(excludedGpu).Except(excludedPage).Except(excludedThreads).ToList();
+        // The browser and Node run Mono; every other host runs CoreCLR.
+        List<ITest> excludedCoreClr = !wasm ? new List<ITest>() : leaves.Where(test => InCategory(test, RequiresCoreClrAttribute.Category)).Except(excludedGpu).Except(excludedPage).Except(excludedThreads).ToList();
         List<ITest> excluded = excludedGpu.Concat(excludedPage).Concat(excludedThreads).Concat(excludedCoreClr).ToList();
-        List<ITest> asyncTests = leaves.Where(test => test.Method != null && AsyncTestSubset.IsAsyncTest(test.Method.MethodInfo) && !excluded.Contains(test)).OrderBy(test => test.FullName, StringComparer.Ordinal).ToList();
+        List<ITest> asyncTests = !wasm ? new List<ITest>() : leaves.Where(test => test.Method != null && AsyncTestSubset.IsAsyncTest(test.Method.MethodInfo) && !excluded.Contains(test)).OrderBy(test => test.FullName, StringComparer.Ordinal).ToList();
         TestFilter syncFilter = new LeafSetFilter(leaves.Except(asyncTests).Except(excluded).ToHashSet());
         int expectedSync = runner.CountTestCases(syncFilter);
         // NUnit redirects Console into per-test capture during the run; grab the real writer so progress streams past it. A wasm trap (the suite deliberately pokes panic/FFI machinery) kills everything with no C# catch, leaving the streamed START line as the only attribution of which test died. Node only: the browser driver reads just the DOM.

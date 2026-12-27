@@ -32,7 +32,7 @@ All notable changes to this project will be documented in this file.
 - Experimental API, which a project sees only by opting into its feature (`<experimental>` in `project.xml`).
 - Opting into the binding- and host-facing APIs (`<audiences>` in `project.xml`).
 - Testing: offscreen render surfaces for a project's own tests (`ModulePlatformFakeRendering`), a game's boot list composed as the host composes it (`UsergameBoot`), and GPU validation by default in `./tool.bat test` and `test-all`.
-- Tooling: building and testing on macOS, the engine's Rust suites in the iOS Simulator (`./tool.bat test-all --target ios-simulator`), the web build in Safari (`-safari` rows), and a choice of where missing tools install, in the checkout, user-wide or through the system's package manager, remembered and overridable per run (`./tool.bat provision local|user|system`, `--local`, `--user`, `--system`, `BUCKMINSTER_INSTALL_SCOPE`).
+- Tooling: building and testing on macOS, the engine's test suites in the iOS Simulator (`./tool.bat test-all --target ios-simulator`), the web build in Safari (`-safari` rows), and a choice of where missing tools install, in the checkout, user-wide or through the system's package manager, remembered and overridable per run (`./tool.bat provision local|user|system`, `--local`, `--user`, `--system`, `BUCKMINSTER_INSTALL_SCOPE`).
 
 ### Breaking
 

@@ -63,5 +63,5 @@ def solution_projects(repo_root: str) -> list[str]:
 
 
 def cs_test_projects(repo_root: str) -> list[str]:
-    """The engine's C# test projects: the solution's projects under a module's tests/cs/, the set `dotnet test --solution` runs (test-wasm's runner lives in its own cs/ and is a browser app, not a test platform one)."""
+    """The engine's C# test projects: the solution's projects under a module's tests/cs/, the set `dotnet test --solution` runs (the runners of test-wasm and test-ios live in their own cs/ and aren't test platform ones)."""
     return [project for project in solution_projects(repo_root) if os.path.relpath(project, repo_root).replace(os.sep, "/").split("/")[2:4] == ["tests", "cs"]]

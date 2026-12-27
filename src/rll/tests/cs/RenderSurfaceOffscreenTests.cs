@@ -175,10 +175,11 @@ public class RenderSurfaceOffscreenTests
         platform.ReleaseNativeWindow(window);
         RenderContext context = await RenderTest.ReadyContext(demesne);
         RenderSurface surface = context.CreateSurface(window) ?? throw new AssertionException("no surface without a native window");
+        bool metal = OperatingSystem.IsMacOS() || OperatingSystem.IsIOS();
         // Every platform offers an sRGB-encoding format before it is asked, Metal's another than the rest's.
-        Assert.That(surface.PreferredFormat, Is.EqualTo(OperatingSystem.IsMacOS() ? RenderTextureFormat.Bgra8UnormSrgb : RenderTextureFormat.Rgba8UnormSrgb));
+        Assert.That(surface.PreferredFormat, Is.EqualTo(metal ? RenderTextureFormat.Bgra8UnormSrgb : RenderTextureFormat.Rgba8UnormSrgb));
         Assert.That(platform.HasPresented(window), Is.False);
-        if (!OperatingSystem.IsMacOS())
+        if (!metal)
         {
             Configure(surface, Width, Height);
             Assert.That(RenderFrame.Acquire(surface), Is.Null);

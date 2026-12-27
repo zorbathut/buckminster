@@ -18,7 +18,7 @@
         <BuckminsterVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)Cargo.toml')), '(?&lt;=\[workspace\.package\]\s+version = ")[^"]+').Value)</BuckminsterVersion>
         <Version>$(BuckminsterVersion)</Version>
     </PropertyGroup>
-    <!-- Test-project autodetect: a project dir ending in tests/cs is an NUnit test runner (Buckminster.Tests.props) over its sibling module project at <module>/cs. Its in-process half is InProcessTests.props' test-source glob, which matches exactly one module level, so a deeper-nested test project would silently miss the wasm cells. -->
+    <!-- Test-project autodetect: a project dir ending in tests/cs is an NUnit test runner (Buckminster.Tests.props) over its sibling module project at <module>/cs. Its in-process half is InProcessTests.props' test-source glob, which matches exactly one module level, so a deeper-nested test project would silently miss the wasm and iOS cells. -->
     <Import Project="$(MSBuildThisFileDirectory)Buckminster.Tests.props" Condition="$(MSBuildProjectDirectory.Replace('\', '/').EndsWith('/tests/cs'))" />
     <ItemGroup Condition="'$(BuckminsterTestProject)' == 'true'">
         <ProjectReference Include="$(MSBuildProjectDirectory)/../../cs/*.csproj" />

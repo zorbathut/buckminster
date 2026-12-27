@@ -36,6 +36,8 @@ _WEB_CONTENT_ROOT = "/content"
 PROJECT_FORMAT = "2"
 
 _HOST_DESKTOP_PROJECT = os.path.join("src", "host-desktop", "cs", "Buckminster.Host.Desktop.csproj")
+# .NET's name for the simulator on an Apple silicon Mac.
+IOS_RUNTIME_IDENTIFIER = "iossimulator-arm64"
 _HOST_IOS_PROJECT = os.path.join("src", "host-ios", "cs", "Buckminster.Host.Ios.csproj")
 _HOST_WEB_PROJECT = os.path.join("src", "host-web", "cs", "Buckminster.Host.Web.csproj")
 _TEST_SUPPORT_WINDOWING_PROJECT = os.path.join("src", "test-support-windowing", "cs", "Buckminster.Tests.Support.Windowing.csproj")
@@ -584,7 +586,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "    <PropertyGroup>",
         "        <OutputType>Exe</OutputType>",
         f"        <AssemblyName>{executable}</AssemblyName>",
-        "        <RuntimeIdentifier>iossimulator-arm64</RuntimeIdentifier>",
+        f"        <RuntimeIdentifier>{IOS_RUNTIME_IDENTIFIER}</RuntimeIdentifier>",
         "        <SelfContained>true</SelfContained>",
         "        <UseAppHost>false</UseAppHost>",
         "    </PropertyGroup>",

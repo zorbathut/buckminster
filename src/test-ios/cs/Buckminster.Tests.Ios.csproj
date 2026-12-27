@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The iOS Simulator test host: the engine's C# test suite in one executable (InProcessTests.props), which tools/lib/iosapp.py publishes for the simulator, self-contained and untrimmed, and src/launcher-ios starts there, outside any app. The publish names the runtime (BuckminsterTestRuntime), so without one this builds with the solution everywhere, which is what holds its sources and grants to compiling. -->
+    <Import Project="../../InProcessTests.props" />
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <!-- The launcher is the app host. -->
+        <UseAppHost>false</UseAppHost>
+        <RootNamespace>Buckminster.Tests</RootNamespace>
+        <!-- FFI-adjacent tests need unsafe, as the per-module test projects do (src/Buckminster.Tests.props). -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    </PropertyGroup>
+
+    <!-- A property of this project's alone, not `dotnet publish -r`, whose global one would restore every engine library it references for that runtime. -->
+    <PropertyGroup Condition="'$(BuckminsterTestRuntime)' != ''">
+        <RuntimeIdentifier>$(BuckminsterTestRuntime)</RuntimeIdentifier>
+        <SelfContained>true</SelfContained>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../host-ios/cs/Buckminster.Host.Ios.csproj" />
+    </ItemGroup>
+
+</Project>

@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
-        <!-- Tests reach windowing's internals; the wasm test host glob-compiles the test sources under its own identity. -->
+        <!-- Tests reach windowing's internals; the in-process test hosts glob-compile the test sources under their own identities. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Support.Windowing" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Ios" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
         <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />

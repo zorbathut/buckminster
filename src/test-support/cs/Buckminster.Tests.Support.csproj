@@ -16,11 +16,12 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- The typed ModuleEventSourceFake.Push names core's internal IEventPayload, so it is internal too; these are its callers. The wasm test host is listed because the test sources are compiled into its assembly. -->
+        <!-- The typed ModuleEventSourceFake.Push names core's internal IEventPayload, so it is internal too; these are its callers. The in-process test hosts (Wasm, Ios) are listed because the test sources are compiled into their assemblies. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Core" />
         <InternalsVisibleTo Include="Buckminster.Tests.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Support.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Support.Gamepad" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Ios" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
         <!-- Golden and Png, whose bless resolves the source tree through the engine's Buckminster.slnx, so they serve the engine's own render test assemblies only (the in-process test hosts above among them). -->
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />

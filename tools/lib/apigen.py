@@ -56,6 +56,7 @@ _MODULES: dict[str, _ModuleInfo] = {
 _SKIPPED_ASSEMBLIES: dict[str, str] = {
     "Buckminster.ApiDump": "the dump tool itself; no engine API",
     "Buckminster.RefFilter": "a build-time tool that filters reference assemblies; no engine API",
+    "Buckminster.Tests.Ios": "the iOS Simulator test host; its types are all internal but the test fixtures",
     "Buckminster.Tests.Support.Text": "the engine's text test harness (its test fonts); its types are all internal",
     "Buckminster.Tests.Wasm": "the wasm test host: a wasm SDK project, which the reflection tool cannot ProjectReference; its types are all internal",
 }

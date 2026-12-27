@@ -12,10 +12,11 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- Mostly internal: readback and ExpectRejected lean on the RLL's internal FFI and its log text, so they serve the engine's own test assemblies only. The public part is ModulePlatformFakeRendering, which any project's tests may use. The wasm test host is listed because the test sources are compiled into its assembly. -->
+        <!-- Mostly internal: readback and ExpectRejected lean on the RLL's internal FFI and its log text, so they serve the engine's own test assemblies only. The public part is ModulePlatformFakeRendering, which any project's tests may use. The in-process test hosts (Wasm, Ios) are listed because the test sources are compiled into their assemblies. -->
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
         <InternalsVisibleTo Include="Buckminster.Tests.Rhl" />
         <InternalsVisibleTo Include="Buckminster.Tests.Ui" />
+        <InternalsVisibleTo Include="Buckminster.Tests.Ios" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
     </ItemGroup>
 
