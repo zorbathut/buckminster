@@ -12,7 +12,7 @@ public sealed class UiWindowInput : IDisposable
     private readonly BridgeClipboard? ownClipboard;
     private readonly UiSemanticsWriter semantics;
 
-    /// <summary>Bridges <paramref name="window"/> to <paramref name="surface"/> of <paramref name="input"/>; its mouse is the context's <see cref="UiInput.Mouse"/>.</summary>
+    /// <summary>Bridges <paramref name="window"/> to <paramref name="surface"/> of <paramref name="input"/>; its mouse is the context's <see cref="UiInput.Mouse"/>, and each finger touching it is a pointer of its own, so one can hold a control while another presses a button.</summary>
     public UiWindowInput(UiInput input, UiSurface surface, Window window)
     {
         Input = input;
@@ -22,6 +22,7 @@ public sealed class UiWindowInput : IDisposable
         window.MouseButton += OnMouseButton;
         window.MouseWheel += OnMouseWheel;
         window.MouseInsideChanged += OnMouseInsideChanged;
+        window.Touch += OnTouch;
         window.Key += OnKey;
         window.TextInserted += OnTextInserted;
         window.TextPreedit += OnTextPreedit;
@@ -76,6 +77,9 @@ public sealed class UiWindowInput : IDisposable
     /// <summary>The mouse entering or leaving the window, passed on as it is: hover is the UI's, but where the mouse is stays the game's to know too.</summary>
     public event Action<Window, bool>? MouseInsideChanged;
 
+    /// <summary>A touch the UI didn't use. A contact the UI didn't take as it went down is the game's until it comes up, wherever it goes meanwhile, and one it took is the UI's.</summary>
+    public event Action<Window, TouchEventData>? UnusedTouch;
+
     /// <summary>A key the UI didn't use. A key-down the UI didn't take is the game's until its release, whatever takes focus meanwhile.</summary>
     public event Action<Window, KeyEventData>? UnusedKey;
 
@@ -118,6 +122,7 @@ public sealed class UiWindowInput : IDisposable
         Window.MouseButton -= OnMouseButton;
         Window.MouseWheel -= OnMouseWheel;
         Window.MouseInsideChanged -= OnMouseInsideChanged;
+        Window.Touch -= OnTouch;
         Window.Key -= OnKey;
         Window.TextInserted -= OnTextInserted;
         Window.TextPreedit -= OnTextPreedit;
@@ -134,6 +139,8 @@ public sealed class UiWindowInput : IDisposable
             Window.SetTextInput(null);
             semantics.Clear();
         }
+        // Nobody else can end them: the next bridge never hears of these contacts. Last, since it is refused while a root is laying out.
+        Input.CancelTouches(Surface);
     }
 
     private void OnMouseMoved(Window window, MouseMoveEventData move)
@@ -167,6 +174,14 @@ public sealed class UiWindowInput : IDisposable
             Input.PointerExited(Surface, Input.Mouse);
         }
         MouseInsideChanged?.Invoke(window, inside);
+    }
+
+    private void OnTouch(Window window, TouchEventData touch)
+    {
+        if (Input.Touch(Surface, Input.PrimaryUser, touch) == InputResult.Unused)
+        {
+            UnusedTouch?.Invoke(window, touch);
+        }
     }
 
     private void OnKey(Window window, KeyEventData key)

@@ -2129,6 +2129,9 @@ public sealed class UiInput
     /// Puts root on surface, above every root attached before it. A root is on one surface of one context at a time, since its nodes' hover state is that context's.
     public void Attach(UiSurface surface, UiRoot root);
 
+    /// Ends every touch still down on surface, cancelled where it was last: whoever fed them is going away, so their lifts will never come. Called from a behaviour, it applies when the input call is done.
+    public void CancelTouches(UiSurface surface);
+
     /// Takes root off surface: its nodes stop being hovered, and interactions on them end at the next call.
     public void Detach(UiSurface surface, UiRoot root);
 
@@ -2176,6 +2179,9 @@ public sealed class UiInput
 
     /// The IME's composition for user, replacing the last; empty clears it. It goes to the node the user is editing, and is dropped once that session has ended.
     public InputResult TextPreedit(UiUser user, TextPreeditEventData preedit);
+
+    /// A finger of user's touched surface, moved on it or lifted. Each contact is a Touch pointer of its own whose one button is down, so one finger can hold a control while another presses a button; a contact the UI didn't take as it went down is the game's until it comes up. A contact that went down before this context was told of any is the game's too.
+    public InputResult Touch(UiSurface surface, UiUser user, TouchEventData touch);
 
     /// Advances the clock to time seconds, then brings hover up to date with the current geometry (so it follows a scene that moved under a still pointer) and ends what can't go on (an interaction whose node left, was disabled, or went under a modal). Call once a frame, after the frame's layout and before drawing, so hover matches what is drawn.
     public void Update(double time);

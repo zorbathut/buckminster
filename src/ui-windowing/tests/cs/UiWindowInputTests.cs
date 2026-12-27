@@ -71,6 +71,152 @@ public class UiWindowInputTests
         window.Destroy();
     }
 
+    [Test]
+    public void EachTouch_IsAPointerOfItsOwn_AndTheGameGetsTheOnesTheUiDidntTake()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
+        UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
+        Node page = root.AddLayer("main").Root;
+        page.Layout = new LayoutStack(Axis.Vertical);
+        List<string> log = new List<string>();
+        List<Pointer> pointers = new List<Pointer>();
+        Node Button(string name)
+        {
+            Node button = root.CreateNode();
+            button.Height = SizeSpec.Fixed(50);
+            button.Width = SizeSpec.Grow(1);
+            button.Hit = HitMode.Self;
+            button.Behaviors.Add(new TouchProbe(name, log, pointers));
+            page.Add(button);
+            return button;
+        }
+        Node stick = Button("stick");
+        Node fire = Button("fire");
+        root.UpdateLayout();
+        UiInput input = new UiInput();
+        UiSurface surface = input.AddSurface();
+        input.Attach(surface, root);
+        using UiWindowInput bridge = new UiWindowInput(input, surface, window);
+        bridge.UnusedTouch += (w, touch) => log.Add($"game {touch.Contact} {touch.Phase}");
+        void Touch(uint contact, TouchPhase phase, float y, bool cancelled = false)
+        {
+            harness.PushTouch(window, new TouchEventData(contact, phase, cancelled, new Vector2F(10, y)));
+            harness.PumpEvents();
+        }
+
+        // One finger holds the stick while another taps the button twice.
+        Touch(1, TouchPhase.Down, 10);
+        Touch(2, TouchPhase.Down, 60);
+        Assert.That((stick.IsPressed, fire.IsPressed), Is.EqualTo((true, true)));
+        Touch(2, TouchPhase.Up, 60);
+        Assert.That((stick.IsPressed, fire.IsPressed, fire.IsHovered), Is.EqualTo((true, false, false)), "a lifted finger hovers over nothing");
+        Touch(3, TouchPhase.Down, 60);
+        Touch(3, TouchPhase.Up, 60);
+        // A finger that starts on neither is the game's, wherever it goes.
+        Touch(4, TouchPhase.Down, 150);
+        Touch(4, TouchPhase.Move, 10);
+        Touch(4, TouchPhase.Up, 10);
+        Touch(1, TouchPhase.Up, 10, cancelled: true);
+        Assert.That(log, Is.EqualTo(new[] { "stick press 1", "fire press 1", "fire end Released", "fire press 2", "fire end Released", "game 4 Down", "game 4 Move", "game 4 Up", "stick end PointerCancelled" }));
+        // Three taps later, still the two pointers that were ever down at once.
+        Assert.That(pointers.Distinct().Count(), Is.EqualTo(2));
+        Assert.That(pointers, Has.All.Matches<Pointer>(pointer => pointer.Kind == PointerKind.Touch && pointer.User == input.PrimaryUser));
+        window.Destroy();
+    }
+
+    [Test]
+    public void ARefusedTouch_LeavesNoContactBehind()
+    {
+        using EngineScope scope = new EngineScope();
+        UiInput input = new UiInput();
+        UiSurface surface = input.AddSurface();
+        Assert.Throws<ArgumentOutOfRangeException>(() => input.Touch(surface, input.PrimaryUser, new TouchEventData(1, TouchPhase.Down, false, new Vector2F(float.NaN, 0))));
+        Assert.That(input.Touch(surface, input.PrimaryUser, new TouchEventData(1, TouchPhase.Down, false, new Vector2F(1, 1))), Is.EqualTo(InputResult.Unused));
+        Assert.Throws<ArgumentException>(() => input.Touch(surface, input.PrimaryUser, new TouchEventData(1, TouchPhase.Down, false, new Vector2F(1, 1))));
+    }
+
+    // A screen closed by its own button while another finger holds a control on it, and the next screen's bridge.
+    [Test]
+    public void DisposingTheBridge_EndsItsTouches_EvenFromInsideOne()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
+        UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
+        Node page = root.AddLayer("main").Root;
+        page.Layout = new LayoutStack(Axis.Vertical);
+        List<string> log = new List<string>();
+        List<Pointer> pointers = new List<Pointer>();
+        UiInput input = new UiInput();
+        UiSurface surface = input.AddSurface();
+        input.Attach(surface, root);
+        UiWindowInput? bridge = new UiWindowInput(input, surface, window);
+        Node Button(string name, Action? ended = null)
+        {
+            Node button = root.CreateNode();
+            button.Height = SizeSpec.Fixed(50);
+            button.Width = SizeSpec.Grow(1);
+            button.Hit = HitMode.Self;
+            button.Behaviors.Add(new TouchProbe(name, log, pointers, ended));
+            page.Add(button);
+            return button;
+        }
+        Node stick = Button("stick");
+        Button("close", () => bridge?.Dispose());
+        root.UpdateLayout();
+        harness.PushTouch(window, new TouchEventData(1, TouchPhase.Down, false, new Vector2F(10, 10)));
+        harness.PushTouch(window, new TouchEventData(2, TouchPhase.Down, false, new Vector2F(10, 60)));
+        harness.PushTouch(window, new TouchEventData(2, TouchPhase.Up, false, new Vector2F(10, 60)));
+        harness.PumpEvents();
+        Assert.That(log, Is.EqualTo(new[] { "stick press 1", "close press 1", "close end Released", "stick end PointerCancelled" }));
+        Assert.That((stick.IsPressed, stick.IsHovered), Is.EqualTo((false, false)));
+
+        bridge = null;
+        log.Clear();
+        using UiWindowInput next = new UiWindowInput(input, surface, window);
+        next.UnusedTouch += (w, touch) => log.Add($"game {touch.Contact} {touch.Phase}");
+        // Late enough to be no double tap.
+        input.Update(10);
+        // The held finger lifts at last, which is nothing of the new screen's, and touches again.
+        harness.PushTouch(window, new TouchEventData(1, TouchPhase.Up, false, new Vector2F(10, 10)));
+        harness.PushTouch(window, new TouchEventData(3, TouchPhase.Down, false, new Vector2F(10, 10)));
+        harness.PumpEvents();
+        Assert.That(log, Is.EqualTo(new[] { "game 1 Up", "stick press 1" }));
+        Assert.That(pointers.Distinct().Count(), Is.EqualTo(2), "the next bridge uses the pointers there are");
+        window.Destroy();
+    }
+
+    private sealed class TouchProbe : InputBehavior
+    {
+        private readonly string name;
+        private readonly List<string> log;
+        private readonly List<Pointer> pointers;
+        private readonly Action? ended;
+
+        public TouchProbe(string name, List<string> log, List<Pointer> pointers, Action? ended = null)
+        {
+            this.ended = ended;
+            this.name = name;
+            this.log = log;
+            this.pointers = pointers;
+        }
+
+        public override void Press(PointerPress press)
+        {
+            pointers.Add(press.Pointer);
+            log.Add($"{name} press {press.ClickCount}");
+            press.Track();
+        }
+
+        public override void Ended(PointerEnd end)
+        {
+            log.Add($"{name} end {end.Reason}");
+            ended?.Invoke();
+        }
+    }
+
     // A panel over the top 50 pixels, and a focusable node for navigation to move to.
     private static (UiInput Input, UiSurface Surface) HeldRig()
     {

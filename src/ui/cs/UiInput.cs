@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Buckminster.Input;
 
 namespace Buckminster.Ui;
@@ -88,6 +89,9 @@ public sealed class UiUser
     {
         input.RenewEditSession(this);
     }
+
+    // The pointers of touches that lifted, for the next ones.
+    internal Stack<Pointer> TouchPointersFree { get; } = new Stack<Pointer>();
 
     // The session the platform's text input is told about, which composition is stamped with.
     internal ulong EditSession { get; set; }
@@ -180,6 +184,10 @@ public sealed partial class UiInput
     private readonly Dictionary<UiRoot, UiSurface> rootSurfaces = new Dictionary<UiRoot, UiSurface>();
     private readonly Dictionary<Pointer, PointerState> pointers = new Dictionary<Pointer, PointerState>();
     private readonly List<Pointer> pointerOrder = new List<Pointer>();
+    // Each touch contact down, by the surface it went down on and its number, and its pointer. A pointer is never forgotten, so a lifted contact's waits in its user's TouchPointersFree for the next one.
+    private readonly Dictionary<(UiSurface Surface, uint Contact), Pointer> touches = new Dictionary<(UiSurface, uint), Pointer>();
+    // The surfaces whose touches were cancelled from inside a call, ended as it settles.
+    private readonly List<UiSurface> touchCancels = new List<UiSurface>();
     // Behaviour calls queued by a step (enters, leaves, ends), run once the step is done, so a behaviour never runs inside another's call.
     private readonly List<(Node? Node, string What, Action Call)> pending = new List<(Node?, string, Action)>();
     // Each surface's modality, computed once per stretch in which the tree can't change: cleared at every step's edges and after every behaviour call.
@@ -442,6 +450,89 @@ public sealed partial class UiInput
             }
             return 0;
         });
+    }
+
+    /// <summary>A finger of <paramref name="user"/>'s touched <paramref name="surface"/>, moved on it or lifted. Each contact is a <see cref="PointerKind.Touch"/> pointer of its own whose one button is down, so one finger can hold a control while another presses a button; a contact the UI didn't take as it went down is the game's until it comes up. A contact that went down before this context was told of any is the game's too.</summary>
+    public InputResult Touch(UiSurface surface, UiUser user, TouchEventData touch)
+    {
+        CheckSurface(surface);
+        CheckUser(user);
+        if (touch.Phase == TouchPhase.Down)
+        {
+            if (touches.ContainsKey((surface, touch.Contact)))
+            {
+                throw new ArgumentException($"UI input: touch contact {touch.Contact} went down twice; each touch has a number of its own.", nameof(touch));
+            }
+            // The last to be free goes first, so the taps of a double tap are one pointer's, and count as one's clicks do.
+            if (!user.TouchPointersFree.TryPop(out Pointer? fresh))
+            {
+                fresh = user.AddPointer(PointerKind.Touch);
+            }
+            touches.Add((surface, touch.Contact), fresh);
+            bool taken = false;
+            try
+            {
+                InputResult result = PointerButton(surface, fresh, MouseButton.Left, pressed: true, cancelled: false, touch.Position, KeyModifiers.None);
+                taken = true;
+                return result;
+            }
+            finally
+            {
+                // A refused call (a position that isn't finite, one from inside a behaviour) leaves no contact behind.
+                if (!taken && touches.Remove((surface, touch.Contact)))
+                {
+                    user.TouchPointersFree.Push(fresh);
+                }
+            }
+        }
+        if (!touches.TryGetValue((surface, touch.Contact), out Pointer? pointer))
+        {
+            return InputResult.Unused;
+        }
+        if (touch.Phase == TouchPhase.Move)
+        {
+            return PointerMove(surface, pointer, touch.Position, KeyModifiers.None);
+        }
+        CheckPointer(surface, pointer, touch.Position);
+        return Run(() => EndTouch(surface, touch.Contact, touch.Position, touch.Cancelled));
+    }
+
+    /// <summary>Ends every touch still down on <paramref name="surface"/>, cancelled where it was last: whoever fed them is going away, so their lifts will never come. Called from a behaviour, it applies when the input call is done.</summary>
+    public void CancelTouches(UiSurface surface)
+    {
+        CheckSurface(surface);
+        touchCancels.Add(surface);
+        if (!busy)
+        {
+            Run(() => 0);
+        }
+    }
+
+    private void ApplyTouchCancels()
+    {
+        foreach (UiSurface surface in touchCancels)
+        {
+            foreach ((UiSurface on, uint contact) in touches.Keys.Where(key => key.Surface == surface).OrderBy(key => key.Contact).ToList())
+            {
+                EndTouch(on, contact, pointers[touches[(on, contact)]].Position, cancelled: true);
+            }
+        }
+        touchCancels.Clear();
+    }
+
+    private InputResult EndTouch(UiSurface surface, uint contact, Vector2F position, bool cancelled)
+    {
+        touches.Remove((surface, contact), out Pointer? pointer);
+        PointerState state = pointers[pointer!];
+        Validate(pointer!, state);
+        state.Surface = surface;
+        state.Position = position;
+        InputResult result = Release(surface, pointer!, state, MouseButton.Left, cancelled, position, KeyModifiers.None);
+        // A lifted finger hovers over nothing.
+        state.Surface = null;
+        RefreshHover(pointer!, state, HitPath.Miss);
+        pointer!.User.TouchPointersFree.Push(pointer);
+        return result;
     }
 
     /// <summary>What <paramref name="position"/> hits on <paramref name="surface"/>, as a press there would see it.</summary>
@@ -1029,6 +1120,7 @@ public sealed partial class UiInput
             // Callbacks may ask for focus or change the tree, which may call for more callbacks: settle until nothing is left.
             for (int round = 0; ; round++)
             {
+                ApplyTouchCancels();
                 ApplyFocusRequests();
                 EnsureFocus();
                 EnsureEditing();

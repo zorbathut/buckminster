@@ -30,7 +30,7 @@ public sealed class UiWindowFit : IDisposable
 /// Feeds a window's input to a surface of a UiInput, and raises its own events for what the UI didn't use. Once a window is bridged, the game reads its input from these events, never from the window's own, which also deliver what the UI used. Positions need no converting: the window's device pixels are the surface's pixels. Keys and text go to the context's primary user (Key), whose editing the bridge tells the window's text input about at every Update (SetTextInput). While assistive tech reads the window (SemanticsActive) it also pushes the surface's semantics at every update, the nodes that changed, and carries assistive tech's requests to the nodes they name (Perform). The bridge is the window's one writer of both.
 public sealed class UiWindowInput : IDisposable
 {
-    /// Bridges window to surface of input; its mouse is the context's Mouse.
+    /// Bridges window to surface of input; its mouse is the context's Mouse, and each finger touching it is a pointer of its own, so one can hold a control while another presses a button.
     public UiWindowInput(UiInput input, UiSurface surface, Window window);
     public UiInput Input { get; }
     public UiSurface Surface { get; }
@@ -53,6 +53,9 @@ public sealed class UiWindowInput : IDisposable
 
     /// Text the UI didn't use, because nothing was being edited: typed, committed by the IME or pasted, for a game's own text handling (a console opened by a key).
     public event Action<Window, TextInsertEventData>? UnusedText;
+
+    /// A touch the UI didn't use. A contact the UI didn't take as it went down is the game's until it comes up, wherever it goes meanwhile, and one it took is the UI's.
+    public event Action<Window, TouchEventData>? UnusedTouch;
 
     /// Stops forwarding the window's input.
     public void Dispose();
