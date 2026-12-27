@@ -130,7 +130,7 @@ mod tests {
             );
         }
         // Metal's validation is the OS's, switched by its variable alone.
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         assert_eq!(
             std::env::var("MTL_DEBUG_LAYER").as_deref(),
             Ok("1"),

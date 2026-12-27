@@ -18,20 +18,23 @@ ContextT = TypeVar("ContextT")
 
 
 class TargetFamily(enum.Enum):
-    """A kind of target: the native desktop build, a web build, or neither, for the static gates. `--target <family>` selects every target of it."""
+    """A kind of target: the native desktop build, a web build, the iOS Simulator build, or none, for the static gates. `--target <family>` selects every target of it."""
     DESKTOP = "desktop"
     WEB = "web"
+    # Not "ios": nothing here builds for a phone.
+    IOS_SIMULATOR = "ios-simulator"
     GATE = "gate"
 
 
 @dataclasses.dataclass(frozen=True)
 class Target:
-    """The axis CI's jobs split on, one job per host and target (.github/workflows/ci.yml): the native desktop build, each web build variant (its Node and browser cells alike), or none, for the static gates. A row's target is the build it exercises, except the web rows that belong to no variant, which test-all places in whichever web target keeps the jobs even. The targets are those the rows declare, not a list of their own. Not PLAN.md's run targets (linux, wasm-desktop, web), which say where code runs: the Node cells are a run target of their own there, but test a web build."""
+    """The axis CI's jobs split on, one job per host and target (.github/workflows/ci.yml): the native desktop build, each web build variant (its Node and browser cells alike), the iOS Simulator build, or none, for the static gates. A row's target is the build it exercises, except the web rows that belong to no variant, which test-all places in whichever web target keeps the jobs even. The targets are those the rows declare, not a list of their own. Not PLAN.md's run targets (linux, wasm-desktop, web), which say where code runs: the Node cells are a run target of their own there, but test a web build."""
     family: TargetFamily
     name: str
 
 
 DESKTOP = Target(TargetFamily.DESKTOP, "desktop")
+IOS_SIMULATOR = Target(TargetFamily.IOS_SIMULATOR, "ios-simulator")
 GATE = Target(TargetFamily.GATE, "gate")
 
 
@@ -43,7 +46,7 @@ def web_target(variant: WebVariant) -> Target:
 class Platform(enum.Enum):
     LINUX = "linux"
     WINDOWS = "windows"
-    # A host for the desktop target, whose rows run the engine on Metal, and the web ones (and Safari); nothing exports a macOS desktop game yet.
+    # A host for the desktop target, whose rows run the engine on Metal, the web ones (and Safari), and the only one for the iOS Simulator's; nothing exports a macOS desktop game yet.
     MACOS = "macos"
 
     @staticmethod
@@ -88,6 +91,8 @@ _BASE_DEFAULT = Base(("build",), BUILD)
 BASES: Mapping[TargetFamily, Base] = MappingProxyType({
     TargetFamily.DESKTOP: _BASE_DEFAULT,
     TargetFamily.WEB: _BASE_DEFAULT,
+    # Nothing scons builds: cargo builds the Rust suites itself.
+    TargetFamily.IOS_SIMULATOR: Base((), frozenset({Need.RUST, Need.IOS_SIMULATOR_NATIVE, Need.SIMULATOR})),
     TargetFamily.GATE: _BASE_DEFAULT,
 })
 
@@ -100,6 +105,8 @@ _BROWSER_HOLD = "browser"
 BROWSER_NEEDS = frozenset({Need.CHROME, Need.FIREFOX, Need.SAFARI})
 # The hold every Safari row takes, wherever it runs (sections.HOLDS).
 _SAFARI_HOLD = "safari"
+# The hold every row using the run's simulator takes (sections.HOLDS).
+_SIMULATOR_HOLD = "simulator"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -156,9 +163,10 @@ def target_names(rows: Sequence[Row[ContextT]]) -> list[str]:
 
 
 def holds_on(row: Row[ContextT], platform: Platform) -> tuple[str, ...]:
-    """What the row holds when it runs on `platform`: its own holds; on a shared desktop, the desktop for a desktop row and the browser for a row running one; and safaridriver's one session for a Safari row."""
+    """What the row holds when it runs on `platform`: its own holds; on a shared desktop, the desktop for a desktop row and the browser for a row running one; safaridriver's one session for a Safari row; and the run's one simulator for a row using it."""
     shared = platform.shared_desktop
-    return row.holds + ((_DESKTOP_HOLD,) if row.desktop and shared else ()) + ((_BROWSER_HOLD,) if row.toolchains & BROWSER_NEEDS and shared else ()) + ((_SAFARI_HOLD,) if Need.SAFARI in row.toolchains else ())
+    needs = toolchain_needs([row])
+    return row.holds + ((_DESKTOP_HOLD,) if row.desktop and shared else ()) + ((_BROWSER_HOLD,) if needs & BROWSER_NEEDS and shared else ()) + ((_SAFARI_HOLD,) if Need.SAFARI in needs else ()) + ((_SIMULATOR_HOLD,) if Need.SIMULATOR in needs else ())
 
 
 def _reasons(row: Row[ContextT], platform: Platform) -> list[str]:
@@ -197,4 +205,5 @@ def toolchain_needs(rows: Sequence[Row[ContextT]]) -> frozenset[Need]:
 
 
 def scons_targets(rows: Sequence[Row[ContextT]]) -> list[str]:
+    """Empty when scons has nothing to build for the rows."""
     return sorted({target for row in rows for target in (*BASES[row.target.family].scons_targets, *row.scons_targets)})

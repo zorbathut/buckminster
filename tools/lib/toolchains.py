@@ -44,6 +44,8 @@ class Need(enum.Enum):
     GPU_VALIDATION = "gpu-validation"
     # What building the engine's native half for the iOS Simulator takes beyond RUST: the target's std, which only its rows download, and wgpu-native's build for it.
     IOS_SIMULATOR_NATIVE = "ios-simulator-native"
+    # Xcode's iOS Simulator with a runtime: never ours, being under Apple's license, and nothing to provision off macOS.
+    SIMULATOR = "simulator"
 
 
 # What each command resolves before it starts, so a command never provisions (or prompts for) what it doesn't use: no Chrome or Xvfb for a build. A command's set covers the commands it runs as subprocesses, or their resolution (and any prompt) would land after its own work.
@@ -158,6 +160,8 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.DOTNET] = _ensure_dotnet(session)
         if Need.WGPU_NATIVE in needs:
             resolved[Need.WGPU_NATIVE] = _ensure_wgpu_native(session)
+        if Need.SIMULATOR in needs and sys.platform.startswith("darwin"):
+            prerequisites.append(_SIMULATOR)
         # A DXC built from source needs the compiler first, so it resolves after the prerequisites.
         dxc_after_prerequisites = Need.DXC in needs and dxc.builds_from_source(session)
         if dxc_after_prerequisites:
@@ -957,6 +961,26 @@ def wgpu_native_notices(triple: str) -> notices.Component:
     if os.environ.get(WGPU_NATIVE_OVERRIDE) is not None:
         print(f"Warning: {WGPU_NATIVE_OVERRIDE} points the build at a wgpu-native of your own; the notices describe the {_wgpu_native_pin()} release, not that build.")
     return notices.wgpu_native_component(_wgpu_native_pin(), triple)
+
+
+# --- The iOS Simulator (Xcode's) ---
+
+
+def _simulator_usable() -> bool:
+    # Imported here: only what runs in the simulator needs its driver loaded.
+    from lib import simulator
+    try:
+        return simulator.usable()
+    except simulator.SimulatorError as error:
+        raise provision.Abort(f"couldn't tell which simulators this Mac can run: {error}") from error
+
+
+_SIMULATOR = provision.Prerequisite(
+    name="Xcode with an iOS Simulator runtime that can run an iPhone 17",
+    purpose="running the engine in the iOS Simulator",
+    present=_simulator_usable,
+    manual="install Xcode 26 or newer from the App Store, open it once to accept its license, set DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer unless xcode-select already names it, and add the runtime with `xcodebuild -downloadPlatform iOS`",
+)
 
 
 # --- Safari (the system's: macOS ships it, and nothing installs or pins another) ---

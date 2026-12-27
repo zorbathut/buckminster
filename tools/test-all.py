@@ -40,6 +40,7 @@ from lib import projectsmoke
 from lib import rustc
 from lib import sections
 from lib import shadergen
+from lib import simulator
 from lib import smokeinput
 from lib import softvulkan
 from lib import suites
@@ -576,6 +577,10 @@ _WINDOW_LOST_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "X11-only by nat
 _PROJECT_DESKTOP = MappingProxyType({matrix.Platform.WINDOWS: "finds the window with xdotool on Xvfb and asks it to close through libX11, X11-only until a Win32 close request lands"})
 
 
+_ONLY_ON_A_MAC = "the iOS Simulator comes with Xcode, which only macOS runs"
+_IOS_SIMULATOR_ONLY_MACOS = MappingProxyType({matrix.Platform.LINUX: _ONLY_ON_A_MAC, matrix.Platform.WINDOWS: _ONLY_ON_A_MAC})
+
+
 def _page_smoke_name(browser: browsers.Browser, base: str) -> str:
     """A page smoke row's name in `browser`: under WebDriver input, whose smoke is judged by log lines alone (websmoke), "-logs" says it checks no pixels."""
     return browser.row_name(base if browser.page_input is smokeinput.Driver.XDOTOOL else f"{base}-logs")
@@ -807,6 +812,27 @@ def _rust_native(context: Context) -> bool:
     return ok
 
 
+def _rust_ios_simulator(context: Context) -> bool:
+    """The Rust suites inside the run's simulator, cargo handing each test binary to simctl, once all are built, since the build can run while the simulator boots. They run at the level of GPU validation the run does, which, like every variable, reaches a process inside only when simctl is told to pass it."""
+    triple = toolchains.IOS_SIMULATOR_TRIPLE
+    commands = [[context.tc.cargo, *suite.args(), "--target", triple] for suite in suites.RUST_IOS_SIMULATOR]
+    for command in commands:
+        if not _run_section([*command, "--no-run"], cwd=context.src, timeout=600):
+            return False
+    try:
+        device = simulator.wait_booted()
+    except simulator.SimulatorError as error:
+        print(f"FAIL: {error}")
+        return False
+    validation = gpuvalidation.variables(gpuvalidation.inherited_level(), matrix.Platform.current(), None, {})
+    env = {**os.environ, **simulator.env_for_child({**validation, "RUST_BACKTRACE": "1"}), f"CARGO_TARGET_{triple.upper().replace('-', '_')}_RUNNER": " ".join(device.spawn_command())}
+    ok = True
+    for command in commands:
+        # Its doc tests are still compiled here.
+        ok = _run_section(command, cwd=context.src, env=env, timeout=300) and ok
+    return ok
+
+
 def _rust_wasm_browser_stage(context: Context) -> bool:
     try:
         # Staging dirs are keyed on hash-suffixed binary names; clear the parent so stale ones don't accumulate.
@@ -897,20 +923,25 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page rows, one per browser, hold nothing while their browser runs.
         matrix.Row(_EXPORT_WEB_ROW, matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target(_EXPORT_WEB_TARGET, matrix.Host.current())))),
         *[matrix.Row(_page_smoke_name(browser, _EXPORT_WEB_ROW + "-page"), matrix.web_target(webvariant.DEFAULT), _export_web_page(browser), needs=(_EXPORT_WEB_ROW,), toolchains=_page_smoke_needs(browser), unsupported=_page_smoke_blockers(browser), desktop=not browser.headless) for browser in browsers.ALL],
+        matrix.Row("rust-ios-simulator", matrix.IOS_SIMULATOR, _rust_ios_simulator, holds=("cargo",), unsupported=_IOS_SIMULATOR_ONLY_MACOS),
         # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
         matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
         matrix.Row("api-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),
     ]
 
 
-# What macOS runs: what only a Mac can check, Safari and the native engine on macOS, the gates, so clippy sees macOS's cfg, and the rows those need; Linux and Windows run the rest (GitHub's macOS runner is the slowest, with 3 CPUs and 7 GB).
-_MACOS_SCOPE = "Linux runs it, and macOS runs only the Safari rows, the desktop target's rows, the gates, and the rows they need"
+# What macOS runs: what only a Mac can check, Safari, the native engine on macOS and the iOS Simulator, the gates, so clippy sees macOS's cfg, and the rows those need; Linux and Windows run the rest (GitHub's macOS runner is the slowest, with 3 CPUs and 7 GB).
+_MACOS_SCOPE = "Linux runs it, and macOS runs only the Safari rows, the desktop and iOS Simulator targets' rows, the gates, and the rows they need"
+
+
+# The targets macOS runs whole.
+_MACOS_TARGETS = (matrix.DESKTOP, matrix.IOS_SIMULATOR, matrix.GATE)
 
 
 def _scoped_on_macos(rows: list[matrix.Row[Context]]) -> list[matrix.Row[Context]]:
-    """`rows`, each that is neither a Safari row, nor in the desktop or gate target, nor needed (transitively) by one also NOT RUN on macOS (_MACOS_SCOPE)."""
+    """`rows`, each that is neither a Safari row, nor in one of _MACOS_TARGETS, nor needed (transitively) by one also NOT RUN on macOS (_MACOS_SCOPE)."""
     by_name = {row.name: row for row in rows}
-    kept = {row.name for row in rows if toolchains.Need.SAFARI in row.toolchains or row.target in (matrix.DESKTOP, matrix.GATE)}
+    kept = {row.name for row in rows if toolchains.Need.SAFARI in row.toolchains or row.target in _MACOS_TARGETS}
     pending = list(kept)
     while pending:
         for need in by_name[pending.pop()].needs:
@@ -960,6 +991,14 @@ CHILD = cli.Option("--child", "row", "run one row as the scheduler's child", cli
 CLI = cli.Command(doc=__doc__, arguments=(TARGET, ROW, GPU_VALIDATION, CHILD), runs_on=tuple(matrix.Platform), installs=True)
 
 
+def _without_absent_simulator(rows: list[matrix.Row[Context]], platform: matrix.Platform) -> list[matrix.Row[Context]]:
+    """`rows` as a run of everything takes them: on a Mac that can't run the iOS Simulator, which only the user can install (toolchains.Need.SIMULATOR), its rows NOT RUN. A run that asks for them is refused instead, with what to install."""
+    if platform is not matrix.Platform.MACOS or simulator.usable():
+        return rows
+    absent = {matrix.Platform.MACOS: "this Mac has no iOS Simulator the engine can use; `./tool.bat test-all --target ios-simulator` says what to install"}
+    return [dataclasses.replace(row, unsupported=_blockers(row.unsupported, absent)) if toolchains.Need.SIMULATOR in matrix.toolchain_needs([row]) else row for row in rows]
+
+
 def _run_child(name: str) -> None:
     """One row, in the process the scheduler started for it: the parent has provisioned and built, and set the GPU validation level in the environment the child inherits, so resolving the row's toolchains only finds them. The exit code is the verdict."""
     row = next((row for row in ROWS if row.name == name), None)
@@ -975,6 +1014,8 @@ def run(arguments: cli.Arguments) -> None:
         _run_child(child)
     selected = matrix.select(ROWS, arguments[TARGET], arguments[ROW])
     platform = matrix.Platform.current()
+    if not arguments[TARGET] and not arguments[ROW]:
+        selected = _without_absent_simulator(selected, platform)
     try:
         runnable, not_run = matrix.partition(selected, platform)
     except matrix.SelectionError as error:
@@ -1049,9 +1090,18 @@ def _run_recorded(args: list[str], selected: list[matrix.Row[Context]], runnable
             gpuvalidation.apply(validation, tc)
             with timing.span("guard"):
                 guarded.enter_context(buildguard.guard(tc.cargo))
-            command = ["scons", *matrix.scons_targets(runnable)]
+            if toolchains.Need.SIMULATOR in matrix.toolchain_needs(runnable):
+                # Before the build, scons's or a row's own, which its boot runs beside.
+                try:
+                    guarded.enter_context(simulator.for_run())
+                except simulator.SimulatorError as error:
+                    print(f"Error: {error}")
+                    sys.exit(1)
+            targets = matrix.scons_targets(runnable)
+            command = ["scons", *targets]
             with timing.span(timingrecord.BUILD_SPAN) as build:
-                code = util.run(command, check=False, cwd=root, env=toolchains.tool_env(tc))
+                # Without targets scons would build its default ones.
+                code = util.run(command, check=False, cwd=root, env=toolchains.tool_env(tc)) if targets else 0
                 build.ok = code == 0
             if code != 0:
                 outcome = "build-failed"
@@ -1059,6 +1109,8 @@ def _run_recorded(args: list[str], selected: list[matrix.Row[Context]], runnable
                 sys.exit(code)
 
             with timing.span(timingrecord.MATRIX_SPAN):
+                # Cargo's own dir, which a selection building nothing beforehand may be the first to need.
+                os.makedirs(os.path.join(root, "src", "target"), exist_ok=True)
                 # Kept when the run is cut short, since what was still running is only in there.
                 log_dir = tempfile.mkdtemp(prefix="test-all-logs-", dir=os.path.join(root, "src", "target"))
                 this = os.path.abspath(__file__)

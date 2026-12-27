@@ -36,6 +36,7 @@ _ROWS = [
     _row("browser", WEB_A, needs=("publish",), extra=frozenset({toolchains.Need.CHROME}), unsupported="no channel"),
     _row("after-browser", WEB_A, needs=("browser",)),
     _row("other-web", WEB_B),
+    _row("simulated", matrix.IOS_SIMULATOR),
     _row("gate", matrix.GATE, extra=toolchains.CHECK),
 ]
 
@@ -63,7 +64,7 @@ class Select(unittest.TestCase):
     def test_unknown_names_are_refused(self) -> None:
         with self.assertRaises(matrix.SelectionError) as refused:
             matrix.select(_ROWS, ["mobile"], [])
-        self.assertIn("(targets: desktop, web, web-debug, web-release, gate)", str(refused.exception))
+        self.assertIn("(targets: desktop, web, web-debug, web-release, ios-simulator, gate)", str(refused.exception))
         with self.assertRaises(matrix.SelectionError):
             matrix.select(_ROWS, [], ["nope"])
 
@@ -100,6 +101,13 @@ class Unions(unittest.TestCase):
         desktop = matrix.select(_ROWS, ["desktop"], [])
         self.assertEqual(matrix.toolchain_needs(desktop), toolchains.BUILD | {toolchains.Need.SOFTWARE_VULKAN})
         self.assertEqual(matrix.scons_targets(desktop), ["build"])
+
+    def test_the_ios_simulator_builds_none_of_the_other_targets(self) -> None:
+        simulated = matrix.select(_ROWS, ["ios-simulator"], [])
+        self.assertEqual(matrix.scons_targets(simulated), [])
+        self.assertEqual(matrix.toolchain_needs(simulated), {toolchains.Need.RUST, toolchains.Need.IOS_SIMULATOR_NATIVE, toolchains.Need.SIMULATOR})
+        # Together with another target's rows, that one's build is made too.
+        self.assertEqual(matrix.scons_targets(matrix.select(_ROWS, ["ios-simulator", "desktop"], [])), ["build"])
 
     def test_every_family_has_a_base(self) -> None:
         self.assertEqual(set(matrix.BASES), set(matrix.TargetFamily))
@@ -154,11 +162,11 @@ def _ci_macos_targets() -> list[str]:
     return [item.strip() for item in lines[0].removeprefix("target: [").removesuffix("]").split(",") if item.strip()]
 
 
-def _macos_targets() -> list[str]:
-    """The targets with a row macOS can run, as CI runs it (the desktop opt-in set), the gates aside: what the macOS job must list."""
+def _targets_on(platform: matrix.Platform) -> list[str]:
+    """The targets with a row `platform` can run, as CI runs it (the desktop opt-in set), the gates aside: what its job must list."""
     with unittest.mock.patch.dict(os.environ, {matrix.DESKTOP_OPT_IN: "1"}):
         rows = _real_rows()
-        unrunnable = matrix.unrunnable(rows, matrix.Platform.MACOS)
+        unrunnable = matrix.unrunnable(rows, platform)
         return sorted({row.target.name for row in rows if row.name not in unrunnable and row.target != matrix.GATE})
 
 
@@ -197,7 +205,7 @@ class RealRows(unittest.TestCase):
             self.assertFalse(all(row.name in reasons for reasons in unrunnable), f"no platform runs {row.name}")
 
     def test_linux_runs_every_row_but_the_macos_ones(self) -> None:
-        # Linux is the platform the matrix runs on; only what macOS alone has, its browser and its app-wide Quit, takes rows away from it.
+        # Linux is the platform the matrix runs on; only what macOS alone has, its browser, its app-wide Quit and the iOS Simulator, takes rows away from it.
         reasons = matrix.unrunnable(_real_rows(), matrix.Platform.LINUX)
         with unittest.mock.patch.dict(os.environ, {matrix.DESKTOP_OPT_IN: "1"}):
             macos_reasons = matrix.unrunnable(_real_rows(), matrix.Platform.MACOS)
@@ -208,7 +216,7 @@ class RealRows(unittest.TestCase):
     def test_every_web_variant_has_a_target(self) -> None:
         variants = getattr(_test_all(), "WEB_VARIANTS")
         targets = {row.target for row in _real_rows()}
-        self.assertEqual(targets, {matrix.DESKTOP, matrix.GATE} | {matrix.web_target(variant) for variant in variants})
+        self.assertEqual(targets, {matrix.DESKTOP, matrix.IOS_SIMULATOR, matrix.GATE} | {matrix.web_target(variant) for variant in variants})
 
     def test_needs_stay_in_their_target(self) -> None:
         # A need in another target would run in that target's CI job and again in this one's.
@@ -219,9 +227,10 @@ class RealRows(unittest.TestCase):
                 self.assertEqual(by_name[need].target, row.target, f"{row.name} needs {need}, which is in another target")
 
     def test_ci_runs_every_target(self) -> None:
-        # The gates ride in each host's desktop job (--target gate there), so the shared list names the rest, and every host's job takes the list.
-        targets = {row.target.name for row in _real_rows()} - {matrix.GATE.name}
-        self.assertEqual(sorted(_ci_targets()), sorted(targets))
+        # The gates ride in each host's desktop job (--target gate there), so the lists name the rest: Linux and Windows share one, and macOS has its own.
+        self.assertEqual(sorted(_ci_targets()), _targets_on(matrix.Platform.LINUX))
+        self.assertEqual(sorted(_ci_targets()), _targets_on(matrix.Platform.WINDOWS))
+        self.assertEqual({target for _, targets in _ci_jobs() for target in targets}, {row.target.name for row in _real_rows()} - {matrix.GATE.name})
         target_lines = [line.strip() for line in _ci_lines() if line.strip().startswith("target:")]
         self.assertEqual(len(target_lines), len(_ci_jobs()))
         self.assertTrue(target_lines[0].startswith("target: &targets ["), target_lines[0])
@@ -235,22 +244,23 @@ class RealRows(unittest.TestCase):
         self.assertEqual(scheduled, _ci_targets())
         self.assertEqual(pushed, [matrix.DESKTOP.name])
 
-    def test_macos_runs_only_the_safari_desktop_and_gate_rows_and_what_they_need(self) -> None:
+    def test_macos_runs_only_the_safari_desktop_ios_simulator_and_gate_rows_and_what_they_need(self) -> None:
         rows = _real_rows()
         by_name = {row.name: row for row in rows}
         with unittest.mock.patch.dict(os.environ, {matrix.DESKTOP_OPT_IN: "1"}):
             unrunnable = matrix.unrunnable(rows, matrix.Platform.MACOS)
         runnable = [row for row in rows if row.name not in unrunnable]
-        scoped = [row for row in runnable if toolchains.Need.SAFARI in row.toolchains or row.target in (matrix.DESKTOP, matrix.GATE)]
+        scoped = [row for row in runnable if toolchains.Need.SAFARI in row.toolchains or row.target in (matrix.DESKTOP, matrix.IOS_SIMULATOR, matrix.GATE)]
         self.assertTrue(any(toolchains.Need.SAFARI in row.toolchains for row in scoped))
         self.assertTrue(any(row.target == matrix.DESKTOP for row in scoped))
+        self.assertTrue(any(row.target == matrix.IOS_SIMULATOR for row in scoped))
         self.assertTrue(any(row.target == matrix.GATE for row in scoped))
         needed = {need for row in scoped for need in row.needs}
         needed |= {need for name in list(needed) for need in by_name[name].needs}
         self.assertEqual({row.name for row in runnable} - {row.name for row in scoped}, needed - {row.name for row in scoped})
 
     def test_the_macos_job_runs_every_target_macos_can(self) -> None:
-        self.assertEqual(sorted(_ci_macos_targets()), _macos_targets())
+        self.assertEqual(sorted(_ci_macos_targets()), _targets_on(matrix.Platform.MACOS))
 
     def test_ci_cache_family_follows_the_web_prefix(self) -> None:
         # ci.yml's CACHE_FAMILY takes a target's family from its name: web- for the web family, and the name itself for the others.
@@ -268,6 +278,22 @@ class RealRows(unittest.TestCase):
                     selected = matrix.select(_real_rows(), [target], [])
                     unrunnable = matrix.unrunnable(selected, platform)
                     self.assertTrue([row for row in selected if row.name not in unrunnable], f"{platform.value} can run none of {target}'s rows")
+
+
+class AbsentSimulator(unittest.TestCase):
+    def _not_run(self, usable: bool, platform: matrix.Platform) -> set[str]:
+        """The rows a run of everything reports NOT RUN beyond those the platform never runs."""
+        module = _test_all()
+        without: Callable[[Sequence[matrix.Row[object]], matrix.Platform], Sequence[matrix.Row[object]]] = getattr(module, "_without_absent_simulator")
+        with unittest.mock.patch.object(getattr(module, "simulator"), "usable", return_value=usable):
+            rows = without(_real_rows(), platform)
+        return set(matrix.unrunnable(rows, platform)) - set(matrix.unrunnable(_real_rows(), platform))
+
+    def test_a_mac_without_a_simulator_still_runs_everything_else(self) -> None:
+        simulated = {row.name for row in _real_rows() if row.target == matrix.IOS_SIMULATOR}
+        self.assertTrue(simulated)
+        self.assertEqual(self._not_run(False, matrix.Platform.MACOS), simulated)
+        self.assertEqual(self._not_run(True, matrix.Platform.MACOS), set())
 
 
 class ProjectRows(unittest.TestCase):
@@ -336,6 +362,11 @@ class DesktopOptIn(unittest.TestCase):
         row: matrix.Row[None] = matrix.Row("page", WEB_A, lambda _: True, toolchains=frozenset({toolchains.Need.SAFARI}))
         self.assertEqual(matrix.holds_on(row, matrix.Platform.MACOS), ("browser", "safari"))
         self.assertIn("safari", sections.HOLDS)
+
+    def test_a_row_in_the_simulator_holds_it(self) -> None:
+        # A run boots one, and its family brings the need, so no row of it can forget the hold.
+        self.assertEqual(matrix.holds_on(_row("simulated", matrix.IOS_SIMULATOR), matrix.Platform.MACOS), ("simulator",))
+        self.assertIn("simulator", sections.HOLDS)
 
     def test_every_browser_counts_as_one_for_the_browser_hold(self) -> None:
         # matrix can't import browsers (browsers imports matrix), so the needs that mark a browser row are listed there, and pinned here.

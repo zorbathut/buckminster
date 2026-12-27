@@ -28,5 +28,5 @@ serde = { version = "1", features = ["derive"], optional = true }
 buckminster-test-support = { path = "../test-support" }
 
 # Compile-fail tests for rejections only rustc's type check can make, so the fixtures need core itself, which ffi-macros' own suite can't depend on. Host-only: trybuild spawns cargo.
-[target.'cfg(not(target_os = "emscripten"))'.dev-dependencies]
+[target.'cfg(not(any(target_os = "emscripten", target_os = "ios")))'.dev-dependencies]
 trybuild = "1"

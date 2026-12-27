@@ -34,6 +34,8 @@ HOLDS: Mapping[str, int] = {
     "browser": 1,
     # safaridriver, which serves one session per machine (lib/wasmbrowsersafari.py).
     "safari": 1,
+    # The run's one iOS Simulator device (lib/simulator.py).
+    "simulator": 1,
 }
 
 # How many sections run at once.
