@@ -8,7 +8,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ### `crate`
 
-> The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`), the mouse's (`MouseButton`), the gamepad's (`gamepad`: `GamepadButton`, `GamepadAxis`), text input's (`TextInsertKind`, `TextDeleteDirection`), and the semantics a UI exchanges with its platform (`semantics`). Payloads live with the module that resolves them: window-addressed ones such as `EventKey` in windowing, which resolves their target window, and the gamepad's in the gamepad package; they carry this crate's vocabulary.
+> The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`), the mouse's (`MouseButton`), touch's (`TouchPhase`), the gamepad's (`gamepad`: `GamepadButton`, `GamepadAxis`), text input's (`TextInsertKind`, `TextDeleteDirection`), and the semantics a UI exchanges with its platform (`semantics`). Payloads live with the module that resolves them: window-addressed ones such as `EventKey` in windowing, which resolves their target window, and the gamepad's in the gamepad package; they carry this crate's vocabulary.
 
 ```rust
 pub mod gamepad;
@@ -47,6 +47,19 @@ pub enum MouseButton {
 
     /// The thumb button that navigates forward (X11 button 9, DOM button 4).
     Forward = 5,
+}
+
+/// What a touch contact did.
+#[buckminster_enum(audience = "game")]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TouchPhase {
+    /// A finger touched the window: a new contact.
+    Down = 1,
+    Move = 2,
+
+    /// The finger lifted, or the system took the contact away.
+    Up = 3,
 }
 
 /// Where inserted text came from.
@@ -470,7 +483,7 @@ public readonly struct GamepadButtonEventData
     public bool Pressed { get; }
 }
 
-/// The raw input one sim tick reads: the keys and mouse buttons held as the tick's pump ended, those pressed and released since the last tick, the pointer, the wheel and the view, all from the main window. Immutable, with value equality. A press and its release within one pump are both in one frame, so a tap is never lost; the order of events within a pump isn't kept. InputSampler builds them.
+/// The raw input one sim tick reads: the keys and mouse buttons held as the tick's pump ended, those pressed and released since the last tick, the pointer, the wheel, the touch contacts and the view, all from the main window. Immutable, with value equality. A press and its release within one pump are both in one frame, so a tap is never lost; the order of events within a pump isn't kept. InputSampler builds them.
 public sealed class InputFrame : IEquatable<InputFrame>
 {
     /// No input: nothing held or moved, no pointer, an empty view. What a run with no windows ticks with.
@@ -478,6 +491,9 @@ public sealed class InputFrame : IEquatable<InputFrame>
 
     /// Where the pointer is, in the main window's physical pixels from its client area's top-left (y down); null while it's outside the window, and before it has been seen. While a button is held the window keeps the pointer, so it may then lie outside the view.
     public Vector2F? Pointer { get; }
+
+    /// Every touch contact that was down at any time since the last tick, in the order they went down: one that lifted meanwhile is here once more, marked Released. A touch never moves Pointer or presses a mouse button.
+    public IReadOnlyList<TouchContact> Touches { get; }
 
     /// The main window's client size in physical pixels.
     public Vector2I View { get; }
@@ -507,7 +523,7 @@ public sealed class InputFrame : IEquatable<InputFrame>
     public bool IsMouseButtonReleased(MouseButton button);
 }
 
-/// Turns one window's input events into an InputFrame per sim tick. Fed the window's events as they're dispatched, then EndPump once the pump's events are all in; each tick then takes NextTick. Held state, the pointer and the view are as of the last pump. A press, release or wheel turn lands in the first tick after the pump it came in, or after a later pump when a pump had no tick, so none is lost or seen twice.
+/// Turns one window's input events into an InputFrame per sim tick. Fed the window's events as they're dispatched, then EndPump once the pump's events are all in; each tick then takes NextTick. Held state, the pointer, the touches and the view are as of the last pump. A press, release or wheel turn lands in the first tick after the pump it came in, or after a later pump when a pump had no tick, so none is lost or seen twice.
 public sealed class InputSampler
 {
     public InputSampler();
@@ -523,6 +539,9 @@ public sealed class InputSampler
 
     /// A wheel turn in the window.
     public void AddMouseWheel(MouseWheelEventData turn);
+
+    /// A touch in the window.
+    public void AddTouch(TouchEventData touch);
 
     /// Ends a pump: the ticks after it read what has arrived so far.
     public void EndPump();
@@ -986,6 +1005,45 @@ public readonly struct TextPreeditEventData
     /// As Session: composition from a session that has since changed is to be dropped.
     public ulong Session { get; }
     public string Text { get; }
+}
+
+/// A touch contact during one sim tick. Id is its number, the same from tick to tick and never another's. Position is in the main window's physical pixels from its client area's top-left (y down): where it was as the tick's pump ended, or where it lifted. Pressed: it went down since the last tick. Released: it came up since the last tick, so this is its last; both, for a tap within one. Cancelled: that release wasn't the user's (the system took the touch, or the window lost focus), so it activates nothing.
+public readonly struct TouchContact : IEquatable<TouchContact>
+{
+    /// A touch contact during one sim tick. Id is its number, the same from tick to tick and never another's. Position is in the main window's physical pixels from its client area's top-left (y down): where it was as the tick's pump ended, or where it lifted. Pressed: it went down since the last tick. Released: it came up since the last tick, so this is its last; both, for a tap within one. Cancelled: that release wasn't the user's (the system took the touch, or the window lost focus), so it activates nothing.
+    public TouchContact(uint Id, Vector2F Position, bool Pressed, bool Released, bool Cancelled);
+    public bool Cancelled { get; set; }
+    public uint Id { get; set; }
+    public Vector2F Position { get; set; }
+    public bool Pressed { get; set; }
+    public bool Released { get; set; }
+}
+
+/// A finger touching the window, moving on it or lifting. Each touch is a contact with a number of its own, never used again in the run, that goes down once and comes up once, in the window it went down in. No mouse event is ever made from a touch.
+public readonly struct TouchEventData
+{
+    public TouchEventData(uint contact, TouchPhase phase, bool cancelled, Vector2F position);
+
+    /// True for an Up the user didn't make: the system took the touch for a gesture of its own, or the window lost focus. Input that acts on a lift, such as a button's tap, should treat it as a cancel.
+    public bool Cancelled { get; }
+
+    /// Which contact.
+    public uint Contact { get; }
+    public TouchPhase Phase { get; }
+
+    /// Where the contact is: device pixels from the window's client-area top-left, as the mouse's position is. A contact keeps its window wherever it goes, so it may lie outside. A cancelled one is where it was last.
+    public Vector2F Position { get; }
+}
+
+/// What a touch contact did.
+public enum TouchPhase : uint
+{
+    /// A finger touched the window: a new contact.
+    Down = 1,
+    Move = 2,
+
+    /// The finger lifted, or the system took the contact away.
+    Up = 3,
 }
 ```
 

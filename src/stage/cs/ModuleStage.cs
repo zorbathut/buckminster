@@ -102,6 +102,7 @@ public sealed class ModuleStage : IModule, IModuleRender
         window.MouseMoved += OnMouseMoved;
         window.MouseWheel += OnMouseWheel;
         window.MouseInsideChanged += OnMouseInsideChanged;
+        window.Touch += OnTouch;
         demesne = new Demesne();
         Demesne.Current = demesne;
         Context = new RenderContext(demesne);
@@ -192,6 +193,7 @@ public sealed class ModuleStage : IModule, IModuleRender
             Window.MouseMoved -= OnMouseMoved;
             Window.MouseWheel -= OnMouseWheel;
             Window.MouseInsideChanged -= OnMouseInsideChanged;
+            Window.Touch -= OnTouch;
         }
         surface?.Destroy();
         surface = null;
@@ -263,6 +265,11 @@ public sealed class ModuleStage : IModule, IModuleRender
     private void OnMouseInsideChanged(Window window, bool inside)
     {
         sampler!.SetMouseInside(inside);
+    }
+
+    private void OnTouch(Window window, TouchEventData touch)
+    {
+        sampler!.AddTouch(touch);
     }
 
     private void Configure(Window window)

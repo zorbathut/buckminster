@@ -1,4 +1,4 @@
-//! The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`), the mouse's (`MouseButton`), the gamepad's (`gamepad`: `GamepadButton`, `GamepadAxis`), text input's (`TextInsertKind`, `TextDeleteDirection`), and the semantics a UI exchanges with its platform (`semantics`). Payloads live with the module that resolves them: window-addressed ones such as `EventKey` in windowing, which resolves their target window, and the gamepad's in the gamepad package; they carry this crate's vocabulary.
+//! The input module's Rust half: the raw-key vocabulary (`KeyCode`, `KeyModifiers`), the mouse's (`MouseButton`), touch's (`TouchPhase`), the gamepad's (`gamepad`: `GamepadButton`, `GamepadAxis`), text input's (`TextInsertKind`, `TextDeleteDirection`), and the semantics a UI exchanges with its platform (`semantics`). Payloads live with the module that resolves them: window-addressed ones such as `EventKey` in windowing, which resolves their target window, and the gamepad's in the gamepad package; they carry this crate's vocabulary.
 
 pub mod gamepad;
 pub mod keycode;
@@ -32,6 +32,18 @@ pub enum MouseButton {
     Back = 4,
     /// The thumb button that navigates forward (X11 button 9, DOM button 4).
     Forward = 5,
+}
+
+/// What a touch contact did.
+#[buckminster_enum(audience = "game")]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TouchPhase {
+    /// A finger touched the window: a new contact.
+    Down = 1,
+    Move = 2,
+    /// The finger lifted, or the system took the contact away.
+    Up = 3,
 }
 
 /// Where inserted text came from.

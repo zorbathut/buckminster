@@ -67,5 +67,6 @@ public sealed class WindowingHarness
     public void PushTextDelete(Window window, TextDeleteEventData delete);
     public void PushTextInsert(Window window, TextInsertEventData insert);
     public void PushTextPreedit(Window window, TextPreeditEventData preedit);
+    public void PushTouch(Window window, TouchEventData touch);
 }
 ```

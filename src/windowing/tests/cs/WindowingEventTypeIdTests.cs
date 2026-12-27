@@ -19,5 +19,6 @@ public class WindowingEventTypeIdTests
         Assert.That(Buckminster.Ffi.Native.TestEventTypeId("buckminster-windowing::EventMouseButton"), Is.EqualTo(EventMouseButton.BuckminsterTypeId));
         Assert.That(Buckminster.Ffi.Native.TestEventTypeId("buckminster-windowing::EventMouseWheel"), Is.EqualTo(EventMouseWheel.BuckminsterTypeId));
         Assert.That(Buckminster.Ffi.Native.TestEventTypeId("buckminster-windowing::EventMouseInsideChanged"), Is.EqualTo(EventMouseInsideChanged.BuckminsterTypeId));
+        Assert.That(Buckminster.Ffi.Native.TestEventTypeId("buckminster-windowing::EventTouch"), Is.EqualTo(EventTouch.BuckminsterTypeId));
     }
 }

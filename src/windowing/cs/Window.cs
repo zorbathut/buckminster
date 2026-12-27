@@ -8,7 +8,7 @@ namespace Buckminster.Os;
 
 // A window as ModuleWindow manages it, backed by a native window from the platform. Id is the per-module creation-order index, stable across runs where native RIDs are not, so a future recorded trace would key on it. Close is cooperative: CloseRequested is advisory, Destroy is the teardown, and calling Destroy from a CloseRequested handler is the expected idiom. The exception is a lost window (CloseRequested's doc).
 //
-// An event whose state the window stores passes only the window, and handlers read the new state from it (Resized: Width and Height, ScaleChanged: Scale, each updated before its event fires); an event carrying state the window does not store passes it as an argument (FocusChanged's bool, the mouse events' payloads). Key and MouseButton do both: they pass their payload, and the window keeps what is held (IsKeyHeld, IsMouseButtonHeld), updated before they fire.
+// An event whose state the window stores passes only the window, and handlers read the new state from it (Resized: Width and Height, ScaleChanged: Scale, each updated before its event fires); an event carrying state the window does not store passes it as an argument (FocusChanged's bool, the mouse and touch events' payloads). Key and MouseButton do both: they pass their payload, and the window keeps what is held (IsKeyHeld, IsMouseButtonHeld), updated before they fire.
 public sealed class Window
 {
     private readonly ModuleWindow module;
@@ -50,6 +50,8 @@ public sealed class Window
     public event Action<Window, MouseWheelEventData>? MouseWheel;
     // True when the mouse entered the window, false when it left. While a button pressed in the window is held, the mouse counts as inside wherever it is.
     public event Action<Window, bool>? MouseInsideChanged;
+    /// <summary>A finger touching the window. Touch comes only here: a touch makes no mouse events, so a game that supports both listens to both.</summary>
+    public event Action<Window, TouchEventData>? Touch;
     /// <summary>Assistive tech started or stopped reading the window, or asked for its whole tree again (<see cref="SemanticsActive"/> says which): whatever it was pushed before is gone, so a writer starts over.</summary>
     public event Action<Window>? SemanticsRestarted;
     /// <summary>Assistive tech asked a node of the window's semantics tree to do something; its writer, a UI bridge, carries it out.</summary>
@@ -131,6 +133,11 @@ public sealed class Window
         public void RaiseMouseInsideChanged(bool inside)
         {
             window.RaiseMouseInsideChanged(inside);
+        }
+
+        public void RaiseTouch(TouchEventData touch)
+        {
+            window.Touch?.Invoke(window, touch);
         }
 
         public void RaiseSemanticsActive(bool active)

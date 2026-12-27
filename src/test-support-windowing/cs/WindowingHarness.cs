@@ -125,6 +125,11 @@ public sealed class WindowingHarness
         Platform.Source.Push(new EventMouseInsideChanged { Window = window.NativeRid, Inside = inside });
     }
 
+    public void PushTouch(Window window, TouchEventData touch)
+    {
+        Platform.Source.Push(new EventTouch { Window = window.NativeRid, Contact = touch.Contact, Phase = touch.Phase, Cancelled = touch.Cancelled, X = touch.Position.X, Y = touch.Position.Y });
+    }
+
     public void PushSemanticsActive(Window window, bool active)
     {
         Platform.Source.Push(new EventSemanticsActive { Window = window.NativeRid, Active = active });

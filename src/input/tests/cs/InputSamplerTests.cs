@@ -61,6 +61,62 @@ public class InputSamplerTests
         Assert.That((frame.IsKeyPressed(KeyCode.Space), frame.IsKeyReleased(KeyCode.Space), frame.IsKeyHeld(KeyCode.Space)), Is.EqualTo((true, true, false)));
     }
 
+    private static TouchEventData Touch(uint contact, TouchPhase phase, float x, bool cancelled = false)
+    {
+        return new TouchEventData(contact, phase, cancelled, new Vector2F(x, 1));
+    }
+
+    [Test]
+    public void Touches_AreThereWhileDown_AndOnceMoreAsTheyLift()
+    {
+        InputSampler sampler = new InputSampler();
+        sampler.AddTouch(Touch(2, TouchPhase.Down, 20));
+        sampler.AddTouch(Touch(3, TouchPhase.Down, 30));
+        sampler.EndPump();
+        Assert.That(sampler.NextTick().Touches, Is.EqualTo(new[] { new TouchContact(2, new Vector2F(20, 1), true, false, false), new TouchContact(3, new Vector2F(30, 1), true, false, false) }));
+        sampler.AddTouch(Touch(3, TouchPhase.Move, 35));
+        sampler.AddTouch(Touch(2, TouchPhase.Up, 25, cancelled: true));
+        sampler.EndPump();
+        Assert.That(sampler.NextTick().Touches, Is.EqualTo(new[] { new TouchContact(2, new Vector2F(25, 1), false, true, true), new TouchContact(3, new Vector2F(35, 1), false, false, false) }));
+        InputFrame after = sampler.NextTick();
+        Assert.That(after.Touches, Is.EqualTo(new[] { new TouchContact(3, new Vector2F(35, 1), false, false, false) }));
+        Assert.That((after.Pointer, after.IsMouseButtonHeld(MouseButton.Left)), Is.EqualTo(((Vector2F?)null, false)), "touch is no mouse");
+    }
+
+    [Test]
+    public void ATouchTap_IsNotLost_WithinAPumpOrAcrossOneWithNoTick()
+    {
+        InputSampler sampler = new InputSampler();
+        sampler.AddTouch(Touch(1, TouchPhase.Down, 10));
+        sampler.AddTouch(Touch(1, TouchPhase.Up, 11));
+        sampler.AddTouch(Touch(2, TouchPhase.Down, 20));
+        sampler.EndPump();
+        sampler.AddTouch(Touch(2, TouchPhase.Up, 21));
+        sampler.EndPump();
+        Assert.That(sampler.NextTick().Touches, Is.EqualTo(new[] { new TouchContact(1, new Vector2F(11, 1), true, true, false), new TouchContact(2, new Vector2F(21, 1), true, true, false) }));
+        Assert.That(sampler.NextTick().Touches, Is.Empty);
+    }
+
+    [Test]
+    public void FramesDifferByTheirTouches()
+    {
+        InputFrame Frame(params TouchEventData[] touches)
+        {
+            InputSampler sampler = new InputSampler();
+            foreach (TouchEventData touch in touches)
+            {
+                sampler.AddTouch(touch);
+            }
+            sampler.EndPump();
+            return sampler.NextTick();
+        }
+        InputFrame one = Frame(Touch(1, TouchPhase.Down, 10));
+        Assert.That(one, Is.EqualTo(Frame(Touch(1, TouchPhase.Down, 10))));
+        Assert.That(one.GetHashCode(), Is.EqualTo(Frame(Touch(1, TouchPhase.Down, 10)).GetHashCode()));
+        Assert.That(one, Is.Not.EqualTo(Frame(Touch(1, TouchPhase.Down, 11))));
+        Assert.That(one, Is.Not.EqualTo(InputFrame.Empty));
+    }
+
     [Test]
     public void EventsAfterThePump_WaitForTheNextPump()
     {

@@ -168,8 +168,8 @@ static EVENT_QUEUES: Mutex<Option<RidAllocator<handle::WebEvents, WebEvents>>> =
 
 struct WebEvents {
     events: EventQueue,
-    // Keys by DOM `code`, which names even a key KeyCode doesn't; buttons by their DOM `button` number.
-    input: WindowInput<String, i32>,
+    // Keys by DOM `code`, which names even a key KeyCode doesn't; buttons by their DOM `button` number; contacts by DOM `pointerId`.
+    input: WindowInput<String, i32, i32>,
     // Seeded per window at creation (web_events_window_created), forgotten at its destruction (web_events_window_destroyed).
     metrics: WindowMetrics,
     text: TextNormalizer,

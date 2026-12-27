@@ -201,6 +201,7 @@ public class ModuleWindowTests
         window.Key += (w, key) => journal.Add("key");
         window.FocusChanged += (w, focused) => journal.Add("focus");
         window.CloseRequested += w => journal.Add("close-requested");
+        window.Touch += (w, touch) => journal.Add("touch");
         window.MouseMoved += (w, move) => journal.Add("mouse-moved");
         window.MouseButton += (w, button) => journal.Add("mouse-button");
         window.MouseWheel += (w, wheel) => journal.Add("mouse-wheel");
@@ -210,6 +211,7 @@ public class ModuleWindowTests
         harness.PushKey(window, new KeyEventData(KeyCode.Space, default, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
         harness.PushFocusChanged(window, true);
         harness.PushCloseRequested(window);
+        harness.PushTouch(window, new TouchEventData(1, TouchPhase.Down, false, new Vector2F(1, 2)));
         harness.PushMouseInsideChanged(window, true);
         harness.PushMouseMoved(window, new MouseMoveEventData(new Vector2F(1, 2), KeyModifiers.None));
         harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Left, pressed: true, cancelled: false, new Vector2F(1, 2), KeyModifiers.None));
@@ -372,6 +374,26 @@ public class ModuleWindowTests
         harness.PumpEvents();
 
         Assert.That(journal, Is.EqualTo(new[] { "inside:True", "move:10.5,20:1", "button:Right:down:10.5,20:2", "button:Right:up:-3,400:0", "button:Left:down:1,1:0", "button:Left:up:cancelled:1,1:0", "wheel:-1,0.25:7,8:4", "inside:False" }));
+    }
+
+    [Test]
+    public void WireTouchesReachTheirWindowWithTheirPayloads_AndMakeNoMouseEvents()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
+        Window other = harness.ModuleWindow.CreateWindow("other", 320, 240, WindowSizeUnit.Physical);
+        List<string> journal = new List<string>();
+        window.Touch += (w, touch) => journal.Add($"touch:{touch.Contact}:{touch.Phase}{(touch.Cancelled ? ":cancelled" : "")}:{touch.Position.X},{touch.Position.Y}");
+        window.MouseMoved += (w, move) => journal.Add("mouse");
+        window.MouseButton += (w, button) => journal.Add("mouse");
+        window.MouseInsideChanged += (w, inside) => journal.Add("mouse");
+        other.Touch += (w, touch) => journal.Add("other");
+        harness.PushTouch(window, new TouchEventData(7, TouchPhase.Down, false, new Vector2F(10.5f, 20)));
+        harness.PushTouch(window, new TouchEventData(7, TouchPhase.Move, false, new Vector2F(-3, 400)));
+        harness.PushTouch(window, new TouchEventData(7, TouchPhase.Up, true, new Vector2F(-3, 400)));
+        harness.PumpEvents();
+        Assert.That(journal, Is.EqualTo(new[] { "touch:7:Down:10.5,20", "touch:7:Move:-3,400", "touch:7:Up:cancelled:-3,400" }));
     }
 
     [Test]

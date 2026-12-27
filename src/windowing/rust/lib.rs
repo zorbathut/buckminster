@@ -1,4 +1,4 @@
-//! The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `keys`, `metrics`, `mouse`, and `input` over the ones a focus change touches), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
+//! The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `keys`, `metrics`, `mouse`, `touch`, and `input` over the ones a focus change touches), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
 
 pub mod handle;
 pub mod held;
@@ -7,12 +7,15 @@ pub mod keys;
 pub mod metrics;
 pub mod mouse;
 pub mod text;
+pub mod touch;
 
 use buckminster_core::ffi::{Flags, buckminster_enum, buckminster_struct};
 use buckminster_core::rid::Rid;
 use buckminster_input::keycode::KeyCode;
 use buckminster_input::semantics::SemanticAction;
-use buckminster_input::{KeyModifiers, MouseButton, TextDeleteDirection, TextInsertKind};
+use buckminster_input::{
+    KeyModifiers, MouseButton, TextDeleteDirection, TextInsertKind, TouchPhase,
+};
 
 /// A window's client area was resized.
 #[buckminster_struct(event)]
@@ -142,6 +145,22 @@ pub struct EventMouseInsideChanged {
     pub window: Rid<handle::Window>,
     /// True when the mouse entered, false when it left.
     pub inside: bool,
+}
+
+/// A finger touched a window, moved on it or lifted. Each touch is a contact of its own, numbered once by the host and never again in the run, whatever number the platform gives it; it goes down once and comes up once, in the window it went down in, and is reported wherever it moves meanwhile. A window losing focus and the app being suspended cancel the contacts still down. No mouse event is ever made from a touch.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventTouch {
+    pub window: Rid<handle::Window>,
+    pub contact: u32,
+    /// Validated on decode like `EventKey`'s keycode.
+    pub phase: TouchPhase,
+    /// True for an Up the user didn't make: the system took the contact for a gesture of its own, or the window lost focus. Input that acts on a lift should treat it as a cancel.
+    pub cancelled: bool,
+    /// Where the contact is, in the unit of `EventMouseMoved`'s; for a cancelled one, where it was last.
+    pub x: f32,
+    pub y: f32,
 }
 
 /// Text to insert at the caret of whatever is editing in the window: typed, committed by the IME, or pasted. The text is the record's tail, UTF-8 with no control characters.

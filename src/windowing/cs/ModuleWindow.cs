@@ -45,6 +45,7 @@ public sealed class ModuleWindow : IModule
         events.Register<EventMouseButton>(OnMouseButton);
         events.Register<EventMouseWheel>(OnMouseWheel);
         events.Register<EventMouseInsideChanged>(OnMouseInsideChanged);
+        events.Register<EventTouch>(OnTouch);
         events.Register<EventSemanticsActive>(OnSemanticsActive);
         events.Register<EventSemanticAction>(OnSemanticAction);
     }
@@ -231,6 +232,14 @@ public sealed class ModuleWindow : IModule
         if (Resolve(e.Window, out IWindowController? controller))
         {
             controller.RaiseMouseInsideChanged(e.Inside);
+        }
+    }
+
+    private void OnTouch(in EventTouch e)
+    {
+        if (Resolve(e.Window, out IWindowController? controller))
+        {
+            controller.RaiseTouch(new TouchEventData(e.Contact, e.Phase, e.Cancelled, new Vector2F(e.X, e.Y)));
         }
     }
 

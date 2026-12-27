@@ -142,7 +142,8 @@ struct App {
     next_create_token: u64,
     // One field, not per-window: the keyboard is one device, key events only reach the focused window, and winit re-delivers modifier state on focus change, so it self-corrects (including after a ModifiersChanged dropped for a destroyed window).
     modifiers: Flags<KeyModifiers>,
-    input: WindowInput<PhysicalKey, winit::event::MouseButton>,
+    // Contacts by winit's touch id, though none is reported yet.
+    input: WindowInput<PhysicalKey, winit::event::MouseButton, u64>,
     metrics: WindowMetrics,
     // Keys down since before focus came, which winit reports a synthetic press for on X11 and Windows.
     unseen_keys: DroppedKeys<PhysicalKey>,

@@ -8,7 +8,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ### `crate`
 
-> The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `keys`, `metrics`, `mouse`, and `input` over the ones a focus change touches), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
+> The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `keys`, `metrics`, `mouse`, `touch`, and `input` over the ones a focus change touches), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
 
 ```rust
 pub mod handle;
@@ -24,6 +24,8 @@ pub mod metrics;
 pub mod mouse;
 
 pub mod text;
+
+pub mod touch;
 
 /// A window's client area was resized.
 #[buckminster_struct(event)]
@@ -170,6 +172,25 @@ pub struct EventMouseInsideChanged {
     pub inside: bool,
 }
 
+/// A finger touched a window, moved on it or lifted. Each touch is a contact of its own, numbered once by the host and never again in the run, whatever number the platform gives it; it goes down once and comes up once, in the window it went down in, and is reported wherever it moves meanwhile. A window losing focus and the app being suspended cancel the contacts still down. No mouse event is ever made from a touch.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventTouch {
+    pub window: Rid<handle::Window>,
+    pub contact: u32,
+
+    /// Validated on decode like `EventKey`'s keycode.
+    pub phase: TouchPhase,
+
+    /// True for an Up the user didn't make: the system took the contact for a gesture of its own, or the window lost focus. Input that acts on a lift should treat it as a cancel.
+    pub cancelled: bool,
+
+    /// Where the contact is, in the unit of `EventMouseMoved`'s; for a cancelled one, where it was last.
+    pub x: f32,
+    pub y: f32,
+}
+
 /// Text to insert at the caret of whatever is editing in the window: typed, committed by the IME, or pasted. The text is the record's tail, UTF-8 with no control characters.
 #[buckminster_struct(event, tail)]
 #[repr(C)]
@@ -242,7 +263,7 @@ pub struct Window;
 
 ### `crate::held`
 
-> What is held down in which window: keys, mouse buttons. A host whose platform loses track of releases (a window losing focus never hears them) releases what's still held through this, in the window it went down in.
+> What is held down in which window: keys, mouse buttons, touch contacts. A host whose platform loses track of releases (a window losing focus never hears them) releases what's still held through this, in the window it went down in.
 
 ```rust
 /// Things held down, each keyed by the platform's own identity `K` (so a key or button the vocabulary can't name still pairs its press with its release) and carrying the `V` its press reported, in press order.
@@ -257,6 +278,9 @@ impl<K: PartialEq, V> HeldInWindows<K, V> {
     /// Records a release in `window`, returning what the press recorded, or None when `key` wasn't held there (it went down before focus came, or was already released).
     pub fn release(&mut self, window: Rid<Window>, key: &K) -> Option<V>;
     pub fn is_held(&self, window: Rid<Window>, key: &K) -> bool;
+
+    /// What `key`'s press in `window` recorded, while it is held there, to keep up to date.
+    pub fn get_mut(&mut self, window: Rid<Window>, key: &K) -> Option<&mut V>;
 
     /// Releases `key` in every window it's held in.
     pub fn release_everywhere(&mut self, key: &K);
@@ -306,22 +330,23 @@ impl<K: PartialEq> DroppedKeys<K> {
 > What is held in a host's windows and which of them has focus, together, because losing focus ends what is held, and so does the app's suspension: the one place those sequences are written, so the hosts agree by construction (ARCHITECTURE "Hosts behave alike"). A host feeds its raw reports to the trackers in here, and its focus changes to the whole. While the app is suspended it feeds focus changes only: input reported then would be held into the resume.
 
 ```rust
-/// One host's input state across its windows. `K` is the platform's own key identity and `B` its mouse buttons'.
-pub struct WindowInput<K, B> {
+/// One host's input state across its windows. `K` is the platform's own key identity, `B` its mouse buttons' and `C` its touch contacts'.
+pub struct WindowInput<K, B, C> {
     /// Cleared on every focus change, gain included: releases made while unfocused never arrive.
     pub modifier_keys_held: ModifierKeysHeld<K>,
     pub keys: KeyTracker<K>,
     pub mouse: MouseTracker<B>,
+    pub touch: TouchTracker<C>,
 
     /// Keys pressed into a composition, which are the IME's.
     pub ime_keys: DroppedKeys<K>,
     /* private fields */
 }
 
-impl<K, B> Default for WindowInput<K, B>;
+impl<K, B, C> Default for WindowInput<K, B, C>;
 
-impl<K: PartialEq, B: PartialEq> WindowInput<K, B> {
-    /// `window` gained or lost focus. A loss first releases every mouse button and key still down in it, cancelled and with no modifiers, as X11 reports focus-out releases: the platform's own go wherever focus went, or, under the web's pointer capture, arrive late and pair with nothing. While the app is suspended its windows have no focus whatever the platform says, which is kept for the resume.
+impl<K: PartialEq, B: PartialEq, C: PartialEq> WindowInput<K, B, C> {
+    /// `window` gained or lost focus. A loss first cancels every touch in it and releases every mouse button and key still down in it, cancelled and with no modifiers, as X11 reports focus-out releases: the platform's own go wherever focus went, or, under the web's pointer capture, arrive late and pair with nothing. While the app is suspended its windows have no focus whatever the platform says, which is kept for the resume.
     pub fn focus_changed(
         &mut self,
         events: &mut EventQueue,
@@ -544,6 +569,68 @@ impl TextNormalizer {
 }
 ```
 
+### `crate::touch`
+
+> Touch's one path onto the wire: every host feeds its platform's raw touch reports to a [`TouchTracker`], which numbers the contacts, keeps where each is, and pushes `EventTouch` records, so the hosts agree by construction (ARCHITECTURE "Hosts behave alike").
+
+```rust
+/// One host's contacts across its windows. `C` is the platform's own contact identity, unique among the contacts down at once.
+pub struct TouchTracker<C> {
+    /* private fields */
+}
+
+impl<C> Default for TouchTracker<C>;
+
+impl<C: PartialEq> TouchTracker<C> {
+    /// The windows a contact is down in.
+    pub fn windows_held(&self) -> Vec<Rid<Window>>;
+
+    /// A finger touched `window` at (`x`, `y`) device pixels. A `platform` identity still down there is another finger's by now, its lift lost, so that one is cancelled first.
+    pub fn down(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        platform: C,
+        x: f32,
+        y: f32,
+    );
+
+    /// A finger moved; a report of the position already known reports nothing, nor does one of a contact that isn't down, as a late report of a cancelled one isn't.
+    pub fn moved(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        platform: &C,
+        x: f32,
+        y: f32,
+    );
+
+    /// A finger lifted at (`x`, `y`). Nothing for a contact that isn't down: a focus loss or a cancel already ended it, an expected race.
+    pub fn up(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        platform: &C,
+        x: f32,
+        y: f32,
+    );
+
+    /// The system took a contact away (a gesture of its own, the browser scrolling). Nothing for one that isn't down.
+    pub fn cancel(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        platform: &C,
+    );
+
+    /// Cancels every contact still down in `window`, in the order they went down: the window lost focus or the app is being suspended, after which the platform may report nothing more of them.
+    pub fn cancel_all(&mut self, events: &mut EventQueue, window: Rid<Window>);
+
+    /// Forgets a destroyed window, reporting nothing for it.
+    pub fn forget(&mut self, window: Rid<Window>);
+}
+```
+
 ## C# -- assembly `Buckminster.Windowing`
 
 ### namespace `Buckminster.Os`
@@ -604,6 +691,9 @@ public sealed class Window
     public event Action<Window, TextDeleteEventData>? TextDeleted;
     public event Action<Window, TextInsertEventData>? TextInserted;
     public event Action<Window, TextPreeditEventData>? TextPreedit;
+
+    /// A finger touching the window. Touch comes only here: a touch makes no mouse events, so a game that supports both listens to both.
+    public event Action<Window, TouchEventData>? Touch;
     public void Destroy();
 
     /// Whether code is down in this window, as of the last key event it dispatched (true inside its press's Key handler). Every press gets its release, a focus loss included, so a key stays held only while the user holds it in this window (ARCHITECTURE "Keyboard" lists what platforms get wrong); one already down when the window gained focus isn't held until it is pressed again. A game whose window is bridged to a UI asks the bridge instead (UiWindowInput.IsKeyHeld), since this also counts the keys the UI took.
@@ -817,6 +907,28 @@ public struct EventTextPreedit : IEventPayload
 
     /// Whether the IME shows a caret in the composition, from `cursor_start` to `cursor_end` (UTF-8 byte offsets into the tail; equal for a caret, apart for a highlighted clause).
     public bool HasCursor { get; set; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// A finger touched a window, moved on it or lifted. Each touch is a contact of its own, numbered once by the host and never again in the run, whatever number the platform gives it; it goes down once and comes up once, in the window it went down in, and is reported wherever it moves meanwhile. A window losing focus and the app being suspended cancel the contacts still down. No mouse event is ever made from a touch.
+public struct EventTouch : IEventPayload
+{
+    public uint Contact;
+
+    /// Validated on decode like `EventKey`'s keycode.
+    public TouchPhase Phase;
+    public RidWindow Window;
+
+    /// Where the contact is, in the unit of `EventMouseMoved`'s; for a cancelled one, where it was last.
+    public float X;
+    public float Y;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// True for an Up the user didn't make: the system took the contact for a gesture of its own, or the window lost focus. Input that acts on a lift should treat it as a cancel.
+    public bool Cancelled { get; set; }
 
     /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
     public void BuckminsterValidate();

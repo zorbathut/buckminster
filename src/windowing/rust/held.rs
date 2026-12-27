@@ -1,4 +1,4 @@
-//! What is held down in which window: keys, mouse buttons. A host whose platform loses track of releases (a window losing focus never hears them) releases what's still held through this, in the window it went down in.
+//! What is held down in which window: keys, mouse buttons, touch contacts. A host whose platform loses track of releases (a window losing focus never hears them) releases what's still held through this, in the window it went down in.
 
 use buckminster_core::rid::Rid;
 
@@ -42,6 +42,14 @@ impl<K: PartialEq, V> HeldInWindows<K, V> {
         self.0
             .iter()
             .any(|held| held.window == window && held.key == *key)
+    }
+
+    /// What `key`'s press in `window` recorded, while it is held there, to keep up to date.
+    pub fn get_mut(&mut self, window: Rid<Window>, key: &K) -> Option<&mut V> {
+        self.0
+            .iter_mut()
+            .find(|held| held.window == window && held.key == *key)
+            .map(|held| &mut held.value)
     }
 
     /// Releases `key` in every window it's held in.

@@ -31,6 +31,8 @@ internal interface IWindowController
 
     void RaiseMouseInsideChanged(bool inside);
 
+    void RaiseTouch(TouchEventData touch);
+
     void RaiseSemanticsActive(bool active);
 
     void RaiseSemanticAction(SemanticActionEventData action);

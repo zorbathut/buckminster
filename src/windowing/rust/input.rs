@@ -10,13 +10,15 @@ use crate::handle::Window;
 use crate::held::DroppedKeys;
 use crate::keys::KeyTracker;
 use crate::mouse::MouseTracker;
+use crate::touch::TouchTracker;
 
-/// One host's input state across its windows. `K` is the platform's own key identity and `B` its mouse buttons'.
-pub struct WindowInput<K, B> {
+/// One host's input state across its windows. `K` is the platform's own key identity, `B` its mouse buttons' and `C` its touch contacts'.
+pub struct WindowInput<K, B, C> {
     /// Cleared on every focus change, gain included: releases made while unfocused never arrive.
     pub modifier_keys_held: ModifierKeysHeld<K>,
     pub keys: KeyTracker<K>,
     pub mouse: MouseTracker<B>,
+    pub touch: TouchTracker<C>,
     /// Keys pressed into a composition, which are the IME's.
     pub ime_keys: DroppedKeys<K>,
     // The windows the platform last said have focus: more than one only between one's loss and another's gain.
@@ -24,12 +26,13 @@ pub struct WindowInput<K, B> {
     suspended: bool,
 }
 
-impl<K, B> Default for WindowInput<K, B> {
-    fn default() -> WindowInput<K, B> {
+impl<K, B, C> Default for WindowInput<K, B, C> {
+    fn default() -> WindowInput<K, B, C> {
         WindowInput {
             modifier_keys_held: ModifierKeysHeld::default(),
             keys: KeyTracker::default(),
             mouse: MouseTracker::default(),
+            touch: TouchTracker::default(),
             ime_keys: DroppedKeys::default(),
             focused: Vec::new(),
             suspended: false,
@@ -37,8 +40,8 @@ impl<K, B> Default for WindowInput<K, B> {
     }
 }
 
-impl<K: PartialEq, B: PartialEq> WindowInput<K, B> {
-    /// `window` gained or lost focus. A loss first releases every mouse button and key still down in it, cancelled and with no modifiers, as X11 reports focus-out releases: the platform's own go wherever focus went, or, under the web's pointer capture, arrive late and pair with nothing. While the app is suspended its windows have no focus whatever the platform says, which is kept for the resume.
+impl<K: PartialEq, B: PartialEq, C: PartialEq> WindowInput<K, B, C> {
+    /// `window` gained or lost focus. A loss first cancels every touch in it and releases every mouse button and key still down in it, cancelled and with no modifiers, as X11 reports focus-out releases: the platform's own go wherever focus went, or, under the web's pointer capture, arrive late and pair with nothing. While the app is suspended its windows have no focus whatever the platform says, which is kept for the resume.
     pub fn focus_changed(&mut self, events: &mut EventQueue, window: Rid<Window>, focused: bool) {
         self.unfocus(window);
         if focused {
@@ -59,6 +62,7 @@ impl<K: PartialEq, B: PartialEq> WindowInput<K, B> {
 
     fn release_all(&mut self, events: &mut EventQueue, window: Rid<Window>) {
         self.mouse.release_all(events, window);
+        self.touch.cancel_all(events, window);
         self.keys.release_all(events, window);
         self.ime_keys.forget_window(window);
     }
@@ -80,6 +84,7 @@ impl<K: PartialEq, B: PartialEq> WindowInput<K, B> {
             .mouse
             .windows_held()
             .into_iter()
+            .chain(self.touch.windows_held())
             .chain(self.keys.windows_held())
         {
             self.release_all(events, window);
@@ -118,6 +123,7 @@ impl<K: PartialEq, B: PartialEq> WindowInput<K, B> {
     pub fn forget(&mut self, window: Rid<Window>) {
         self.keys.forget(window);
         self.mouse.forget(window);
+        self.touch.forget(window);
         self.ime_keys.forget_window(window);
         self.unfocus(window);
     }
@@ -127,13 +133,13 @@ impl<K: PartialEq, B: PartialEq> WindowInput<K, B> {
 mod tests {
     use buckminster_core::event::EventPayload;
     use buckminster_core::ffi::Flags;
-    use buckminster_input::MouseButton;
     use buckminster_input::keycode::KeyCode;
+    use buckminster_input::{MouseButton, TouchPhase};
 
     use super::*;
-    use crate::{EventKey, EventMouseButton, EventMouseInsideChanged};
+    use crate::{EventKey, EventMouseButton, EventMouseInsideChanged, EventTouch};
 
-    type Input = WindowInput<u32, u32>;
+    type Input = WindowInput<u32, u32, u32>;
 
     fn window(raw: u64) -> Rid<Window> {
         Rid::from_raw(raw)
@@ -182,6 +188,10 @@ mod tests {
                 e.button,
                 up(e.pressed, e.cancelled)
             )
+        } else if type_id == EventTouch::TYPE_ID.raw() {
+            let e: EventTouch = read(payload);
+            let down = e.phase == TouchPhase::Down;
+            format!("{} touch {}", e.window.raw(), up(down, e.cancelled))
         } else if type_id == EventMouseInsideChanged::TYPE_ID.raw() {
             let e: EventMouseInsideChanged = read(payload);
             format!("{} inside {}", e.window.raw(), e.inside)
@@ -196,7 +206,7 @@ mod tests {
         }
     }
 
-    // A key and a mouse button down in `window`.
+    // A key, a mouse button and a finger down in `window`.
     fn hold(input: &mut Input, events: &mut EventQueue, window: Rid<Window>) {
         let none = Flags::empty();
         input.keys.key(
@@ -215,6 +225,7 @@ mod tests {
         input
             .mouse
             .button(events, window, 1, MouseButton::Left, true, none);
+        input.touch.down(events, window, 1, 2.0, 2.0);
     }
 
     #[buckminster_test_support::test]
@@ -231,6 +242,7 @@ mod tests {
             lines(&mut events),
             [
                 "1 Left up cancelled",
+                "1 touch up cancelled",
                 "1 KeyA up cancelled",
                 "1 focus false"
             ]
@@ -258,9 +270,11 @@ mod tests {
             lines(&mut events),
             [
                 "1 Left up cancelled",
+                "1 touch up cancelled",
                 "1 KeyA up cancelled",
                 "1 focus false",
                 "2 Left up cancelled",
+                "2 touch up cancelled",
                 "2 KeyA up cancelled",
                 "9 inside false",
                 "Suspended"
