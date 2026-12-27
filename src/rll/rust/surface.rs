@@ -406,7 +406,109 @@ unsafe fn configure_raw(
     unsafe { wg::wgpuSurfaceConfigure(surface, &configuration) };
 }
 
+// What presents to a source's window, or None, with the reason logged, when the provider makes nothing of it. `kind` must have been read from a window that is still alive.
+fn backing_from_source(ctx: DeviceCtx, kind: SurfaceSourceKind, call: &str) -> Option<Backing> {
+    let descriptor_label = no_label();
+    // SAFETY: `kind` was read from the source's window, which the entry owns and drops only after releasing the surface; raw-window-handle's contract is that an object's handles last as long as it does (the reading wgpu's safe create_surface relies on). An X window id is outside that promise: a stale one is an X protocol error, not memory unsafety.
+    // Each chain struct is a local that lives through the create call, which copies what it needs.
+    let surface = unsafe {
+        match kind {
+            SurfaceSourceKind::Wayland { display, surface } => {
+                let mut chained = wg::WGPUSurfaceSourceWaylandSurface {
+                    chain: wg::WGPUChainedStruct {
+                        next: ptr::null_mut(),
+                        sType: wg::WGPUSType_WGPUSType_SurfaceSourceWaylandSurface,
+                    },
+                    display,
+                    surface,
+                };
+                let descriptor = wg::WGPUSurfaceDescriptor {
+                    nextInChain: &raw mut chained.chain,
+                    label: descriptor_label,
+                };
+                wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
+            }
+            SurfaceSourceKind::Xlib { display, window } => {
+                let mut chained = wg::WGPUSurfaceSourceXlibWindow {
+                    chain: wg::WGPUChainedStruct {
+                        next: ptr::null_mut(),
+                        sType: wg::WGPUSType_WGPUSType_SurfaceSourceXlibWindow,
+                    },
+                    display,
+                    window,
+                };
+                let descriptor = wg::WGPUSurfaceDescriptor {
+                    nextInChain: &raw mut chained.chain,
+                    label: descriptor_label,
+                };
+                wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
+            }
+            SurfaceSourceKind::WindowsHwnd { hinstance, hwnd } => {
+                let mut chained = wg::WGPUSurfaceSourceWindowsHWND {
+                    chain: wg::WGPUChainedStruct {
+                        next: ptr::null_mut(),
+                        sType: wg::WGPUSType_WGPUSType_SurfaceSourceWindowsHWND,
+                    },
+                    hinstance,
+                    hwnd,
+                };
+                let descriptor = wg::WGPUSurfaceDescriptor {
+                    nextInChain: &raw mut chained.chain,
+                    label: descriptor_label,
+                };
+                wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
+            }
+            #[cfg(target_os = "macos")]
+            SurfaceSourceKind::MetalLayer { layer } => {
+                let mut chained = wg::WGPUSurfaceSourceMetalLayer {
+                    chain: wg::WGPUChainedStruct {
+                        next: ptr::null_mut(),
+                        sType: wg::WGPUSType_WGPUSType_SurfaceSourceMetalLayer,
+                    },
+                    // The layer value lives through the create call, which retains the layer.
+                    layer: layer.as_ptr().as_ptr(),
+                };
+                let descriptor = wg::WGPUSurfaceDescriptor {
+                    nextInChain: &raw mut chained.chain,
+                    label: descriptor_label,
+                };
+                wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
+            }
+            SurfaceSourceKind::Offscreen => {
+                return Some(Backing::Offscreen(OffscreenImage::empty()));
+            }
+            #[cfg(target_os = "emscripten")]
+            SurfaceSourceKind::Canvas { selector } => {
+                if !canvas_found(&selector) {
+                    return Some(Backing::PendingCanvas(selector));
+                }
+                canvas_surface(ctx.instance, &selector)
+            }
+        }
+    };
+    if surface.is_null() {
+        log::error!(
+            "{call}: wgpuInstanceCreateSurface returned null on demesne {:#x}; the surface has nothing to present to",
+            ctx.demesne.raw()
+        );
+        return None;
+    }
+    Some(Backing::Surface(surface))
+}
+
 impl SurfaceEntry {
+    fn new(backing: Backing, window: Option<Box<dyn SurfaceWindow>>) -> SurfaceEntry {
+        SurfaceEntry {
+            backing,
+            config: SurfaceConfig::NeverConfigured,
+            frame: Frame::None,
+            frame_leak_reported: false,
+            lost_streak: 0,
+            first_present_logged: false,
+            _window: window,
+        }
+    }
+
     // Makes a pending canvas's surface if its canvas has arrived, configured as the entry is; false while it hasn't.
     #[cfg(target_os = "emscripten")]
     fn arrive(
@@ -433,27 +535,56 @@ impl SurfaceEntry {
             ));
         }
         self.backing = Backing::Surface(created);
-        if let SurfaceConfig::Configured {
+        self.configure_backing(ctx.live().device);
+        Ok(true)
+    }
+
+    // Gives the backing the configuration the entry stores. Nothing to do for one that isn't configured, or for a canvas that hasn't arrived, which is configured when it does.
+    fn configure_backing(&mut self, device: wg::WGPUDevice) {
+        let SurfaceConfig::Configured {
             format,
             base,
             usage,
             width,
             height,
         } = self.config
-        {
-            unsafe {
-                configure_raw(
-                    created,
-                    ctx.live().device,
-                    base,
-                    stored_view_format(format, base),
-                    usage,
-                    width,
-                    height,
-                )
-            };
+        else {
+            return;
+        };
+        let view_format = stored_view_format(format, base);
+        match &mut self.backing {
+            Backing::Surface(raw) => unsafe {
+                configure_raw(*raw, device, base, view_format, usage, width, height)
+            },
+            #[cfg(target_os = "emscripten")]
+            Backing::PendingCanvas(_) => {}
+            Backing::Offscreen(image) => {
+                let view_formats = view_format.as_slice();
+                let descriptor = wg::WGPUTextureDescriptor {
+                    nextInChain: ptr::null_mut(),
+                    label: no_label(),
+                    usage: usage | wg::WGPUTextureUsage_CopySrc,
+                    dimension: wg::WGPUTextureDimension_WGPUTextureDimension_2D,
+                    size: wg::WGPUExtent3D {
+                        width,
+                        height,
+                        depthOrArrayLayers: 1,
+                    },
+                    format: base,
+                    mipLevelCount: 1,
+                    sampleCount: 1,
+                    viewFormatCount: view_formats.len(),
+                    viewFormats: view_formats.as_ptr(),
+                };
+                // A new image, so neither the last presented frame nor a capture of it carries over.
+                *image = OffscreenImage {
+                    texture: Some(OffscreenTexture(unsafe {
+                        wg::wgpuDeviceCreateTexture(device, &descriptor)
+                    })),
+                    ..OffscreenImage::empty()
+                };
+            }
         }
-        Ok(true)
     }
 
     // An offscreen surface's image; refuses a window's surface, which test support has no business reading.
@@ -575,7 +706,7 @@ impl SurfaceEntry {
         const CALL: &str = "render_surface_get_current_texture";
         let gpu = ctx.live();
         let abandoned = self.frame_settle(surface, CALL)?;
-        let (format, base, usage, width, height) = match self.config {
+        let (format, width, height) = match self.config {
             SurfaceConfig::NeverConfigured => {
                 return Err(FfiError::new(
                     FfiCode::InvalidArgument,
@@ -586,11 +717,10 @@ impl SurfaceEntry {
             SurfaceConfig::ZeroSized => return Ok(None),
             SurfaceConfig::Configured {
                 format,
-                base,
-                usage,
                 width,
                 height,
-            } => (format, base, usage, width, height),
+                ..
+            } => (format, width, height),
         };
         let vocabulary_format = RenderTextureFormat::from_wgpu(format)
             .expect("Configure accepts only vocabulary formats");
@@ -622,17 +752,7 @@ impl SurfaceEntry {
         if abandoned {
             // A canvas hands out a fresh texture each turn whatever happened to the last, so only a native swapchain needs recreating.
             #[cfg(not(target_os = "emscripten"))]
-            unsafe {
-                configure_raw(
-                    raw,
-                    gpu.device,
-                    base,
-                    stored_view_format(format, base),
-                    usage,
-                    width,
-                    height,
-                )
-            };
+            self.configure_backing(gpu.device);
             self.frame = Frame::None;
         }
         // The texture is ReturnedWithOwnership on every status, so each skip releases it.
@@ -663,7 +783,7 @@ impl SurfaceEntry {
                 wg::WGPUSurfaceGetCurrentTextureStatus_WGPUSurfaceGetCurrentTextureStatus_Outdated => {
                     release_texture();
                     if attempt == 0 {
-                        unsafe { configure_raw(raw, gpu.device, base, stored_view_format(format, base), usage, width, height) };
+                        self.configure_backing(gpu.device);
                         continue;
                     }
                     log::debug!("{CALL}: surface {:#x} still outdated after reconfigure; skipping the frame", surface.raw());
@@ -728,117 +848,10 @@ impl SurfaceEntry {
             );
             return None;
         }
-        if let SurfaceSourceKind::Offscreen = kind {
-            return Some(SurfaceEntry {
-                backing: Backing::Offscreen(OffscreenImage::empty()),
-                config: SurfaceConfig::NeverConfigured,
-                frame: Frame::None,
-                frame_leak_reported: false,
-                lost_streak: 0,
-                first_present_logged: false,
-                _window: window,
-            });
-        }
-        let descriptor_label = no_label();
-        // SAFETY: `kind` was read from `window`, which the entry owns and drops only after releasing the surface; raw-window-handle's contract is that an object's handles last as long as it does (the reading wgpu's safe create_surface relies on). An X window id is outside that promise: a stale one is an X protocol error, not memory unsafety.
-        // Each chain struct is a local that lives through the create call, which copies what it needs.
-        let surface = unsafe {
-            match kind {
-                SurfaceSourceKind::Wayland { display, surface } => {
-                    let mut chained = wg::WGPUSurfaceSourceWaylandSurface {
-                        chain: wg::WGPUChainedStruct {
-                            next: ptr::null_mut(),
-                            sType: wg::WGPUSType_WGPUSType_SurfaceSourceWaylandSurface,
-                        },
-                        display,
-                        surface,
-                    };
-                    let descriptor = wg::WGPUSurfaceDescriptor {
-                        nextInChain: &raw mut chained.chain,
-                        label: descriptor_label,
-                    };
-                    wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
-                }
-                SurfaceSourceKind::Xlib { display, window } => {
-                    let mut chained = wg::WGPUSurfaceSourceXlibWindow {
-                        chain: wg::WGPUChainedStruct {
-                            next: ptr::null_mut(),
-                            sType: wg::WGPUSType_WGPUSType_SurfaceSourceXlibWindow,
-                        },
-                        display,
-                        window,
-                    };
-                    let descriptor = wg::WGPUSurfaceDescriptor {
-                        nextInChain: &raw mut chained.chain,
-                        label: descriptor_label,
-                    };
-                    wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
-                }
-                SurfaceSourceKind::WindowsHwnd { hinstance, hwnd } => {
-                    let mut chained = wg::WGPUSurfaceSourceWindowsHWND {
-                        chain: wg::WGPUChainedStruct {
-                            next: ptr::null_mut(),
-                            sType: wg::WGPUSType_WGPUSType_SurfaceSourceWindowsHWND,
-                        },
-                        hinstance,
-                        hwnd,
-                    };
-                    let descriptor = wg::WGPUSurfaceDescriptor {
-                        nextInChain: &raw mut chained.chain,
-                        label: descriptor_label,
-                    };
-                    wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
-                }
-                #[cfg(target_os = "macos")]
-                SurfaceSourceKind::MetalLayer { layer } => {
-                    let mut chained = wg::WGPUSurfaceSourceMetalLayer {
-                        chain: wg::WGPUChainedStruct {
-                            next: ptr::null_mut(),
-                            sType: wg::WGPUSType_WGPUSType_SurfaceSourceMetalLayer,
-                        },
-                        // The layer value lives through the create call, which retains the layer.
-                        layer: layer.as_ptr().as_ptr(),
-                    };
-                    let descriptor = wg::WGPUSurfaceDescriptor {
-                        nextInChain: &raw mut chained.chain,
-                        label: descriptor_label,
-                    };
-                    wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
-                }
-                SurfaceSourceKind::Offscreen => unreachable!("made above, with no WGPUSurface"),
-                #[cfg(target_os = "emscripten")]
-                SurfaceSourceKind::Canvas { selector } => {
-                    if !canvas_found(&selector) {
-                        return Some(SurfaceEntry {
-                            backing: Backing::PendingCanvas(selector),
-                            config: SurfaceConfig::NeverConfigured,
-                            frame: Frame::None,
-                            frame_leak_reported: false,
-                            lost_streak: 0,
-                            first_present_logged: false,
-                            _window: window,
-                        });
-                    }
-                    canvas_surface(ctx.instance, &selector)
-                }
-            }
-        };
-        if surface.is_null() {
-            log::error!(
-                "render_surface_create: wgpuInstanceCreateSurface returned null on demesne {:#x}; returning the null handle",
-                ctx.demesne.raw()
-            );
-            return None;
-        }
-        Some(SurfaceEntry {
-            backing: Backing::Surface(surface),
-            config: SurfaceConfig::NeverConfigured,
-            frame: Frame::None,
-            frame_leak_reported: false,
-            lost_streak: 0,
-            first_present_logged: false,
-            _window: window,
-        })
+        Some(SurfaceEntry::new(
+            backing_from_source(ctx, kind, "render_surface_create")?,
+            window,
+        ))
     }
 
     /// The format to configure this surface with: always an sRGB-encoding one, so shaders write linear color and the GPU encodes it for the display. The first such format the surface prefers, offered through a view format where the surface itself lists only the unorm one. Fails when the surface can present no sRGB-encoding format (one offering only float formats).
@@ -884,7 +897,7 @@ impl SurfaceEntry {
         // Checked here rather than left to the provider: a configure it rejected would leave this entry describing a configuration the surface doesn't have.
         let format = configuration.format.to_wgpu();
         let (native, usages) = self.capabilities(gpu.adapter, CALL)?;
-        let Some((base, view_format)) = format_configured(&native, format) else {
+        let Some((base, _)) = format_configured(&native, format) else {
             return Err(FfiError::new(
                 FfiCode::InvalidArgument,
                 format!(
@@ -906,48 +919,6 @@ impl SurfaceEntry {
                 ),
             ));
         }
-        // A pending canvas gets this configuration when it arrives.
-        match &mut self.backing {
-            Backing::Surface(raw) => unsafe {
-                configure_raw(
-                    *raw,
-                    gpu.device,
-                    base,
-                    view_format,
-                    usage,
-                    configuration.width,
-                    configuration.height,
-                )
-            },
-            #[cfg(target_os = "emscripten")]
-            Backing::PendingCanvas(_) => {}
-            Backing::Offscreen(image) => {
-                let view_formats = view_format.as_slice();
-                let descriptor = wg::WGPUTextureDescriptor {
-                    nextInChain: ptr::null_mut(),
-                    label: no_label(),
-                    usage: usage | wg::WGPUTextureUsage_CopySrc,
-                    dimension: wg::WGPUTextureDimension_WGPUTextureDimension_2D,
-                    size: wg::WGPUExtent3D {
-                        width: configuration.width,
-                        height: configuration.height,
-                        depthOrArrayLayers: 1,
-                    },
-                    format: base,
-                    mipLevelCount: 1,
-                    sampleCount: 1,
-                    viewFormatCount: view_formats.len(),
-                    viewFormats: view_formats.as_ptr(),
-                };
-                // A new image, so neither the last presented frame nor a capture of it carries over.
-                *image = OffscreenImage {
-                    texture: Some(OffscreenTexture(unsafe {
-                        wg::wgpuDeviceCreateTexture(gpu.device, &descriptor)
-                    })),
-                    ..OffscreenImage::empty()
-                };
-            }
-        }
         self.config = SurfaceConfig::Configured {
             format,
             base,
@@ -955,6 +926,7 @@ impl SurfaceEntry {
             width: configuration.width,
             height: configuration.height,
         };
+        self.configure_backing(gpu.device);
         self.frame = Frame::None;
         Ok(())
     }
