@@ -80,8 +80,6 @@ HOSTS = tuple(Host(platform, arch) for platform, arch in itertools.product(Platf
 BASE_SCONS_TARGETS: tuple[str, ...] = ("build",)
 BASE_TOOLCHAINS: frozenset[Need] = BUILD
 
-_NO_PLATFORMS: Mapping[Platform, str] = MappingProxyType({})
-
 # Turns on a run's desktop rows (Row.desktop) on a shared desktop (Platform.shared_desktop), which otherwise don't run there: they put windows over the user's own and take input focus. A CI job that runs them must set it to 1.
 DESKTOP_OPT_IN = "BUCKMINSTER_ALLOW_DESKTOP_INPUT"
 # The hold every desktop row takes on a shared desktop (sections.HOLDS).
@@ -105,7 +103,7 @@ class Row(Generic[ContextT]):
     toolchains: frozenset[Need] = frozenset()
     scons_targets: tuple[str, ...] = ()
     # Platforms the row can't run on yet, each with the reason the summary prints: every blocker, so lifting one doesn't leave the row to crash on the next.
-    unsupported: Mapping[Platform, str] = _NO_PLATFORMS
+    unsupported: Mapping[Platform, str] = dataclasses.field(default_factory=lambda: MappingProxyType({}))
     # Shows a window on the session's own desktop on a platform where no display is a test's own (Platform.shared_desktop): such rows hold the desktop one at a time and run only on the user's opt-in (DESKTOP_OPT_IN), both derived here (holds_on, unrunnable).
     desktop: bool = False
 
