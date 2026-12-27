@@ -172,6 +172,29 @@ def pe_pdb_id(data: bytes) -> PdbId | None:
     return None
 
 
+_MSF_MAGIC = b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\0\0\0"
+
+
+def native_pdb_guid(data: bytes) -> str:
+    """The GUID of a native PDB, which the CodeView record of the PE file it belongs to names (PdbId.guid). An MSF file: blocks, whose directory lists each stream's size and then its blocks; the GUID is in stream 1, after its version, signature and age. Raises BinaryError for any other file, a portable PDB included."""
+    if data[:len(_MSF_MAGIC)] != _MSF_MAGIC:
+        raise BinaryError("not a native PDB")
+    block_size, _, _, directory_size, _, map_block = _unpack("<6I", data, len(_MSF_MAGIC))
+    directory_blocks = _unpack(f"<{(directory_size + block_size - 1) // block_size}I", data, map_block * block_size)
+    directory = b"".join(data[block * block_size:(block + 1) * block_size] for block in directory_blocks)
+    (stream_count,) = _unpack("<I", directory, 0)
+    sizes = _unpack(f"<{stream_count}I", directory, 4)
+    if stream_count < 2 or sizes[1] < 28:
+        raise BinaryError("a native PDB without its info stream")
+    # A stream that was deleted has size -1 and no blocks.
+    before = 0 if sizes[0] == 0xFFFFFFFF else (sizes[0] + block_size - 1) // block_size
+    (info_block,) = _unpack("<I", directory, 4 + 4 * stream_count + 4 * before)
+    guid = data[info_block * block_size + 12:info_block * block_size + 28]
+    if len(guid) != 16:
+        raise BinaryError("truncated native PDB")
+    return str(uuid.UUID(bytes_le=guid))
+
+
 def _metadata_streams(data: bytes, root: int) -> dict[bytes, tuple[int, int]]:
     """The streams of the ECMA-335 metadata whose root (its BSJB signature) is at `root`: each name with its absolute offset and size."""
     signature, version_length = _unpack("<I8xI", data, root)

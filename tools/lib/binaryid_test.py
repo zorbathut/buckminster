@@ -198,6 +198,30 @@ class PeIdentity(unittest.TestCase):
 
 
 
+def _native_pdb(guid: uuid.UUID, stream_zero: int) -> bytes:
+    """An MSF file of 512-byte blocks: the superblock, the directory's block list, the directory, stream 0's blocks (`stream_zero` bytes, or none for a deleted one, size -1), then stream 1, the info stream, naming `guid`."""
+    block = 512
+    zero_blocks = 0 if stream_zero == 0xFFFFFFFF else (stream_zero + block - 1) // block
+    directory = struct.pack("<3I", 2, stream_zero, 28) + struct.pack(f"<{zero_blocks + 1}I", *range(3, 4 + zero_blocks))
+    superblock = b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\0\0\0" + struct.pack("<6I", block, 1, 4 + zero_blocks, len(directory), 0, 1)
+    info = struct.pack("<3I", 20000404, 0, 1) + guid.bytes_le
+    return b"".join(part.ljust(block, b"\0") for part in (superblock, struct.pack("<I", 2), directory, *[b""] * zero_blocks, info))
+
+
+class NativePdb(unittest.TestCase):
+    def test_its_guid_is_read_from_the_info_stream_past_stream_zero(self) -> None:
+        guid = uuid.UUID("11223344-5566-7788-99aa-bbccddeeff00")
+        for stream_zero in (0, 100, 1500, 0xFFFFFFFF):
+            with self.subTest(stream_zero=stream_zero):
+                self.assertEqual(binaryid.native_pdb_guid(_native_pdb(guid, stream_zero)), str(guid))
+
+    def test_another_kind_of_file_and_a_truncated_one_are_refused(self) -> None:
+        whole = _native_pdb(uuid.uuid4(), 100)
+        for data in (b"BSJB" + bytes(200), pe_fixture(None, _CODEVIEW, None), whole[:-512]):
+            with self.assertRaises(binaryid.BinaryError):
+                binaryid.native_pdb_guid(data)
+
+
 def _attributed_assembly(attributes: list[tuple[int, int, bytes]], wide_heaps: bool) -> bytes:
     """An assembly whose metadata holds a Module row, TypeRefs to a decoy attribute (row 1) and System.Diagnostics.DebuggableAttribute (row 2), a TypeDef, MethodDef and Param row, a constructor MemberRef on each TypeRef (same rows), and a CustomAttribute row per (HasCustomAttribute parent, MemberRef row, value blob)."""
     width = "<I" if wide_heaps else "<H"

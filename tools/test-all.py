@@ -19,7 +19,7 @@ import time
 import traceback
 from collections.abc import Callable, Generator, Mapping
 from types import MappingProxyType
-from typing import cast
+from typing import Any, cast
 
 from lib import binaryid
 from lib import browsers
@@ -34,6 +34,7 @@ from lib import linkset
 from lib import matrix
 from lib import notices
 from lib import provision
+from lib import platforms
 from lib import projectgen
 from lib import projectsmoke
 from lib import rustc
@@ -54,7 +55,6 @@ from lib import webvariant
 from lib import windowlost
 from lib import windowsmoke
 from lib import xsession
-from lib.arch import Arch
 
 def _banner(name: str) -> None:
     print()
@@ -254,7 +254,7 @@ def _run_web_page_notice(firefox: str, variant: webvariant.WebVariant) -> bool:
     return _report_page(lambda: websmoke.run_notice(firefox, wasmnative.served_dir(projectgen.web_publish_dir(layout, variant)), variant.isolated))
 
 
-# An export row's folder, in the tree's own folder for them (buildguard.TEST_EXPORTS), which crash recovery spares, since an export refuses a folder recovery would delete. The web export lasts until its row's next run clears it, so the rows that read it find it; they need the row, so they never read one an earlier run left. The Linux export, which nothing else reads, its row removes on passing, being the larger. The readers' failure dumps go under _export_smoke_dir, which the row clears with the export.
+# An export row's folder, in the tree's own folder for them (buildguard.TEST_EXPORTS), which crash recovery spares, since an export refuses a folder recovery would delete. The web export lasts until its row's next run clears it, so the rows that read it find it; they need the row, so they never read one an earlier run left. The desktop export, which nothing else reads, its row removes on passing, being the larger. The readers' failure dumps go under _export_smoke_dir, which the row clears with the export.
 def _export_out(row_name: str) -> str:
     return os.path.join(util.repo_root(), buildguard.TEST_EXPORTS, row_name)
 
@@ -310,15 +310,41 @@ def _content_problems(source: str, shipped: str) -> list[str]:
     return problems
 
 
-def _export_linux(context: "Context") -> bool:
-    """The desktop export row, with the symbols shipped (the web row keeps them, so both modes run): the demo exported for linux-x64 (whose own leak scan, pathleaks.py, refuses any path of this machine) runs headless from its folder alone; each assembly carries its repository's revision; each debug file the record names sits beside its binary, the Rust library's matching it by build-id; and the demo's content ships beside the executable unchanged."""
-    out = _export_demo(context, "linux-x64", "export-linux-x64", export.SYMBOLS_SHIP)
+def _native_binary_problems(game: str, platform: platforms.Platform, binary: dict[str, Any]) -> list[str]:
+    """Whether the engine's native library, which the record's entry `binary` describes, belongs to its debug file, and it, the wgpu-native beside it and the executable are built for `platform`."""
+    problems: list[str] = []
+    debug_file = os.path.join(game, binary["debug_files"][0])
+    # One that isn't there is reported with every other missing debug file (_export_desktop).
+    if os.path.isfile(debug_file):
+        with open(debug_file, "rb") as handle:
+            debug = handle.read()
+        if platform.debug_split == platforms.DebugSplit.GNU_DEBUGLINK:
+            matches = binaryid.elf_build_id(debug) == binary["elf_build_id"]
+        else:
+            matches = binaryid.native_pdb_guid(debug) == binary["pdb_guid"]
+        if not matches:
+            problems.append(f"{binary['debug_files'][0]} isn't {binary['path']}'s: their ids differ")
+    for name in (platform.library, platform.wgpu_native, platform.executable("BuckminsterDemo")):
+        with open(os.path.join(game, name), "rb") as handle:
+            arch = binaryid.architecture(handle.read())
+        if arch != platform.host.arch:
+            problems.append(f"{name} is built for {arch.value}, not {platform.host.arch.value}")
+    return problems
+
+
+def _export_desktop(context: "Context") -> bool:
+    """The desktop export row, with the symbols shipped (the web row keeps them, so both modes run): the demo exported for this host's platform (whose own leak scan, pathleaks.py, refuses any path of this machine) runs headless from its folder alone; each assembly carries its repository's revision; each debug file the record names sits beside its binary, the Rust library's matching it by the id they share; the native binaries are built for the platform's architecture; and the demo's content ships beside the executable unchanged."""
+    platform = platforms.exported_by(matrix.Host.current())
+    if platform is None:
+        print(f"FAIL: no desktop export target builds on {matrix.Host.current().name}")
+        return False
+    out = _export_demo(context, platform.name, _EXPORT_DESKTOP_ROW, export.SYMBOLS_SHIP)
     if out is None:
         return False
     game = os.path.join(out, export.GAME_DIR)
     with open(os.path.join(out, export.SYMBOLS_DIR, export.RECORD_FILE), encoding="utf-8") as handle:
         record = json.load(handle)
-    problems = _stamp_problems(game, record, [binary["path"] for binary in record["binaries"] if binary["path"].endswith(".dll")])
+    problems = _stamp_problems(game, record, [binary["path"] for binary in record["binaries"] if "mvid" in binary])
     problems += _content_problems(os.path.join(util.repo_root(), "demo", "usergame", projectgen.CONTENT_DIR), os.path.join(game, projectgen.CONTENT_DIR))
     problems += _link_set_notice_problems(context.tc.cargo, game, notices.DESKTOP_ROOT, None)
     # The headless run never reads content, so the option that finds it beside the executable is checked where it lands.
@@ -335,13 +361,11 @@ def _export_linux(context: "Context") -> bool:
         problems.append(f"the export's project name option is {options.get('Buckminster.ProjectName')!r}, not {name!r}")
     for binary in record["binaries"]:
         problems += [f"{binary['path']}'s debug file {debug} isn't beside it in game/" for debug in binary["debug_files"] if not os.path.isfile(os.path.join(game, debug))]
-        if "elf_build_id" in binary:
-            with open(os.path.join(game, binary["debug_files"][0]), "rb") as handle:
-                if binaryid.elf_build_id(handle.read()) != binary["elf_build_id"]:
-                    problems.append(f"{binary['debug_files'][0]}'s build-id isn't {binary['path']}'s")
+    (native,) = [binary for binary in record["binaries"] if binary["path"] == platform.library]
+    problems += _native_binary_problems(game, platform, native)
     for problem in problems:
         print(f"FAIL: {problem}")
-    executable = os.path.join(game, "BuckminsterDemo")
+    executable = os.path.join(game, platform.executable("BuckminsterDemo"))
     print("Executing: " + executable + " --headless")
     # No DOTNET_ROOT: a self-contained export must run without the .NET install the tool uses.
     env = {name: value for name, value in os.environ.items() if name != "DOTNET_ROOT"}
@@ -363,6 +387,8 @@ def _export_linux(context: "Context") -> bool:
     return True
 
 
+# The desktop export's row.
+_EXPORT_DESKTOP_ROW = "export-desktop"
 # The web export's row, which its page rows need and read from, and the target it exports.
 _EXPORT_WEB_ROW = "export-web-release"
 _EXPORT_WEB_TARGET = "web-release"
@@ -400,8 +426,10 @@ def _link_set_notice_problems(cargo: str, game: str, root: str, triple: str | No
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
     linked_names = {crate.name for crate in linked}
+    # The notices of the wgpu-native shipped beside the library name its own crates, which may be ones only a left-out package links into the library.
+    beside = notices.read_text(notices.wgpu_native_notices_path(target)) if root == notices.DESKTOP_ROOT else ""
     problems = [f"{path} doesn't name {crate.name} {crate.version}, which the demo's packages link" for crate in linked if not crate.workspace and f"\n{crate.name} {crate.version}" not in text]
-    problems += [f"{path} names {crate.name} {crate.version}, which only packages the demo leaves out link" for crate in every if not crate.workspace and crate.name not in linked_names and f"\n{crate.name} {crate.version}" in text]
+    problems += [f"{path} names {crate.name} {crate.version}, which only packages the demo leaves out link" for crate in every if not crate.workspace and crate.name not in linked_names and f"\n{crate.name} {crate.version}" in text and f"\n{crate.name} {crate.version}" not in beside]
     fonts = notices.font_components(linked)
     carries_inter = f"\n{notices.INTER_EXPECTED}" in text
     if fonts and not carries_inter:
@@ -536,7 +564,7 @@ def _blockers(*reasons: Mapping[matrix.Platform, str]) -> Mapping[matrix.Platfor
 
 # Why rows can't run on a platform yet, beyond their browser's own reasons (browsers.Browser.unsupported): the reasons the summary prints. _PAGE_SMOKE is the page smoke's under xdotool input.
 _PAGE_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "it drives the page with xdotool on Xvfb, X11-only until the Win32 input driver lands", matrix.Platform.MACOS: "it drives the page with xdotool on Xvfb, X11-only"})
-_EXPORT_LINUX = MappingProxyType({matrix.Platform.WINDOWS: "exports linux-x64, which builds only on Linux; windows-x64 is checked by hand", matrix.Platform.MACOS: "exports linux-x64, which builds only on Linux"})
+_EXPORT_DESKTOP = MappingProxyType({platform: f"nothing exports a {platform.value} desktop game yet" for platform in matrix.Platform if not any(target.host.platform is platform for target in platforms.PLATFORMS)})
 _WINDOWED_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until the Win32 input driver lands", matrix.Platform.MACOS: "it drives the window with xdotool on Xvfb and captures it with ImageMagick, X11-only until a macOS input driver lands (System Events can't hold a key down)"})
 _WINDOW_LOST_SMOKE = MappingProxyType({matrix.Platform.WINDOWS: "X11-only by nature: no other platform lets another process destroy a window", matrix.Platform.MACOS: "X11-only by nature: no other platform lets another process destroy a window"})
 _PROJECT_DESKTOP = MappingProxyType({matrix.Platform.WINDOWS: "finds the window with xdotool on Xvfb and asks it to close through libX11, X11-only until a Win32 close request lands"})
@@ -858,8 +886,8 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         # After the wasm rows, since the demo project's web runs take its page from the default variant's page publish.
         *_projects_rows(project_dirs),
         matrix.Row("cs-desktop-quit", matrix.DESKTOP, lambda context: _run_project_quit(context.tc.dotnet), holds=("shared-tree",), unsupported=_QUIT, desktop=True),
-        # The release exports (tools/lib/export.py), each run through the command's own entry point. They hold cargo, since each builds its native library for the demo's packages itself (the parent has built their scons targets already, so the export's scons run finds them current); their MSBuild lanes are their own. The AOT web exports and windows-x64 are checked by hand.
-        matrix.Row("export-linux-x64", matrix.DESKTOP, _export_linux, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target("linux-x64", matrix.Host(matrix.Platform.LINUX, Arch.X64)))), unsupported=_EXPORT_LINUX),
+        # The release exports (tools/lib/export.py), each run through the command's own entry point. They hold cargo, since each builds its native library for the demo's packages itself (the parent has built their scons targets already, so the export's scons run finds them current); their MSBuild lanes are their own. The AOT web exports are checked by hand.
+        matrix.Row(_EXPORT_DESKTOP_ROW, matrix.DESKTOP, _export_desktop, holds=("cargo",), scons_targets=tuple(buildtargets.executable_targets(None, buildtargets.BuildKind.EXPORT)), unsupported=_EXPORT_DESKTOP),
         # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page rows, one per browser, hold nothing while their browser runs.
         matrix.Row(_EXPORT_WEB_ROW, matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target(_EXPORT_WEB_TARGET, matrix.Host.current())))),
         *[matrix.Row(_page_smoke_name(browser, _EXPORT_WEB_ROW + "-page"), matrix.web_target(webvariant.DEFAULT), _export_web_page(browser), needs=(_EXPORT_WEB_ROW,), toolchains=_page_smoke_needs(browser), unsupported=_page_smoke_blockers(browser), desktop=not browser.headless) for browser in browsers.ALL],
