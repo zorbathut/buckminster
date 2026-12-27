@@ -408,6 +408,18 @@ class CoverageTests(unittest.TestCase):
             _touch(os.path.join(tree, "stray-output", "nested", "x"))
             self.assertEqual(buildguard.uncovered_outputs(tree), ["stray-output/"])
 
+    def test_claude_codes_files_are_never_outputs_whatever_they_are_called(self) -> None:
+        with _fixture() as tree:
+            with open(os.path.join(tree, ".gitignore"), "w", encoding="utf-8") as handle:
+                handle.write("**/.claude/test-session.lock\n**/.claude/test-mailbox/\n/stray-output/\n")
+            _touch(os.path.join(tree, ".claude", "test-session.lock"))
+            _touch(os.path.join(tree, ".claude", "test-mailbox", "x"))
+            # Beside a source: git lists a directory of nothing but ignored files as itself.
+            _touch(os.path.join(tree, "src", "test-nested", "test-source.cs"))
+            _touch(os.path.join(tree, "src", "test-nested", ".claude", "test-session.lock"))
+            _touch(os.path.join(tree, "stray-output", "x"))
+            self.assertEqual(buildguard.uncovered_outputs(tree), ["stray-output/"])
+
     def test_test_alls_exports_are_ignored_and_neither_reported_nor_recovered(self) -> None:
         # The repository's own .gitignore, which must ignore the folder; the export refuses a folder recovery deletes (export.check_out_dir).
         with _fixture() as tree:
