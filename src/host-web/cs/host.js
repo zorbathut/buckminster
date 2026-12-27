@@ -863,16 +863,18 @@ export function diagnoseRenderFailure(stage, adapterUnavailable, gpu, secureCont
     if (android && !/Firefox\//.test(userAgent)) {
         return 'android-device';
     }
+    // Every browser on iOS and iPadOS is WebKit. On a Mac, Safari is WebKit, while Chrome, Edge and Firefox say their own names. An iPad's Safari says Macintosh, like a Mac's.
+    const webKit = /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && /Safari\//.test(userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(userAgent));
     if (gpu) {
-        // WebGPU is there and the browser gave no adapter: Firefox, for one, refuses adapters on its blocklist.
-        return 'adapter-refused';
+        // WebGPU is there and the browser gave no adapter: Firefox, for one, refuses adapters on its blocklist. Under WebKit that is the system's to fix: Apple's graphics drivers come with it.
+        return webKit ? 'apple-refused' : 'adapter-refused';
     }
     // Desktop Firefox turns WebGPU off with about:config's dom.webgpu.enabled, which is off by default where it hasn't shipped WebGPU (Linux and Intel Macs, as of 161). Firefox on Android keeps it off, with no about:config to set it in.
     if (/Firefox\//.test(userAgent)) {
         return android || /Mobile|Tablet/.test(userAgent) ? 'firefox-android' : 'firefox-pref';
     }
-    // Apple's WebKit offers WebGPU from iOS 26 and macOS 26 on, and every browser on iOS and iPadOS is WebKit. On a Mac, Safari is WebKit, while Chrome, Edge and Firefox say their own names. An iPad's Safari says Macintosh, like a Mac's.
-    if (/iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && /Safari\//.test(userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(userAgent))) {
+    // Apple's WebKit offers WebGPU from iOS 26 and macOS 26 on.
+    if (webKit) {
         return 'apple-update';
     }
     // Elsewhere Chrome and Edge ship WebGPU, so their lacking it is a policy or a build no setting of ours fixes.
@@ -928,6 +930,11 @@ const renderFailureCopy = {
     'adapter-refused': {
         title: 'The browser wouldn\'t give this game a graphics device',
         paragraphs: ['This browser has WebGPU, but refused the game a graphics adapter. Browsers do that for graphics cards or drivers they don\'t trust. Updating the graphics driver or the browser may help.'],
+        steps: [],
+    },
+    'apple-refused': {
+        title: '[PLACEHOLDER-COPY: The browser wouldn\'t give this game a graphics device]',
+        paragraphs: ['[PLACEHOLDER-COPY: This game draws with WebGPU, which this browser has but wouldn\'t start. Updating this device\'s system may help.]'],
         steps: [],
     },
     'unknown': {

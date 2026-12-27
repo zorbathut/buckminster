@@ -94,7 +94,7 @@ All notable changes to this project will be documented in this file.
 - Keys released while Command was held in macOS browsers incorrectly stayed held until pressed again.
 - Web windows incorrectly kept their focus, and their held keys and mouse buttons, while the browser window was in the background.
 - Blank or frozen web page, with no word to the player, when a game couldn't start or stopped with an error.
-- Wrong advice in the web page's render-failure notice for browsers without WebGPU, among them Chrome on Linux, Apple systems before iOS 26 and macOS 26, and Android.
+- Wrong advice in the web page's render-failure notice for browsers without WebGPU, among them Chrome on Linux, Apple systems before iOS 26 and macOS 26, and Android, and for Apple's browsers when they refuse the game a graphics device.
 - Web platform calls incorrectly failing for good after one of them panicked.
 - Native frames in Windows log and panic traces incorrectly named after the engine library's nearest export, for lack of its symbols beside it.
 - Intermittent crash on Windows with some AMD graphics drivers when several demesnes started or stopped rendering at once.
