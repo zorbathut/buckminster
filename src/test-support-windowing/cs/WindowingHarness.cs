@@ -77,6 +77,11 @@ public sealed class WindowingHarness
         Platform.Source.Push(new EventWindowCloseRequested { Window = window.NativeRid });
     }
 
+    public void PushBackRequested(Window window)
+    {
+        Platform.Source.Push(new EventWindowBackRequested { Window = window.NativeRid });
+    }
+
     public void PushLost(Window window)
     {
         Platform.Source.Push(new EventWindowLost { Window = window.NativeRid });

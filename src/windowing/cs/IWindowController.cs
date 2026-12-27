@@ -13,6 +13,8 @@ internal interface IWindowController
 
     void RaiseCloseRequested();
 
+    void RaiseBackRequested();
+
     void Lose();
 
     void RaiseFocusChanged(bool focused);

@@ -39,6 +39,9 @@ public sealed class UiWindowInput : IDisposable
     /// The mouse entering or leaving the window, passed on as it is: hover is the UI's, but where the mouse is stays the game's to know too.
     public event Action<Window, bool>? MouseInsideChanged;
 
+    /// The system's Back, when the UI had nothing to close: the game takes it with Use, or leaves it to become the window's CloseRequested.
+    public event Action<Window, BackRequest>? UnusedBackRequested;
+
     /// A key the UI didn't use. A key-down the UI didn't take is the game's until its release, whatever takes focus meanwhile.
     public event Action<Window, KeyEventData>? UnusedKey;
 

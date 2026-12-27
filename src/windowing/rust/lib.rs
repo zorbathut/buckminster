@@ -67,6 +67,14 @@ pub struct EventWindowCloseRequested {
     pub window: Rid<handle::Window>,
 }
 
+/// The user asked to go back: the system's Back on a phone, a button or a gesture, which no other host has. The engine offers it to the window's UI, then the game, and turns it into a close request when neither takes it.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventWindowBackRequested {
+    pub window: Rid<handle::Window>,
+}
+
 /// The native window died outside the engine (on X11, another client's XDestroyWindow). The engine's own destroys never report one: a host untracks a window before it drops the native one. The engine closes the window in reply, a close its handlers can't decline (`Window.CloseRequested`).
 #[buckminster_struct(event)]
 #[repr(C)]

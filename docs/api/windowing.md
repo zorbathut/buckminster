@@ -78,6 +78,14 @@ pub struct EventWindowCloseRequested {
     pub window: Rid<handle::Window>,
 }
 
+/// The user asked to go back: the system's Back on a phone, a button or a gesture, which no other host has. The engine offers it to the window's UI, then the game, and turns it into a close request when neither takes it.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventWindowBackRequested {
+    pub window: Rid<handle::Window>,
+}
+
 /// The native window died outside the engine (on X11, another client's XDestroyWindow). The engine's own destroys never report one: a host untracks a window before it drops the native one. The engine closes the window in reply, a close its handlers can't decline (`Window.CloseRequested`).
 #[buckminster_struct(event)]
 #[repr(C)]
@@ -672,6 +680,16 @@ impl<C: PartialEq> TouchTracker<C> {
 ### namespace `Buckminster.Os`
 
 ```csharp
+/// The system's Back, on its way through whoever may want it (BackRequested).
+public sealed class BackRequest
+{
+    /// Whether something took it, so a later handler leaves it alone and it asks nothing of the window.
+    public bool IsUsed { get; }
+
+    /// Takes it: something was closed or stepped back from.
+    public void Use();
+}
+
 public sealed class ModuleWindow : IModule
 {
     /// The window module a host boot-lists beside its platform module; it finds the platform and ModuleEvents at Initialize.
@@ -705,6 +723,9 @@ public sealed class Window
     public TextInputState? TextInput { get; }
     public string Title { get; }
     public uint Width { get; }
+
+    /// The system's Back on a phone (a button or a gesture): close what is open or go up a screen, and say so with Use. Handlers run in the order they were added, and one that finds it already used leaves it alone; when none took it, it becomes a CloseRequested. A game whose window is bridged to a UI listens to the bridge's instead (UiWindowInput.UnusedBackRequested), which the UI sees first.
+    public event Action<Window, BackRequest>? BackRequested;
 
     /// The user asked to close the window. Advisory: the window stays until Destroy, so a handler may decline, or destroy it, the usual reply. The exception is a window lost outside the engine (on X11, another client destroying it): its native window is already gone, so after the handlers return the window is destroyed whatever they did.
     public event Action<Window>? CloseRequested;
@@ -973,6 +994,17 @@ public struct EventTouch : IEventPayload
     public bool Cancelled { get; set; }
 
     /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
+/// The user asked to go back: the system's Back on a phone, a button or a gesture, which no other host has. The engine offers it to the window's UI, then the game, and turns it into a close request when neither takes it.
+public struct EventWindowBackRequested : IEventPayload
+{
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Nothing to check: this payload has no enum or bool fields at any depth. Present so ModuleEvents validates every payload through one contract.
     public void BuckminsterValidate();
 }
 

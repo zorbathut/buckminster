@@ -55,6 +55,7 @@ public sealed class WindowingHarness
     public IReadOnlyList<Window> Windows { get; }
     public EngineScope Boot();
     public void PumpEvents();
+    public void PushBackRequested(Window window);
     public void PushCloseRequested(Window window);
     public void PushFocusChanged(Window window, bool focused);
     public void PushKey(Window window, KeyEventData key);

@@ -188,6 +188,91 @@ public class UiWindowInputTests
         window.Destroy();
     }
 
+    [Test]
+    public void Back_ClosesTheUisDialogFirst_ThenGoesToTheGame_ThenClosesTheWindow()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
+        UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
+        Layer layer = root.AddLayer("main");
+        layer.Navigation = true;
+        Node page = layer.Root;
+        page.Layout = new LayoutStack(Axis.Vertical);
+        Node dialog = root.CreateNode();
+        dialog.Height = SizeSpec.Fixed(50);
+        dialog.Width = SizeSpec.Fixed(50);
+        dialog.Modal = true;
+        dialog.Layout = new LayoutStack(Axis.Vertical);
+        Popup? popup = null;
+        dialog.Behaviors.Add(new CloseOnBack(() => layer.Close(popup!)));
+        Node ok = root.CreateNode();
+        ok.Width = SizeSpec.Fixed(20);
+        ok.Height = SizeSpec.Fixed(20);
+        ok.Focusable = Focusable.Navigation;
+        dialog.Add(ok);
+        Node opener = root.CreateNode();
+        page.Add(opener);
+        popup = layer.Open(dialog, opener, new Placement(opener, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
+        root.UpdateLayout();
+        UiInput input = new UiInput();
+        UiSurface surface = input.AddSurface();
+        input.Attach(surface, root);
+        List<string> log = new List<string>();
+        window.CloseRequested += w => log.Add("close");
+        using UiWindowInput bridge = new UiWindowInput(input, surface, window);
+        bool paused = false;
+        bridge.UnusedBackRequested += (w, back) =>
+        {
+            log.Add("game");
+            if (!paused)
+            {
+                paused = true;
+                back.Use();
+            }
+        };
+        void Back()
+        {
+            harness.PushBackRequested(window);
+            harness.PumpEvents();
+            root.UpdateLayout();
+            input.Update(0);
+        }
+
+        input.Update(0);
+        Back();
+        Assert.That(popup.IsOpen, Is.False);
+        Assert.That(log, Is.Empty);
+        Back();
+        Assert.That(log, Is.EqualTo(new[] { "game" }));
+        Back();
+        Assert.That(log, Is.EqualTo(new[] { "game", "game", "close" }));
+        window.Destroy();
+    }
+
+    private sealed class CloseOnBack : InputBehavior
+    {
+        private readonly Action close;
+
+        public CloseOnBack(Action close)
+        {
+            this.close = close;
+        }
+
+        public override void Navigate(NavInput nav)
+        {
+            if (nav.Action != NavAction.Back)
+            {
+                return;
+            }
+            nav.Use();
+            if (nav.Phase == NavPhase.Released && !nav.Cancelled)
+            {
+                close();
+            }
+        }
+    }
+
     private sealed class TouchProbe : InputBehavior
     {
         private readonly string name;

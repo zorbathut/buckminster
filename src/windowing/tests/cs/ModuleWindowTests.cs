@@ -267,6 +267,34 @@ public class ModuleWindowTests
     }
 
     [Test]
+    public void Back_BecomesACloseRequest_UnlessAHandlerTakesItOrTheWindow()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
+        List<string> journal = new List<string>();
+        window.CloseRequested += w => journal.Add("close");
+        harness.PushBackRequested(window);
+        harness.PumpEvents();
+        Assert.That(journal, Is.EqualTo(new[] { "close" }), "nobody listens");
+
+        Action<Window, BackRequest>? answer = null;
+        window.BackRequested += (w, back) => answer!(w, back);
+        window.BackRequested += (w, back) => journal.Add($"back used: {back.IsUsed}");
+        journal.Clear();
+        answer = (w, back) => { };
+        harness.PushBackRequested(window);
+        harness.PumpEvents();
+        answer = (w, back) => back.Use();
+        harness.PushBackRequested(window);
+        harness.PumpEvents();
+        answer = (w, back) => w.Destroy();
+        harness.PushBackRequested(window);
+        harness.PumpEvents();
+        Assert.That(journal, Is.EqualTo(new[] { "back used: False", "close", "back used: True", "back used: False" }));
+    }
+
+    [Test]
     public void SafeArea_StartsAsCreationReportedIt_AndUpdatesBeforeItsEventFires()
     {
         WindowingHarness harness = new WindowingHarness();
