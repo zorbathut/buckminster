@@ -4,7 +4,9 @@ import contextlib
 import functools
 import importlib.util
 import io
+import json
 import os
+import re
 import types
 import unittest
 import unittest.mock
@@ -157,9 +159,18 @@ def _macos_targets() -> list[str]:
         return sorted({row.target.name for row in rows if row.name not in unrunnable and row.target != matrix.GATE})
 
 
-# The CI jobs as (host, targets): Linux and Windows take the shared list, macOS its own.
+def _ci_arm64_targets() -> tuple[list[str], list[str]]:
+    """The ARM64 job's target lists, a scheduled run's and a push's: JSON arrays in the one expression that picks between them, the weekly run's first."""
+    lines = [line for line in _ci_lines() if "target: ${{ fromJSON(github.event_name == 'schedule' && " in line]
+    if len(lines) != 1:
+        raise AssertionError(f"ci.yml should hold exactly one `target: ${{{{ fromJSON(...) }}}}` line, the ARM64 job's; found {len(lines)}")
+    scheduled, pushed = [json.loads(text) for text in re.findall(r"'(\[.*?\])'", lines[0])]
+    return scheduled, pushed
+
+
+# The CI jobs as (platform, targets): Linux and Windows take the shared list, macOS and ARM64 Windows their own.
 def _ci_jobs() -> list[tuple[matrix.Platform, list[str]]]:
-    return [(matrix.Platform.LINUX, _ci_targets()), (matrix.Platform.WINDOWS, _ci_targets()), (matrix.Platform.MACOS, _ci_macos_targets())]
+    return [(matrix.Platform.LINUX, _ci_targets()), (matrix.Platform.WINDOWS, _ci_targets()), (matrix.Platform.WINDOWS, _ci_arm64_targets()[0]), (matrix.Platform.MACOS, _ci_macos_targets())]
 
 
 class RealRows(unittest.TestCase):
@@ -212,7 +223,13 @@ class RealRows(unittest.TestCase):
         self.assertEqual(len(target_lines), len(_ci_jobs()))
         self.assertTrue(target_lines[0].startswith("target: &targets ["), target_lines[0])
         self.assertEqual(target_lines[1], "target: *targets")
-        self.assertEqual(len([line for line in _ci_lines() if "matrix.target == 'desktop' && '--target gate'" in line]), 3)
+        self.assertEqual(len([line for line in _ci_lines() if "matrix.target == 'desktop' && '--target gate'" in line]), len(_ci_jobs()))
+
+    def test_arm64_runs_the_desktop_on_a_push_and_every_target_weekly(self) -> None:
+        # What a web build makes doesn't depend on the machine that built it, so a push doesn't build it again on ARM64; the weekly run does, since the compilers there are builds of their own.
+        scheduled, pushed = _ci_arm64_targets()
+        self.assertEqual(scheduled, _ci_targets())
+        self.assertEqual(pushed, [matrix.DESKTOP.name])
 
     def test_macos_runs_only_the_safari_desktop_and_gate_rows_and_what_they_need(self) -> None:
         rows = _real_rows()

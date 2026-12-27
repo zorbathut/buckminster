@@ -1,4 +1,4 @@
-# CI: the test matrix split by host and target. Each job runs tools/test-all.py's rows for one target (--target), so this file names no rows and a new row runs in CI by being declared; ARCHITECTURE.md "The test matrix" describes the rows and the jobs. The targets are listed once, in the `&targets` line Linux and Windows share (macOS lists the subset it can run), kept a one-line flow sequence so tools/lib/matrix_test.py can read it without a YAML parser and pin it to the targets the rows declare: a new web variant fails check until it's listed here. The steps both hosts run alike are written once too, in the Linux job, and aliased in the Windows and macOS ones.
+# CI: the test matrix split by host and target. Each job runs tools/test-all.py's rows for one target (--target), so this file names no rows and a new row runs in CI by being declared; ARCHITECTURE.md "The test matrix" describes the rows and the jobs. The targets are listed once, in the `&targets` line Linux and Windows share (macOS lists the subset it can run, ARM64 what a push and the weekly run each give it), kept a one-line flow sequence so tools/lib/matrix_test.py can read it without a YAML parser and pin it to the targets the rows declare: a new web variant fails check until it's listed here. The steps both hosts run alike are written once too, in the Linux job, and aliased in the Windows and macOS ones.
 #
 # Discipline notes:
 # - Do NOT add raw cargo steps here: rustup resolves rust-toolchain.toml from the invocation cwd, so a root-cwd cargo call silently ignores the pin. Cargo runs only inside the tools (cwd=src/).
@@ -69,7 +69,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: failures-${{ runner.os }}-${{ matrix.target }}
+          name: failures-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}
           path: |
             src/*/tests/cs/bin/**/golden-failures/**
             src/target/**/golden-failures/**
@@ -109,7 +109,28 @@ jobs:
         run: .\tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
       - *upload_failures
 
-  # As the Linux job, on the only Mac there is, GitHub's macOS runner, for the targets with a row macOS can run: the desktop one, whose rows run the engine natively on Metal, and the web ones, whose Safari rows are why the web targets are here. Its list is the one besides `&targets`, since macOS can't run the plain web target's rows; tools/lib/matrix_test.py pins it to the rows. Its desktop leg runs the static gates too, so clippy sees macOS's cfg. The timeout is a backstop well past a cold run's length, so a hang outside check's unit tests (which time out on their own) fails the job instead of running to GitHub's six-hour cap. Safari and the VM's GPU are the runner image's own, never pinned, and DXC, which Microsoft publishes no macOS build of, builds from source into the install root, so its cache holds it after the first run (ARCHITECTURE.md "The test matrix").
+  # As the Windows job, on ARM64. A push runs the desktop target and the static gates; the weekly run adds the web targets, whose output doesn't differ by the machine that builds it, to catch an ARM64 Emscripten or AOT compiler that broke. Both lists are pinned by tools/lib/matrix_test.py. It restores no caches: GitHub's 10 GB for the repo is full without them, and provisioning here takes a few minutes.
+  windows-arm64:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.event_name == 'schedule' && '["desktop", "web-debug", "web-release-aot", "web-release-aot-threads"]' || '["desktop"]') }}
+    runs-on: windows-11-arm
+    env:
+      BUCKMINSTER_ALLOW_DESKTOP_INPUT: "1"
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - uses: actions/checkout@v5
+      - name: Static gates, before anything builds
+        if: matrix.target == 'desktop'
+        run: .\tool.bat check
+      - name: Test matrix (${{ matrix.target }})
+        run: .\tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
+      - *upload_failures
+
+  # As the Linux job, on the only Mac there is, GitHub's macOS runner, for the targets with a row macOS can run: the desktop one, whose rows run the engine natively on Metal, and the web ones, whose Safari rows are why the web targets are here. It has a list of its own, since macOS can't run the plain web target's rows; tools/lib/matrix_test.py pins it to the rows. Its desktop leg runs the static gates too, so clippy sees macOS's cfg. The timeout is a backstop well past a cold run's length, so a hang outside check's unit tests (which time out on their own) fails the job instead of running to GitHub's six-hour cap. Safari and the VM's GPU are the runner image's own, never pinned, and DXC, which Microsoft publishes no macOS build of, builds from source into the install root, so its cache holds it after the first run (ARCHITECTURE.md "The test matrix").
   macos:
     strategy:
       fail-fast: false
