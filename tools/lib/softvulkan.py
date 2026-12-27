@@ -2,7 +2,7 @@
 
 Resolution exports the chosen ICD manifest as ICD_ENV (toolchains.ensure_toolchains), and each consumer points only its own children at it: the smokes and Firefox's WebGPU at it alone (vulkan_env_only), the native test suites of test, test-all and coverage at it beside the machine's own drivers, so a GPU is still used where there is one (native_suite_env).
 
-The pinned build's libraries are renamed at install (isolate), since a process that already loaded the system's copy of one would otherwise share it. Accepted limitation: renaming separates the libraries but not their symbol versions, so a process that has already loaded a system LLVM of the same major version as the pinned one (mesa's, as Firefox does for GL on a distro that ships that LLVM) binds some of lavapipe's LLVM calls to it, and lavapipe fails there: Firefox's WebGPU on Arch with LLVM 23 and BUCKMINSTER_SOFTWARE_VULKAN=pinned. Ubuntu's mesa (LLVM 19, 20) isn't affected, and a machine with a system lavapipe uses that one."""
+The pinned build's libraries are renamed at install (isolate), since a process that already loaded the system's copy of one would otherwise share it. Accepted limitation: renaming separates the libraries but not their symbol versions, so a system LLVM of the pinned one's major version in the process's global scope (linked directly, preloaded, or loaded RTLD_GLOBAL) takes lavapipe's LLVM calls and crashes it. One loaded with dlopen's default, as Firefox and the Vulkan loader load mesa's drivers, doesn't."""
 
 import ctypes
 import ctypes.util
