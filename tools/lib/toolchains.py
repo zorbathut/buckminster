@@ -3,7 +3,6 @@
 import enum
 import json
 import os
-import platform
 import re
 import shutil
 import stat
@@ -16,6 +15,7 @@ from lib import patchedcrates
 from lib import provision
 from lib import rustc
 from lib import util
+from lib.arch import Arch
 
 
 class Need(enum.Enum):
@@ -335,11 +335,11 @@ _LIBUDEV: provision.Prerequisite | None = util.platformswitch(
 
 
 _RUSTUP_INIT_URLS = {
-    ("linux", "x86_64"): "https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init",
-    ("linux", "aarch64"): "https://static.rust-lang.org/rustup/dist/aarch64-unknown-linux-gnu/rustup-init",
-    ("windows", "AMD64"): "https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe",
-    ("darwin", "x86_64"): "https://static.rust-lang.org/rustup/dist/x86_64-apple-darwin/rustup-init",
-    ("darwin", "arm64"): "https://static.rust-lang.org/rustup/dist/aarch64-apple-darwin/rustup-init",
+    ("linux", Arch.X64): "https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init",
+    ("linux", Arch.ARM64): "https://static.rust-lang.org/rustup/dist/aarch64-unknown-linux-gnu/rustup-init",
+    ("windows", Arch.X64): "https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe",
+    ("darwin", Arch.X64): "https://static.rust-lang.org/rustup/dist/x86_64-apple-darwin/rustup-init",
+    ("darwin", Arch.ARM64): "https://static.rust-lang.org/rustup/dist/aarch64-apple-darwin/rustup-init",
 }
 
 
@@ -390,7 +390,7 @@ def _ensure_cargo(session: provision.Session) -> str:
 def _install_rustup(homes: dict[str, str]) -> None:
     url = _RUSTUP_INIT_URLS.get(provision.platform_key())
     if url is None:
-        raise provision.Abort(f"no rustup-init download is known for platform {provision.platform_key()}; install rustup from https://rustup.rs and re-run")
+        raise provision.Abort(f"no rustup-init download is known for {provision.platform_name()}; install rustup from https://rustup.rs and re-run")
     where = homes.get("CARGO_HOME", "~/.cargo and ~/.rustup")
     print(f"rustup not found; installing it into {where}.")
     env = dict(os.environ)
@@ -442,7 +442,7 @@ _REPORTGENERATOR_ASSET = provision.Asset(url=f"https://github.com/danielpalme/Re
 REPORTGENERATOR = provision.Artifact(
     name="reportgenerator",
     version=_REPORTGENERATOR_VERSION,
-    assets={key: _REPORTGENERATOR_ASSET for key in (("linux", "x86_64"), ("linux", "aarch64"), ("windows", "AMD64"), ("darwin", "x86_64"), ("darwin", "arm64"))},
+    assets={key: _REPORTGENERATOR_ASSET for key in (("linux", Arch.X64), ("linux", Arch.ARM64), ("windows", Arch.X64), ("darwin", Arch.X64), ("darwin", Arch.ARM64))},
     unsupported="ReportGenerator is platform-independent; this platform's key is missing from the table.",
     sha256=lambda url: _REPORTGENERATOR_SHA256,
 )
@@ -477,12 +477,12 @@ _VULKAN_LAYER = provision.Artifact(
     name="vulkan-validation-layer",
     version=_VULKAN_SDK_VERSION,
     assets={
-        ("linux", "x86_64"): provision.Asset(
+        ("linux", Arch.X64): provision.Asset(
             url=f"https://sdk.lunarg.com/sdk/download/{_VULKAN_SDK_VERSION}/linux/vulkansdk-linux-x86_64-{_VULKAN_SDK_VERSION}.tar.xz",
             probe=os.path.join(*_VULKAN_LAYER_LINUX_MANIFEST_DIR.split("/"), _VULKAN_LAYER_MANIFEST),
             keep=(f"{_VULKAN_LAYER_LINUX_MANIFEST_DIR}/{_VULKAN_LAYER_MANIFEST}", f"{_VULKAN_SDK_VERSION}/x86_64/lib/libVkLayer_khronos_validation.so"),
         ),
-        ("windows", "AMD64"): provision.Installer(
+        ("windows", Arch.X64): provision.Installer(
             url=f"https://sdk.lunarg.com/sdk/download/{_VULKAN_SDK_VERSION}/windows/vulkansdk-windows-X64-{_VULKAN_SDK_VERSION}.exe",
             arguments=lambda into: ["--root", into, "--accept-licenses", "--default-answer", "--confirm-command", "install", "copy_only=1"],
             keep=(os.path.join("Bin", _VULKAN_LAYER_MANIFEST), os.path.join("Bin", "VkLayer_khronos_validation.dll")),
@@ -674,13 +674,7 @@ def _dotnet_major(dotnet: str) -> int:
 
 
 def _dotnet_rid() -> str:
-    os_part = util.platformswitch(linux="linux", windows="win", mac="osx")
-    arch = {"x86_64": "x64", "AMD64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine())
-    if arch is None:
-        print("--------")
-        print(f"Error: unrecognized machine architecture {platform.machine()!r}; cannot locate emscripten packs.")
-        sys.exit(1)
-    return f"{os_part}-{arch}"
+    return f"{util.platformswitch(linux='linux', windows='win', mac='osx')}-{Arch.current().value}"
 
 
 def _emscripten_pack_dir(packs: str, kind: str, rid: str, sdk_major: int) -> str:
@@ -735,11 +729,11 @@ def wgpu_native_artifact() -> provision.Artifact:
     tag = _wgpu_native_pin()
     # Release assets only (debug archives are for debugging wgpu itself); windows is the msvc build because the MSVC install floor makes x86_64-pc-windows-msvc the host triple. The probe is lib/: webgpu-sys's build.rs links from it.
     names = {
-        ("linux", "x86_64"): "wgpu-linux-x86_64-release.zip",
-        ("linux", "aarch64"): "wgpu-linux-aarch64-release.zip",
-        ("windows", "AMD64"): "wgpu-windows-x86_64-msvc-release.zip",
-        ("darwin", "x86_64"): "wgpu-macos-x86_64-release.zip",
-        ("darwin", "arm64"): "wgpu-macos-aarch64-release.zip",
+        ("linux", Arch.X64): "wgpu-linux-x86_64-release.zip",
+        ("linux", Arch.ARM64): "wgpu-linux-aarch64-release.zip",
+        ("windows", Arch.X64): "wgpu-windows-x86_64-msvc-release.zip",
+        ("darwin", Arch.X64): "wgpu-macos-x86_64-release.zip",
+        ("darwin", Arch.ARM64): "wgpu-macos-aarch64-release.zip",
     }
     return provision.Artifact(
         name="wgpu-native",
@@ -891,10 +885,10 @@ _DXC = provision.Artifact(
     name="dxc",
     version=_DXC_TAG,
     assets={
-        ("linux", "x86_64"): provision.Asset(url=f"https://github.com/microsoft/DirectXShaderCompiler/releases/download/{_DXC_TAG}/linux_dxc_2026_09_28.x86_x64.tar.gz", probe=os.path.join("bin", "dxc")),
-        ("windows", "AMD64"): provision.Asset(url=f"https://github.com/microsoft/DirectXShaderCompiler/releases/download/{_DXC_TAG}/dxc_2026_09_29.zip", probe=os.path.join("bin", "x64", "dxc.exe")),
+        ("linux", Arch.X64): provision.Asset(url=f"https://github.com/microsoft/DirectXShaderCompiler/releases/download/{_DXC_TAG}/linux_dxc_2026_09_28.x86_x64.tar.gz", probe=os.path.join("bin", "dxc")),
+        ("windows", Arch.X64): provision.Asset(url=f"https://github.com/microsoft/DirectXShaderCompiler/releases/download/{_DXC_TAG}/dxc_2026_09_29.zip", probe=os.path.join("bin", "x64", "dxc.exe")),
         # Apple silicon only: wgpu-native's notices are committed for aarch64-apple-darwin alone (notices.WGPU_NATIVE_TRIPLES).
-        ("darwin", "arm64"): _DXC_SOURCE,
+        ("darwin", Arch.ARM64): _DXC_SOURCE,
     },
     unsupported=f"Microsoft publishes no DXC prebuilt for this platform, and the shader build needs DXC. Build DXC from https://github.com/microsoft/DirectXShaderCompiler (any release compatible with {_DXC_TAG}) and point BUCKMINSTER_DXC at its dxc executable.",
 )
@@ -941,7 +935,7 @@ _EMDAWNWEBGPU_ASSET = provision.Asset(url=f"https://github.com/google/dawn/relea
 EMDAWNWEBGPU = provision.Artifact(
     name="emdawnwebgpu",
     version=_EMDAWNWEBGPU_TAG,
-    assets={key: _EMDAWNWEBGPU_ASSET for key in (("linux", "x86_64"), ("linux", "aarch64"), ("windows", "AMD64"), ("darwin", "x86_64"), ("darwin", "arm64"))},
+    assets={key: _EMDAWNWEBGPU_ASSET for key in (("linux", Arch.X64), ("linux", Arch.ARM64), ("windows", Arch.X64), ("darwin", Arch.X64), ("darwin", Arch.ARM64))},
     unsupported="emdawnwebgpu is platform-independent source; this platform's key is missing from the table.",
     sha256=lambda url: _EMDAWNWEBGPU_SHA256,
 )
@@ -986,11 +980,11 @@ NODE = provision.Artifact(
     name="node",
     version=_NODE_VERSION,
     assets={
-        ("linux", "x86_64"): _node_asset("linux-x64", "tar.xz", os.path.join("bin", "node")),
-        ("linux", "aarch64"): _node_asset("linux-arm64", "tar.xz", os.path.join("bin", "node")),
-        ("windows", "AMD64"): _node_asset("win-x64", "zip", "node.exe"),
-        ("darwin", "x86_64"): _node_asset("darwin-x64", "tar.gz", os.path.join("bin", "node")),
-        ("darwin", "arm64"): _node_asset("darwin-arm64", "tar.gz", os.path.join("bin", "node")),
+        ("linux", Arch.X64): _node_asset("linux-x64", "tar.xz", os.path.join("bin", "node")),
+        ("linux", Arch.ARM64): _node_asset("linux-arm64", "tar.xz", os.path.join("bin", "node")),
+        ("windows", Arch.X64): _node_asset("win-x64", "zip", "node.exe"),
+        ("darwin", Arch.X64): _node_asset("darwin-x64", "tar.gz", os.path.join("bin", "node")),
+        ("darwin", Arch.ARM64): _node_asset("darwin-arm64", "tar.gz", os.path.join("bin", "node")),
     },
     unsupported=f"Install Node {_NODE_MAJOR} from https://nodejs.org/ and re-run.",
     sha256=_node_sha256,
@@ -1032,11 +1026,11 @@ CHROME = provision.Artifact(
     name="chrome-for-testing",
     version=_CHROME_VERSION,
     assets={
-        ("linux", "x86_64"): _chrome_asset("linux64", "chrome"),
-        ("linux", "aarch64"): _chrome_asset("linux-arm64", "chrome"),
-        ("windows", "AMD64"): _chrome_asset("win64", "chrome.exe"),
-        ("darwin", "x86_64"): _chrome_asset("mac-x64", os.path.join("Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing")),
-        ("darwin", "arm64"): _chrome_asset("mac-arm64", os.path.join("Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing")),
+        ("linux", Arch.X64): _chrome_asset("linux64", "chrome"),
+        ("linux", Arch.ARM64): _chrome_asset("linux-arm64", "chrome"),
+        ("windows", Arch.X64): _chrome_asset("win64", "chrome.exe"),
+        ("darwin", Arch.X64): _chrome_asset("mac-x64", os.path.join("Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing")),
+        ("darwin", Arch.ARM64): _chrome_asset("mac-arm64", os.path.join("Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing")),
     },
     unsupported=f"Chrome for Testing has no build for this platform; point {CHROME_OVERRIDE} at a Chrome {_CHROME_VERSION.split('.')[0]} binary (unpinned, so web golden results may differ).",
 )
@@ -1139,9 +1133,9 @@ FIREFOX = provision.Artifact(
     name="firefox",
     version=_FIREFOX_VERSION,
     assets={
-        ("linux", "x86_64"): _firefox_linux_asset("linux-x86_64"),
-        ("linux", "aarch64"): _firefox_linux_asset("linux-aarch64"),
-        ("windows", "AMD64"): provision.Asset(url=_FIREFOX_WINDOWS_ZIP, probe=os.path.join("firefox", "firefox.exe")),
+        ("linux", Arch.X64): _firefox_linux_asset("linux-x86_64"),
+        ("linux", Arch.ARM64): _firefox_linux_asset("linux-aarch64"),
+        ("windows", Arch.X64): provision.Asset(url=_FIREFOX_WINDOWS_ZIP, probe=os.path.join("firefox", "firefox.exe")),
     },
     unsupported=f"Mozilla publishes Firefox for this platform only as an installer image; point {FIREFOX_OVERRIDE} at a Firefox {_FIREFOX_VERSION.split('.')[0]} binary (unpinned, so web results may differ).",
     sha256=_firefox_sha256,

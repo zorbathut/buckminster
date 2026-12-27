@@ -24,12 +24,12 @@ from lib import vocabulary
 BUILD_GUARD = buildguard.Scope.NONE
 
 
-def _scope_entries(host: matrix.Platform) -> list[vocabulary.Entry[provision.Scope]]:
+def _scope_entries(host: matrix.Host) -> list[vocabulary.Entry[provision.Scope]]:
     """Each install scope, nearest first."""
     return [vocabulary.Entry(scope.value, scope) for scope in provision.Scope]
 
 
-def _command_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
+def _command_entries(host: matrix.Host) -> list[vocabulary.Entry[str]]:
     """The commands that resolve toolchains, which --resolve takes."""
     return [vocabulary.Entry(name, name) for name in util.command_names() if toolchains.command_needs(name) is not None]
 

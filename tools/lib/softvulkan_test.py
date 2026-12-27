@@ -12,6 +12,7 @@ from unittest import mock
 from lib import elf
 from lib import provision
 from lib import softvulkan
+from lib.arch import Arch
 
 
 class SystemIcd(unittest.TestCase):
@@ -95,7 +96,7 @@ class Routes(_Repo):
 
     def test_a_pinned_install_is_found_as_its_manifest(self) -> None:
         # As on Linux, the only platform the pinned lavapipe has a download for.
-        platform_key = mock.patch.object(provision, "platform_key", return_value=("linux", "x86_64"))
+        platform_key = mock.patch.object(provision, "platform_key", return_value=("linux", Arch.X64))
         platform_key.start()
         self.addCleanup(platform_key.stop)
         artifact = softvulkan.lavapipe_artifact(self.repo)

@@ -71,6 +71,6 @@ _DESCRIPTIONS = {
 DEFAULT = BuildType.DEBUG_ENGINE
 
 
-def entries(host: matrix.Platform) -> list[Entry[BuildType]]:
+def entries(host: matrix.Host) -> list[Entry[BuildType]]:
     """The build types, for a command's --configuration; every one builds on every host."""
     return [Entry(build_type.value, build_type, note=build_type.description) for build_type in BuildType]

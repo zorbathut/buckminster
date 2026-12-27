@@ -39,7 +39,7 @@ _DESCRIPTIONS = {
 }
 
 
-def entries(host: matrix.Platform) -> list[Entry[Level]]:
+def entries(host: matrix.Host) -> list[Entry[Level]]:
     """The levels, for a command's --gpu-validation; every one runs on every host."""
     return [Entry(level.value, level, note=level.description) for level in Level]
 

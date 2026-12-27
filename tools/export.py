@@ -24,7 +24,7 @@ NEEDS = toolchains.BUILD
 BUILD_GUARD = buildguard.Scope.PHASES
 
 
-def _symbols_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
+def _symbols_entries(host: matrix.Host) -> list[vocabulary.Entry[str]]:
     return [vocabulary.Entry(mode, mode) for mode in export.SYMBOLS]
 
 

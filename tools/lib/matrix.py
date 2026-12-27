@@ -2,12 +2,14 @@
 
 import dataclasses
 import enum
+import itertools
 import os
 from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Generic, TypeVar
 
 from lib import util
+from lib.arch import Arch
 # Need and BUILD by name: Row has a field called toolchains, which would shadow the module inside the class.
 from lib.toolchains import BUILD, Need
 from lib.webvariant import WebVariant
@@ -53,6 +55,25 @@ class Platform(enum.Enum):
     def shared_desktop(self) -> bool:
         """Whether a window or a headed browser shows on the session's own desktop, which no test owns (Windows, macOS), rather than on a display of the test's own (an Xvfb on Linux): there such rows hold the desktop one at a time and run only on the user's opt-in (Row.desktop)."""
         return self != Platform.LINUX
+
+
+@dataclasses.dataclass(frozen=True)
+class Host:
+    """A machine the tools run on. What only its operating system decides (a row's platforms, a command's runs_on, the holds) asks for the Platform alone; what its architecture decides too (which desktop export it builds) asks for the host."""
+    platform: Platform
+    arch: Arch
+
+    @property
+    def name(self) -> str:
+        """As the export targets are named: linux-x64."""
+        return f"{self.platform.value}-{self.arch.value}"
+
+    @staticmethod
+    def current() -> "Host":
+        return Host(Platform.current(), Arch.current())
+
+
+HOSTS = tuple(Host(platform, arch) for platform, arch in itertools.product(Platform, Arch))
 
 
 # What every row's build includes: the default scons build (which links the wasm test host too, so even a desktop row builds wasm), and so the toolchains it needs.

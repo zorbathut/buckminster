@@ -8,7 +8,6 @@ import functools
 import hashlib
 import http.client
 import os
-import platform
 import shutil
 import ssl
 import stat
@@ -23,6 +22,7 @@ from collections.abc import Callable, Generator
 
 from lib import filelock
 from lib import util
+from lib.arch import Arch
 
 # The local install root's directory name, at the main checkout. src/webgpu-sys/build.rs repeats it (provision_test pins the two together).
 LOCAL_DIRNAME = ".tools"
@@ -156,9 +156,15 @@ def bootstrap_scope() -> Scope:
     return scope_override() or stored_scope() or Scope.LOCAL
 
 
-def platform_key() -> tuple[str, str]:
-    """The key the per-platform tables use: (os, machine) with platform.machine()'s own spelling, which differs by OS ("AMD64" on Windows)."""
-    return (util.platformswitch(linux="linux", windows="windows", mac="darwin"), platform.machine())
+def platform_key() -> tuple[str, Arch]:
+    """The key the per-platform tables use: this machine's OS and architecture."""
+    return (util.platformswitch(linux="linux", windows="windows", mac="darwin"), Arch.current())
+
+
+def platform_name() -> str:
+    """This machine's platform_key as messages and cache keys spell it."""
+    os_name, arch = platform_key()
+    return f"{os_name}-{arch.value}"
 
 
 # CI's caches (.github/workflows/ci.yml), defined here once: what each holds (cache_paths) and what its key hashes (cache_sources), so a key changes exactly when a restored cache could be stale. The install root and rustup's pinned toolchain are keyed by the pins and the code that provisions them, cargo's registry by the lockfile, NuGet's package cache by the MSBuild files that reference packages; every key also carries the runner image's version, since a hosted runner's preinstalled SDK decides some of what lands in them (on Windows the wasm workload installs into it).
@@ -228,8 +234,7 @@ def cache_key(name: str, repo: str, sources: list[str]) -> str:
     # GitHub's hosted runners name their image in the environment; elsewhere there is no image to track.
     image = os.environ.get("ImageVersion", "")
     digest.update(image.encode("utf-8"))
-    os_name, machine = platform_key()
-    return f"{name}-{os_name}-{machine}-{digest.hexdigest()[:24]}"
+    return f"{name}-{platform_name()}-{digest.hexdigest()[:24]}"
 
 
 def _run_echoed(command: list[str]) -> int:
@@ -446,7 +451,7 @@ def read_conda_lock(path: str) -> list[LockedPackage]:
 class Artifact:
     name: str
     version: str
-    assets: dict[tuple[str, str], Asset | SourceBuild | Installer | CondaLock]
+    assets: dict[tuple[str, Arch], Asset | SourceBuild | Installer | CondaLock]
     # What to do on a platform the table doesn't cover.
     unsupported: str
     # The expected sha256 hex digest of a download, given its URL, for artifacts whose publisher lists them.
@@ -456,7 +461,7 @@ class Artifact:
 def artifact_asset(artifact: Artifact) -> Asset | SourceBuild | Installer | CondaLock:
     asset = artifact.assets.get(platform_key())
     if asset is None:
-        raise Abort(f"no {artifact.name} {artifact.version} download is known for platform {platform_key()}. {artifact.unsupported}")
+        raise Abort(f"no {artifact.name} {artifact.version} download is known for {platform_name()}. {artifact.unsupported}")
     return asset
 
 

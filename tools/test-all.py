@@ -54,6 +54,7 @@ from lib import webvariant
 from lib import windowlost
 from lib import windowsmoke
 from lib import xsession
+from lib.arch import Arch
 
 def _banner(name: str) -> None:
     print()
@@ -270,7 +271,7 @@ def _export_demo(context: "Context", target_name: str, row_name: str, symbols: s
         _remove_tree(leftover)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     try:
-        target = export.parse_target(target_name, matrix.Platform.current())
+        target = export.parse_target(target_name, matrix.Host.current())
         return export.export_project(context.tc.dotnet, context.tc.cargo, context.tc.dxc, toolchains.tool_env(context.tc), _DEMO_DIR, target, symbols, out)
     except (export.ExportError, export.BuildError, projectgen.ProjectError, shadergen.ShaderError, wasmnative.PublishError) as error:
         print(f"FAIL: {error}")
@@ -413,7 +414,7 @@ def _link_set_notice_problems(cargo: str, game: str, root: str, triple: str | No
 def _export_web_page(browser: browsers.Browser) -> Callable[["Context"], bool]:
     """The page smoke in `browser` on the web export's game/, as its export row left it."""
     def run(context: "Context") -> bool:
-        target = cast(export.WebTarget, export.parse_target(_EXPORT_WEB_TARGET, matrix.Platform.current()))
+        target = cast(export.WebTarget, export.parse_target(_EXPORT_WEB_TARGET, matrix.Host.current()))
         return _report_page(lambda: websmoke.run(browser, browser.executable(context.tc), os.path.join(_export_out(_EXPORT_WEB_ROW), export.GAME_DIR), os.path.join(_export_smoke_dir(_EXPORT_WEB_ROW), browser.name, "smoke-failures"), target.variant.isolated))
     return run
 
@@ -858,9 +859,9 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         *_projects_rows(project_dirs),
         matrix.Row("cs-desktop-quit", matrix.DESKTOP, lambda context: _run_project_quit(context.tc.dotnet), holds=("shared-tree",), unsupported=_QUIT, desktop=True),
         # The release exports (tools/lib/export.py), each run through the command's own entry point. They hold cargo, since each builds its native library for the demo's packages itself (the parent has built their scons targets already, so the export's scons run finds them current); their MSBuild lanes are their own. The AOT web exports and windows-x64 are checked by hand.
-        matrix.Row("export-linux-x64", matrix.DESKTOP, _export_linux, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target("linux-x64", matrix.Platform.LINUX))), unsupported=_EXPORT_LINUX),
+        matrix.Row("export-linux-x64", matrix.DESKTOP, _export_linux, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target("linux-x64", matrix.Host(matrix.Platform.LINUX, Arch.X64)))), unsupported=_EXPORT_LINUX),
         # In the default variant's target, beside the plain Rust wasm rows: test-all runs no plain release variant of its own. Its page rows, one per browser, hold nothing while their browser runs.
-        matrix.Row(_EXPORT_WEB_ROW, matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target(_EXPORT_WEB_TARGET, matrix.Platform.LINUX)))),
+        matrix.Row(_EXPORT_WEB_ROW, matrix.web_target(webvariant.DEFAULT), _export_web, holds=("cargo",), scons_targets=tuple(export.scons_targets(export.parse_target(_EXPORT_WEB_TARGET, matrix.Host.current())))),
         *[matrix.Row(_page_smoke_name(browser, _EXPORT_WEB_ROW + "-page"), matrix.web_target(webvariant.DEFAULT), _export_web_page(browser), needs=(_EXPORT_WEB_ROW,), toolchains=_page_smoke_needs(browser), unsupported=_page_smoke_blockers(browser), desktop=not browser.headless) for browser in browsers.ALL],
         # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
         matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
@@ -899,20 +900,20 @@ NEEDS = matrix.toolchain_needs(ROWS)
 BUILD_GUARD = buildguard.Scope.WHOLE
 
 
-def _row_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
+def _row_entries(host: matrix.Host) -> list[vocabulary.Entry[str]]:
     """Every row, with why `host` can't run it: the reasons the run's summary reports NOT RUN, since a selection holds the rows its rows need (matrix.select)."""
-    unrunnable = matrix.unrunnable(ROWS, host)
+    unrunnable = matrix.unrunnable(ROWS, host.platform)
     return [vocabulary.Entry(row.name, row.name, unrunnable.get(row.name)) for row in ROWS]
 
 
-def _target_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
+def _target_entries(host: matrix.Host) -> list[vocabulary.Entry[str]]:
     """Every target and family, noting how many of its rows can't run on `host`: a run takes it anyway and reports those NOT RUN."""
-    unrunnable = matrix.unrunnable(ROWS, host)
+    unrunnable = matrix.unrunnable(ROWS, host.platform)
     entries: list[vocabulary.Entry[str]] = []
     for name in matrix.target_names(ROWS):
         rows = matrix.select(ROWS, [name], [])
         blocked = sum(1 for row in rows if row.name in unrunnable)
-        entries.append(vocabulary.Entry(name, name, note=f"{blocked} of its {len(rows)} rows don't run on {host.value}" if blocked else None))
+        entries.append(vocabulary.Entry(name, name, note=f"{blocked} of its {len(rows)} rows don't run on {host.platform.value}" if blocked else None))
     return entries
 
 

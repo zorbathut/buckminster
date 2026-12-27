@@ -20,6 +20,7 @@ from collections.abc import Callable, Mapping
 
 from lib import elf
 from lib import provision
+from lib.arch import Arch
 
 # The resolved ICD manifest, exported for the run (toolchains.ensure_toolchains) and read by vulkan_env_only and vulkan_env_added.
 ICD_ENV = "BUCKMINSTER_SOFTWARE_VULKAN_ICD"
@@ -35,7 +36,7 @@ MESA_SPEC = f"mesa-lavapipe=={MESA}"
 _SPECS = (MESA_SPEC, "patchelf")
 LOCK_DIR = os.path.join("tools", "lib", "locks")
 # conda's name for each platform, which names its lock file.
-SUBDIRS = {("linux", "x86_64"): "linux-64", ("linux", "aarch64"): "linux-aarch64"}
+SUBDIRS = {("linux", Arch.X64): "linux-64", ("linux", Arch.ARM64): "linux-aarch64"}
 
 # What finish_install makes of the linked packages, in the install's version: bump it with any change to that, so existing installs are redone.
 _FINISH = 1
@@ -106,7 +107,7 @@ def lavapipe_artifact(repo: str) -> provision.Artifact:
     for subdir in sorted(SUBDIRS.values()):
         with open(lock_path(repo, subdir), "rb") as handle:
             digest.update(handle.read())
-    assets: dict[tuple[str, str], provision.Asset | provision.SourceBuild | provision.Installer | provision.CondaLock] = {key: provision.CondaLock(lock=lock_path(repo, subdir), installer=MICROMAMBA, installer_executable=MICROMAMBA_EXECUTABLE, finish=finish_install, probe=_MANIFEST) for key, subdir in SUBDIRS.items()}
+    assets: dict[tuple[str, Arch], provision.Asset | provision.SourceBuild | provision.Installer | provision.CondaLock] = {key: provision.CondaLock(lock=lock_path(repo, subdir), installer=MICROMAMBA, installer_executable=MICROMAMBA_EXECUTABLE, finish=finish_install, probe=_MANIFEST) for key, subdir in SUBDIRS.items()}
     return provision.Artifact(name="lavapipe", version=f"{MESA}-{digest.hexdigest()[:12]}-{_FINISH}", assets=assets, unsupported="install lavapipe with your package manager (mesa's Vulkan drivers).")
 
 

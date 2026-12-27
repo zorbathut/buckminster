@@ -11,6 +11,10 @@ from lib import pathleaks
 from lib import platforms
 from lib import util
 from lib import webvariant
+from lib.arch import Arch
+
+_LINUX = matrix.Host(matrix.Platform.LINUX, Arch.X64)
+_WINDOWS = matrix.Host(matrix.Platform.WINDOWS, Arch.X64)
 
 
 class Targets(unittest.TestCase):
@@ -23,30 +27,30 @@ class Targets(unittest.TestCase):
 
     def test_each_target_parses_on_the_host_that_builds_it(self) -> None:
         for target in export.all_targets():
-            host = target.platform.host if isinstance(target, export.DesktopTarget) else matrix.Platform.LINUX
+            host = target.platform.host if isinstance(target, export.DesktopTarget) else _LINUX
             with self.subTest(target=target.name):
                 self.assertEqual(export.parse_target(target.name, host), target)
 
     def test_web_targets_parse_on_every_host(self) -> None:
-        for host in matrix.Platform:
+        for host in matrix.HOSTS:
             with self.subTest(host=host):
                 self.assertIsInstance(export.parse_target("web-release", host), export.WebTarget)
 
     def test_unknown_unbuildable_and_dev_targets_are_refused_differently(self) -> None:
         with self.assertRaises(export.ExportError) as unknown:
-            export.parse_target("playstation", matrix.Platform.LINUX)
+            export.parse_target("playstation", _LINUX)
         with self.assertRaises(export.ExportError) as unbuildable:
-            export.parse_target("windows-x64", matrix.Platform.LINUX)
+            export.parse_target("windows-x64", _LINUX)
         with self.assertRaises(export.ExportError) as dev:
-            export.parse_target("web-debug", matrix.Platform.LINUX)
+            export.parse_target("web-debug", _LINUX)
         messages = [str(unknown.exception), str(unbuildable.exception), str(dev.exception)]
         self.assertEqual(len(set(messages)), 3)
         # The unknown one lists what exists; the unbuildable one names where it builds.
         self.assertIn("linux-x64", messages[0])
-        self.assertIn(matrix.Platform.WINDOWS.value, messages[1])
+        self.assertIn(_WINDOWS.name, messages[1])
 
     def test_the_listing_marks_what_each_host_cannot_build_and_parsing_refuses_it_for_that_reason(self) -> None:
-        for host, foreign in ((matrix.Platform.LINUX, "windows-x64"), (matrix.Platform.WINDOWS, "linux-x64")):
+        for host, foreign in ((_LINUX, "windows-x64"), (_WINDOWS, "linux-x64")):
             entries = {entry.name: entry for entry in export.target_entries(host)}
             self.assertEqual(list(entries), [target.name for target in export.all_targets()])
             self.assertEqual({name for name, entry in entries.items() if entry.unavailable is not None}, {foreign}, host)
@@ -62,9 +66,9 @@ class Targets(unittest.TestCase):
     def test_an_export_lane_differs_from_every_dev_lane_and_by_whether_it_strips_names(self) -> None:
         kinds = {export.lane_kind(target, symbols) for target in export.all_targets() for symbols in export.SYMBOLS}
         self.assertFalse(kinds & {variant.name for variant in webvariant.ALL})
-        web = export.parse_target("web-release-aot", matrix.Platform.LINUX)
+        web = export.parse_target("web-release-aot", _LINUX)
         self.assertNotEqual(export.lane_kind(web, export.SYMBOLS_KEEP), export.lane_kind(web, export.SYMBOLS_SHIP))
-        desktop = export.parse_target("linux-x64", matrix.Platform.LINUX)
+        desktop = export.parse_target("linux-x64", _LINUX)
         # Desktop symbols are moved after the build, so both modes share one build.
         self.assertEqual(export.lane_kind(desktop, export.SYMBOLS_KEEP), export.lane_kind(desktop, export.SYMBOLS_SHIP))
 
@@ -159,13 +163,13 @@ class ShippedAssemblies(unittest.TestCase):
         with tempfile.TemporaryDirectory() as game:
             for name in ["Test.Core.dll", "TestGame.dll", "TestGame", "libbuckminster.so"]:
                 _touch(os.path.join(game, name))
-            self.assertEqual(export.shipped_assemblies(game, export.parse_target("linux-x64", matrix.Platform.LINUX)), {"Test.Core", "TestGame"})
+            self.assertEqual(export.shipped_assemblies(game, export.parse_target("linux-x64", _LINUX)), {"Test.Core", "TestGame"})
 
     def test_web_names_the_frameworks_modules_with_their_fingerprints(self) -> None:
         with tempfile.TemporaryDirectory() as game:
             for name in ["Test.Core.3shg664ghc.wasm", "Test.Core.3shg664ghc.wasm.br", "Test.Core.3shg664ghc.wasm.gz", "dotnet.js"]:
                 _touch(os.path.join(game, "_framework", name))
-            self.assertEqual(export.shipped_assemblies(game, export.parse_target("web-release", matrix.Platform.LINUX)), {"Test.Core.3shg664ghc"})
+            self.assertEqual(export.shipped_assemblies(game, export.parse_target("web-release", _LINUX)), {"Test.Core.3shg664ghc"})
 
 
 class Leaks(unittest.TestCase):
@@ -205,7 +209,7 @@ def _binary(path: str) -> export.Binary:
 
 class Record(unittest.TestCase):
     def test_the_record_is_versioned_sorted_and_stable(self) -> None:
-        target = export.parse_target("web-release", matrix.Platform.LINUX)
+        target = export.parse_target("web-release", _LINUX)
         first = export.record(target, export.SYMBOLS_KEEP, "abc.dirty", None, [_binary("b.wasm"), _binary("a.wasm")])
         second = export.record(target, export.SYMBOLS_KEEP, "abc.dirty", None, [_binary("a.wasm"), _binary("b.wasm")])
         self.assertEqual(first, second)

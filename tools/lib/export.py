@@ -76,13 +76,13 @@ def all_targets() -> list[Target]:
     return web + [DesktopTarget(platform) for platform in platforms.PLATFORMS]
 
 
-def target_entries(host: matrix.Platform) -> list[vocabulary.Entry[Target]]:
-    """Every export target, with why `host` can't build it: a desktop platform builds only on its own OS."""
+def target_entries(host: matrix.Host) -> list[vocabulary.Entry[Target]]:
+    """Every export target, with why `host` can't build it: a desktop platform builds only on its own host."""
     entries: list[vocabulary.Entry[Target]] = []
     for target in all_targets():
         unavailable = None
         if isinstance(target, DesktopTarget) and target.platform.host != host:
-            unavailable = f"it builds only on {target.platform.host.value}, since nothing is cross-compiled yet"
+            unavailable = f"it builds only on a {target.platform.host.name} machine, since nothing is cross-compiled yet"
         entries.append(vocabulary.Entry(target.name, target, unavailable))
     return entries
 
@@ -92,14 +92,14 @@ def development_target_names() -> list[str]:
     return [WebTarget(variant).name for variant in webvariant.ALL if not variant.release]
 
 
-def parse_target(text: str, host: matrix.Platform) -> Target:
+def parse_target(text: str, host: matrix.Host) -> Target:
     """The target named `text`, buildable on `host`. Raises ExportError naming the targets when it's unknown, and saying why when `host` can't build it."""
     entries = target_entries(host)
     for entry in entries:
         if entry.name != text:
             continue
         if entry.unavailable is not None:
-            raise ExportError(f"the {text} target can't be built on {host.value}: {entry.unavailable}")
+            raise ExportError(f"the {text} target can't be built on {host.name}: {entry.unavailable}")
         return entry.value
     names = ", ".join(entry.name for entry in entries)
     if text in development_target_names():

@@ -15,8 +15,9 @@ from lib import provision
 from lib import softvulkan
 from lib import toolchains
 from lib import xsession
+from lib.arch import Arch
 
-_PLATFORMS = {("linux", "x86_64"), ("linux", "aarch64"), ("windows", "AMD64"), ("darwin", "x86_64"), ("darwin", "arm64")}
+_PLATFORMS = {("linux", Arch.X64), ("linux", Arch.ARM64), ("windows", Arch.X64), ("darwin", Arch.X64), ("darwin", Arch.ARM64)}
 
 
 class Needs(unittest.TestCase):
@@ -68,7 +69,7 @@ class DownloadTables(unittest.TestCase):
 
     def test_firefox_covers_the_platforms_the_engine_tests_on(self) -> None:
         # Mozilla publishes macOS only as an installer image, which the provisioner can't unpack.
-        self.assertLessEqual({("linux", "x86_64"), ("windows", "AMD64")}, set(toolchains.FIREFOX.assets))
+        self.assertLessEqual({("linux", Arch.X64), ("windows", Arch.X64)}, set(toolchains.FIREFOX.assets))
         for asset in toolchains.FIREFOX.assets.values():
             assert isinstance(asset, provision.Asset)
             self.assertIn(toolchains.FIREFOX.version, asset.url)
@@ -83,7 +84,7 @@ class DownloadTables(unittest.TestCase):
     def test_the_vulkan_layer_is_pinned_for_linux_and_windows(self) -> None:
         # No sudo for the layer (owner, 2026-12-20): every platform with Vulkan provisions it, at the pinned SDK version.
         artifact = toolchains._VULKAN_LAYER
-        self.assertEqual(set(artifact.assets), {("linux", "x86_64"), ("windows", "AMD64")})
+        self.assertEqual(set(artifact.assets), {("linux", Arch.X64), ("windows", Arch.X64)})
         assert artifact.sha256 is not None
         urls: list[str] = []
         for asset in artifact.assets.values():

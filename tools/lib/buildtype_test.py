@@ -7,6 +7,7 @@ from lib import buildtype
 from lib import cargodirs
 from lib import matrix
 from lib import util
+from lib.arch import Arch
 from lib.buildtype import BuildType
 
 
@@ -47,7 +48,7 @@ class Derivation(unittest.TestCase):
                 self.assertEqual("-p:BuckminsterEngineOptimized=true" in properties, build_type.engine_optimized)
 
     def test_the_vocabulary_is_every_type_by_its_name(self) -> None:
-        entries = buildtype.entries(matrix.Platform.LINUX)
+        entries = buildtype.entries(matrix.Host(matrix.Platform.LINUX, Arch.X64))
         self.assertEqual([entry.value for entry in entries], list(BuildType))
         self.assertEqual([entry.name for entry in entries], ["release", "debug-game", "debug-engine", "debug-all"])
         self.assertTrue(all(entry.unavailable is None and entry.note for entry in entries))

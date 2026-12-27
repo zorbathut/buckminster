@@ -510,7 +510,7 @@ TARGETS = (
 BUILD_GROUP = "build"
 
 
-def target_entries(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
+def target_entries(host: matrix.Host) -> list[vocabulary.Entry[str]]:
     """The scons targets, the default group first; every one builds on every host."""
     return [vocabulary.Entry(BUILD_GROUP, BUILD_GROUP)] + [vocabulary.Entry(target.name, target.name) for target in TARGETS]
 

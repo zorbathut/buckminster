@@ -10,6 +10,7 @@ from lib import bootstrap
 from lib import cli
 from lib import matrix
 from lib import util
+from lib.arch import Arch
 
 _TOOLS = os.path.join(util.repo_root(), "tools")
 
@@ -39,15 +40,15 @@ class Commands(unittest.TestCase):
     def test_every_commands_help_renders_on_every_host_with_a_line_for_every_value(self) -> None:
         for name, module, _ in self.commands:
             command: cli.Command = module.CLI
-            for host in (*matrix.Platform, None):
+            for host in (*matrix.HOSTS, None):
                 with self.subTest(command=name, host=host):
                     listed = {line.split()[0] for line in cli.help_text(command, name, host).splitlines() if line.startswith("      ")}
                     for argument in command.arguments:
                         choices = cli.listing(argument)
                         if choices is None or (isinstance(argument, cli.Option) and argument.hidden):
                             continue
-                        for platform in matrix.Platform:
-                            self.assertLessEqual({entry.name for entry in choices.vocabulary(platform)}, listed)
+                        for each in matrix.HOSTS:
+                            self.assertLessEqual({entry.name for entry in choices.vocabulary(each)}, listed)
 
     def test_every_doc_opens_with_a_summary_line_and_writes_no_usage_line(self) -> None:
         for name, module, _ in self.commands:
@@ -62,8 +63,8 @@ class Commands(unittest.TestCase):
 class Listing(unittest.TestCase):
     def test_the_listing_names_each_command_with_its_summary_and_marks_one_that_does_not_run_here(self) -> None:
         commands = [("test-anywhere", cli.Command(doc="Test summary one.\n\nMore.")), ("test-windows", cli.Command(doc="Test summary two.", runs_on=(matrix.Platform.WINDOWS,)))]
-        linux = cli.commands_text(commands, matrix.Platform.LINUX).splitlines()
-        windows = cli.commands_text(commands, matrix.Platform.WINDOWS).splitlines()
+        linux = cli.commands_text(commands, matrix.Host(matrix.Platform.LINUX, Arch.X64)).splitlines()
+        windows = cli.commands_text(commands, matrix.Host(matrix.Platform.WINDOWS, Arch.X64)).splitlines()
         line = {name: [text for text in linux if name in text][0] for name, _ in commands}
         self.assertIn("Test summary one.", line["test-anywhere"])
         self.assertNotIn("More.", "\n".join(linux))
@@ -94,17 +95,17 @@ class TestAllRows(unittest.TestCase):
     def test_help_marks_a_row_exactly_when_running_it_by_name_reports_it_not_run(self) -> None:
         test_all = util.load_command("test-all")
         rows: list[matrix.Row[object]] = test_all.ROWS
-        for host in matrix.Platform:
+        for host in matrix.HOSTS:
             marked = {entry.name: entry.unavailable for entry in test_all.ROW.values.vocabulary(host)}
             for row in rows:
                 with self.subTest(host=host, row=row.name):
-                    self.assertEqual(marked[row.name], matrix.unrunnable(matrix.select(rows, [], [row.name]), host).get(row.name))
+                    self.assertEqual(marked[row.name], matrix.unrunnable(matrix.select(rows, [], [row.name]), host.platform).get(row.name))
 
     def test_a_row_the_host_cant_run_is_taken_by_name(self) -> None:
         test_all = util.load_command("test-all")
         rows: list[matrix.Row[object]] = test_all.ROWS
-        for host in matrix.Platform:
-            for name in sorted(matrix.unrunnable(rows, host)):
+        for host in matrix.HOSTS:
+            for name in sorted(matrix.unrunnable(rows, host.platform)):
                 with self.subTest(host=host, row=name):
                     self.assertEqual(cli.parse(test_all.CLI, "test-all", ["--row", name], host)[test_all.ROW], [name])
 

@@ -23,7 +23,7 @@ class UsageError(Exception):
 
 
 # A closed vocabulary: every value, with what `host` can take, computed together (availability can depend on the other values, as a row's on the rows it needs).
-Vocabulary = Callable[[matrix.Platform], Sequence[Entry[T]]]
+Vocabulary = Callable[[matrix.Host], Sequence[Entry[T]]]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -111,7 +111,7 @@ class Command:
     # The command's module docstring: what it does, as prose; the usage line is generated.
     doc: str | None
     arguments: Sequence[Argument] = ()
-    # The hosts it runs on; None for every host.
+    # The platforms it runs on; None for every one.
     runs_on: tuple[matrix.Platform, ...] | None = None
     # Groups of arguments of which a command line gives at most one: the modes of a command that does several things (provision).
     exclusive: Sequence[Sequence[Argument]] = ()
@@ -164,25 +164,25 @@ class Arguments:
         return self._values[id(argument)]
 
 
-def current_host() -> matrix.Platform:
-    return matrix.Platform.current()
+def current_host() -> matrix.Host:
+    return matrix.Host.current()
 
 
-def _host_name(host: matrix.Platform | None) -> str:
-    return host.value if host is not None else sys.platform
+def _host_name(host: matrix.Host | None) -> str:
+    return host.name if host is not None else sys.platform
 
 
-def runs_here(command: Command, host: matrix.Platform | None) -> bool:
-    return command.runs_on is None or host in command.runs_on
+def runs_here(command: Command, host: matrix.Host | None) -> bool:
+    return command.runs_on is None or (host is not None and host.platform in command.runs_on)
 
 
-def _entries(choices: Choices[T], host: matrix.Platform | None) -> list[Entry[T]]:
+def _entries(choices: Choices[T], host: matrix.Host | None) -> list[Entry[T]]:
     """The vocabulary on `host`; on a host it can't judge (None), every host's values, none marked."""
     if host is not None:
         return list(choices.vocabulary(host))
     seen: dict[str, Entry[T]] = {}
-    for platform in matrix.Platform:
-        for entry in choices.vocabulary(platform):
+    for each in matrix.HOSTS:
+        for entry in choices.vocabulary(each):
             seen.setdefault(entry.name, dataclasses.replace(entry, unavailable=None, note=None))
     return list(seen.values())
 
@@ -191,7 +191,7 @@ def _entries(choices: Choices[T], host: matrix.Platform | None) -> list[Entry[T]
 _LISTED_IN_ERRORS = 12
 
 
-def _value(name: str, command_name: str, values: Values[T], given: str, host: matrix.Platform | None) -> T:
+def _value(name: str, command_name: str, values: Values[T], given: str, host: matrix.Host | None) -> T:
     if not isinstance(values, Choices):
         return values(given)
     # isinstance can't recover T from the union; it's the same T.
@@ -239,7 +239,7 @@ def _tail_start(command: Command, args: Sequence[str]) -> int:
     return min(index, len(args))
 
 
-def parse(command: Command, command_name: str, args: Sequence[str], host: matrix.Platform | None) -> Arguments:
+def parse(command: Command, command_name: str, args: Sequence[str], host: matrix.Host | None) -> Arguments:
     """The command line's values. Raises UsageError on anything the declaration doesn't take."""
     values: dict[int, object] = {}
     by_name = {argument.name: argument for argument in command.arguments if isinstance(argument, (Option, RepeatedOption, Flag))}
@@ -346,7 +346,7 @@ def listing(argument: Argument) -> Choices[Any] | None:
     return cast(Choices[Any], values) if isinstance(values, Choices) else None
 
 
-def help_text(command: Command, command_name: str, host: matrix.Platform | None) -> str:
+def help_text(command: Command, command_name: str, host: matrix.Host | None) -> str:
     """The command's --help on `host`: its usage, what it does, and each argument with every value of its vocabulary, marked where `host` can't take it."""
     lines = [f"usage: {usage(command, command_name)}", ""]
     if command.doc:
@@ -400,7 +400,7 @@ def summary(command: Command) -> str:
     return (command.doc or "").strip().split("\n", 1)[0]
 
 
-def commands_text(commands: Sequence[tuple[str, Command]], host: matrix.Platform | None) -> str:
+def commands_text(commands: Sequence[tuple[str, Command]], host: matrix.Host | None) -> str:
     """`./tool.bat --help`: every command, what it does, and whether it runs on `host`."""
     width = max(len(name) for name, _ in commands)
     lines = ["usage: ./tool.bat <command> [<args>...]", "", "Commands (`./tool.bat <command> --help` says what each takes):"]

@@ -13,12 +13,13 @@ from lib import provision
 from lib import toolchains
 from lib import util
 from lib import vocabulary
+from lib.arch import Arch
 
-_LINUX = matrix.Platform.LINUX
-_WINDOWS = matrix.Platform.WINDOWS
+_LINUX = matrix.Host(matrix.Platform.LINUX, Arch.X64)
+_WINDOWS = matrix.Host(matrix.Platform.WINDOWS, Arch.X64)
 
 
-def _test_fruits(host: matrix.Platform) -> list[vocabulary.Entry[str]]:
+def _test_fruits(host: matrix.Host) -> list[vocabulary.Entry[str]]:
     return [
         vocabulary.Entry("test-apple", "apple-value"),
         vocabulary.Entry("test-durian", "durian-value", None if host == _WINDOWS else "test-only on windows"),
@@ -40,7 +41,7 @@ _RUN_LIKE = cli.Command(doc=None, arguments=(_PROJECT, _GAME))
 _PASS_THROUGH = cli.Command(doc=None, arguments=(_GAME,))
 
 
-def _main(command: cli.Command, argv: Sequence[str], host: matrix.Platform | None = _LINUX) -> tuple[int, str, list[cli.Arguments]]:
+def _main(command: cli.Command, argv: Sequence[str], host: matrix.Host | None = _LINUX) -> tuple[int, str, list[cli.Arguments]]:
     """Runs cli.main as the command `test-cmd` would; returns the exit code (0 when run returned), its output and what run was given."""
     given: list[cli.Arguments] = []
     output = io.StringIO()
@@ -53,7 +54,7 @@ def _main(command: cli.Command, argv: Sequence[str], host: matrix.Platform | Non
     return code, output.getvalue(), given
 
 
-def _parse(command: cli.Command, args: Sequence[str], host: matrix.Platform | None = _LINUX) -> cli.Arguments:
+def _parse(command: cli.Command, args: Sequence[str], host: matrix.Host | None = _LINUX) -> cli.Arguments:
     return cli.parse(command, "test-cmd", args, host)
 
 
@@ -152,7 +153,7 @@ class Parse(unittest.TestCase):
         self.assertEqual(_parse(_COMMAND, ["test-durian"], None)[_FRUIT], "durian-value")
 
     def test_a_long_vocabulary_is_pointed_at_rather_than_listed(self) -> None:
-        def many(host: matrix.Platform) -> list[vocabulary.Entry[int]]:
+        def many(host: matrix.Host) -> list[vocabulary.Entry[int]]:
             return [vocabulary.Entry(f"test-{index}", index) for index in range(40)]
 
         command = cli.Command(doc=None, arguments=(cli.Positional("number", "a number", cli.Choices(many)),))
@@ -203,7 +204,7 @@ class Parse(unittest.TestCase):
 
 
 class Hosts(unittest.TestCase):
-    _WINDOWS_ONLY = cli.Command(doc=None, arguments=(_FRUIT,), runs_on=(_WINDOWS,))
+    _WINDOWS_ONLY = cli.Command(doc=None, arguments=(_FRUIT,), runs_on=(_WINDOWS.platform,))
 
     def test_a_command_refuses_a_host_it_does_not_run_on(self) -> None:
         for host in (_LINUX, None):
@@ -211,14 +212,14 @@ class Hosts(unittest.TestCase):
                 code, output, given = _main(self._WINDOWS_ONLY, ["test-apple"], host)
                 self.assertEqual(code, 1)
                 self.assertEqual(given, [])
-                self.assertIn(_WINDOWS.value, output)
+                self.assertIn(_WINDOWS.platform.value, output)
 
     def test_its_help_there_says_so_and_lists_the_values_unmarked(self) -> None:
         code, output, _ = _main(self._WINDOWS_ONLY, ["--help"], _LINUX)
         self.assertEqual(code, 0)
         self.assertIn("test-durian", output)
         self.assertNotIn("test-only on windows", output)
-        self.assertIn(_WINDOWS.value, output)
+        self.assertIn(_WINDOWS.platform.value, output)
 
 
 class Declarations(unittest.TestCase):
