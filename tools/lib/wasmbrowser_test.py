@@ -1,7 +1,8 @@
-"""Unit tests for the browser driver's report and event parsing, its startup budget, the page run's stall diagnosis, and the page server's script injection."""
+"""Unit tests for the browser driver's report and event parsing, its protocol client, its startup budget, the page run's stall diagnosis, and the page server's script injection."""
 
 import base64
 import contextlib
+import json
 import os
 import tempfile
 import unittest
@@ -35,6 +36,53 @@ class GoldenFailures(unittest.TestCase):
             written = wasmbrowser.save_golden_failures(report, os.path.join(scratch, "dumps"))
             self.assertEqual(written, [os.path.join(scratch, "dumps", "escape.png")])
 
+
+
+class _Chrome:
+    """A CdpTransport whose browser answers each command with the next of `replies`: the messages it sends, the last of which answers the command unless `answers` is False."""
+
+    def __init__(self, replies: list[list[dict[str, object]]], answers: bool = True) -> None:
+        self.sent: list[dict[str, object]] = []
+        self._replies = replies
+        self._answers = answers
+        self._pending: list[dict[str, object]] = []
+
+    def send(self, message: str) -> None:
+        command: dict[str, object] = json.loads(message)
+        self.sent.append(command)
+        if self._replies:
+            *events, reply = self._replies.pop(0)
+            self._pending += [*events, {**reply, "id": command["id"]} if self._answers else reply]
+
+    def receive(self, deadline: float) -> str:
+        if not self._pending:
+            raise TimeoutError("nothing to read")
+        return json.dumps(self._pending.pop(0))
+
+
+class Protocol(unittest.TestCase):
+    def test_a_commands_reply_is_found_among_events_whose_console_lines_are_kept(self) -> None:
+        said: dict[str, object] = {"method": "Runtime.consoleAPICalled", "params": {"type": "warning", "args": [{"value": "careful"}, {"value": 3}]}}
+        thrown: dict[str, object] = {"method": "Runtime.exceptionThrown", "params": {"exceptionDetails": {"exception": {"description": "Error: no"}, "stackTrace": {"callFrames": [{"functionName": "f", "url": "u", "lineNumber": 1, "columnNumber": 2}]}}}}
+        client = wasmbrowser.CdpClient(_Chrome([[said, thrown, {"result": {"value": 1}}]]))
+        self.assertEqual(client.command("Runtime.evaluate"), {"value": 1})
+        self.assertEqual(client.console, ["warning: careful 3", "exception: Error: no\n    at f (u:1:2)"])
+
+    def test_a_refused_command_raises_what_chrome_said(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "Page.reload.*no such page"):
+            wasmbrowser.CdpClient(_Chrome([[{"error": {"message": "no such page"}}]])).command("Page.reload")
+
+    def test_an_unanswered_command_times_out_naming_itself(self) -> None:
+        with self.assertRaisesRegex(TimeoutError, "Page.reload"):
+            wasmbrowser.CdpClient(_Chrome([[{"id": 99, "result": {}}]], answers=False)).command("Page.reload")
+
+    def test_a_traced_exception_is_kept_and_the_page_resumed_in_its_session(self) -> None:
+        paused: dict[str, object] = {"method": "Debugger.paused", "sessionId": "S", "params": {"reason": "exception", "data": {"description": "TypeError: x"}, "callFrames": []}}
+        chrome = _Chrome([[paused, {"result": {}}]])
+        client = wasmbrowser.CdpClient(chrome)
+        client.command("Runtime.enable", session="S")
+        self.assertEqual(client.caught, ["caught exception: TypeError: x"])
+        self.assertEqual((chrome.sent[-1]["method"], chrome.sent[-1]["sessionId"]), ("Debugger.resume", "S"))
 
 
 class PausedExceptions(unittest.TestCase):

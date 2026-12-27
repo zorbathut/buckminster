@@ -225,71 +225,27 @@ class Startup:
         return ", ".join(f"{name} {seconds:.1f}s" for name, seconds in self._phases)
 
 
-class _ChromePipe:
-    """Minimal CDP client over --remote-debugging-pipe: chrome reads commands on its fd 3 and writes responses on its fd 4, each a \\0-terminated JSON blob. Just enough protocol for navigate + evaluate, plus the console events that arrive between responses."""
+class CdpTransport(Protocol):
+    """How a Chrome's protocol messages travel, each a JSON text."""
 
-    def __init__(self, chrome: str, headed: tuple[str, str] | None = None, device_scale: float | None = None) -> None:
-        """Headless by default. With headed = (display, profile_dir), a headed browser on that X display with a fresh profile in profile_dir. Canvases need it: headless Chrome destroys the WebGPU device when a canvas frame is acquired, and its screenshots leave canvases blank. device_scale, when set, is the device pixel ratio the browser reports and renders at, in place of the display's."""
-        _require_posix()
-        command_read, self._command_write = os.pipe()
-        self._response_read, response_write = os.pipe()
-        # Hoist every pipe fd above 4: with few files open, os.pipe() hands out 3 and 4 themselves, and the claim loop below would close the very ends it's installing.
-        command_read = self._hoist(command_read)
-        self._command_write = self._hoist(self._command_write)
-        self._response_read = self._hoist(self._response_read)
-        response_write = self._hoist(response_write)
-        # Chrome expects its pipe ends at exactly fds 3 and 4, and subprocess closes any child fd not in pass_fds (even ones dup2'd in a preexec_fn), so claim 3/4 in the parent for the spawn and restore after. Construct before starting any fd-churning thread.
-        saved: list[tuple[int, int | None]] = []
-        for source, target in ((command_read, 3), (response_write, 4)):
-            try:
-                saved.append((target, os.dup(target)))
-            except OSError:
-                saved.append((target, None))
-            os.dup2(source, target)
-            os.close(source)
-        env = nosync.preload_env(gpuvalidation.without(os.environ))
-        if headed is None:
-            mode = ["--headless=new"]
-        else:
-            display, profile_dir = headed
-            # X11 on the given display, explicitly: on a Wayland desktop Chrome otherwise picks Wayland from XDG_SESSION_TYPE and finds the compositor's default socket, opening on the developer's screen and the real GPU however DISPLAY is set.
-            # The GPU process composites in software (SwiftShader for both GL through ANGLE and Vulkan, whichever Chrome picks): an Xvfb has no GPU to composite on, and without this the WebGPU device is lost ("destroyed") the moment a canvas frame is acquired. Either flag alone sufficed on one machine; both cover a machine where Chrome picks the other path.
-            mode = [f"--user-data-dir={profile_dir}", "--no-first-run", "--no-default-browser-check", "--window-position=0,0", "--window-size=1024,768", "--ozone-platform=x11", "--use-angle=swiftshader", "--use-vulkan=swiftshader"]
-            env["DISPLAY"] = display
-            env["XDG_SESSION_TYPE"] = "x11"
-            env.pop("WAYLAND_DISPLAY", None)
-        try:
-            self._process = subprocess.Popen(
-                [chrome, *mode, *WEBGPU_FLAGS, *([] if device_scale is None else [f"--force-device-scale-factor={device_scale}"]), "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-pipe", "about:blank"],
-                pass_fds=(3, 4),
-                env=env,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        finally:
-            for target, original in saved:
-                if original is None:
-                    os.close(target)
-                else:
-                    os.dup2(original, target)
-                    os.close(original)
-        self._buffer = b""
+    def send(self, message: str) -> None:
+        ...
+
+    def receive(self, deadline: float) -> str:
+        """The next message; raises TimeoutError past `deadline` (time.monotonic())."""
+        ...
+
+
+class CdpClient:
+    """Minimal CDP client over any transport: just enough protocol for navigate + evaluate, plus the console events that arrive between responses."""
+
+    def __init__(self, transport: CdpTransport) -> None:
+        self._transport = transport
         self._next_id = 1
         # Console calls and uncaught exceptions from sessions with the Runtime domain enabled, as "<level>: <text>" lines in arrival order.
         self.console: list[str] = []
         # Caught JS exceptions, each with its stack, from sessions traced with trace_exceptions (open_page).
         self.caught: list[str] = []
-
-    @property
-    def pid(self) -> int:
-        return self._process.pid
-
-    @staticmethod
-    def _hoist(fd: int) -> int:
-        assert sys.platform != "win32", "__init__ refuses Windows before hoisting"
-        if fd > 4:
-            return fd
-        hoisted = fcntl.fcntl(fd, fcntl.F_DUPFD, 5)
-        os.close(fd)
-        return hoisted
 
     def command(self, method: str, params: dict[str, object] | None = None, session: str | None = None, timeout: float = 30) -> dict[str, object]:
         message_id = self._send(method, params or {}, session)
@@ -336,10 +292,80 @@ class _ChromePipe:
         payload: dict[str, object] = {"id": message_id, "method": method, "params": params}
         if session is not None:
             payload["sessionId"] = session
-        os.write(self._command_write, json.dumps(payload).encode() + b"\0")
+        self._transport.send(json.dumps(payload))
         return message_id
 
     def _read_message(self, deadline: float) -> dict[str, object]:
+        parsed = json.loads(self._transport.receive(deadline))
+        assert isinstance(parsed, dict)
+        return parsed  # pyright: ignore[reportUnknownVariableType]
+
+
+class _ChromePipe:
+    """A desktop Chrome of our own and its --remote-debugging-pipe (a CdpTransport): chrome reads commands on its fd 3 and writes responses on its fd 4, each a \\0-terminated JSON blob."""
+
+    def __init__(self, chrome: str, headed: tuple[str, str] | None = None, device_scale: float | None = None) -> None:
+        """Headless by default. With headed = (display, profile_dir), a headed browser on that X display with a fresh profile in profile_dir. Canvases need it: headless Chrome destroys the WebGPU device when a canvas frame is acquired, and its screenshots leave canvases blank. device_scale, when set, is the device pixel ratio the browser reports and renders at, in place of the display's."""
+        _require_posix()
+        command_read, self._command_write = os.pipe()
+        self._response_read, response_write = os.pipe()
+        # Hoist every pipe fd above 4: with few files open, os.pipe() hands out 3 and 4 themselves, and the claim loop below would close the very ends it's installing.
+        command_read = self._hoist(command_read)
+        self._command_write = self._hoist(self._command_write)
+        self._response_read = self._hoist(self._response_read)
+        response_write = self._hoist(response_write)
+        # Chrome expects its pipe ends at exactly fds 3 and 4, and subprocess closes any child fd not in pass_fds (even ones dup2'd in a preexec_fn), so claim 3/4 in the parent for the spawn and restore after. Construct before starting any fd-churning thread.
+        saved: list[tuple[int, int | None]] = []
+        for source, target in ((command_read, 3), (response_write, 4)):
+            try:
+                saved.append((target, os.dup(target)))
+            except OSError:
+                saved.append((target, None))
+            os.dup2(source, target)
+            os.close(source)
+        env = nosync.preload_env(gpuvalidation.without(os.environ))
+        if headed is None:
+            mode = ["--headless=new"]
+        else:
+            display, profile_dir = headed
+            # X11 on the given display, explicitly: on a Wayland desktop Chrome otherwise picks Wayland from XDG_SESSION_TYPE and finds the compositor's default socket, opening on the developer's screen and the real GPU however DISPLAY is set.
+            # The GPU process composites in software (SwiftShader for both GL through ANGLE and Vulkan, whichever Chrome picks): an Xvfb has no GPU to composite on, and without this the WebGPU device is lost ("destroyed") the moment a canvas frame is acquired. Either flag alone sufficed on one machine; both cover a machine where Chrome picks the other path.
+            mode = [f"--user-data-dir={profile_dir}", "--no-first-run", "--no-default-browser-check", "--window-position=0,0", "--window-size=1024,768", "--ozone-platform=x11", "--use-angle=swiftshader", "--use-vulkan=swiftshader"]
+            env["DISPLAY"] = display
+            env["XDG_SESSION_TYPE"] = "x11"
+            env.pop("WAYLAND_DISPLAY", None)
+        try:
+            self._process = subprocess.Popen(
+                [chrome, *mode, *WEBGPU_FLAGS, *([] if device_scale is None else [f"--force-device-scale-factor={device_scale}"]), "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-pipe", "about:blank"],
+                pass_fds=(3, 4),
+                env=env,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        finally:
+            for target, original in saved:
+                if original is None:
+                    os.close(target)
+                else:
+                    os.dup2(original, target)
+                    os.close(original)
+        self._buffer = b""
+
+    @property
+    def pid(self) -> int:
+        return self._process.pid
+
+    @staticmethod
+    def _hoist(fd: int) -> int:
+        assert sys.platform != "win32", "__init__ refuses Windows before hoisting"
+        if fd > 4:
+            return fd
+        hoisted = fcntl.fcntl(fd, fcntl.F_DUPFD, 5)
+        os.close(fd)
+        return hoisted
+
+    def send(self, message: str) -> None:
+        os.write(self._command_write, message.encode() + b"\0")
+
+    def receive(self, deadline: float) -> str:
         while b"\0" not in self._buffer:
             # select before read: a wedged-but-alive chrome would otherwise block os.read forever, and no timeout would ever fire.
             remaining = deadline - time.monotonic()
@@ -350,9 +376,7 @@ class _ChromePipe:
                 raise RuntimeError("chrome closed the CDP pipe")
             self._buffer += chunk
         raw, self._buffer = self._buffer.split(b"\0", 1)
-        parsed = json.loads(raw)
-        assert isinstance(parsed, dict)
-        return parsed  # pyright: ignore[reportUnknownVariableType]
+        return raw.decode()
 
     def close(self) -> None:
         try:
@@ -373,16 +397,16 @@ class PageRun:
     code: int | None
     # The <pre id="out"> text as last read.
     text: str
-    # The page's console, as _ChromePipe.console collects it.
+    # The page's console, as CdpClient.console collects it.
     console: list[str]
-    # The caught JS exceptions, as _ChromePipe.caught collects them; empty unless the run traced them.
+    # The caught JS exceptions, as CdpClient.caught collects them; empty unless the run traced them.
     caught: list[str]
 
 
 class Page:
     """A page served from a directory and loaded in Chrome, live for the `open_page` block (LoadedPage)."""
 
-    def __init__(self, client: _ChromePipe, session: str) -> None:
+    def __init__(self, client: CdpClient, session: str) -> None:
         self._client = client
         self._session = session
 
@@ -470,44 +494,50 @@ def describe_paused(params: dict[str, object]) -> str | None:
     return f"caught exception: {description}{where}"
 
 
+def load(client: CdpClient, startup: Startup, target: str, url: str, trace_exceptions: bool) -> str:
+    """Loads `url` in the blank tab `target`, listening to its console from before the page's first line runs, and to every exception thrown when traced (open_page); returns the tab's session."""
+    with startup.phase("Target.attachToTarget"):
+        session = client.command("Target.attachToTarget", {"targetId": target, "flatten": True}, timeout=startup.remaining())["sessionId"]
+    assert isinstance(session, str)
+    with startup.phase("Runtime.enable"):
+        client.command("Runtime.enable", session=session, timeout=startup.remaining())
+    if trace_exceptions:
+        with startup.phase("Debugger.enable"):
+            client.command("Debugger.enable", session=session, timeout=startup.remaining())
+            client.command("Debugger.setPauseOnExceptions", {"state": "all"}, session=session, timeout=startup.remaining())
+    with startup.phase("Page.navigate"):
+        client.command("Page.navigate", {"url": url}, session=session, timeout=startup.remaining())
+    return session
+
+
 @contextlib.contextmanager
 def open_page(chrome: str, serve_dir: str, page: str, screen: Screen, device_scale: float | None, isolated: bool, trace_exceptions: bool = False) -> Generator[Page, None, None]:
     """Chrome's PageOpener. A headed Chrome gets a throwaway profile under src/target (see _ChromePipe).
 
-    With trace_exceptions, every JS exception the page throws, caught or not, is collected with its stack (_ChromePipe.caught). It finds the exception behind an abort a catch swallowed: a JS exception crossing a Rust frame aborts the run with only `panic in a function that cannot unwind`. Each exception pauses the page for a protocol round trip, which shifts timing, so a timing-dependent failure can hide under it."""
+    With trace_exceptions, every JS exception the page throws, caught or not, is collected with its stack (CdpClient.caught). It finds the exception behind an abort a catch swallowed: a JS exception crossing a Rust frame aborts the run with only `panic in a function that cannot unwind`. Each exception pauses the page for a protocol round trip, which shifts timing, so a timing-dependent failure can hide under it."""
     if screen.headed and screen.display is None:
         raise RuntimeError("headed Chrome needs an X display; the desktop transport (Windows) isn't built yet")
     profile_dir = None if screen.display is None else os.path.join(util.repo_root(), "src", "target", "browser-profiles", f"{os.getpid()}-{time.monotonic_ns()}")
     startup = Startup("Chrome")
-    client = _ChromePipe(chrome, None if screen.display is None or profile_dir is None else (screen.display, profile_dir), device_scale)
+    pipe = _ChromePipe(chrome, None if screen.display is None or profile_dir is None else (screen.display, profile_dir), device_scale)
+    client = CdpClient(pipe)
     try:
         with serve(serve_dir, isolated) as origin:
-            # Blank first, so the console is being listened to before the page's first line runs.
+            # Blank first (load).
             try:
                 with startup.phase("Target.createTarget"):
                     target = client.command("Target.createTarget", {"url": "about:blank"}, timeout=startup.remaining())
             except BaseException:
                 # The stall a missing shim brings back shows as this timing out, before the check below could say why.
-                if (problem := nosync.preload_report(client.pid)) is not None:
+                if (problem := nosync.preload_report(pipe.pid)) is not None:
                     print(f"--- {problem}")
                 raise
-            nosync.require_mapped(client.pid)
-            with startup.phase("Target.attachToTarget"):
-                attach = client.command("Target.attachToTarget", {"targetId": target["targetId"], "flatten": True}, timeout=startup.remaining())
-            session = attach["sessionId"]
-            assert isinstance(session, str)
-            with startup.phase("Runtime.enable"):
-                client.command("Runtime.enable", session=session, timeout=startup.remaining())
-            if trace_exceptions:
-                with startup.phase("Debugger.enable"):
-                    client.command("Debugger.enable", session=session, timeout=startup.remaining())
-                    client.command("Debugger.setPauseOnExceptions", {"state": "all"}, session=session, timeout=startup.remaining())
-            with startup.phase("Page.navigate"):
-                client.command("Page.navigate", {"url": f"{origin}/{page}"}, session=session, timeout=startup.remaining())
+            nosync.require_mapped(pipe.pid)
+            session = load(client, startup, str(target["targetId"]), f"{origin}/{page}", trace_exceptions)
             print(startup.summary())
             yield Page(client, session)
     finally:
-        client.close()
+        pipe.close()
         if profile_dir is not None:
             shutil.rmtree(profile_dir, ignore_errors=True)
 
