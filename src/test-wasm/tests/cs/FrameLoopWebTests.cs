@@ -39,7 +39,7 @@ public class FrameLoopWebTests
     {
         using EngineScope scope = new EngineScope();
         int frames = 0;
-        FrameLoopWeb.Start(() =>
+        HostWeb.StartFrames(() =>
         {
             frames += 1;
             return frames < 3;
@@ -54,9 +54,9 @@ public class FrameLoopWebTests
     public async Task AThrowingFrame_StopsTheFramesWithOneError()
     {
         using EngineScope scope = new EngineScope();
-        scope.Expect(LogLevel.Error, record => record.File.EndsWith("FrameLoopWeb.cs", StringComparison.Ordinal));
+        scope.Expect(LogLevel.Error, record => record.File.EndsWith("HostFrames.cs", StringComparison.Ordinal));
         int frames = 0;
-        FrameLoopWeb.Start(() =>
+        HostWeb.StartFrames(() =>
         {
             frames += 1;
             if (frames == 2)
@@ -76,7 +76,7 @@ public class FrameLoopWebTests
         using EngineScope scope = new EngineScope();
         bool stop = false;
         int frames = 0;
-        FrameLoopWeb.Start(() =>
+        HostWeb.StartFrames(() =>
         {
             frames += 1;
             return !stop;
@@ -88,7 +88,7 @@ public class FrameLoopWebTests
         {
             try
             {
-                FrameLoopWeb.Start(() => false);
+                HostWeb.StartFrames(() => false);
             }
             catch (InvalidOperationException exception)
             {

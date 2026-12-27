@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
+using Buckminster.Host.Web.Ffi;
 
 namespace Buckminster.Host.Web;
 
@@ -14,7 +15,14 @@ public static partial class HostWeb
     {
         await ImportHostScript();
         HostBoot.Start(projectName, usergame, packageModules, new HostWebPlatform());
-        FrameLoopWeb.Start(Frame);
+        StartFrames(Frame);
+    }
+
+    // Calls frame once per animation frame, on this thread, until it returns false or throws. Internal for the frame-loop tests.
+    internal static void StartFrames(Func<bool> frame)
+    {
+        HostFrames.Register(frame);
+        Native.WebFramesStart();
     }
 
     // One engine iteration per animation frame, rendering included, so a frame's canvas is presented when the frame returns (RenderSurface.Present). False stops the frames.

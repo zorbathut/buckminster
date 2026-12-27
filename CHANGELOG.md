@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 
 - The stage: a project's game shell, with or without code: its scene trees, which it ticks with a per-tick snapshot of the main window's input, refusing live window and gamepad input inside them, and its main window, which a game draws into through layers (`stage` package, `ModuleStage`, `IStageLayer`, `SceneTrees`, `InputFrame`, `SimLockout`).
 - Setup and teardown for a game's code entry, once the engine is up and before it shuts down (`IUsergame.Started`, `IUsergame.Stopping`), and the boot list for a host composing its own engine (`HostBoot.BootList`).
+- Frames for a host whose platform calls it for each one (`HostFrames`, `buckminster_core::frames`).
 - The desktop host on macOS (Apple silicon).
 - ARM64 Linux and Windows: building, testing and exporting games (`linux-arm64`, `windows-arm64`).
 - Gamepad input (`ModuleGamepad`, `Gamepad`), on in every project that uses the gamepad package, with or without code (`UsergameContext.PackageModules`).

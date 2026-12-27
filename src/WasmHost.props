@@ -52,6 +52,5 @@
         <Error Condition="!Exists('$(MSBuildThisFileDirectory)general/tests/cs/Generated/LayoutTestsBuckminsterGeneral.g.cs')" Text="Generated test sources not found under general/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm test host." />
         <Error Condition="!Exists('$(MSBuildThisFileDirectory)text/tests/cs/Generated/LayoutTestsBuckminsterText.g.cs')" Text="Generated test sources not found under text/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm test host." />
         <Error Condition="!Exists('$(MSBuildThisFileDirectory)windowing/tests/cs/Generated/LayoutTestsBuckminsterWindowing.g.cs')" Text="Generated test sources not found under windowing/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm test host." />
-        <Error Condition="!Exists('$(MSBuildThisFileDirectory)host-web/tests/cs/Generated/LayoutTestsBuckminsterHostWeb.g.cs')" Text="Generated test sources not found under host-web/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm test host." />
     </Target>
 </Project>
