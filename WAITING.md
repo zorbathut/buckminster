@@ -21,6 +21,13 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** whether gfx-rs/wgpu#7696 is closed and the filter is gone from the wgpu-hal of the pinned wgpu-native (`src/webgpu-sys/wgpu-native-version`, its `Cargo.lock`'s wgpu-hal).
 - **Then:** bump wgpu-native, and drop the 10684 clause from ARCHITECTURE.md "GPU validation"'s accepted limitations (and this entry, if the other four are gone too or judged real false positives).
 
+## wgpu-native: the iOS Simulator library is named by its builder's path
+
+- **Since:** 2026-12-27.
+- **Waiting on:** a wgpu-native release whose iOS archives' `libwgpu_native.dylib` has the install name `@rpath/libwgpu_native.dylib`, as its macOS archives' does (v29.0.1.1's names a path under `/Users/runner/`, where everything linked against it then looks for it).
+- **Check:** `otool -D lib/libwgpu_native.dylib` on a new release's `wgpu-ios-aarch64-simulator-release.zip`.
+- **Then:** drop `_relocatable_wgpu_native` from `tools/lib/toolchains.py`, and `Asset.finish` from `tools/lib/provision.py` if nothing else uses it.
+
 ## wgpu D3D12: integer clears go through f32
 
 - **Since:** 2026-12-10 (Windows CI).

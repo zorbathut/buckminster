@@ -333,8 +333,8 @@ def _zip_with_executable(path: str, probe: str) -> None:
 
 
 class Artifacts(_TempCache):
-    def _artifact(self, archive: str, probe: str, digest: str | None = None) -> provision.Artifact:
-        asset = provision.Asset(url=pathlib.Path(archive).as_uri(), probe=probe)
+    def _artifact(self, archive: str, probe: str, digest: str | None = None, finish: Callable[[str], None] | None = None) -> provision.Artifact:
+        asset = provision.Asset(url=pathlib.Path(archive).as_uri(), probe=probe, finish=finish)
         return provision.Artifact(name="thing", version="1.0", assets={provision.platform_key(): asset}, unsupported="[unsupported]", sha256=None if digest is None else (lambda _: digest))
 
     def test_installs_locally_keeping_the_executable_bit(self) -> None:
@@ -359,6 +359,28 @@ class Artifacts(_TempCache):
         _zip_with_executable(archive, "probe")
         dest = provision.resolve_artifact(_session(self.repo), self._artifact(archive, "probe"))
         self.assertEqual(dest, os.path.join(provision.user_cache_root(), "thing", "1.0"))
+
+    def test_a_finish_step_changes_the_install_before_it_is_in_place(self) -> None:
+        archive = os.path.join(self.home, "thing.zip")
+        _zip_with_executable(archive, "probe")
+
+        def finish(staged: str) -> None:
+            self.assertFalse(os.path.exists(os.path.join(os.path.dirname(staged), "1.0")))
+            open(os.path.join(staged, "finished"), "w").close()
+
+        dest = provision.resolve_artifact(_session(self.repo), self._artifact(archive, "probe", finish=finish))
+        self.assertTrue(os.path.exists(os.path.join(dest, "finished")))
+
+    def test_a_failing_finish_step_leaves_nothing_installed(self) -> None:
+        archive = os.path.join(self.home, "thing.zip")
+        _zip_with_executable(archive, "probe")
+
+        def finish(staged: str) -> None:
+            raise provision.Abort("no")
+
+        with self.assertRaises(provision.Abort):
+            provision.resolve_artifact(_session(self.repo), self._artifact(archive, "probe", finish=finish))
+        self.assertEqual(os.listdir(os.path.join(provision.local_root(self.repo), "thing")), [])
 
     def test_a_checksum_mismatch_is_refused_and_cleaned_up(self) -> None:
         archive = os.path.join(self.home, "thing.zip")
@@ -644,9 +666,11 @@ class BuildScriptAgreement(unittest.TestCase):
             source = handle.read()
         local = re.search(r'const LOCAL_DIRNAME: &str = "([^"]+)";', source)
         name = re.search(r'const ARTIFACT_NAME: &str = "([^"]+)";', source)
-        assert local is not None and name is not None
+        simulator = re.search(r'const ARTIFACT_NAME_IOS_SIMULATOR: &str = "([^"]+)";', source)
+        assert local is not None and name is not None and simulator is not None
         self.assertEqual(local.group(1), provision.LOCAL_DIRNAME)
         self.assertEqual(name.group(1), toolchains.wgpu_native_artifact().name)
+        self.assertEqual(simulator.group(1), toolchains.wgpu_native_ios_simulator_artifact().name)
         # The user cache root's last component; the platform dirs above it mirror user_cache_root's.
         self.assertEqual(os.path.basename(provision.user_cache_root()), "buckminster")
         self.assertIn('root.join("buckminster")', source)

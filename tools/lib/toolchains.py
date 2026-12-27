@@ -42,6 +42,8 @@ class Need(enum.Enum):
     REPORTGENERATOR = "reportgenerator"
     # What GPU validation needs beyond the engine's own switch (lib/gpuvalidation.py): the Vulkan validation layer on Linux and Windows, and D3D12's debug layer on Windows. Nothing on macOS, whose Metal validation is the OS's.
     GPU_VALIDATION = "gpu-validation"
+    # What building the engine's native half for the iOS Simulator takes beyond RUST: the target's std, which only its rows download, and wgpu-native's build for it.
+    IOS_SIMULATOR_NATIVE = "ios-simulator-native"
 
 
 # What each command resolves before it starts, so a command never provisions (or prompts for) what it doesn't use: no Chrome or Xvfb for a build. A command's set covers the commands it runs as subprocesses, or their resolution (and any prompt) would land after its own work.
@@ -211,6 +213,12 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             nosync.ensure(session, c_compiler())
         if dxc_after_prerequisites:
             resolved[Need.DXC] = dxc.ensure(session)
+        # After the prerequisites too: installing it runs the developer tools.
+        if Need.IOS_SIMULATOR_NATIVE in needs and sys.platform.startswith("darwin"):
+            _ensure_rust_target(session, resolved[Need.RUST], IOS_SIMULATOR_TRIPLE)
+            resolved[Need.IOS_SIMULATOR_NATIVE] = _checked_wgpu_native(session, wgpu_native_ios_simulator_artifact())
+            if WGPU_NATIVE_OVERRIDE in os.environ:
+                print(f"{WGPU_NATIVE_OVERRIDE} names a wgpu-native for this machine; the iOS Simulator's stays the pinned release.")
     except provision.Abort as error:
         print("--------")
         print(f"Error: {error}")
@@ -479,6 +487,20 @@ def _rustup_add(session: provision.Session, cargo: str, sysroot: str, arguments:
     with session.lock(local if os.path.commonpath([os.path.realpath(sysroot), os.path.realpath(local)]) == os.path.realpath(local) else provision.user_cache_root()):
         if not present():
             util.run([rustup, *arguments], cwd=os.path.join(session.repo, "src"))
+
+
+def _ensure_rust_target(session: provision.Session, cargo: str, triple: str) -> None:
+    """The pinned toolchain's std for `triple`, added on first use: for a target not in rust-toolchain.toml, whose every target every machine downloads."""
+    try:
+        sysroot = rustc.sysroot(cargo)
+    except rustc.RustcError as error:
+        raise provision.Abort(str(error))
+    std = os.path.join(sysroot, "lib", "rustlib", triple, "lib")
+    if os.path.isdir(std):
+        return
+    _rustup_add(session, cargo, sysroot, ["target", "add", triple], lambda: os.path.isdir(std))
+    if not os.path.isdir(std):
+        raise provision.Abort(f"rustup added {triple}, but {std} is missing; the toolchain's layout differs from what tools/lib/toolchains.py expects")
 
 
 def _ensure_llvm_tools(session: provision.Session, cargo: str) -> str:
@@ -857,6 +879,26 @@ def wgpu_native_artifact() -> provision.Artifact:
     )
 
 
+# The triple of a simulator on Apple silicon, the only Macs the engine builds the simulator's half on.
+IOS_SIMULATOR_TRIPLE = "aarch64-apple-ios-sim"
+
+
+def wgpu_native_ios_simulator_artifact() -> provision.Artifact:
+    """The same release's build for the iOS Simulator, an install of its own beside the desktop's, whose library has the same name on a Mac."""
+    tag = _wgpu_native_pin()
+    asset = provision.Asset(url=f"https://github.com/gfx-rs/wgpu-native/releases/download/{tag}/wgpu-ios-aarch64-simulator-release.zip", probe="lib", finish=_relocatable_wgpu_native)
+    return provision.Artifact(name="wgpu-native-ios-simulator", version=tag, assets={("darwin", Arch.ARM64): asset}, unsupported="The iOS Simulator builds only on a Mac with Apple silicon.")
+
+
+def _relocatable_wgpu_native(install: str) -> None:
+    """The release's library names itself by its path on the machine that built it, which everything linking it would then load it from; named by rpath instead, each says where it is. Changing a library breaks its signature, without which the simulator won't load it, so it is signed again, ad hoc."""
+    library = os.path.join(install, "lib", "libwgpu_native.dylib")
+    for command in (["install_name_tool", "-id", "@rpath/libwgpu_native.dylib", library], ["codesign", "--sign", "-", "--force", library]):
+        completed = subprocess.run(command, capture_output=True, text=True)
+        if completed.returncode != 0:
+            raise provision.Abort(f"`{' '.join(command)}` failed with exit code {completed.returncode}: {completed.stderr.strip()}")
+
+
 def _wgpu_header_mismatches(artifact_dir: str) -> list[str]:
     """Headers in the artifact that differ from the vendored copies, newline-normalized (the windows archives ship CRLF; gitattributes normalizes the vendored copies to LF)."""
     vendor = os.path.join(util.repo_root(), "src", "webgpu-sys", "vendor")
@@ -884,7 +926,11 @@ def _ensure_wgpu_native(session: provision.Session) -> str:
         if mismatched:
             print(f"Warning: {WGPU_NATIVE_OVERRIDE}={override} ships {', '.join(mismatched)} differing from (or missing against) src/webgpu-sys/vendor; the committed bindings were generated from the vendored headers and may not match this library's ABI.")
         return override
-    dest = provision.resolve_artifact(session, wgpu_native_artifact())
+    return _checked_wgpu_native(session, wgpu_native_artifact())
+
+
+def _checked_wgpu_native(session: provision.Session, artifact: provision.Artifact) -> str:
+    dest = provision.resolve_artifact(session, artifact)
     # The other downloads' probes differ by architecture or run emulated; this one's library is named alike in both and would fail the link instead.
     if _emulates_x64() and not _built_for_this_machine(os.path.join(dest, "lib", "wgpu_native.dll")):
         raise provision.Abort(_foreign_install(dest, "wgpu-native"))

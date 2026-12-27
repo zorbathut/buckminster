@@ -84,6 +84,15 @@ class DownloadTables(unittest.TestCase):
             assert isinstance(asset, provision.Asset)
             self.assertIn(f"/download/{artifact.version}/", asset.url)
 
+    def test_the_simulators_wgpu_native_is_the_same_release(self) -> None:
+        artifact = toolchains.wgpu_native_ios_simulator_artifact()
+        self.assertEqual(artifact.version, toolchains.wgpu_native_artifact().version)
+        self.assertNotEqual(artifact.name, toolchains.wgpu_native_artifact().name)
+        for asset in artifact.assets.values():
+            assert isinstance(asset, provision.Asset)
+            self.assertIn(f"/{artifact.version}/", asset.url)
+            self.assertIn("simulator", asset.url)
+
     def test_the_vulkan_layer_is_pinned_for_linux_and_windows(self) -> None:
         # No sudo for the layer (owner, 2026-12-20): every platform with Vulkan provisions it, at the pinned SDK version.
         artifact = toolchains._VULKAN_LAYER

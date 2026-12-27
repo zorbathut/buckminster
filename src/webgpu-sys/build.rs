@@ -1,4 +1,4 @@
-//! Links the provisioned wgpu-native shared library, the desktop WebGPU provider. Dynamic because the static archive bundles its own Rust std, which collides with any Rust consumer's (rust_eh_personality).
+//! Links the provisioned wgpu-native shared library, the native WebGPU provider. Dynamic because the static archive bundles its own Rust std, which collides with any Rust consumer's (rust_eh_personality).
 
 use std::env;
 use std::path::PathBuf;
@@ -25,20 +25,31 @@ fn main() {
     // On MSVC the dir holds both wgpu_native.lib (the unusable static) and wgpu_native.dll.lib (the import library); naming the lib "wgpu_native.dll" below selects the latter.
     let lib_file = match target_os.as_str() {
         "windows" => "wgpu_native.dll.lib",
-        "macos" => "libwgpu_native.dylib",
+        "macos" | "ios" => "libwgpu_native.dylib",
         _ => "libwgpu_native.so",
     };
+    // The simulator's build is an artifact of its own, and the override names a build for the host, which it can't stand in for.
+    let (artifact_name, override_dir) = if target_os == "ios" {
+        assert_eq!(
+            env::var("CARGO_CFG_TARGET_ABI").as_deref(),
+            Ok("sim"),
+            "wgpu-native is provisioned for the iOS Simulator only, not for devices"
+        );
+        (ARTIFACT_NAME_IOS_SIMULATOR, None)
+    } else {
+        (ARTIFACT_NAME, env::var_os("BUCKMINSTER_WGPU_NATIVE"))
+    };
     // The tool's probe order (tools/lib/toolchains.py, provision.py): the override, then the checkout's .tools/ (in a worktree, a link to the main checkout's), then the user cache. The first holding the library wins.
-    let candidates: Vec<PathBuf> = match env::var_os("BUCKMINSTER_WGPU_NATIVE") {
+    let candidates: Vec<PathBuf> = match override_dir {
         Some(dir) => vec![PathBuf::from(dir)],
         None => vec![
             manifest_dir
                 .join("..")
                 .join("..")
                 .join(LOCAL_DIRNAME)
-                .join(ARTIFACT_NAME)
+                .join(artifact_name)
                 .join(&tag),
-            user_cache_dir().join(ARTIFACT_NAME).join(&tag),
+            user_cache_dir().join(artifact_name).join(&tag),
         ],
     };
     let Some(artifact_dir) = candidates
@@ -50,8 +61,13 @@ fn main() {
             .map(|dir| dir.display().to_string())
             .collect();
         panic!(
-            "wgpu-native {tag} not found in {} -- run ./tool.bat build (it provisions wgpu-native), or set BUCKMINSTER_WGPU_NATIVE to an extracted release archive from https://github.com/gfx-rs/wgpu-native/releases",
-            tried.join(" or ")
+            "{artifact_name} {tag} not found in {} -- {}",
+            tried.join(" or "),
+            if target_os == "ios" {
+                "run ./tool.bat test-all --target ios-simulator on a Mac (it provisions it)"
+            } else {
+                "run ./tool.bat build (it provisions wgpu-native), or set BUCKMINSTER_WGPU_NATIVE to an extracted release archive from https://github.com/gfx-rs/wgpu-native/releases"
+            }
         );
     };
     let lib_dir = artifact_dir.join("lib");
@@ -74,9 +90,10 @@ fn main() {
     }
 }
 
-// Must match tools/lib/provision.py's LOCAL_DIRNAME and the artifact name in tools/lib/toolchains.py (provision_test pins all three).
+// Must match tools/lib/provision.py's LOCAL_DIRNAME and the artifact names in tools/lib/toolchains.py (provision_test pins them).
 const LOCAL_DIRNAME: &str = ".tools";
 const ARTIFACT_NAME: &str = "wgpu-native";
+const ARTIFACT_NAME_IOS_SIMULATOR: &str = "wgpu-native-ios-simulator";
 
 // cfg!(target_os) in a build script reflects the build machine, which is right for locating its cache.
 fn user_cache_dir() -> PathBuf {

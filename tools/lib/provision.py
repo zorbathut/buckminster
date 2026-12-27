@@ -317,6 +317,8 @@ class Asset:
     probe: str
     # The archive's members the install keeps, '/'-separated as the archive names them, or every member when empty: for an archive holding far more than the artifact (an SDK of which one library is wanted), only these are unpacked.
     keep: tuple[str, ...] = ()
+    # Finishes the unpacked install (its dir, still staged), for a publisher's archive that can't be used as it comes.
+    finish: Callable[[str], None] | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -605,6 +607,8 @@ def _install_artifact(session: Session, artifact: Artifact, asset: Asset | Sourc
             os.remove(archive)
         if not os.path.exists(os.path.join(staging, asset.probe)):
             raise Abort(f"{asset.url} unpacked without {asset.probe}; the tooling's asset table is out of date for {artifact.name} {artifact.version}")
+        if isinstance(asset, Asset) and asset.finish is not None:
+            asset.finish(staging)
         os.rename(staging, dest)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
