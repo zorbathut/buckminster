@@ -60,8 +60,16 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 
 - **Since:** 2026-12-10 (Firefox in test-all).
 - **Waiting on:** Mozilla publishing a Windows Firefox the provisioner can unpack, with a checksum it lists. Releases ship only installers (a 7z self-extractor and an MSI); the release candidate that became the release has a plain zip of the same build, but neither SHA256SUMS nor the signed SHA512SUMS lists it, so `tools/lib/toolchains.py` pins its checksum itself.
-- **Check:** look for a `.zip` under `https://archive.mozilla.org/pub/firefox/releases/<version>/win64/en-US/`, or the candidates zip in that release's `SHA256SUMS`.
-- **Then:** point the Windows asset at the listed file and drop `_FIREFOX_WINDOWS_ZIP_SHA256`, so `_firefox_sha256` checks every platform against Mozilla's listing.
+- **Check:** look for a `.zip` under `https://archive.mozilla.org/pub/firefox/releases/<version>/win64/en-US/` and its `win64-aarch64` twin, or the candidates zips in that release's `SHA256SUMS`.
+- **Then:** point the Windows assets at the listed files and drop `_FIREFOX_WINDOWS_ZIPS_SHA256`, so `_firefox_sha256` checks every platform against Mozilla's listing.
+
+## Chrome for Testing: no ARM64 Windows build
+
+- **Since:** 2026-12-27 (ARM64 Windows).
+- **Waiting on:** Google publishing Chrome for Testing for ARM64 Windows. It has linux-arm64 and mac-arm64, but only win32 and win64 for Windows, though Chrome itself ships for ARM64 there.
+- **Check:** whether `https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json` lists a `win-arm64` Chrome.
+- **What we do meanwhile:** provisioning Chrome on ARM64 Windows is refused, naming the override. No row needs it: none runs Chrome on Windows until its driver has a Windows channel. If that lands first, the choice is the x64 build under emulation or no Chrome rows there.
+- **Then:** add the asset to `toolchains.CHROME` and drop the exception from `toolchains_test.py`'s table test.
 
 ## Firefox on Linux: Back and Forward missing from `buttons`
 

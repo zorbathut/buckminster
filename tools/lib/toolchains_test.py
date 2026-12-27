@@ -18,7 +18,7 @@ from lib import toolchains
 from lib import xsession
 from lib.arch import Arch
 
-_PLATFORMS = {("linux", Arch.X64), ("linux", Arch.ARM64), ("windows", Arch.X64), ("darwin", Arch.X64), ("darwin", Arch.ARM64)}
+_PLATFORMS = {("linux", Arch.X64), ("linux", Arch.ARM64), ("windows", Arch.X64), ("windows", Arch.ARM64), ("darwin", Arch.X64), ("darwin", Arch.ARM64)}
 
 
 class Needs(unittest.TestCase):
@@ -62,15 +62,16 @@ class Needs(unittest.TestCase):
 
 class DownloadTables(unittest.TestCase):
     def test_node_chrome_and_emdawnwebgpu_cover_every_supported_platform(self) -> None:
-        for artifact in (toolchains.NODE, toolchains.CHROME, toolchains.EMDAWNWEBGPU):
-            self.assertEqual(set(artifact.assets), _PLATFORMS, artifact.name)
+        # No row runs Chrome on Windows, where Google builds it for x64 only.
+        for artifact, missing in ((toolchains.NODE, set[tuple[str, Arch]]()), (toolchains.CHROME, {("windows", Arch.ARM64)}), (toolchains.EMDAWNWEBGPU, set[tuple[str, Arch]]())):
+            self.assertEqual(set(artifact.assets), _PLATFORMS - missing, artifact.name)
             for asset in artifact.assets.values():
                 assert isinstance(asset, provision.Asset), artifact.name
                 self.assertIn(artifact.version, asset.url)
 
     def test_firefox_covers_the_platforms_the_engine_tests_on(self) -> None:
         # Mozilla publishes macOS only as an installer image, which the provisioner can't unpack.
-        self.assertLessEqual({("linux", Arch.X64), ("windows", Arch.X64)}, set(toolchains.FIREFOX.assets))
+        self.assertEqual(set(toolchains.FIREFOX.assets), {key for key in _PLATFORMS if key[0] != "darwin"})
         for asset in toolchains.FIREFOX.assets.values():
             assert isinstance(asset, provision.Asset)
             self.assertIn(toolchains.FIREFOX.version, asset.url)
@@ -85,12 +86,12 @@ class DownloadTables(unittest.TestCase):
     def test_the_vulkan_layer_is_pinned_for_linux_and_windows(self) -> None:
         # No sudo for the layer (owner, 2026-12-20): every platform with Vulkan provisions it, at the pinned SDK version.
         artifact = toolchains._VULKAN_LAYER
-        self.assertEqual(set(artifact.assets), {("linux", Arch.X64), ("windows", Arch.X64)})
+        self.assertEqual(set(artifact.assets), {("linux", Arch.X64), ("windows", Arch.X64), ("windows", Arch.ARM64)})
         assert artifact.sha256 is not None
         urls: list[str] = []
         for asset in artifact.assets.values():
             assert isinstance(asset, (provision.Asset, provision.Installer)), "the layer is downloaded, not built"
-            self.assertIn(f"/download/{artifact.version}/", asset.url)
+            self.assertIn(artifact.version, asset.url)
             self.assertRegex(artifact.sha256(asset.url), "^[0-9a-f]{64}$")
             urls.append(asset.url)
         self.assertEqual(len({artifact.sha256(url) for url in urls}), len(urls))
@@ -269,6 +270,15 @@ class Probes(unittest.TestCase):
     def test_where_nothing_is_emulated_whatever_is_found_is_this_machines(self) -> None:
         with mock.patch.object(toolchains, "_emulates_x64", return_value=False):
             self.assertTrue(toolchains._built_for_this_machine(os.path.join(self.root, "absent")))
+
+    def test_a_wgpu_native_installed_for_another_architecture_is_refused(self) -> None:
+        # Its library is named alike in both, so the install's probe can't tell.
+        self._on_an_arm64_windows_machine()
+        with mock.patch.object(provision, "resolve_artifact", return_value=self.root), mock.patch.object(toolchains, "_wgpu_header_mismatches", return_value=[]):
+            with mock.patch.object(toolchains, "_built_for_this_machine", return_value=False), self.assertRaises(provision.Abort):
+                toolchains._ensure_wgpu_native(self.session)
+            with mock.patch.object(toolchains, "_built_for_this_machine", return_value=True):
+                self.assertEqual(toolchains._ensure_wgpu_native(self.session), self.root)
 
     def test_a_local_rustup_for_another_architecture_is_refused(self) -> None:
         self._on_an_arm64_windows_machine()

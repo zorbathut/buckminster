@@ -725,8 +725,22 @@ def remove_tree(path: str) -> None:
     shutil.rmtree(path, onerror=writable_then_again)  # pyright: ignore[reportDeprecated]
 
 
+def _extract_conda(archive: str, into: str, keep: tuple[str, ...]) -> None:
+    """Unpacks a .conda package's own files: a zip whose pkg- member is a tarball compressed with zstd, which Python reads only from 3.14 on and a current Windows 11's own tar reads. Elsewhere such a package takes a CondaLock, whose installer reads them itself."""
+    if not sys.platform.startswith("win"):
+        raise Abort(f"unpacking {os.path.basename(archive)} is only implemented on Windows, through its own tar")
+    with zipfile.ZipFile(archive) as bundle:
+        (inner,) = [name for name in bundle.namelist() if name.startswith("pkg-") and name.endswith(".tar.zst")]
+        tarball = bundle.extract(inner, into)
+    command = [os.path.join(os.environ["SystemRoot"], "System32", "tar.exe"), "-xf", tarball, "-C", into, *keep]
+    completed = subprocess.run(command, capture_output=True, text=True, errors="replace")
+    if completed.returncode != 0:
+        raise Abort(f"unpacking {os.path.basename(archive)} failed: `{' '.join(command)}` exited {completed.returncode}: {completed.stderr.strip()}\nIts contents are compressed with zstd, which the tar of an early Windows 11 may not read; update Windows.")
+    os.remove(tarball)
+
+
 def extract(archive: str, into: str, keep: tuple[str, ...] = ()) -> None:
-    """Unpacks a .zip or tarball, only the members `keep` names when it names any, keeping POSIX permission bits from zips (zipfile drops them, and Chrome's helpers must stay executable)."""
+    """Unpacks a .zip, a tarball or a conda package, only the members `keep` names when it names any, keeping POSIX permission bits from zips (zipfile drops them, and Chrome's helpers must stay executable)."""
     wanted = set(keep)
     if archive.endswith(".zip"):
         with zipfile.ZipFile(archive) as bundle:
@@ -744,6 +758,8 @@ def extract(archive: str, into: str, keep: tuple[str, ...] = ()) -> None:
                 mode = unix_mode & 0o777
                 if mode and not info.is_dir():
                     os.chmod(path, mode | stat.S_IRUSR | stat.S_IWUSR)
+    elif archive.endswith(".conda"):
+        _extract_conda(archive, into, keep)
     else:
         if not hasattr(tarfile, "data_filter"):
             raise Abort(f"unpacking {os.path.basename(archive)} safely needs Python 3.10.12+, 3.11.4+ or 3.12+ (tarfile's data filter); this is {sys.version.split()[0]}")

@@ -272,7 +272,11 @@ def _gcc_family_present() -> bool:
 
 
 _VSWHERE = os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe")
-_MSVC_COMPONENT = "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
+# The component holding the compiler for each architecture, and the script that sets its environment up, whose presence says it's there.
+_MSVC = {
+    Arch.X64: ("Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "vcvars64.bat"),
+    Arch.ARM64: ("Microsoft.VisualStudio.Component.VC.Tools.ARM64", "vcvarsarm64.bat"),
+}
 
 
 def _vs_installs(requires: list[str]) -> list[str]:
@@ -293,17 +297,19 @@ def _vs_installs(requires: list[str]) -> list[str]:
 
 
 def _msvc_present() -> bool:
-    return any(os.path.exists(os.path.join(path, "VC", "Auxiliary", "Build", "vcvars64.bat")) for path in _vs_installs([_MSVC_COMPONENT]))
+    component, script = _MSVC[Arch.current()]
+    return any(os.path.exists(os.path.join(path, "VC", "Auxiliary", "Build", script)) for path in _vs_installs([component]))
 
 
 def _msvc_command(manager: str | None) -> list[str] | None:
+    component, _ = _MSVC[Arch.current()]
     # Visual Studio without the C++ component: its own installer adds it (winget would report it already installed). Both raise their own UAC prompt.
     existing = _vs_installs([])
     if existing:
         installer = os.path.join(os.path.dirname(_VSWHERE), "vs_installer.exe")
-        return [installer, "modify", "--installPath", existing[0], "--add", _MSVC_COMPONENT, "--add", "Microsoft.VisualStudio.Component.Windows11SDK.22621", "--passive", "--norestart"]
+        return [installer, "modify", "--installPath", existing[0], "--add", component, "--add", "Microsoft.VisualStudio.Component.Windows11SDK.22621", "--passive", "--norestart"]
     if manager == "winget":
-        return ["winget", "install", "--id", "Microsoft.VisualStudio.2022.BuildTools", "--exact", "--accept-package-agreements", "--accept-source-agreements", "--override", f"--passive --wait --add {_MSVC_COMPONENT} --add Microsoft.VisualStudio.Component.Windows11SDK.22621"]
+        return ["winget", "install", "--id", "Microsoft.VisualStudio.2022.BuildTools", "--exact", "--accept-package-agreements", "--accept-source-agreements", "--override", f"--passive --wait --add {component} --add Microsoft.VisualStudio.Component.Windows11SDK.22621"]
     return None
 
 
@@ -357,6 +363,7 @@ _RUSTUP_INIT_URLS = {
     ("linux", Arch.X64): "https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init",
     ("linux", Arch.ARM64): "https://static.rust-lang.org/rustup/dist/aarch64-unknown-linux-gnu/rustup-init",
     ("windows", Arch.X64): "https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe",
+    ("windows", Arch.ARM64): "https://static.rust-lang.org/rustup/dist/aarch64-pc-windows-msvc/rustup-init.exe",
     ("darwin", Arch.X64): "https://static.rust-lang.org/rustup/dist/x86_64-apple-darwin/rustup-init",
     ("darwin", Arch.ARM64): "https://static.rust-lang.org/rustup/dist/aarch64-apple-darwin/rustup-init",
 }
@@ -486,7 +493,7 @@ _REPORTGENERATOR_ASSET = provision.Asset(url=f"https://github.com/danielpalme/Re
 REPORTGENERATOR = provision.Artifact(
     name="reportgenerator",
     version=_REPORTGENERATOR_VERSION,
-    assets={key: _REPORTGENERATOR_ASSET for key in (("linux", Arch.X64), ("linux", Arch.ARM64), ("windows", Arch.X64), ("darwin", Arch.X64), ("darwin", Arch.ARM64))},
+    assets={key: _REPORTGENERATOR_ASSET for key in (("linux", Arch.X64), ("linux", Arch.ARM64), ("windows", Arch.X64), ("windows", Arch.ARM64), ("darwin", Arch.X64), ("darwin", Arch.ARM64))},
     unsupported="ReportGenerator is platform-independent; this platform's key is missing from the table.",
     sha256=lambda url: _REPORTGENERATOR_SHA256,
 )
@@ -512,9 +519,14 @@ _GPU_VALIDATION_PREREQUISITES: list[provision.Prerequisite] = util.platformswitc
 
 # Khronos publishes no pinnable desktop build of the layer (only a moving nightly), so it comes out of a pinned LunarG SDK, pruned to the layer: on Linux the tarball's library and the manifest beside it (which names the library by a relative path), on Windows the installer run copy-only (no registry, no environment). Never the distro's package, since no tool prerequisite may need sudo (owner, 2026-12-20).
 _VULKAN_SDK_VERSION = "1.4.370.0"
-_VULKAN_SDK_SHA256 = {
-    "linux": "bb620dd5874ca198e07aebaff9a5824af6dc15074927dc93c43dc525bf42fdc4",
-    "windows": "05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102",
+_VULKAN_SDK_LINUX = f"https://sdk.lunarg.com/sdk/download/{_VULKAN_SDK_VERSION}/linux/vulkansdk-linux-x86_64-{_VULKAN_SDK_VERSION}.tar.xz"
+_VULKAN_SDK_WINDOWS = f"https://sdk.lunarg.com/sdk/download/{_VULKAN_SDK_VERSION}/windows/vulkansdk-windows-X64-{_VULKAN_SDK_VERSION}.exe"
+# On ARM64, conda-forge's build of the same version, a plain archive. LunarG's SDK for ARM64 Windows is an installer whose unattended run accepts its license, as the x64 one's below does. The layer needs the Visual C++ runtime, which comes with Visual Studio or its Build Tools. Bumped with the SDK, to the package conda-forge lists for the version, with the sha256 it lists.
+_VULKAN_LAYER_CONDA_WINDOWS_ARM64 = f"https://conda.anaconda.org/conda-forge/win-arm64/vulkan-validation-layers-{_VULKAN_SDK_VERSION}-h83097b7_0.conda"
+_VULKAN_LAYER_SHA256 = {
+    _VULKAN_SDK_LINUX: "bb620dd5874ca198e07aebaff9a5824af6dc15074927dc93c43dc525bf42fdc4",
+    _VULKAN_SDK_WINDOWS: "05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102",
+    _VULKAN_LAYER_CONDA_WINDOWS_ARM64: "f4495f8e0356eaa22c3779194dae514ca2fcdbec70a3ffe1a6d4e91c6a841307",
 }
 _VULKAN_LAYER_LINUX_MANIFEST_DIR = f"{_VULKAN_SDK_VERSION}/x86_64/share/vulkan/explicit_layer.d"
 _VULKAN_LAYER = provision.Artifact(
@@ -522,20 +534,31 @@ _VULKAN_LAYER = provision.Artifact(
     version=_VULKAN_SDK_VERSION,
     assets={
         ("linux", Arch.X64): provision.Asset(
-            url=f"https://sdk.lunarg.com/sdk/download/{_VULKAN_SDK_VERSION}/linux/vulkansdk-linux-x86_64-{_VULKAN_SDK_VERSION}.tar.xz",
+            url=_VULKAN_SDK_LINUX,
             probe=os.path.join(*_VULKAN_LAYER_LINUX_MANIFEST_DIR.split("/"), _VULKAN_LAYER_MANIFEST),
             keep=(f"{_VULKAN_LAYER_LINUX_MANIFEST_DIR}/{_VULKAN_LAYER_MANIFEST}", f"{_VULKAN_SDK_VERSION}/x86_64/lib/libVkLayer_khronos_validation.so"),
         ),
         ("windows", Arch.X64): provision.Installer(
-            url=f"https://sdk.lunarg.com/sdk/download/{_VULKAN_SDK_VERSION}/windows/vulkansdk-windows-X64-{_VULKAN_SDK_VERSION}.exe",
+            url=_VULKAN_SDK_WINDOWS,
             arguments=lambda into: ["--root", into, "--accept-licenses", "--default-answer", "--confirm-command", "install", "copy_only=1"],
             keep=(os.path.join("Bin", _VULKAN_LAYER_MANIFEST), os.path.join("Bin", "VkLayer_khronos_validation.dll")),
             probe=os.path.join("Bin", _VULKAN_LAYER_MANIFEST),
         ),
+        ("windows", Arch.ARM64): provision.Asset(
+            url=_VULKAN_LAYER_CONDA_WINDOWS_ARM64,
+            probe=os.path.join("Library", "bin", _VULKAN_LAYER_MANIFEST),
+            keep=(f"Library/bin/{_VULKAN_LAYER_MANIFEST}", "Library/bin/VkLayer_khronos_validation.dll"),
+        ),
     },
     unsupported="Install a Vulkan SDK (https://vulkan.lunarg.com/sdk/home) and set VULKAN_SDK, or run with --gpu-validation off.",
-    sha256=lambda url: _VULKAN_SDK_SHA256["linux" if "/linux/" in url else "windows"],
+    sha256=_VULKAN_LAYER_SHA256.__getitem__,
 )
+
+
+def _sdk_layer_loads_here(layer_dir: str) -> bool:
+    """Whether an installed SDK's layer is this machine's: on ARM64 Windows an x64 SDK's isn't, and no ARM64 process can load it."""
+    library = os.path.join(layer_dir, "VkLayer_khronos_validation.dll")
+    return not sys.platform.startswith("win") or (os.path.isfile(library) and _built_for_this_machine(library))
 
 
 def _ensure_vulkan_layer(session: provision.Session) -> str:
@@ -544,7 +567,7 @@ def _ensure_vulkan_layer(session: provision.Session) -> str:
         return ""
     sdk_layer_dir = os.path.join("Bin") if sys.platform.startswith("win") else os.path.join("share", "vulkan", "explicit_layer.d")
     sdk = os.environ.get("VULKAN_SDK")
-    if sdk and os.path.exists(os.path.join(sdk, sdk_layer_dir, _VULKAN_LAYER_MANIFEST)):
+    if sdk and os.path.exists(os.path.join(sdk, sdk_layer_dir, _VULKAN_LAYER_MANIFEST)) and _sdk_layer_loads_here(os.path.join(sdk, sdk_layer_dir)):
         return os.path.join(sdk, sdk_layer_dir)
     installed = provision.resolve_artifact(session, _VULKAN_LAYER)
     return os.path.dirname(os.path.join(installed, provision.artifact_asset(_VULKAN_LAYER).probe))
@@ -778,11 +801,12 @@ def _wgpu_native_pin() -> str:
 
 def wgpu_native_artifact() -> provision.Artifact:
     tag = _wgpu_native_pin()
-    # Release assets only (debug archives are for debugging wgpu itself); windows is the msvc build because the MSVC install floor makes x86_64-pc-windows-msvc the host triple. The probe is lib/: webgpu-sys's build.rs links from it.
+    # Release assets only (debug archives are for debugging wgpu itself); windows is the msvc build because the MSVC install floor makes a -pc-windows-msvc triple the host's. The probe is lib/: webgpu-sys's build.rs links from it.
     names = {
         ("linux", Arch.X64): "wgpu-linux-x86_64-release.zip",
         ("linux", Arch.ARM64): "wgpu-linux-aarch64-release.zip",
         ("windows", Arch.X64): "wgpu-windows-x86_64-msvc-release.zip",
+        ("windows", Arch.ARM64): "wgpu-windows-aarch64-msvc-release.zip",
         ("darwin", Arch.X64): "wgpu-macos-x86_64-release.zip",
         ("darwin", Arch.ARM64): "wgpu-macos-aarch64-release.zip",
     }
@@ -822,6 +846,9 @@ def _ensure_wgpu_native(session: provision.Session) -> str:
             print(f"Warning: {WGPU_NATIVE_OVERRIDE}={override} ships {', '.join(mismatched)} differing from (or missing against) src/webgpu-sys/vendor; the committed bindings were generated from the vendored headers and may not match this library's ABI.")
         return override
     dest = provision.resolve_artifact(session, wgpu_native_artifact())
+    # The other downloads' probes differ by architecture or run emulated; this one's library is named alike in both and would fail the link instead.
+    if _emulates_x64() and not _built_for_this_machine(os.path.join(dest, "lib", "wgpu_native.dll")):
+        raise provision.Abort(_foreign_install(dest, "wgpu-native"))
     mismatched = _wgpu_header_mismatches(dest)
     if mismatched:
         raise provision.Abort(f"the wgpu-native artifact at {dest} ships {', '.join(mismatched)} differing from src/webgpu-sys/vendor. The vendored headers, the committed bindings, and the wgpu-native pin move in lockstep or not at all: after bumping src/webgpu-sys/wgpu-native-version, re-copy both headers from the new release archive and run ./tool.bat webgpu-bindgen (src/webgpu-sys/vendor/VERSION.txt has the steps).")
@@ -920,6 +947,7 @@ _SAFARI_PREREQUISITES = [
 
 # The HLSL compiler of the shader build (tools/lib/shadergen.py). Microsoft publishes prebuilts for Linux and Windows only; on macOS it is built from the tag's source (_DXC_SOURCE), and elsewhere the engine does not build (an accepted limitation, ARCHITECTURE.md "Shaders"). Asset names carry build dates and irregular spellings ("x86_x64"), so each is recorded verbatim rather than derived from the tag. Bumping: pick a release at least two weeks old, update the tag and both names, and rerun the full test suite (the triangle golden test pins the pipeline's output), the macOS CI jobs included, which build the new tag.
 _DXC_TAG = "v1.9.2609"
+_DXC_WINDOWS = f"https://github.com/microsoft/DirectXShaderCompiler/releases/download/{_DXC_TAG}/dxc_2026_09_29.zip"
 
 
 def _dxc_build_commands(source: str, build: str) -> list[list[str]]:
@@ -937,7 +965,9 @@ _DXC = provision.Artifact(
     version=_DXC_TAG,
     assets={
         ("linux", Arch.X64): provision.Asset(url=f"https://github.com/microsoft/DirectXShaderCompiler/releases/download/{_DXC_TAG}/linux_dxc_2026_09_28.x86_x64.tar.gz", probe=os.path.join("bin", "dxc")),
-        ("windows", Arch.X64): provision.Asset(url=f"https://github.com/microsoft/DirectXShaderCompiler/releases/download/{_DXC_TAG}/dxc_2026_09_29.zip", probe=os.path.join("bin", "x64", "dxc.exe")),
+        # One zip for every Windows architecture, each in a folder of its own.
+        ("windows", Arch.X64): provision.Asset(url=_DXC_WINDOWS, probe=os.path.join("bin", "x64", "dxc.exe")),
+        ("windows", Arch.ARM64): provision.Asset(url=_DXC_WINDOWS, probe=os.path.join("bin", "arm64", "dxc.exe")),
         # Apple silicon only: wgpu-native's notices are committed for aarch64-apple-darwin alone (notices.WGPU_NATIVE_TRIPLES).
         ("darwin", Arch.ARM64): _DXC_SOURCE,
     },
@@ -986,7 +1016,7 @@ _EMDAWNWEBGPU_ASSET = provision.Asset(url=f"https://github.com/google/dawn/relea
 EMDAWNWEBGPU = provision.Artifact(
     name="emdawnwebgpu",
     version=_EMDAWNWEBGPU_TAG,
-    assets={key: _EMDAWNWEBGPU_ASSET for key in (("linux", Arch.X64), ("linux", Arch.ARM64), ("windows", Arch.X64), ("darwin", Arch.X64), ("darwin", Arch.ARM64))},
+    assets={key: _EMDAWNWEBGPU_ASSET for key in (("linux", Arch.X64), ("linux", Arch.ARM64), ("windows", Arch.X64), ("windows", Arch.ARM64), ("darwin", Arch.X64), ("darwin", Arch.ARM64))},
     unsupported="emdawnwebgpu is platform-independent source; this platform's key is missing from the table.",
     sha256=lambda url: _EMDAWNWEBGPU_SHA256,
 )
@@ -1005,7 +1035,7 @@ def _ensure_emdawnwebgpu(session: provision.Session) -> str:
 # --- Node (the wasm-desktop target's engine and the wasm test runner) ---
 
 
-# The matched set (docs/wasm-toolchain.md) pins the Node major: V8's wasm-EH flavor support moves by major, so any v24 on PATH is used. The exact version is only what gets installed when none is.
+# The matched set (docs/wasm-toolchain.md) pins the Node major: V8's wasm-EH flavor support moves by major, so any v24 on PATH is used, an x64 one emulated on ARM64 Windows included, since what it runs is the same wasm and JavaScript. The exact version is only what gets installed when none is.
 _NODE_MAJOR = 24
 _NODE_VERSION = "24.22.3"
 
@@ -1034,6 +1064,7 @@ NODE = provision.Artifact(
         ("linux", Arch.X64): _node_asset("linux-x64", "tar.xz", os.path.join("bin", "node")),
         ("linux", Arch.ARM64): _node_asset("linux-arm64", "tar.xz", os.path.join("bin", "node")),
         ("windows", Arch.X64): _node_asset("win-x64", "zip", "node.exe"),
+        ("windows", Arch.ARM64): _node_asset("win-arm64", "zip", "node.exe"),
         ("darwin", Arch.X64): _node_asset("darwin-x64", "tar.gz", os.path.join("bin", "node")),
         ("darwin", Arch.ARM64): _node_asset("darwin-arm64", "tar.gz", os.path.join("bin", "node")),
     },
@@ -1083,6 +1114,7 @@ CHROME = provision.Artifact(
         ("darwin", Arch.X64): _chrome_asset("mac-x64", os.path.join("Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing")),
         ("darwin", Arch.ARM64): _chrome_asset("mac-arm64", os.path.join("Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing")),
     },
+    # None for ARM64 Windows (WAITING.md "Chrome for Testing: no ARM64 Windows build"); no row runs Chrome on Windows.
     unsupported=f"Chrome for Testing has no build for this platform; point {CHROME_OVERRIDE} at a Chrome {_CHROME_VERSION.split('.')[0]} binary (unpinned, so web golden results may differ).",
 )
 
@@ -1152,19 +1184,22 @@ def _chrome_libraries(chrome: str) -> provision.Prerequisite:
 # --- Firefox (the browser test cells' second browser) ---
 
 
-# Always ours, never a system Firefox, for the same reason as Chrome: its version decides the WebGPU implementation (wgpu) the web cells test. Bumping: pick a release at least two weeks old from https://archive.mozilla.org/pub/firefox/releases/; find the candidate build that became it (the highest buildN under candidates/<version>-candidates/ whose win64 installer's checksum matches the release's SHA256SUMS); download that build's win64 zip, check its firefox/application.ini BuildID against the release's (win64/en-US/firefox-<version>.json in the same candidate dir names it too), and pin its build number and sha256 below; then rerun test-all on both platforms.
+# Always ours, never a system Firefox, for the same reason as Chrome: its version decides the WebGPU implementation (wgpu) the web cells test. Bumping: pick a release at least two weeks old from https://archive.mozilla.org/pub/firefox/releases/; find the candidate build that became it (the highest buildN under candidates/<version>-candidates/ whose win64 and win64-aarch64 installers' checksums match the release's SHA256SUMS); download that build's zip for each, check its firefox/application.ini BuildID against the release's (<platform>/en-US/firefox-<version>.json in the same candidate dir names it too), and pin its build number and both sha256s below; then rerun test-all on both platforms.
 _FIREFOX_VERSION = "162.0"
 _FIREFOX_CANDIDATE_BUILD = 1
 FIREFOX_OVERRIDE = "BUCKMINSTER_FIREFOX"
 _FIREFOX_RELEASES = f"https://archive.mozilla.org/pub/firefox/releases/{_FIREFOX_VERSION}"
 # Windows releases ship only installers. The release candidate that became the release publishes the same build as a plain zip (its application.ini carries the release's BuildID), which the existing unpacking handles; Mozilla's SHA256SUMS and signed SHA512SUMS don't list it, so its checksum is pinned here, taken from a download checked against the release's BuildID. See WAITING.md "Firefox on Windows: installed from the candidates zip".
-_FIREFOX_WINDOWS_ZIP = f"https://archive.mozilla.org/pub/firefox/candidates/{_FIREFOX_VERSION}-candidates/build{_FIREFOX_CANDIDATE_BUILD}/win64/en-US/firefox-{_FIREFOX_VERSION}.zip"
-_FIREFOX_WINDOWS_ZIP_SHA256 = "ebaa790831754807d5564457d6fc032f002c59332aa2104e0c402eaca61105b9"
+_FIREFOX_WINDOWS_ZIPS = {arch: f"https://archive.mozilla.org/pub/firefox/candidates/{_FIREFOX_VERSION}-candidates/build{_FIREFOX_CANDIDATE_BUILD}/{platform_name}/en-US/firefox-{_FIREFOX_VERSION}.zip" for arch, platform_name in ((Arch.X64, "win64"), (Arch.ARM64, "win64-aarch64"))}
+_FIREFOX_WINDOWS_ZIPS_SHA256 = {
+    _FIREFOX_WINDOWS_ZIPS[Arch.X64]: "ebaa790831754807d5564457d6fc032f002c59332aa2104e0c402eaca61105b9",
+    _FIREFOX_WINDOWS_ZIPS[Arch.ARM64]: "3af945b88c70782ec92ef736c6643066d4fb5bf7a9bab65acd4cfb56daddb4f2",
+}
 
 
 def _firefox_sha256(url: str) -> str:
-    if url == _FIREFOX_WINDOWS_ZIP:
-        return _FIREFOX_WINDOWS_ZIP_SHA256
+    if url in _FIREFOX_WINDOWS_ZIPS_SHA256:
+        return _FIREFOX_WINDOWS_ZIPS_SHA256[url]
     listing_url = f"{_FIREFOX_RELEASES}/SHA256SUMS"
     with provision.open_url(listing_url, timeout=60) as response:
         listing = response.read().decode("utf-8")
@@ -1186,7 +1221,7 @@ FIREFOX = provision.Artifact(
     assets={
         ("linux", Arch.X64): _firefox_linux_asset("linux-x86_64"),
         ("linux", Arch.ARM64): _firefox_linux_asset("linux-aarch64"),
-        ("windows", Arch.X64): provision.Asset(url=_FIREFOX_WINDOWS_ZIP, probe=os.path.join("firefox", "firefox.exe")),
+        **{("windows", arch): provision.Asset(url=url, probe=os.path.join("firefox", "firefox.exe")) for arch, url in _FIREFOX_WINDOWS_ZIPS.items()},
     },
     unsupported=f"Mozilla publishes Firefox for this platform only as an installer image; point {FIREFOX_OVERRIDE} at a Firefox {_FIREFOX_VERSION.split('.')[0]} binary (unpinned, so web results may differ).",
     sha256=_firefox_sha256,
