@@ -166,6 +166,260 @@ public class GoldenInfraTests
         Assert.That(Golden.CheckCore(scratch.GoldensDir, scratch.DumpDir, "pat", twoOff, 4, 4, tolerance: 0, outliersAllowed: 1), Is.Not.Null, "one more than allowed must fail");
     }
 
+    // A 40x40 image of two flat halves, big enough for an extra reference to differ in 4 pixels: `edge` is the column the right half starts at.
+    private static byte[] Halves(int edge)
+    {
+        byte[] rgba = new byte[40 * 40 * 4];
+        for (int pixel = 0; pixel < 40 * 40; pixel++)
+        {
+            byte level = pixel % 40 < edge ? (byte)50 : (byte)200;
+            rgba[pixel * 4 + 0] = level;
+            rgba[pixel * 4 + 1] = level;
+            rgba[pixel * 4 + 2] = level;
+            rgba[pixel * 4 + 3] = 255;
+        }
+        return rgba;
+    }
+
+    // Halves(20) with the edge falling the other way in the given rows, as a rasterizer might round it.
+    private static byte[] HalvesRounded(params int[] rows)
+    {
+        byte[] rgba = Halves(20);
+        foreach (int row in rows)
+        {
+            Paint(rgba, 20, row, 50);
+        }
+        return rgba;
+    }
+
+    private static void Paint(byte[] rgba, int x, int y, byte level)
+    {
+        for (int channel = 0; channel < 3; channel++)
+        {
+            rgba[(y * 40 + x) * 4 + channel] = level;
+        }
+    }
+
+    private static string WriteReference(Scratch scratch, string fileName, byte[] rgba)
+    {
+        string path = Path.Combine(scratch.GoldensDir, fileName);
+        File.WriteAllBytes(path, Png.Encode(rgba, 40, 40));
+        return path;
+    }
+
+    private static string? CheckHalves(Scratch scratch, byte[] rgba)
+    {
+        return Golden.CheckCore(scratch.GoldensDir, scratch.DumpDir, "pat", rgba, 40, 40, tolerance: 2);
+    }
+
+    [Test]
+    public void CheckCorePassesAnImageMatchingAnyOneReferenceWhole()
+    {
+        using Scratch scratch = new Scratch();
+        WriteReference(scratch, "pat.png", Halves(20));
+        Assert.That(CheckHalves(scratch, HalvesRounded(5)), Is.Not.Null, "nothing approves it yet");
+        WriteReference(scratch, "pat.one.png", HalvesRounded(5));
+        WriteReference(scratch, "pat.two.png", HalvesRounded(9));
+        Assert.That(CheckHalves(scratch, Halves(20)), Is.Null);
+        Assert.That(CheckHalves(scratch, HalvesRounded(5)), Is.Null);
+        Assert.That(CheckHalves(scratch, HalvesRounded(9)), Is.Null);
+        Assert.That(CheckHalves(scratch, HalvesRounded(5, 9)), Is.Not.Null, "each pixel matches some reference, but no reference matches the image");
+    }
+
+    [Test]
+    public void CheckCoreFailureNamesTheClosestReferenceAndWhereToApprove()
+    {
+        using Scratch scratch = new Scratch();
+        string first = WriteReference(scratch, "pat.png", Halves(20));
+        string extra = WriteReference(scratch, "pat.one.png", HalvesRounded(5, 6, 7));
+        string failure = CheckHalves(scratch, HalvesRounded(5, 6, 7, 8))!;
+        Assert.That(failure, Does.Contain("1 of 1600"));
+        Assert.That(failure, Does.Contain(extra));
+        Assert.That(failure, Does.Not.Contain(first));
+        Assert.That(failure, Does.Contain($"{scratch.GoldensDir}/pat.<rasterizer>.png"));
+        (byte[] mask, _, _) = Png.Decode(File.ReadAllBytes(Path.Combine(scratch.DumpDir, "pat.diff.png")));
+        Assert.That(mask.Where((value, index) => index % 4 == 0 && value == 255).Count(), Is.EqualTo(1), "the mask is the difference from the closest reference");
+    }
+
+    // The image flipped over its diagonal, so its edges run the other way.
+    private static byte[] Transposed(byte[] rgba)
+    {
+        byte[] flipped = new byte[rgba.Length];
+        for (int pixel = 0; pixel < 40 * 40; pixel++)
+        {
+            Array.Copy(rgba, pixel * 4, flipped, (pixel % 40 * 40 + pixel / 40) * 4, 4);
+        }
+        return flipped;
+    }
+
+    private static byte[] HalvesPainted(int x, int y, byte level)
+    {
+        byte[] rgba = Halves(20);
+        Paint(rgba, x, y, level);
+        return rgba;
+    }
+
+    [Test]
+    public void CheckCoreRefusesAnExtraThatIsNoHonestDifference()
+    {
+        byte[] clear = HalvesRounded(5);
+        clear[(5 * 40 + 20) * 4 + 3] = 0;
+        (string Case, byte[] Rgba, string? Refusal)[] cases =
+        {
+            ("as many pixels as the limit", HalvesRounded(1, 2, 3, 4), null),
+            ("a pixel over the limit", HalvesRounded(1, 2, 3, 4, 5), "more than one in"),
+            ("another color far from any edge", HalvesPainted(30, 30, 120), "(30, 30)"),
+            ("the other side's color two pixels from the edge", HalvesPainted(21, 5, 50), "(21, 5)"),
+            ("the other side's color, off by the tolerance", HalvesPainted(20, 5, 48), null),
+            ("the other side's color, off by more", HalvesPainted(20, 5, 47), "(20, 5)"),
+            ("alpha the first has nowhere", clear, "(20, 5)"),
+            ("within tolerance of the first", HalvesPainted(30, 30, 201), "within tolerance"),
+        };
+        foreach ((string label, byte[] rgba, string? refusal) in cases)
+        {
+            foreach (bool transposed in new[] { false, true })
+            {
+                using Scratch scratch = new Scratch();
+                byte[] first = transposed ? Transposed(Halves(20)) : Halves(20);
+                WriteReference(scratch, "pat.png", first);
+                string extra = WriteReference(scratch, "pat.one.png", transposed ? Transposed(rgba) : rgba);
+                // The actual matches the first, so only the extra can fail this.
+                string? failure = CheckHalves(scratch, first);
+                if (refusal == null)
+                {
+                    Assert.That(failure, Is.Null, label);
+                    continue;
+                }
+                string expected = refusal;
+                if (transposed && refusal.StartsWith('('))
+                {
+                    string[] at = refusal.Trim('(', ')').Split(", ");
+                    expected = $"({at[1]}, {at[0]})";
+                }
+                Assert.That(failure, Does.Contain(extra).And.Contain(expected), label);
+                Assert.That(File.Exists(Path.Combine(scratch.DumpDir, "pat.actual.png")), Is.True, "whoever has to replace the extra needs the actual");
+            }
+        }
+    }
+
+    [Test]
+    public void CheckCoreRefusesAnExtraOfAnotherSizeOrUnreadable()
+    {
+        foreach (byte[] png in new[] { Png.Encode(Pattern(4, 4), 4, 4), new byte[] { 1, 2, 3 } })
+        {
+            using Scratch scratch = new Scratch();
+            WriteReference(scratch, "pat.png", Halves(20));
+            string extra = Path.Combine(scratch.GoldensDir, "pat.one.png");
+            File.WriteAllBytes(extra, png);
+            Assert.That(CheckHalves(scratch, Halves(20)), Does.Contain(extra));
+        }
+    }
+
+    [Test]
+    public void CheckCoreOffersApprovalOnlyForAnImageThatCouldStand()
+    {
+        using Scratch scratch = new Scratch();
+        WriteReference(scratch, "pat.png", Halves(20));
+        string offer = $"{scratch.GoldensDir}/pat.<rasterizer>.png";
+        Assert.That(CheckHalves(scratch, HalvesRounded(5)), Does.Contain(offer));
+        Assert.That(CheckHalves(scratch, Halves(19)), Does.Not.Contain(offer));
+    }
+
+    [Test]
+    public void CheckCoreNeedsAFirstReferenceHoweverManyExtras()
+    {
+        using Scratch scratch = new Scratch();
+        WriteReference(scratch, "pat.one.png", Halves(20));
+        Assert.That(CheckHalves(scratch, Halves(20)), Does.Contain("no reference"));
+    }
+
+    [Test]
+    public void CheckCoreRefusesTwoExtrasForOneLook()
+    {
+        using Scratch scratch = new Scratch();
+        WriteReference(scratch, "pat.png", Halves(20));
+        string one = WriteReference(scratch, "pat.one.png", HalvesRounded(5));
+        string two = WriteReference(scratch, "pat.two.png", HalvesRounded(5));
+        string failure = CheckHalves(scratch, Halves(20))!;
+        Assert.That(failure, Does.Contain(one).And.Contain(two));
+    }
+
+    [Test]
+    public void ACopiedDumpIsNoReferenceAndANameWithADotIsRefused()
+    {
+        using Scratch scratch = new Scratch();
+        WriteReference(scratch, "pat.png", Halves(20));
+        foreach (string copy in new[] { "pat.actual.png", "pat.diff.png", "pat.actual (1).png", "pat.actual - Copy.png" })
+        {
+            WriteReference(scratch, copy, HalvesRounded(5));
+            Assert.That(CheckHalves(scratch, HalvesRounded(5)), Is.Not.Null, $"{copy} must not approve itself");
+        }
+        Assert.Throws<ArgumentException>(() => Golden.CheckCore(scratch.GoldensDir, scratch.DumpDir, "pat.one", Halves(20), 40, 40, tolerance: 2));
+    }
+
+    [Test]
+    public void BlessDeletesTheExtrasOnlyWhenTheLookChanged()
+    {
+        using Scratch scratch = new Scratch();
+        string first = WriteReference(scratch, "pat.png", Halves(20));
+        string extra = WriteReference(scratch, "pat.one.png", HalvesRounded(5));
+        string other = WriteReference(scratch, "pattern.png", Halves(20));
+        string otherExtra = WriteReference(scratch, "pattern.one.png", HalvesRounded(5));
+        byte[] nudged = Halves(20);
+        Paint(nudged, 30, 30, 201);
+        Golden.Bless(scratch.GoldensDir, "pat", nudged, 40, 40, tolerance: 2);
+        Assert.That(Png.Decode(File.ReadAllBytes(first)).Rgba, Is.EqualTo(nudged), "a change within tolerance is still written");
+        Assert.That(File.Exists(extra), Is.True);
+        Golden.Bless(scratch.GoldensDir, "pat", HalvesRounded(5), 40, 40, tolerance: 2);
+        Assert.That(Png.Decode(File.ReadAllBytes(first)).Rgba, Is.EqualTo(nudged), "an image an extra already approves must not become the first");
+        Assert.That(File.Exists(extra), Is.True);
+        string failure = Golden.Bless(scratch.GoldensDir, "pat", Halves(10), 40, 40, tolerance: 2);
+        Assert.That(File.Exists(extra), Is.False);
+        Assert.That(failure, Does.Contain(extra), "the message must say what it deleted");
+        Assert.That(File.Exists(other) && File.Exists(otherExtra), Is.True, "another golden's files are not this one's");
+    }
+
+    [Test]
+    public void BlessReplacesTheFirstWhenTheExtraMatchingTheImageCannotStand()
+    {
+        foreach (byte[] brokenFirst in new[] { new byte[] { 1, 2, 3 }, Png.Encode(Pattern(4, 4), 4, 4), Png.Encode(Halves(10), 40, 40) })
+        {
+            using Scratch scratch = new Scratch();
+            string first = Path.Combine(scratch.GoldensDir, "pat.png");
+            File.WriteAllBytes(first, brokenFirst);
+            WriteReference(scratch, "pat.one.png", Halves(20));
+            Golden.Bless(scratch.GoldensDir, "pat", Halves(20), 40, 40, tolerance: 2);
+            Assert.That(Png.Decode(File.ReadAllBytes(first)).Rgba, Is.EqualTo(Halves(20)));
+        }
+    }
+
+    // Every module's goldens, from the source tree: an image that can't be a golden's reference (an extra whose first is gone or misnamed, a copied dump) would otherwise sit there unnoticed.
+    [Test]
+    public void EveryCommittedReferenceIsReadAsOne()
+    {
+        if (OperatingSystem.IsBrowser())
+        {
+            Assert.Ignore("reads the source tree, which a wasm host doesn't have");
+        }
+        int found = 0;
+        foreach (string module in Directory.GetDirectories(Path.Combine(Golden.RepoRoot(), "src")))
+        {
+            string goldensDir = Path.Combine(module, "tests", "goldens");
+            if (!Directory.Exists(goldensDir))
+            {
+                continue;
+            }
+            foreach (string path in Directory.GetFiles(goldensDir, "*.png"))
+            {
+                found += 1;
+                (string Name, string? Label)? parsed = Golden.ParseFileName(Path.GetFileName(path));
+                Assert.That(parsed, Is.Not.Null, $"{path} is neither <golden>.png nor <golden>.<label>.png with a label of its own");
+                Assert.That(File.Exists(Path.Combine(goldensDir, parsed!.Value.Name + ".png")), Is.True, $"{path} is an extra reference of a golden that has no first");
+            }
+        }
+        Assert.That(found, Is.GreaterThan(0));
+    }
+
     [Test]
     public void CheckCoreSizeMismatchFailsAndDumpsTheActual()
     {
@@ -248,12 +502,12 @@ public class GoldenInfraTests
 
     // The two halves of the embedding agree: the name Golden derives from a test file's compile-time path is the LogicalName src/Goldens.props gave the file.
     [Test]
-    public void ResourceNameFindsTheEmbeddedReferences()
+    public void ResourceDirFindsTheEmbeddedReferences()
     {
         string goldensRelative = Path.Combine(Path.GetDirectoryName(ThisFilePath())!, "..", "goldens");
         string[] embedded = typeof(GoldenInfraTests).Assembly.GetManifestResourceNames();
-        Assert.That(embedded, Does.Contain(Golden.ResourceName(goldensRelative, "triangle")));
-        Assert.That(embedded, Does.Contain(Golden.ResourceName(goldensRelative, "clear-color")));
+        Assert.That(embedded, Does.Contain(Golden.ResourceDir(goldensRelative) + "/triangle.png"));
+        Assert.That(embedded, Does.Contain(Golden.ResourceDir(goldensRelative) + "/clear-color.png"));
     }
 
     private static string ThisFilePath([CallerFilePath] string path = "")
@@ -268,7 +522,7 @@ public class GoldenInfraTests
         // Bless must replace a wrong existing reference, not just create missing ones.
         File.WriteAllBytes(Path.Combine(scratch.GoldensDir, "pat.png"), new byte[] { 1, 2, 3 });
         byte[] rgba = Pattern(3, 2);
-        string failure = Golden.Bless(scratch.GoldensDir, "pat", rgba, 3, 2);
+        string failure = Golden.Bless(scratch.GoldensDir, "pat", rgba, 3, 2, tolerance: 0);
         // The message must say how to get out.
         Assert.That(failure, Does.Contain(Golden.UpdateEnvVar));
         (byte[] blessed, int width, int height) = Png.Decode(File.ReadAllBytes(Path.Combine(scratch.GoldensDir, "pat.png")));

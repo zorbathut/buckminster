@@ -160,7 +160,7 @@ def serve(serve_dir: str, isolated: bool, head_script: str | None = None) -> Gen
         thread.join(timeout=10)
 
 
-# WebGPU on Chrome's software Vulkan (SwiftShader), the adapter the web goldens are pinned against: no GPU or driver needed, and the same rasterizer everywhere. Lavapipe can't be swapped in (Chrome doesn't adopt an external Vulkan ICD for WebGPU), so the browser cells and the windowed smoke run different software rasterizers, which the goldens' tolerance absorbs.
+# WebGPU on Chrome's software Vulkan (SwiftShader), the adapter the web goldens are pinned against: no GPU or driver needed, and the same rasterizer everywhere. Lavapipe can't be swapped in (Chrome doesn't adopt an external Vulkan ICD for WebGPU), so the browser cells and the windowed smoke run different software rasterizers, which the goldens' tolerances absorb, or an extra reference where they can't.
 WEBGPU_FLAGS = ("--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader")
 
 
