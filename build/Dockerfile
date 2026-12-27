@@ -1,5 +1,7 @@
 # Buckminster's remote test image (build/test-remote.csx, build/README.md). Its build context is the snapshot's .ilmarinen-remote/ overlay alone, so it can't COPY from the repository.
 #
+# A tree is tested on the image its own copy of this file describes, but by the client's build/worker.py, so every version keeps what the worker relies on: python3 and git on the path, and caches in the workspace only under .ilmarinen-cache/, which the worker leaves alone.
+#
 # Pinned exactly: a worker never re-pulls a tag it already has, so a floating tag would be whatever each worker pulled first. Ubuntu 24.04 to match CI's runner (.github/workflows/ci.yml), whose system libraries the browsers and the smokes load. The software Vulkan driver under the native goldens isn't the image's: BUCKMINSTER_SOFTWARE_VULKAN=pinned makes the tool install its pinned lavapipe into the workspace's .tools/ (tools/lib/softvulkan.py), as on CI.
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 

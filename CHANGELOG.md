@@ -31,6 +31,7 @@ All notable changes to this project will be documented in this file.
 
 - A UI root's content beyond its size (`UiRoot.SurfaceSize`), such as an unclamped popup, is cut off: it no longer draws or takes input. A root smaller than its target draws without a warning.
 - A project whose tree holds a license file that can't ship (empty, not text, or crediting nothing in `content/`) or a text file named almost like one (`MyLicense.txt`) no longer builds.
+- Remote test runs (`build/test_remote.py`) refuse commits without a `build/Dockerfile`.
 - Project files, shader sets and shader modes are format 2, with every value a child element (`project.xml`, `.shaderset`, `shadermodes.xml`); format-1 files are refused.
 - `RootRegistry::new` takes the kind's lock classes.
 - The FFI macros take an item's API audience by name (`audience = "game"`) in place of the `public` flag.
@@ -83,6 +84,7 @@ All notable changes to this project will be documented in this file.
 - Intermittent crash on Windows with some AMD graphics drivers when several demesnes started or stopped rendering at once.
 - Mixed path separators on Windows in the list of outputs a tool run deletes after an earlier run died.
 - System package installs on Debian and Ubuntu (`./tool.bat provision`) incorrectly installing each package's recommended packages too.
+- Remote test runs (`build/test_remote.py`) incorrectly using the test image of the checkout the script is in, not the tested commit's own.
 - Tool runs on Windows crashing, or recovering the wrong outputs after a dead run, in a checkout with non-ASCII file names.
 - Web builds failing to link when the engine's path has a space in it (`library_webgpu_enum_tables.js: No such file or directory`).
 - Builds failing after the engine's checkout moved (`wgpu-native-version must exist next to Cargo.toml`).

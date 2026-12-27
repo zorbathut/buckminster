@@ -19,10 +19,18 @@ import test_remote
 import worker
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+OVERLAID = {"Dockerfile", ".dockerignore", worker.PIPELINE_SCRIPT, "worker.py"}
 
 
 def sh(cwd: str, *args: str) -> str:
     return subprocess.run(list(args), cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+def write_dockerfile(repo: str, content: str) -> None:
+    path = os.path.join(repo, test_remote.DOCKERFILE)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(content)
 
 
 def make_repo(root: str) -> str:
@@ -33,7 +41,8 @@ def make_repo(root: str) -> str:
     sh(repo, "git", "config", "user.name", "Test")
     with open(os.path.join(repo, "tracked.txt"), "w") as f:
         f.write("committed\n")
-    sh(repo, "git", "add", "tracked.txt")
+    write_dockerfile(repo, "FROM committed\n")
+    sh(repo, "git", "add", "-A")
     sh(repo, "git", "commit", "-q", "-m", "first")
     return repo
 
@@ -64,10 +73,10 @@ class Snapshot(unittest.TestCase):
             f.write("new\n")
         status_before = sh(self.repo, "git", "status", "--porcelain")
         head = self.head()
-        sha = test_remote.commit_snapshot(self.repo, head, True, test_remote.overlay_files(), test_remote.snapshot_message(["test"], "abcd"))
+        sha = test_remote.commit_snapshot(self.repo, head, True, test_remote.snapshot_message(["test"], "abcd"))
         self.assertEqual(sh(self.repo, "git", "show", f"{sha}:tracked.txt"), "modified\n")
         self.assertIn("untracked.txt", tree_files(self.repo, sha))
-        self.assertTrue({f"{worker.OVERLAY_DIR}/{name}" for name in test_remote.OVERLAY_FILES} <= tree_files(self.repo, sha))
+        self.assertTrue({f"{worker.OVERLAY_DIR}/{name}" for name in OVERLAID} <= tree_files(self.repo, sha))
         self.assertEqual(sh(self.repo, "git", "rev-parse", f"{sha}^").strip(), head)
         self.assertEqual(worker.read_argv(sh(self.repo, "git", "log", "-1", "--format=%B", sha)), ["test"])
         # The real index and refs are untouched.
@@ -82,22 +91,51 @@ class Snapshot(unittest.TestCase):
         sh(self.repo, "git", "commit", "-q", "-m", "second")
         with open(os.path.join(self.repo, "untracked.txt"), "w") as f:
             f.write("never in a commit snapshot\n")
-        sha = test_remote.commit_snapshot(self.repo, first, False, test_remote.overlay_files(), test_remote.snapshot_message(["test-all"], "abcd"))
-        self.assertEqual(tree_files(self.repo, sha) - {f"{worker.OVERLAY_DIR}/{name}" for name in test_remote.OVERLAY_FILES}, {"tracked.txt"})
+        sha = test_remote.commit_snapshot(self.repo, first, False, test_remote.snapshot_message(["test-all"], "abcd"))
+        self.assertEqual(tree_files(self.repo, sha) - {f"{worker.OVERLAY_DIR}/{name}" for name in OVERLAID}, {"tracked.txt", test_remote.DOCKERFILE})
         self.assertEqual(sh(self.repo, "git", "rev-parse", f"{sha}^").strip(), first)
 
     def test_a_tree_with_an_overlay_directory_already_is_refused(self) -> None:
         os.makedirs(os.path.join(self.repo, worker.OVERLAY_DIR))
         with open(os.path.join(self.repo, worker.OVERLAY_DIR, "x"), "w") as f:
             f.write("x\n")
-        with self.assertRaises(test_remote.UsageError):
-            test_remote.commit_snapshot(self.repo, self.head(), True, test_remote.overlay_files(), "m")
+        with self.assertRaisesRegex(test_remote.UsageError, worker.OVERLAY_DIR):
+            test_remote.commit_snapshot(self.repo, self.head(), True, "m")
 
-    def test_the_pipeline_script_names_its_image_by_the_dockerfiles_content(self) -> None:
-        files = test_remote.overlay_files()
-        script = files[f"{worker.OVERLAY_DIR}/{worker.PIPELINE_SCRIPT}"].decode("utf-8")
+    def overlaid(self, sha: str, name: str) -> str:
+        return sh(self.repo, "git", "show", f"{sha}:{worker.OVERLAY_DIR}/{name}")
+
+    def assert_image(self, sha: str, dockerfile: str) -> None:
+        self.assertEqual(self.overlaid(sha, "Dockerfile"), dockerfile)
+        script = self.overlaid(sha, worker.PIPELINE_SCRIPT)
         self.assertNotIn("@@", script)
-        self.assertIn(f"buckminster-test-remote:{hashlib.sha256(files[f'{worker.OVERLAY_DIR}/Dockerfile']).hexdigest()[:16]}", script)
+        self.assertIn(f"buckminster-test-remote:{hashlib.sha256(dockerfile.encode()).hexdigest()[:16]}", script)
+
+    def test_a_commits_image_is_its_own_dockerfile_whatever_the_checkout_has(self) -> None:
+        first = self.head()
+        write_dockerfile(self.repo, "FROM later\n")
+        sh(self.repo, "git", "commit", "-q", "-am", "second")
+        write_dockerfile(self.repo, "FROM uncommitted\n")
+        self.assert_image(test_remote.commit_snapshot(self.repo, first, False, "m"), "FROM committed\n")
+        self.assert_image(test_remote.commit_snapshot(self.repo, self.head(), False, "m"), "FROM later\n")
+
+    def test_a_working_trees_image_is_its_dockerfile_as_edited(self) -> None:
+        write_dockerfile(self.repo, "FROM uncommitted\n")
+        self.assert_image(test_remote.commit_snapshot(self.repo, self.head(), True, "m"), "FROM uncommitted\n")
+
+    def test_the_rest_of_the_harness_is_the_clients_even_when_the_tested_tree_has_its_own(self) -> None:
+        for name in test_remote.CLIENT_FILES:
+            with open(os.path.join(self.repo, "build", name), "w") as f:
+                f.write("the tested tree's\n")
+        sh(self.repo, "git", "add", "-A")
+        sh(self.repo, "git", "commit", "-q", "-m", "a harness of its own")
+        for from_working_tree in (False, True):
+            sha = test_remote.commit_snapshot(self.repo, self.head(), from_working_tree, "m")
+            for name in test_remote.CLIENT_FILES:
+                with open(os.path.join(HERE, name), encoding="utf-8") as f:
+                    expected = f.read()
+                expected = expected.replace("@@IMAGE_HASH@@", hashlib.sha256(b"FROM committed\n").hexdigest()[:16])
+                self.assertEqual(self.overlaid(sha, name), expected, name)
 
 
 class Pushes(unittest.TestCase):
@@ -313,6 +351,22 @@ class Client(unittest.TestCase):
         for request in (test_remote.Request(self.repo, "no-such-commit", ["test"]), test_remote.Request(self.repo, None, ["tset"]), test_remote.Request(self.repo, "HEAD~1", ["test"])):
             server = FakeServer({}, ["Success"], self.bare)
             self.assertEqual(self.run_with(server, request=request)[0], test_remote.EXIT_USAGE, request)
+            self.assertEqual(server.calls, [])
+        self.assertEqual(sh(self.bare, "git", "for-each-ref", "refs/heads").strip(), "")
+
+    def test_a_tree_without_a_dockerfile_exits_2_before_anything_is_pushed(self) -> None:
+        os.remove(os.path.join(self.repo, test_remote.DOCKERFILE))
+        sh(self.repo, "git", "commit", "-q", "-am", "no image")
+        # The checkout having one doesn't help a commit that doesn't.
+        write_dockerfile(self.repo, "FROM uncommitted\n")
+        for commit in ("HEAD", None):
+            if commit is None:
+                os.remove(os.path.join(self.repo, test_remote.DOCKERFILE))
+            server = FakeServer({}, ["Success"], self.bare)
+            code, display = self.run_with(server, request=test_remote.Request(self.repo, commit, ["test"]))
+            self.assertEqual(code, test_remote.EXIT_USAGE, commit)
+            assert isinstance(display.err, io.StringIO)
+            self.assertIn(test_remote.DOCKERFILE, display.err.getvalue())
             self.assertEqual(server.calls, [])
         self.assertEqual(sh(self.bare, "git", "for-each-ref", "refs/heads").strip(), "")
 

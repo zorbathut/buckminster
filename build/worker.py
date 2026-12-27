@@ -2,7 +2,7 @@
 
 It provisions what the requested tool.bat command needs, runs the command under a timeout, and writes the verdict (with test-all's timing record, when the command wrote one) to result.json and its outputs (failure dumps, a coverage report) to out.tar.gz, which the pipeline saves as artifacts. A failing command still exits 0, with its outcome in result.json: the job's own status only says whether the infrastructure worked. Exiting nonzero (no verdict written) is reported by the client as an infrastructure failure.
 
-Stdlib only: it runs on the image's python3, before the tool's own venv exists. So does the one piece of the tested commit it runs before provisioning, its build guard's uncovered-output check (find_uncovered). This module is also the protocol's one home: the client imports its constants."""
+It runs on the tested tree's image, which may be as old as build/Dockerfile itself (a731ece5), so it may use only what every version of that file has: python3 and its stdlib, before the tool's own venv exists, and git. The same goes for the one piece of the tested commit it runs before provisioning, its build guard's uncovered-output check (find_uncovered). This module is also the protocol's one home: the client imports its constants."""
 
 import json
 import os

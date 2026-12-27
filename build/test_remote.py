@@ -2,7 +2,7 @@
 
 Usage: python3 build/test_remote.py --git URL --ilmarinen URL [--commit REV] [--out DIR] [-- TOOL.BAT COMMAND...]
 
-The snapshot is a commit of the tested tree plus this directory's pipeline files overlaid under .ilmarinen-remote/, pushed to a throwaway ilmarinen/<host>/<worktree>/<time>-<nonce> branch of the private repository --git names, never to this repository's own remotes. The worker reports its verdict as a result.json artifact rather than in the log, which is followed for display only.
+The snapshot is a commit of the tested tree plus this directory's pipeline files, and the tested tree's own Dockerfile, overlaid under .ilmarinen-remote/, pushed to a throwaway ilmarinen/<host>/<worktree>/<time>-<nonce> branch of the private repository --git names, never to this repository's own remotes. The worker reports its verdict as a result.json artifact rather than in the log, which is followed for display only.
 
 Run with plain python3, not through tool.bat (ARCHITECTURE "Remote test runs" says why). Stdlib only. Exit codes: 0 passed, 1 failed, 2 a mistake in what was asked (nothing was pushed), 3 infrastructure (ilmarinen, provisioning, or this client; rerun locally), 130 interrupted."""
 
@@ -36,8 +36,10 @@ from typing import IO, Any, TypeVar
 import worker
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# The files overlaid into each snapshot, from this directory.
-OVERLAY_FILES = ("Dockerfile", ".dockerignore", worker.PIPELINE_SCRIPT, "worker.py")
+# The harness files overlaid into each snapshot from this directory, whatever tree is under test: the script and the worker are the other end of this client's protocol, and .dockerignore names the worker's artifacts.
+CLIENT_FILES = (".dockerignore", worker.PIPELINE_SCRIPT, "worker.py")
+# The test image's Dockerfile, by its path in the tested tree, which is where it's overlaid from: it lists what that tree's own provisioner needs.
+DOCKERFILE = "build/Dockerfile"
 GIT_ENV = "BUCKMINSTER_REMOTE_GIT"
 ILMARINEN_ENV = "BUCKMINSTER_REMOTE_ILMARINEN"
 DEFAULT_PIPELINE = "buckminster_test_remote"
@@ -84,7 +86,7 @@ class Unavailable(Exception):
 
 
 class UsageError(Exception):
-    """What was asked for can't be run as asked (a commit that doesn't exist, a command the tree doesn't have, a tree a snapshot can't carry): the user's to fix, reported before anything is pushed."""
+    """What was asked for can't be run as asked (a commit that doesn't exist, a command or a Dockerfile the tree doesn't have, a tree a snapshot can't carry): the user's to fix, reported before anything is pushed."""
 
 
 class TransientError(Exception):
@@ -143,13 +145,20 @@ def normalize_remote(url: str) -> str:
 
 # Snapshot
 
-def overlay_files() -> dict[str, bytes]:
-    """The pipeline files every snapshot carries, as {path in the tree: bytes}. The script is rendered here because the server compiles it from the commit before anything is checked out."""
-    files: dict[str, bytes] = {}
-    for name in OVERLAY_FILES:
+def tested_dockerfile(repo_root: str, temp_index: str) -> bytes:
+    """The Dockerfile of the tree in the temporary index. A tree without one is refused rather than run on this checkout's image, which was made for another tree."""
+    if not git(repo_root, ["ls-files", "--", f":/{DOCKERFILE}"], index_file=temp_index).strip():
+        raise UsageError(f"the tested tree has no {DOCKERFILE}, which says what image to run it in; a commit from before that file existed can only be tested locally")
+    return git(repo_root, ["cat-file", "blob", f":{DOCKERFILE}"], index_file=temp_index)
+
+
+def overlay_files(dockerfile: bytes) -> dict[str, bytes]:
+    """The pipeline files a snapshot carries, as {path in the tree: bytes}: the client's own, and the tested tree's `dockerfile`. The script is rendered here because the server compiles it from the commit before anything is checked out."""
+    files: dict[str, bytes] = {"Dockerfile": dockerfile}
+    for name in CLIENT_FILES:
         with open(os.path.join(HERE, name), "rb") as f:
             files[name] = f.read()
-    image_hash = hashlib.sha256(files["Dockerfile"]).hexdigest()[:16]
+    image_hash = hashlib.sha256(dockerfile).hexdigest()[:16]
     files[worker.PIPELINE_SCRIPT] = files[worker.PIPELINE_SCRIPT].replace(b"@@IMAGE_HASH@@", image_hash.encode("ascii"))
     return {f"{worker.OVERLAY_DIR}/{name}": content for name, content in files.items()}
 
@@ -174,8 +183,8 @@ def write_overlaid_tree(repo_root: str, temp_index: str, files: dict[str, bytes]
     return tree
 
 
-def commit_snapshot(repo_root: str, base: str, from_working_tree: bool, files: dict[str, bytes], message: str) -> str:
-    """A commit, with `base` as its parent, of the working tree (untracked files included) or of `base`'s own tree, plus `files`. Neither the real index nor any ref is touched."""
+def commit_snapshot(repo_root: str, base: str, from_working_tree: bool, message: str) -> str:
+    """A commit, with `base` as its parent, of the working tree (untracked files included) or of `base`'s own tree, plus the overlay. Neither the real index nor any ref is touched."""
     # A shallow clone's history ends at a commit whose parents it doesn't have, and a repository receiving it refuses the push.
     if git(repo_root, ["rev-parse", "--is-shallow-repository"]).strip() == b"true":
         raise UsageError("this is a shallow clone, which a snapshot can't be pushed from; run `git fetch --unshallow` first")
@@ -189,7 +198,7 @@ def commit_snapshot(repo_root: str, base: str, from_working_tree: bool, files: d
                 git(repo_root, ["add", "-A", "--", ":/"], index_file=temp_index)
             else:
                 git(repo_root, ["read-tree", base], index_file=temp_index)
-            tree = write_overlaid_tree(repo_root, temp_index, files)
+            tree = write_overlaid_tree(repo_root, temp_index, overlay_files(tested_dockerfile(repo_root, temp_index)))
     except OSError as e:
         raise Unavailable(repr(e))
     return git(repo_root, ["commit-tree", tree, "-p", base, "-m", message]).decode("ascii").strip()
@@ -588,7 +597,7 @@ def run(request: Request, pipeline: str, out_dir: str, server: Server, remote: R
     try:
         # The snapshot comes first, being local and quick, so the tree is free to change as soon as possible.
         base = check_request(request)
-        sha = commit_snapshot(request.repo_root, base, request.commit is None, overlay_files(), snapshot_message(request.argv, nonce))
+        sha = commit_snapshot(request.repo_root, base, request.commit is None, snapshot_message(request.argv, nonce))
         if request.commit is None:
             report_untracked(request.repo_root, display)
             display.progress("snapshot taken; the working tree is free to change")

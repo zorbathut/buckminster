@@ -15,7 +15,7 @@ Run it with plain `python3`, not through `tool.bat`, and in the background: a ru
 **Exit codes:**
 - **0:** the command passed.
 - **1:** it failed or timed out.
-- **2:** what you asked for can't run, so nothing was pushed: a commit that doesn't exist, a command the tested tree doesn't have, or a tree a snapshot can't carry (a shallow clone, a submodule).
+- **2:** what you asked for can't run, so nothing was pushed: a commit that doesn't exist, a command or a `build/Dockerfile` the tested tree doesn't have, or a tree a snapshot can't carry (a shallow clone, a submodule).
 - **3:** infrastructure. That covers ilmarinen, the worker's provisioning, this client, and a job an hour past the timeout. It says nothing about your code: run the command locally.
 - **130:** interrupted. The job is cancelled.
 
@@ -29,11 +29,11 @@ Run it with plain `python3`, not through `tool.bat`, and in the background: a ru
 
 ## How it works
 
-1. **Snapshot.** The client writes the tested tree to a temporary index, adds this directory's `test-remote.csx`, `Dockerfile` and `worker.py` under `.ilmarinen-remote/`, and commits it on top of the tested commit. The `tool.bat` command line rides in the commit message. The harness is always the client's own, so any commit can be tested, including ones from before this directory existed. A tree that already has `.ilmarinen-remote/` is refused.
+1. **Snapshot.** The client writes the tested tree to a temporary index, adds this directory's `test-remote.csx`, `worker.py` and `.dockerignore` and the tested tree's own `build/Dockerfile` under `.ilmarinen-remote/`, and commits it on top of the tested commit. The `tool.bat` command line rides in the commit message. The harness is the client's own, but the image is the tested tree's, whose Dockerfile lists what its provisioner needs. So any commit with a `build/Dockerfile` can be tested, whatever the client's checkout is at; one from before that file existed (a731ece5) is refused, as is a tree that already has `.ilmarinen-remote/`.
 2. **Push.** The tested commit is force-pushed to the snapshot repository's `snapshot-base`, which keeps the history referenced there between runs. The snapshot then goes to a throwaway `ilmarinen/<host>/<worktree>/<UTC stamp>-<nonce>` branch. Snapshot branches older than two days, which a run killed too hard to clean up left behind, are swept at each run's start. Two days, not less, because a branch must outlive its job's time in the queue.
 3. **Trigger.** The client triggers the pipeline, checking first that the pipeline builds the repository it pushed to. The trigger is never retried. Once the job exists, an unreachable server or a 404 (a redeploy) is waited out for up to an hour.
 4. **On the worker,** `test-remote.csx` runs in the persistent workspace `buckminster-test-remote`:
-   - It builds the image from `.ilmarinen-remote/` alone, tagged by the Dockerfile's hash.
+   - It builds the image from `.ilmarinen-remote/` alone, tagged by the Dockerfile's hash, so trees with different Dockerfiles don't retag each other's images. They do share the workspace's caches, which is safe only while every Dockerfile has the same base image, as all have so far: cargo doesn't notice that the system libraries under its outputs changed. Before the base changes, the workspace needs a name per base image, filled in from the tested Dockerfile as the image's tag is.
    - In that image, `worker.py`:
      1. removes stray untracked files, old outputs, and whatever ignored output the tested commit's own build guard reports as uncovered (`buildguard.uncovered_outputs`), which another branch's run built there;
      2. runs `./tool.bat provision --resolve <command>`, which installs every toolchain the command needs, the pinned Rust included, so that a download failing is reported as infrastructure. NuGet's package restore still happens inside the command, so a NuGet outage reads as a failure. A commit from before `--resolve` existed skips this step, so its provisioning failures read as the command's;
