@@ -27,6 +27,9 @@ public class ModulePlatformFake : IModule, IPlatformClipboard, IPlatformEventSou
     public bool GamepadsStarted { get; }
     public int LiveWindowCount { get; }
 
+    /// The safe area windows are created with, as a phone's screen would have. A test changing it later pushes the change itself.
+    public Insets SafeArea { get; set; }
+
     /// Every semantics update the windows were pushed, in order.
     public List<(RidWindow, SemanticUpdate)> SemanticUpdates { get; }
     public ModuleEventSourceFake Source { get; }
@@ -61,6 +64,7 @@ public sealed class WindowingHarness
     public void PushMouseMoved(Window window, MouseMoveEventData move);
     public void PushMouseWheel(Window window, MouseWheelEventData wheel);
     public void PushResized(Window window, uint width, uint height);
+    public void PushSafeAreaChanged(Window window, Insets safeArea);
     public void PushScaleChanged(Window window, float scale);
     public void PushSemanticAction(Window window, SemanticActionEventData action);
     public void PushSemanticsActive(Window window, bool active);

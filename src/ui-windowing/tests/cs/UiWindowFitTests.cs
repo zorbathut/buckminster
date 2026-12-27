@@ -49,6 +49,31 @@ public class UiWindowFitTests
     }
 
     [Test]
+    public void TheFit_WritesTheRootsSafeArea_FromWhatReachesIntoIt()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        harness.Platform.DisplayScale = 2f;
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 400, 200, WindowSizeUnit.Physical);
+        UiRoot root = new UiRoot(new Vector2F(1, 1), 1, null, new Theme());
+        UiWindowFit fit = new UiWindowFit(root, window);
+        harness.PushSafeAreaChanged(window, new Insets(120, 10, 40, 0));
+        harness.PumpEvents();
+        Assert.That(root.SafeArea, Is.EqualTo(new Thickness(60, 5, 20, 0)));
+
+        // A square design centred in the wide window: its bars, 100 pixels a side, keep all of the right inset clear and most of the left.
+        fit.Policy = new FitPolicy(new Vector2F(100, 100), FitAspect.Keep, FitScale.Fractional);
+        Assert.That((root.Scale, root.Origin), Is.EqualTo((2f, new Vector2I(100, 0))));
+        Assert.That(root.SafeArea, Is.EqualTo(new Thickness(10, 5, 0, 0)));
+
+        fit.Dispose();
+        harness.PushSafeAreaChanged(window, new Insets(0, 0, 0, 0));
+        harness.PumpEvents();
+        Assert.That(root.SafeArea, Is.EqualTo(new Thickness(10, 5, 0, 0)));
+        window.Destroy();
+    }
+
+    [Test]
     public void UserScale_WithoutAPolicy_MultipliesTheDisplayScale()
     {
         WindowingHarness harness = new WindowingHarness();

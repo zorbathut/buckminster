@@ -198,6 +198,7 @@ public class ModuleWindowTests
         List<string> journal = new List<string>();
         window.Resized += w => journal.Add("resized");
         window.ScaleChanged += w => journal.Add("scale-changed");
+        window.SafeAreaChanged += w => journal.Add("safe-area-changed");
         window.Key += (w, key) => journal.Add("key");
         window.FocusChanged += (w, focused) => journal.Add("focus");
         window.CloseRequested += w => journal.Add("close-requested");
@@ -208,6 +209,7 @@ public class ModuleWindowTests
         window.MouseInsideChanged += (w, inside) => journal.Add("mouse-inside");
         harness.PushResized(window, 800, 600);
         harness.PushScaleChanged(window, 2f);
+        harness.PushSafeAreaChanged(window, new Insets(0, 1, 0, 0));
         harness.PushKey(window, new KeyEventData(KeyCode.Space, default, pressed: true, repeat: false, cancelled: false, KeyModifiers.None));
         harness.PushFocusChanged(window, true);
         harness.PushCloseRequested(window);
@@ -262,6 +264,22 @@ public class ModuleWindowTests
         harness.PumpEvents();
         Assert.That(window.Width, Is.EqualTo(800u));
         Assert.That(window.Height, Is.EqualTo(600u));
+    }
+
+    [Test]
+    public void SafeArea_StartsAsCreationReportedIt_AndUpdatesBeforeItsEventFires()
+    {
+        WindowingHarness harness = new WindowingHarness();
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
+        Assert.That(window.SafeArea, Is.EqualTo(new Insets(0, 0, 0, 0)));
+        harness.Platform.SafeArea = new Insets(0, 90, 0, 40);
+        Assert.That(harness.ModuleWindow.CreateWindow("notched", 320, 240, WindowSizeUnit.Physical).SafeArea, Is.EqualTo(new Insets(0, 90, 0, 40)));
+        Insets? seen = null;
+        window.SafeAreaChanged += w => seen = w.SafeArea;
+        harness.PushSafeAreaChanged(window, new Insets(1, 2, 3, 4));
+        harness.PumpEvents();
+        Assert.That(seen, Is.EqualTo(new Insets(1, 2, 3, 4)));
     }
 
     [Test]

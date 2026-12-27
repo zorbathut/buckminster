@@ -70,6 +70,9 @@ public class ModulePlatformFake : IModule, IPlatformEventSource, IPlatformWindow
     /// <summary>The display scale windows are created at, as a monitor's would be. A test changing it later pushes the scale change itself.</summary>
     public float DisplayScale { get; set; } = 1f;
 
+    /// <summary>The safe area windows are created with, as a phone's screen would have. A test changing it later pushes the change itself.</summary>
+    public Insets SafeArea { get; set; }
+
     // A run with no windows is the headless platform's, which tests boot as it ships (HostHeadlessPlatform).
     bool IPlatformWindowing.CanCreateWindows
     {
@@ -88,8 +91,8 @@ public class ModulePlatformFake : IModule, IPlatformEventSource, IPlatformWindow
         // Rounded half away from zero, as winit and the web host round a logical size.
         return unit switch
         {
-            WindowSizeUnit.Logical => new NativeWindowCreated(window, (uint)Math.Round(width * (double)DisplayScale, MidpointRounding.AwayFromZero), (uint)Math.Round(height * (double)DisplayScale, MidpointRounding.AwayFromZero), DisplayScale),
-            WindowSizeUnit.Physical => new NativeWindowCreated(window, width, height, DisplayScale),
+            WindowSizeUnit.Logical => new NativeWindowCreated(window, (uint)Math.Round(width * (double)DisplayScale, MidpointRounding.AwayFromZero), (uint)Math.Round(height * (double)DisplayScale, MidpointRounding.AwayFromZero), DisplayScale, SafeArea),
+            WindowSizeUnit.Physical => new NativeWindowCreated(window, width, height, DisplayScale, SafeArea),
             _ => throw new ArgumentOutOfRangeException(nameof(unit), unit, "not a window size unit"),
         };
     }

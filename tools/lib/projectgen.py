@@ -607,7 +607,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "<head>",
         f"  <title>{html.escape(project.name)}</title>",
         "  <meta charset=\"UTF-8\">",
-        "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">",
+        "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, viewport-fit=cover\">",
         "  <style>body { margin: 0; background: #000; } .buckminster-window { position: fixed; inset: 0; width: 100%; height: 100%; }</style>",
         "  <link rel=\"preload\" id=\"webassembly\" />",
         "  <script type=\"importmap\"></script>",

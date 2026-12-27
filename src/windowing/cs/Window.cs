@@ -8,7 +8,7 @@ namespace Buckminster.Os;
 
 // A window as ModuleWindow manages it, backed by a native window from the platform. Id is the per-module creation-order index, stable across runs where native RIDs are not, so a future recorded trace would key on it. Close is cooperative: CloseRequested is advisory, Destroy is the teardown, and calling Destroy from a CloseRequested handler is the expected idiom. The exception is a lost window (CloseRequested's doc).
 //
-// An event whose state the window stores passes only the window, and handlers read the new state from it (Resized: Width and Height, ScaleChanged: Scale, each updated before its event fires); an event carrying state the window does not store passes it as an argument (FocusChanged's bool, the mouse and touch events' payloads). Key and MouseButton do both: they pass their payload, and the window keeps what is held (IsKeyHeld, IsMouseButtonHeld), updated before they fire.
+// An event whose state the window stores passes only the window, and handlers read the new state from it (Resized: Width and Height, ScaleChanged: Scale, SafeAreaChanged: SafeArea, each updated before its event fires); an event carrying state the window does not store passes it as an argument (FocusChanged's bool, the mouse and touch events' payloads). Key and MouseButton do both: they pass their payload, and the window keeps what is held (IsKeyHeld, IsMouseButtonHeld), updated before they fire.
 public sealed class Window
 {
     private readonly ModuleWindow module;
@@ -29,6 +29,8 @@ public sealed class Window
     public uint Height { get; private set; }
     /// <summary>The display scale where the window is shown: physical pixels per logical pixel, from the OS's display scaling and, on the web, the page's zoom. Always finite and positive. <see cref="Width"/> and <see cref="Height"/> are physical; divided by this, they are the window's size in logical pixels.</summary>
     public float Scale { get; private set; }
+    /// <summary>How far in from each edge, in physical pixels, the system may cover the window with things of its own: a notch or camera, rounded corners, a home indicator, system bars. The window draws under them; what the player must see or touch belongs inside. Zero on desktop.</summary>
+    public Insets SafeArea { get; private set; }
     public bool IsDestroyed { get; private set; }
     /// <summary>What the window's text agent was last told: the field being edited, or null when nothing is.</summary>
     public TextInputState? TextInput { get; private set; }
@@ -38,6 +40,8 @@ public sealed class Window
     public event Action<Window>? Resized;
     /// <summary>The window's <see cref="Scale"/> changed: it moved to a monitor of another scale, the OS's scaling changed, or the page was zoomed. A size change it causes comes as its own <see cref="Resized"/>: on desktop at once after this, in the same pump, and on the web possibly a frame later.</summary>
     public event Action<Window>? ScaleChanged;
+    /// <summary>The window's <see cref="SafeArea"/> changed, as when a phone turns. A size change that comes with it is its own <see cref="Resized"/>, after this.</summary>
+    public event Action<Window>? SafeAreaChanged;
     /// <summary>The user asked to close the window. Advisory: the window stays until <see cref="Destroy"/>, so a handler may decline, or destroy it, the usual reply. The exception is a window lost outside the engine (on X11, another client destroying it): its native window is already gone, so after the handlers return the window is destroyed whatever they did.</summary>
     public event Action<Window>? CloseRequested;
     public event Action<Window, KeyEventData>? Key;
@@ -78,6 +82,12 @@ public sealed class Window
         public void RaiseScaleChanged(float scale)
         {
             window.RaiseScaleChanged(scale);
+        }
+
+        public void RaiseSafeAreaChanged(Insets safeArea)
+        {
+            window.SafeArea = safeArea;
+            window.SafeAreaChanged?.Invoke(window);
         }
 
         public void RaiseCloseRequested()
@@ -174,6 +184,7 @@ public sealed class Window
         Width = created.Width;
         Height = created.Height;
         Scale = created.Scale;
+        SafeArea = created.SafeArea;
     }
 
     public void SetTitle(string title)

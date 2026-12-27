@@ -483,7 +483,7 @@ public readonly struct GamepadButtonEventData
     public bool Pressed { get; }
 }
 
-/// The raw input one sim tick reads: the keys and mouse buttons held as the tick's pump ended, those pressed and released since the last tick, the pointer, the wheel, the touch contacts and the view, all from the main window. Immutable, with value equality. A press and its release within one pump are both in one frame, so a tap is never lost; the order of events within a pump isn't kept. InputSampler builds them.
+/// The raw input one sim tick reads: the keys and mouse buttons held as the tick's pump ended, those pressed and released since the last tick, the pointer, the wheel, the touch contacts, the view and its safe area, all from the main window. Immutable, with value equality. A press and its release within one pump are both in one frame, so a tap is never lost; the order of events within a pump isn't kept. InputSampler builds them.
 public sealed class InputFrame : IEquatable<InputFrame>
 {
     /// No input: nothing held or moved, no pointer, an empty view. What a run with no windows ticks with.
@@ -491,6 +491,9 @@ public sealed class InputFrame : IEquatable<InputFrame>
 
     /// Where the pointer is, in the main window's physical pixels from its client area's top-left (y down); null while it's outside the window, and before it has been seen. While a button is held the window keeps the pointer, so it may then lie outside the view.
     public Vector2F? Pointer { get; }
+
+    /// How far in from each edge of the View, in physical pixels, the system may cover it (a notch, a home indicator): what the player must see or touch belongs inside. Zero on desktop.
+    public Insets SafeArea { get; }
 
     /// Every touch contact that was down at any time since the last tick, in the order they went down: one that lifted meanwhile is here once more, marked Released. A touch never moves Pointer or presses a mouse button.
     public IReadOnlyList<TouchContact> Touches { get; }
@@ -523,7 +526,7 @@ public sealed class InputFrame : IEquatable<InputFrame>
     public bool IsMouseButtonReleased(MouseButton button);
 }
 
-/// Turns one window's input events into an InputFrame per sim tick. Fed the window's events as they're dispatched, then EndPump once the pump's events are all in; each tick then takes NextTick. Held state, the pointer, the touches and the view are as of the last pump. A press, release or wheel turn lands in the first tick after the pump it came in, or after a later pump when a pump had no tick, so none is lost or seen twice.
+/// Turns one window's input events into an InputFrame per sim tick. Fed the window's events as they're dispatched, then EndPump once the pump's events are all in; each tick then takes NextTick. Held state, the pointer, the touches, the view and the safe area are as of the last pump. A press, release or wheel turn lands in the first tick after the pump it came in, or after a later pump when a pump had no tick, so none is lost or seen twice.
 public sealed class InputSampler
 {
     public InputSampler();
@@ -551,6 +554,9 @@ public sealed class InputSampler
 
     /// The pointer entering or leaving the window; outside, the frame has no pointer.
     public void SetMouseInside(bool inside);
+
+    /// The window's safe area.
+    public void SetSafeArea(Insets insets);
 
     /// The window's client size in physical pixels.
     public void SetView(uint width, uint height);

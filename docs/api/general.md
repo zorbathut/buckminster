@@ -412,6 +412,16 @@ public sealed class Image<TPixel>
     public void PixelSet(uint x, uint y, TPixel value);
 }
 
+/// How far in from each edge of a window or surface something reaches, in whole pixels, never negative: a safe area is what lies inside all four.
+public readonly struct Insets : IEquatable<Insets>
+{
+    public Insets(int left, int top, int right, int bottom);
+    public int Bottom { get; }
+    public int Left { get; }
+    public int Right { get; }
+    public int Top { get; }
+}
+
 /// A rectangle of doubles, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
 public readonly struct Rect2D : IEquatable<Rect2D>
 {

@@ -67,6 +67,11 @@ public sealed class WindowingHarness
         Platform.Source.Push(new EventWindowScaleChanged { Window = window.NativeRid, Scale = scale });
     }
 
+    public void PushSafeAreaChanged(Window window, Insets safeArea)
+    {
+        Platform.Source.Push(new EventWindowSafeAreaChanged { Window = window.NativeRid, Left = (uint)safeArea.Left, Top = (uint)safeArea.Top, Right = (uint)safeArea.Right, Bottom = (uint)safeArea.Bottom });
+    }
+
     public void PushCloseRequested(Window window)
     {
         Platform.Source.Push(new EventWindowCloseRequested { Window = window.NativeRid });

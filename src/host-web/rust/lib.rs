@@ -18,7 +18,7 @@ use buckminster_input::keycode::KeyCode;
 use buckminster_input::{KeyModifiers, MouseButton, TextDeleteDirection};
 use buckminster_windowing::handle::Window;
 use buckminster_windowing::input::WindowInput;
-use buckminster_windowing::metrics::WindowMetrics;
+use buckminster_windowing::metrics::{Insets, WindowMetrics};
 use buckminster_windowing::text::TextNormalizer;
 use buckminster_windowing::{EventSemanticAction, EventSemanticsActive};
 
@@ -228,7 +228,10 @@ fn web_events_window_created(
     scale: f32,
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web events window created", |queue| {
-        queue.metrics.created(window, width, height, scale)
+        // The page's insets come with the canvas's first observations, since it is laid out only then.
+        queue
+            .metrics
+            .created(window, width, height, scale, Insets::default())
     })
 }
 
@@ -294,6 +297,7 @@ fn web_events_poll(queue: Rid<handle::WebEvents>, buf: &mut [u8]) -> Result<(u32
 ///
 /// - `resized`: width, height (device pixels)
 /// - `scale`: scale (the page's `devicePixelRatio`)
+/// - `safearea`: left, top, right, bottom (device pixels in from the canvas's edges)
 /// - `focus`: focused
 /// - `key`: code, key, pressed, repeat, composing (the page's text element was composing: the key is the IME's), then the modifiers
 /// - `text`: session, how (`typed`, `commit` or `paste`), text
@@ -349,6 +353,19 @@ fn push_record(queue: Rid<handle::WebEvents>, record: &str) -> Result<(), FfiErr
             fields.parse("height")?,
         ),
         "scale" => web_event_scale_changed(queue, window, fields.parse("scale")?),
+        "safearea" => {
+            let safe_area = Insets {
+                left: fields.parse("left")?,
+                top: fields.parse("top")?,
+                right: fields.parse("right")?,
+                bottom: fields.parse("bottom")?,
+            };
+            with_event_queue(queue, "web event safe area", |queue| {
+                queue
+                    .metrics
+                    .safe_area_changed(&mut queue.events, window, safe_area)
+            })
+        }
         "focus" => web_event_focus_changed(queue, window, fields.bool("focused")?),
         "key" => {
             let code = fields.text("code")?;

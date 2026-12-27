@@ -9,7 +9,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster.Ui`
 
 ```csharp
-/// Keeps a UI root fitted to a window, refitting when the fit is made, when the window's size or scale changes, and when Policy or UserScale is set. With no policy the root's Scale is the window's display scale times the user scale and it covers the whole window, so the UI stays the same size on screen wherever the window is shown and draws one texel per physical pixel. With a policy the root is a design of that size fitted to the window, and placed in it (Origin). While it lives, the fit is the root's one writer of its scale, size and origin: a game with a scale policy of its own sets them itself and makes no fit.
+/// Keeps a UI root fitted to a window, refitting when the fit is made, when the window's size, scale or safe area changes, and when Policy or UserScale is set. With no policy the root's Scale is the window's display scale times the user scale and it covers the whole window, so the UI stays the same size on screen wherever the window is shown and draws one texel per physical pixel. With a policy the root is a design of that size fitted to the window, and placed in it (Origin). Either way the root's SafeArea is what of the window's reaches into it, which keeps popups clear; the rest of the UI covers the window's edges, so a game keeps its own controls inside. While it lives, the fit is the root's one writer of its scale, size, origin and safe area: a game with a scale policy of its own sets them itself and makes no fit.
 public sealed class UiWindowFit : IDisposable
 {
     /// Fits root to window now, and keeps it fitted until disposed.

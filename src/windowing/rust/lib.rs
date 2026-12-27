@@ -36,6 +36,18 @@ pub struct EventWindowScaleChanged {
     pub scale: f32,
 }
 
+/// A window's safe area changed: how far in from each edge, in physical pixels, the system's own things may cover it (a notch or camera, rounded corners, a home indicator, system bars). A window starts with the one its creation gave, and on desktop has none. A turn of the screen changes it along with the size; the safe area is reported first.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventWindowSafeAreaChanged {
+    pub window: Rid<handle::Window>,
+    pub left: u32,
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+}
+
 /// The unit a window's requested size is in. Either way the window then reports its size in physical pixels.
 #[buckminster_enum(audience = "game")]
 #[repr(u32)]

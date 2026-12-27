@@ -9,6 +9,8 @@ internal interface IWindowController
 
     void RaiseScaleChanged(float scale);
 
+    void RaiseSafeAreaChanged(Insets safeArea);
+
     void RaiseCloseRequested();
 
     void Lose();

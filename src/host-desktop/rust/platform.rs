@@ -39,7 +39,7 @@ use buckminster_windowing::{
 use crate::semantics;
 
 use buckminster_windowing::handle;
-use buckminster_windowing::metrics::WindowMetrics;
+use buckminster_windowing::metrics::{Insets, WindowMetrics};
 use buckminster_windowing::mouse::PIXELS_PER_NOTCH;
 
 // Built from the same keycode list as KeyCode, so the two can't fork. winit's KeyCode is #[non_exhaustive], so variants winit adds later degrade to Unidentified rather than failing the build: accepted, since Unidentified is loud in name and the exhaustive C#<->Rust check still holds.
@@ -347,7 +347,13 @@ impl ApplicationHandler for App {
                                 window,
                             });
                             self.by_winit_id.insert(winit_id, rid);
-                            self.metrics.created(rid, size.width, size.height, scale);
+                            self.metrics.created(
+                                rid,
+                                size.width,
+                                size.height,
+                                scale,
+                                Insets::default(),
+                            );
                             self.create_results.push((
                                 command.token,
                                 Ok(Created {

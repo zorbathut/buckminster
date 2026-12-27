@@ -46,6 +46,18 @@ pub struct EventWindowScaleChanged {
     pub scale: f32,
 }
 
+/// A window's safe area changed: how far in from each edge, in physical pixels, the system's own things may cover it (a notch or camera, rounded corners, a home indicator, system bars). A window starts with the one its creation gave, and on desktop has none. A turn of the screen changes it along with the size; the safe area is reported first.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventWindowSafeAreaChanged {
+    pub window: Rid<handle::Window>,
+    pub left: u32,
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+}
+
 /// The unit a window's requested size is in. Either way the window then reports its size in physical pixels.
 #[buckminster_enum(audience = "game")]
 #[repr(u32)]
@@ -415,18 +427,34 @@ impl<K: PartialEq> KeyTracker<K> {
 
 ### `crate::metrics`
 
-> A window's size and display scale's one path onto the wire: every host seeds a [`WindowMetrics`] with what it knew at creation and feeds it every raw size and scale report, and it pushes `EventWindowResized` and `EventWindowScaleChanged` only for a value that differs from the last one known, so the hosts dedupe alike by construction (ARCHITECTURE "Hosts behave alike"). Creation's values are a best guess on some platforms (a Wayland window has no output until shown, a web canvas is laid out by the page after it exists), so a later report that differs is always pushed: the seed is what makes that correction exact rather than a guess at what C# was told.
+> A window's size, display scale and safe area's one path onto the wire: every host seeds a [`WindowMetrics`] with what it knew at creation and feeds it every raw report of them, and it pushes `EventWindowResized`, `EventWindowScaleChanged` and `EventWindowSafeAreaChanged` only for a value that differs from the last one known, so the hosts dedupe alike by construction (ARCHITECTURE "Hosts behave alike"). Creation's values are a best guess on some platforms (a Wayland window has no output until shown, a web canvas is laid out by the page after it exists), so a later report that differs is always pushed: the seed is what makes that correction exact rather than a guess at what C# was told.
 
 ```rust
-/// One host's last reported size and scale per window.
+/// How far a safe area lies in from each of a window's edges, in physical pixels.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Insets {
+    pub left: u32,
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+}
+
+/// One host's last reported size, scale and safe area per window.
 #[derive(Default)]
 pub struct WindowMetrics {
     /* private fields */
 }
 
 impl WindowMetrics {
-    /// Seeds `window` with the size and scale creation reported to C#, so a report of the same values pushes nothing. A host seeds a window before the platform can report anything for it.
-    pub fn created(&mut self, window: Rid<Window>, width: u32, height: u32, scale: f32);
+    /// Seeds `window` with the size, scale and safe area creation reported to C#, so a report of the same values pushes nothing. A host seeds a window before the platform can report anything for it.
+    pub fn created(
+        &mut self,
+        window: Rid<Window>,
+        width: u32,
+        height: u32,
+        scale: f32,
+        safe_area: Insets,
+    );
 
     /// The platform says `window`'s client area is `width` x `height` device pixels.
     pub fn resized(
@@ -443,6 +471,14 @@ impl WindowMetrics {
         events: &mut EventQueue,
         window: Rid<Window>,
         scale: f32,
+    );
+
+    /// The platform says `window`'s safe area is `safe_area`. A host reporting a new size with it reports this first, so a handler of the resize sees both.
+    pub fn safe_area_changed(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        safe_area: Insets,
     );
 
     /// Forgets a destroyed window, reporting nothing for it.
@@ -644,7 +680,7 @@ public sealed class ModuleWindow : IModule
     /// Whether this run has windows: false on a headless run, where CreateWindow refuses. Fixed for the run.
     public bool CanCreateWindows { get; }
 
-    /// Creates a window of width x height in unit; refused on a run with no windows (CanCreateWindows). Its Width, Height and Scale start as the platform best knew them at creation and may change before its first frame (a Wayland window learns its scale once shown; a web page lays its canvas out to its own CSS), so whatever depends on them follows Resized and ScaleChanged rather than reading them once.
+    /// Creates a window of width x height in unit; refused on a run with no windows (CanCreateWindows). Its Width, Height, Scale and SafeArea start as the platform best knew them at creation and may change before its first frame (a Wayland window learns its scale once shown; a web page lays its canvas out to its own CSS), so whatever depends on them follows Resized, ScaleChanged and SafeAreaChanged rather than reading them once.
     public Window CreateWindow(string title, uint width, uint height, WindowSizeUnit unit);
 }
 
@@ -655,6 +691,9 @@ public sealed class Window
     public uint Height { get; }
     public uint Id { get; }
     public bool IsDestroyed { get; }
+
+    /// How far in from each edge, in physical pixels, the system may cover the window with things of its own: a notch or camera, rounded corners, a home indicator, system bars. The window draws under them; what the player must see or touch belongs inside. Zero on desktop.
+    public Insets SafeArea { get; }
 
     /// The display scale where the window is shown: physical pixels per logical pixel, from the OS's display scaling and, on the web, the page's zoom. Always finite and positive. Width and Height are physical; divided by this, they are the window's size in logical pixels.
     public float Scale { get; }
@@ -679,6 +718,9 @@ public sealed class Window
     public event Action<Window, MouseMoveEventData>? MouseMoved;
     public event Action<Window, MouseWheelEventData>? MouseWheel;
     public event Action<Window>? Resized;
+
+    /// The window's SafeArea changed, as when a phone turns. A size change that comes with it is its own Resized, after this.
+    public event Action<Window>? SafeAreaChanged;
 
     /// The window's Scale changed: it moved to a monitor of another scale, the OS's scaling changed, or the page was zoomed. A size change it causes comes as its own Resized: on desktop at once after this, in the same pump, and on the web possibly a frame later.
     public event Action<Window>? ScaleChanged;
@@ -983,6 +1025,21 @@ public struct EventWindowResized : IEventPayload
     public void BuckminsterValidate();
 }
 
+/// A window's safe area changed: how far in from each edge, in physical pixels, the system's own things may cover it (a notch or camera, rounded corners, a home indicator, system bars). A window starts with the one its creation gave, and on desktop has none. A turn of the screen changes it along with the size; the safe area is reported first.
+public struct EventWindowSafeAreaChanged : IEventPayload
+{
+    public uint Bottom;
+    public uint Left;
+    public uint Right;
+    public uint Top;
+    public RidWindow Window;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Nothing to check: this payload has no enum or bool fields at any depth. Present so ModuleEvents validates every payload through one contract.
+    public void BuckminsterValidate();
+}
+
 /// A window's display scale changed: how many physical pixels make one logical pixel where it is shown, from the OS's display scaling and, on the web, the page's zoom. Always finite and positive. Reported on its own, never folded into a resize: on desktop the resize the change causes follows it at once, and on the web the two can arrive a frame apart.
 public struct EventWindowScaleChanged : IEventPayload
 {
@@ -1065,12 +1122,13 @@ public interface IPlatformWindowing
     void SetNativeWindowTitle(RidWindow window, string title);
 }
 
-/// A native window as its creation knew it: its handle, its client size in physical pixels and its display scale (physical pixels per logical pixel, finite and positive).
+/// A native window as its creation knew it: its handle, its client size in physical pixels, its display scale (physical pixels per logical pixel, finite and positive) and its safe area (Window.SafeArea; default for none, or none known yet).
 public readonly struct NativeWindowCreated : IEquatable<NativeWindowCreated>
 {
-    /// A native window as its creation knew it: its handle, its client size in physical pixels and its display scale (physical pixels per logical pixel, finite and positive).
-    public NativeWindowCreated(RidWindow Window, uint Width, uint Height, float Scale);
+    /// A native window as its creation knew it: its handle, its client size in physical pixels, its display scale (physical pixels per logical pixel, finite and positive) and its safe area (Window.SafeArea; default for none, or none known yet).
+    public NativeWindowCreated(RidWindow Window, uint Width, uint Height, float Scale, Insets SafeArea);
     public uint Height { get; set; }
+    public Insets SafeArea { get; set; }
     public float Scale { get; set; }
     public uint Width { get; set; }
     public RidWindow Window { get; set; }

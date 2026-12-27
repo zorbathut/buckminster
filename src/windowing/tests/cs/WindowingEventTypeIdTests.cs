@@ -11,6 +11,7 @@ public class WindowingEventTypeIdTests
     public void GeneratedTypeIdsMatchTheNativeHash()
     {
         Assert.That(Buckminster.Ffi.Native.TestEventTypeId("buckminster-windowing::EventWindowResized"), Is.EqualTo(EventWindowResized.BuckminsterTypeId));
+        Assert.That(Buckminster.Ffi.Native.TestEventTypeId("buckminster-windowing::EventWindowSafeAreaChanged"), Is.EqualTo(EventWindowSafeAreaChanged.BuckminsterTypeId));
         Assert.That(Buckminster.Ffi.Native.TestEventTypeId("buckminster-windowing::EventWindowCloseRequested"), Is.EqualTo(EventWindowCloseRequested.BuckminsterTypeId));
         Assert.That(Buckminster.Ffi.Native.TestEventTypeId("buckminster-windowing::EventWindowLost"), Is.EqualTo(EventWindowLost.BuckminsterTypeId));
         Assert.That(Buckminster.Ffi.Native.TestEventTypeId("buckminster-windowing::EventWindowFocusChanged"), Is.EqualTo(EventWindowFocusChanged.BuckminsterTypeId));

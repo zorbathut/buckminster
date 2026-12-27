@@ -70,10 +70,11 @@ function trackVisibility(platform) {
     }
 }
 
-// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels, every observation, deduped by the Rust half), 'scale' (scale: the page's devicePixelRatio), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, pointer: the pointer event it came from, 'down', 'up' or 'move', button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel', 'touch' (a position, pointerId: the DOM's, touch: the pointer event it came from, 'down', 'move', 'up' or 'cancel'), 'semantics' (active), 'action' (node, a mirrored node's id as a decimal string, action, number, text), and, with '-' for the window since a pad addresses none, 'pad' (index, id, mapping, buttons and axes: arrays of values) and 'padgone' (index), and, as '-' too, 'lifecycle' (suspended). A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last observed (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
+// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels, every observation, deduped by the Rust half), 'scale' (scale: the page's devicePixelRatio), 'safearea' (left, top, right, bottom in device pixels, every observation, deduped by the Rust half), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, pointer: the pointer event it came from, 'down', 'up' or 'move', button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel', 'touch' (a position, pointerId: the DOM's, touch: the pointer event it came from, 'down', 'move', 'up' or 'cancel'), 'semantics' (active), 'action' (node, a mirrored node's id as a decimal string, action, number, text), and, with '-' for the window since a pad addresses none, 'pad' (index, id, mapping, buttons and axes: arrays of values) and 'padgone' (index), and, as '-' too, 'lifecycle' (suspended). A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last observed (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
 const recordFields = {
     resized: ['width', 'height'],
     scale: ['scale'],
+    safearea: ['left', 'top', 'right', 'bottom'],
     focus: ['focused'],
     key: ['code', 'key', 'pressed', 'repeat', 'composing', 'shift', 'control', 'alt', 'meta'],
     text: ['session', 'how', 'text'],
@@ -143,10 +144,39 @@ export function attachWindow(platform, id, handle) {
     let observed = [canvas.width, canvas.height];
     // Its CSS box as last observed, from which the Safari fallback re-derives the device size when only the ratio changes.
     let observedCss = null;
+    // What the browser says a notch, a rounded corner or a home indicator may cover, which only a page that asks for the whole screen (viewport-fit=cover) is given: the height of an element out of sight for each edge, since script can't read env() itself. One each, so an inset that only changes sides, as when a phone is turned right round, is still seen to change.
+    const probes = {};
+    for (const edge of ['left', 'top', 'right', 'bottom']) {
+        const probe = document.createElement('div');
+        probe.className = 'buckminster-safe-area';
+        probe.dataset.edge = edge;
+        probe.setAttribute('aria-hidden', 'true');
+        probe.style.cssText = `position: fixed; left: 0; top: 0; width: 0; height: env(safe-area-inset-${edge}, 0px); visibility: hidden; pointer-events: none;`;
+        document.body.appendChild(probe);
+        probes[edge] = probe;
+    }
+    // The page's insets as they reach into the canvas, wherever the page puts it. A canvas moved without a resize (a scrolled page) keeps the last.
+    const reportSafeArea = () => {
+        const box = contentBox();
+        const ratio = window.devicePixelRatio;
+        // Rounded up, so what is safe stays so, but not for a float's last digits.
+        const inset = (edge, clear) => Math.ceil(Math.max(0, probes[edge].getBoundingClientRect().height - clear) * ratio - 0.001);
+        queue({
+            kind: 'safearea',
+            left: inset('left', box.left),
+            top: inset('top', box.top),
+            right: inset('right', document.documentElement.clientWidth - box.left - box.cssWidth),
+            bottom: inset('bottom', window.innerHeight - box.top - box.cssHeight),
+        });
+    };
+    const safeAreaObserver = new ResizeObserver(reportSafeArea);
+    Object.values(probes).forEach((probe) => safeAreaObserver.observe(probe));
     const observer = new ResizeObserver((entries) => {
         const entry = entries[entries.length - 1];
         observedCss = [entry.contentBoxSize[0].inlineSize, entry.contentBoxSize[0].blockSize];
         observed = deviceSize(entry);
+        // Ahead of the size, as everywhere.
+        reportSafeArea();
         queue({ kind: 'resized', width: observed[0], height: observed[1] });
     });
     observer.observe(canvas, devicePixelBoxes ? { box: 'device-pixel-content-box' } : {});
@@ -155,6 +185,8 @@ export function attachWindow(platform, id, handle) {
     // The scale goes first, as everywhere: a size change follows the scale change that caused it.
     const onRatioChange = () => {
         watchRatio();
+        // In device pixels, so the ratio changes it.
+        reportSafeArea();
         if (!devicePixelBoxes && observedCss !== null) {
             observed = deviceSizeOfCss(observedCss[0], observedCss[1]);
             queue({ kind: 'resized', width: observed[0], height: observed[1] });
@@ -421,7 +453,7 @@ export function attachWindow(platform, id, handle) {
     canvas.addEventListener('contextmenu', (event) => {
         event.preventDefault();
     });
-    platform.canvases.set(id, { observer, stopRatio, stopPageFocus, text, canvas, contentBox, size: () => observed, mirror, attachMirror, focusTarget, ownsFocus });
+    platform.canvases.set(id, { observer, safeAreaObserver, probes, stopRatio, stopPageFocus, text, canvas, contentBox, size: () => observed, mirror, attachMirror, focusTarget, ownsFocus });
     // Into the page only now that every listener is on it (createPlatform's unattached), where a window's canvas has always gone: before its text agent.
     agent.before(canvas);
     canvas.focus({ preventScroll: true });
@@ -431,6 +463,8 @@ export function attachWindow(platform, id, handle) {
 export function removeCanvas(platform, id) {
     const entry = platform.canvases.get(id);
     entry.observer.disconnect();
+    entry.safeAreaObserver.disconnect();
+    Object.values(entry.probes).forEach((probe) => probe.remove());
     entry.stopRatio();
     entry.stopPageFocus();
     entry.text.agent.remove();

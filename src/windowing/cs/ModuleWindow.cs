@@ -34,6 +34,7 @@ public sealed class ModuleWindow : IModule
         ModuleEvents events = Engine.Module<ModuleEvents>();
         events.Register<EventWindowResized>(OnResized);
         events.Register<EventWindowScaleChanged>(OnScaleChanged);
+        events.Register<EventWindowSafeAreaChanged>(OnSafeAreaChanged);
         events.Register<EventWindowCloseRequested>(OnCloseRequested);
         events.Register<EventWindowLost>(OnLost);
         events.Register<EventWindowFocusChanged>(OnFocusChanged);
@@ -84,7 +85,7 @@ public sealed class ModuleWindow : IModule
         get { return platform ?? throw new InvalidOperationException("ModuleWindow has no platform until the engine initializes it"); }
     }
 
-    /// <summary>Creates a window of <paramref name="width"/> x <paramref name="height"/> in <paramref name="unit"/>; refused on a run with no windows (<see cref="CanCreateWindows"/>). Its <see cref="Window.Width"/>, <see cref="Window.Height"/> and <see cref="Window.Scale"/> start as the platform best knew them at creation and may change before its first frame (a Wayland window learns its scale once shown; a web page lays its canvas out to its own CSS), so whatever depends on them follows <see cref="Window.Resized"/> and <see cref="Window.ScaleChanged"/> rather than reading them once.</summary>
+    /// <summary>Creates a window of <paramref name="width"/> x <paramref name="height"/> in <paramref name="unit"/>; refused on a run with no windows (<see cref="CanCreateWindows"/>). Its <see cref="Window.Width"/>, <see cref="Window.Height"/>, <see cref="Window.Scale"/> and <see cref="Window.SafeArea"/> start as the platform best knew them at creation and may change before its first frame (a Wayland window learns its scale once shown; a web page lays its canvas out to its own CSS), so whatever depends on them follows <see cref="Window.Resized"/>, <see cref="Window.ScaleChanged"/> and <see cref="Window.SafeAreaChanged"/> rather than reading them once.</summary>
     public Window CreateWindow(string title, uint width, uint height, WindowSizeUnit unit)
     {
         NativeWindowCreated created = Platform.CreateNativeWindow(title, width, height, unit);
@@ -125,6 +126,14 @@ public sealed class ModuleWindow : IModule
         if (Resolve(e.Window, out IWindowController? controller))
         {
             controller.RaiseScaleChanged(e.Scale);
+        }
+    }
+
+    private void OnSafeAreaChanged(in EventWindowSafeAreaChanged e)
+    {
+        if (Resolve(e.Window, out IWindowController? controller))
+        {
+            controller.RaiseSafeAreaChanged(new Insets((int)e.Left, (int)e.Top, (int)e.Right, (int)e.Bottom));
         }
     }
 

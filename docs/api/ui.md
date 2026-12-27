@@ -2224,7 +2224,7 @@ public sealed class UiRoot
     /// The reactive layer's rebuild, run by Update when one was requested (RequestRebuild): the one slot through which a layer that builds this tree from app state takes part in the frame. Null, the default, for a tree built by hand.
     public Action? Rebuild { get; set; }
 
-    /// Insets from the root's edges that popups are kept within when clamped (notches, TV overscan). Unlike layout thicknesses these are physical: Start is the left edge and End the right, whatever the content's direction. Each side must be finite and non-negative.
+    /// Insets from the root's edges that popups are kept within when clamped (notches, TV overscan). Nothing else is moved for it. A UiWindowFit writes it from the window's. Unlike layout thicknesses these are physical: Start is the left edge and End the right, whatever the content's direction. Each side must be finite and non-negative.
     public Thickness SafeArea { get; set; }
 
     /// Physical pixels per logical unit, used by SnappedRect and when drawing. Layout itself doesn't depend on it; a change repaints every node at the next Paint.

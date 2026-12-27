@@ -208,7 +208,7 @@ public sealed class UiRoot
         }
     }
 
-    /// <summary>Insets from the root's edges that popups are kept within when clamped (notches, TV overscan). Unlike layout thicknesses these are physical: Start is the left edge and End the right, whatever the content's direction. Each side must be finite and non-negative.</summary>
+    /// <summary>Insets from the root's edges that popups are kept within when clamped (notches, TV overscan). Nothing else is moved for it. A <c>UiWindowFit</c> writes it from the window's. Unlike layout thicknesses these are physical: Start is the left edge and End the right, whatever the content's direction. Each side must be finite and non-negative.</summary>
     public Thickness SafeArea
     {
         get

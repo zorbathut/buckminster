@@ -24,6 +24,6 @@ public interface IPlatformWindowing
     void SetNativeTextInput(RidWindow window, Buckminster.Input.TextInputState? state);
 }
 
-/// <summary>A native window as its creation knew it: its handle, its client size in physical pixels and its display scale (physical pixels per logical pixel, finite and positive).</summary>
+/// <summary>A native window as its creation knew it: its handle, its client size in physical pixels, its display scale (physical pixels per logical pixel, finite and positive) and its safe area (Window.SafeArea; default for none, or none known yet).</summary>
 [ApiAudience(ApiAudiences.Host)]
-public readonly record struct NativeWindowCreated(RidWindow Window, uint Width, uint Height, float Scale);
+public readonly record struct NativeWindowCreated(RidWindow Window, uint Width, uint Height, float Scale, Insets SafeArea);

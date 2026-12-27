@@ -3,7 +3,7 @@ using Buckminster.Os;
 
 namespace Buckminster.Ui;
 
-/// <summary>Keeps a UI root fitted to a window, refitting when the fit is made, when the window's size or scale changes, and when <see cref="Policy"/> or <see cref="UserScale"/> is set. With no policy the root's <see cref="UiRoot.Scale"/> is the window's display scale times the user scale and it covers the whole window, so the UI stays the same size on screen wherever the window is shown and draws one texel per physical pixel. With a policy the root is a design of that size fitted to the window, and placed in it (<see cref="UiRoot.Origin"/>). While it lives, the fit is the root's one writer of its scale, size and origin: a game with a scale policy of its own sets them itself and makes no fit.</summary>
+/// <summary>Keeps a UI root fitted to a window, refitting when the fit is made, when the window's size, scale or safe area changes, and when <see cref="Policy"/> or <see cref="UserScale"/> is set. With no policy the root's <see cref="UiRoot.Scale"/> is the window's display scale times the user scale and it covers the whole window, so the UI stays the same size on screen wherever the window is shown and draws one texel per physical pixel. With a policy the root is a design of that size fitted to the window, and placed in it (<see cref="UiRoot.Origin"/>). Either way the root's <see cref="UiRoot.SafeArea"/> is what of the window's reaches into it, which keeps popups clear; the rest of the UI covers the window's edges, so a game keeps its own controls inside. While it lives, the fit is the root's one writer of its scale, size, origin and safe area: a game with a scale policy of its own sets them itself and makes no fit.</summary>
 public sealed class UiWindowFit : IDisposable
 {
     private bool disposed;
@@ -17,6 +17,7 @@ public sealed class UiWindowFit : IDisposable
         Window = window;
         window.Resized += OnChanged;
         window.ScaleChanged += OnChanged;
+        window.SafeAreaChanged += OnChanged;
         Fit(policy, userScale);
     }
 
@@ -73,6 +74,7 @@ public sealed class UiWindowFit : IDisposable
         disposed = true;
         Window.Resized -= OnChanged;
         Window.ScaleChanged -= OnChanged;
+        Window.SafeAreaChanged -= OnChanged;
     }
 
     private void OnChanged(Window window)
@@ -82,18 +84,32 @@ public sealed class UiWindowFit : IDisposable
 
     private void Fit(FitPolicy? policy, float userScale)
     {
+        Vector2I window = new Vector2I((int)Window.Width, (int)Window.Height);
         if (policy is not FitPolicy given)
         {
             float scale = Window.Scale * userScale;
             Root.Scale = scale;
             Root.SurfaceSize = new Vector2F(Window.Width / scale, Window.Height / scale);
             Root.Origin = new Vector2I(0, 0);
+            Root.SafeArea = SafeAreaIn(new Rect2I(new Vector2I(0, 0), window), scale);
             return;
         }
-        FitResult fit = FitResult.FromSurface(given with { DesignSize = given.DesignSize / userScale }, new Vector2I((int)Window.Width, (int)Window.Height));
+        FitResult fit = FitResult.FromSurface(given with { DesignSize = given.DesignSize / userScale }, window);
         Root.Scale = fit.Scale;
         // The viewport in design units, not the pixels it rounds to, so a panel the design's size fits it exactly. A window with no area shows nothing.
         Root.SurfaceSize = fit.Pixels.Size == new Vector2I(0, 0) ? Vector2F.Zero : fit.Viewport;
         Root.Origin = fit.Pixels.Min;
+        Root.SafeArea = SafeAreaIn(fit.Pixels, fit.Scale);
+    }
+
+    // How far the window's safe area lies in from the edges of `root`, the window's pixels the root covers, in the root's units: nothing at an edge the letterboxing already keeps clear.
+    private Thickness SafeAreaIn(Rect2I root, float scale)
+    {
+        Insets safe = Window.SafeArea;
+        float left = safe.Left - root.Min.X;
+        float top = safe.Top - root.Min.Y;
+        float right = root.Max.X - ((int)Window.Width - safe.Right);
+        float bottom = root.Max.Y - ((int)Window.Height - safe.Bottom);
+        return new Thickness(MathF.Max(0, left) / scale, MathF.Max(0, top) / scale, MathF.Max(0, right) / scale, MathF.Max(0, bottom) / scale);
     }
 }

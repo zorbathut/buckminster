@@ -40,6 +40,7 @@ public sealed class ModuleDemoWindowed : IModule
         Log.Info($"ModuleDemoWindowed: window {window.Id} created at {window.Width}x{window.Height} scale {window.Scale.ToString(CultureInfo.InvariantCulture)}");
         window.Resized += w => Log.Info($"ModuleDemoWindowed: resized to {w.Width}x{w.Height}");
         window.ScaleChanged += w => Log.Info($"ModuleDemoWindowed: scale {w.Scale.ToString(CultureInfo.InvariantCulture)}");
+        window.SafeAreaChanged += w => Log.Info($"ModuleDemoWindowed: safe area {w.SafeArea.Left},{w.SafeArea.Top},{w.SafeArea.Right},{w.SafeArea.Bottom}");
         window.FocusChanged += (w, focused) => Log.Info($"ModuleDemoWindowed: focus {(focused ? "gained" : "lost")}");
         window.CloseRequested += w =>
         {

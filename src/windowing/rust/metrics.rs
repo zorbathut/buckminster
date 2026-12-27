@@ -1,12 +1,21 @@
-//! A window's size and display scale's one path onto the wire: every host seeds a [`WindowMetrics`] with what it knew at creation and feeds it every raw size and scale report, and it pushes `EventWindowResized` and `EventWindowScaleChanged` only for a value that differs from the last one known, so the hosts dedupe alike by construction (ARCHITECTURE "Hosts behave alike"). Creation's values are a best guess on some platforms (a Wayland window has no output until shown, a web canvas is laid out by the page after it exists), so a later report that differs is always pushed: the seed is what makes that correction exact rather than a guess at what C# was told.
+//! A window's size, display scale and safe area's one path onto the wire: every host seeds a [`WindowMetrics`] with what it knew at creation and feeds it every raw report of them, and it pushes `EventWindowResized`, `EventWindowScaleChanged` and `EventWindowSafeAreaChanged` only for a value that differs from the last one known, so the hosts dedupe alike by construction (ARCHITECTURE "Hosts behave alike"). Creation's values are a best guess on some platforms (a Wayland window has no output until shown, a web canvas is laid out by the page after it exists), so a later report that differs is always pushed: the seed is what makes that correction exact rather than a guess at what C# was told.
 
 use buckminster_core::event::EventQueue;
 use buckminster_core::rid::Rid;
 
 use crate::handle::Window;
-use crate::{EventWindowResized, EventWindowScaleChanged};
+use crate::{EventWindowResized, EventWindowSafeAreaChanged, EventWindowScaleChanged};
 
-/// One host's last reported size and scale per window.
+/// How far a safe area lies in from each of a window's edges, in physical pixels.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Insets {
+    pub left: u32,
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+}
+
+/// One host's last reported size, scale and safe area per window.
 #[derive(Default)]
 pub struct WindowMetrics {
     windows: Vec<Reported>,
@@ -16,15 +25,24 @@ struct Reported {
     window: Rid<Window>,
     size: (u32, u32),
     scale: f32,
+    safe_area: Insets,
 }
 
 impl WindowMetrics {
-    /// Seeds `window` with the size and scale creation reported to C#, so a report of the same values pushes nothing. A host seeds a window before the platform can report anything for it.
-    pub fn created(&mut self, window: Rid<Window>, width: u32, height: u32, scale: f32) {
+    /// Seeds `window` with the size, scale and safe area creation reported to C#, so a report of the same values pushes nothing. A host seeds a window before the platform can report anything for it.
+    pub fn created(
+        &mut self,
+        window: Rid<Window>,
+        width: u32,
+        height: u32,
+        scale: f32,
+        safe_area: Insets,
+    ) {
         self.windows.push(Reported {
             window,
             size: (width, height),
             scale,
+            safe_area,
         });
     }
 
@@ -60,6 +78,35 @@ impl WindowMetrics {
         }
         state.scale = scale;
         events.push(&EventWindowScaleChanged { window, scale });
+    }
+
+    /// The platform says `window`'s safe area is `safe_area`. A host reporting a new size with it reports this first, so a handler of the resize sees both.
+    pub fn safe_area_changed(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        safe_area: Insets,
+    ) {
+        let Some(state) = self.state(window) else {
+            return;
+        };
+        if state.safe_area == safe_area {
+            return;
+        }
+        state.safe_area = safe_area;
+        let Insets {
+            left,
+            top,
+            right,
+            bottom,
+        } = safe_area;
+        events.push(&EventWindowSafeAreaChanged {
+            window,
+            left,
+            top,
+            right,
+            bottom,
+        });
     }
 
     /// Forgets a destroyed window, reporting nothing for it.
@@ -108,6 +155,16 @@ mod tests {
         } else if type_id == EventWindowScaleChanged::TYPE_ID.raw() {
             let e: EventWindowScaleChanged = read(payload);
             format!("{} scale {}", e.window.raw(), e.scale)
+        } else if type_id == EventWindowSafeAreaChanged::TYPE_ID.raw() {
+            let e: EventWindowSafeAreaChanged = read(payload);
+            format!(
+                "{} safe {} {} {} {}",
+                e.window.raw(),
+                e.left,
+                e.top,
+                e.right,
+                e.bottom
+            )
         } else {
             panic!("unexpected record type {type_id:#x}")
         }
@@ -121,7 +178,7 @@ mod tests {
     fn a_report_of_the_seeded_values_pushes_nothing_and_a_different_one_pushes_once() {
         let mut metrics = WindowMetrics::default();
         let mut events = EventQueue::new();
-        metrics.created(window(7), 640, 360, 2.0);
+        metrics.created(window(7), 640, 360, 2.0, Insets::default());
         metrics.resized(&mut events, window(7), 640, 360);
         metrics.scale_changed(&mut events, window(7), 2.0);
         assert!(lines(&mut events).is_empty());
@@ -134,7 +191,7 @@ mod tests {
     fn a_scale_change_then_the_resize_it_causes_pushes_both_in_order() {
         let mut metrics = WindowMetrics::default();
         let mut events = EventQueue::new();
-        metrics.created(window(7), 640, 360, 1.0);
+        metrics.created(window(7), 640, 360, 1.0, Insets::default());
         // As desktop reports winit's ScaleFactorChanged and the Resized that follows it in the same dispatch.
         metrics.scale_changed(&mut events, window(7), 2.0);
         metrics.resized(&mut events, window(7), 1280, 720);
@@ -150,18 +207,35 @@ mod tests {
     fn a_scale_only_change_pushes_only_the_scale() {
         let mut metrics = WindowMetrics::default();
         let mut events = EventQueue::new();
-        metrics.created(window(7), 640, 360, 2.0);
+        metrics.created(window(7), 640, 360, 2.0, Insets::default());
         metrics.scale_changed(&mut events, window(7), 2.2);
         metrics.resized(&mut events, window(7), 640, 360);
         assert_eq!(lines(&mut events), ["7 scale 2.2"]);
     }
 
     #[buckminster_test_support::test]
+    fn a_safe_area_starts_as_none_and_is_reported_once_per_change() {
+        let mut metrics = WindowMetrics::default();
+        let mut events = EventQueue::new();
+        let notch = Insets {
+            top: 90,
+            bottom: 40,
+            ..Insets::default()
+        };
+        metrics.created(window(7), 640, 360, 1.0, Insets::default());
+        metrics.safe_area_changed(&mut events, window(7), Insets::default());
+        metrics.safe_area_changed(&mut events, window(7), notch);
+        metrics.safe_area_changed(&mut events, window(7), notch);
+        metrics.safe_area_changed(&mut events, window(8), notch);
+        assert_eq!(lines(&mut events), ["7 safe 0 90 0 40"]);
+    }
+
+    #[buckminster_test_support::test]
     fn windows_are_tracked_apart_and_a_forgotten_one_reports_nothing() {
         let mut metrics = WindowMetrics::default();
         let mut events = EventQueue::new();
-        metrics.created(window(7), 640, 360, 1.0);
-        metrics.created(window(8), 640, 360, 1.0);
+        metrics.created(window(7), 640, 360, 1.0, Insets::default());
+        metrics.created(window(8), 640, 360, 1.0, Insets::default());
         metrics.resized(&mut events, window(8), 10, 10);
         metrics.forget(window(7));
         metrics.resized(&mut events, window(7), 1, 1);

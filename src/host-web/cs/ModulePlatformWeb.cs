@@ -89,7 +89,7 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
         canvases.Add(window, id);
         Native.WebEventsWindowCreated(events, window, deviceWidth, deviceHeight, (float)ratio);
         AttachWindow(page!, id, window.Raw.ToString(CultureInfo.InvariantCulture));
-        return new NativeWindowCreated(window, deviceWidth, deviceHeight, (float)ratio);
+        return new NativeWindowCreated(window, deviceWidth, deviceHeight, (float)ratio, default);
     }
 
     void IPlatformWindowing.DestroyNativeWindow(RidWindow window)

@@ -56,7 +56,7 @@ internal sealed class ModulePlatformDesktop : IModule, IPlatformEventSource, IPl
     NativeWindowCreated IPlatformWindowing.CreateNativeWindow(string title, uint width, uint height, WindowSizeUnit unit)
     {
         (RidWindow window, uint actualWidth, uint actualHeight, float scale) = Native.WindowCreate(title, width, height, unit);
-        return new NativeWindowCreated(window, actualWidth, actualHeight, scale);
+        return new NativeWindowCreated(window, actualWidth, actualHeight, scale, default);
     }
 
     void IPlatformWindowing.DestroyNativeWindow(RidWindow window)

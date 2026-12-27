@@ -118,6 +118,20 @@ public class InputSamplerTests
     }
 
     [Test]
+    public void TheSafeArea_IsAsOfThePump_AndTellsFramesApart()
+    {
+        InputSampler sampler = new InputSampler();
+        sampler.EndPump();
+        InputFrame none = sampler.NextTick();
+        sampler.SetSafeArea(new Insets(0, 90, 0, 40));
+        Assert.That(sampler.NextTick(), Is.EqualTo(none));
+        sampler.EndPump();
+        InputFrame notched = sampler.NextTick();
+        Assert.That(notched.SafeArea, Is.EqualTo(new Insets(0, 90, 0, 40)));
+        Assert.That(notched, Is.Not.EqualTo(none));
+    }
+
+    [Test]
     public void EventsAfterThePump_WaitForTheNextPump()
     {
         InputSampler sampler = new InputSampler();

@@ -7,7 +7,7 @@ namespace Buckminster.Input;
 /// <summary>A touch contact during one sim tick. <paramref name="Id"/> is its number, the same from tick to tick and never another's. <paramref name="Position"/> is in the main window's physical pixels from its client area's top-left (y down): where it was as the tick's pump ended, or where it lifted. <paramref name="Pressed"/>: it went down since the last tick. <paramref name="Released"/>: it came up since the last tick, so this is its last; both, for a tap within one. <paramref name="Cancelled"/>: that release wasn't the user's (the system took the touch, or the window lost focus), so it activates nothing.</summary>
 public readonly record struct TouchContact(uint Id, Vector2F Position, bool Pressed, bool Released, bool Cancelled);
 
-/// <summary>The raw input one sim tick reads: the keys and mouse buttons held as the tick's pump ended, those pressed and released since the last tick, the pointer, the wheel, the touch contacts and the view, all from the main window. Immutable, with value equality. A press and its release within one pump are both in one frame, so a tap is never lost; the order of events within a pump isn't kept. <see cref="InputSampler"/> builds them.</summary>
+/// <summary>The raw input one sim tick reads: the keys and mouse buttons held as the tick's pump ended, those pressed and released since the last tick, the pointer, the wheel, the touch contacts, the view and its safe area, all from the main window. Immutable, with value equality. A press and its release within one pump are both in one frame, so a tap is never lost; the order of events within a pump isn't kept. <see cref="InputSampler"/> builds them.</summary>
 public sealed class InputFrame : IEquatable<InputFrame>
 {
     private readonly KeyCode[] keysHeld;
@@ -19,7 +19,7 @@ public sealed class InputFrame : IEquatable<InputFrame>
     private readonly TouchContact[] touches;
 
     // Each set sorted, so equal frames compare and hash alike.
-    internal InputFrame(IEnumerable<KeyCode> keysHeld, IEnumerable<KeyCode> keysPressed, IEnumerable<KeyCode> keysReleased, IEnumerable<MouseButton> buttonsHeld, IEnumerable<MouseButton> buttonsPressed, IEnumerable<MouseButton> buttonsReleased, Vector2F? pointer, Vector2F wheel, IEnumerable<TouchContact> touches, Vector2I view)
+    internal InputFrame(IEnumerable<KeyCode> keysHeld, IEnumerable<KeyCode> keysPressed, IEnumerable<KeyCode> keysReleased, IEnumerable<MouseButton> buttonsHeld, IEnumerable<MouseButton> buttonsPressed, IEnumerable<MouseButton> buttonsReleased, Vector2F? pointer, Vector2F wheel, IEnumerable<TouchContact> touches, Vector2I view, Insets safeArea)
     {
         this.keysHeld = keysHeld.Order().ToArray();
         this.keysPressed = keysPressed.Order().ToArray();
@@ -31,10 +31,11 @@ public sealed class InputFrame : IEquatable<InputFrame>
         Pointer = pointer;
         Wheel = wheel;
         View = view;
+        SafeArea = safeArea;
     }
 
     /// <summary>No input: nothing held or moved, no pointer, an empty view. What a run with no windows ticks with.</summary>
-    public static InputFrame Empty { get; } = new InputFrame(Array.Empty<KeyCode>(), Array.Empty<KeyCode>(), Array.Empty<KeyCode>(), Array.Empty<MouseButton>(), Array.Empty<MouseButton>(), Array.Empty<MouseButton>(), null, Vector2F.Zero, Array.Empty<TouchContact>(), new Vector2I(0, 0));
+    public static InputFrame Empty { get; } = new InputFrame(Array.Empty<KeyCode>(), Array.Empty<KeyCode>(), Array.Empty<KeyCode>(), Array.Empty<MouseButton>(), Array.Empty<MouseButton>(), Array.Empty<MouseButton>(), null, Vector2F.Zero, Array.Empty<TouchContact>(), new Vector2I(0, 0), default);
 
     /// <summary>Where the pointer is, in the main window's physical pixels from its client area's top-left (y down); null while it's outside the window, and before it has been seen. While a button is held the window keeps the pointer, so it may then lie outside the view.</summary>
     public Vector2F? Pointer { get; }
@@ -51,6 +52,9 @@ public sealed class InputFrame : IEquatable<InputFrame>
 
     /// <summary>The main window's client size in physical pixels.</summary>
     public Vector2I View { get; }
+
+    /// <summary>How far in from each edge of the <see cref="View"/>, in physical pixels, the system may cover it (a notch, a home indicator): what the player must see or touch belongs inside. Zero on desktop.</summary>
+    public Insets SafeArea { get; }
 
     /// <summary>Whether <paramref name="code"/> was down as the tick's pump ended.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="code"/> is <see cref="KeyCode.Unidentified"/>, which several keys share, or not a declared key.</exception>
@@ -106,7 +110,8 @@ public sealed class InputFrame : IEquatable<InputFrame>
             && touches.SequenceEqual(other.touches)
             && Pointer == other.Pointer
             && Wheel == other.Wheel
-            && View == other.View;
+            && View == other.View
+            && SafeArea == other.SafeArea;
     }
 
     public override bool Equals(object? obj)
@@ -132,6 +137,7 @@ public sealed class InputFrame : IEquatable<InputFrame>
         hash.Add(Pointer);
         hash.Add(Wheel);
         hash.Add(View);
+        hash.Add(SafeArea);
         return hash.ToHashCode();
     }
 

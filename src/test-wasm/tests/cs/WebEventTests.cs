@@ -184,6 +184,73 @@ public class WebEventTests
         recorded.Window.Destroy();
     }
 
+    // The insets the browser gives a page are CSS's alone (env()), so a style stands in for a notch.
+    private static JSObject Notch(int left, int top, int right)
+    {
+        return WebPage.AddStyle($"[data-edge=left] {{ height: {left}px !important; }} [data-edge=top] {{ height: {top}px !important; }} [data-edge=right] {{ height: {right}px !important; }}");
+    }
+
+    // As a phone held sideways is turned right round: the canvas keeps its size, and the insets their sum.
+    [Test]
+    public async Task ANotchThatChangesSides_MovesTheSafeArea()
+    {
+        await WebPage.Import();
+        using EngineScope scope = Boot(out ModuleWindow moduleWindow);
+        JSObject place = WebPage.AddStyle("body { margin: 0; } canvas.buckminster-window { position: fixed; left: 0; top: 0; width: 100%; height: 30px; }");
+        JSObject notch = Notch(left: 10, top: 0, right: 0);
+        try
+        {
+            Recorded recorded = new Recorded(moduleWindow, 64, 32);
+            await WebPage.Frames();
+            Engine.PumpEvents();
+            int side = recorded.Window.SafeArea.Left;
+            Assert.That(recorded.Window.SafeArea, Is.EqualTo(new Insets(side, 0, 0, 0)));
+            Assert.That(side, Is.GreaterThan(0));
+            WebPage.RemoveStyle(notch);
+            notch = Notch(left: 0, top: 0, right: 10);
+            await WebPage.Frames();
+            Engine.PumpEvents();
+            Assert.That(recorded.Window.SafeArea, Is.EqualTo(new Insets(0, 0, side, 0)));
+            recorded.Window.Destroy();
+        }
+        finally
+        {
+            WebPage.RemoveStyle(notch);
+            WebPage.RemoveStyle(place);
+        }
+    }
+
+    [Test]
+    public async Task ThePagesInsets_AreTheWindowsSafeArea_WhereTheyReachIntoIt()
+    {
+        await WebPage.Import();
+        using EngineScope scope = Boot(out ModuleWindow moduleWindow);
+        JSObject place = WebPage.AddStyle("canvas.buckminster-window { position: fixed; left: 6px; top: 0; width: 40px; height: 30px; }");
+        JSObject notch = Notch(left: 10, top: 12, right: 5);
+        try
+        {
+            Recorded recorded = new Recorded(moduleWindow, 64, 32);
+            await WebPage.Frames();
+            Engine.PumpEvents();
+            int Pixels(double css)
+            {
+                return (int)Math.Ceiling(css * WebPage.PixelRatio());
+            }
+            // The right inset is far from the canvas, and 6 of the left's 10 pixels are beside it.
+            Assert.That(recorded.Window.SafeArea, Is.EqualTo(new Insets(Pixels(4), Pixels(12), 0, 0)));
+            WebPage.RemoveStyle(notch);
+            await WebPage.Frames();
+            Engine.PumpEvents();
+            Assert.That(recorded.Window.SafeArea, Is.EqualTo(new Insets(0, 0, 0, 0)));
+            recorded.Window.Destroy();
+        }
+        finally
+        {
+            WebPage.RemoveStyle(notch);
+            WebPage.RemoveStyle(place);
+        }
+    }
+
     [Test]
     public async Task ManyKeys_ArriveInOrderAcrossSeveralPolls()
     {

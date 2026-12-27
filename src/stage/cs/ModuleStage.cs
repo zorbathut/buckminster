@@ -94,9 +94,11 @@ public sealed class ModuleStage : IModule, IModuleRender
         Window = window;
         window.CloseRequested += OnCloseRequested;
         window.Resized += Configure;
+        window.SafeAreaChanged += OnSafeAreaChanged;
         window.Destroyed += OnDestroyed;
         sampler = new InputSampler();
         sampler.SetView(window.Width, window.Height);
+        sampler.SetSafeArea(window.SafeArea);
         window.Key += OnKey;
         window.MouseButton += OnMouseButton;
         window.MouseMoved += OnMouseMoved;
@@ -187,6 +189,7 @@ public sealed class ModuleStage : IModule, IModuleRender
         {
             Window.CloseRequested -= OnCloseRequested;
             Window.Resized -= Configure;
+            Window.SafeAreaChanged -= OnSafeAreaChanged;
             Window.Destroyed -= OnDestroyed;
             Window.Key -= OnKey;
             Window.MouseButton -= OnMouseButton;
@@ -270,6 +273,11 @@ public sealed class ModuleStage : IModule, IModuleRender
     private void OnTouch(Window window, TouchEventData touch)
     {
         sampler!.AddTouch(touch);
+    }
+
+    private void OnSafeAreaChanged(Window window)
+    {
+        sampler!.SetSafeArea(window.SafeArea);
     }
 
     private void Configure(Window window)
