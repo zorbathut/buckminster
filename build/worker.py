@@ -191,12 +191,6 @@ def pack_outputs(root: str, archive: str) -> int:
     return count
 
 
-def resolves_separately(root: str) -> bool:
-    """Whether the tested tree's tool.bat has `provision --resolve`. A commit from before it can still be tested, but its provisioning happens inside the command, where a failure reads as the command's."""
-    with open(os.path.join(root, "tools", "provision.py"), encoding="utf-8") as f:
-        return "--resolve" in f.read()
-
-
 def collect_timings(path: str) -> dict[str, object]:
     """result.json's timing fields: the record the command wrote at `path`, carried as is, or why there is none."""
     if not os.path.exists(path):
@@ -221,12 +215,9 @@ def work(root: str, env: dict[str, str]) -> dict[str, object]:
     env = dict(env, **{TIMING_RECORD_ENV: timings})
     print(phase_line(PHASE_PROVISION), flush=True)
     provision_started = time.monotonic()
-    if resolves_separately(root):
-        code, timed_out = run_limited([tool, "provision", "--resolve", argv[0]], root, env, PROVISION_TIMEOUT_SECONDS)
-        if code != 0 or timed_out:
-            return {"phase": PHASE_PROVISION, "exit": code, "timed_out": timed_out}
-    else:
-        print("[worker] this commit's tool.bat has no `provision --resolve`; provisioning happens inside the command, so its failures read as the command's", flush=True)
+    code, timed_out = run_limited([tool, "provision", "--resolve", argv[0]], root, env, PROVISION_TIMEOUT_SECONDS)
+    if code != 0 or timed_out:
+        return {"phase": PHASE_PROVISION, "exit": code, "timed_out": timed_out}
     provision_seconds = round(time.monotonic() - provision_started)
     print(phase_line(PHASE_TEST), flush=True)
     started = time.monotonic()

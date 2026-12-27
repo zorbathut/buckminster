@@ -488,6 +488,22 @@ class Worker(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(worker.work(self.repo, dict(os.environ))["phase"], worker.PHASE_CLEAN)
 
+    def test_provisioning_comes_before_the_command_and_its_failure_is_told_apart(self) -> None:
+        self._guard_reporting([])
+        sh(self.repo, "git", "commit", "-q", "--allow-empty", "-m", test_remote.snapshot_message(["test", "--native"], "n"))
+        tool = os.path.join(self.repo, "tool.bat")
+        provision, command = [tool, "provision", "--resolve", "test"], [tool, "test", "--native"]
+        for exits, phase, expected in (([0, 1], worker.PHASE_TEST, [provision, command]), ([1], worker.PHASE_PROVISION, [provision])):
+            with self.subTest(phase=phase), contextlib.redirect_stdout(io.StringIO()):
+                with mock.patch.object(worker, "run_limited", side_effect=[(code, False) for code in exits]) as ran:
+                    result = worker.work(self.repo, dict(os.environ))
+                self.assertEqual((result["phase"], result["exit"]), (phase, 1))
+                self.assertEqual([call.args[0] for call in ran.call_args_list], expected)
+
+    def test_the_tool_has_the_option_the_worker_provisions_with(self) -> None:
+        with open(os.path.join(HERE, "..", "tools", "provision.py"), encoding="utf-8") as f:
+            self.assertIn('"--resolve"', f.read())
+
     def test_outputs_are_packed_with_their_paths(self) -> None:
         for path in ("a/golden-failures/x.png", "b/c/smoke-failures/y.png", "a/elsewhere/z.png"):
             os.makedirs(os.path.dirname(os.path.join(self.repo, path)), exist_ok=True)
@@ -519,15 +535,6 @@ class Worker(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as f:
             json.dump({"format": 1}, f)
         self.assertEqual(worker.collect_timings(path), {"timings": {"format": 1}})
-
-    def test_a_tree_without_provision_resolve_is_still_testable(self) -> None:
-        os.makedirs(os.path.join(self.repo, "tools"))
-        with open(os.path.join(self.repo, "tools", "provision.py"), "w") as f:
-            f.write("# takes local, user-wide, or nothing\n")
-        self.assertFalse(worker.resolves_separately(self.repo))
-        with open(os.path.join(HERE, "..", "tools", "provision.py"), encoding="utf-8") as f:
-            self.assertIn("--resolve", f.read())
-
 
 
 class Timing(unittest.TestCase):
