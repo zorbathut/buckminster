@@ -5,7 +5,7 @@ using NUnit.Framework.Internal;
 
 namespace Buckminster.Tests;
 
-// An empty EngineScope cycle around every test. A Rust record logged while no engine is alive buffers until the next Initialize, so without the cycle after it would fail whichever scope opens next, in some later test; here it fails the test that stranded it. The cycle before installs the Rust logger, so a process's first test can't log into a logger that doesn't exist yet. Applied to every test assembly by the test-project autodetect (src/Directory.Build.props) and to the wasm hosts (src/WasmHost.props).
+// An empty EngineScope cycle around every test. A Rust record logged while no engine is alive buffers until the next Initialize, so without the cycle after it would fail whichever scope opens next, in some later test; here it fails the test that stranded it. The cycle before installs the Rust logger, so a process's first test can't log into a logger that doesn't exist yet. Applied to every test assembly by the test-project autodetect (src/Directory.Build.props) and to the in-process hosts (src/InProcessTests.props).
 [AttributeUsage(AttributeTargets.Assembly)]
 public sealed class EngineScopeAfterEachTestAttribute : Attribute, ITestAction
 {

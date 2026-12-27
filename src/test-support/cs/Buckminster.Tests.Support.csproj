@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <!-- Shared test infrastructure, deliberately not at a path ending in tests/cs (that would trip the test-project autodetect in src/Directory.Build.props). Referenced by the per-module test projects and, via WasmHost.props, both wasm hosts. -->
+    <!-- Shared test infrastructure, deliberately not at a path ending in tests/cs (that would trip the test-project autodetect in src/Directory.Build.props). Referenced by the per-module test projects and, via InProcessTests.props, the in-process test hosts. -->
 
     <PropertyGroup>
         <!-- The sibling Cargo.toml is the Rust test-support crate, not an FFI pair, so opt out of the Rust-half autodetect (src/Directory.Build.props). -->
@@ -22,7 +22,7 @@
         <InternalsVisibleTo Include="Buckminster.Tests.Support.Windowing" />
         <InternalsVisibleTo Include="Buckminster.Tests.Support.Gamepad" />
         <InternalsVisibleTo Include="Buckminster.Tests.Wasm" />
-        <!-- Golden and Png, whose bless resolves the source tree through the engine's Buckminster.slnx, so they serve the engine's own render test assemblies only (the wasm test host above among them). -->
+        <!-- Golden and Png, whose bless resolves the source tree through the engine's Buckminster.slnx, so they serve the engine's own render test assemblies only (the in-process test hosts above among them). -->
         <InternalsVisibleTo Include="Buckminster.Tests.Rll" />
         <InternalsVisibleTo Include="Buckminster.Tests.Rhl" />
         <InternalsVisibleTo Include="Buckminster.Tests.Ui" />

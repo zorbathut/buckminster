@@ -1,56 +1,19 @@
 <Project>
-    <!-- The wasm test host's build (src/test-wasm): the link every wasm executable shares, plus the engine's test sources and what they need. -->
+    <!-- The wasm test host's build (src/test-wasm): the link every wasm executable shares, the engine's test suite (InProcessTests.props), and the tests only the web runs. -->
     <Import Project="$(MSBuildThisFileDirectory)WasmLink.props" />
+    <Import Project="$(MSBuildThisFileDirectory)InProcessTests.props" />
     <PropertyGroup>
-        <!-- It compiles the engine's test sources, so it suppresses every experimental feature's diagnostic as the test projects do (src/Generated/ExperimentalFeatures.g.props). -->
-        <BuckminsterEngineTestSources>true</BuckminsterEngineTestSources>
         <!-- Trimming could drop reflection-reached fixtures (see TrimmerRootAssembly below), and nunit.framework's trim warnings break the build. An AOT variant must trim (src/WasmLink.props), partially, which leaves those assemblies whole. -->
         <PublishTrimmed Condition="'$(BuckminsterWebAot)' != 'true'">false</PublishTrimmed>
     </PropertyGroup>
     <ItemGroup>
-        <!-- The per-module test sources, compiled into the test host as linked files: ProjectReferences to the MTP exes would drag test-platform assemblies into a wasm bundle they can't run in. Imported-file wildcards expand relative to the declaring file, hence the MSBuildThisFileDirectory anchor. The glob is the wasm half of the test-project autodetect (src/Directory.Build.props) and matches exactly one module level. The General/Tests.Support/Tests.Support.Windowing/Tests.Support.Rll references below exist for these linked sources; Tests.Support also supplies RunnerWasm for the host's Program.cs. -->
-        <!-- api-dump's and ref-filter's tests are excluded: build tooling never runs on wasm. The glob also takes src/test-wasm/tests/cs, the browser-only tests, which have no native project because no csproj sits there. -->
-        <Compile Include="$(MSBuildThisFileDirectory)*/tests/cs/**/*.cs" Exclude="$(MSBuildThisFileDirectory)*/tests/cs/obj/**;$(MSBuildThisFileDirectory)*/tests/cs/bin/**;$(MSBuildThisFileDirectory)api-dump/tests/cs/**;$(MSBuildThisFileDirectory)ref-filter/tests/cs/**" Link="Tests/%(Filename)%(Extension)" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)general/cs/Buckminster.General.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support/cs/Buckminster.Tests.Support.csproj" />
-        <!-- The wasm half of the after-each-test engine cycle the test-project autodetect applies (src/Directory.Build.props). -->
-        <AssemblyAttribute Include="Buckminster.Tests.EngineScopeAfterEachTestAttribute" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-rll/cs/Buckminster.Tests.Support.Rll.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-text/cs/Buckminster.Tests.Support.Text.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-gamepad/cs/Buckminster.Tests.Support.Gamepad.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)input/cs/Buckminster.Input.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)windowing/cs/Buckminster.Windowing.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)rll/cs/Buckminster.Rll.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)rhl/cs/Buckminster.Rhl.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)stage/cs/Buckminster.Stage.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)text/cs/Buckminster.Text.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)format-png-read/cs/Buckminster.Format.Png.Read.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)gamepad/cs/Buckminster.Gamepad.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)ui/cs/Buckminster.Ui.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)ui-reactive/cs/Buckminster.Ui.Reactive.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)ui-windowing/cs/Buckminster.Ui.Windowing.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)compat-godot/cs/Buckminster.Compat.Godot.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)dec/cs/Buckminster.Dec.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)scene/cs/Buckminster.Scene.csproj" />
-        <ProjectReference Include="$(MSBuildThisFileDirectory)scene-render/cs/Buckminster.Scene.Render.csproj" />
+        <!-- The web's own tests, which need the browser host or a page. -->
+        <Compile Include="$(MSBuildThisFileDirectory)host-web/tests/cs/**/*.cs;$(MSBuildThisFileDirectory)test-wasm/tests/cs/**/*.cs" Link="Tests/%(Filename)%(Extension)" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)host-web/cs/Buckminster.Host.Web.csproj" />
-        <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
     </ItemGroup>
-    <PropertyGroup>
-        <BuckminsterGoldensGlob>$(MSBuildThisFileDirectory)*/tests/goldens/*.png</BuckminsterGoldensGlob>
-    </PropertyGroup>
-    <Import Project="$(MSBuildThisFileDirectory)Goldens.props" />
     <ItemGroup>
-        <!-- The in-host test suite (RunnerWasm) reaches fixtures only via reflection; trimming one away would silently shrink the suite. -->
+        <!-- The in-host test suite (RunnerInProcess) reaches fixtures only via reflection; trimming one away would silently shrink the suite. -->
         <TrimmerRootAssembly Include="$(AssemblyName)" />
         <TrimmerRootDescriptor Include="$(MSBuildThisFileDirectory)WasmHostTrim.xml" />
     </ItemGroup>
-    <!-- Without this guard the test-source glob would just compile without the generated layout fixtures and silently shrink the wasm suite. -->
-    <Target Name="BuckminsterCheckGeneratedTestsWasm" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
-        <Error Condition="!Exists('$(MSBuildThisFileDirectory)core/tests/cs/Generated/LayoutTests.g.cs')" Text="Generated test sources not found under core/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm test host." />
-        <Error Condition="!Exists('$(MSBuildThisFileDirectory)general/tests/cs/Generated/LayoutTestsBuckminsterGeneral.g.cs')" Text="Generated test sources not found under general/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm test host." />
-        <Error Condition="!Exists('$(MSBuildThisFileDirectory)text/tests/cs/Generated/LayoutTestsBuckminsterText.g.cs')" Text="Generated test sources not found under text/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm test host." />
-        <Error Condition="!Exists('$(MSBuildThisFileDirectory)windowing/tests/cs/Generated/LayoutTestsBuckminsterWindowing.g.cs')" Text="Generated test sources not found under windowing/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building the wasm test host." />
-    </Target>
 </Project>

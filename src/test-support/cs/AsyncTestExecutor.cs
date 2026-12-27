@@ -10,7 +10,7 @@ using NUnit.Framework.Internal;
 
 namespace Buckminster.Tests;
 
-// Runs async tests the way NUnit would, minus NUnit's blocking async adapter, for the wasm runner (see RunnerWasm). Each test gets its own TestExecutionContext and TestResult, so whatever records into "the current result" (EngineScope.Dispose, EngineScopeAfterEachTest, Assert.Multiple) lands on that test. The order is NUnit's: BeforeTest actions (assembly, then fixture), [SetUp] (base class first), the body, [TearDown] (derived first), AfterTest actions in reverse. Models AsyncTestSubset and nothing else; RunnerWasm checks the subset before calling.
+// Runs async tests the way NUnit would, minus NUnit's blocking async adapter, for the wasm runner (see RunnerInProcess). Each test gets its own TestExecutionContext and TestResult, so whatever records into "the current result" (EngineScope.Dispose, EngineScopeAfterEachTest, Assert.Multiple) lands on that test. The order is NUnit's: BeforeTest actions (assembly, then fixture), [SetUp] (base class first), the body, [TearDown] (derived first), AfterTest actions in reverse. Models AsyncTestSubset and nothing else; RunnerInProcess checks the subset before calling.
 internal static class AsyncTestExecutor
 {
     internal readonly record struct Totals(int Total, int Passed, int Failed, int Skipped, int Inconclusive, int Warnings);

@@ -53,7 +53,7 @@ _CRATES = {
     "buckminster-general": _CrateInfo(out_dir=("src", "general", "cs", "Ffi", "Generated"), namespace="Buckminster", tests_dir=("src", "general", "tests", "cs", "Generated"), ffi_namespace_override="Buckminster.General.Ffi"),
     "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Desktop", tests_dir=None),
     "buckminster-host-ios": _CrateInfo(out_dir=("src", "host-ios", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Ios", tests_dir=None),
-    # No test project: host-web's C# runs only in the browser, so its layout tests compile into the wasm test host alone, which takes every src/*/tests/cs (src/WasmHost.props).
+    # No test project: host-web's C# runs only in the browser, so its layout tests compile into the wasm test host alone (src/WasmHost.props).
     "buckminster-host-web": _CrateInfo(out_dir=("src", "host-web", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Web", tests_dir=("src", "host-web", "tests", "cs", "Generated")),
     "buckminster-input": _CrateInfo(out_dir=("src", "input", "cs", "Ffi", "Generated"), namespace="Buckminster.Input", tests_dir=("src", "input", "tests", "cs", "Generated")),
     "buckminster-rll": _CrateInfo(out_dir=("src", "rll", "cs", "Ffi", "Generated"), namespace="Buckminster.Rll", tests_dir=("src", "rll", "tests", "cs", "Generated")),
@@ -2172,7 +2172,7 @@ def _emit_handle(ty: TypeRef, namespace: str) -> str:
 
 
 def _layout_tests_class(crate: str) -> str:
-    """The per-crate layout-test class name. Core's is bare because two staleness guards (Tests.Core.csproj's BuckminsterCheckGeneratedTests and WasmHost.props' twin) name its file; others get a crate suffix because the wasm hosts glob every module's tests into one assembly."""
+    """The per-crate layout-test class name. Core's is bare because two staleness guards (Tests.Core.csproj's BuckminsterCheckGeneratedTests and InProcessTests.props' twin) name its file; others get a crate suffix because the in-process test hosts glob every module's tests into one assembly."""
     if crate == _CORE_CRATE:
         return "LayoutTests"
     return "LayoutTests" + _pascal(crate.replace("-", "_"))

@@ -70,7 +70,7 @@ def _run_section(command: list[str], cwd: str, env: dict[str, str] | None = None
         try:
             timed.ok = subprocess.run(command, cwd=cwd, env=env, timeout=timeout).returncode == 0
         except subprocess.TimeoutExpired:
-            print(f"FAIL: timed out after {timeout}s (if this is the C# cell, the usual suspect is a genuinely-async test deadlocking under RunOnMainThread -- see RunnerWasm.cs)")
+            print(f"FAIL: timed out after {timeout}s (if this is the C# cell, the usual suspect is a genuinely-async test deadlocking under RunOnMainThread -- see RunnerInProcess.cs)")
             timed.ok = False
     return timed.ok
 

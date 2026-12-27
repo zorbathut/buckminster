@@ -9,7 +9,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster.Tests`
 
 ```csharp
-/// The NUnit subset an async test may use. On wasm, NUnit's own async adapter blocks the only thread, so RunnerWasm runs async tests through an executor of its own, which models exactly this subset: a parameterless async Task [Test] method in a fixture with a parameterless constructor and no one-time hooks, constructed afresh for each test (so fixture state can't carry between tests, which NUnit's one shared instance would allow), with [SetUp]/[TearDown], ITestActions, and fixture- or method-level skips around it. Anything else is refused at load on wasm and natively by the meta-test every test assembly compiles in (src/test-support/meta), so a test can't pass on one target and be silently mis-run on the other.
+/// The NUnit subset an async test may use. On wasm, NUnit's own async adapter blocks the only thread, so RunnerInProcess runs async tests through an executor of its own, which models exactly this subset: a parameterless async Task [Test] method in a fixture with a parameterless constructor and no one-time hooks, constructed afresh for each test (so fixture state can't carry between tests, which NUnit's one shared instance would allow), with [SetUp]/[TearDown], ITestActions, and fixture- or method-level skips around it. Anything else is refused at load on wasm and natively by the meta-test every test assembly compiles in (src/test-support/meta), so a test can't pass on one target and be silently mis-run on the other.
 public static class AsyncTestSubset
 {
     public static bool IsAsyncTest(MethodInfo method);
@@ -69,14 +69,14 @@ public sealed class RequiresGpuAttribute : CategoryAttribute
     public RequiresGpuAttribute();
 }
 
-/// Marks a fixture or test that starts threads, managed or Rust. A single-threaded wasm build can start neither, so its runner excludes this category and reports how many it left out; native runs and the threaded web build include it. The runner asks the build rather than its host (RunnerWasm). Not NUnit's [RequiresThread], which runs a test on a thread of its own.
+/// Marks a fixture or test that starts threads, managed or Rust. A single-threaded wasm build can start neither, so its runner excludes this category and reports how many it left out; native runs and the threaded web build include it. The runner asks the build rather than its host (RunnerInProcess). Not NUnit's [RequiresThread], which runs a test on a thread of its own.
 public sealed class RequiresMultithreadingAttribute : CategoryAttribute
 {
     public const string Category = "RequiresMultithreading";
     public RequiresMultithreadingAttribute();
 }
 
-public static class RunnerWasm
+public static class RunnerInProcess
 {
     [RequiresUnreferencedCode("NUnit discovery reflects over the whole test assembly; the caller must root it against trimming (TrimmerRootAssembly)")]
     public static Task<(int, string)> Run(Assembly assembly, bool hasGpu, bool hasPage);

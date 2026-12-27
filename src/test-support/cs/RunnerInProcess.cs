@@ -14,12 +14,12 @@ using NUnit.Framework.Internal;
 
 namespace Buckminster.Tests;
 
-// The in-host test runner for the wasm targets: the real NUnit engine (NUnitTestAssemblyRunner, inside nunit.framework) in-process, so the wasm cells get `dotnet test` semantics. RunOnMainThread (synchronous work items) and SynchronousEvents (inline listener events; the EventPump thread's Thread.Start throws on wasm) make it single-thread-safe.
+// The test runner inside the hosts `dotnet test` can't reach, the wasm targets: the real NUnit engine (NUnitTestAssemblyRunner, inside nunit.framework) in-process, so their cells get `dotnet test` semantics. RunOnMainThread (synchronous work items) and SynchronousEvents (inline listener events; the EventPump thread's Thread.Start throws on wasm) make it single-thread-safe.
 //
-// Async tests (`async Task`, the tests that wait for work completing on a later event-loop turn: WebGPU init, buffer maps, error-scope pops) can't run inside NUnit there: its async adapter blocks the only thread until the task completes, and the task can only complete once control returns to the event loop. So NUnit runs the synchronous tests, and AsyncTestExecutor below runs the async ones itself, awaiting each; it models only AsyncTestSubset, which the run checks first.
+// Async tests (`async Task`, the tests that wait for work completing on a later event-loop turn: WebGPU init, buffer maps, error-scope pops) can't run inside NUnit on wasm, single-threaded or not: its async adapter blocks the only thread until the task completes, and the task can only complete once control returns to the event loop. So NUnit runs the synchronous tests, and AsyncTestExecutor below runs the async ones itself, awaiting each; it models only AsyncTestSubset, which the run checks first.
 //
 // Known hazards, all loud: [RequiresThread]/apartment tests throw PlatformNotSupportedException. Ceiling: NUnit's synchronous part blocks the browser main thread in one go and the browser drivers' per-command timeout is 30s (tools/lib/wasmbrowser.py, wasmbrowserfirefox.py), so a synchronous suite over ~30s of wasm execution fails the web cell; the async part yields between tests.
-public static class RunnerWasm
+public static class RunnerInProcess
 {
     // Trimming would silently shrink the suite, so callers must root the test assembly (WasmHost.props sets TrimmerRootAssembly) and acknowledge with a suppression.
     // A host without WebGPU leaves out [RequiresGpu] fixtures, one without a page [RequiresBrowser] fixtures (Node has neither), and every wasm host [RequiresCoreClr] ones, reporting how many of each.

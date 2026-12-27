@@ -71,7 +71,7 @@ def props_source(packages: dict[str, projectgen.Package]) -> str:
         lines.append(f"        <NoWarn>$(NoWarn);{';'.join(ids)}</NoWarn>")
         lines.append("    </PropertyGroup>")
     if every:
-        lines.append("    <!-- The engine's test builds: the per-module test projects, and the wasm test host, which compiles their sources (src/WasmHost.props). -->")
+        lines.append("    <!-- The engine's test builds: the per-module test projects, and the in-process test hosts, which compile their sources (src/InProcessTests.props). -->")
         lines.append("    <PropertyGroup Condition=\"'$(BuckminsterTestProject)' == 'true' or '$(BuckminsterEngineTestSources)' == 'true'\">")
         lines.append(f"        <NoWarn>$(NoWarn);{';'.join(every)}</NoWarn>")
         lines.append("    </PropertyGroup>")

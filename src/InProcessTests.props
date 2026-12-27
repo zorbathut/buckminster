@@ -1,0 +1,52 @@
+<Project>
+    <!-- The engine's C# test suite compiled into one assembly, for a host that runs it in-process (RunnerInProcess) because `dotnet test` can't reach it, as the web's does (src/test-wasm). -->
+    <PropertyGroup>
+        <!-- It compiles the engine's test sources, so it suppresses every experimental feature's diagnostic as the test projects do (src/Generated/ExperimentalFeatures.g.props). -->
+        <BuckminsterEngineTestSources>true</BuckminsterEngineTestSources>
+    </PropertyGroup>
+    <ItemGroup>
+        <!-- The per-module test sources, as linked files: ProjectReferences to the MTP exes would drag in test-platform assemblies, which don't run there. Imported-file wildcards expand relative to the declaring file, hence the MSBuildThisFileDirectory anchor. The glob is the in-process half of the test-project autodetect (src/Directory.Build.props) and matches exactly one module level. The references below exist for these linked sources; Tests.Support also supplies RunnerInProcess for the hosts' Program.cs. -->
+        <!-- Left out: api-dump's and ref-filter's tests, whose tools run only on the machine that builds, and the web's own (host-web's, and src/test-wasm/tests/cs, which has no native project because no csproj sits there), which src/WasmHost.props adds. -->
+        <Compile Include="$(MSBuildThisFileDirectory)*/tests/cs/**/*.cs" Exclude="$(MSBuildThisFileDirectory)*/tests/cs/obj/**;$(MSBuildThisFileDirectory)*/tests/cs/bin/**;$(MSBuildThisFileDirectory)api-dump/tests/cs/**;$(MSBuildThisFileDirectory)ref-filter/tests/cs/**;$(MSBuildThisFileDirectory)host-web/tests/cs/**;$(MSBuildThisFileDirectory)test-wasm/tests/cs/**" Link="Tests/%(Filename)%(Extension)" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)general/cs/Buckminster.General.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support/cs/Buckminster.Tests.Support.csproj" />
+        <!-- The in-process half of the after-each-test engine cycle the test-project autodetect applies (src/Directory.Build.props). -->
+        <AssemblyAttribute Include="Buckminster.Tests.EngineScopeAfterEachTestAttribute" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-rll/cs/Buckminster.Tests.Support.Rll.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-text/cs/Buckminster.Tests.Support.Text.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-gamepad/cs/Buckminster.Tests.Support.Gamepad.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)input/cs/Buckminster.Input.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)windowing/cs/Buckminster.Windowing.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)rll/cs/Buckminster.Rll.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)rhl/cs/Buckminster.Rhl.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)stage/cs/Buckminster.Stage.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)text/cs/Buckminster.Text.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)format-png-read/cs/Buckminster.Format.Png.Read.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)gamepad/cs/Buckminster.Gamepad.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)ui/cs/Buckminster.Ui.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)ui-reactive/cs/Buckminster.Ui.Reactive.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)ui-windowing/cs/Buckminster.Ui.Windowing.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)compat-godot/cs/Buckminster.Compat.Godot.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)dec/cs/Buckminster.Dec.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)scene/cs/Buckminster.Scene.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)scene-render/cs/Buckminster.Scene.Render.csproj" />
+        <PackageReference Include="NUnit" Version="$(BuckminsterNUnitVersion)" />
+    </ItemGroup>
+    <PropertyGroup>
+        <BuckminsterGoldensGlob>$(MSBuildThisFileDirectory)*/tests/goldens/*.png</BuckminsterGoldensGlob>
+    </PropertyGroup>
+    <Import Project="$(MSBuildThisFileDirectory)Goldens.props" />
+    <!-- Without this guard the test-source glob would just compile without the generated layout fixtures and silently shrink the suite. -->
+    <Target Name="BuckminsterCheckGeneratedTestsInProcess" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+        <Error Condition="!Exists('$(MSBuildThisFileDirectory)core/tests/cs/Generated/LayoutTests.g.cs')" Text="Generated test sources not found under core/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building an in-process test host." />
+        <Error Condition="!Exists('$(MSBuildThisFileDirectory)general/tests/cs/Generated/LayoutTestsBuckminsterGeneral.g.cs')" Text="Generated test sources not found under general/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building an in-process test host." />
+        <Error Condition="!Exists('$(MSBuildThisFileDirectory)text/tests/cs/Generated/LayoutTestsBuckminsterText.g.cs')" Text="Generated test sources not found under text/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building an in-process test host." />
+        <Error Condition="!Exists('$(MSBuildThisFileDirectory)windowing/tests/cs/Generated/LayoutTestsBuckminsterWindowing.g.cs')" Text="Generated test sources not found under windowing/tests/cs/Generated; run './tool.bat build' (the codegen step emits them) before building an in-process test host." />
+        <!-- And the shader classes the tests' own hlsl/ dirs compile to (src/Directory.Build.targets has the same check for a project beside one). -->
+        <ItemGroup>
+            <BuckminsterTestShader Include="$(MSBuildThisFileDirectory)*/tests/hlsl/*" />
+        </ItemGroup>
+        <Error Condition="!Exists('%(BuckminsterTestShader.RootDir)%(BuckminsterTestShader.Directory)../cs/Generated.Shaders/shaders.stamp')" Text="Generated shader classes not found for %(BuckminsterTestShader.RootDir)%(BuckminsterTestShader.Directory); run './tool.bat build' (its build-shaders step compiles them) before building an in-process test host." />
+    </Target>
+</Project>
